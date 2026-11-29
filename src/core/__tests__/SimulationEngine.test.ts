@@ -29,7 +29,6 @@ import type { NpcActor } from '../actors/NpcActor';
 import type { PrevalidatedAttackRequest } from '../combat/CombatSystem';
 import { applyNpcPoison, POISON_PERIOD_TICKS } from '../combat/npcPoison';
 import { projectFirstPartyPlayerAttack } from '../combat/player/firstPartyPlayerAttack';
-import { ZORYAS_FLOW_ATTACK_SPEED, ZORYAS_TOME_ID } from '../combat/player/zoryasFlow';
 import { formulaStyleToAttackKind, formulaStyleToDamageType, getFormulaStyle } from '../combat/weaponCombatData';
 import { DEAD_ACTOR_PRUNE_GRACE_TICKS, setArenaConfig } from '../constants';
 import type {
@@ -960,18 +959,6 @@ describe('SimulationEngine equipment effects', () => {
     const swapped = ratedAgainstWeakness('fire');
     expect(swapped?.maxHit).toBe(ratedAgainstWeakness('water')?.maxHit);
     expect(swapped?.elementalWeakness).toMatchObject({ element: 'fire', applied: true });
-  });
-
-  it("rates Zorya's tome's buffed attacks at their 2-tick speed", () => {
-    const engine = makeYamaEngine();
-    engine.setEquipment({ weapon: ZORYAS_TOME_ID });
-    const unbuffed = engine.getAdjustedTheoreticalDps();
-    const player = engine['worldState'].getPlayer();
-    if (!player) throw new Error('missing player');
-    player.zoryasFlow = { attacks: 3, expiresTick: 1000 };
-
-    expect(unbuffed?.attackSpeedTicks).toBeGreaterThan(ZORYAS_FLOW_ATTACK_SPEED);
-    expect(engine.getAdjustedTheoreticalDps()?.attackSpeedTicks).toBe(ZORYAS_FLOW_ATTACK_SPEED);
   });
 
   it("reports the Sanguinesti staff's leech as its proc, per attack, with its +8 in the max hit", () => {
@@ -2711,22 +2698,6 @@ describe('SimulationEngine scripted player control', () => {
     engine.advanceTick(TARGET);
     expect(engine.didLastTickDiscardWalkTarget()).toBe(false);
     expect(player(engine).position).not.toEqual(LANDING);
-  });
-
-  // "Teleporting clears any stored buffed attacks." (/w/Zorya's_tome § Special attack, rev 15405627);
-  // a scripted teleport (the Zuk intro's) is a teleport too.
-  it("clears Zorya's flow's stored buffed attacks on a teleport, and only then", () => {
-    const { engine, encounter } = makeScriptedEngine();
-    encounter.teleports.set(3, { position: LANDING, facing: 1024 });
-    player(engine).zoryasFlow = { attacks: 3, expiresTick: 1000 };
-    engine.advanceTick(TARGET);
-    engine.advanceTick(TARGET);
-    expect(player(engine).zoryasFlow).toEqual({ attacks: 3, expiresTick: 1000 });
-
-    engine.advanceTick(TARGET);
-
-    expect(player(engine).position).toEqual(LANDING);
-    expect(player(engine).zoryasFlow).toBeUndefined();
   });
 
   it('locks only the current tick with an unlock tick one past it, dropping that tick’s inputs', () => {

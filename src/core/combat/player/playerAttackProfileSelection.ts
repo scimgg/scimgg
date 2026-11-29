@@ -19,7 +19,7 @@ import type {
 import type { NonEmptyReadonlyArray } from '../playerAttackTypes';
 import { isAscensionCrossbows } from './ascensionCrossbows';
 import { chinchompaFuseAccuracy } from './chinchompa';
-import { isChargedObligator, obligatorDamageRolls, obligatorLargeTargetBonus } from './obligator';
+import { isObligator, obligatorDamageRolls, obligatorLargeTargetBonus } from './obligator';
 import { SANGUINESTI_PROC_CHANCE, SANGUINESTI_PROC_DAMAGE, SANGUINESTI_STAFF } from './onHitPassives';
 import {
   CRYSTAL_ARMOUR_BOW_IDS,
@@ -31,13 +31,6 @@ import {
 import { SOULREAPER_MAX_STACKS } from './soulreaper';
 import { getSpecialAttackDef } from './specialAttacks/registry';
 import { isTwinflameDoubleCast, isTwinflameStaff, TWINFLAME_ACCURACY, TWINFLAME_SECOND_HIT } from './twinflame';
-import {
-  ZORYAS_FLOW_ACCURACY,
-  ZORYAS_FLOW_DAMAGE,
-  ZORYAS_FLOW_STACKED_ACCURACY,
-  ZORYAS_FLOW_STACKED_DAMAGE,
-  ZORYAS_TOME_ID,
-} from './zoryasFlow';
 
 const SCYTHE_IDS: ReadonlySet<number> = new Set([22325, 22486, 25736, 25738, 25739, 25741, 28543, 28545]);
 const DUAL_MACUAHUITL_IDS: ReadonlySet<number> = new Set([28997, 29850]);
@@ -373,16 +366,12 @@ export type PlayerAttackProfileSelectionInput = {
   readonly targetDistance?: number | undefined;
   /** Whether the latest hit to damage the target was this player's; drives Backstab. Unknown is false. */
   readonly targetLastDamagedByPlayer?: boolean | undefined;
-  /** Ticks left on the bind holding the target (`npcBoundTicksRemaining`); drives Break Shackles. */
-  readonly targetBoundTicks?: number | undefined;
   /** The target's stab, slash and crush defence bonuses; drive the charged Obligator's damage rolls. */
   readonly targetMeleeDefence?: { readonly stab: number; readonly slash: number; readonly crush: number } | undefined;
   /** Which of the weapon's swings this is (`WeaponMotion`): the Obligator's Thrust or Smash. */
   readonly weaponMotion?: WeaponMotion | undefined;
   /** The target's tiles in the Obligator Thrust's 3x1 range (`obligatorRangeTiles`); unknown is none. */
   readonly obligatorRangeTiles?: number | undefined;
-  /** Whether Zorya's flow has buffed attacks stored (`zoryasFlow.ts`). */
-  readonly zoryasFlowActive?: boolean | undefined;
 };
 
 export function selectPlayerAttackProfile(selection: PlayerAttackProfileSelectionInput): PlayerAttackProfile | null {
@@ -494,10 +483,7 @@ function selectBasePlayerAttackProfile(input: PlayerAttackProfileSelectionInput)
       : ordinaryProfileWithModifiers(input);
   }
   if (input.weaponId === DAWNBRINGER_ID) return dawnbringerOrdinaryProfile(input);
-  if (input.weaponId === ZORYAS_TOME_ID && input.zoryasFlowActive === true) {
-    return zoryasTomeProfile(input, ZORYAS_FLOW_ACCURACY, ZORYAS_FLOW_DAMAGE);
-  }
-  if (isChargedObligator(input.weaponId) && input.weaponMotion === 'thrust' && input.formulaStyle === 'melee_crush') {
+  if (isObligator(input.weaponId) && input.weaponMotion === 'thrust' && input.formulaStyle === 'melee_crush') {
     return obligatorThrustProfile(input);
   }
   if (input.weaponId === OSMUMTENS_FANG_ID) return fangOrdinaryProfile(input);
@@ -580,18 +566,10 @@ function selectSpecialAttackProfile(input: PlayerAttackProfileSelectionInput): P
       return tonalzticsProfile(input);
     case 'backstab':
       return backstabProfile(input.targetLastDamagedByPlayer === true);
-    case 'swarm':
-      return swarmProfile(input);
     case 'sweep':
       return sweepProfile(input.targetSize);
-    case 'breakShackles':
-      return breakShacklesProfile(input.targetBoundTicks ?? 0);
     case 'pulsate':
       return PULSATE_PROFILE;
-    case 'zoryasFlow':
-      return input.zoryasFlowActive === true
-        ? zoryasTomeProfile(input, ZORYAS_FLOW_STACKED_ACCURACY, ZORYAS_FLOW_STACKED_DAMAGE)
-        : zoryasTomeProfile(input, ZORYAS_FLOW_ACCURACY, ZORYAS_FLOW_DAMAGE);
   }
 }
 
@@ -832,31 +810,6 @@ function sanguinestiLeech(input: PlayerAttackProfileSelectionInput): Pick<HitRol
 }
 
 /**
- * Swarm: "hits an enemy four times in succession with doubled accuracy" (/w/Webweaver_bow § Special
- * attack, rev 15309891), each roll separate ("It doubles the value used for the accuracy roll on all
- * four. Yes, they're rolled separately", Mod Ash, 8 April 2023, cited there). The page's "each
- * dealing up to 40%, rounded up, of the player's max hit" is NOT followed: observed in game
- * (community encounter recordings), each hit rolls up to the ordinary max hit. On 7/7 specs the
- * hits were all at most our own max for the recorded gear and Ranged level, 23 of the 28 above 40%
- * of it, and all four max-hit splats (28, 35, 35, 37) equal it. The first hit lands with the
- * ordinary shot and the other three a tick later (7/7, distance 4-5); other distances are assumed
- * to keep that spacing. docs/research/webweaver-bow.md.
- */
-function swarmProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
-  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
-  const hit = (impactDelayOffsetTicks: number): HitRollProfile => ({
-    ...(impactDelayOffsetTicks === 0 ? {} : { impactDelayOffsetTicks }),
-    accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, DOUBLE] },
-    damage: { kind: 'uniformToMaxHit' },
-  });
-  return {
-    kind: 'independentHits',
-    maxHit: toMaxHitProfile(stages.maxHitStages),
-    hits: [hit(0), hit(1), hit(1), hit(1)],
-  };
-}
-
-/**
  * A spell cast with the Twinflame staff (`twinflame.ts`): a standard spell's attack roll gets the
  * staff's 10% (its 10% damage is a magic damage bonus, `playerAttackRuntime.ts`), and a Bolt, Blast
  * or Wave adds the second spell, a tick later for 40% of the first hit's damage, floored.
@@ -934,26 +887,6 @@ function enchantedBoltProc(
     };
   }
   return {};
-}
-
-/**
- * A Zorya's tome cast with Zorya's flow's increases (`zoryasFlow.ts`) on the attack roll and the max
- * hit, after every gear bonus, as a bolt special's are.
- */
-function zoryasTomeProfile(
-  input: PlayerAttackProfileSelectionInput,
-  accuracy: FormulaRatio,
-  damage: FormulaRatio,
-): PlayerAttackProfile {
-  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
-  return {
-    kind: 'singleHit',
-    maxHit: toMaxHitProfile([...stages.maxHitStages, damage]),
-    hit: {
-      accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, accuracy] },
-      damage: { kind: 'uniformToMaxHit' },
-    },
-  };
 }
 
 /**
@@ -1159,21 +1092,6 @@ function penanceProfile(missingPrayerPoints: number): PlayerAttackProfile {
     maxHit: { kind: 'staged', stages: [{ numerator: 200 + missing, denominator: 200 }] },
     hit: { accuracy: { kind: 'standard' }, damage: { kind: 'uniformToMaxHit' } },
   };
-}
-
-/**
- * Break Shackles (/w/Blue_Moon_spear § Special attack, rev 15355018; /w/Special_attacks, rev
- * 15410960): +1.5% accuracy and damage per tick of bind it removes, the damage capped at +112.5%
- * (75 ticks) since the 30 October 2025 hotfix and the accuracy uncapped. The ticks are those left at
- * launch; an unbound target takes no bonus. Applied as exact per-mille stages, floored like every
- * other roll modifier.
- */
-function breakShacklesProfile(boundTicks: number): PlayerAttackProfile {
-  const perMille = 15 * Math.max(0, Math.floor(boundTicks));
-  return singleHitSpecialProfile(
-    { numerator: 1000 + perMille, denominator: 1000 },
-    { numerator: 1000 + Math.min(perMille, 1125), denominator: 1000 },
-  );
 }
 
 const DAWNBRINGER_ID = 22516;

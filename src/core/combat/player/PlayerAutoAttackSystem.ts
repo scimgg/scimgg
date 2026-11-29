@@ -32,7 +32,6 @@ import {
   getSpellCastSpeed,
 } from '../weaponCombatData';
 import { isAscensionCrossbows, nextAscensionCrossbowSide } from './ascensionCrossbows';
-import { wearsRequiredEquipment } from './blueMoonSet';
 import { getChinchompaArea } from './chinchompa';
 import { getConflictionAccuracyMode, resolveConflictionAttackIdentity } from './confliction';
 import {
@@ -40,10 +39,8 @@ import {
   planFirstPartyPlayerAttack,
   resolveFirstPartyPlayerAttack,
   type SharedAccuracy,
-  selectedCombatStyle,
   sharedAccuracyOf,
 } from './firstPartyPlayerAttack';
-import { rollFrostweaverAfterCast } from './frostweaver';
 import { halberdSweepArea, selectHalberdSweepTargets } from './halberdSweep';
 import { obligatorMotion, obligatorRangeTiles, obligatorStrip, selectObligatorPierceTargets } from './obligator';
 import { cancelBlockedPlayerAttack, canPlayerStartAttackOn, clearPlayerAttackIntent } from './playerAttackIntent';
@@ -62,7 +59,6 @@ import { getSpecialAttackDef } from './specialAttacks/registry';
 import type { SpecialAttackDef } from './specialAttacks/types';
 import { selectSecondarySpellTargets } from './spellAreaTargets';
 import { twinflameWeaknessSpell } from './twinflame';
-import { afterZoryasTomeAttack, hasZoryasFlow, isZoryasTome, ZORYAS_FLOW_ATTACK_SPEED } from './zoryasFlow';
 
 export interface PlayerAutoAttackDeps {
   world: WorldState;
@@ -82,52 +78,25 @@ export interface PlayerAutoAttackDeps {
 
 /**
  * The speed and reach of the attack the player would make now: the weapon's (or `combatParamOverrides`),
- * with the special it fires ({@link decideSpecialAttack}), replaced by a manual cast's, then the
- * encounter's rule. Both the attack and the engine's walk to the target read it, so a caster stands
- * where the cast reaches.
+ * replaced by a manual cast's, then the encounter's rule. Both the attack and the engine's walk to the
+ * target read it, so a caster stands where the cast reaches.
  */
 export function resolvePlayerAttackParams(
   player: PlayerActor,
   deps: Pick<PlayerAutoAttackDeps, 'world' | 'encounterRules' | 'combatParamOverrides'>,
-  special: SpecialAttackDecision,
 ): EffectiveCombatParams {
-  if (!player.manualCastSpell) {
-    return resolveOrdinaryAttackParams(player, deps, special.kind === 'fire' ? special.def : undefined);
-  }
   // A manual cast works from any weapon on any attack style, so it overrides the
   // weapon's own reach with the 10-tile combat-spell range and casts at spell speed.
-  const manualSpellbook = getSpellCastInfo(player.manualCastSpell)?.spellbook;
-  return withEncounterParams(player, deps, {
-    attackSpeed:
-      manualSpellbook === undefined
-        ? SPELL_CAST_SPEED
-        : getSpellCastSpeed(player.equipment.weapon, manualSpellbook, 'manual'),
-    attackRange: DEFAULT_SPELL_ATTACK_RANGE,
-  });
-}
-
-/**
- * {@link resolvePlayerAttackParams} for the weapon's own attack, ignoring any manual cast. Without a
- * `firingSpecial` it is an ordinary attack's: what the theoretical DPS projection rates, so it reads
- * Zorya's flow's buffed speed as the attack does.
- */
-export function resolveOrdinaryAttackParams(
-  player: PlayerActor,
-  deps: Pick<PlayerAutoAttackDeps, 'world' | 'encounterRules' | 'combatParamOverrides'>,
-  firingSpecial?: SpecialAttackDef,
-): EffectiveCombatParams {
-  return withEncounterParams(
-    player,
-    deps,
-    withWeaponStateParams(player, deps.combatParamOverrides ?? getPlayerEffectiveCombatParams(player), firingSpecial),
-  );
-}
-
-function withEncounterParams(
-  player: PlayerActor,
-  deps: Pick<PlayerAutoAttackDeps, 'world' | 'encounterRules'>,
-  params: EffectiveCombatParams,
-): EffectiveCombatParams {
+  const manualSpellbook = player.manualCastSpell ? getSpellCastInfo(player.manualCastSpell)?.spellbook : undefined;
+  const params: EffectiveCombatParams = player.manualCastSpell
+    ? {
+        attackSpeed:
+          manualSpellbook === undefined
+            ? SPELL_CAST_SPEED
+            : getSpellCastSpeed(player.equipment.weapon, manualSpellbook, 'manual'),
+        attackRange: DEFAULT_SPELL_ATTACK_RANGE,
+      }
+    : (deps.combatParamOverrides ?? getPlayerEffectiveCombatParams(player));
   return (
     deps.encounterRules?.modifyPlayerCombatParams?.(params, {
       tick: deps.world.tick,
@@ -187,42 +156,20 @@ function twinflameWeaknessAutocast(
 }
 
 /**
- * What the player's own weapon state changes about its attack: Zorya's flow's buffed attacks come
- * every 2 ticks, and a firing special that `withoutLongrangeRange` loses Longrange's +2 tiles.
- */
-function withWeaponStateParams(
-  player: PlayerActor,
-  params: EffectiveCombatParams,
-  firingSpecial: SpecialAttackDef | undefined,
-): EffectiveCombatParams {
-  const withoutLongrange = firingSpecial?.withoutLongrangeRange === true && selectedCombatStyle(player) === 'Longrange';
-  const buffed = isZoryasTome(player.equipment.weapon) && hasZoryasFlow(player.zoryasFlow);
-  if (!withoutLongrange && !buffed) return params;
-  return {
-    ...params,
-    ...(buffed ? { attackSpeed: ZORYAS_FLOW_ATTACK_SPEED } : {}),
-    ...(withoutLongrange ? { attackRange: params.attackRange - LONGRANGE_RANGE_BONUS } : {}),
-  };
-}
-
-const LONGRANGE_RANGE_BONUS = 2;
-
-/**
  * What the toggled special does on the player's next attack on `npc`, decided without spending:
  * - `fire`, with the energy left once it is spent at launch;
  * - `held`: armed and unspent through an attack it does not ride on, every manual spell and any
  *   attack of a type other than its `attackType`, waiting for its own. Only Condemn, a powered
  *   special, casts its own spell in place of whatever attack was chosen, a manual spell included;
- * - `ordinary`: none armed, or refused (target, equipment, a dying target) or unaffordable. The
+ * - `ordinary`: none armed, or refused (target, a dying target) or unaffordable. The
  *   attack is an ordinary one and the toggle drops.
- * Reach, the engine's walk and the attack all read it, so only a special that fires changes reach.
  */
-export type SpecialAttackDecision =
+type SpecialAttackDecision =
   | { readonly kind: 'fire'; readonly def: SpecialAttackDef; readonly energyAfter: SpecialAttackState }
   | { readonly kind: 'held' }
   | { readonly kind: 'ordinary' };
 
-export function decideSpecialAttack(
+function decideSpecialAttack(
   player: PlayerActor,
   npc: NpcActor,
   deps: Pick<PlayerAutoAttackDeps, 'world' | 'encounterRules'>,
@@ -236,10 +183,6 @@ export function decideSpecialAttack(
   // An ineligible target refuses the special outright rather than firing an inert one: no energy is
   // spent and an ordinary attack is made. See `SpecialAttackDef.targetAttribute`.
   if (def.targetAttribute !== undefined && !npc.formulaStats?.attributes?.includes(def.targetAttribute)) {
-    return ORDINARY_ATTACK;
-  }
-  // Refused the same way without the equipment it needs (Break Shackles' Blue Moon set).
-  if (def.requiredEquipment !== undefined && !wearsRequiredEquipment(player.equipment, def.requiredEquipment)) {
     return ORDINARY_ATTACK;
   }
   // Only the manual spell itself reaches an NPC on its kill tick; a weapon special does not.
@@ -305,13 +248,11 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
 
   const styleIndex = player.selectedAttackStyleIndex;
   const manualCastSpell = player.manualCastSpell;
-  // Decided once, before reach; the energy is spent only once the attack launches.
-  const special = decideSpecialAttack(player, npc, deps);
   const {
     attackSpeed: effectiveSpeed,
     attackRange: effectiveRange,
     meleeReach,
-  } = resolvePlayerAttackParams(player, deps, special);
+  } = resolvePlayerAttackParams(player, deps);
 
   if (!isInAttackRange(player.position, npc.position, npc.size, effectiveRange, true, meleeReach)) {
     return;
@@ -328,6 +269,8 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     return;
   }
 
+  // The energy is spent only once the attack launches.
+  const special = decideSpecialAttack(player, npc, deps);
   const specDef = special.kind === 'fire' ? special.def : undefined;
   const isSpecAttack = specDef !== undefined;
 
@@ -550,19 +493,11 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
   if (!manualCastSpell && isSoulreaperAxe(player.equipment.weapon)) {
     player.soulreaper = afterSoulreaperAttack(player.soulreaper, deps.world.tick, isSpecAttack);
   }
-  if (!manualCastSpell && formulaStyle === 'magic' && isZoryasTome(player.equipment.weapon)) {
-    player.zoryasFlow = afterZoryasTomeAttack(player.zoryasFlow, deps.world.tick, {
-      isSpecialAttack: isSpecAttack,
-      successful:
-        primaryResult.hits[0]?.accurate === true &&
-        deps.encounterRules?.validateAttack?.(finalKind, npc.id, encounterCtx) !== false,
-    });
-  }
   if (weaponMotion === 'right' || weaponMotion === 'left') player.ascensionCrossbowSide = weaponMotion;
 
   const launchEffects = isSpecAttack ? specDef?.onFireEffects : undefined;
 
-  const launched = launchPlayerAttack({
+  launchPlayerAttack({
     player,
     target: npc,
     deps,
@@ -586,19 +521,6 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     ...(ricochet === undefined || ricochet.flights.length === 0 ? {} : { ricochets: ricochet.flights }),
     ...(weaponMotion === undefined ? {} : { weaponMotion }),
   });
-  if (launched && formulaStyle === 'magic' && !isSpecAttack) {
-    rollFrostweaverAfterCast({
-      player,
-      target: npc,
-      deps,
-      spellId,
-      castLanded:
-        primaryResult.hits[0]?.accurate === true &&
-        deps.encounterRules?.validateAttack?.(finalKind, npc.id, encounterCtx) !== false,
-      outgoingDamageMultiplier,
-      random,
-    });
-  }
 }
 
 /** Every NPC an attack hits, the primary first, and how the others roll. */

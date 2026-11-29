@@ -410,11 +410,6 @@ const TRIDENT_WEAPONS = weaponFamily(11905, 11907, 22288, 12899, 22292);
 const SANGUINESTI_CAST = MAGIC_SHADOW;
 const SANGUINESTI_IMPACT = 1460;
 const SANGUINESTI_WEAPONS = weaponFamily(22323);
-/**
- * Swarm sends no server sound of its own, observed in game (community encounter recordings), so it
- * must not fall through to the bow's shot sound. docs/research/webweaver-bow.md#visuals-and-sounds.
- */
-const WEBWEAVER_BOW_WEAPONS = weaponFamily(27655);
 const DRAGON_CLAWS_WEAPONS = weaponFamily(13652, 20784);
 const SPEC_SOUND_GODSWORD_WEAPONS = weaponFamily(11802, 20368, 11804, 20370, 11806, 20372, 11808, 20374);
 const WHIP_WEAPONS = weaponFamily(4151, 12773, 12774, 26482, 12006, 26484);
@@ -462,11 +457,8 @@ const BONE_DAGGER_WEAPONS: ReadonlySet<number> = new Set(BONE_DAGGER_IDS);
  * graphics has frame sounds in the pinned cache, and no other player's attack sends any of these
  * as an area sound. docs/research/fractured-archive-weapons.md.
  * - Obligator Thrust: `tfa_obligator_multihit_prep_01` at 11, `_multihit_magic_stretch_01` at 26 and
- *   `_multihit_metal_impact_01` at 30, with either body type's clip. The uncharged Thrust is not
- *   observed and assumed to sound the same.
+ *   `_multihit_metal_impact_01` at 30, with either body type's clip.
  * - Obligator Smash: `tfa_obligator_attack_prep_02` at 6 and `_attack_whoosh_01` at 30.
- * - Zorya's tome: `tfa_zaryas_tome_book_standard_attack_projectile_01` at 0, and the special's
- *   `_special_attack_projectile_01` at 0.
  * - Ascension crossbows: `tfa_ascension_crossbow_proj_01` at 0 on right and left shots, instead of the
  *   crossbows' shared 2695.
  */
@@ -479,10 +471,7 @@ const OBLIGATOR_SMASH = [
   { id: 12652, delayCycles: 6 },
   { id: 12653, delayCycles: 30 },
 ];
-const OBLIGATOR_WEAPONS = weaponFamily(34715, 34717);
-const ZORYAS_TOME_ATTACK = 12662;
-const ZORYAS_TOME_SPEC = 12661;
-const ZORYAS_TOME_WEAPONS = weaponFamily(34725);
+const OBLIGATOR_WEAPONS = weaponFamily(34715);
 const ASCENSION_CROSSBOWS_ATTACK = 12648;
 const ASCENSION_CROSSBOWS_WEAPONS = weaponFamily(34681);
 
@@ -512,9 +501,6 @@ const STYLE_ATTACK_SOUNDS: Record<number, Partial<Record<AttackKind, number>>> =
   24551: SLASH_SWORD_STYLE_SOUNDS,
   22978: { melee_stab: 2562, melee_slash: 2524, melee_crush: 2555 }, // Dragon hunter lance, 703-715
   11824: { melee_stab: 2562, melee_slash: 2556, melee_crush: 2555 }, // Zamorakian spear, 726-738
-  // Blue Moon spear: never observed swinging; assumed to sound like the Zamorakian spear whose clips it
-  // takes (`weaponAnimations.ts`). docs/research/blue-moon-spear.md.
-  28988: { melee_stab: 2562, melee_slash: 2556, melee_crush: 2555 },
   11920: { melee_stab: 2498, melee_crush: 2497 }, // Dragon pickaxe, 1074-1089
   // The soulreaper/fang/warhammer/axe/halberd/trident capture's, by tick.
   28338: { melee_slash: 1321, melee_crush: 1316 }, // Soulreaper axe, 440-467
@@ -750,14 +736,11 @@ function resolvePlayerAttackSound(event: GameEvent): SoundRuleValue | null {
       if (ARKAN_BLADE_WEAPONS.has(weaponId)) return ARKAN_BLADE_SPEC;
       if (DRAGON_DAGGER_WEAPONS.has(weaponId)) return DRAGON_DAGGER_SPEC;
       if (BONE_DAGGER_WEAPONS.has(weaponId)) return BONE_DAGGER_SPEC;
-      if (ZORYAS_TOME_WEAPONS.has(weaponId)) return ZORYAS_TOME_SPEC;
       if (SILENT_SPEC_WEAPONS.has(weaponId)) return null;
-      if (WEBWEAVER_BOW_WEAPONS.has(weaponId)) return null;
     }
 
     // Specs replace the normal swing; style mappings precede weapon-only mappings.
     if (OBLIGATOR_WEAPONS.has(weaponId)) return event.weaponMotion === 'smash' ? OBLIGATOR_SMASH : OBLIGATOR_THRUST;
-    if (ZORYAS_TOME_WEAPONS.has(weaponId)) return ZORYAS_TOME_ATTACK;
     if (ASCENSION_CROSSBOWS_WEAPONS.has(weaponId)) return ASCENSION_CROSSBOWS_ATTACK;
     const styleSound = resolveStyleAttackSound(weaponId, event.attackKind);
     if (styleSound !== undefined) {
@@ -859,8 +842,6 @@ const PLAYER_ATTACK_PRELOAD_IDS: number[] = [
   BONE_DAGGER_SPEC,
   ...OBLIGATOR_THRUST.map((sound) => sound.id),
   ...OBLIGATOR_SMASH.map((sound) => sound.id),
-  ZORYAS_TOME_ATTACK,
-  ZORYAS_TOME_SPEC,
   ASCENSION_CROSSBOWS_ATTACK,
   TRIDENT_IMPACT,
   ...[...Object.values(STYLE_ATTACK_SOUNDS), POLEARM_STYLE_SOUNDS].flatMap((byKind) =>

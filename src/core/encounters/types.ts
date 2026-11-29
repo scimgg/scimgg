@@ -274,10 +274,9 @@ export interface EncounterContext {
    * the interaction), it ends the queued walk and the interaction: the player takes no step toward
    * this tick's walk target and `didLastTickDiscardWalkTarget` reports it, so the caller drops it;
    * a fresh click next tick walks again. The renderer snaps rather than slides. Inputs already
-   * processed this tick, timers, prayers, the inventory and pending hits are untouched, and it does
-   * not lock the player's actions; only Zorya's flow's stored attacks are lost, as on any teleport.
-   * Call it before the player band (an NPC-band hook) so this tick's player turn starts from the new
-   * tile.
+   * processed this tick, timers, prayers, the inventory and pending hits are untouched, and it
+   * does not lock the player's actions. Call it before the player band (an NPC-band hook) so this
+   * tick's player turn starts from the new tile.
    */
   teleportPlayer: (position: Coordinate, facing: number) => void;
   /**

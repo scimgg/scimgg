@@ -4,7 +4,6 @@ import { getEquipmentCombatBaseId } from '../../../../../data/equipmentCombatFam
 import { findWeaponCategoryKey } from '../../../../../types/attackStyles';
 import { createEmptyStats } from '../../../../../types/equipmentStats';
 import { createDefaultTimers } from '../../../../../types/playerState';
-import { ordinaryPoisonDamage } from '../../../../timers';
 import { BURN_PERIOD_TICKS } from '../../../burnStacks';
 import { hitChance } from '../../../formulas';
 import { projectFirstPartyPlayerAttack } from '../../firstPartyPlayerAttack';
@@ -578,7 +577,7 @@ describe('the attack a special rides on', () => {
   // Death and Condemn are outside the rule.
   it('is declared for every special whose weapon category attacks by range or magic', () => {
     const RANGED = new Set(['bow', 'crossbow', 'thrown', 'chinchompa']);
-    const MAGIC = new Set(['staff', 'powered_staff', 'powered_book']);
+    const MAGIC = new Set(['staff', 'powered_staff']);
     for (const [id, def] of Object.entries(SPECIAL_ATTACK_REGISTRY)) {
       const category =
         findWeaponCategoryKey(Number(id)) ??
@@ -735,24 +734,5 @@ describe('ranged specials: Armadyl Eye, Evoke and Division', () => {
       graphicId,
       postHitEffects: [{ effect: 'drain_defence_by_magic', targetMagicLevelRatio: { numerator: 1, denominator: 8 } }],
     });
-  });
-});
-
-describe('Webweaver bow (27655) — Swarm', () => {
-  it('costs 50%, plays its own clip and graphic, and may poison each hit from 4 damage', () => {
-    // RuneLite gameval AnimationID.HUMAN_SPECIAL01_WEBWEAVER and SpotanimID.FX_WEBWEAVER01_LAUNCH_SPOTANIM.
-    const swarm = getSpecialAttackDef(27655);
-    expect(swarm).toEqual({
-      energyCost: 50,
-      attackType: 'range',
-      profile: 'swarm',
-      animationId: 9964,
-      graphicId: 2354,
-      postHitEffects: [{ effect: 'poison', severity: 20, chancePercent: 12.5 }],
-    });
-    const poison = swarm?.postHitEffects?.[0];
-    expect(poison?.effect === 'poison' && ordinaryPoisonDamage(poison.severity)).toBe(4);
-    // Uncharged, the bow cannot fire, so it has no special.
-    expect(hasSpecialAttack(27652)).toBe(false);
   });
 });

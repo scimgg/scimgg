@@ -1,7 +1,6 @@
 import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS, forEachId } from '../../../../data/daggers';
 import { getEquipmentCombatBaseId } from '../../../../data/equipmentCombatFamilies';
 import { SpotAnimID } from '../../../../rs/config/spotanimtype/SpotAnimID';
-import { BLUE_MOON_ARMOUR } from '../blueMoonSet';
 import type { SpecialAttackDef, SpecialAttackEffect, SpecialAttackRegistry } from './types';
 
 const ELDER_MAUL_SPECIAL_ATTACK = {
@@ -251,20 +250,6 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // VOIDWAKER
   27690: VOIDWAKER_SPECIAL,
 
-  // BLUE_MOON_SPEAR — Break Shackles: 50% energy, the full Blue Moon set required (/w/Blue_Moon_spear
-  // § Special attack, rev 15355018). "After dealing damage, the binding effects are removed from the
-  // target" (/w/Special_attacks, rev 15410960); its bind-scaled accuracy and damage are in
-  // `playerAttackProfileSelection.ts`. A melee special: it "uses the Fend animation", which is the
-  // spear's crush clip (`weaponAnimations.ts`). No public source names a graphic or sound for it.
-  // docs/research/blue-moon-spear.md.
-  28988: {
-    energyCost: 50,
-    requiredEquipment: BLUE_MOON_ARMOUR,
-    profile: 'breakShackles',
-    animationId: 1710,
-    postHitEffects: [{ effect: 'unbind' }],
-  },
-
   // DAWNBRINGER — Pulsate: 35% energy, a guaranteed 75-150 that gear, prayer and Magic do not move
   // (/w/Dawnbringer § Special attack, rev 15235020; /w/Special_attacks, rev 15410960). Observed in game
   // (community encounter recordings): 1167 on 17/17 Pulsates and a 35% drop on all 6 whose energy is
@@ -350,23 +335,6 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // Armadyl Eye: 50% energy (/w/Armadyl_crossbow § Special attack, rev 15403140); its doubled
   // accuracy and bolt chance are in `playerAttackProfileSelection.ts`.
   11785: { energyCost: 50, attackType: 'range', profile: 'armadylEye', animationId: 7552 },
-  // ZORYAS_TOME — Zorya's flow: 50% energy; its accuracy, damage and buff are in
-  // `playerAttackProfileSelection.ts` and `zoryasFlow.ts` (/w/Zorya's_tome § Special attack, rev
-  // 15405627), and "The initial hit of Zorya's Flow does not benefit from the +2 attack range of the
-  // Longrange attack style" (the page's bug note, which also covers a special cast while empowered).
-  // TFA_HUMAN_ZORYA_TOME_SPECIAL_ATTACK (RuneLite gameval, commit 31bc6440), observed in game (community
-  // encounter recordings), as is its 50% drop. Its graphic and projectile are Zorya's flow's visuals in
-  // `weaponCombatVisuals.ts`. The special itself takes the tome's 3 ticks (observed: the next cast never
-  // comes sooner); that it keeps 3 ticks while buffed is a simulator reading (`zoryasFlow.ts`).
-  // Counts: docs/research/fractured-archive-weapons.md.
-  34725: {
-    energyCost: 50,
-    attackType: 'magic',
-    profile: 'zoryasFlow',
-    animationId: 15140,
-    attackSpeedOverride: 3,
-    withoutLongrangeRange: true,
-  },
   // Zaryte crossbow: Evoke, 75% energy (/w/Zaryte_crossbow § Special attack, rev 15382611). No public
   // source names a special player animation, so the ordinary shot's plays.
   26374: { energyCost: 75, attackType: 'range', profile: 'evoke' },
@@ -382,22 +350,6 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     animationId: 10914,
     graphicId: 2725,
     postHitEffects: [DIVISION_DRAIN],
-  },
-
-  // Webweaver bow: Swarm, 50% energy, four hits that "can inflict poison, starting at four damage"
-  // (/w/Webweaver_bow § Special attack, rev 15309891); its damage is `playerAttackProfileSelection.ts`'s.
-  // Severity 20 starts at 4 (/w/Poison § Weapon poisoning, rev 15409179). The wiki gives no chance, so
-  // each damaging hit takes the page's ranged one, "1/8 for ranged" (Mod Ash), a simulator policy.
-  // Visuals: RuneLite gameval AnimationID.HUMAN_SPECIAL01_WEBWEAVER = 9964 and
-  // SpotanimID.FX_WEBWEAVER01_LAUNCH_SPOTANIM = 2354 (commit 31bc6440); observed in game (community
-  // encounter recordings) on 7/7 specs, the graphic at height 0, with no projectile and no sound.
-  27655: {
-    energyCost: 50,
-    attackType: 'range',
-    profile: 'swarm',
-    animationId: 9964,
-    graphicId: 2354,
-    postHitEffects: [{ effect: 'poison', severity: 20, chancePercent: 12.5 }],
   },
 
   12926: {

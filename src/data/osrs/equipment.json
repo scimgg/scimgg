@@ -39719,28 +39719,10 @@
   },
   {
     "ids": [
-      34717
-    ],
-    "name": "Obligator (uncharged)",
-    "version": "Uncharged",
-    "slot": "2h",
-    "category": "Extending Chain Mace"
-  },
-  {
-    "ids": [
       34725
     ],
     "name": "Zorya's tome",
     "version": "Charged",
-    "slot": "2h",
-    "category": "Powered Book"
-  },
-  {
-    "ids": [
-      34727
-    ],
-    "name": "Zorya's tome (uncharged)",
-    "version": "Uncharged",
     "slot": "2h",
     "category": "Powered Book"
   }

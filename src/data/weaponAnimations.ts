@@ -199,10 +199,6 @@ const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
   // 445 pose sets of the Blazing blowpipe in 65 recordings and 43 of the Toxic in 6. The Blazing one
   // shares this row through its combat family; its swing is its own (`weaponCombatVisuals.ts`).
   12926: { ...STAFF_ANIMS, attack: 5061 },
-  // Webweaver bow: the generated table has the uncharged bow's set only (27652: default poses, main
-  // attack 426, RuneLite gameval AnimationID.HUMAN_BOW). The charged bow's ordinary shot was never
-  // observed and is assumed to swing the same.
-  27655: { ...DEFAULT_ANIMATION_SET, attack: 426 },
 
   // Elder maul (21003) — the 'blunt' category has no attack anim and its generated
   // attackStyle1 is -1, so without this row the swing falls back to the unarmed punch.
@@ -272,22 +268,8 @@ const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
   // recordings) in this order: idle, idle turn, walk, walk back, strafes, run, and the block. The
   // swings, which differ by `WeaponMotion`, are in `weaponCombatVisuals.ts`.
   // docs/research/fractured-archive-weapons.md.
-  // Obligator: OBLIGATOR_{READY,WALK_F,WALK_B,RUN_F} and _DEF. The uncharged one is not observed and
-  // assumed to move as the charged one.
+  // Obligator: OBLIGATOR_{READY,WALK_F,WALK_B,RUN_F} and _DEF.
   34715: OBLIGATOR_ANIMS,
-  34717: OBLIGATOR_ANIMS,
-  // Zorya's tome: ZORYA_TOME_{READY,WALK_F,WALK_B,RUN} and _DEFEND.
-  34725: {
-    idle: 15135,
-    walk: 15136,
-    run: 15138,
-    walkBack: 15137,
-    turnLeft: 15136,
-    turnRight: 15136,
-    turn180: 15136,
-    attack: 15139,
-    block: 15141,
-  },
   // Ascension crossbows: ASCENSION_CROSSBOW_{READY,WALK_F,RUN}, walking back and turning on the default
   // clips; no block clip of their own, so they block with the unarmed 424.
   34681: {
@@ -300,19 +282,6 @@ const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
     turn180: 823,
     attack: 15116,
     block: 424,
-  },
-
-  // Blue Moon spear — the Zamorakian spear's poses, observed in game (community encounter recordings):
-  // 51 pose sets in 1 recording. Its melee swings are not observed; see STYLE_ATTACK_ANIMATIONS.
-  28988: {
-    idle: 1713,
-    walk: 1703,
-    run: 1707,
-    walkBack: 1704,
-    turnLeft: 1706,
-    turnRight: 1705,
-    turn180: 1702,
-    attack: 1711,
   },
 
   // Dragon and bone daggers — the default poses, not the stab_sword category's 809 idle, and the
@@ -401,9 +370,6 @@ const STYLE_ATTACK_ANIMATIONS: Record<number, Partial<Record<AttackKind, number>
 
   // Zamorakian spear — zamorakspear stab / slash / lunge, the "lunge" clip on Pound (726-738).
   11824: { melee_stab: 1711, melee_slash: 1712, melee_crush: 1710 },
-  // Blue Moon spear — never observed swinging; assumed to be the Zamorakian spear's, whose poses it
-  // shares (a simulator policy, docs/research/blue-moon-spear.md). Break Shackles plays Fend's clip.
-  28988: { melee_stab: 1711, melee_slash: 1712, melee_crush: 1710 },
 
   // Dragon pickaxe — human_blunt_pound on Spike, Impale and Block; human_blunt_spike on Smash (1074-1089).
   11920: { melee_stab: 401, melee_crush: 400 },
@@ -564,7 +530,6 @@ const WEAPON_BLOCK_ANIMATIONS: Record<number, number> = {
   24422: 420, // Nightmare staff, human_stafforb_block: 4 in 2
   22978: 420, // Dragon hunter lance, human_stafforb_block: 4 in 2
   21006: 415, // Kodai wand, human_staff_block: 10 in 4
-  28988: 415, // Blue Moon spear, human_staff_block: 9 in 1
   13263: 1666, // Abyssal bludgeon, slayer_granite_maul_defend: 245 in 21
   22325: 435, // Scythe of vitur, human_scythe_block: 116 in 3
   21003: 7517, // Elder maul, human_elder_maul_block: 48 in 12

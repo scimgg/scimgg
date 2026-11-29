@@ -587,9 +587,6 @@ describe('coreAudioRules', () => {
     { what: 'Dragon halberd Jab', weaponId: 3204, attackKind: 'melee_stab', expected: 2562 },
     { what: 'Dragon halberd (cr) Swipe', weaponId: 28049, attackKind: 'melee_slash', expected: 2524 },
     { what: 'Rune halberd Swipe', weaponId: 3202, attackKind: 'melee_slash', expected: 2524 },
-    // Never observed: assumed the Zamorakian spear's (docs/research/blue-moon-spear.md).
-    { what: 'Blue Moon spear Jab', weaponId: 28988, attackKind: 'melee_stab', expected: 2562 },
-    { what: 'Blue Moon spear Fend', weaponId: 28988, attackKind: 'melee_crush', expected: 2555 },
   ] as const)('plays the captured swing sound for $what', ({ weaponId, attackKind, expected }) => {
     const player = createPlayer();
     const event: GameEvent = {
@@ -1050,27 +1047,6 @@ describe('coreAudioRules', () => {
     player.onEvents([event], [10, 16]);
 
     expect(mockAudioEngine.play.mock.calls.map(([id]) => id)).toEqual(expected);
-  });
-
-  it('keeps Swarm silent', () => {
-    // Observed in game (community encounter recordings): no sound attributable to 7/7 specs.
-    const player = createPlayer();
-    const event: GameEvent = {
-      type: 'attack_started',
-      eventId: 67,
-      tick: 0,
-      sourceId: 'player',
-      targetId: 'leviathan',
-      style: 'range',
-      attackKind: 'range_arrow',
-      weaponId: 27655,
-      usingSpecialAttack: true,
-      impactDelayTicks: 2,
-    };
-
-    player.onEvents([event], [10, 16]);
-
-    expect(mockAudioEngine.play).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -1794,19 +1770,6 @@ describe('coreAudioRules', () => {
       ],
     },
     {
-      what: 'uncharged Obligator Thrust',
-      weaponId: 34717,
-      style: 'melee',
-      attackKind: 'melee_crush',
-      weaponMotion: 'thrust',
-      spec: false,
-      expected: [
-        [12657, 220],
-        [12654, 520],
-        [12655, 600],
-      ],
-    },
-    {
       what: 'Obligator Smash',
       weaponId: 34715,
       style: 'melee',
@@ -1817,22 +1780,6 @@ describe('coreAudioRules', () => {
         [12652, 120],
         [12653, 600],
       ],
-    },
-    {
-      what: "Zorya's tome",
-      weaponId: 34725,
-      style: 'magic',
-      attackKind: 'magic_shadow',
-      spec: false,
-      expected: [[12662, undefined]],
-    },
-    {
-      what: "Zorya's flow",
-      weaponId: 34725,
-      style: 'magic',
-      attackKind: 'magic_shadow',
-      spec: true,
-      expected: [[12661, undefined]],
     },
     {
       what: 'left ascension crossbow',
@@ -1878,7 +1825,6 @@ describe('coreAudioRules', () => {
     { what: 'ascension crossbows', weaponId: 34681, weaponMotion: 'right' },
     { what: 'charged Tonalztics of Ralos', weaponId: 28922 },
     { what: 'Trident of the seas', weaponId: 11907 },
-    { what: "Zorya's tome", weaponId: 34725 },
     { what: 'crossbow', weaponId: 9185 },
   ] as const)('sounds a manual Fire Wave from the $what as the spell alone', ({ weaponId, ...rest }) => {
     const player = createPlayer();

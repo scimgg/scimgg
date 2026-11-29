@@ -306,56 +306,23 @@ describe.skipIf(skipWithoutRealCache('pinned'))('wiki bonuses against the pinned
     [33631, { attackStab: 0, attackSlash: 0, attackCrush: 80, meleeStrength: 56, attackSpeed: 4, attackRange: 1 }],
     // /w/Sulphur_blades (rev 15192275): +11 stab, +72 slash, +64 strength, speed 4.
     [29084, { attackStab: 11, attackSlash: 72, attackCrush: 0, meleeStrength: 64, attackSpeed: 4, attackRange: 1 }],
-    // /w/Blue_Moon_spear (rev 15355018): +70 stab, +62 slash and crush, +30 magic, +71 strength, 5% magic
-    // damage, speed 5, range 1.
-    [
-      28988,
-      {
-        attackStab: 70,
-        attackSlash: 62,
-        attackCrush: 62,
-        attackMagic: 30,
-        meleeStrength: 71,
-        magicDamage: 5,
-        attackSpeed: 5,
-        attackRange: 1,
-      },
-    ],
     // /w/Dawnbringer (rev 15235020): +25 magic, +15 magic defence, speed 4. Its infobox range of 7 is
     // not the cache's 10, which is what the simulator reads (docs/research/dawnbringer.md).
     [22516, { attackMagic: 25, defenceMagic: 15, magicDamage: 0, attackSpeed: 4, attackRange: 10 }],
-    // /w/Obligator (rev 15416856), charged and uncharged alike.
-    ...[34715, 34717].map(
-      (id) =>
-        [
-          id,
-          {
-            attackStab: 22,
-            attackSlash: -8,
-            attackCrush: 120,
-            defenceSlash: 16,
-            defenceMagic: 3,
-            defenceRanged: 8,
-            meleeStrength: 40,
-            prayer: 3,
-            attackSpeed: 5,
-            attackRange: 1,
-          },
-        ] as const,
-    ),
-    // /w/Zorya's_tome (rev 15405627). Its uncharged copy's +2 prayer is not in the cache, which gives 0.
+    // /w/Obligator (rev 15416856).
     [
-      34725,
+      34715,
       {
-        attackMagic: 45,
-        defenceStab: 1,
-        defenceSlash: 5,
-        defenceCrush: 5,
-        defenceMagic: 10,
-        magicDamage: 15,
-        prayer: 2,
-        attackSpeed: 3,
-        attackRange: 7,
+        attackStab: 22,
+        attackSlash: -8,
+        attackCrush: 120,
+        defenceSlash: 16,
+        defenceMagic: 3,
+        defenceRanged: 8,
+        meleeStrength: 40,
+        prayer: 3,
+        attackSpeed: 5,
+        attackRange: 1,
       },
     ],
     // /w/Ascension_crossbows (rev 15411492) and the bolts' pages: +53 for the plain bolts, +58 the rest.

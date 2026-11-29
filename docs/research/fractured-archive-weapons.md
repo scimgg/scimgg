@@ -6,9 +6,11 @@ names are from RuneLite (BSD-2-Clause), `runelite-api/src/main/java/net/runelite
 commit `31bc6440d20f26b0df355491bf03e6b20d78d77e`. Values marked **observed** are observed in game
 (community encounter recordings; see
 [the evidence doc](./weapon-wiki-gameval-evidence.md#community-encounter-recordings)), with counts;
-sounds are counted only on the recording's own player. All three weapons are accepted with
-limitations (`WEAPON_VERIFICATION_LIMITATIONS` in `src/data/equipmentVerification.ts`). The cache
-stats below are checked against the wiki by `src/types/__tests__/equipmentStats.test.ts`.
+sounds are counted only on the recording's own player. The Obligator and the ascension crossbows are
+accepted with limitations (`WEAPON_VERIFICATION_LIMITATIONS` in `src/data/equipmentVerification.ts`),
+and their cache stats are checked against the wiki by `src/types/__tests__/equipmentStats.test.ts`.
+Zorya's tome is not implemented (see its section). The uncharged Obligator and the uncharged tome
+are left out of the catalog (`EXCLUDED_EQUIPMENT_IDS` in `scripts/sync-osrs-data.ts`).
 
 Each weapon has body type A and body type B (`_FEMALE`) clips and graphics. The player model renders
 body type A, so only those are drawn, as for the Arkan blade's special graphic. The recordings show
@@ -48,7 +50,7 @@ In the simulator (`src/core/combat/player/obligator.ts`):
   NPCs with a tile in those three tiles are picked, nearest first. Each rolls its own accuracy and
   damage against its own defences and tiles in range. Single-combat encounters (`multiCombat: false`) get no
   pierce. The secondaries never consume a one-shot guaranteed maximum.
-- Charges are not tracked: the charged id is always charged.
+- Charges are not tracked: the charged id is always charged. The uncharged Obligator is not offered.
 
 **Observed**, body type A ids by gameval name:
 
@@ -75,6 +77,9 @@ The weapon motion on the `attack_started` event (`WeaponMotion`, `thrust` or `sm
 graphic and sound, because both styles are crush.
 
 ## Zorya's tome
+
+Not implemented yet; removed from the simulator pending a better implementation. The notes below
+describe the removed implementation and stay as research.
 
 From [/w/Zorya's_tome](https://oldschool.runescape.wiki/w/Zorya%27s_tome) (rev 15405627):
 
@@ -191,10 +196,11 @@ shots, on either side, in place of the crossbows' shared 2695.
   never stops for one.
 - **Obligator splats.** The recordings occasionally show a second small hitsplat on a Thrust target,
   and 2–3 targets hit. The simulator makes one hitsplat per target, as the wiki describes.
-- **Uncharged Obligator.** It is not observed, and is assumed to swing and sound as the charged one.
-- **Zorya's flow edge cases.** These are the readings listed above: a special while buffed, a missed
-  special, and expiry.
-- **The tome's max hit at very low Magic.** The page gives only the formula; 0 below 30 Magic is the
-  simulator's floor.
-- **Scripted teleports.** Whether the game's forced moves (the Zuk intro's) clear the buff is not
-  established; the wiki's plain "Teleporting" is read to include them.
+- **Uncharged Obligator.** It is not observed, so it is not offered.
+- **Zorya's tome**, for a future implementation:
+  - **Zorya's flow edge cases.** These are the readings listed above: a special while buffed, a
+    missed special, and expiry.
+  - **The tome's max hit at very low Magic.** The page gives only the formula; 0 below 30 Magic was
+    the removed implementation's floor.
+  - **Scripted teleports.** Whether the game's forced moves (the Zuk intro's) clear the buff is not
+    established; the wiki's plain "Teleporting" was read to include them.

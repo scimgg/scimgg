@@ -1141,10 +1141,8 @@ async function runWeaponCatalogFights(): Promise<void> {
 
 /**
  * Fires the weapon's special as a player would: on a style it rides on (`specialRidesOnAttack`),
- * since it waits armed through any other, and wearing the equipment it needs (`requiredEquipment`,
- * Break Shackles' Blue Moon set), without which it is refused. Only an unsupported special (no
- * `profile`) may have no such style, on a weapon without a category of ours, which punches.
- * Afterwards the weapon is worn alone again.
+ * since it waits armed through any other. Only an unsupported special (no `profile`) may have no
+ * such style, on a weapon without a category of ours, which punches.
  */
 async function fightSpecial(
   session: EncounterSession,
@@ -1162,12 +1160,7 @@ async function fightSpecial(
     scenario.confirm(`${what}: no style for the unsupported special to ride on, so it never launches`);
     return;
   }
-  const required = Object.fromEntries(
-    Object.entries(special.requiredEquipment ?? {}).map(([slot, ids]) => [slot, ids?.[0]]),
-  ) as Partial<PlayerEquipment>;
-  session.engine.setEquipment({ ...required, weapon: weaponId });
   await fightBoss(session, { special: true, styleIndex }, scenario, what);
-  session.engine.setEquipment({ weapon: weaponId });
 }
 
 /** Dragon dart: loads the blowpipe for any representative that is one. */

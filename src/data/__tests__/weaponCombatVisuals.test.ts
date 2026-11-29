@@ -301,7 +301,6 @@ describe("the Fractured Archive's weapon visuals", () => {
   // RuneLite gameval names (commit 31bc6440), observed in game (community encounter recordings).
   it.each([
     { what: 'charged Thrust', weaponId: 34715, motion: 'thrust', attackAnimation: 15123, castSpotanim: 4423 },
-    { what: 'uncharged Thrust', weaponId: 34717, motion: 'thrust', attackAnimation: 15123, castSpotanim: 4424 },
     { what: 'unsided Obligator swing', weaponId: 34715, motion: undefined, attackAnimation: 15123, castSpotanim: 4423 },
     { what: 'Smash', weaponId: 34715, motion: 'smash', attackAnimation: 15122, castSpotanim: -1 },
   ] as const)('draws the Obligator $what', ({ weaponId, motion, attackAnimation, castSpotanim }) => {
@@ -310,24 +309,6 @@ describe("the Fractured Archive's weapon visuals", () => {
       castSpotanim,
       castSpotanimHeight: 0,
       projectileId: -1,
-    });
-  });
-
-  it.each([
-    { special: false, attackAnimation: 15139, castSpotanim: 4433, projectileId: 4427 },
-    { special: true, attackAnimation: 15140, castSpotanim: 4432, projectileId: 4428 },
-  ])("draws Zorya's tome (special $special)", ({ special, attackAnimation, castSpotanim, projectileId }) => {
-    expect(getWeaponCombatVisuals(34725, undefined, special)).toEqual({
-      attackAnimation,
-      castSpotanim,
-      castSpotanimHeight: 0,
-      projectileId,
-      projectileStartHeight: 140,
-      projectileEndHeight: 124,
-      projectileSlope: 25,
-      projectileStartDelay: 30,
-      hitSpotanim: -1,
-      hitSpotanimHeight: 0,
     });
   });
 

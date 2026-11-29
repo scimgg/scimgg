@@ -406,14 +406,7 @@ export class CombatSystem {
     attacker: ActorBase,
     target: ActorBase,
     bridge: CombatBridge,
-    options: {
-      readonly acceptKillTickTarget?: boolean;
-      /**
-       * An attack made "without any action delays" (Frostweaver): it neither waits for nor restarts
-       * the attacker's cooldown, so the attack that came before it keeps its own.
-       */
-      readonly outsideCooldown?: boolean;
-    } = {},
+    options: { readonly acceptKillTickTarget?: boolean } = {},
   ): boolean {
     const targetAccepts = options.acceptKillTickTarget === true ? canReceiveKillTickSpell : canReceiveNewAttack;
     if (!this.canAttackerAct(world, attacker) || !targetAccepts(target)) {
@@ -421,7 +414,7 @@ export class CombatSystem {
     }
 
     const currentTick = world.tick;
-    if (options.outsideCooldown !== true && !this.canAttack(currentTick, attacker, bridge)) {
+    if (!this.canAttack(currentTick, attacker, bridge)) {
       return false;
     }
 

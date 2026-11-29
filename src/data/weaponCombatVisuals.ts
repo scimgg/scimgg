@@ -229,25 +229,6 @@ const VENATOR_BOW_VISUALS: WeaponCombatVisuals = {
   sourceName: 'Venator bow',
 };
 
-/**
- * The Webweaver bow's own arrow, which no recording shows, so assumed: RuneLite gameval (commit
- * 31bc6440) SpotanimID.WILD_CAVE_BOW_ARROW_TRAVEL02/_LAUNCH02, flown as every launched arrow here
- * (the Twisted bow's dragon arrow). Why that pair: docs/research/webweaver-bow.md#visuals-and-sounds.
- */
-const WEBWEAVER_BOW_VISUALS: WeaponCombatVisuals = {
-  attackAnimation: 426,
-  castSpotanim: 2283,
-  castSpotanimHeight: 96,
-  projectileId: 2282,
-  projectileStartHeight: 163,
-  projectileEndHeight: 146,
-  projectileSlope: 15,
-  projectileStartDelay: 41,
-  hitSpotanim: -1,
-  hitSpotanimHeight: 0,
-  sourceName: 'Webweaver bow',
-};
-
 /** Looked up by exact id first, then by the family base, so a cosmetic variant can differ. */
 const PACKET_CAPTURED_VISUALS: Record<number, WeaponCombatVisuals> = {
   11905: TRIDENT_OF_THE_SEAS_VISUALS,
@@ -278,7 +259,6 @@ const PACKET_CAPTURED_VISUALS: Record<number, WeaponCombatVisuals> = {
   // 31bc6440). Everything else is the plain bow's shot, which no public source distinguishes.
   30434: { ...VENATOR_BOW_VISUALS, projectileId: 3201, sourceName: 'Echo venator bow' },
   22516: dawnbringerVisuals(1543, 1544, 1545),
-  27655: WEBWEAVER_BOW_VISUALS,
 };
 
 // capture blowpipe-spec-bowfa-attacks-packet-data.txt:65-75.
@@ -399,39 +379,7 @@ const SPECIAL_ATTACK_VISUALS: Readonly<Record<number, WeaponCombatVisuals>> = {
     hitSpotanim: 2908,
     hitSpotanimHeight: 0,
   },
-  // Swarm fires no arrow and has no impact graphic, observed in game (community encounter
-  // recordings): its only graphic is the player's FX_WEBWEAVER01_LAUNCH_SPOTANIM (2354), from the
-  // registry. docs/research/webweaver-bow.md#visuals-and-sounds.
-  27655: { ...WEBWEAVER_BOW_VISUALS, attackAnimation: 9964, castSpotanim: -1, castSpotanimHeight: 0, projectileId: -1 },
 };
-
-/**
- * Zorya's tome, by RuneLite gameval name (commit 31bc6440): TFA_HUMAN_ZORYA_TOME_ATTACK (15139) with
- * VFX_ZORYA_TOME_STANDARD_SPOTANIM (4433) firing VFX_ZORYA_TOME_PROJ (4427), and
- * _SPECIAL_ATTACK (15140) with VFX_ZORYA_TOME_SPEC_SPOTANIM (4432) firing VFX_ZORYA_TOME_SPECIAL_PROJ
- * (4428). Observed in game (community encounter recordings): the graphic at height 0, and the
- * projectiles leave at 30 with heights 140/124 and slope 25; the flight is in `weaponCombatData.ts`,
- * the counts in docs/research/fractured-archive-weapons.md. Body type A's graphics only:
- * the _FEMALE spotanims (4434, 4435) are not drawn. The impact graphics (VFX_ZORYA_TOME_*IMPACT) are
- * left out for want of a height.
- */
-function zoryasTomeVisuals(attackAnimation: number, castSpotanim: number, projectileId: number): WeaponCombatVisuals {
-  return {
-    attackAnimation,
-    castSpotanim,
-    castSpotanimHeight: 0,
-    projectileId,
-    projectileStartHeight: 140,
-    projectileEndHeight: 124,
-    projectileSlope: 25,
-    projectileStartDelay: 30,
-    hitSpotanim: -1,
-    hitSpotanimHeight: 0,
-  };
-}
-const ZORYAS_TOME_ID = 34725;
-const ZORYAS_TOME_VISUALS = zoryasTomeVisuals(15139, 4433, 4427);
-const ZORYAS_FLOW_VISUALS = zoryasTomeVisuals(15140, 4432, 4428);
 
 function meleeMotionVisuals(attackAnimation: number, castSpotanim: number): WeaponCombatVisuals {
   return {
@@ -452,13 +400,11 @@ function meleeMotionVisuals(attackAnimation: number, castSpotanim: number): Weap
  * The Obligator's swings (`WeaponMotion`), body type A's: RuneLite gameval SpotanimID
  * VFX_OBLIGATOR_CHARGED_THRUST_MALE (4423) on the player with every charged Thrust, observed in game
  * (community encounter recordings) at height 0; Smash shows none (docs/research/fractured-archive-weapons.md).
- * The uncharged Thrust's VFX_OBLIGATOR_UNCHARGED_THRUST_MALE (4424) is by name
- * only. The _FEMALE graphics (4425, 4426) are body type B's and not drawn.
+ * The _FEMALE graphics (4425, 4426) are body type B's and not drawn.
  */
 const OBLIGATOR_MOTION_VISUALS: Readonly<Record<number, Readonly<Partial<Record<WeaponMotion, WeaponCombatVisuals>>>>> =
   {
     34715: { thrust: meleeMotionVisuals(15123, 4423), smash: meleeMotionVisuals(15122, -1) },
-    34717: { thrust: meleeMotionVisuals(15123, 4424), smash: meleeMotionVisuals(15122, -1) },
   };
 
 const ASCENSION_CROSSBOWS_ID = 34681;
@@ -504,8 +450,6 @@ function ascensionCrossbowVisuals(
 }
 
 export const HANDWRITTEN_WEAPON_COMBAT_VISUALS: readonly Partial<WeaponCombatVisuals>[] = [
-  ZORYAS_TOME_VISUALS,
-  ZORYAS_FLOW_VISUALS,
   ...Object.values(OBLIGATOR_MOTION_VISUALS).flatMap((byMotion) => Object.values(byMotion)),
   ...[...new Set(ASCENSION_BOLT_PROJECTILES.values())].flatMap((projectileId) => [
     { ...ascensionCrossbowVisuals(undefined, 'right'), projectileId },
@@ -546,7 +490,6 @@ export function getWeaponCombatVisuals(
   const obligatorMotions = OBLIGATOR_MOTION_VISUALS[weaponId];
   if (obligatorMotions) return obligatorMotions[weaponMotion === 'smash' ? 'smash' : 'thrust'];
   if (canonicalWeaponId === ASCENSION_CROSSBOWS_ID) return ascensionCrossbowVisuals(ammoId, weaponMotion);
-  if (canonicalWeaponId === ZORYAS_TOME_ID) return usingSpecialAttack ? ZORYAS_FLOW_VISUALS : ZORYAS_TOME_VISUALS;
   if (usingSpecialAttack) {
     const special = SPECIAL_ATTACK_VISUALS[weaponId] ?? SPECIAL_ATTACK_VISUALS[canonicalWeaponId];
     if (special) return special;

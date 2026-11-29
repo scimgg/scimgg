@@ -156,10 +156,8 @@ describe('weapons with accepted limitations', () => {
       '25882',
       '26374',
       '27610',
-      '27655',
       '28049',
       '28922',
-      '28988',
       '29000',
       '29084',
       '29796',
@@ -168,8 +166,6 @@ describe('weapons with accepted limitations', () => {
       '33631',
       '34681',
       '34715',
-      '34717',
-      '34725',
     ]);
     expect(findEquipmentCatalogItem(29000)?.slot).toBe('weapon');
     expect(VERIFIED_WEAPONS[29000]).toBeUndefined();
@@ -206,8 +202,6 @@ describe('weapons with accepted limitations', () => {
 
   it.each([
     [34715, 'extending_chain_mace'],
-    [34717, 'extending_chain_mace'],
-    [34725, 'powered_book'],
     [34681, 'crossbow'],
   ])("approves the Fractured Archive's %i as a %s with its notices", (id, category) => {
     expect(findWeaponCategoryKey(id)).toBe(category);
@@ -218,9 +212,17 @@ describe('weapons with accepted limitations', () => {
     expect(WEAPON_VERIFICATION_GAPS[id]).toBeUndefined();
   });
 
-  it("leaves the uncharged Zorya's tome unarmed and unapproved, like the other uncharged powered weapons", () => {
-    expect(findWeaponCategoryKey(34727)).toBeUndefined();
-    expect(getEquipmentVerificationStatus(weapon(34727))).toBe('unverified');
+  // Their uncharged copies are left out of the catalog (`EXCLUDED_EQUIPMENT_IDS` in sync-osrs-data.ts).
+  it.each([
+    [34717, 'Obligator'],
+    [34727, "Zorya's tome"],
+  ])('does not offer the uncharged %i (%s)', (id) => {
+    expect(findEquipmentCatalogItem(id)).toBeUndefined();
+  });
+
+  it("leaves Zorya's tome unarmed and unapproved", () => {
+    expect(findWeaponCategoryKey(34725)).toBeUndefined();
+    expect(getEquipmentVerificationStatus(weapon(34725))).toBe('unverified');
   });
 
   // Observed in game (community encounter recordings) only on other players, whose crossbow shots carry
@@ -409,21 +411,6 @@ describe('weapons with accepted limitations', () => {
     expect(getEquipmentVerificationStatus(weapon(id))).toBe('verified-with-limitations');
     expect(describeWeaponVerificationGaps(id)).toEqual(['Can autocast any spellbook, not only standard spells.']);
     expect(getSpecialAttackDef(id)).toBeUndefined();
-  });
-
-  it('accepts the charged Webweaver bow with Swarm simulated, and not the uncharged bow', () => {
-    expect(findWeaponCategoryKey(27655)).toBe('bow');
-    expect(getEquipmentVerificationStatus(weapon(27655))).toBe('verified-with-limitations');
-    expect(describeWeaponVerificationGaps(27655)).toEqual([
-      'Revenant ether not tracked; always charged.',
-      'Wilderness passive not modeled.',
-      'Ordinary shot not observed; arrow and launch graphic assumed from cache names (WILD_CAVE_BOW_ARROW_*02).',
-      'Ordinary shot animation and sound assumed.',
-    ]);
-    expect(selectPlayerAttackProfile({ weaponId: 27655, targetSize: 1, isSpecialAttack: true })?.kind).toBe(
-      'independentHits',
-    );
-    expect(getEquipmentVerificationStatus(weapon(27652))).toBe('unverified');
   });
 
   it.each([

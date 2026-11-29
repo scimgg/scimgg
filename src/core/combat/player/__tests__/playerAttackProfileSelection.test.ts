@@ -1808,159 +1808,72 @@ describe('bone daggers, the crimson kisten and the sulphur blades', () => {
   });
 });
 
-describe('the Blue Moon spear and the Dawnbringer', () => {
+describe('Dawnbringer', () => {
   const level = { current: 99, max: 99 };
-  const stats = (magic: { current: number; max: number }) => ({
-    attack: level,
-    strength: level,
-    defence: level,
-    ranged: level,
-    magic,
-    prayer: level,
-    hitpoints: level,
-    agility: level,
-  });
-  const planAt = (input: {
-    readonly weaponId: number;
-    readonly formulaStyle: 'melee_crush' | 'magic';
-    readonly isSpecialAttack: boolean;
-    readonly magic?: { current: number; max: number };
-    readonly debuffs?: { boundFromTick?: number; boundUntilTick?: number };
-    readonly tick?: number;
-  }): ReadyPlayerAttackPlan => {
+  const planAt = (input: { readonly isSpecialAttack: boolean; readonly magic: number }): ReadyPlayerAttackPlan => {
     const plan = planFirstPartyPlayerAttack({
       player: {
-        stats: stats(input.magic ?? level),
-        equipment: { weapon: input.weaponId },
-        equipmentStats: { ...createEmptyStats(), attackCrush: 62, meleeStrength: 71, attackMagic: 25 },
+        stats: {
+          attack: level,
+          strength: level,
+          defence: level,
+          ranged: level,
+          magic: { current: input.magic, max: 99 },
+          prayer: level,
+          hitpoints: level,
+          agility: level,
+        },
+        equipment: { weapon: 22516 },
+        equipmentStats: { ...createEmptyStats(), attackMagic: 25 },
         activePrayer: null,
         boostPrayers: [],
-        selectedAttackStyleIndex: input.formulaStyle === 'magic' ? 0 : 2,
+        selectedAttackStyleIndex: 0,
         combatTimers: createDefaultTimers(),
       },
       target: {
         size: 1,
         npcTypeId: 1,
         formulaStats: { levels: TARGET.levels, offensive: TARGET.offensive, defensive: TARGET.defensive },
-        ...(input.debuffs === undefined ? {} : { debuffs: input.debuffs }),
       },
-      formulaStyle: input.formulaStyle,
+      formulaStyle: 'magic',
       resources: { kind: 'none', source: 'none' },
-      attackSpeedTicks: 5,
-      delivery: {
-        style: input.formulaStyle === 'magic' ? 'magic' : 'melee',
-        attackKind: input.formulaStyle === 'magic' ? 'magic_fire' : 'melee_crush',
-        impactDelayTicks: 1,
-      },
+      attackSpeedTicks: 4,
+      delivery: { style: 'magic', attackKind: 'magic_fire', impactDelayTicks: 1 },
       application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
       manualCast: false,
       isSpecialAttack: input.isSpecialAttack,
       standardAccuracyMode: 'single_roll',
-      ...(input.tick === undefined
-        ? {}
-        : { encounterContext: { tick: input.tick, player: {} as never, world: {} as never } }),
     });
     if (plan?.kind !== 'ready') throw new TypeError('Expected a ready plan');
     return plan;
   };
 
-  describe('Break Shackles', () => {
-    const special = (targetBoundTicks: number) =>
-      selectPlayerAttackProfile({
-        weaponId: 28988,
-        targetSize: 1,
-        isSpecialAttack: true,
-        formulaStyle: 'melee_crush',
-        targetBoundTicks,
-      });
-    const scaled = (accuracy: number, damage: number) => ({
-      kind: 'singleHit',
-      maxHit: { kind: 'staged', stages: [{ numerator: damage, denominator: 1000 }] },
-      hit: {
-        accuracy: { kind: 'standard', attackRollStages: [{ numerator: accuracy, denominator: 1000 }] },
-        damage: { kind: 'uniformToMaxHit' },
-      },
-    });
-
-    it.each([
-      // /w/Blue_Moon_spear: +1.5% accuracy and damage per tick of bind removed.
-      { ticks: 0, accuracy: 1000, damage: 1000 },
-      { ticks: 8, accuracy: 1120, damage: 1120 },
-      // Ice Barrage's 32 ticks, the most an ordinary target can hold.
-      { ticks: 32, accuracy: 1480, damage: 1480 },
-      // The damage cap of +112.5% (75 ticks); accuracy is uncapped.
-      { ticks: 75, accuracy: 2125, damage: 2125 },
-      { ticks: 100, accuracy: 2500, damage: 2125 },
-    ])('scales accuracy and damage by $ticks bound ticks', ({ ticks, accuracy, damage }) => {
-      expect(special(ticks)).toEqual(scaled(accuracy, damage));
-    });
-
-    it('reads the bind left on the target at the launch tick', () => {
-      const unbound = planAt({ weaponId: 28988, formulaStyle: 'melee_crush', isSpecialAttack: true, tick: 50 });
-      // Frozen on tick 10 by an Ice Barrage: [11, 43). On tick 11 all 32 ticks remain.
-      const bound = planAt({
-        weaponId: 28988,
-        formulaStyle: 'melee_crush',
-        isSpecialAttack: true,
-        debuffs: { boundFromTick: 11, boundUntilTick: 43 },
-        tick: 11,
-      });
-      const baseMaxHit = unbound.diagnostics?.profileMaxHit ?? 0;
-      expect(bound.diagnostics?.profileMaxHit).toBe(Math.floor((baseMaxHit * 1480) / 1000));
-      // Thawed, or not yet bound: no bonus.
-      for (const tick of [10, 43]) {
-        const plan = planAt({
-          weaponId: 28988,
-          formulaStyle: 'melee_crush',
-          isSpecialAttack: true,
-          debuffs: { boundFromTick: 11, boundUntilTick: 43 },
-          tick,
-        });
-        expect(plan.diagnostics?.profileMaxHit).toBe(baseMaxHit);
-      }
-    });
+  it.each([
+    // /w/Dawnbringer § Maximum hit: floor((floor(Magic / 3) - 2) / 2), at least 2.
+    { magic: 99, maxHit: 15 },
+    { magic: 75, maxHit: 11 },
+    { magic: 12, maxHit: 2 },
+    { magic: 0, maxHit: 2 },
+  ])('casts its built-in spell for $maxHit at $magic Magic, never missing', ({ magic, maxHit }) => {
+    const plan = planAt({ isSpecialAttack: false, magic });
+    expect(plan.diagnostics?.profileMaxHit).toBe(maxHit);
+    expect(plan.hits[0]?.accuracy).toEqual({ kind: 'guaranteed' });
   });
 
-  describe('Dawnbringer', () => {
-    it.each([
-      // /w/Dawnbringer § Maximum hit: floor((floor(Magic / 3) - 2) / 2), at least 2.
-      { magic: 99, maxHit: 15 },
-      { magic: 75, maxHit: 11 },
-      { magic: 12, maxHit: 2 },
-      { magic: 0, maxHit: 2 },
-    ])('casts its built-in spell for $maxHit at $magic Magic, never missing', ({ magic, maxHit }) => {
-      const plan = planAt({
-        weaponId: 22516,
-        formulaStyle: 'magic',
-        isSpecialAttack: false,
-        magic: { current: magic, max: 99 },
+  it('Pulsate always lands 75-150, whatever the Magic level', () => {
+    for (const magic of [1, 99]) {
+      const plan = planAt({ isSpecialAttack: true, magic });
+      expect(plan.hits).toHaveLength(1);
+      expect(plan.hits[0]).toMatchObject({
+        accuracy: { kind: 'guaranteed' },
+        damage: { kind: 'uniform', minimumInclusive: 75, maximumInclusive: 150 },
       });
-      expect(plan.diagnostics?.profileMaxHit).toBe(maxHit);
-      expect(plan.hits[0]?.accuracy).toEqual({ kind: 'guaranteed' });
-    });
-
-    it('Pulsate always lands 75-150, whatever the Magic level', () => {
-      for (const magic of [1, 99]) {
-        const plan = planAt({
-          weaponId: 22516,
-          formulaStyle: 'magic',
-          isSpecialAttack: true,
-          magic: { current: magic, max: 99 },
-        });
-        expect(plan.hits).toHaveLength(1);
-        expect(plan.hits[0]).toMatchObject({
-          accuracy: { kind: 'guaranteed' },
-          damage: { kind: 'uniform', minimumInclusive: 75, maximumInclusive: 150 },
-        });
-      }
-    });
+    }
   });
 });
 
 describe("the Fractured Archive's weapons", () => {
   const OBLIGATOR = 34715;
-  const OBLIGATOR_UNCHARGED = 34717;
-  const ZORYAS_TOME = 34725;
   const ASCENSION_CROSSBOWS = 34681;
   const thrust = (weaponId: number, overrides: Record<string, unknown> = {}) =>
     selectPlayerAttackProfile({
@@ -2003,57 +1916,9 @@ describe("the Fractured Archive's weapons", () => {
     });
   });
 
-  it('keeps Smash and the uncharged Thrust ordinary single rolls', () => {
+  it('keeps Smash an ordinary single roll', () => {
     const ordinary = { kind: 'singleHit', maxHit: { kind: 'base' }, hit: { damage: { kind: 'uniformToMaxHit' } } };
     expect(thrust(OBLIGATOR, { weaponMotion: 'smash', targetSize: 3 })).toMatchObject(ordinary);
-    expect(thrust(OBLIGATOR_UNCHARGED, { targetSize: 3 })).toMatchObject(ordinary);
-  });
-
-  // /w/Zorya's_tome § Special attack (rev 15405627): +150% accuracy and +60% damage, the buffed casts
-  // the same, and a special while buffed +300% and +120%.
-  it.each([
-    { isSpecialAttack: false, zoryasFlowActive: true, accuracy: [5, 2], damage: [8, 5] },
-    { isSpecialAttack: true, zoryasFlowActive: false, accuracy: [5, 2], damage: [8, 5] },
-    { isSpecialAttack: true, zoryasFlowActive: true, accuracy: [4, 1], damage: [11, 5] },
-  ])("gives Zorya's tome its flow (special $isSpecialAttack, buffed $zoryasFlowActive)", ({
-    isSpecialAttack,
-    zoryasFlowActive,
-    accuracy,
-    damage,
-  }) => {
-    expect(
-      selectPlayerAttackProfile({
-        weaponId: ZORYAS_TOME,
-        formulaStyle: 'magic',
-        targetSize: 1,
-        isSpecialAttack,
-        resources: { kind: 'none', source: 'none' },
-        zoryasFlowActive,
-      }),
-    ).toEqual({
-      kind: 'singleHit',
-      maxHit: { kind: 'staged', stages: [{ numerator: damage[0], denominator: damage[1] }] },
-      hit: {
-        accuracy: { kind: 'standard', attackRollStages: [{ numerator: accuracy[0], denominator: accuracy[1] }] },
-        damage: { kind: 'uniformToMaxHit' },
-      },
-    });
-  });
-
-  it("casts Zorya's tome unbuffed as an ordinary powered staff", () => {
-    expect(
-      selectPlayerAttackProfile({
-        weaponId: ZORYAS_TOME,
-        formulaStyle: 'magic',
-        targetSize: 1,
-        isSpecialAttack: false,
-        resources: { kind: 'none', source: 'none' },
-      }),
-    ).toEqual({
-      kind: 'singleHit',
-      maxHit: { kind: 'base' },
-      hit: { accuracy: { kind: 'standard' }, damage: { kind: 'uniformToMaxHit' } },
-    });
   });
 
   // /w/Diamond_ascension_bolts_(e) (rev 15417605): "a 5% chance", the crossbows' halved 10%.
@@ -2070,44 +1935,8 @@ describe("the Fractured Archive's weapons", () => {
   });
 });
 
-describe('Webweaver bow and Twinflame staff profiles', () => {
+describe('Twinflame staff profiles', () => {
   const NO_PRAYER = { attack: 1, strength: 1, defence: 1, ranged: 1, rangedStrength: 1, magic: 1, magicDamage: 1 };
-
-  it('plans Swarm as four doubled-accuracy hits to the full max hit, three of them a tick later', () => {
-    const profile = selectPlayerAttackProfile({
-      weaponId: 27655,
-      formulaStyle: 'ranged',
-      targetSize: 1,
-      isSpecialAttack: true,
-      resources: { kind: 'none', source: 'none' },
-    });
-    const doubled = { kind: 'standard', attackRollStages: [{ numerator: 2, denominator: 1 }] };
-    expect(profile).toEqual({
-      kind: 'independentHits',
-      maxHit: { kind: 'base' },
-      hits: [
-        { accuracy: doubled, damage: { kind: 'uniformToMaxHit' } },
-        { impactDelayOffsetTicks: 1, accuracy: doubled, damage: { kind: 'uniformToMaxHit' } },
-        { impactDelayOffsetTicks: 1, accuracy: doubled, damage: { kind: 'uniformToMaxHit' } },
-        { impactDelayOffsetTicks: 1, accuracy: doubled, damage: { kind: 'uniformToMaxHit' } },
-      ],
-    });
-    if (profile === null) throw new TypeError('Expected a profile');
-    const plan = planPlayerAttack({
-      attacker: { ...ATTACKER, stance: 'Accurate' },
-      target: TARGET,
-      formulaStyle: 'ranged',
-      equipmentStats: { ...createEmptyStats(), attackRanged: 85, rangedStrength: 65 },
-      prayerMultipliers: NO_PRAYER,
-      attackSpeedTicks: 4,
-      delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 2 },
-      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
-      profile,
-      rangedDefenceType: 'standard',
-    });
-    if (plan.kind !== 'ready') throw new TypeError('Expected a ready plan');
-    expect(plan.hits.map((hit) => hit.impactDelayTicks)).toEqual([2, 3, 3, 3]);
-  });
 
   const cast = (weaponId: number, spellId: string) =>
     selectPlayerAttackProfile({

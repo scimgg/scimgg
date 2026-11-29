@@ -214,12 +214,14 @@ type WearCheck = (itemId: number) => boolean;
  * platebody, platelegs; RuneLite gameval ItemID BARROWS_DHAROK_*_100 to _BROKEN): the simulator does
  * not model Barrows degradation, so only the undegraded set (4716-4722) is offered
  * (docs/research/dharoks-greataxe.md). The 0 copies have no equip op and would be dropped anyway.
- * The uncharged Tonalztics of Ralos (RuneLite gameval ItemID TONALZTICS_OF_RALOS_UNCHARGED): only the
- * charged glaive is modeled (docs/research/armadyl-zaryte-crossbows-tonalztics.md).
+ * Uncharged weapons, left out until their own behavior is modeled, by RuneLite gameval ItemID: the
+ * Tonalztics of Ralos (TONALZTICS_OF_RALOS_UNCHARGED, docs/research/armadyl-zaryte-crossbows-tonalztics.md),
+ * the Obligator and Zorya's tome (OBLIGATOR_UNCHARGED, ZORYAS_TOME_UNCHARGED;
+ * docs/research/fractured-archive-weapons.md).
  */
 const EXCLUDED_EQUIPMENT_IDS: ReadonlySet<number> = new Set([
   4880, 4881, 4882, 4883, 4884, 4886, 4887, 4888, 4889, 4890, 4892, 4893, 4894, 4895, 4896, 4898, 4899, 4900, 4901,
-  4902, 28919,
+  4902, 28919, 34717, 34727,
 ]);
 
 /**

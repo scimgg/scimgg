@@ -237,18 +237,6 @@ export const WEAPON_CATEGORIES: Record<string, WeaponCategory> = {
       { name: 'Spell', attackType: 'Magic', combatStyle: 'Defensive Casting' },
     ],
   },
-  // Module:CombatStyles 'Bladed Staff' (rev 15399017): Jab, Swipe, Fend and the two Spell styles. The
-  // wiki's CombatStyles (bladed staff, *) icons are pixel-identical to the staff ones.
-  bladed_staff: {
-    name: 'Bladed Staff',
-    styles: [
-      { name: 'Jab', attackType: 'Stab', combatStyle: 'Accurate', icon: 'staff_bash.png' },
-      { name: 'Swipe', attackType: 'Slash', combatStyle: 'Aggressive', icon: 'staff_pound.png' },
-      { name: 'Fend', attackType: 'Crush', combatStyle: 'Defensive', icon: 'staff_focus.png' },
-      { name: 'Spell', attackType: 'Magic', combatStyle: 'Casting', icon: 'staff_spell.png' },
-      { name: 'Spell', attackType: 'Magic', combatStyle: 'Defensive Casting' },
-    ],
-  },
   powered_staff: {
     name: 'Powered Staff',
     styles: [
@@ -257,23 +245,14 @@ export const WEAPON_CATEGORIES: Record<string, WeaponCategory> = {
     ],
   },
   // Module:CombatStyles (rev 15399017): 'Extending Chain Mace' is Thrust (crush, Accurate), Thrust
-  // (crush, Aggressive) and Smash (crush, Aggressive), and 'Powered Book' is the Powered Staff's
-  // Accurate and Longrange (its two Accurate buttons are one style here, as for the staff). Neither
-  // category's style sprites are mirrored (the wiki's CombatStyles (powered book, *) icons are not the
-  // staff's), so their buttons show only the label.
+  // (crush, Aggressive) and Smash (crush, Aggressive). Its style sprites are not mirrored, so its
+  // buttons show only the label.
   extending_chain_mace: {
     name: 'Extending Chain Mace',
     styles: [
       { name: 'Thrust', attackType: 'Crush', combatStyle: 'Accurate' },
       { name: 'Thrust', attackType: 'Crush', combatStyle: 'Aggressive' },
       { name: 'Smash', attackType: 'Crush', combatStyle: 'Aggressive', attackSpeed: 3 },
-    ],
-  },
-  powered_book: {
-    name: 'Powered Book',
-    styles: [
-      { name: 'Accurate', attackType: 'Magic', combatStyle: 'Accurate' },
-      { name: 'Longrange', attackType: 'Magic', combatStyle: 'Longrange' },
     ],
   },
 };
@@ -319,10 +298,8 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   // degraded copies are not in the catalog; degradation is not modeled.
   4718: 'axe',
 
-  // Obligator, charged and uncharged (/w/Obligator, rev 15416856): CombatStyles Extending Chain Mace,
-  // speed 5 (Smash 3), range 1.
+  // Obligator (/w/Obligator, rev 15416856): CombatStyles Extending Chain Mace, speed 5 (Smash 3), range 1.
   34715: 'extending_chain_mace',
-  34717: 'extending_chain_mace',
 
   22325: 'scythe', // Scythe of vitur
   22486: 'scythe', // Scythe of vitur (uncharged)
@@ -342,9 +319,6 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   27610: 'bow', // Venator bow (/w/Venator_bow: CombatStyles Bow, speed 5, range 6)
   29000: 'bow',
   29591: 'bow', // Scorching bow
-  // Webweaver bow, charged (/w/Webweaver_bow, rev 15309891): CombatStyles Bow, speed 4, range 9. It
-  // makes its own arrows. The uncharged bow (27652) cannot fire and stays uncategorized.
-  27655: 'bow',
 
   9185: 'crossbow',
   11785: 'crossbow', // Armadyl crossbow
@@ -384,9 +358,6 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   33322: 'powered_staff',
   33323: 'powered_staff',
   33326: 'powered_staff',
-  // Zorya's tome, charged only (/w/Zorya's_tome, rev 15405627): CombatStyles Powered Book, speed 3,
-  // range 7. The uncharged tome cannot cast its spell and stays uncategorized.
-  34725: 'powered_book',
   // Dawnbringer (/w/Dawnbringer, rev 15235020): CombatStyles Powered Staff, speed 4, range 7.
   22516: 'powered_staff',
 
@@ -418,9 +389,6 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   27676: 'staff', // Accursed sceptre (au)
   27679: 'staff', // Accursed sceptre (a)
   30070: 'staff',
-  // Blue Moon spear (/w/Blue_Moon_spear, rev 15355018): a two-handed bladed staff, speed 5, range 1.
-  // The Staff of the dead family is a bladed staff too (/w/Bladed_staff) but stays on `staff` here.
-  28988: 'bladed_staff',
 
   26219: 'stab_sword', // Osmumten's fang: Stab, Lunge, Slash, Block (/w/Osmumten's_fang)
 

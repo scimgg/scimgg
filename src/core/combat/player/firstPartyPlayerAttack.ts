@@ -1,7 +1,7 @@
 import type { SpellElement } from '../../../data/spellCatalog';
 import { type CombatStyle, getWeaponCategory } from '../../../types/attackStyles';
 import type { EquipmentStats } from '../../../types/equipmentStats';
-import { type NpcActor, npcBoundTicksRemaining } from '../../actors/NpcActor';
+import type { NpcActor } from '../../actors/NpcActor';
 import type { PlayerActor } from '../../actors/PlayerActor';
 import type { EncounterEngineContext, EncounterEngineRules } from '../../encounters/types';
 import type { ResolvedAttackResources } from '../attackResources';
@@ -23,7 +23,6 @@ import { obligatorMotion } from './obligator';
 import { selectPlayerAttackProfile } from './playerAttackProfileSelection';
 import { soulreaperStackCount, soulreaperStrengthBonusPercent } from './soulreaper';
 import { getSpecialAttackDef } from './specialAttacks/registry';
-import { hasZoryasFlow } from './zoryasFlow';
 
 export type FirstPartyPlayerAttackInput = {
   readonly player: Readonly<
@@ -38,7 +37,7 @@ export type FirstPartyPlayerAttackInput = {
       | 'combatTimers'
     >
   > &
-    Readonly<Partial<Pick<PlayerActor, 'id' | 'vitals' | 'soulreaper' | 'zoryasFlow'>>>;
+    Readonly<Partial<Pick<PlayerActor, 'id' | 'vitals' | 'soulreaper'>>>;
   readonly target: Readonly<Pick<NpcActor, 'size' | 'npcTypeId' | 'formulaStats' | 'debuffs'>> &
     Readonly<Partial<Pick<NpcActor, 'vitals' | 'defenceDrainFloor' | 'lastDamagedBy'>>>;
   readonly formulaStyle: CombatFormulaStyle;
@@ -214,13 +213,9 @@ function planFirstPartyPlayerAttackInternal(
     combatStyle: selectedCombatStyle(input.player),
     targetDistance: input.targetDistance,
     targetLastDamagedByPlayer: input.player.id !== undefined && input.target.lastDamagedBy === input.player.id,
-    // Read on the launch tick; a projection without a tick sees no bind.
-    targetBoundTicks:
-      input.encounterContext === undefined ? 0 : npcBoundTicksRemaining(input.target, input.encounterContext.tick),
     targetMeleeDefence: input.target.formulaStats?.defensive,
     weaponMotion: obligatorMotion(input.player.equipment.weapon, input.player.selectedAttackStyleIndex),
     obligatorRangeTiles: input.obligatorRangeTiles,
-    zoryasFlowActive: hasZoryasFlow(input.player.zoryasFlow),
   });
   if (profile === null) return null;
 
@@ -347,9 +342,7 @@ function resolveWithSharedAccuracy(
 }
 
 /** The stance the player's selected style button sets, as `getFormulaStyle` reads the button. */
-export function selectedCombatStyle(
-  player: Pick<FirstPartyPlayerAttackInput['player'], 'equipment' | 'selectedAttackStyleIndex'>,
-): CombatStyle | undefined {
+function selectedCombatStyle(player: FirstPartyPlayerAttackInput['player']): CombatStyle | undefined {
   const styles = getWeaponCategory(player.equipment.weapon).styles;
   return (styles[player.selectedAttackStyleIndex] ?? styles[0])?.combatStyle;
 }

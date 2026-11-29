@@ -33,10 +33,8 @@ const CATEGORY_HIT_DELAY: Record<string, HitDelayModel> = {
   thrown: 'thrown',
   chinchompa: 'thrown',
   powered_staff: 'magic',
-  powered_book: 'magic',
   extending_chain_mace: 'melee',
   staff: 'melee',
-  bladed_staff: 'melee',
   '2h_sword': 'melee',
   axe: 'melee',
   banner: 'melee',
@@ -248,14 +246,6 @@ const ACCURSED_SCEPTRE_TIMING: ProjAnimTiming = { delay: 46, lengthAdjustment: 0
 const CONDEMN_TIMING: ProjAnimTiming = { delay: 50, lengthAdjustment: -4, stepMultiplier: 10, progress: 70 };
 
 /**
- * Observed in game (community encounter recordings): Zorya's tome's spell and Zorya's flow leave at 30
- * with start offset 75 and land at `35 + 5 * distance` to the target's footprint, after the
- * 18 November 2026 change that made them "travel faster and ... less affected by distance"
- * (/w/Zorya's_tome § Changes). docs/research/fractured-archive-weapons.md.
- */
-const ZORYAS_TOME_TIMING: ProjAnimTiming = { delay: 30, lengthAdjustment: 5, stepMultiplier: 5, progress: 75 };
-
-/**
  * Observed in game (community encounter recordings): the right crossbow's bolt leaves at 30 and lands
  * at `32 + 5 * distance`, the left's leaves at 32 and lands at `30 + 5 * distance`, both at start
  * offset 126, and the hit lands 1 + floor(end / 30) ticks later. docs/research/fractured-archive-weapons.md.
@@ -267,7 +257,6 @@ const ASCENSION_CROSSBOW_TIMING: Readonly<Record<'right' | 'left', ProjAnimTimin
 const ASCENSION_CROSSBOWS_ID = 34681;
 
 const ITEM_PROJ_TIMING_OVERRIDE: Record<number, ProjAnimTiming> = {
-  34725: ZORYAS_TOME_TIMING,
   // The blowpipe muzzle differs from thrown darts: capture inferno-waves-69-zuk-packet-data.txt:18827.
   12926: { ...PROJ_ANIM_TIMINGS.thrown, progress: 105 },
   27275: PROJ_ANIM_TIMINGS.tumekens_shadow,

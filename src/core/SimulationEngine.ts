@@ -95,9 +95,7 @@ import {
 } from './combat/player/firstPartyPlayerAttack';
 import { obligatorMotion, obligatorRangeTiles, obligatorStrip } from './combat/player/obligator';
 import {
-  decideSpecialAttack,
   processPlayerAutoAttack,
-  resolveOrdinaryAttackParams,
   resolveOrdinaryAutocast,
   resolvePlayerAttackParams,
 } from './combat/player/PlayerAutoAttackSystem';
@@ -116,7 +114,6 @@ import {
 } from './combat/player/specialAttacks/instantSpecial';
 import { hasSpecialAttack } from './combat/player/specialAttacks/registry';
 import type { OnKillEffect } from './combat/player/specialAttacks/types';
-import { tickZoryasFlowExpiry } from './combat/player/zoryasFlow';
 import { processNpcRetaliations } from './combat/retaliation';
 import { canCastSpell } from './combat/runeAvailability';
 import {
@@ -618,9 +615,6 @@ export class SimulationEngine {
     player.isMoving = false;
     player.isRunning = false;
     player.facing = facing;
-    // "Teleporting clears any stored buffed attacks" (/w/Zorya's_tome); the wiki names no exception
-    // for a scripted teleport.
-    player.zoryasFlow = undefined;
     // The player's turn reconciles collision flags before it steps; until then NPCs see the new tile.
     this.worldState.occupancy.reconcile(this.worldState.actors.values());
   }
@@ -780,6 +774,19 @@ export class SimulationEngine {
     const fail = result.fail ?? null;
     if (fail && this.mechanicsConfig.infiniteStamina && fail === 'StaminaDepleted') return null;
     return fail;
+  }
+
+  /**
+   * The weapon's ordinary attack, for the theoretical DPS projection. Where the player stands and
+   * attacks follows the attack actually made, a manual cast included (`resolvePlayerAttackParams`).
+   */
+  private getPlayerCombatParams(player: PlayerActor): ReturnType<typeof getPlayerEffectiveCombatParams> {
+    const params = getPlayerEffectiveCombatParams(player);
+    const rules = this.getEncounterRules();
+    if (rules?.modifyPlayerCombatParams) {
+      return rules.modifyPlayerCombatParams(params, this.buildEngineContext());
+    }
+    return params;
   }
 
   private lookupItemStats(itemId: number): EquipmentStats | null {
@@ -1457,12 +1464,10 @@ export class SimulationEngine {
       movementResult = playerMoveToNpc(player.position, interactionNpc.position, interactionNpc.size, shouldRun);
     } else if (attackNpc !== undefined && canPlayerStartAttackOn(player, attackNpc) && attackNpc.kind === 'npc') {
       const npc = attackNpc as NpcActor;
-      const paramsDeps = { world: this.worldState, encounterRules: this.getEncounterRules() };
-      const { attackRange, meleeReach } = resolvePlayerAttackParams(
-        player,
-        paramsDeps,
-        decideSpecialAttack(player, npc, paramsDeps),
-      );
+      const { attackRange, meleeReach } = resolvePlayerAttackParams(player, {
+        world: this.worldState,
+        encounterRules: this.getEncounterRules(),
+      });
       const underNpc = isUnderNpc(player.position, npc.position, npc.size);
       // OSRS "drag to melee" behavior: when interaction is canceled by an
       // interface action (eat/equip/drink), movement continues to melee range
@@ -1971,7 +1976,6 @@ export class SimulationEngine {
     // A boost or prayer that expires on this tick therefore does not apply to it.
     this.processActiveEffects(nextTick);
     this.processPoison(nextTick);
-    player.zoryasFlow = tickZoryasFlowExpiry(player.zoryasFlow, nextTick);
 
     const prayerRules = this.getEncounterRules()?.prayerDrain;
     const prayerDrainModifiers = prayerRules
@@ -2615,10 +2619,6 @@ export class SimulationEngine {
     return this.getEncounterRules()?.monsterStatOverrides?.[npcTypeId];
   }
 
-  /**
-   * The ordinary attack's expected damage. Extra hits a weapon adds after an attack are left out:
-   * Frostweaver's instant jab after a bind or freeze cast (`frostweaver.ts`) is not in it.
-   */
   public getAdjustedTheoreticalDps(): FirstPartyPlayerAttackProjectionSummary | null {
     const player = this.player();
     // As the HUD reads it: the remembered target outlasts a manual cast's ended interaction.
@@ -2632,11 +2632,7 @@ export class SimulationEngine {
       return null;
     }
 
-    const encounterRules = this.getEncounterRules();
-    const combatParams = resolveOrdinaryAttackParams(player, {
-      world: this.worldState,
-      ...(encounterRules === undefined ? {} : { encounterRules }),
-    });
+    const combatParams = this.getPlayerCombatParams(player);
     const formulaStyle = getFormulaStyle(player.equipment.weapon, player.selectedAttackStyleIndex);
     const activeSpell = resolveOrdinaryAutocast(player, target, player.combatSupplies);
     const resources = resolveAttackResources({
@@ -2649,6 +2645,7 @@ export class SimulationEngine {
       activeSpell: activeSpell?.name ?? null,
     });
     const engineContext = this.buildEngineContext();
+    const encounterRules = this.getEncounterRules();
     const outgoingDamageMultiplier = resolveDynamic(encounterRules?.outgoingDamageMultiplier, engineContext) ?? 1;
     const standardAccuracyMode = isConflictionAttackEligible({
       equipment: player.equipment,

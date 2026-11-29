@@ -1,4 +1,3 @@
-import type { PlayerEquipment } from '../../../../rs/model/PlayerModelLoader';
 import type { DamageType } from '../../../actors/types';
 import type { AttackKind } from '../../../events/types';
 import type { BurnSeverity, LayBurnStackInput } from '../../burnStacks';
@@ -88,13 +87,6 @@ export type SpecialAttackEffect =
        */
       effect: 'drain_defence_by_magic';
       readonly targetMagicLevelRatio: { readonly numerator: number; readonly denominator: number };
-    }
-  | {
-      /**
-       * Ends every bind or freeze holding the target (Break Shackles). Its own immunity is not
-       * granted: /w/Blue_Moon_spear names none, so the target may be bound again at once.
-       */
-      readonly effect: 'unbind';
     };
 
 /**
@@ -144,11 +136,8 @@ export type SpecialAttackProfileKey =
   | 'evoke'
   | 'division'
   | 'backstab'
-  | 'swarm'
   | 'sweep'
-  | 'breakShackles'
-  | 'pulsate'
-  | 'zoryasFlow';
+  | 'pulsate';
 
 export interface SpecialAttackDef {
   /** Power of Death is activated by the toggle, not by an attack. */
@@ -172,28 +161,16 @@ export interface SpecialAttackDef {
   targetAttribute?: string;
 
   /**
-   * Equipment the special needs, by slot: each slot must hold one of its ids, or the special is
-   * refused like {@link targetAttribute}. Break Shackles needs the full Blue Moon set.
-   */
-  readonly requiredEquipment?: Readonly<Partial<Record<keyof PlayerEquipment, readonly number[]>>>;
-
-  /**
    * The weapon attack the special rides on; melee when absent. Any other attack, such as an
    * autocast with a melee special armed, and every manual spell, even with a magic special armed,
-   * neither fires nor spends it, and it stays armed for the next attack of its type (Break Shackles:
-   * /w/Blue_Moon_spear). Not the damage type of its hits, which is {@link styleOverride}. Unused by
+   * neither fires nor spends it, and it stays armed for the next attack of its type. Not the damage
+   * type of its hits, which is {@link styleOverride}. Unused by
    * a {@link poweredSpellWeaponId} special, which casts its own spell in place of any attack.
    */
   readonly attackType?: DamageType;
 
   /** Attack speed override in ticks. */
   attackSpeedOverride?: number;
-
-  /**
-   * The special reaches only the weapon's own range: Longrange's +2 tiles do not apply to it
-   * (Zorya's flow, whose wiki page lists this as a bug).
-   */
-  readonly withoutLongrangeRange?: true;
 
   styleOverride?: DamageType;
 

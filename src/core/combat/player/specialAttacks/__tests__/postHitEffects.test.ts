@@ -582,26 +582,4 @@ describe('applySpecialAttackEffects', () => {
     expect(freezeUntil(50)).toBe(117);
     expect(freezeUntil(100)).toBeUndefined();
   });
-
-  // Break Shackles: "After dealing damage, the binding effects are removed" (/w/Special_attacks).
-  it('ends a live bind on the hit tick, the freeze immunity then running from there', () => {
-    const { player, target } = createCombatActors();
-    target.debuffs = { boundFromTick: 10, boundUntilTick: 42 };
-
-    applySpecialAttackEffects(player, target, 20, getSpecialAttackDef(28988)?.postHitEffects ?? [], 20);
-
-    expect(isNpcBound(target, 20)).toBe(false);
-    expect(target.debuffs).toMatchObject({ boundFromTick: 10, boundUntilTick: 20 });
-    applySpecialAttackEffects(player, target, 1, [{ effect: 'freeze', durationTicks: 32 }], 24);
-    expect(target.debuffs.boundUntilTick).toBe(20);
-    applySpecialAttackEffects(player, target, 1, [{ effect: 'freeze', durationTicks: 32 }], 25);
-    expect(target.debuffs).toMatchObject({ boundFromTick: 26, boundUntilTick: 58 });
-  });
-
-  it('leaves a bind reserved for a later tick, which is not yet holding the target', () => {
-    const { player, target } = createCombatActors();
-    target.debuffs = { boundFromTick: 30, boundUntilTick: 50 };
-    applySpecialAttackEffects(player, target, 20, [{ effect: 'unbind' }], 20);
-    expect(target.debuffs).toEqual({ boundFromTick: 30, boundUntilTick: 50 });
-  });
 });

@@ -404,8 +404,6 @@ const DRAGON_DAGGER_SIBLING = 'Not observed; assumed to match the dragon dagger 
 const BONE_DAGGER_SIBLING = 'Not observed; assumed to match the bone dagger (p).';
 const SWING_SOUNDS_NOT_OBSERVED = 'Swing sounds not observed; generic sounds.';
 const STANDARD_AUTOCASTS_NOT_ENFORCED = 'Can autocast any spellbook, not only standard spells.';
-const OBLIGATOR_PIERCE_PRAYER = 'Pierce ignores Protect from Melee.';
-const OBLIGATOR_GEOMETRY = 'Pierce targets and large-target tiles approximated.';
 const HALBERD_JAB_FEND_ASSUMED = 'Jab and Fend not observed; animation assumed.';
 const HALBERD_SWING_SOUNDS_ASSUMED = 'Swing sounds assumed from the Noxious halberd.';
 const HALBERD_SWEEP_AREA_ASSUMED = 'Sweep around a 1x1 target approximated.';
@@ -525,16 +523,6 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   // Sulphur blades (docs/research/sulphur-blades.md): Slash Sword styles and the two half hits from the
   // wiki. Observed in game (community encounter recordings) swinging, on other players only.
   29084: [SWING_SOUNDS_NOT_OBSERVED, 'Lunge not observed; animation assumed.'],
-  // Blue Moon spear (docs/research/blue-moon-spear.md): Bladed Staff styles, Break Shackles and
-  // Frostweaver from the wiki. Observed in game (community encounter recordings): its poses and block,
-  // and Grasp autocasts, without the set. Its swings are the Zamorakian spear's by assumption.
-  28988: [
-    'Melee swings not observed; animations and sounds assumed.',
-    'Frostweaver timing and reach assumed; Break Shackles combo not modeled.',
-    'Theoretical DPS leaves out the Frostweaver jab.',
-    'Bind, Snare and Entangle not castable; Grasp spells do not bind.',
-    "Yama's final-phase bind not modeled.",
-  ],
   // Dawnbringer (docs/research/dawnbringer.md): the cast, Pulsate, their graphics and sounds are
   // observed in game (community encounter recordings), at Verzik Vitur only.
   22516: ['Theatre of Blood pickup and shield-break crumble not modeled; usable anywhere.'],
@@ -549,31 +537,15 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   // Twinflame staff (docs/research/twinflame-staff.md): double cast, bonuses, weakness autocast and
   // 6-tick casts in `twinflame.ts`, its second spell and doubled cast sound observed in game.
   30634: [STANDARD_AUTOCASTS_NOT_ENFORCED],
-  // Webweaver bow (docs/research/webweaver-bow.md): Swarm observed in game (community encounter
-  // recordings), 7 specs; its ordinary shot never was. Its arrow is the cache's, by gameval name.
-  27655: [
-    'Revenant ether not tracked; always charged.',
-    'Wilderness passive not modeled.',
-    'Ordinary shot not observed; arrow and launch graphic assumed from cache names (WILD_CAVE_BOW_ARROW_*02).',
-    'Ordinary shot animation and sound assumed.',
-  ],
   // The Fractured Archive's weapons (docs/research/fractured-archive-weapons.md): rules from their
   // wiki pages, clips and graphics by RuneLite gameval name, and every swing, graphic, projectile and
   // sound listed beside the code observed in game (community encounter recordings).
   // Obligator: both Thrusts' highest-of damage rolls, large-target bonus and pierce in `obligator.ts`.
   34715: [
     CHARGES_NOT_TRACKED,
-    OBLIGATOR_PIERCE_PRAYER,
-    OBLIGATOR_GEOMETRY,
+    'Pierce ignores Protect from Melee.',
+    'Pierce targets and large-target tiles approximated.',
     'Smash seen twice; sounds from two swings.',
-  ],
-  34717: ['Not observed; assumed to match the charged Obligator.', OBLIGATOR_PIERCE_PRAYER, OBLIGATOR_GEOMETRY],
-  // Zorya's tome: the cast, Zorya's flow and its buffed 2-tick casts in `zoryasFlow.ts`.
-  34725: [
-    CHARGES_NOT_TRACKED,
-    IMPACT_GRAPHICS_NOT_SHOWN,
-    "A special while buffed, a missed special and the buff's expiry are assumed.",
-    'Special sound from one observation.',
   ],
   // Ascension crossbows: alternating right and left shots in `ascensionCrossbows.ts`, the halved
   // diamond bolt effect in `playerAttackProfileSelection.ts`.

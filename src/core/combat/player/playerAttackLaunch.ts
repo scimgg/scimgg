@@ -58,8 +58,6 @@ type PlayerAttackLaunchInput = {
   /** Presentation of a ricocheting shot; its hops' hits are already in the targets above. */
   readonly ricochets?: readonly RicochetFlight[];
   readonly weaponMotion?: WeaponMotion;
-  /** Made outside the attack cooldown (Frostweaver); see `CombatSystem.processAttack`. */
-  readonly outsideCooldown?: boolean;
 };
 
 /**
@@ -83,8 +81,7 @@ function rollBranchedEffects(
   });
 }
 
-/** Whether the attack was made; `CombatSystem.processAttack` can still refuse it. */
-export function launchPlayerAttack(input: PlayerAttackLaunchInput): boolean {
+export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
   const random = input.deps.random ?? Math.random;
   const [firstHit, ...remainingHits] = input.hits;
   const specialPostHitEffects = input.isSpecialAttack ? input.specialAttackDef?.postHitEffects : undefined;
@@ -199,10 +196,9 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): boolean {
   if (
     !input.deps.combatSystem.processAttack(input.deps.world, input.player, input.target, playerAttackBridge, {
       acceptKillTickTarget: input.manualCast,
-      outsideCooldown: input.outsideCooldown === true,
     })
   )
-    return false;
+    return;
 
   for (const supplemental of supplementalLaunches) {
     for (const [hitIndex, hit] of supplemental.hits.entries()) {
@@ -296,7 +292,6 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): boolean {
       hpAtLaunch: supplemental.hpAtLaunch,
     })),
   ]);
-  return true;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { isNpcBound, isNpcFreezeImmune, type NpcActor, setNpcDefenceDrain } from '../../../actors/NpcActor';
+import { isNpcFreezeImmune, type NpcActor, setNpcDefenceDrain } from '../../../actors/NpcActor';
 import type { PlayerActor } from '../../../actors/PlayerActor';
 import { layBurnStack } from '../../burnStacks';
 import { applyNpcPoison } from '../../npcPoison';
@@ -185,13 +185,6 @@ function applyEffects(
         const overlaps = existingUntil !== undefined && (existingFrom ?? 0) <= until && from <= existingUntil;
         target.debuffs.boundFromTick = overlaps ? Math.min(existingFrom ?? 0, from) : from;
         target.debuffs.boundUntilTick = overlaps ? Math.max(existingUntil, until) : until;
-        break;
-      }
-      case 'unbind': {
-        // Ends a bind that holds the target now, on this tick, so the shared freeze immunity runs
-        // from here as it would from a natural thaw (a simulator policy: the wiki names no immunity
-        // for Break Shackles). A bind reserved for a later tick is not yet active and is left alone.
-        if (isNpcBound(target, tick)) target.debuffs.boundUntilTick = tick;
         break;
       }
       case 'burn': {

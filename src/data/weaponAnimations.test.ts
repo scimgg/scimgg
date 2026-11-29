@@ -331,35 +331,11 @@ describe('daggers, the crimson kisten and the sulphur blades, observed in game (
   });
 });
 
-describe('Blue Moon spear', () => {
-  it('stands, walks and runs on the Zamorakian spear set and blocks with human_staff_block, as observed', () => {
-    // Observed in game (community encounter recordings): 51 pose sets and 9 blocks, one recording.
-    expect(getWeaponAnimationSetWithFallbacks(28988)[0]).toMatchObject({
-      idle: 1713,
-      walk: 1703,
-      run: 1707,
-      walkBack: 1704,
-      turnLeft: 1706,
-      turnRight: 1705,
-      turn180: 1702,
-    });
-    expect(getPlayerBlockAnimations(28988, undefined)[0]).toBe(415);
-  });
-
-  it('swings the Zamorakian spear clips, assumed: Jab 1711, Swipe 1712, Fend 1710', () => {
-    expect(getWeaponStyleAttackAnimation(28988, 'melee_stab')).toBe(1711);
-    expect(getWeaponStyleAttackAnimation(28988, 'melee_slash')).toBe(1712);
-    expect(getWeaponStyleAttackAnimation(28988, 'melee_crush')).toBe(1710);
-  });
-});
-
 describe("the Fractured Archive's weapon animations", () => {
   // RuneLite gameval TFA_HUMAN_* (commit 31bc6440), body type A, observed in game (community
   // encounter recordings): the poses and block in `weaponAnimations.ts`.
   it.each([
     [34715, { idle: 15118, walk: 15119, run: 15121, walkBack: 15120, turn180: 15119, attack: 15123, block: 15133 }],
-    [34717, { idle: 15118, walk: 15119, run: 15121, walkBack: 15120, turn180: 15119, attack: 15123, block: 15133 }],
-    [34725, { idle: 15135, walk: 15136, run: 15138, walkBack: 15137, turn180: 15136, attack: 15139, block: 15141 }],
     [34681, { idle: 15110, walk: 15111, run: 15112, walkBack: 4227, turn180: 823, attack: 15116, block: 424 }],
   ])('poses %i on its own clips', (weaponId, expected) => {
     expect(getWeaponAnimationSetWithFallbacks(weaponId)[0]).toMatchObject(expected);

@@ -11,27 +11,20 @@ import type { FormulaRatio } from '../playerAttackProfiles';
  * giving it an effective reach of 3 tiles", charged or not; charged, each hitsplat rolls damage at
  * least twice and keeps the highest, plus one roll for each of the target's stab and slash defences
  * above its crush defence, and a large target takes 20% more damage when two of its tiles lie in the
- * player's 3x1 attack range and 40% when three do. Charges are not tracked: the charged id is always
- * charged.
+ * player's 3x1 attack range and 40% when three do. Only the charged Obligator is offered (the
+ * uncharged one is left out of the catalog), and its charges are not tracked: it is always charged.
  *
  * The 3x1 range is read as the three tiles straight ahead of the player toward the main target, which a
  * melee attack always touches on a side. Simulator readings (docs/research/fractured-archive-weapons.md):
  * the pierce takes the nearest NPCs along that line first, ignores line of sight, and each target rolls
  * its own accuracy and damage against its own defences and tiles in range.
  */
-export const OBLIGATOR_ID = 34715;
-export const OBLIGATOR_UNCHARGED_ID = 34717;
-export const OBLIGATOR_PIERCE_TARGETS = 2;
+const OBLIGATOR_ID = 34715;
+const OBLIGATOR_PIERCE_TARGETS = 2;
 const STRIP_LENGTH = 3;
 const MINIMUM_DAMAGE_ROLLS = 2;
 
 export function isObligator(weaponId: number | undefined): boolean {
-  if (weaponId === undefined) return false;
-  const baseId = getEquipmentCombatBaseId(weaponId);
-  return baseId === OBLIGATOR_ID || baseId === OBLIGATOR_UNCHARGED_ID;
-}
-
-export function isChargedObligator(weaponId: number | undefined): boolean {
   return weaponId !== undefined && getEquipmentCombatBaseId(weaponId) === OBLIGATOR_ID;
 }
 
