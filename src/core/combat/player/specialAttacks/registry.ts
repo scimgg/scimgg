@@ -364,17 +364,6 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // (/w/Soulreaper_axe). `ancient_axe_special` with its spotanim on the player (CAPTURE tick 473).
   28338: { energyCost: 0, animationId: 10173, graphicId: 2430 },
 
-  // BLADE_OF_SAELDOR
-  23995: { animationId: 390 },
-  24551: { animationId: 390 },
-  25870: { animationId: 390 },
-  25872: { animationId: 390 },
-  25874: { animationId: 390 },
-  25876: { animationId: 390 },
-  25878: { animationId: 390 },
-  25880: { animationId: 390 },
-  25882: { animationId: 390 },
-
   // VESTAS_LONGSWORD
   22613: { defenceStyle: 'melee_stab', animationId: 7515 },
   22622: { defenceStyle: 'melee_stab', animationId: 7515 },

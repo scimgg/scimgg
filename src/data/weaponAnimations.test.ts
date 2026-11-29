@@ -25,6 +25,14 @@ describe('style attack animations from the weapon sweep capture', () => {
   });
 });
 
+describe('Blade of Saeldor, never captured: the shared slash-sword set', () => {
+  it.each([23995, 24551, 25870])('lunges item %i with human_sword_stab and slashes with the sword swing', (id) => {
+    expect(getWeaponStyleAttackAnimation(id, 'melee_stab')).toBe(386);
+    expect(getWeaponStyleAttackAnimation(id, 'melee_slash')).toBeUndefined();
+    expect(getWeaponAnimationSetWithFallbacks(id).find((set) => set.attack !== undefined)?.attack).toBe(390);
+  });
+});
+
 describe('style attack animations from the soulreaper/fang/warhammer/axe/halberd capture', () => {
   // capture weapon-soulreaper-fang-dragonwarhammer-zombieaxe-noxhalberd-tridentoftheswamps-tridentoftheseas-packet-data.txt, by tick.
   it.each([

@@ -277,6 +277,11 @@ const STYLE_ATTACK_ANIMATIONS: Record<number, Partial<Record<AttackKind, number>
   4587: SLASH_SWORD_STYLE_ANIMATIONS,
   29589: SLASH_SWORD_STYLE_ANIMATIONS,
   27690: SLASH_SWORD_STYLE_ANIMATIONS,
+  // Blade of Saeldor — never captured; Lunge assumed from the shared slash-sword set. The charged
+  // blade's generated set carries the Dragon scimitar's sword clips (390, 388, 386); the (c) has no
+  // generated set and takes the slash_sword category's.
+  23995: SLASH_SWORD_STYLE_ANIMATIONS,
+  24551: SLASH_SWORD_STYLE_ANIMATIONS,
 
   // Dragon claws — the same swings as the Burning claws: Lunge d_claws_punch (601-609).
   13652: { melee_slash: 393, melee_stab: 1067 },

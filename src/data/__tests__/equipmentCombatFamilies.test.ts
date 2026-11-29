@@ -150,11 +150,12 @@ describe('equipment combat families', () => {
   });
 
   it('does not grant weapon capability when a cosmetic family is classified', () => {
-    const blade = { id: getEquipmentCombatBaseId(25870), slot: 'weapon' } as const;
+    // Dragon hunter crossbow (t): its base has no weapon category, so classifying it grants nothing.
+    const crossbow = { id: getEquipmentCombatBaseId(25916), slot: 'weapon' } as const;
 
-    const supported = isVerifiedEquipmentPiece(blade);
+    const supported = isVerifiedEquipmentPiece(crossbow);
 
-    expect(blade.id).toBe(24551);
+    expect(crossbow.id).toBe(21012);
     expect(supported).toBe(false);
   });
 });

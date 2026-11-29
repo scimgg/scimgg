@@ -33,7 +33,7 @@ describe('cosmetic equipment capability', () => {
     for (const id of variantIds) expect(passesWeaponCapabilityChecks(id), String(id)).toBe(capable);
   });
 
-  it.each([25870, 33434, 999999])('does not grant weapon capability to %i', (id) => {
+  it.each([23330, 33434, 999999])('does not grant weapon capability to %i', (id) => {
     expect(passesWeaponCapabilityChecks(id)).toBe(false);
   });
 });
@@ -117,8 +117,17 @@ describe('weapons with accepted limitations', () => {
       '11959',
       '12899',
       '22292',
+      '23995',
       '24424',
       '24425',
+      '24551',
+      '25870',
+      '25872',
+      '25874',
+      '25876',
+      '25878',
+      '25880',
+      '25882',
       '27610',
       '29000',
       '29796',
@@ -168,6 +177,29 @@ describe('weapons with accepted limitations', () => {
     expect(selectPlayerAttackProfile({ weaponId: id, targetSize: 1, isSpecialAttack: true })).toBeNull();
     const casting = attackStyles.getDefaultAttackStyleIndex(id, 'ancient');
     expect(attackStyles.getAutocastSpell(id, casting, 'ancient')?.name).toBe('Blood Barrage');
+  });
+
+  it('approves the charged Blade of Saeldor and its (c) without a capture, with no special', () => {
+    expect(findWeaponCategoryKey(23995)).toBe('slash_sword');
+    expect(getEquipmentVerificationStatus(weapon(23995))).toBe('verified-with-limitations');
+    expect(describeWeaponVerificationGaps(23995)).toEqual([
+      'Attacks not captured; animations and sounds assumed.',
+      'Charges not tracked; always charged.',
+    ]);
+    // The (c) is permanently charged; a color differs only in model.
+    for (const id of [24551, 25870]) {
+      expect(getEquipmentVerificationStatus(weapon(id)), String(id)).toBe('verified-with-limitations');
+      expect(describeWeaponVerificationGaps(id), String(id)).toEqual([
+        'Attacks not captured; animations and sounds assumed.',
+      ]);
+    }
+    // /w/Blade_of_Saeldor has no special attack, so the special never arms.
+    for (const id of [23995, 24551, 25870]) {
+      expect(getSpecialAttackDef(id), String(id)).toBeUndefined();
+      expect(selectPlayerAttackProfile({ weaponId: id, targetSize: 1, isSpecialAttack: true })).toBeNull();
+    }
+    expect(getEquipmentVerificationStatus(weapon(23997))).toBe('unverified');
+    expect(describeWeaponVerificationGaps(23997)).toEqual(['Attacks as if unarmed.']);
   });
 
   it('leaves the Harmonised Nightmare staff unsupported: its faster standard casts are not modeled', () => {

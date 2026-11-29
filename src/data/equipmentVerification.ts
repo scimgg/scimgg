@@ -343,6 +343,8 @@ type Gaps = readonly [string, ...string[]];
 
 const CHINCHOMPA_SOUNDS_UNMODELLED = 'Throw and explosion sounds not modeled.';
 const CHINCHOMPA_GRAPHICS_UNVERIFIED = 'Projectile graphic unverified.';
+const CHARGES_NOT_TRACKED = 'Charges not tracked; always charged.';
+const ATTACKS_NOT_CAPTURED = 'Attacks not captured; animations and sounds assumed.';
 
 /**
  * Explicitly accepted limitations, not evidence of full implementation. Acceptance applies only to
@@ -360,7 +362,7 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   // Venator bow: shot, sounds and ricochet from the three Colosseum wave captures (124 shots), rules
   // from /w/Venator_bow; `src/core/combat/player/ricochet.ts`. Accepted without these.
   27610: [
-    'Charges not tracked; always charged.',
+    CHARGES_NOT_TRACKED,
     'Ricochet target choice approximated.',
     'Ricochet Salve and flat armour exceptions not modeled.',
   ],
@@ -381,6 +383,20 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   // Never captured: grenades named by RuneLite gameval (`chinchompaVisuals`), the rest assumed black's.
   10033: [CHINCHOMPA_GRAPHICS_UNVERIFIED, CHINCHOMPA_SOUNDS_UNMODELLED],
   10034: [CHINCHOMPA_GRAPHICS_UNVERIFIED, CHINCHOMPA_SOUNDS_UNMODELLED],
+  // Blade of Saeldor: accepted without a capture. Slash Sword styles, speed 4, no special
+  // (/w/Blade_of_Saeldor). Its swings and sounds are a simulator policy, assumed from the shared
+  // slash-sword set (`weaponAnimations.ts`, `coreAudioRules.ts`). The (c) is permanently charged,
+  // and its colors differ only in model (`equipmentCombatFamilies.ts`). The inactive blade (23997)
+  // stays unsupported.
+  23995: [ATTACKS_NOT_CAPTURED, CHARGES_NOT_TRACKED],
+  24551: [ATTACKS_NOT_CAPTURED],
+  25870: [ATTACKS_NOT_CAPTURED],
+  25872: [ATTACKS_NOT_CAPTURED],
+  25874: [ATTACKS_NOT_CAPTURED],
+  25876: [ATTACKS_NOT_CAPTURED],
+  25878: [ATTACKS_NOT_CAPTURED],
+  25880: [ATTACKS_NOT_CAPTURED],
+  25882: [ATTACKS_NOT_CAPTURED],
 };
 
 const SPECIAL_NOT_IMPLEMENTED = 'Special attack not implemented.';

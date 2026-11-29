@@ -1316,6 +1316,33 @@ describe('coreAudioRules', () => {
     expect(mockAudioEngine.play.mock.calls.map(([id]) => id)).toEqual(expected);
   });
 
+  // Never captured: assumed to share the slash swords' Lunge sound; its slash styles keep the
+  // generic slash sound.
+  it.each([
+    { weaponId: 23995, attackKind: 'melee_stab', expected: [2501] },
+    { weaponId: 23995, attackKind: 'melee_slash', expected: [2500] },
+    { weaponId: 24551, attackKind: 'melee_stab', expected: [2501] },
+    { weaponId: 25870, attackKind: 'melee_stab', expected: [2501] },
+    { weaponId: 25882, attackKind: 'melee_slash', expected: [2500] },
+  ])('sounds the Blade of Saeldor $weaponId $attackKind as a slash sword', ({ weaponId, attackKind, expected }) => {
+    const player = createPlayer();
+    const event = {
+      type: 'attack_started',
+      eventId: 16,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'yama',
+      style: 'melee',
+      attackKind,
+      weaponId,
+      usingSpecialAttack: false,
+    } as unknown as GameEvent;
+
+    player.onEvents([event], [31, 37]);
+
+    expect(mockAudioEngine.play.mock.calls.map(([id]) => id)).toEqual(expected);
+  });
+
   it.each([
     { what: 'trailblazer dragon claws', weaponId: 28039, expected: [4138, 4140, 4141, 4141] },
     { what: 'ornate voidwaker', weaponId: 29607, expected: [5027, 6182] },

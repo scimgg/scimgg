@@ -255,6 +255,10 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
 
   4587: 'slash_sword', // Dragon scimitar
   27690: 'slash_sword', // Voidwaker
+  // Blade of Saeldor and its (c); the (c) colors resolve through their family base.
+  // /w/Blade_of_Saeldor: CombatStyles Slash Sword, speed 4, range 1, no special attack.
+  23995: 'slash_sword',
+  24551: 'slash_sword',
   22324: 'stab_sword', // Ghrazi rapier
 
   4151: 'whip', // Abyssal whip

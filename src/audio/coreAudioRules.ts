@@ -401,6 +401,9 @@ const STYLE_ATTACK_SOUNDS: Record<number, Partial<Record<AttackKind, number>>> =
   4587: SLASH_SWORD_STYLE_SOUNDS,
   29589: SLASH_SWORD_STYLE_SOUNDS,
   27690: SLASH_SWORD_STYLE_SOUNDS,
+  // Blade of Saeldor: never captured; assumed from the shared slash-sword set (`weaponAnimations.ts`).
+  23995: SLASH_SWORD_STYLE_SOUNDS,
+  24551: SLASH_SWORD_STYLE_SOUNDS,
   22978: { melee_stab: 2562, melee_slash: 2524, melee_crush: 2555 }, // Dragon hunter lance, 703-715
   11824: { melee_stab: 2562, melee_slash: 2556, melee_crush: 2555 }, // Zamorakian spear, 726-738
   11920: { melee_stab: 2498, melee_crush: 2497 }, // Dragon pickaxe, 1074-1089
