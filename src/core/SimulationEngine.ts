@@ -1,3 +1,4 @@
+import { isDizanasQuiver } from '../data/dizanasQuiver';
 import {
   EMPTY_VIAL_ID,
   getAttackDelayForTrack,
@@ -366,6 +367,7 @@ export type EngineAction =
   | { type: 'equipFromInventory'; inventoryIndex: number; itemId: number; slot: keyof PlayerEquipment }
   | { type: 'equipAmmoFromInventory'; inventoryIndex: number; itemId: number }
   | { type: 'unequipAmmo' }
+  | { type: 'unequipQuiverAmmo' }
   | { type: 'itemAction'; inventoryIndex: number; option?: ItemActionOption }
   | { type: 'unequip'; slot: keyof PlayerEquipment }
   | { type: 'specialAttackToggle' }
@@ -404,7 +406,7 @@ export interface StartPositionStep {
   readonly isRunning: boolean;
 }
 
-interface EquipmentInputState {
+export interface EquipmentInputState {
   readonly inventory: Inventory;
   readonly equipment: PlayerEquipment;
   readonly combatSupplies: CombatSupplies;
@@ -1302,7 +1304,7 @@ export class SimulationEngine {
    * back into it. Pure: returns the projected inventory (equipped ammo lives in
    * combat supplies, not equipment). Returns null when the slot is empty.
    */
-  public previewEquipAmmoFromInventory(
+  private previewEquipAmmoFromInventory(
     inventory: Inventory,
     supplies: CombatSupplies,
     inventoryIndex: number,
@@ -1316,22 +1318,6 @@ export class SimulationEngine {
     } else {
       nextInventory[inventoryIndex] = equippedAmmo === null ? null : { ...equippedAmmo };
     }
-    return nextInventory;
-  }
-
-  /**
-   * Client-prediction preview of the inventory after unequipping ammo. Mirrors
-   * the `unequip_ammo` tick handler: the equipped stack drops into the first
-   * empty inventory slot. Returns null when there is no equipped ammo or no free
-   * inventory slot.
-   */
-  public previewUnequipAmmo(inventory: Inventory, supplies: CombatSupplies): Inventory | null {
-    const equippedAmmo = supplies.equippedAmmo;
-    if (equippedAmmo === null) return null;
-    const emptyIndex = inventory.indexOf(null);
-    if (emptyIndex === -1) return null;
-    const nextInventory = [...inventory];
-    nextInventory[emptyIndex] = { ...equippedAmmo };
     return nextInventory;
   }
 
@@ -2386,6 +2372,9 @@ export class SimulationEngine {
       case 'unequipAmmo':
         this.queueUnequipAmmo();
         break;
+      case 'unequipQuiverAmmo':
+        this.queueUnequipQuiverAmmo();
+        break;
       case 'itemAction':
         this.queueItemAction(action.inventoryIndex, action.option);
         break;
@@ -2489,6 +2478,10 @@ export class SimulationEngine {
     this.queueInput({ type: 'unequip_ammo' });
   }
 
+  public queueUnequipQuiverAmmo(): void {
+    this.queueInput({ type: 'unequip_quiver_ammo' });
+  }
+
   public queueItemAction(inventoryIndex: number, option: ItemActionOption = 'default'): void {
     this.queueInput({ type: 'use_item', inventoryIndex, option });
   }
@@ -2534,7 +2527,8 @@ export class SimulationEngine {
           case 'equip':
           case 'unequip':
           case 'equip_ammo':
-          case 'unequip_ammo': {
+          case 'unequip_ammo':
+          case 'unequip_quiver_ammo': {
             const next = this.previewEquipmentOp(loadout, op);
             if (next) {
               if (next.equipment.weapon !== loadout.equipment.weapon) active = false;
@@ -2835,6 +2829,7 @@ export class SimulationEngine {
         case 'equip':
         case 'equip_ammo':
         case 'unequip_ammo':
+        case 'unequip_quiver_ammo':
           this.applyEquipmentOp(op, attackOpSeen);
           break;
         case 'use_item':
@@ -3097,7 +3092,11 @@ export class SimulationEngine {
     return nextRejectionEmitted;
   }
 
-  private previewEquipmentOp(state: EquipmentInputState, action: QueuedEquipmentAction): EquipmentInputState | null {
+  /**
+   * What one queued equipment op does to inventory, equipment and supplies, as the tick applies it.
+   * Instant Inventory chains its client prediction through this, so it cannot drift from the tick.
+   */
+  public previewEquipmentOp(state: EquipmentInputState, action: QueuedEquipmentAction): EquipmentInputState | null {
     switch (action.type) {
       case 'unequip': {
         const preview = this.previewUnequipState(state.inventory, state.equipment, action.slot);
@@ -3128,11 +3127,18 @@ export class SimulationEngine {
           ? { ...state, inventory, combatSupplies: { ...state.combatSupplies, equippedAmmo: { id: action.itemId } } }
           : null;
       }
-      case 'unequip_ammo': {
-        const inventory = this.previewUnequipAmmo(state.inventory, state.combatSupplies);
-        return inventory
-          ? { ...state, inventory, combatSupplies: { ...state.combatSupplies, equippedAmmo: null } }
-          : null;
+      case 'unequip_ammo':
+      case 'unequip_quiver_ammo': {
+        // The stack drops into the first empty inventory slot. Only a worn quiver's stack is
+        // reachable from the equipment panel.
+        const source = action.type === 'unequip_ammo' ? 'equippedAmmo' : 'quiverAmmo';
+        const ammo = state.combatSupplies[source];
+        if (ammo === null || (source === 'quiverAmmo' && !isDizanasQuiver(state.equipment.cape))) return null;
+        const emptyIndex = state.inventory.indexOf(null);
+        if (emptyIndex === -1) return null;
+        const inventory = [...state.inventory];
+        inventory[emptyIndex] = { ...ammo };
+        return { ...state, inventory, combatSupplies: { ...state.combatSupplies, [source]: null } };
       }
       default: {
         const exhaustive: never = action;

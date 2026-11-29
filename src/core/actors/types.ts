@@ -19,7 +19,8 @@ export type QueuedEquipmentAction =
   | { type: 'unequip'; slot: EquipmentSlot }
   | { type: 'equip'; inventoryIndex: number; itemId: number; slot: EquipmentSlot }
   | { type: 'equip_ammo'; inventoryIndex: number; itemId: number }
-  | { type: 'unequip_ammo' };
+  | { type: 'unequip_ammo' }
+  | { type: 'unequip_quiver_ammo' };
 
 export interface QueuedItemAction {
   type: 'use_item';

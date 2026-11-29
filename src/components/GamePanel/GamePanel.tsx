@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useReplayPanelPresentation, useReportPanelPresentation } from '../../contexts/ReplayPresentationContext';
 import type { SpellCastContext } from '../../core/combat/runeAvailability';
+import type { AmmoSlot } from '../../core/encounters/types';
 import type { ReplayClickType } from '../../core/ReplayRecorder';
 import { type ReplayMobilePanelModes, resolveReplayMobilePanelModes } from '../../core/replayPresentation';
 import type { ItemActionOption } from '../../data/itemEffects';
@@ -366,7 +367,7 @@ interface GamePanelProps {
   quiverAmmo?: SupplyItem | null;
   prayerState?: PrayerState;
   onUnequipSlot?: (slot: string) => void;
-  onUnequipAmmo?: () => void;
+  onUnequipAmmo?: (slot: AmmoSlot) => void;
   onEquipmentSlotClick?: (slot: string) => boolean;
   onEquipFromInventory?: (inventoryIndex: number) => Inventory | null | undefined;
   onUseItem?: (inventoryIndex: number, option?: ItemActionOption) => void;

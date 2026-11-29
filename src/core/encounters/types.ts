@@ -172,8 +172,11 @@ export interface EncounterEngineRules {
   onPlayerDamageTaken?(info: EncounterPlayerDamageInfo, ctx: EncounterPlayerLockContext): HookResult;
 }
 
+/** The worn ammunition slot and a worn Dizana's quiver, both stored in supplies rather than PlayerEquipment. */
+export type AmmoSlot = 'ammo' | 'quiver-ammo';
+
 /** Clickable equipment-panel slots, including ammunition stored outside PlayerEquipment. */
-export type EquipmentClickSlot = EquipmentSlot | 'ammo' | 'quiver-ammo';
+export type EquipmentClickSlot = EquipmentSlot | AmmoSlot;
 
 export interface EncounterInputState {
   /** Equipment slots the player clicked this tick (e.g. for grapple parry). */

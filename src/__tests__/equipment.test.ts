@@ -702,6 +702,74 @@ describe('Equipment system', () => {
       expect(engine.getState().inventory).toEqual(Array.from({ length: 28 }, () => ({ id: 1 })));
     });
 
+    describe('quiver ammo removal', () => {
+      const DIZANAS_QUIVER = 28951;
+
+      beforeEach(() => {
+        engine.setObjTypeLoader(
+          createMockObjTypeLoader({ ...buildMockItems(), [DIZANAS_QUIVER]: { wearPos1: WEAR_POS.cape } }),
+        );
+      });
+
+      it('replays unequipQuiverAmmo into the first empty slot, leaving the worn ammo alone', () => {
+        engine.setEquipment({ cape: DIZANAS_QUIVER });
+        engine.setCombatSupplies(suppliesWithEquippedAmmo({ id: 11212 }));
+        const inventory = createEmptyInventory();
+        inventory[0] = { id: 1 };
+        engine.setInventory(inventory);
+
+        // The recorded action, applied the way a replay reconstruction applies it.
+        engine.applyAction({ type: 'unequipQuiverAmmo' });
+        tick(engine);
+
+        expect(engine.getCombatSupplies()).toEqual({ ...suppliesWithEquippedAmmo({ id: 11212 }), quiverAmmo: null });
+        expect(engine.getState().inventory[1]).toEqual({ id: 9242 });
+      });
+
+      it('does nothing when the inventory is full', () => {
+        engine.setEquipment({ cape: DIZANAS_QUIVER });
+        const supplies = suppliesWithEquippedAmmo(null);
+        engine.setCombatSupplies(supplies);
+        engine.setInventory(Array.from({ length: 28 }, () => ({ id: 1 })));
+
+        engine.queueUnequipQuiverAmmo();
+        tick(engine);
+
+        expect(engine.getCombatSupplies()).toEqual(supplies);
+        expect(engine.getState().inventory).toEqual(Array.from({ length: 28 }, () => ({ id: 1 })));
+      });
+
+      it('does nothing while the quiver is only carried', () => {
+        engine.setEquipment({});
+        const supplies = suppliesWithEquippedAmmo(null);
+        engine.setCombatSupplies(supplies);
+        const inventory = createEmptyInventory();
+        inventory[0] = { id: DIZANAS_QUIVER };
+        engine.setInventory(inventory);
+
+        engine.queueUnequipQuiverAmmo();
+        tick(engine);
+
+        expect(engine.getCombatSupplies()).toEqual(supplies);
+        expect(engine.getState().inventory).toEqual(inventory);
+      });
+
+      it('checks the quiver when the queue drains, not when the click was made', () => {
+        engine.setEquipment({ cape: DIZANAS_QUIVER });
+        const supplies = suppliesWithEquippedAmmo(null);
+        engine.setCombatSupplies(supplies);
+        engine.setInventory(createEmptyInventory());
+
+        // Same tick: the quiver comes off first, so its stack is no longer reachable.
+        engine.queueUnequip('cape');
+        engine.queueUnequipQuiverAmmo();
+        tick(engine);
+
+        expect(engine.getCombatSupplies()).toEqual(supplies);
+        expect(engine.getState().inventory.filter((slot) => slot !== null)).toEqual([{ id: DIZANAS_QUIVER }]);
+      });
+    });
+
     it('cancels an existing attack before auto-attack when ammo is equipped', () => {
       engine.setEquipment({ weapon: 20997 });
       engine.setCombatSupplies(suppliesWithEquippedAmmo(null));

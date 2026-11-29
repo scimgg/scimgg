@@ -31,6 +31,8 @@ import { SolHereditEncounter } from '../../encounters/solHeredit/SolHereditEncou
 import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
 import { runSyntheticInput } from '../../input/inputProvenance';
 import { diffResumableState } from '../../replay/resumableState';
+import type { CacheInfo } from '../../rs/cache/CacheInfo';
+import { ObjType } from '../../rs/config/objtype/ObjType';
 import { enqueueEnginePendingHit } from '../../test/helpers/pendingHits';
 import { skipWithoutSetup } from '../../test/helpers/setupAssets';
 import { tickBus } from '../../tutorial/runtime/tickBus';
@@ -769,6 +771,55 @@ describe('useSimulationWiring focus suspension', () => {
 
   const actionTypes = (result: { current: ReturnType<typeof useSimulationWiring> }, tick: number) =>
     result.current.replay.exportReplayData().frames[tick]?.actions.map((action) => action.type);
+
+  it('records a quiver removal as unequipQuiverAmmo on the tick that empties the quiver', () => {
+    const { result, engine } = renderWithYama();
+    engine.setEquipment({ cape: 28951 });
+    engine.setCombatSupplies({ ...createEmptyCombatSupplies(), quiverAmmo: { id: 11212 } });
+    engine.setInventory(createEmptyInventory());
+
+    act(() => result.current.handleUnequipAmmo('quiver-ammo'));
+    advanceFrame(600);
+
+    expect(actionTypes(result, 1)).toEqual(['unequipQuiverAmmo']);
+    expect(engine.getCombatSupplies().quiverAmmo).toBeNull();
+    expect(engine.getState().inventory[0]).toEqual({ id: 11212 });
+  });
+
+  it('predicts a second quiver removal before the tick from the first, so no phantom stack can be equipped', () => {
+    params = { ...params, instantInventoryEnabled: true };
+    const { result, engine } = renderWithYama();
+    // Cape and ammunition wear positions, enough for the equip path to see an ammo item.
+    const wearPos: Record<number, number> = { 28951: 1, 11212: 13 };
+    engine.setObjTypeLoader({
+      load(id: number) {
+        if (wearPos[id] === undefined) throw new Error(`Unknown item ${id}`);
+        const obj = new ObjType(id, { name: 'test', game: 'oldschool', environment: 'test', revision: 1 } as CacheInfo);
+        obj.wearPos1 = wearPos[id];
+        return obj;
+      },
+      getCount: () => 2,
+      clearCache() {},
+    });
+    engine.setEquipment({ cape: 28951 });
+    engine.setCombatSupplies({ ...createEmptyCombatSupplies(), quiverAmmo: { id: 11212 } });
+    engine.setInventory(createEmptyInventory());
+
+    let equipped: ReturnType<typeof result.current.handleEquipFromInventory> | undefined;
+    act(() => {
+      result.current.handleUnequipAmmo('quiver-ammo');
+      // The quiver is already predicted empty, so this predicts nothing into slot 1...
+      result.current.handleUnequipAmmo('quiver-ammo');
+      // ...and slot 1 holds nothing to equip.
+      equipped = result.current.handleEquipFromInventory(1);
+    });
+    expect(equipped).toBeNull();
+    advanceFrame(600);
+
+    expect(actionTypes(result, 1)).toEqual(['unequipQuiverAmmo', 'unequipQuiverAmmo']);
+    expect(engine.getState().inventory.slice(0, 2)).toEqual([{ id: 11212 }, null]);
+    expect(engine.getCombatSupplies()).toMatchObject({ quiverAmmo: null, equippedAmmo: null });
+  });
 
   it('freezes the tick during a tutorial hold and finishes it, with inputs from the resume, afterwards', () => {
     const { result, engine } = renderWithYama();

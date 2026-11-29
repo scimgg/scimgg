@@ -90,7 +90,7 @@ interface GridProvidersSimulationProps {
   handleSetBossHp: (hp: number) => void;
   handleApplyBossHpPreset: (hp: number) => void;
   handleUnequipSlot: (slot: string) => void;
-  handleUnequipAmmo: () => void;
+  handleUnequipAmmo: UseSimulationWiringReturn['handleUnequipAmmo'];
   handleUseItem: UseSimulationWiringReturn['handleUseItem'];
   handleDropItem: (inventoryIndex: number) => void;
   handleTakeGroundItem: (groundItemId: string) => void;
