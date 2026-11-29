@@ -190,25 +190,23 @@ export const LAUNCHER_GLYPHS = {
       '.###############.',
     ],
   },
-  // 13x13: drawn for Scim.GG, two 3px diagonals on an odd grid, so they cross on a single middle
-  // pixel and the box clips each end to a 2px point. As heavy as the lens's ring and handle, and
-  // the lens's height. Odd both ways: one pixel more right and below.
+  // 12x12: the client's own close X (window_close_button's brown and red X): a heavy three-pixel
+  // diagonal pair, tapered to two at the tips.
   close: {
-    origin: [1, 1],
+    origin: [2, 2],
     rows: [
-      '##.........##',
-      '###.......###',
-      '.###.....###.',
-      '..###...###..',
-      '...###.###...',
-      '....#####....',
-      '.....###.....',
-      '....#####....',
-      '...###.###...',
-      '..###...###..',
-      '.###.....###.',
-      '###.......###',
-      '##.........##',
+      '##........##',
+      '###......###',
+      '.###....###.',
+      '..###..###..',
+      '...######...',
+      '....####....',
+      '....####....',
+      '...######...',
+      '..###..###..',
+      '.###....###.',
+      '###......###',
+      '##........##',
     ],
   },
 } as const satisfies Record<string, LauncherGlyphData>;
