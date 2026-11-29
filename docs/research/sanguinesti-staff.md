@@ -20,7 +20,7 @@ built-in spell.
   bonuses and visible boosts apply through the ordinary powered-staff path.
 - **Life leech.** "Successful hits with the spell have a 1/5 (20%) chance of dealing 8 additional
   damage and healing the user half the amount of hitpoints dealt to a target"
-  (`rollSanguinestiLeech` in `src/core/combat/player/onHitPassives.ts`). The chance was raised from
+  (the constants in `src/core/combat/player/onHitPassives.ts`). The chance was raised from
   1/6, and the +8 added, in the same update (the page's Changes section).
   - The heal is half the boosted damage, the +8 included, floored. The page's efficiency formula,
     `1/10 × (Max/2 + 8) / (Max/2 + 1.6)`, is the heal from an average proc, `(Max/2 + 8) / 2`, at a 1/5
@@ -29,14 +29,18 @@ built-in spell.
     neither does a cast that splashes or is forced to miss.
   - The heal is not capped by the target's remaining hitpoints. That is an assumption: no source
     settles overkill.
+  - Like every other heal here, it never lowers Hitpoints boosted above the maximum; the graphic
+    still plays.
 - **Charges.** Each cast uses 2 blood runes from the staff's charges (/w/Sanguinesti_staff §
   Charging). Charges are not tracked, as for the tridents; the staff is always charged.
 
 ## Timing
 
-The leech is rolled when the cast is made, with the cast's accuracy, and the heal is applied on the
-cast tick (`launchPlayerAttack` in `src/core/combat/player/playerAttackLaunch.ts`). The +8 is part of
-the cast's damage from then on, for the splat and the XP alike.
+The leech is part of the cast's attack plan, an `accurateHitBonus` on its hit
+(`src/core/combat/player/playerAttackProfileSelection.ts`): rolled when the cast is made, after an
+accurate hit's damage, so the +8 is in the splat, the XP, the max hit and the DPS projection alike.
+The heal is applied on the cast tick (`launchPlayerAttack` in
+`src/core/combat/player/playerAttackLaunch.ts`).
 
 ## Visuals and sounds
 

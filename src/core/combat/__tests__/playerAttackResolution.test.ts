@@ -198,12 +198,32 @@ describe('resolvePlayerAttack', () => {
     const result = resolvePlayerAttack(
       readyPlan([
         plannedHit({ accuracy: { kind: 'roll', chance: 0.4 } }),
-        plannedHit({ accuracy: { kind: 'rollByAccuratePriorCount', priorHitIndices: [0], chances: [0.4, 0.6] } }),
+        plannedHit({ accuracy: { kind: 'rollByDrainingPriorCount', priorHitIndices: [0], chances: [0.4, 0.6] } }),
       ]),
       random,
     );
 
     expect(result.hits.map((hit) => hit.accuracySucceeded)).toEqual([firstRoll < 0.4, secondAccurate]);
+  });
+
+  // Division's drain needs damage: a damping encounter's floored-to-0 first hit lands but drains nothing.
+  it.each([
+    { what: 'drains', damage: 2, secondAccurate: true },
+    { what: 'deals 0 once damped, so drains nothing', damage: 1, secondAccurate: false },
+  ])('rolls a later hit at the undrained chance unless an accurate prior hit $what', ({ damage, secondAccurate }) => {
+    const random = vi.fn<() => number>().mockReturnValue(0.5);
+    const result = resolvePlayerAttack(
+      {
+        ...readyPlan([
+          plannedHit({ damage: { kind: 'fixed', damage } }),
+          plannedHit({ accuracy: { kind: 'rollByDrainingPriorCount', priorHitIndices: [0], chances: [0.4, 0.6] } }),
+        ]),
+        application: { outgoingDamageMultiplier: 0.5, specialAttackDamageMultiplier: 1 },
+      },
+      random,
+    );
+
+    expect(result.hits.map((hit) => hit.accuracySucceeded)).toEqual([true, secondAccurate]);
   });
 
   it('treats accurate zero as prior accuracy for both gate predicates', () => {
@@ -517,5 +537,44 @@ describe('resolvePlayerAttack with a counted branch selection', () => {
     expect(result.hits[0]).toMatchObject({ rolledDamage: damage, accuracySucceeded: damage > 0 });
     // Three accuracy rolls, then one for the total or the all-miss outcome.
     expect(random).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('resolvePlayerAttack accurate-hit bonuses and dealt damage', () => {
+  it('rolls the bonus after an accurate hit only, adding its damage and marking the proc', () => {
+    const bonusHit = plannedHit({
+      accuracy: { kind: 'roll', chance: 0.5 },
+      damage: { kind: 'fixed', damage: 0 },
+      accurateHitBonus: { chance: 0.2, damage: 8 },
+    });
+
+    // Accuracy 0.1 lands; the bonus roll 0.1 procs: an accurate 0 is the 8 alone.
+    const landed = resolvePlayerAttack(readyPlan([bonusHit]), vi.fn<() => number>().mockReturnValue(0.1));
+    expect(landed.hits[0]).toMatchObject({ accuracySucceeded: true, rolledDamage: 8, procActivated: true });
+
+    // A miss draws no bonus roll.
+    const random = vi.fn<() => number>().mockReturnValue(0.9);
+    const missed = resolvePlayerAttack(readyPlan([bonusHit]), random);
+    expect(missed.hits[0]).toMatchObject({ accuracySucceeded: false, rolledDamage: 0 });
+    expect(missed.hits[0]).not.toHaveProperty('procActivated');
+    expect(random).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a dealt-damage follow-up from the earlier hit once its multipliers apply', () => {
+    // APPLICATION deals floor(floor(4 x 1.25) x 1.5) = 7 for the 4, so the follow-up is floor(7 x 2/5).
+    const resolved = resolvePlayerAttack(
+      readyPlan([
+        plannedHit({ damage: { kind: 'fixed', damage: 4 } }),
+        plannedHit({
+          gate: { kind: 'ifPriorAccurate', priorHitIndex: 0 },
+          accuracy: { kind: 'whenDamagePositive' },
+          damage: { kind: 'floorFractionOfPriorHit', priorHitIndex: 0, numerator: 2, denominator: 5 },
+          appliedDamage: true,
+        }),
+      ]),
+      () => 0,
+    );
+
+    expect(resolved.hits[1]).toMatchObject({ accuracySucceeded: true, rolledDamage: 2, appliedDamage: true });
   });
 });

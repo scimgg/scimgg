@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameEvent } from '../../core/events/types';
+import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS } from '../../data/daggers';
 import { EQUIPMENT_COMBAT_FAMILIES } from '../../data/equipmentCombatFamilies';
 import { PrayerType } from '../../types/simulation';
 import type { AudioEngine } from '../AudioEngine';
@@ -1571,12 +1572,17 @@ describe('coreAudioRules', () => {
     { what: 'Arkan blade Flames of Ralos', weaponId: 30955, attackKind: 'melee_stab', spec: true, expected: [10601] },
     // Bone daggers: stabsword_stab on Lunge, the stab swords' stabsword_slash assumed on Slash, and
     // DTTD_bone_dagger_stab on Backstab. Dragon daggers: generic swings, and puncture on Puncture.
-    { what: 'bone dagger (p) Lunge', weaponId: 8874, attackKind: 'melee_stab', spec: false, expected: [2549] },
-    { what: 'bone dagger (p++) Slash', weaponId: 8878, attackKind: 'melee_slash', spec: false, expected: [2548] },
-    { what: 'bone dagger Backstab', weaponId: 8872, attackKind: 'melee_stab', spec: true, expected: [1084] },
-    { what: 'dragon dagger (p++) Puncture', weaponId: 5698, attackKind: 'melee_stab', spec: true, expected: [2537] },
-    { what: 'dragon dagger Puncture', weaponId: 1215, attackKind: 'melee_slash', spec: true, expected: [2537] },
-    { what: 'dragon dagger (p) Lunge', weaponId: 1231, attackKind: 'melee_stab', spec: false, expected: [2517] },
+    // Every poison state of each.
+    ...BONE_DAGGER_IDS.flatMap((weaponId) => [
+      { what: `bone dagger ${weaponId} Lunge`, weaponId, attackKind: 'melee_stab', spec: false, expected: [2549] },
+      { what: `bone dagger ${weaponId} Slash`, weaponId, attackKind: 'melee_slash', spec: false, expected: [2548] },
+      { what: `bone dagger ${weaponId} Backstab`, weaponId, attackKind: 'melee_stab', spec: true, expected: [1084] },
+    ]),
+    ...DRAGON_DAGGER_IDS.flatMap((weaponId) => [
+      { what: `dragon dagger ${weaponId} Lunge`, weaponId, attackKind: 'melee_stab', spec: false, expected: [2517] },
+      { what: `dragon dagger ${weaponId} Slash`, weaponId, attackKind: 'melee_slash', spec: false, expected: [2500] },
+      { what: `dragon dagger ${weaponId} Puncture`, weaponId, attackKind: 'melee_stab', spec: true, expected: [2537] },
+    ]),
     // Crimson kisten: unarmed_punch on its one observed swing; Brutal Swing's are 14255's frame sounds.
     { what: 'crimson kisten Pummel', weaponId: 33631, attackKind: 'melee_crush', spec: false, expected: [2566] },
     { what: 'crimson kisten Brutal Swing', weaponId: 33631, attackKind: 'melee_crush', spec: true, expected: [] },
@@ -1864,5 +1870,40 @@ describe('coreAudioRules', () => {
     player.onEvents([event], [31, 37]);
 
     expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(expected);
+  });
+
+  // A manual spell sounds as the spell, whatever weapon casts it.
+  it.each([
+    { what: 'Obligator', weaponId: 34715, weaponMotion: 'thrust' },
+    { what: 'ascension crossbows', weaponId: 34681, weaponMotion: 'right' },
+    { what: 'charged Tonalztics of Ralos', weaponId: 28922 },
+    { what: 'Trident of the seas', weaponId: 11907 },
+    { what: "Zorya's tome", weaponId: 34725 },
+    { what: 'crossbow', weaponId: 9185 },
+  ] as const)('sounds a manual Fire Wave from the $what as the spell alone', ({ weaponId, ...rest }) => {
+    const player = createPlayer();
+    const cast = (weapon: object) =>
+      ({
+        type: 'attack_started',
+        eventId: 21,
+        tick: 0,
+        sourceId: 'player',
+        targetId: 'yama',
+        style: 'magic',
+        attackKind: 'magic_fire',
+        spellId: 'Fire Wave',
+        usingSpecialAttack: false,
+        impactDelayTicks: 3,
+        spellCast: { sourcePosition: [31, 37], targetPosition: [31, 42], targetSize: 1, accurate: true },
+        ...weapon,
+      }) as unknown as GameEvent;
+    player.onEvents([cast({})], [31, 37]);
+    const unarmed = mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs]);
+    mockAudioEngine.play.mockClear();
+
+    player.onEvents([cast({ weaponId, ...rest })], [31, 37]);
+
+    expect(unarmed).toEqual([[160, undefined]]);
+    expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(unarmed);
   });
 });

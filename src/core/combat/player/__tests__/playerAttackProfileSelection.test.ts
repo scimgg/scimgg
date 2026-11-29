@@ -1663,7 +1663,7 @@ describe('crossbow bolt specials and the Zaryte crossbow passive', () => {
       const first = chanceOf(plan.hits[0].accuracy);
 
       expect(plan.hits[1].accuracy).toEqual({
-        kind: 'rollByAccuratePriorCount',
+        kind: 'rollByDrainingPriorCount',
         priorHitIndices: [0],
         chances: [first, chanceOf(drained.hits[0].accuracy)],
       });
@@ -1683,7 +1683,7 @@ describe('crossbow bolt specials and the Zaryte crossbow passive', () => {
       const plan = compileRanged(throwProfile(28922, true), floored);
       const first = chanceOf(plan.hits[0].accuracy);
       expect(plan.hits[1].accuracy).toEqual({
-        kind: 'rollByAccuratePriorCount',
+        kind: 'rollByDrainingPriorCount',
         priorHitIndices: [0],
         chances: [first, first],
       });
@@ -1986,13 +1986,19 @@ describe("the Fractured Archive's weapons", () => {
     });
   });
 
+  // The count is the target's tiles in the 3x1 range, not its size: a 5x5 with one tile there gets none.
   it.each([
-    { targetSize: 1, stages: undefined },
-    { targetSize: 2, stages: [{ numerator: 6, denominator: 5 }] },
-    { targetSize: 3, stages: [{ numerator: 7, denominator: 5 }] },
-    { targetSize: 5, stages: [{ numerator: 7, denominator: 5 }] },
-  ])('raises the charged Thrust against a size-$targetSize target', ({ targetSize, stages }) => {
-    expect(thrust(OBLIGATOR, { targetSize })).toMatchObject({
+    { targetSize: 1, obligatorRangeTiles: 1, stages: undefined },
+    { targetSize: 5, obligatorRangeTiles: 1, stages: undefined },
+    { targetSize: 5, obligatorRangeTiles: undefined, stages: undefined },
+    { targetSize: 2, obligatorRangeTiles: 2, stages: [{ numerator: 6, denominator: 5 }] },
+    { targetSize: 3, obligatorRangeTiles: 3, stages: [{ numerator: 7, denominator: 5 }] },
+  ])('raises the charged Thrust against a size-$targetSize target with $obligatorRangeTiles tiles in range', ({
+    targetSize,
+    obligatorRangeTiles,
+    stages,
+  }) => {
+    expect(thrust(OBLIGATOR, { targetSize, obligatorRangeTiles })).toMatchObject({
       maxHit: stages === undefined ? { kind: 'base' } : { kind: 'staged', stages },
     });
   });
@@ -2172,6 +2178,18 @@ describe('Webweaver bow and Twinflame staff profiles', () => {
       gate: { kind: 'ifPriorAccurate', priorHitIndex: 0 },
       accuracy: { kind: 'whenDamagePositive' },
       grantsExperience: false,
+      appliedDamage: true,
     });
+  });
+
+  it("puts the Sanguinesti staff's leech in its built-in spell's plan, not a spellbook cast's", () => {
+    const builtIn = (weaponId: number) =>
+      selectPlayerAttackProfile({ weaponId, formulaStyle: 'magic', targetSize: 1, isSpecialAttack: false });
+    const leech = { chance: 0.2, damage: 8 };
+    // 22323 and the holy staff (25731), its combat family.
+    expect(builtIn(22323)).toMatchObject({ kind: 'singleHit', hit: { accurateHitBonus: leech } });
+    expect(builtIn(25731)).toMatchObject({ kind: 'singleHit', hit: { accurateHitBonus: leech } });
+    expect(cast(22323, 'Fire Wave')).toEqual(ORDINARY_ATTACK_PROFILE);
+    expect(builtIn(11905)).toEqual(ORDINARY_ATTACK_PROFILE);
   });
 });

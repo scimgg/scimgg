@@ -17,12 +17,7 @@ import type { ObjTypeLoader } from '../rs/config/objtype/ObjTypeLoader';
 import { SpotAnimID } from '../rs/config/spotanimtype/SpotAnimID';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
 import { packHsl } from '../rs/util/ColorUtil';
-import {
-  getDefaultAttackStyleIndex,
-  getWeaponCategory,
-  getWeaponCategoryKey,
-  resolveActiveSpell,
-} from '../types/attackStyles';
+import { getDefaultAttackStyleIndex, getWeaponCategory, getWeaponCategoryKey } from '../types/attackStyles';
 import type { CombatSupplies } from '../types/encounterLoadout';
 import { cloneCombatSupplies, createEmptyCombatSupplies } from '../types/encounterLoadout';
 import type { EquipmentStats } from '../types/equipmentStats';
@@ -45,7 +40,6 @@ import type {
   SpecialAttackState,
 } from '../types/playerState';
 import {
-  COMBAT_SKILLS,
   cloneBaseStats,
   createDefaultPoisonState,
   createDefaultRunEnergy,
@@ -55,6 +49,7 @@ import {
   LIGHTBEARER_ITEM_ID,
   POISON_TICK_INTERVAL,
   PURGING_STAFF_ITEM_ID,
+  RESTORABLE_STATS,
   RING_OF_ENDURANCE_ITEM_ID,
   RUN_ENERGY_MAX,
 } from '../types/playerState';
@@ -98,7 +93,14 @@ import {
   type FirstPartyPlayerAttackProjectionSummary,
   projectFirstPartyPlayerAttack,
 } from './combat/player/firstPartyPlayerAttack';
-import { processPlayerAutoAttack, resolvePlayerAttackParams } from './combat/player/PlayerAutoAttackSystem';
+import { obligatorMotion, obligatorRangeTiles, obligatorStrip } from './combat/player/obligator';
+import {
+  decideSpecialAttack,
+  processPlayerAutoAttack,
+  resolveOrdinaryAttackParams,
+  resolveOrdinaryAutocast,
+  resolvePlayerAttackParams,
+} from './combat/player/PlayerAutoAttackSystem';
 import {
   cancelBlockedPlayerAttack,
   canPlayerStartAttackOn,
@@ -378,6 +380,7 @@ export type EngineAction =
   | { type: 'swapInventory'; from: number; to: number }
   | { type: 'attackTarget'; targetId: ActorId | null }
   | { type: 'manualCast'; spellName: string; targetId: ActorId }
+  | { type: 'npcInteraction'; targetId: ActorId }
   | { type: 'equipmentSlotClick'; slot: EquipmentClickSlot }
   | { type: 'attackStyleChange'; index: number }
   | { type: 'selectedSpellChange'; spellName: string }
@@ -593,6 +596,8 @@ export class SimulationEngine {
       spawnNpc: (actor: NpcActor): void => this.spawnEncounterNpc(actor),
       despawnNpc: (npcId: ActorId): void => this.despawnEncounterNpc(npcId),
       queueNpcHit: (attack) => this.queueNpcHit(attack),
+      applyNpcImpact: (attack) => this.applyNpcImpact(attack),
+      rollCombat: this.rollCombat,
       inputs,
       npcMovements,
       setProtectionPrayer,
@@ -613,6 +618,9 @@ export class SimulationEngine {
     player.isMoving = false;
     player.isRunning = false;
     player.facing = facing;
+    // "Teleporting clears any stored buffed attacks" (/w/Zorya's_tome); the wiki names no exception
+    // for a scripted teleport.
+    player.zoryasFlow = undefined;
     // The player's turn reconciles collision flags before it steps; until then NPCs see the new tile.
     this.worldState.occupancy.reconcile(this.worldState.actors.values());
   }
@@ -644,6 +652,7 @@ export class SimulationEngine {
     const player = this.player();
     clearPlayerAttackIntent(player);
     player.pendingItemPickup = null;
+    player.pendingNpcInteraction = undefined;
     this.walkTargetDiscarded = true;
   }
 
@@ -757,7 +766,7 @@ export class SimulationEngine {
     if (result.playerStatDrains !== undefined) {
       const player = this.player();
       let stats = player.stats;
-      for (const skill of COMBAT_SKILLS) {
+      for (const skill of RESTORABLE_STATS) {
         const amount = result.playerStatDrains[skill];
         if (amount !== undefined) stats = withStatCurrent(stats, skill, drainStat(stats[skill].current, amount));
       }
@@ -771,19 +780,6 @@ export class SimulationEngine {
     const fail = result.fail ?? null;
     if (fail && this.mechanicsConfig.infiniteStamina && fail === 'StaminaDepleted') return null;
     return fail;
-  }
-
-  /**
-   * The weapon's ordinary attack, for the theoretical DPS projection. Where the player stands and
-   * attacks follows the attack actually made, a manual cast included (`resolvePlayerAttackParams`).
-   */
-  private getPlayerCombatParams(player: PlayerActor): ReturnType<typeof getPlayerEffectiveCombatParams> {
-    const params = getPlayerEffectiveCombatParams(player);
-    const rules = this.getEncounterRules();
-    if (rules?.modifyPlayerCombatParams) {
-      return rules.modifyPlayerCombatParams(params, this.buildEngineContext());
-    }
-    return params;
   }
 
   private lookupItemStats(itemId: number): EquipmentStats | null {
@@ -1453,15 +1449,20 @@ export class SimulationEngine {
     // A bound player drops the walk target, keeping the attack intent (EncounterContext.bindPlayerMovementUntil).
     if (nextTick < this.playerMovementUnbindTick) this.walkTargetDiscarded = true;
     const attackNpc = player.attackTarget ? this.worldState.actors.get(player.attackTarget) : undefined;
+    const interactionNpc = this.getNpcInteractionTarget(player);
     // Locked, bound or teleported earlier this tick: the walk target is no longer the player's to follow.
     if (this.walkTargetDiscarded) {
       movementResult = { position: [...player.position] as Coordinate, stepTiles: [] };
+    } else if (interactionNpc) {
+      movementResult = playerMoveToNpc(player.position, interactionNpc.position, interactionNpc.size, shouldRun);
     } else if (attackNpc !== undefined && canPlayerStartAttackOn(player, attackNpc) && attackNpc.kind === 'npc') {
       const npc = attackNpc as NpcActor;
-      const { attackRange, meleeReach } = resolvePlayerAttackParams(player, {
-        world: this.worldState,
-        encounterRules: this.getEncounterRules(),
-      });
+      const paramsDeps = { world: this.worldState, encounterRules: this.getEncounterRules() };
+      const { attackRange, meleeReach } = resolvePlayerAttackParams(
+        player,
+        paramsDeps,
+        decideSpecialAttack(player, npc, paramsDeps),
+      );
       const underNpc = isUnderNpc(player.position, npc.position, npc.size);
       // OSRS "drag to melee" behavior: when interaction is canceled by an
       // interface action (eat/equip/drink), movement continues to melee range
@@ -1530,6 +1531,15 @@ export class SimulationEngine {
       npcMovements,
       setProtectionPrayer,
     );
+    if (
+      interactionNpc &&
+      !this.walkTargetDiscarded &&
+      isInAttackRange(player.position, interactionNpc.position, interactionNpc.size, 1, true) &&
+      !isUnderNpc(player.position, interactionNpc.position, interactionNpc.size)
+    ) {
+      player.pendingNpcInteraction = undefined;
+      this.encounter.onNpcInteraction?.({ kind: 'npcInteraction', targetId: interactionNpc.id }, postPlayerMoveCtx);
+    }
     for (const damage of this.encounter.processPostTick(postPlayerMoveCtx, encounterMechanics)) {
       this.applyEnvironmentalDamage(damage, nextTick);
     }
@@ -1895,6 +1905,18 @@ export class SimulationEngine {
     this.combatSystem.queueHitRequest(
       this.worldState,
       { attacker, target, attack: npcAttack },
+      this.buildCombatBridge(),
+    );
+  }
+
+  private applyNpcImpact(npcAttack: Omit<NpcAttackRequest, 'impactDelayTicks'>): void {
+    const attacker = this.worldState.getNpc(npcAttack.attackerId);
+    if (!attacker) throw new Error(`applyNpcImpact: attacker '${npcAttack.attackerId}' is not registered`);
+    const target = this.worldState.actors.get(npcAttack.targetId);
+    if (!target) return;
+    this.combatSystem.processSupplementalHitRequest(
+      this.worldState,
+      { attacker, target, attack: { ...npcAttack, impactDelayTicks: 0 } },
       this.buildCombatBridge(),
     );
   }
@@ -2393,6 +2415,9 @@ export class SimulationEngine {
       case 'manualCast':
         this.queueAttackTarget(action.targetId, action.spellName);
         break;
+      case 'npcInteraction':
+        this.queueInput({ type: 'npc_interaction', targetId: action.targetId });
+        break;
       case 'equipmentSlotClick':
         this.queueEquipmentSlotClick(action.slot);
         break;
@@ -2569,6 +2594,7 @@ export class SimulationEngine {
           case 'quickPrayers':
           case 'run_toggle':
           case 'attack_target':
+          case 'npc_interaction':
           case 'pickup_ground_item':
             break;
           default: {
@@ -2589,6 +2615,10 @@ export class SimulationEngine {
     return this.getEncounterRules()?.monsterStatOverrides?.[npcTypeId];
   }
 
+  /**
+   * The ordinary attack's expected damage. Extra hits a weapon adds after an attack are left out:
+   * Frostweaver's instant jab after a bind or freeze cast (`frostweaver.ts`) is not in it.
+   */
   public getAdjustedTheoreticalDps(): FirstPartyPlayerAttackProjectionSummary | null {
     const player = this.player();
     // As the HUD reads it: the remembered target outlasts a manual cast's ended interaction.
@@ -2602,14 +2632,13 @@ export class SimulationEngine {
       return null;
     }
 
-    const combatParams = this.getPlayerCombatParams(player);
-    const formulaStyle = getFormulaStyle(player.equipment.weapon, player.selectedAttackStyleIndex);
-    const activeSpell = resolveActiveSpell({
-      weaponId: player.equipment.weapon,
-      selectedStyleIndex: player.selectedAttackStyleIndex,
-      selectedSpell: player.combatSupplies.selectedSpell,
-      spellbook: player.combatSupplies.spellbook,
+    const encounterRules = this.getEncounterRules();
+    const combatParams = resolveOrdinaryAttackParams(player, {
+      world: this.worldState,
+      ...(encounterRules === undefined ? {} : { encounterRules }),
     });
+    const formulaStyle = getFormulaStyle(player.equipment.weapon, player.selectedAttackStyleIndex);
+    const activeSpell = resolveOrdinaryAutocast(player, target, player.combatSupplies);
     const resources = resolveAttackResources({
       weaponId: player.equipment.weapon,
       equipment: player.equipment,
@@ -2620,7 +2649,6 @@ export class SimulationEngine {
       activeSpell: activeSpell?.name ?? null,
     });
     const engineContext = this.buildEngineContext();
-    const encounterRules = this.getEncounterRules();
     const outgoingDamageMultiplier = resolveDynamic(encounterRules?.outgoingDamageMultiplier, engineContext) ?? 1;
     const standardAccuracyMode = isConflictionAttackEligible({
       equipment: player.equipment,
@@ -2630,6 +2658,11 @@ export class SimulationEngine {
       ? 'steady_state'
       : 'single_roll';
 
+    // The Obligator's Thrust strip, for its large-target bonus.
+    const thrustStrip =
+      obligatorMotion(player.equipment.weapon, player.selectedAttackStyleIndex) === 'thrust'
+        ? obligatorStrip(player.position, target)
+        : undefined;
     return projectFirstPartyPlayerAttack({
       player,
       target,
@@ -2655,11 +2688,14 @@ export class SimulationEngine {
         target.position[1],
         target.size,
       ),
+      ...(thrustStrip === undefined ? {} : { obligatorRangeTiles: obligatorRangeTiles(thrustStrip, target) }),
     });
   }
 
   public setAttackTarget(targetId: ActorId | null): void {
-    registerPlayerAttackIntent(this.player(), this.worldState, { targetId, manualCastSpell: null });
+    const player = this.player();
+    player.pendingNpcInteraction = undefined;
+    registerPlayerAttackIntent(player, this.worldState, { targetId, manualCastSpell: null });
   }
 
   private queueAttackTarget(targetId: ActorId | null, manualCastSpell: string | null = null): void {
@@ -2673,7 +2709,18 @@ export class SimulationEngine {
    * still recorded for replay and still honors input lag.
    */
   public acceptsEncounterInput(input: EncounterInput): boolean {
-    return this.encounter.acceptsInput?.(input) ?? false;
+    return this.encounter.acceptsInput?.(input, this.buildEngineContext()) ?? false;
+  }
+
+  private getNpcInteractionTarget(player: PlayerActor): NpcActor | null {
+    const targetId = player.pendingNpcInteraction;
+    if (targetId === undefined) return null;
+    const target = this.worldState.getNpc(targetId);
+    if (player.alive && target?.alive && this.acceptsEncounterInput({ kind: 'npcInteraction', targetId })) {
+      return target;
+    }
+    player.pendingNpcInteraction = undefined;
+    return null;
   }
 
   public queueEquipmentSlotClick(slot: EquipmentClickSlot): void {
@@ -2723,7 +2770,11 @@ export class SimulationEngine {
     player.selectedAttackStyleIndex =
       rememberedIndex !== undefined && getWeaponCategory(player.equipment.weapon).styles[rememberedIndex] !== undefined
         ? rememberedIndex
-        : getDefaultAttackStyleIndex(player.equipment.weapon, player.combatSupplies.spellbook);
+        : getDefaultAttackStyleIndex(
+            player.equipment.weapon,
+            player.combatSupplies.spellbook,
+            player.equipmentStats.attackSpeed,
+          );
   }
 
   private isTwoHanded(itemId: number): boolean {
@@ -2827,9 +2878,18 @@ export class SimulationEngine {
           registerPlayerAttackIntent(player, this.worldState, op);
           // A new walk/attack click replaces whatever the player was walking to take.
           player.pendingItemPickup = null;
+          player.pendingNpcInteraction = undefined;
           attackOpSeen = true;
           break;
+        case 'npc_interaction':
+          if (this.acceptsEncounterInput({ kind: 'npcInteraction', targetId: op.targetId })) {
+            clearPlayerAttackIntent(player);
+            player.pendingItemPickup = null;
+            player.pendingNpcInteraction = op.targetId;
+          }
+          break;
         case 'pickup_ground_item':
+          player.pendingNpcInteraction = undefined;
           player.pendingItemPickup = { groundItemId: op.groundItemId };
           break;
         default: {
@@ -4171,14 +4231,19 @@ export class SimulationEngine {
   }
 
   private applyEnvironmentalDamage(damage: EnvironmentalDamage, tick: TickNumber): void {
+    // A batch can hold several hazards for one tick; once one kills, the rest must not roll, record
+    // a hit, or log a second death.
+    if (!this.player().alive) return;
+    const hit = damage.accuracy === undefined || this.rollCombat() < damage.accuracy;
     this.applyDamage(
-      damage.baseDamage,
+      hit ? damage.baseDamage : 0,
       damage.attackType,
       damage.source,
       tick,
       damage.prayerReduction,
       damage.playerPosition,
     );
+    if (!hit) return;
     const lockoutTicks = damage.disablesProtectionPrayersForTicks;
     if (damage.applyPoison !== undefined && this.player().alive) this.applyPoisonToPlayer(damage.applyPoison);
     if (lockoutTicks === undefined || !this.player().alive) return;

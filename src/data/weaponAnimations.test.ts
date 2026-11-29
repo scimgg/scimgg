@@ -4,9 +4,7 @@ import {
   DEFAULT_ANIMATION_SET,
   getPlayerBlockAnimations,
   getWeaponAnimationSetWithFallbacks,
-  getWeaponMotionAttackAnimation,
   getWeaponStyleAttackAnimation,
-  PLAYER_ANIMATION_SEQ_IDS,
 } from './weaponAnimations';
 
 describe('style attack animations from the weapon sweep capture', () => {
@@ -357,7 +355,7 @@ describe('Blue Moon spear', () => {
 
 describe("the Fractured Archive's weapon animations", () => {
   // RuneLite gameval TFA_HUMAN_* (commit 31bc6440), body type A, observed in game (community
-  // encounter recordings): the poses, block and swings in `weaponAnimations.ts`.
+  // encounter recordings): the poses and block in `weaponAnimations.ts`.
   it.each([
     [34715, { idle: 15118, walk: 15119, run: 15121, walkBack: 15120, turn180: 15119, attack: 15123, block: 15133 }],
     [34717, { idle: 15118, walk: 15119, run: 15121, walkBack: 15120, turn180: 15119, attack: 15123, block: 15133 }],
@@ -366,21 +364,5 @@ describe("the Fractured Archive's weapon animations", () => {
   ])('poses %i on its own clips', (weaponId, expected) => {
     expect(getWeaponAnimationSetWithFallbacks(weaponId)[0]).toMatchObject(expected);
     expect(getPlayerBlockAnimations(weaponId, undefined)[0]).toBe(expected.block);
-  });
-
-  it.each([
-    [34715, 'thrust', 15123],
-    [34715, 'smash', 15122],
-    [34717, 'smash', 15122],
-    [34681, 'right', 15116],
-    [34681, 'left', 15114],
-  ] as const)('swings %i on its %s clip', (weaponId, motion, expected) => {
-    expect(getWeaponMotionAttackAnimation(weaponId, motion)).toBe(expected);
-    expect(PLAYER_ANIMATION_SEQ_IDS).toContain(expected);
-  });
-
-  it('has no motion clip for a weapon without motions, or a swing without one', () => {
-    expect(getWeaponMotionAttackAnimation(4151, 'thrust')).toBeUndefined();
-    expect(getWeaponMotionAttackAnimation(34715, undefined)).toBeUndefined();
   });
 });

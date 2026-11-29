@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { findEquipmentCatalogItem } from '../../../../../data/equipmentCatalog';
 import { getEquipmentCombatBaseId } from '../../../../../data/equipmentCombatFamilies';
+import { findWeaponCategoryKey } from '../../../../../types/attackStyles';
 import { createEmptyStats } from '../../../../../types/equipmentStats';
 import { createDefaultTimers } from '../../../../../types/playerState';
 import { ordinaryPoisonDamage } from '../../../../timers';
@@ -89,7 +91,6 @@ describe('Dragon Claws (13652)', () => {
 
   it('exists in registry', () => expect(def).toBeDefined());
   it('costs 50% energy', () => expect(def.energyCost).toBe(50));
-  it('isMultiHit is true', () => expect(def.isMultiHit).toBe(true));
   it('has no postHitEffects', () => expect(def.postHitEffects).toBeUndefined());
   it('has no styleOverride', () => expect(def.styleOverride).toBeUndefined());
 });
@@ -99,7 +100,6 @@ describe('Burning claws (29577)', () => {
 
   it('exists in registry', () => expect(def).toBeDefined());
   it('costs 35% energy after the 22 July 2026 increase', () => expect(def.energyCost).toBe(35));
-  it('isMultiHit is true', () => expect(def.isMultiHit).toBe(true));
 
   it('burns 10 damage over 40 ticks, first pulse a period after the hit', () => {
     const burn = findEffect(def, 'burn');
@@ -135,9 +135,7 @@ describe('Arkan blade (30955) — Flames of Ralos', () => {
     expect(def.onFireEffects).toBeUndefined();
   });
 
-  it('is one ordinary single hit, neither multi-hit nor guaranteed', () => {
-    expect(def.isMultiHit).toBeUndefined();
-    expect(def.guaranteedHit).toBeUndefined();
+  it('keeps the selected style as its damage type', () => {
     expect(def.styleOverride).toBeUndefined();
   });
 });
@@ -261,7 +259,6 @@ describe('Voidwaker (27690)', () => {
 
   it('exists in registry', () => expect(def).toBeDefined());
   it('costs 50% energy', () => expect(def.energyCost).toBe(50));
-  it('guaranteedHit is true', () => expect(def.guaranteedHit).toBe(true));
   it('styleOverride is magic', () => expect(def.styleOverride).toBe('magic'));
   it('has no postHitEffects', () => expect(def.postHitEffects).toBeUndefined());
 });
@@ -281,8 +278,7 @@ describe('Elder maul (21003) — Pulverize', () => {
     expect(fx!.percent).toBe(35);
     expect(fx!.flat).toBeUndefined();
   });
-  it('has no isMultiHit or styleOverride', () => {
-    expect(def.isMultiHit).toBeUndefined();
+  it('has no styleOverride', () => {
     expect(def.styleOverride).toBeUndefined();
   });
   it('shares Pulverize with the ornamented variant', () => {
@@ -453,28 +449,6 @@ describe('post-hit effect formulas', () => {
 });
 
 describe('integration invariants', () => {
-  it('only the two claws have isMultiHit', () => {
-    for (const id of ALL_WEAPON_IDS) {
-      const def = getSpecialAttackDef(id)!;
-      if (id === DRAGON_CLAWS || id === BURNING_CLAWS) {
-        expect(def.isMultiHit).toBe(true);
-      } else {
-        expect(def.isMultiHit).toBeUndefined();
-      }
-    }
-  });
-
-  it('only voidwaker has guaranteedHit', () => {
-    for (const id of ALL_WEAPON_IDS) {
-      const def = getSpecialAttackDef(id)!;
-      if (id === VOIDWAKER) {
-        expect(def.guaranteedHit).toBe(true);
-      } else {
-        expect(def.guaranteedHit).toBeUndefined();
-      }
-    }
-  });
-
   it('only purging staff has onKillEffect', () => {
     for (const id of ALL_WEAPON_IDS) {
       const def = getSpecialAttackDef(id)!;
@@ -583,6 +557,7 @@ describe('Crimson kisten — Brutal Swing', () => {
     expect(getSpecialAttackDef(33631)).toEqual({
       energyCost: 50,
       defenceStyle: 'melee_crush',
+      profile: 'brutalSwing',
       animationId: 14255,
       graphicId: 3908,
     });
@@ -594,6 +569,24 @@ describe('Dragon claws — Slice and Dice graphic', () => {
   it.each([DRAGON_CLAWS, 20784])('%i starts 1171 ten cycles after the swing', (weaponId) => {
     expect(getSpecialAttackDef(weaponId)).toMatchObject({ graphicId: 1171, graphicDelayCycles: 10 });
     expect(getSpecialAttackDef(weaponId)?.graphicHeight).toBeUndefined();
+  });
+});
+
+describe('the attack a special rides on', () => {
+  // A weapon of a ranged or magic category must say so, or its special would wait for a melee attack
+  // that never comes. A weapon without a category of ours is judged by its catalog category; Power of
+  // Death and Condemn are outside the rule.
+  it('is declared for every special whose weapon category attacks by range or magic', () => {
+    const RANGED = new Set(['bow', 'crossbow', 'thrown', 'chinchompa']);
+    const MAGIC = new Set(['staff', 'powered_staff', 'powered_book']);
+    for (const [id, def] of Object.entries(SPECIAL_ATTACK_REGISTRY)) {
+      const category =
+        findWeaponCategoryKey(Number(id)) ??
+        findEquipmentCatalogItem(Number(id))?.category?.toLowerCase().replaceAll(' ', '_');
+      if (category === undefined || def.instantEffect !== undefined || def.poweredSpellWeaponId !== undefined) continue;
+      const expected = RANGED.has(category) ? 'range' : MAGIC.has(category) ? 'magic' : undefined;
+      expect(def.attackType, id).toBe(expected);
+    }
   });
 });
 
@@ -717,8 +710,13 @@ describe('special attack defence rolls', () => {
 describe('ranged specials: Armadyl Eye, Evoke and Division', () => {
   it('costs Armadyl Eye 50% and Evoke 75%, keeping the ordinary shot clip', () => {
     // /w/Armadyl_crossbow and /w/Zaryte_crossbow § Special attack.
-    expect(getSpecialAttackDef(11785)).toEqual({ energyCost: 50, animationId: 7552 });
-    expect(getSpecialAttackDef(26374)).toEqual({ energyCost: 75 });
+    expect(getSpecialAttackDef(11785)).toEqual({
+      energyCost: 50,
+      attackType: 'range',
+      profile: 'armadylEye',
+      animationId: 7552,
+    });
+    expect(getSpecialAttackDef(26374)).toEqual({ energyCost: 75, attackType: 'range', profile: 'evoke' });
   });
 
   it.each([
@@ -731,6 +729,8 @@ describe('ranged specials: Armadyl Eye, Evoke and Division', () => {
   }) => {
     expect(getSpecialAttackDef(weaponId)).toEqual({
       energyCost: 50,
+      attackType: 'range',
+      profile: 'division',
       animationId,
       graphicId,
       postHitEffects: [{ effect: 'drain_defence_by_magic', targetMagicLevelRatio: { numerator: 1, denominator: 8 } }],
@@ -744,6 +744,8 @@ describe('Webweaver bow (27655) — Swarm', () => {
     const swarm = getSpecialAttackDef(27655);
     expect(swarm).toEqual({
       energyCost: 50,
+      attackType: 'range',
+      profile: 'swarm',
       animationId: 9964,
       graphicId: 2354,
       postHitEffects: [{ effect: 'poison', severity: 20, chancePercent: 12.5 }],

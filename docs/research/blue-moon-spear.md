@@ -79,7 +79,7 @@ The special attack (/w/Blue_Moon_spear § Special attack;
 - It "uses the Fend animation", so it plays 1710. No public source names a graphic or sound for it,
   so it shows none and plays the Fend swing's sound.
 - It is a melee special. While the spear casts, a toggled special is neither fired nor spent, and it
-  stays armed for the next melee attack (`SpecialAttackDef.meleeOnly`).
+  stays armed for the next melee attack (`SpecialAttackDef.attackType`, melee by default).
 
 Not modeled:
 
@@ -114,6 +114,9 @@ launches. **Policies**, since the wiki leaves these open:
   and ignores walls. Further away, the chance is spent and nothing happens.
 - **Style.** The page names the hit's animation, the Jab, and says it gives Strength experience. It
   rolls stab with the Aggressive stance (Swipe's) and grants Strength experience.
+- **Theoretical DPS.** The HUD's theoretical DPS rates the cast alone and leaves out the jab
+  (`SimulationEngine.getAdjustedTheoreticalDps`): its chance, reach and landed-cast rule are this
+  page's policies, not a stable share of the damage.
 
 Inputs that are not available:
 

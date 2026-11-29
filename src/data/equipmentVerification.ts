@@ -410,6 +410,12 @@ const HALBERD_JAB_FEND_ASSUMED = 'Jab and Fend not observed; animation assumed.'
 const HALBERD_SWING_SOUNDS_ASSUMED = 'Swing sounds assumed from the Noxious halberd.';
 const HALBERD_SWEEP_AREA_ASSUMED = 'Sweep around a 1x1 target approximated.';
 const HALBERD_RED_SWEEP_ASSUMED = 'Sweep graphic color assumed.';
+const SPECIAL_UNAVAILABLE: Gaps = ['Special attack unavailable.'];
+const VENATOR_BOW_GAPS: Gaps = [
+  CHARGES_NOT_TRACKED,
+  'Ricochet target choice approximated.',
+  'Ricochet Salve and flat armour exceptions not modeled.',
+];
 
 /**
  * Explicitly accepted limitations, not evidence of full implementation. Acceptance applies only to
@@ -418,26 +424,18 @@ const HALBERD_RED_SWEEP_ASSUMED = 'Sweep graphic color assumed.';
  */
 export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   // Eclipse atlatl: accepted with its rarely used special still unsupported.
-  29000: ['Special attack unavailable.'],
+  29000: SPECIAL_UNAVAILABLE,
   // Volatile and Eldritch Nightmare staves: ordinary autocasting staves (/w/Nightmare_staff), accepted
   // without Immolate and Invocate (/w/Volatile_Nightmare_staff, /w/Eldritch_Nightmare_staff), which
   // are left out of the special attack registry like the atlatl's.
-  24424: ['Special attack unavailable.'],
-  24425: ['Special attack unavailable.'],
+  24424: SPECIAL_UNAVAILABLE,
+  24425: SPECIAL_UNAVAILABLE,
   // Venator bow: shot, sounds and ricochet from the three Colosseum wave captures (124 shots), rules
   // from /w/Venator_bow; `src/core/combat/player/ricochet.ts`. Accepted without these.
-  27610: [
-    CHARGES_NOT_TRACKED,
-    'Ricochet target choice approximated.',
-    'Ricochet Salve and flat armour exceptions not modeled.',
-  ],
+  27610: VENATOR_BOW_GAPS,
   // Echo venator bow: its own shot and ricochets observed in game (community encounter recordings) and
   // its wiki sounds, docs/research/weapon-wiki-gameval-evidence.md#echo-venator-bow. The plain bow's rules.
-  30434: [
-    CHARGES_NOT_TRACKED,
-    'Ricochet target choice approximated.',
-    'Ricochet Salve and flat armour exceptions not modeled.',
-  ],
+  30434: VENATOR_BOW_GAPS,
   // Bandos godsword: swings, Warstrike and sounds in docs/research/weapon-wiki-gameval-evidence.md#bandos-godsword.
   // Warstrike drains Defence by the damage; the wiki's overflow into the other stats is not modeled.
   11804: ['Warstrike drains only Defence.'],
@@ -533,6 +531,7 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   28988: [
     'Melee swings not observed; animations and sounds assumed.',
     'Frostweaver timing and reach assumed; Break Shackles combo not modeled.',
+    'Theoretical DPS leaves out the Frostweaver jab.',
     'Bind, Snare and Entangle not castable; Grasp spells do not bind.',
     "Yama's final-phase bind not modeled.",
   ],

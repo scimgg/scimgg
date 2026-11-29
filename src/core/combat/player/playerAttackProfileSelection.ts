@@ -18,10 +18,9 @@ import type {
 } from '../playerAttackProfiles';
 import type { NonEmptyReadonlyArray } from '../playerAttackTypes';
 import { isAscensionCrossbows } from './ascensionCrossbows';
-import { BLUE_MOON_SPEAR_ID } from './blueMoonSet';
 import { chinchompaFuseAccuracy } from './chinchompa';
-import { isHalberdSweep } from './halberdSweep';
 import { isChargedObligator, obligatorDamageRolls, obligatorLargeTargetBonus } from './obligator';
+import { SANGUINESTI_PROC_CHANCE, SANGUINESTI_PROC_DAMAGE, SANGUINESTI_STAFF } from './onHitPassives';
 import {
   CRYSTAL_ARMOUR_BOW_IDS,
   DRAGON_HUNTER_CROSSBOW_ID,
@@ -29,8 +28,8 @@ import {
   type OrdinaryModifierStages,
   ordinaryModifierStages,
 } from './ordinaryAttackModifiers';
-import { SOULREAPER_AXE_ID, SOULREAPER_MAX_STACKS } from './soulreaper';
-import { getSpecialAttackDef, hasSpecialAttack } from './specialAttacks/registry';
+import { SOULREAPER_MAX_STACKS } from './soulreaper';
+import { getSpecialAttackDef } from './specialAttacks/registry';
 import { isTwinflameDoubleCast, isTwinflameStaff, TWINFLAME_ACCURACY, TWINFLAME_SECOND_HIT } from './twinflame';
 import {
   ZORYAS_FLOW_ACCURACY,
@@ -42,11 +41,7 @@ import {
 
 const SCYTHE_IDS: ReadonlySet<number> = new Set([22325, 22486, 25736, 25738, 25739, 25741, 28543, 28545]);
 const DUAL_MACUAHUITL_IDS: ReadonlySet<number> = new Set([28997, 29850]);
-const DRAGON_CLAWS_IDS: ReadonlySet<number> = new Set([13652, 20784]);
-const PURGING_STAFF_IDS: ReadonlySet<number> = new Set([29594]);
 const SCORCHING_BOW_IDS: ReadonlySet<number> = new Set([29591]);
-const BURNING_CLAWS_IDS: ReadonlySet<number> = new Set([29577]);
-const ABYSSAL_BLUDGEON_IDS: ReadonlySet<number> = new Set([13263]);
 /** Unmodeled dragonbane weapons that still fail closed against dragons (Dragon hunter wand spell passive). */
 const DRAGONBANE_WEAPON_IDS: ReadonlySet<number> = new Set([30070]);
 const ECLIPSE_ATLATL_IDS: ReadonlySet<number> = new Set([29000, 29851]);
@@ -62,10 +57,6 @@ const ZARYTE_CROSSBOW_ID = 26374;
  * lands a successful hit".
  */
 type BoltSpecial = 'armadylEye' | 'evoke';
-const BOLT_SPECIALS: ReadonlyMap<number, BoltSpecial> = new Map([
-  [11785, 'armadylEye'],
-  [ZARYTE_CROSSBOW_ID, 'evoke'],
-]);
 /**
  * Tonalztics of Ralos, charged (/w/Tonalztics_of_Ralos, rev 15368852): "it hits a target for 0-75% of
  * the player's maximum ranged hit. When charged, the weapon will hit twice, with two independent
@@ -81,10 +72,6 @@ const DHAROK_HELM_ID = 4716;
 const DHAROKS_GREATAXE_ID = 4718;
 const DHAROK_PLATEBODY_ID = 4720;
 const DHAROK_PLATELEGS_ID = 4722;
-/** Bone dagger, (p), (p+) and (p++): RuneLite gameval ItemID DTTD_BONE_DAGGER{,_P,_P_,_P__} (commit 31bc6440). */
-const BONE_DAGGER_IDS: ReadonlySet<number> = new Set([8872, 8874, 8876, 8878]);
-/** Charged only: RuneLite gameval ItemID.WILD_CAVE_WEBWEAVER_CHARGED (commit 31bc6440). */
-const WEBWEAVER_BOW_ID = 27655;
 /**
  * Sulphur blades (/w/Sulphur_blades, rev 15192275; /w/Multi-hit_weapons, rev 15311031): "two
  * independently rolled hits per attack, hitting twice on the same game tick", each up to half the
@@ -358,45 +345,6 @@ const SLICE_AND_DICE_ALL_MISS: NonEmptyReadonlyArray<AllMissOutcomeProfile> = [
   { weight: 1, damages: [0, 1, 0, 1] },
 ];
 
-const SPECIAL_ATTACK_PROFILES: ReadonlyMap<number, PlayerAttackProfile> = new Map([
-  [27665, CONDEMN_PROFILE],
-  [27679, CONDEMN_PROFILE],
-  [27676, CONDEMN_PROFILE],
-  [27690, VOIDWAKER_PROFILE],
-  // /w/Zamorak_godsword#Special_attack: double accuracy, +10% max hit.
-  [11808, SARADOMIN_GODSWORD_PROFILE],
-  [20374, SARADOMIN_GODSWORD_PROFILE],
-  [4151, QUARTER_ACCURACY_PROFILE],
-  [12773, QUARTER_ACCURACY_PROFILE],
-  [12774, QUARTER_ACCURACY_PROFILE],
-  [26482, QUARTER_ACCURACY_PROFILE],
-  [4587, QUARTER_ACCURACY_PROFILE],
-  [12006, ORDINARY_ATTACK_PROFILE],
-  [26484, ORDINARY_ATTACK_PROFILE],
-  [1215, DRAGON_DAGGER_PROFILE],
-  [1231, DRAGON_DAGGER_PROFILE],
-  [5680, DRAGON_DAGGER_PROFILE],
-  [5698, DRAGON_DAGGER_PROFILE],
-  [13265, ABYSSAL_DAGGER_PROFILE],
-  [13267, ABYSSAL_DAGGER_PROFILE],
-  [13269, ABYSSAL_DAGGER_PROFILE],
-  [13271, ABYSSAL_DAGGER_PROFILE],
-  [13576, DRAGON_WARHAMMER_PROFILE],
-  [11804, BANDOS_GODSWORD_PROFILE],
-  [20370, BANDOS_GODSWORD_PROFILE],
-  [11802, ARMADYL_GODSWORD_PROFILE],
-  [20368, ARMADYL_GODSWORD_PROFILE],
-  [11806, SARADOMIN_GODSWORD_PROFILE],
-  [20372, SARADOMIN_GODSWORD_PROFILE],
-  [12926, TOXIC_BLOWPIPE_PROFILE],
-  [21003, ELDER_MAUL_PROFILE],
-  [27100, ELDER_MAUL_PROFILE],
-  [31113, EYE_OF_AYAK_PROFILE],
-  [OSMUMTENS_FANG_ID, EVISCERATE_PROFILE],
-  [30955, FLAMES_OF_RALOS_PROFILE],
-  [33631, BRUTAL_SWING_PROFILE],
-]);
-
 export type PlayerAttackProfileSelectionInput = {
   readonly weaponId: number | undefined;
   readonly headId?: number | undefined;
@@ -431,6 +379,8 @@ export type PlayerAttackProfileSelectionInput = {
   readonly targetMeleeDefence?: { readonly stab: number; readonly slash: number; readonly crush: number } | undefined;
   /** Which of the weapon's swings this is (`WeaponMotion`): the Obligator's Thrust or Smash. */
   readonly weaponMotion?: WeaponMotion | undefined;
+  /** The target's tiles in the Obligator Thrust's 3x1 range (`obligatorRangeTiles`); unknown is none. */
+  readonly obligatorRangeTiles?: number | undefined;
   /** Whether Zorya's flow has buffed attacks stored (`zoryasFlow.ts`). */
   readonly zoryasFlowActive?: boolean | undefined;
 };
@@ -536,46 +486,7 @@ function withSlayerTaskBonus(
 }
 
 function selectBasePlayerAttackProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile | null {
-  if (input.isSpecialAttack) {
-    if (input.weaponId === undefined) return null;
-    if (getSpecialAttackDef(input.weaponId)?.instantEffect !== undefined) return null;
-    if (ECLIPSE_ATLATL_IDS.has(input.weaponId))
-      return { kind: 'unsupported', gaps: [CALC_GAPS.ECLIPSE_SPECIAL_FORMULA] };
-    if (input.weaponId === 29589) return ordinaryProfileWithModifiers(input);
-    // "Scatter ashes uses the best demonbane spell the player can cast" (/w/Purging_staff), so its
-    // damage is the ordinary cast rather than a multiplier of it; the refund and the 3-tick
-    // reduction are the whole of the special, and they live in the registry's onKillEffect.
-    if (PURGING_STAFF_IDS.has(input.weaponId)) return ordinaryProfileWithModifiers(input);
-    // The Scorching bow special carries no damage modifier of its own: the bind and the burn in
-    // the registry are the whole special, so refusing it here would silently drop both.
-    if (SCORCHING_BOW_IDS.has(input.weaponId)) return ORDINARY_ATTACK_PROFILE;
-    if (BURNING_CLAWS_IDS.has(input.weaponId)) {
-      // Burning barrage uses the weapon's ordinary max hit and accuracy, including demonbane.
-      return clawSpecialProfile(input, BURNING_BARRAGE_BRANCHES, BURNING_BARRAGE_ALL_MISS);
-    }
-    // Slice and Dice: "Each of the four attacks has the same accuracy as an ordinary attack".
-    if (DRAGON_CLAWS_IDS.has(input.weaponId)) {
-      return clawSpecialProfile(input, SLICE_AND_DICE_BRANCHES, SLICE_AND_DICE_ALL_MISS);
-    }
-    if (ABYSSAL_BLUDGEON_IDS.has(input.weaponId)) return penanceProfile(input.playerMissingPrayerPoints ?? 0);
-    if (input.weaponId === SOULREAPER_AXE_ID) return beheadProfile(input.soulreaperStacks ?? 0);
-    const boltSpecial = BOLT_SPECIALS.get(input.weaponId);
-    if (boltSpecial !== undefined) return boltSpecialProfile(input, boltSpecial);
-    if (input.weaponId === TONALZTICS_ID) return tonalzticsProfile(input);
-    if (BONE_DAGGER_IDS.has(input.weaponId)) return backstabProfile(input.targetLastDamagedByPlayer === true);
-    if (input.weaponId === WEBWEAVER_BOW_ID) return swarmProfile(input);
-    if (isHalberdSweep(input.weaponId)) return sweepProfile(input.targetSize);
-    if (input.weaponId === BLUE_MOON_SPEAR_ID) return breakShacklesProfile(input.targetBoundTicks ?? 0);
-    if (input.weaponId === DAWNBRINGER_ID) return PULSATE_PROFILE;
-    if (input.weaponId === ZORYAS_TOME_ID) {
-      return input.zoryasFlowActive === true
-        ? zoryasTomeProfile(input, ZORYAS_FLOW_STACKED_ACCURACY, ZORYAS_FLOW_STACKED_DAMAGE)
-        : zoryasTomeProfile(input, ZORYAS_FLOW_ACCURACY, ZORYAS_FLOW_DAMAGE);
-    }
-    const readyProfile = SPECIAL_ATTACK_PROFILES.get(input.weaponId);
-    if (readyProfile !== undefined) return readyProfile;
-    return hasSpecialAttack(input.weaponId) ? { kind: 'unsupported', gaps: [CALC_GAPS.ANIMATION_ONLY_SPECIAL] } : null;
-  }
+  if (input.isSpecialAttack) return selectSpecialAttackProfile(input);
   if (hasUnsupportedOrdinaryModifier(input)) return null;
   if (input.resources?.kind === 'spell') {
     return isTwinflameStaff(input.weaponId)
@@ -606,6 +517,82 @@ function selectBasePlayerAttackProfile(input: PlayerAttackProfileSelectionInput)
   }
   if (DUAL_MACUAHUITL_IDS.has(input.weaponId)) return DUAL_MACUAHUITL_PROFILE;
   return ORDINARY_ATTACK_PROFILE;
+}
+
+/** The special's registry `profile`; a special without one is unsupported, and none at all is null. */
+function selectSpecialAttackProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile | null {
+  if (input.weaponId === undefined) return null;
+  if (ECLIPSE_ATLATL_IDS.has(input.weaponId)) return { kind: 'unsupported', gaps: [CALC_GAPS.ECLIPSE_SPECIAL_FORMULA] };
+  const def = getSpecialAttackDef(input.weaponId);
+  if (def === undefined || def.instantEffect !== undefined) return null;
+  switch (def.profile) {
+    case undefined:
+      return { kind: 'unsupported', gaps: [CALC_GAPS.ANIMATION_ONLY_SPECIAL] };
+    case 'ordinary':
+      return ORDINARY_ATTACK_PROFILE;
+    case 'ordinaryWithModifiers':
+      return ordinaryProfileWithModifiers(input);
+    case 'condemn':
+      return CONDEMN_PROFILE;
+    case 'voidwaker':
+      return VOIDWAKER_PROFILE;
+    case 'quarterAccuracy':
+      return QUARTER_ACCURACY_PROFILE;
+    case 'dragonDagger':
+      return DRAGON_DAGGER_PROFILE;
+    case 'abyssalDagger':
+      return ABYSSAL_DAGGER_PROFILE;
+    case 'dragonWarhammer':
+      return DRAGON_WARHAMMER_PROFILE;
+    case 'bandosGodsword':
+      return BANDOS_GODSWORD_PROFILE;
+    case 'armadylGodsword':
+      return ARMADYL_GODSWORD_PROFILE;
+    case 'saradominGodsword':
+    // /w/Zamorak_godsword#Special_attack: double accuracy, +10% max hit, as the Saradomin godsword's.
+    case 'zamorakGodsword':
+      return SARADOMIN_GODSWORD_PROFILE;
+    case 'toxicBlowpipe':
+      return TOXIC_BLOWPIPE_PROFILE;
+    case 'elderMaul':
+      return ELDER_MAUL_PROFILE;
+    case 'eyeOfAyak':
+      return EYE_OF_AYAK_PROFILE;
+    case 'eviscerate':
+      return EVISCERATE_PROFILE;
+    case 'flamesOfRalos':
+      return FLAMES_OF_RALOS_PROFILE;
+    case 'brutalSwing':
+      return BRUTAL_SWING_PROFILE;
+    case 'burningBarrage':
+      return clawSpecialProfile(input, BURNING_BARRAGE_BRANCHES, BURNING_BARRAGE_ALL_MISS);
+    // Slice and Dice: "Each of the four attacks has the same accuracy as an ordinary attack".
+    case 'sliceAndDice':
+      return clawSpecialProfile(input, SLICE_AND_DICE_BRANCHES, SLICE_AND_DICE_ALL_MISS);
+    case 'penance':
+      return penanceProfile(input.playerMissingPrayerPoints ?? 0);
+    case 'behead':
+      return beheadProfile(input.soulreaperStacks ?? 0);
+    case 'armadylEye':
+    case 'evoke':
+      return boltSpecialProfile(input, def.profile);
+    case 'division':
+      return tonalzticsProfile(input);
+    case 'backstab':
+      return backstabProfile(input.targetLastDamagedByPlayer === true);
+    case 'swarm':
+      return swarmProfile(input);
+    case 'sweep':
+      return sweepProfile(input.targetSize);
+    case 'breakShackles':
+      return breakShacklesProfile(input.targetBoundTicks ?? 0);
+    case 'pulsate':
+      return PULSATE_PROFILE;
+    case 'zoryasFlow':
+      return input.zoryasFlowActive === true
+        ? zoryasTomeProfile(input, ZORYAS_FLOW_STACKED_ACCURACY, ZORYAS_FLOW_STACKED_DAMAGE)
+        : zoryasTomeProfile(input, ZORYAS_FLOW_ACCURACY, ZORYAS_FLOW_DAMAGE);
+  }
 }
 
 function slayerTaskBonus(
@@ -829,8 +816,19 @@ function ordinaryProfileWithModifiers(input: PlayerAttackProfileSelectionInput):
       accuracy: toAccuracyProfile(stages.attackRollStages),
       damage: { kind: 'uniformToMaxHit' },
       ...enchantedBoltProc(input),
+      ...sanguinestiLeech(input),
     },
   };
+}
+
+/** The Sanguinesti staff's leech (`onHitPassives.ts`), on its built-in spell only. */
+function sanguinestiLeech(input: PlayerAttackProfileSelectionInput): Pick<HitRollProfile, 'accurateHitBonus'> {
+  return input.weaponId !== undefined &&
+    getEquipmentCombatBaseId(input.weaponId) === SANGUINESTI_STAFF &&
+    input.formulaStyle === 'magic' &&
+    input.resources?.kind !== 'spell'
+    ? { accurateHitBonus: { chance: SANGUINESTI_PROC_CHANCE, damage: SANGUINESTI_PROC_DAMAGE } }
+    : {};
 }
 
 /**
@@ -960,13 +958,12 @@ function zoryasTomeProfile(
 
 /**
  * The charged Obligator's Thrust (`obligator.ts`): the ordinary hit, keeping the highest of its damage
- * rolls, with the large-target bonus last on the max hit. A melee hit always touches its target on a
- * side, so the 3x1 range holds as many of its tiles as it is wide, up to 3. Unknown defences give the
- * two rolls every target gets.
+ * rolls, with the large-target bonus for the target's own tiles in the 3x1 range last on the max hit.
+ * Unknown defences give the two rolls every target gets.
  */
 function obligatorThrustProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
   const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
-  const bonus = obligatorLargeTargetBonus(Math.min(3, input.targetSize));
+  const bonus = obligatorLargeTargetBonus(input.obligatorRangeTiles ?? 0);
   const maxHitStages = bonus === null ? stages.maxHitStages : [...stages.maxHitStages, bonus];
   const defence = input.targetMeleeDefence;
   return {

@@ -53,10 +53,10 @@ export function obligatorDamageRolls(defensive: {
   );
 }
 
-/** +20% damage for two tiles in the 3x1 range, +40% for three; none for one. */
-export function obligatorLargeTargetBonus(tilesInStrip: number): FormulaRatio | null {
-  if (tilesInStrip >= 3) return { numerator: 7, denominator: 5 };
-  if (tilesInStrip === 2) return { numerator: 6, denominator: 5 };
+/** +20% damage for two tiles in the 3x1 range ({@link obligatorRangeTiles}), +40% for three; none for fewer. */
+export function obligatorLargeTargetBonus(rangeTiles: number): FormulaRatio | null {
+  if (rangeTiles >= 3) return { numerator: 7, denominator: 5 };
+  if (rangeTiles === 2) return { numerator: 6, denominator: 5 };
   return null;
 }
 
@@ -81,11 +81,15 @@ function occupies(npc: Pick<NpcActor, 'position' | 'size'>, [x, y]: Readonly<Coo
   );
 }
 
-export function obligatorStripTiles(
+/**
+ * How many of `target`'s tiles lie in a Thrust's 3x1 range ({@link obligatorStrip}): the count the
+ * large-target bonus reads, for the primary and each pierced NPC alike.
+ */
+export function obligatorRangeTiles(
   strip: readonly Readonly<Coordinate>[],
-  npc: Pick<NpcActor, 'position' | 'size'>,
+  target: Pick<NpcActor, 'position' | 'size'>,
 ): number {
-  return strip.filter((tile) => occupies(npc, tile)).length;
+  return strip.filter((tile) => occupies(target, tile)).length;
 }
 
 /**

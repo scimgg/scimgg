@@ -38,6 +38,7 @@ import {
   isStatDrainEffect,
 } from './player/specialAttacks/postHitEffects';
 import type { OnKillEffect, SpecialAttackEffect } from './player/specialAttacks/types';
+import { scalePlayerHitDamage } from './playerHitApplication';
 import { notifyNpcOfPlayerAttack } from './retaliation';
 
 /** No encounter multipliers in force. See {@link PendingHitDamageMultipliers}. */
@@ -1051,16 +1052,11 @@ export class CombatSystem {
     if (attack.damageBonusPercent) {
       baseDamage += Math.floor((baseDamage * attack.damageBonusPercent) / 100);
     }
-    if (damageMode === 'standard' && bridge.outgoingDamageMultiplier !== undefined && source.kind === 'player') {
-      baseDamage = Math.max(0, Math.floor(baseDamage * bridge.outgoingDamageMultiplier));
-    }
-    if (
-      damageMode === 'standard' &&
-      bridge.specDamageMultiplier !== undefined &&
-      attack.usingSpecialAttack &&
-      source.kind === 'player'
-    ) {
-      baseDamage = Math.max(0, Math.floor(baseDamage * bridge.specDamageMultiplier));
+    if (damageMode === 'standard' && source.kind === 'player') {
+      baseDamage = scalePlayerHitDamage(baseDamage, {
+        outgoingDamageMultiplier: bridge.outgoingDamageMultiplier ?? 1,
+        specialAttackDamageMultiplier: attack.usingSpecialAttack ? (bridge.specDamageMultiplier ?? 1) : 1,
+      });
     }
 
     let blockStatDrains = false;

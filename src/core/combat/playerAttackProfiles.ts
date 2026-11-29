@@ -9,7 +9,12 @@ import type {
   PrayerMultipliers,
   RangedDefenceType,
 } from './formulas';
-import type { BranchSelectionMode, NonEmptyReadonlyArray, PlayerDamageApplication } from './playerAttackTypes';
+import type {
+  AccurateHitBonus,
+  BranchSelectionMode,
+  NonEmptyReadonlyArray,
+  PlayerDamageApplication,
+} from './playerAttackTypes';
 
 export type FormulaRatio = {
   readonly numerator: number;
@@ -104,8 +109,10 @@ export type HitRollProfile = {
   readonly accuracy: FormulaAccuracyProfile;
   readonly damage: DamageRollProfile;
   readonly proc?: HitProcProfile;
+  readonly accurateHitBonus?: AccurateHitBonus;
 };
 
+/** A hit of `fraction` of the reference hit's damage as dealt, floored, dealt as is. */
 export type PriorDamageFollowUpProfile = {
   readonly referenceHitIndex: number;
   readonly fraction: FormulaRatio;

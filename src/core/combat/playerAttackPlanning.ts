@@ -299,6 +299,7 @@ function compileHit(profile: HitRollProfile, gate: HitGate, context: PlanningCon
     accuracy: compileAccuracy(profile.accuracy, context),
     damage: compileDamage(profile.damage, context),
     ...(profile.proc === undefined ? {} : { proc: compileProc(profile.proc, context.maxHit) }),
+    ...(profile.accurateHitBonus === undefined ? {} : { accurateHitBonus: profile.accurateHitBonus }),
   };
 }
 
@@ -360,6 +361,7 @@ function compilePriorDamageHit(followUp: PriorDamageFollowUpProfile, context: Pl
       denominator: followUp.fraction.denominator,
     },
     ...(followUp.grantsExperience === false ? { grantsExperience: false as const } : {}),
+    appliedDamage: true,
   };
 }
 
@@ -398,7 +400,7 @@ function compileAccuracy(profile: FormulaAccuracyProfile, context: PlanningConte
   }
 }
 
-/** Hit `hitIndex` rolls against the Defence the accurate hits before it have already drained. */
+/** Hit `hitIndex` rolls against the Defence the hits before it have already drained. */
 function compileAccuracyAfterDrains(
   profile: FormulaAccuracyProfile,
   context: PlanningContext,
@@ -417,7 +419,7 @@ function compileAccuracyAfterDrains(
   const [firstPrior, ...remainingPriors] = priorHitIndices;
   if (firstPrior === undefined) throw new RangeError('A drained roll needs an earlier hit');
   return {
-    kind: 'rollByAccuratePriorCount',
+    kind: 'rollByDrainingPriorCount',
     priorHitIndices: [firstPrior, ...remainingPriors],
     chances: [chanceAfter(0), ...priorHitIndices.map((index) => chanceAfter(index + 1))],
   };

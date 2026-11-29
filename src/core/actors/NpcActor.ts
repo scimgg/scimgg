@@ -1,7 +1,7 @@
 import type { Coordinate, NpcCrawlMovement, NpcRole, TickNumber } from '../../types/simulation';
 import type { NpcDeathPolicy, NpcDeathRecord } from '../npcDeath';
 import type { ActorBase } from './ActorBase';
-import type { ActorId, NpcCombatState, NpcFormulaStats } from './types';
+import type { ActorId, ActorVitals, NpcCombatState, NpcFormulaStats } from './types';
 
 export interface NpcDebuffs {
   /** Mutate through `setNpcDefenceDrain` to respect encounter-owned floors. */
@@ -116,6 +116,8 @@ export interface NpcActor<State extends object = object> extends ActorBase {
   despawnTimerLeadTicks?: number;
   /** Keep the health bar up for the NPC's whole targetable life instead of only after a hit. */
   alwaysShowHealthBar?: boolean;
+  /** Optional values for an NPC's health bar when it represents encounter progress. */
+  healthBarVitals?: Readonly<ActorVitals>;
   /**
    * Show the health bar on hits even while the player cannot target the NPC, for damageable
    * scenery such as Inferno's Rocky supports, which only other NPCs attack. Targetability itself

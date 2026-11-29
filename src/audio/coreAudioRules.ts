@@ -3,6 +3,7 @@ import { calculateProjectileEndTime, PROJ_ANIM_TIMINGS, type ProjAnimTiming } fr
 import { isTwinflameDoubleCast } from '../core/combat/player/twinflame';
 import { getProjectileTiming } from '../core/combat/weaponCombatData';
 import { type AttackKind, type GameEvent, isCoreEvent, type SpellCastSnapshot } from '../core/events/types';
+import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS, forEachId } from '../data/daggers';
 import { getEquipmentAliasIds } from '../data/equipmentCatalog';
 import { getEquipmentCombatBaseId } from '../data/equipmentCombatFamilies';
 import { SpotAnimID } from '../rs/config/spotanimtype/SpotAnimID';
@@ -301,11 +302,11 @@ const DRAGON_CLAWS_SPEC = [
   { id: 4141, delayCycles: 42 },
   { id: 4141, delayCycles: 60 },
 ];
-// The same `sound_area 3869` for the Saradomin (376), Armadyl (892) and Zamorak (987) godswords. The
-// Bandos godsword's is not captured: /w/Bandos_godsword § Sound effects lists "Godsword special
-// attack.wav" for its special, and that file's page gives `id=3869`. Observed in game (community
-// encounter recordings) as an area sound 3869 on the wielder's tile: Bandos 8 of 8 clean specials,
-// Saradomin (or) 5 of 5, Zamorak (or) 2 of 2.
+// The same `sound_area 3869` for the Saradomin (376), Armadyl (892) and Zamorak (987) godswords'
+// captures, and for the Bandos godsword by its wiki Sound effects table (/w/Bandos_godsword). Observed
+// in game (community encounter recordings) for the Bandos and the Saradomin and Zamorak (or); the
+// other ornaments are assumed. docs/research/weapon-wiki-gameval-evidence.md#bandos-godsword and
+// #godsword-ornaments.
 const GODSWORD_SPEC = 3869;
 const WHIP_SPEC = 2713; // Tentacle special, tick 678; the wiki gives the whip the same file.
 // Emberlight's Weaken, tick 497.
@@ -367,9 +368,9 @@ const SCORCHING_BOW_IMPACT = [9325, 9326] as const;
 const SOULREAPER_AXE_SPEC = 7019; // Behead, tick 473.
 const DRAGON_WARHAMMER_SPEC = 2520; // Smash, tick 551.
 /**
- * Sweep plays `halberd_swipe` on the swing: observed in game (community encounter recordings) on 6 of 6
- * of the recorder's own crystal halberd specials whose sound no other player could have made. The
- * dragon halberd is given it because the crystal one "shares the same special attack" (/w/Crystal_halberd).
+ * Sweep plays `halberd_swipe` on the swing: observed in game (community encounter recordings) on the
+ * crystal halberd. The dragon halberd is assumed to match, because the crystal one "shares the same
+ * special attack" (/w/Crystal_halberd). docs/research/weapon-wiki-gameval-evidence.md#halberds.
  */
 const HALBERD_SPEC = 2533;
 const HALBERD_SPEC_WEAPONS = weaponFamily(23987, 3204);
@@ -380,10 +381,9 @@ const HALBERD_SPEC_WEAPONS = weaponFamily(23987, 3204);
 const TRIDENT_CAST = MAGIC_SHADOW;
 const TRIDENT_IMPACT = 1460;
 /**
- * Dawnbringer, its built-in cast and Pulsate alike, observed in game (community encounter
- * recordings): 178 on the cast (18/18 casts and 6/6 Pulsates of the recording's own player), then
- * `area_sound 1460, range=10` on the target's tile at the projectile's end cycle (18/18 casts and
- * 17/17 Pulsates, the other players' included). The trident's pair. docs/research/dawnbringer.md.
+ * Dawnbringer, observed in game (community encounter recordings): Pulsate shares the built-in cast's
+ * sounds, 178 on the cast, then `area_sound 1460, range=10` on the target's tile at the projectile's
+ * end cycle. The trident's pair. docs/research/dawnbringer.md.
  */
 const DAWNBRINGER_CAST = MAGIC_SHADOW;
 const DAWNBRINGER_IMPACT = 1460;
@@ -402,18 +402,17 @@ const DRAGON_WARHAMMER_WEAPONS = weaponFamily(13576);
 const SILENT_SPEC_WEAPONS = weaponFamily(26219, 33631);
 const TRIDENT_WEAPONS = weaponFamily(11905, 11907, 22288, 12899, 22292);
 /**
- * The Sanguinesti staff's built-in cast, observed in game (community encounter recordings;
- * docs/research/sanguinesti-staff.md): 178 at delay 0 on 104/105 clean casts, then `area_sound 1460,
- * range=10` at the target delayed to the projectile's arrival on 144/144 landed casts (227 on the 2
- * splashes, which `hit_applied` plays). The holy staff was not observed and is assumed to sound alike.
+ * The Sanguinesti staff's built-in cast, observed in game (community encounter recordings): 178 at
+ * delay 0, then `area_sound 1460, range=10` at the target on the projectile's arrival when it lands.
+ * A splash plays 227 instead, which comes from `hit_applied`, not here. The holy staff is not observed
+ * and assumed to sound alike. docs/research/sanguinesti-staff.md.
  */
 const SANGUINESTI_CAST = MAGIC_SHADOW;
 const SANGUINESTI_IMPACT = 1460;
 const SANGUINESTI_WEAPONS = weaponFamily(22323);
 /**
- * Swarm sends no server sound of its own: observed in game (community encounter recordings), none of
- * 7 recorded specs carries one on the swing (docs/research/webweaver-bow.md), so it must not fall
- * through to the bow's shot sound.
+ * Swarm sends no server sound of its own, observed in game (community encounter recordings), so it
+ * must not fall through to the bow's shot sound. docs/research/webweaver-bow.md#visuals-and-sounds.
  */
 const WEBWEAVER_BOW_WEAPONS = weaponFamily(27655);
 const DRAGON_CLAWS_WEAPONS = weaponFamily(13652, 20784);
@@ -423,15 +422,11 @@ const EMBERLIGHT_WEAPONS = weaponFamily(29589);
 const ARMADYL_CROSSBOW_WEAPONS = weaponFamily(11785);
 const ZARYTE_CROSSBOW_WEAPONS = weaponFamily(26374);
 /**
- * Tonalztics of Ralos, charged (/w/Tonalztics_of_Ralos § Sound effects, rev 15368852; ids from each
- * file's page): "Attacking" 7940, "Projectile (only when charged)" 2706, "Attack impact (only when
- * charged)" 7945. Observed in game (community encounter recordings), the throw (3/3) and Division
- * (14/14 clean) both play 2706 on the throw and 7945 when the glaive lands, at its projectile's end
- * cycle, hit or miss. The throw's 7940 is a cache frame sound on its launch graphic 2734 (seq 10921),
- * and Division's throw and spin are frame sounds on its player graphic 2725 (seq 10915: 7942, 7943),
- * which `FrameSoundTracker` plays; listing any of them here would play it twice. The recordings hold
- * them too, as range-6 area sounds on the frames' own cycles: 7940 at 3 on 3/3 throws, 7942 at 3 and
- * 7943 at 12 on 49/49 Divisions.
+ * Tonalztics of Ralos, charged (/w/Tonalztics_of_Ralos § Sound effects, rev 15368852), observed in
+ * game (community encounter recordings): the throw and Division both play 2706 on the throw and 7945
+ * when the glaive lands, at its projectile's end cycle, hit or miss. Their other sounds (7940, 7942,
+ * 7943) are frame sounds of their player graphics, which `FrameSoundTracker` plays; listing them here
+ * would play them twice. docs/research/armadyl-zaryte-crossbows-tonalztics.md#sounds.
  */
 const TONALZTICS_CHARGED_PROJECTILE = 2706;
 const TONALZTICS_CHARGED_IMPACT = 7945;
@@ -453,29 +448,27 @@ const ARKAN_BLADE_SPEC = 10601;
 const ARKAN_BLADE_WEAPONS = weaponFamily(30955);
 /**
  * Observed in game (community encounter recordings), on the swing with no delay: Puncture plays
- * `puncture` on 11/11 of the recording player's dragon dagger (p++) specials, and Backstab
- * `DTTD_bone_dagger_stab` on 3/3 of the bone dagger (p)'s (names: /w/List_of_sound_IDs/2001–3000 and
- * 1001–2000). Neither special's seq or graphic has frame sounds in the pinned cache. The variants
- * share their family's. docs/research/bone-and-dragon-daggers.md.
+ * `puncture` and Backstab `DTTD_bone_dagger_stab` (names: /w/List_of_sound_IDs/2001–3000 and
+ * 1001–2000). Neither special's seq or graphic has frame sounds in the pinned cache, so nothing else
+ * plays them. The unobserved poison states are assumed to match. docs/research/bone-and-dragon-daggers.md.
  */
 const DRAGON_DAGGER_SPEC = 2537;
-const DRAGON_DAGGER_WEAPONS: ReadonlySet<number> = new Set([1215, 1231, 5680, 5698]);
+const DRAGON_DAGGER_WEAPONS: ReadonlySet<number> = new Set(DRAGON_DAGGER_IDS);
 const BONE_DAGGER_SPEC = 1084;
-const BONE_DAGGER_WEAPONS: ReadonlySet<number> = new Set([8872, 8874, 8876, 8878]);
+const BONE_DAGGER_WEAPONS: ReadonlySet<number> = new Set(BONE_DAGGER_IDS);
 /**
  * The Fractured Archive's weapons, observed in game (community encounter recordings), the local
  * player's attacks (names: /w/List_of_sound_IDs/12001–13000, rev 15411172). None of their seqs or
  * graphics has frame sounds in the pinned cache, and no other player's attack sends any of these
  * as an area sound. docs/research/fractured-archive-weapons.md.
  * - Obligator Thrust: `tfa_obligator_multihit_prep_01` at 11, `_multihit_magic_stretch_01` at 26 and
- *   `_multihit_metal_impact_01` at 30, on 1100 of 1109 charged multihits in 10 recordings, with either
- *   body type's clip. The uncharged Thrust is not observed and assumed to sound the same.
- * - Obligator Smash: `tfa_obligator_attack_prep_02` at 6 and `_attack_whoosh_01` at 30, on both
- *   observed Smashes.
- * - Zorya's tome: `tfa_zaryas_tome_book_standard_attack_projectile_01` at 0 on all 5 casts, and the
- *   special's `_special_attack_projectile_01` at 0 on the one observed Zorya's flow.
- * - Ascension crossbows: `tfa_ascension_crossbow_proj_01` at 0 on all 606 right and left shots (8
- *   recordings), instead of the crossbows' shared 2695.
+ *   `_multihit_metal_impact_01` at 30, with either body type's clip. The uncharged Thrust is not
+ *   observed and assumed to sound the same.
+ * - Obligator Smash: `tfa_obligator_attack_prep_02` at 6 and `_attack_whoosh_01` at 30.
+ * - Zorya's tome: `tfa_zaryas_tome_book_standard_attack_projectile_01` at 0, and the special's
+ *   `_special_attack_projectile_01` at 0.
+ * - Ascension crossbows: `tfa_ascension_crossbow_proj_01` at 0 on right and left shots, instead of the
+ *   crossbows' shared 2695.
  */
 const OBLIGATOR_THRUST = [
   { id: 12657, delayCycles: 11 },
@@ -536,13 +529,10 @@ const STYLE_ATTACK_SOUNDS: Record<number, Partial<Record<AttackKind, number>>> =
   // docs/research/dharoks-greataxe.md, docs/research/arkan-blade.md.
   4718: { melee_slash: 1321, melee_crush: 1316 },
   30955: SLASH_SWORD_STYLE_SOUNDS,
-  // Observed in game (community encounter recordings), no delay. Bone daggers: `stabsword_stab` on 16/16
-  // of the (p)'s Lunge swings; Slash is not seen and takes `stabsword_slash`, the stab swords' pair
-  // (the fang and rapier above). docs/research/bone-and-dragon-daggers.md.
-  8872: BONE_DAGGER_STYLE_SOUNDS,
-  8874: BONE_DAGGER_STYLE_SOUNDS,
-  8876: BONE_DAGGER_STYLE_SOUNDS,
-  8878: BONE_DAGGER_STYLE_SOUNDS,
+  // Bone daggers: `stabsword_stab` on Lunge, observed in game (community encounter recordings) with no
+  // delay; Slash is not seen and assumed `stabsword_slash`, the stab swords' pair (the fang and rapier
+  // above). docs/research/bone-and-dragon-daggers.md.
+  ...forEachId(BONE_DAGGER_IDS, BONE_DAGGER_STYLE_SOUNDS),
   // Crimson kisten: the server's `unarmed_punch` (as on the unarmed 422) on the recording player's one
   // Pummel swing, beside the clip's frame sounds, which FrameSoundTracker plays; Spike is not seen and
   // is assumed the same. docs/research/crimson-kisten.md.
@@ -554,9 +544,8 @@ const STYLE_ATTACK_SOUNDS: Record<number, Partial<Record<AttackKind, number>>> =
 
 /**
  * Every halberd's styles, assumed to be the Noxious halberd's captured pair above: `staff_stab` on
- * Jab and Fend, `scythe_slash` on Swipe. In the community encounter recordings the one crystal
- * halberd Swipe of the recording's own player does carry 2524, but on a cycle shared with another
- * player's swing, so it is not attributed.
+ * Jab and Fend, `scythe_slash` on Swipe. No other halberd's swing sound is attributable in the
+ * recordings. docs/research/weapon-wiki-gameval-evidence.md#halberds.
  */
 const POLEARM_STYLE_SOUNDS: Partial<Record<AttackKind, number>> = { melee_stab: 2562, melee_slash: 2524 };
 
@@ -723,7 +712,10 @@ function resolvePlayerAttackSound(event: GameEvent): SoundRuleValue | null {
     return resolveProjectileLayeredAttack(event, DARK_DEMONBANE_CAST[0], DARK_DEMONBANE_CAST[1]);
   }
 
-  const weaponId = event.weaponId === undefined ? undefined : getEquipmentCombatBaseId(event.weaponId);
+  // A named spell sounds as the spell, whatever weapon casts it: only a weapon's own attack (a powered
+  // staff's built-in cast included, which has no spell id) takes the weapon's sounds.
+  const weaponId =
+    event.weaponId === undefined || spellId !== undefined ? undefined : getEquipmentCombatBaseId(event.weaponId);
   const usingSpecialAttack = event.usingSpecialAttack === true;
 
   if (typeof weaponId === 'number') {
@@ -765,7 +757,7 @@ function resolvePlayerAttackSound(event: GameEvent): SoundRuleValue | null {
 
     // Specs replace the normal swing; style mappings precede weapon-only mappings.
     if (OBLIGATOR_WEAPONS.has(weaponId)) return event.weaponMotion === 'smash' ? OBLIGATOR_SMASH : OBLIGATOR_THRUST;
-    if (spellId === undefined && ZORYAS_TOME_WEAPONS.has(weaponId)) return ZORYAS_TOME_ATTACK;
+    if (ZORYAS_TOME_WEAPONS.has(weaponId)) return ZORYAS_TOME_ATTACK;
     if (ASCENSION_CROSSBOWS_WEAPONS.has(weaponId)) return ASCENSION_CROSSBOWS_ATTACK;
     const styleSound = resolveStyleAttackSound(weaponId, event.attackKind);
     if (styleSound !== undefined) {
@@ -802,21 +794,18 @@ function resolvePlayerAttackSound(event: GameEvent): SoundRuleValue | null {
             PROJ_ANIM_TIMINGS.eye_of_ayak,
           );
     }
-    // Only the trident's own built-in cast; a manual cast carries its spell's sounds.
-    if (spellId === undefined && TRIDENT_WEAPONS.has(weaponId)) {
+    if (TRIDENT_WEAPONS.has(weaponId)) {
       return castWithTargetImpact(TRIDENT_CAST, TRIDENT_IMPACT, event.spellCast, PROJ_ANIM_TIMINGS.magic_spell);
     }
-    if (spellId === undefined && SANGUINESTI_WEAPONS.has(weaponId)) {
+    if (SANGUINESTI_WEAPONS.has(weaponId)) {
       return castWithTargetImpact(SANGUINESTI_CAST, SANGUINESTI_IMPACT, event.spellCast, PROJ_ANIM_TIMINGS.magic_spell);
     }
-    if (spellId === undefined && DAWNBRINGER_WEAPONS.has(weaponId)) {
+    if (DAWNBRINGER_WEAPONS.has(weaponId)) {
       return castWithTargetImpact(DAWNBRINGER_CAST, DAWNBRINGER_IMPACT, event.spellCast, PROJ_ANIM_TIMINGS.magic_spell);
     }
     if (usingSpecialAttack && (ACCURSED_SCEPTRE_WEAPONS.has(weaponId) || ACCURSED_SCEPTRE_A_WEAPONS.has(weaponId))) {
       return condemnSounds(event);
     }
-    // The (a) sceptre autocasts spellbook spells, which carry their own sounds; only the powered
-    // sceptre's own attack is this cast.
     if (ACCURSED_SCEPTRE_WEAPONS.has(weaponId)) return ACCURSED_SCEPTRE_CAST;
     if (weaponId === TONALZTICS_CHARGED_ID) return tonalzticsChargedSounds(event, false);
     if (findWeaponCategoryKey(weaponId) === 'crossbow') return RANGE_CROSSBOW;

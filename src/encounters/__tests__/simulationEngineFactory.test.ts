@@ -741,6 +741,18 @@ describe('createSimulationEngineFromRunConfig', () => {
     expect(createSimulationEngineFromRunConfig(corrupt, null)).toBeNull();
     logged.mockRestore();
   });
+
+  it('refuses a recording whose encounter has no seeds instead of rolling new ones', () => {
+    const runConfig = newRun().getRunConfig();
+    const { seeds: _seeds, ...encounter } = runConfig.encounter;
+    const seedless = { ...runConfig, encounter } as EngineRunConfig;
+    expect('seeds' in seedless.encounter).toBe(false);
+
+    expect(createSimulationEngineFromRunConfig(runConfig, null)).not.toBeNull();
+    expect(createSimulationEngineFromRunConfig(seedless, null)).toBeNull();
+    const { encounter: _encounter, ...encounterless } = runConfig;
+    expect(createSimulationEngineFromRunConfig(encounterless as EngineRunConfig, null)).toBeNull();
+  });
 });
 
 describe('recordings of the retired zuk encounter kind', () => {

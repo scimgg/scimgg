@@ -15,6 +15,7 @@ import { SPELL_CAST_SPEED } from '../../data/spellCatalog';
 import {
   type AttackStyleOption,
   findWeaponCategoryKey,
+  getStyleAttackSpeed,
   resolveActiveSpell,
   WEAPON_CATEGORIES,
 } from '../../types/attackStyles';
@@ -120,8 +121,6 @@ export interface EffectiveCombatParams {
   meleeReach?: MeleeReach;
 }
 
-const CAST_STANCES: ReadonlySet<string> = new Set(['Casting', 'Defensive Casting']);
-
 /**
  * No weapon or style attacks from further than 10 tiles: Longrange's +2 stops there, so the Twisted
  * bow's Longrange is 10 and the chinchompas' Long fuse 10 (user-confirmed OSRS rule). Combat spells
@@ -145,23 +144,13 @@ export function getEffectiveCombatParams(
   const style: AttackStyleOption | undefined = category.styles[clampedIndex];
   if (!style) return { attackSpeed: baseSpeed, attackRange: baseRange };
 
-  let speed = baseSpeed;
+  const speed = Math.max(getStyleAttackSpeed(style, baseSpeed), 1);
   let range = baseRange;
-
-  if (style.attackSpeed !== undefined) {
-    speed = style.attackSpeed;
-  } else if (style.attackType === 'Ranged' && style.combatStyle === 'Rapid') {
-    speed -= 1;
-  } else if (CAST_STANCES.has(style.combatStyle)) {
-    speed = 5;
-  }
 
   if (style.combatStyle === 'Longrange') {
     range += 2;
   }
   range = Math.min(range, MAX_PLAYER_ATTACK_RANGE);
-
-  speed = Math.max(speed, 1);
 
   return { attackSpeed: speed, attackRange: range };
 }
@@ -259,19 +248,17 @@ const ACCURSED_SCEPTRE_TIMING: ProjAnimTiming = { delay: 46, lengthAdjustment: 0
 const CONDEMN_TIMING: ProjAnimTiming = { delay: 50, lengthAdjustment: -4, stepMultiplier: 10, progress: 70 };
 
 /**
- * Observed in game (community encounter recordings), the local player's casts: Zorya's tome's spell
- * (75) and Zorya's flow (26) leave at 30 with start offset 75 and land at `35 + 5 * distance` to the
- * target's footprint (54 of the 70 attributed casts, d 1-9; the rest land 5 or 10 cycles later,
- * against moving targets). Every recording postdates the 18 November 2026 change that made the
- * tome's projectiles "travel faster and ... less affected by distance" (/w/Zorya's_tome § Changes).
+ * Observed in game (community encounter recordings): Zorya's tome's spell and Zorya's flow leave at 30
+ * with start offset 75 and land at `35 + 5 * distance` to the target's footprint, after the
+ * 18 November 2026 change that made them "travel faster and ... less affected by distance"
+ * (/w/Zorya's_tome § Changes). docs/research/fractured-archive-weapons.md.
  */
 const ZORYAS_TOME_TIMING: ProjAnimTiming = { delay: 30, lengthAdjustment: 5, stepMultiplier: 5, progress: 75 };
 
 /**
- * Observed in game (community encounter recordings), on 1421 right and 1275 left shots of diamond
- * ascension bolts (19 recordings, d 1-6): the right crossbow's bolt leaves at 30 and lands at
- * `32 + 5 * distance`, the left's leaves at 32 and lands at `30 + 5 * distance`, both at start offset
- * 126. The hit lands 1 + floor(end / 30) ticks later on both (the local player's 606 shots).
+ * Observed in game (community encounter recordings): the right crossbow's bolt leaves at 30 and lands
+ * at `32 + 5 * distance`, the left's leaves at 32 and lands at `30 + 5 * distance`, both at start
+ * offset 126, and the hit lands 1 + floor(end / 30) ticks later. docs/research/fractured-archive-weapons.md.
  */
 const ASCENSION_CROSSBOW_TIMING: Readonly<Record<'right' | 'left', ProjAnimTiming>> = {
   right: { delay: 30, lengthAdjustment: 2, stepMultiplier: 5, progress: 126 },

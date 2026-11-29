@@ -84,6 +84,20 @@ describe('SimulationEngine.setBossHp — generic (no-phase) encounters', () => {
     expect(engine.getEncounterOutcome()).toEqual({ phase: 'active' });
   });
 
+  it('forgets who last damaged the boss on a revival, not on an HP change in the same life', () => {
+    // Backstab reads `lastDamagedBy` (/w/Bone_dagger), so a revived boss must not inherit it.
+    const engine = makeYamaEngine();
+    const yama = requireYama(engine);
+    yama.lastDamagedBy = 'player';
+
+    engine.setBossHp(500);
+    expect(yama.lastDamagedBy).toBe('player');
+
+    engine.setBossHp(0);
+    engine.setBossHp(100);
+    expect(yama.lastDamagedBy).toBeUndefined();
+  });
+
   it('does not resume a burn the boss died with', () => {
     const engine = makeYamaEngine();
     const yama = requireYama(engine);

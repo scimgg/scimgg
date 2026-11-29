@@ -2,12 +2,14 @@ import { DEFAULT_SPELL_ATTACK_RANGE, getSpellCastInfo, SPELL_CAST_SPEED } from '
 import { type AutocastSpellInfo, resolveActiveSpell } from '../../../types/attackStyles';
 import type { CombatSupplies } from '../../../types/encounterLoadout';
 import type { EquipmentStats } from '../../../types/equipmentStats';
+import type { SpecialAttackState } from '../../../types/playerState';
+import type { Coordinate } from '../../../types/simulation';
 import { canInitiateAttackOnNpc, type NpcActor } from '../../actors/NpcActor';
 import type { PlayerActor } from '../../actors/PlayerActor';
 import type { EncounterEngineRules, EncounterPlayerAttackStartedInfo } from '../../encounters/types';
 import { resolveDynamic } from '../../encounters/types';
 import type { TickEvents } from '../../events/TickEvents';
-import type { RicochetFlight, WeaponMotion } from '../../events/types';
+import type { AttackKind, RicochetFlight, WeaponMotion } from '../../events/types';
 import { canReceiveKillTickSpell, canReceiveNewAttack } from '../../npcDeath';
 import { useSpecialAttack as spendSpecialAttackEnergy } from '../../timers';
 import type { WorldState } from '../../WorldState';
@@ -17,6 +19,7 @@ import { chebyshevDistanceToRect, isInAttackRange, isUnderNpc } from '../distanc
 import type { CombatFormulaStyle } from '../formulas';
 import { calculateHitDelay, calculateProjectileEndTime, hitDelayFromEndTime, PROJ_ANIM_TIMINGS } from '../hitDelay';
 import type { ReadyPlayerAttackPlan } from '../playerAttackTypes';
+import { appliedPlayerHitDamage } from '../playerHitApplication';
 import { checkSpellCast } from '../runeAvailability';
 import {
   type EffectiveCombatParams,
@@ -41,8 +44,8 @@ import {
   sharedAccuracyOf,
 } from './firstPartyPlayerAttack';
 import { rollFrostweaverAfterCast } from './frostweaver';
-import { halberdSweepArea, isHalberdSweep, selectHalberdSweepTargets } from './halberdSweep';
-import { obligatorMotion, obligatorStrip, selectObligatorPierceTargets } from './obligator';
+import { halberdSweepArea, selectHalberdSweepTargets } from './halberdSweep';
+import { obligatorMotion, obligatorRangeTiles, obligatorStrip, selectObligatorPierceTargets } from './obligator';
 import { cancelBlockedPlayerAttack, canPlayerStartAttackOn, clearPlayerAttackIntent } from './playerAttackIntent';
 import { launchPlayerAttack, type ResolvedSupplementalPlayerTarget } from './playerAttackLaunch';
 import { facePlayerTowardNpc } from './playerFacing';
@@ -79,25 +82,52 @@ export interface PlayerAutoAttackDeps {
 
 /**
  * The speed and reach of the attack the player would make now: the weapon's (or `combatParamOverrides`),
- * replaced by a manual cast's, then the encounter's rule. Both the attack and the engine's walk to the
- * target read it, so a caster stands where the cast reaches.
+ * with the special it fires ({@link decideSpecialAttack}), replaced by a manual cast's, then the
+ * encounter's rule. Both the attack and the engine's walk to the target read it, so a caster stands
+ * where the cast reaches.
  */
 export function resolvePlayerAttackParams(
   player: PlayerActor,
   deps: Pick<PlayerAutoAttackDeps, 'world' | 'encounterRules' | 'combatParamOverrides'>,
+  special: SpecialAttackDecision,
 ): EffectiveCombatParams {
+  if (!player.manualCastSpell) {
+    return resolveOrdinaryAttackParams(player, deps, special.kind === 'fire' ? special.def : undefined);
+  }
   // A manual cast works from any weapon on any attack style, so it overrides the
   // weapon's own reach with the 10-tile combat-spell range and casts at spell speed.
-  const manualSpellbook = player.manualCastSpell ? getSpellCastInfo(player.manualCastSpell)?.spellbook : undefined;
-  const params: EffectiveCombatParams = player.manualCastSpell
-    ? {
-        attackSpeed:
-          manualSpellbook === undefined
-            ? SPELL_CAST_SPEED
-            : getSpellCastSpeed(player.equipment.weapon, manualSpellbook, 'manual'),
-        attackRange: DEFAULT_SPELL_ATTACK_RANGE,
-      }
-    : withWeaponStateParams(player, deps.combatParamOverrides ?? getPlayerEffectiveCombatParams(player));
+  const manualSpellbook = getSpellCastInfo(player.manualCastSpell)?.spellbook;
+  return withEncounterParams(player, deps, {
+    attackSpeed:
+      manualSpellbook === undefined
+        ? SPELL_CAST_SPEED
+        : getSpellCastSpeed(player.equipment.weapon, manualSpellbook, 'manual'),
+    attackRange: DEFAULT_SPELL_ATTACK_RANGE,
+  });
+}
+
+/**
+ * {@link resolvePlayerAttackParams} for the weapon's own attack, ignoring any manual cast. Without a
+ * `firingSpecial` it is an ordinary attack's: what the theoretical DPS projection rates, so it reads
+ * Zorya's flow's buffed speed as the attack does.
+ */
+export function resolveOrdinaryAttackParams(
+  player: PlayerActor,
+  deps: Pick<PlayerAutoAttackDeps, 'world' | 'encounterRules' | 'combatParamOverrides'>,
+  firingSpecial?: SpecialAttackDef,
+): EffectiveCombatParams {
+  return withEncounterParams(
+    player,
+    deps,
+    withWeaponStateParams(player, deps.combatParamOverrides ?? getPlayerEffectiveCombatParams(player), firingSpecial),
+  );
+}
+
+function withEncounterParams(
+  player: PlayerActor,
+  deps: Pick<PlayerAutoAttackDeps, 'world' | 'encounterRules'>,
+  params: EffectiveCombatParams,
+): EffectiveCombatParams {
   return (
     deps.encounterRules?.modifyPlayerCombatParams?.(params, {
       tick: deps.world.tick,
@@ -105,6 +135,25 @@ export function resolvePlayerAttackParams(
       world: deps.world as Readonly<WorldState>,
     }) ?? params
   );
+}
+
+/**
+ * The spell an attack on `npc` other than a manual cast casts, if any: the selected autocast, or
+ * the Twinflame staff's swap to the spell `npc` is weak to. The attack and the theoretical DPS
+ * projection both read it.
+ */
+export function resolveOrdinaryAutocast(
+  player: PlayerActor,
+  npc: NpcActor,
+  supplies: CombatSupplies,
+): AutocastSpellInfo | null {
+  const selected = resolveActiveSpell({
+    weaponId: player.equipment.weapon,
+    selectedStyleIndex: player.selectedAttackStyleIndex,
+    selectedSpell: player.combatSupplies.selectedSpell,
+    spellbook: player.combatSupplies.spellbook,
+  });
+  return twinflameWeaknessAutocast(player, npc, selected, supplies) ?? selected;
 }
 
 /**
@@ -139,16 +188,15 @@ function twinflameWeaknessAutocast(
 
 /**
  * What the player's own weapon state changes about its attack: Zorya's flow's buffed attacks come
- * every 2 ticks, and a special that `withoutLongrangeRange` loses Longrange's +2 tiles while armed.
+ * every 2 ticks, and a firing special that `withoutLongrangeRange` loses Longrange's +2 tiles.
  */
-function withWeaponStateParams(player: PlayerActor, params: EffectiveCombatParams): EffectiveCombatParams {
-  const weaponId = player.equipment.weapon;
-  const withoutLongrange =
-    player.isSpecialAttackActive &&
-    weaponId !== undefined &&
-    getSpecialAttackDef(weaponId)?.withoutLongrangeRange === true &&
-    selectedCombatStyle(player) === 'Longrange';
-  const buffed = isZoryasTome(weaponId) && hasZoryasFlow(player.zoryasFlow);
+function withWeaponStateParams(
+  player: PlayerActor,
+  params: EffectiveCombatParams,
+  firingSpecial: SpecialAttackDef | undefined,
+): EffectiveCombatParams {
+  const withoutLongrange = firingSpecial?.withoutLongrangeRange === true && selectedCombatStyle(player) === 'Longrange';
+  const buffed = isZoryasTome(player.equipment.weapon) && hasZoryasFlow(player.zoryasFlow);
   if (!withoutLongrange && !buffed) return params;
   return {
     ...params,
@@ -158,6 +206,72 @@ function withWeaponStateParams(player: PlayerActor, params: EffectiveCombatParam
 }
 
 const LONGRANGE_RANGE_BONUS = 2;
+
+/**
+ * What the toggled special does on the player's next attack on `npc`, decided without spending:
+ * - `fire`, with the energy left once it is spent at launch;
+ * - `held`: armed and unspent through an attack it does not ride on, every manual spell and any
+ *   attack of a type other than its `attackType`, waiting for its own. Only Condemn, a powered
+ *   special, casts its own spell in place of whatever attack was chosen, a manual spell included;
+ * - `ordinary`: none armed, or refused (target, equipment, a dying target) or unaffordable. The
+ *   attack is an ordinary one and the toggle drops.
+ * Reach, the engine's walk and the attack all read it, so only a special that fires changes reach.
+ */
+export type SpecialAttackDecision =
+  | { readonly kind: 'fire'; readonly def: SpecialAttackDef; readonly energyAfter: SpecialAttackState }
+  | { readonly kind: 'held' }
+  | { readonly kind: 'ordinary' };
+
+export function decideSpecialAttack(
+  player: PlayerActor,
+  npc: NpcActor,
+  deps: Pick<PlayerAutoAttackDeps, 'world' | 'encounterRules'>,
+): SpecialAttackDecision {
+  const weaponId = player.equipment.weapon;
+  const def = player.isSpecialAttackActive && weaponId !== undefined ? getSpecialAttackDef(weaponId) : undefined;
+  if (def === undefined) return ORDINARY_ATTACK;
+  if (!specialRidesOnAttack(def, weaponId, player.selectedAttackStyleIndex, Boolean(player.manualCastSpell))) {
+    return { kind: 'held' };
+  }
+  // An ineligible target refuses the special outright rather than firing an inert one: no energy is
+  // spent and an ordinary attack is made. See `SpecialAttackDef.targetAttribute`.
+  if (def.targetAttribute !== undefined && !npc.formulaStats?.attributes?.includes(def.targetAttribute)) {
+    return ORDINARY_ATTACK;
+  }
+  // Refused the same way without the equipment it needs (Break Shackles' Blue Moon set).
+  if (def.requiredEquipment !== undefined && !wearsRequiredEquipment(player.equipment, def.requiredEquipment)) {
+    return ORDINARY_ATTACK;
+  }
+  // Only the manual spell itself reaches an NPC on its kill tick; a weapon special does not.
+  if (!canReceiveNewAttack(npc)) return ORDINARY_ATTACK;
+  const multiplier = resolveDynamic(deps.encounterRules?.specialAttacks?.energyCostMultiplier, {
+    tick: deps.world.tick,
+    player,
+    world: deps.world,
+  });
+  const baseCost = def.energyCost ?? 50;
+  const cost = multiplier === undefined ? baseCost : Math.max(0, Math.floor(baseCost * multiplier));
+  const energyAfter = spendSpecialAttackEnergy(player.specialAttack, cost);
+  return energyAfter === null ? ORDINARY_ATTACK : { kind: 'fire', def, energyAfter };
+}
+
+const ORDINARY_ATTACK: SpecialAttackDecision = { kind: 'ordinary' };
+
+/**
+ * Whether `def` fires on an attack in style `styleIndex` rather than waiting: a powered special
+ * (Condemn) replaces any attack, and every other rides only on a weapon attack of its `attackType`.
+ */
+export function specialRidesOnAttack(
+  def: SpecialAttackDef,
+  weaponId: number | undefined,
+  styleIndex: number,
+  manualCast: boolean,
+): boolean {
+  return (
+    def.poweredSpellWeaponId !== undefined ||
+    (!manualCast && formulaStyleToDamageType(getFormulaStyle(weaponId, styleIndex)) === (def.attackType ?? 'melee'))
+  );
+}
 
 export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAttackDeps): void {
   if (!player.alive || !player.attackTarget) return;
@@ -191,11 +305,13 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
 
   const styleIndex = player.selectedAttackStyleIndex;
   const manualCastSpell = player.manualCastSpell;
+  // Decided once, before reach; the energy is spent only once the attack launches.
+  const special = decideSpecialAttack(player, npc, deps);
   const {
     attackSpeed: effectiveSpeed,
     attackRange: effectiveRange,
     meleeReach,
-  } = resolvePlayerAttackParams(player, deps);
+  } = resolvePlayerAttackParams(player, deps, special);
 
   if (!isInAttackRange(player.position, npc.position, npc.size, effectiveRange, true, meleeReach)) {
     return;
@@ -212,66 +328,21 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     return;
   }
 
-  const specialAttackRequested = player.isSpecialAttackActive;
-  let specDef: SpecialAttackDef | undefined;
-  let plannedSpecialAttackState: ReturnType<typeof spendSpecialAttackEnergy> = null;
-  // A melee-only special held through a cast: unspent, and still armed afterwards.
-  let specialAttackDeferred = false;
-
-  if (specialAttackRequested) {
-    if (player.equipment.weapon !== undefined) {
-      specDef = getSpecialAttackDef(player.equipment.weapon);
-    }
-    // Must stay ABOVE the spend: an ineligible target refuses the special outright rather than
-    // firing an inert one, so dropping the definition here is what keeps the energy unspent and
-    // leaves an ordinary attack behind. See `SpecialAttackDef.targetAttribute`.
-    if (specDef?.targetAttribute !== undefined && !npc.formulaStats?.attributes?.includes(specDef.targetAttribute)) {
-      specDef = undefined;
-    }
-    // Refused the same way without the equipment it needs (Break Shackles' Blue Moon set).
-    if (
-      specDef?.requiredEquipment !== undefined &&
-      !wearsRequiredEquipment(player.equipment, specDef.requiredEquipment)
-    ) {
-      specDef = undefined;
-    }
-    if (
-      specDef?.meleeOnly === true &&
-      (Boolean(manualCastSpell) || getFormulaStyle(player.equipment.weapon, styleIndex) === 'magic')
-    ) {
-      specDef = undefined;
-      specialAttackDeferred = true;
-    }
-    // Only the manual spell itself reaches an NPC on its kill tick; a weapon special does not.
-    if (!canReceiveNewAttack(npc)) specDef = undefined;
-    if (specDef !== undefined) {
-      let cost = specDef.energyCost ?? 50;
-      const energyCostMultiplier = resolveDynamic(deps.encounterRules?.specialAttacks?.energyCostMultiplier, {
-        tick: deps.world.tick,
-        player,
-        world: deps.world,
-      });
-      if (energyCostMultiplier !== undefined) {
-        cost = Math.max(0, Math.floor(cost * energyCostMultiplier));
-      }
-      plannedSpecialAttackState = spendSpecialAttackEnergy(player.specialAttack, cost);
-    }
-  }
-  const isSpecAttack = plannedSpecialAttackState !== null;
+  const specDef = special.kind === 'fire' ? special.def : undefined;
+  const isSpecAttack = specDef !== undefined;
 
   // /w/Accursed_sceptre_(a)#Special_attack: Condemn replaces autocast with the built-in spell.
   const poweredSpecial = isSpecAttack && specDef?.poweredSpellWeaponId !== undefined;
-  const selectedAutocast = poweredSpecial
+  const activeSpell = poweredSpecial
     ? null
-    : resolveActiveSpell({
-        weaponId: player.equipment.weapon,
-        selectedStyleIndex: styleIndex,
-        selectedSpell: player.combatSupplies.selectedSpell,
-        spellbook: player.combatSupplies.spellbook,
-      });
-  const activeSpell = manualCastSpell
-    ? selectedAutocast
-    : (twinflameWeaknessAutocast(player, npc, selectedAutocast, deps.combatSupplies) ?? selectedAutocast);
+    : manualCastSpell
+      ? resolveActiveSpell({
+          weaponId: player.equipment.weapon,
+          selectedStyleIndex: styleIndex,
+          selectedSpell: player.combatSupplies.selectedSpell,
+          spellbook: player.combatSupplies.spellbook,
+        })
+      : resolveOrdinaryAutocast(player, npc, deps.combatSupplies);
   const weaponFormulaStyle = getFormulaStyle(player.equipment.weapon, styleIndex);
   const formulaStyle: CombatFormulaStyle = poweredSpecial || manualCastSpell ? 'magic' : weaponFormulaStyle;
   const attackResources = poweredSpecial
@@ -350,50 +421,19 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
   const specialAttackDamageMultiplier = isSpecAttack
     ? (resolveDynamic(deps.encounterRules?.specialAttacks?.damageMultiplier, encounterCtx) ?? 1)
     : 1;
-  const multiTarget =
-    isSpecAttack || spellId === undefined || deps.encounterRules?.multiCombat === false
-      ? undefined
-      : getSpellCastInfo(spellId)?.multiTarget;
-  // A thrown chinchompa: its explosion shares the primary's one accuracy roll (see below).
-  const chinchompaArea =
-    isSpecAttack || manualCastSpell || formulaStyle !== 'ranged' || deps.encounterRules?.multiCombat === false
-      ? undefined
-      : getChinchompaArea(player.equipment.weapon);
-  const area = multiTarget ?? chinchompaArea;
-  // The Obligator's Thrust pierces up to two NPCs on or behind its target (`obligator.ts`).
-  const obligatorPierceStrip =
-    weaponMotion === 'thrust' && !isSpecAttack && deps.encounterRules?.multiCombat !== false
-      ? obligatorStrip(player.position, npc)
-      : undefined;
-  // A halberd's Sweep on a 1x1 target also hits the NPCs beside it (`halberdSweep.ts`).
-  const halberdSweep =
-    isSpecAttack && isHalberdSweep(player.equipment.weapon) && deps.encounterRules?.multiCombat !== false
-      ? halberdSweepArea(player.position, npc)
-      : undefined;
-  const canTakeMeleeSecondary = (candidate: NpcActor) =>
-    candidate.formulaStats !== undefined &&
-    canInitiateAttackOnNpc(candidate, deps.world.tick) &&
-    canReceiveNewAttack(candidate) &&
-    deps.encounterRules?.validateAttack?.(attackKind, candidate.id, encounterCtx) !== false;
-  const targets =
-    obligatorPierceStrip !== undefined
-      ? [npc, ...selectObligatorPierceTargets(npc, obligatorPierceStrip, deps.world.getNpcs(), canTakeMeleeSecondary)]
-      : halberdSweep !== undefined
-        ? [npc, ...selectHalberdSweepTargets(npc, halberdSweep, deps.world.getNpcs(), canTakeMeleeSecondary)]
-        : area === undefined
-          ? [npc]
-          : [
-              npc,
-              ...selectSecondarySpellTargets(
-                npc,
-                deps.world.getNpcs().filter((candidate) => canInitiateAttackOnNpc(candidate, deps.world.tick)),
-                area,
-                // A Burst/Barrage, manual or autocast, also takes a neighbor on its kill tick; a chinchompa does not.
-                multiTarget !== undefined ? canReceiveKillTickSpell : canReceiveNewAttack,
-              ),
-            ];
-  const guaranteedMaximumForCast =
-    multiTarget === undefined ? false : (deps.encounterRules?.consumePlayerGuaranteedMaxHit?.(encounterCtx) ?? false);
+  // The Obligator's Thrust strip, for its pierce and each target's large-target bonus (`obligator.ts`).
+  const thrustStrip = weaponMotion === 'thrust' ? obligatorStrip(player.position, npc) : undefined;
+  const { targets, primaryOptions, secondaryOptions, sharesPrimaryAccuracy } = selectAttackTargets({
+    player,
+    npc,
+    deps,
+    special: specDef,
+    manualCast: Boolean(manualCastSpell),
+    spellId,
+    formulaStyle,
+    attackKind,
+    thrustStrip,
+  });
 
   const planTarget = (target: NpcActor, hitDelayTicks: number, options: FirstPartyPlayerAttackOptions) =>
     planFirstPartyPlayerAttack(
@@ -413,6 +453,7 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
         ...(deps.lookupItemStats === undefined ? {} : { lookupItemStats: deps.lookupItemStats }),
         // The primary's distance: a secondary's accuracy is the primary's (chinchompas) or ignores it.
         targetDistance: distance,
+        ...(thrustStrip === undefined ? {} : { obligatorRangeTiles: obligatorRangeTiles(thrustStrip, target) }),
       },
       options,
     );
@@ -420,27 +461,14 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
 
   const resolvedTargets: Array<ResolvedSupplementalPlayerTarget> = [];
   let primarySelectedBranchIndex: number | null = null;
-  // A chinchompa's secondaries land exactly when the primary does, each rolling its own damage up to
-  // the max hit planned against it. No target-specific max-hit boost (Salve, Avarice) is modeled, so
-  // that is the primary's max hit without one; one that is modeled later must stay off the
-  // secondaries. A Barrage leaves this unset and rolls each target's accuracy independently.
+  // Set from the primary's roll when the secondaries share it (`AttackTargets.sharesPrimaryAccuracy`).
   let sharedAccuracy: SharedAccuracy | undefined;
   for (const target of targets) {
     const isPrimary = target.id === npc.id;
-    const firstPartyPlan = planTarget(
-      target,
-      impactDelayTicks,
-      multiTarget !== undefined
-        ? { consumeGuaranteedMaximum: false, guaranteedMaximum: guaranteedMaximumForCast }
-        : (chinchompaArea !== undefined || obligatorPierceStrip !== undefined || halberdSweep !== undefined) &&
-            !isPrimary
-          ? // Like a ricochet hop: the one-shot guaranteed maximum belongs to the primary hit.
-            { consumeGuaranteedMaximum: false, guaranteedMaximum: false }
-          : {},
-    );
+    const firstPartyPlan = planTarget(target, impactDelayTicks, isPrimary ? primaryOptions : secondaryOptions);
     if (firstPartyPlan?.kind === 'unsupported' || (firstPartyPlan === null && isSpecAttack)) {
       if (isPrimary) {
-        if (specialAttackRequested && !specialAttackDeferred) player.isSpecialAttackActive = false;
+        if (special.kind !== 'held') player.isSpecialAttackActive = false;
         return;
       }
       continue;
@@ -457,7 +485,6 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
                 impactDelayTicks,
               },
             ],
-            maximumRolledDamages: [0],
             expectedHit: 0,
             selectedBranchIndex: null,
           }
@@ -468,7 +495,7 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
           );
     if (isPrimary) {
       primarySelectedBranchIndex = result.selectedBranchIndex;
-      if (chinchompaArea !== undefined) sharedAccuracy = sharedAccuracyOf(firstPartyPlan, result);
+      if (sharesPrimaryAccuracy) sharedAccuracy = sharedAccuracyOf(firstPartyPlan, result);
     }
     resolvedTargets.push({ target, hits: result.hits, expectedHit: result.expectedHit });
   }
@@ -517,8 +544,8 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
 
   const [primaryResult, ...supplementalTargets] = resolvedTargets;
   if (!primaryResult) return;
-  if (specialAttackRequested && !specialAttackDeferred) player.isSpecialAttackActive = false;
-  if (plannedSpecialAttackState !== null) player.specialAttack = plannedSpecialAttackState;
+  if (special.kind !== 'held') player.isSpecialAttackActive = false;
+  if (special.kind === 'fire') player.specialAttack = special.energyAfter;
   // Only now, with this attack's damage already rolled above, so its own stack cannot boost it.
   if (!manualCastSpell && isSoulreaperAxe(player.equipment.weapon)) {
     player.soulreaper = afterSoulreaperAttack(player.soulreaper, deps.world.tick, isSpecAttack);
@@ -572,6 +599,94 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
       random,
     });
   }
+}
+
+/** Every NPC an attack hits, the primary first, and how the others roll. */
+interface AttackTargets {
+  readonly targets: readonly NpcActor[];
+  readonly primaryOptions: FirstPartyPlayerAttackOptions;
+  readonly secondaryOptions: FirstPartyPlayerAttackOptions;
+  /**
+   * A chinchompa's secondaries land exactly when the primary does, on its one accuracy roll, each
+   * rolling its own damage up to the max hit planned against it. No target-specific max-hit boost
+   * (Salve, Avarice) is modeled, so that is the primary's max hit without one; one that is modeled
+   * later must stay off the secondaries. Every other secondary rolls its own accuracy.
+   */
+  readonly sharesPrimaryAccuracy: boolean;
+}
+
+/**
+ * The one place an attack's other targets are chosen, none in single combat: a Burst or Barrage's
+ * area, a thrown chinchompa's explosion, the Obligator's Thrust pierce, or a halberd's Sweep. Their
+ * geometry stays in each weapon's module.
+ */
+function selectAttackTargets(input: {
+  readonly player: PlayerActor;
+  readonly npc: NpcActor;
+  readonly deps: PlayerAutoAttackDeps;
+  /** The special that fires, if any. */
+  readonly special: SpecialAttackDef | undefined;
+  readonly manualCast: boolean;
+  readonly spellId: string | undefined;
+  readonly formulaStyle: CombatFormulaStyle;
+  readonly attackKind: AttackKind;
+  readonly thrustStrip: readonly Readonly<Coordinate>[] | undefined;
+}): AttackTargets {
+  const { player, npc, deps } = input;
+  const encounterCtx = { tick: deps.world.tick, player, world: deps.world };
+  const alone: AttackTargets = {
+    targets: [npc],
+    primaryOptions: {},
+    secondaryOptions: {},
+    sharesPrimaryAccuracy: false,
+  };
+  if (deps.encounterRules?.multiCombat === false) return alone;
+  const attackable = () =>
+    deps.world.getNpcs().filter((candidate) => canInitiateAttackOnNpc(candidate, deps.world.tick));
+  const multiTarget =
+    input.special !== undefined || input.spellId === undefined
+      ? undefined
+      : getSpellCastInfo(input.spellId)?.multiTarget;
+  if (multiTarget !== undefined) {
+    // Every square of a Burst or Barrage, manual or autocast, takes the cast's one guaranteed
+    // maximum, and a neighbor on its kill tick too.
+    const options = {
+      consumeGuaranteedMaximum: false,
+      guaranteedMaximum: deps.encounterRules?.consumePlayerGuaranteedMaxHit?.(encounterCtx) ?? false,
+    };
+    return {
+      targets: [npc, ...selectSecondarySpellTargets(npc, attackable(), multiTarget, canReceiveKillTickSpell)],
+      primaryOptions: options,
+      secondaryOptions: options,
+      sharesPrimaryAccuracy: false,
+    };
+  }
+  const canTakeMeleeSecondary = (candidate: NpcActor) =>
+    candidate.formulaStats !== undefined &&
+    canInitiateAttackOnNpc(candidate, deps.world.tick) &&
+    canReceiveNewAttack(candidate) &&
+    deps.encounterRules?.validateAttack?.(input.attackKind, candidate.id, encounterCtx) !== false;
+  const chinchompaArea =
+    input.special !== undefined || input.manualCast || input.formulaStyle !== 'ranged'
+      ? undefined
+      : getChinchompaArea(player.equipment.weapon);
+  const sweepArea = input.special?.profile === 'sweep' ? halberdSweepArea(player.position, npc) : undefined;
+  const secondaries =
+    chinchompaArea !== undefined
+      ? selectSecondarySpellTargets(npc, attackable(), chinchompaArea, canReceiveNewAttack)
+      : input.thrustStrip !== undefined && input.special === undefined
+        ? selectObligatorPierceTargets(npc, input.thrustStrip, deps.world.getNpcs(), canTakeMeleeSecondary)
+        : sweepArea !== undefined
+          ? selectHalberdSweepTargets(npc, sweepArea, deps.world.getNpcs(), canTakeMeleeSecondary)
+          : undefined;
+  if (secondaries === undefined) return alone;
+  return {
+    targets: [npc, ...secondaries],
+    primaryOptions: {},
+    // Like a ricochet hop: the one-shot guaranteed maximum belongs to the primary hit.
+    secondaryOptions: { consumeGuaranteedMaximum: false, guaranteedMaximum: false },
+    sharesPrimaryAccuracy: chinchompaArea !== undefined,
+  };
 }
 
 /**
@@ -637,10 +752,9 @@ function isLethalAtLaunch(
   },
 ): boolean {
   if (resolved?.target.id !== target.id || application.forcedMiss) return false;
-  const damage = resolved.hits.reduce((total, hit) => {
-    if (!hit.accurate) return total;
-    const outgoing = Math.floor(Math.max(1, Math.floor(hit.damage)) * application.outgoingDamageMultiplier);
-    return total + Math.max(0, Math.floor(outgoing * application.specialAttackDamageMultiplier));
-  }, 0);
+  const damage = resolved.hits.reduce(
+    (total, hit) => total + appliedPlayerHitDamage(hit, hit.accurate, hit.damage, application),
+    0,
+  );
   return damage >= target.vitals.hp;
 }

@@ -166,11 +166,10 @@ const TRIDENT_OF_THE_SWAMP_VISUALS = tridentVisuals(665, 1040, 1042);
 
 /**
  * The Dawnbringer, by RuneLite gameval SpotanimID.DAWNBRINGER_{CASTING,PROJECTILE,IMPACT} and their
- * `_SPEC` copies (commit 31bc6440), observed in game (community encounter recordings, Theatre of
- * Blood only): `human_castwave_staff` (1167) on 18/18 casts and 17/17 Pulsates, the cast graphic at
- * height 92, the projectile at delay 51, heights 92/60, slope 16, start offset 64, and the impact on
- * the target at height 60 when the projectile lands. The flight is the ordinary spell's
- * (`PROJ_ANIM_TIMINGS.magic_spell`, `46 + 10 * distance`, d 1, 6 and 7). docs/research/dawnbringer.md.
+ * `_SPEC` copies for Pulsate (commit 31bc6440), observed in game (community encounter recordings):
+ * the built-in cast and Pulsate share the clip, heights and flight, and the impact shows only when the
+ * projectile lands. The flight is the ordinary spell's (`PROJ_ANIM_TIMINGS.magic_spell`).
+ * docs/research/dawnbringer.md.
  */
 function dawnbringerVisuals(castSpotanim: number, projectileId: number, hitSpotanim: number): WeaponCombatVisuals {
   return {
@@ -231,14 +230,9 @@ const VENATOR_BOW_VISUALS: WeaponCombatVisuals = {
 };
 
 /**
- * The Webweaver bow's own arrow, which no recording shows (docs/research/webweaver-bow.md#ordinary-shot).
- * RuneLite gameval (commit 31bc6440) names two "wild cave" bow arrows, the bows that fire revenant
- * ether: SpotanimID.WILD_CAVE_BOW_ARROW_{TRAVEL,LAUNCH} = 1574/1611 and ..._TRAVEL02/_LAUNCH02 =
- * 2282/2283. In the pinned cache the first pair is model 3473, from Craw's bow's 2018 release, and
- * the `02` pair model 47410, between the Venator bow's arrow (46991/46993) and Swarm's own graphics
- * (FX_WEBWEAVER01_*, 47227) of the Webweaver's 2023 release, so the `02` pair is taken to be the
- * Webweaver's. The launch graphic's height, the heights, slope and delay are every launched arrow's
- * here (the Twisted bow's observed dragon arrow, 1116/1120), and the timing the bow category's.
+ * The Webweaver bow's own arrow, which no recording shows, so assumed: RuneLite gameval (commit
+ * 31bc6440) SpotanimID.WILD_CAVE_BOW_ARROW_TRAVEL02/_LAUNCH02, flown as every launched arrow here
+ * (the Twisted bow's dragon arrow). Why that pair: docs/research/webweaver-bow.md#visuals-and-sounds.
  */
 const WEBWEAVER_BOW_VISUALS: WeaponCombatVisuals = {
   attackAnimation: 426,
@@ -341,13 +335,10 @@ const BLOWPIPE_SPECIAL_VISUALS: Readonly<Record<number, WeaponCombatVisuals>> = 
  * Tonalztics of Ralos, charged (the uncharged glaive is not offered), by RuneLite gameval name (commit
  * 31bc6440): AnimationID HUMAN_GLAIVE_RALOS01_CHARGED_{THROW,SPECIAL}, SpotanimID
  * VFX_GLAIVE_CHARGED_{REGULAR,SPECIAL} on the player, and PROJANIM_GLAIVE_01_{REGULAR,SPECIAL} in
- * flight. That the `01` glaive is the charged one comes from the pinned cache: its projectiles share
- * model 51229 with VFX_GLAIVE_CHARGED_SPECIAL. Observed in game (community encounter recordings): the
- * throw (3/3) plays 10923 with 2734 on the player at height 0 and fires 2729 at delay 24, heights
- * 120/124, slope 255; Division (49/49 at 50% energy) plays 10914 with 2725 at height 0 and fires 2727
- * at delay 36, heights 151/124 (35/37; the other two end at height 500), slope 255. Their start
- * offsets and arrivals are in `weaponCombatData.ts`. The impact graphics (VFX_GLAIVE_01_IMPACT_*) are
- * left out for want of a height.
+ * flight; the `01` glaive is the charged one by its cache models. Observed in game (community
+ * encounter recordings), the throw and Division alike. Their start offsets and arrivals are in
+ * `weaponCombatData.ts`. The impact graphics (VFX_GLAIVE_01_IMPACT_*) are left out for want of a
+ * height. docs/research/armadyl-zaryte-crossbows-tonalztics.md.
  */
 const TONALZTICS_ID = 28922;
 const TONALZTICS_THROW_VISUALS: WeaponCombatVisuals = {
@@ -408,9 +399,9 @@ const SPECIAL_ATTACK_VISUALS: Readonly<Record<number, WeaponCombatVisuals>> = {
     hitSpotanim: 2908,
     hitSpotanimHeight: 0,
   },
-  // Swarm fires no arrow: observed in game (community encounter recordings), 7/7 specs set
-  // FX_WEBWEAVER01_LAUNCH_SPOTANIM (2354) on the player, from the registry, and no projectile leaves
-  // the player; FX_WEBWEAVER01_IMPACT_SPOTANIM (2355) never appears on the target.
+  // Swarm fires no arrow and has no impact graphic, observed in game (community encounter
+  // recordings): its only graphic is the player's FX_WEBWEAVER01_LAUNCH_SPOTANIM (2354), from the
+  // registry. docs/research/webweaver-bow.md#visuals-and-sounds.
   27655: { ...WEBWEAVER_BOW_VISUALS, attackAnimation: 9964, castSpotanim: -1, castSpotanimHeight: 0, projectileId: -1 },
 };
 
@@ -418,9 +409,9 @@ const SPECIAL_ATTACK_VISUALS: Readonly<Record<number, WeaponCombatVisuals>> = {
  * Zorya's tome, by RuneLite gameval name (commit 31bc6440): TFA_HUMAN_ZORYA_TOME_ATTACK (15139) with
  * VFX_ZORYA_TOME_STANDARD_SPOTANIM (4433) firing VFX_ZORYA_TOME_PROJ (4427), and
  * _SPECIAL_ATTACK (15140) with VFX_ZORYA_TOME_SPEC_SPOTANIM (4432) firing VFX_ZORYA_TOME_SPECIAL_PROJ
- * (4428). Observed in game (community encounter recordings): every one of 85 casts and 27 specials
- * (5 recordings) shows its graphic at height 0, and the projectiles leave at 30 with heights 140/124
- * and slope 25 (75/75 and 26/26); the flight is in `weaponCombatData.ts`. Body type A's graphics only:
+ * (4428). Observed in game (community encounter recordings): the graphic at height 0, and the
+ * projectiles leave at 30 with heights 140/124 and slope 25; the flight is in `weaponCombatData.ts`,
+ * the counts in docs/research/fractured-archive-weapons.md. Body type A's graphics only:
  * the _FEMALE spotanims (4434, 4435) are not drawn. The impact graphics (VFX_ZORYA_TOME_*IMPACT) are
  * left out for want of a height.
  */
@@ -460,8 +451,8 @@ function meleeMotionVisuals(attackAnimation: number, castSpotanim: number): Weap
 /**
  * The Obligator's swings (`WeaponMotion`), body type A's: RuneLite gameval SpotanimID
  * VFX_OBLIGATOR_CHARGED_THRUST_MALE (4423) on the player with every charged Thrust, observed in game
- * (community encounter recordings) at height 0 on 2205 of 2205 multihits in 20 recordings; Smash (2
- * observed) shows none. The uncharged Thrust's VFX_OBLIGATOR_UNCHARGED_THRUST_MALE (4424) is by name
+ * (community encounter recordings) at height 0; Smash shows none (docs/research/fractured-archive-weapons.md).
+ * The uncharged Thrust's VFX_OBLIGATOR_UNCHARGED_THRUST_MALE (4424) is by name
  * only. The _FEMALE graphics (4425, 4426) are body type B's and not drawn.
  */
 const OBLIGATOR_MOTION_VISUALS: Readonly<Record<number, Readonly<Partial<Record<WeaponMotion, WeaponCombatVisuals>>>>> =
@@ -474,8 +465,8 @@ const ASCENSION_CROSSBOWS_ID = 34681;
 /**
  * The bolt each ascension bolt flies as, by RuneLite gameval SpotanimID (commit 31bc6440):
  * ASCENSION_CROSSBOWBOLT_TRAVEL (4437), _ONYX_TRAVEL (4438) and _DIAMOND_TRAVEL (4439), each gem's
- * enchanted bolt sharing its tip's. Only diamond ascension bolts (e) are observed (2696 shots); the
- * other bolts are by name.
+ * enchanted bolt sharing its tip's. Only diamond ascension bolts (e) are observed; the other bolts
+ * are by name.
  */
 const ASCENSION_BOLT_TRAVEL = 4437;
 const ASCENSION_BOLT_PROJECTILES: ReadonlyMap<number, number> = new Map([
@@ -489,8 +480,8 @@ const ASCENSION_BOLT_PROJECTILES: ReadonlyMap<number, number> = new Map([
 /**
  * One ascension crossbows shot: the right crossbow's TFA_HUMAN_ASCENSION_CROSSBOW_FIRE_RIGHT_PVN
  * (15116) launching at 30 or the left's _LEFT_PVN (15114) at 32, both at heights 167/146 and slope 5:
- * observed in game (community encounter recordings) on 1421 right and 1275 left shots in 19
- * recordings, no player graphic. The flights are in `weaponCombatData.ts`. Any other ammunition
+ * observed in game (community encounter recordings), no player graphic. The flights are in
+ * `weaponCombatData.ts`. Any other ammunition
  * (which the crossbows cannot fire) draws the plain ascension bolt.
  */
 function ascensionCrossbowVisuals(
@@ -636,9 +627,9 @@ const WHITE_HALBERD_SWEEP_SPOTANIM_IDS = [1232, 1233, 1234, 1235] as const;
 /**
  * The halberds' Sweep lays the same kind of graphic on the tile in front of the wielder, on the
  * special only, at the swing's own cycle. Observed in game (community encounter recordings): the
- * crystal halberd's white one on all 10 of the recorder's specials (south 1232, north 1233, east
- * 1234; west is not seen), at the height of a scythe's sweep on the same tiles. The dragon halberd's
- * is not observed and is assumed to be the red set its gameval names give it.
+ * crystal halberd's white set, at the height of a scythe's sweep (its west graphic is not seen). The
+ * dragon halberd's is not observed and is assumed to be the red set its gameval names give it.
+ * docs/research/weapon-wiki-gameval-evidence.md#halberds.
  */
 const SPECIAL_SWEEP_SPOTANIMS_BY_WEAPON: Readonly<Record<number, readonly [number, number, number, number]>> = {
   23987: WHITE_HALBERD_SWEEP_SPOTANIM_IDS,

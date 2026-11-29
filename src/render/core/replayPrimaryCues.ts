@@ -4,7 +4,6 @@ import { getSpellVisuals } from '../../data/spellVisuals';
 import {
   getPlayerBlockAnimations,
   getWeaponAnimationSetWithFallbacks,
-  getWeaponMotionAttackAnimation,
   getWeaponStyleAttackAnimation,
   PLAYER_EAT_SEQ_ID,
 } from '../../data/weaponAnimations';
@@ -37,9 +36,8 @@ export function playerAttackSequenceIds(intent: PlayerAttackIntent): number[] {
     case 'weapon':
       return [
         intent.specAnimationId,
-        getWeaponMotionAttackAnimation(intent.weaponId, intent.weaponMotion),
         getWeaponStyleAttackAnimation(intent.weaponId, intent.attackKind),
-        getWeaponCombatVisuals(intent.weaponId)?.attackAnimation,
+        getWeaponCombatVisuals(intent.weaponId, undefined, false, intent.weaponMotion)?.attackAnimation,
         ...getWeaponAnimationSetWithFallbacks(intent.weaponId).map((set) => set.attack),
       ].filter((id): id is number => id !== undefined && id >= 0);
     default: {

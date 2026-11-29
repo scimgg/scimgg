@@ -350,6 +350,7 @@ describe('planPlayerAttack', () => {
           numerator: 1,
           denominator: 2,
         },
+        appliedDamage: true,
       },
       {
         style: 'melee',
@@ -363,6 +364,7 @@ describe('planPlayerAttack', () => {
           numerator: 2,
           denominator: 3,
         },
+        appliedDamage: true,
       },
     ]);
   });

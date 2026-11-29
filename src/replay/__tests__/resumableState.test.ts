@@ -58,6 +58,20 @@ describe('diffResumableState', () => {
     expect(diffs.some((d) => d.startsWith('npcs.0.hp'))).toBe(true);
   });
 
+  it('allows takeover from a recording with different NPC health bar presentation', () => {
+    const [recorded, rebuilt] = twoSnapshots();
+    const oldBar: SimulationState = {
+      ...recorded,
+      npcs: recorded.npcs.map((npc) => ({ ...npc, alwaysShowHealthBar: true })),
+    };
+    const updatedBar: SimulationState = {
+      ...rebuilt,
+      npcs: rebuilt.npcs.map((npc) => ({ ...npc, healthBarVitals: { hp: 125, maxHp: 370 } })),
+    };
+
+    expect(diffResumableState(oldBar, updatedBar)).toEqual([]);
+  });
+
   it('detects an encounter rebuilt on different seeds', () => {
     // Given: reconstructing with the wrong seeds replays a different fight, which is the whole
     // failure takeover exists to prevent — so it must not slip past the gate.

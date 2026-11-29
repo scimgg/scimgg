@@ -133,12 +133,13 @@ describe('NPC life state', () => {
   });
 
   it('starts a new life on revival, clearing only the despawn tick the death set', () => {
-    const killed = npc();
+    const killed = npc({ lastDamagedBy: 'player' });
     markNpcDead(killed, 5);
     expect(killed).toMatchObject({ despawnTick: 5, death: { status: 'started', causeStage: 'scripted' } });
     reviveNpc(killed);
     expect(killed).toMatchObject({ alive: true, lifeGeneration: 1 });
     expect(killed.death).toBeUndefined();
+    expect(killed.lastDamagedBy).toBeUndefined();
     expect(killed.despawnTick).toBeUndefined();
     expect([canReceiveNewAttack(killed), canReceiveHealing(killed)]).toEqual([true, true]);
 

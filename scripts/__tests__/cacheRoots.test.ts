@@ -112,6 +112,14 @@ describe('collectCacheRoots', () => {
     expect(roots.spotAnims.get(3232)).toMatch(/^ITEM_ACTIONS\[\d+\]\.playerGraphic$/);
   });
 
+  it('roots the Freezing Gaze model and both of its sequences from the render config', () => {
+    const registryRoots = collectCacheRoots();
+    const label = 'duke render config animated model 48318';
+    expect(registryRoots.models.get(48318)).toBe(label);
+    expect(registryRoots.seqs.get(10216)).toBe(label);
+    expect(registryRoots.seqs.get(10215)).toBe(label);
+  });
+
   it('roots the lobby bosses and the lobby map square with its terrain ring', () => {
     for (const npcTypeId of [7706, 14176, 12821]) expect(roots.npcs.has(npcTypeId)).toBe(true);
     expect(roots.mapSquares.has('25,73')).toBe(true);

@@ -24,12 +24,16 @@ export type AccuracySpec =
     }
   | {
       /**
-       * One roll whose chance depends on how many of `priorHitIndices` were accurate: `chances[k]`
-       * applies when `k` of them were, so `chances` has one more entry than `priorHitIndices`. For a
-       * swing whose earlier hits lower the target's Defence before this one rolls, which the
-       * Tonalztics of Ralos' Division does against an NPC.
+       * One roll whose chance depends on how many of `priorHitIndices` drained the target first:
+       * `chances[k]` applies when `k` of them did, so `chances` has one more entry than
+       * `priorHitIndices`. A hit drains when it is accurate and still deals damage once the swing's
+       * multipliers apply (`appliedPlayerHitDamage`), which is when `CombatSystem` lands a damaging
+       * post-hit drain. The roll happens at launch, so an encounter's impact-time hit rule
+       * (`resolveTargetHitDamage`, whose `blockStatDrains` also stops a drain) cannot be foreseen;
+       * no encounter sets one. For a swing whose earlier hits lower the target's Defence before this
+       * one rolls, which the Tonalztics of Ralos' Division does against an NPC.
        */
-      readonly kind: 'rollByAccuratePriorCount';
+      readonly kind: 'rollByDrainingPriorCount';
       readonly priorHitIndices: NonEmptyReadonlyArray<number>;
       readonly chances: NonEmptyReadonlyArray<number>;
     }
@@ -186,7 +190,11 @@ export type HitProcSpec = (
       readonly minimumInclusive: number;
       readonly maximumInclusive: number;
     }
-) & { readonly guaranteedOnAccurateHit?: true };
+) & {
+  readonly guaranteedOnAccurateHit?: true;
+  /** An encounter's minimum hit, from the effect's own maximum (`transformPlayerAttackPlan`). */
+  readonly minimumDamage?: number;
+};
 
 export type PlannedHit = {
   readonly style: DamageType;
@@ -197,8 +205,29 @@ export type PlannedHit = {
   readonly accuracy: AccuracySpec;
   readonly damage: DamageSpec;
   readonly proc?: HitProcSpec;
+  readonly accurateHitBonus?: AccurateHitBonus;
   /** `false` for a hit that grants no combat experience; see `PriorDamageFollowUpProfile`. */
   readonly grantsExperience?: false;
+  /**
+   * The hit's damage is damage dealt: its spec reads the earlier hits' damage as dealt
+   * (`appliedPlayerHitDamage`), and the swing's multipliers do not apply to it again. Every
+   * prior-damage follow-up is one: the Twinflame staff's second spell is 40% "of the damage dealt".
+   */
+  readonly appliedDamage?: true;
+};
+
+/**
+ * Rolled only once the hit is accurate, after its damage: `chance` to add `damage` to it. The
+ * Sanguinesti staff's leech, whose activation the launch heals from.
+ */
+export type AccurateHitBonus = {
+  readonly chance: number;
+  readonly damage: number;
+  /**
+   * An encounter's minimum hit for each outcome, from that outcome's own maximum
+   * (`transformPlayerAttackPlan`), applied once the bonus is decided (`accurateHitBonusDamage`).
+   */
+  readonly minimumDamage?: { readonly plain: number; readonly boosted: number };
 };
 
 export type PlayerDamageApplication = {
@@ -240,9 +269,11 @@ export type ResolvedHit = {
   readonly accuracySucceeded: boolean;
   /** Damage before application multiplier stages. */
   readonly rolledDamage: number;
+  /** The hit's `proc` or `accurateHitBonus` activated. */
   readonly procActivated?: true;
   readonly procSelfDamageRatio?: FloorRatio;
   readonly grantsExperience?: false;
+  readonly appliedDamage?: true;
 };
 
 export type ResolvedAttack = {
@@ -261,6 +292,8 @@ export type ProjectedHit = {
   readonly expectedAppliedDamage: number;
   readonly maximumRolledDamage: number;
   readonly maximumAppliedDamage: number;
+  /** The chance per attack that the hit's `proc` or `accurateHitBonus` activates. */
+  readonly procProbability: number;
 };
 
 export type AttackProjection = {

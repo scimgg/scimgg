@@ -115,7 +115,10 @@ beforeEach(() => {
   mockCalculateHitDelay.mockReturnValue(0);
   mockHitDelayFromEndTime.mockReturnValue(0);
   mockGetFormulaStyle.mockReturnValue('melee_slash');
-  mockFormulaStyleToDamageType.mockReturnValue('melee');
+  // The real mapping: which attack a special rides on is read through it.
+  mockFormulaStyleToDamageType.mockImplementation((style) =>
+    style === 'ranged' ? 'range' : style === 'magic' ? 'magic' : 'melee',
+  );
   mockFormulaStyleToAttackKind.mockReturnValue('melee_crush');
   mockResolveActiveSpell.mockReturnValue(null);
 });
@@ -426,23 +429,24 @@ describe('processPlayerAutoAttack — first-party ordinary attack route', () => 
   });
 
   it.each([
+    // A melee special armed through a manual spell is held: the Barrage is cast as ordinary.
     {
-      label: 'manual Barrage special',
+      label: 'manual Barrage with the SGS special armed',
       manual: true,
       special: true,
       energy: 100,
       multiCombat: true,
-      targets: 1,
-      heals: 1,
+      targets: 2,
+      heals: 0,
     },
     {
-      label: 'single-combat hybrid control',
+      label: 'single-combat manual Barrage with the SGS special armed',
       manual: true,
       special: true,
       energy: 100,
       multiCombat: false,
       targets: 1,
-      heals: 1,
+      heals: 0,
     },
     {
       label: 'normal SGS special',
@@ -2771,6 +2775,7 @@ describe('special attack target eligibility', () => {
       } as NpcActor['formulaStats'];
     }
     player.equipment.weapon = SCORCHING_BOW;
+    mockGetFormulaStyle.mockReturnValue('ranged');
     player.specialAttack = { energy: 100, regenTickCounter: 50, lightbearerEquipped: false };
     player.isSpecialAttackActive = true;
     if (manualCastSpell) {
@@ -2805,13 +2810,14 @@ describe('special attack target eligibility', () => {
     expect(world.pendingHits.map((hit) => hit.impactTick)).toEqual([SCORCHING_WORLD_TICK + 3]);
   });
 
-  // ...but a manual cast is not the weapon's attack, so the SPELL's timing outranks the registry.
-  // The mocked spell delay is 0, which lands the hit outright; ordering `hitDelayTicks` above the
-  // spell branches instead queues it on the bow's 3-tick schedule.
-  it("yields to a manual cast's own hit delay", () => {
-    const { player, world } = fireScorchingSpec(['demon'], 'Fire Strike');
+  // ...but a manual cast is not the bow's ranged attack: the special is held, unspent and armed, and
+  // the spell keeps its own timing (the mocked spell delay is 0, which lands the hit outright).
+  it('holds the special through a manual cast, which keeps its own hit delay', () => {
+    const { player, npc, world } = fireScorchingSpec(['demon'], 'Fire Strike');
 
-    expect(player.specialAttack.energy, 'the special still fired').toBe(75);
+    expect(player.specialAttack.energy).toBe(100);
+    expect(player.isSpecialAttackActive).toBe(true);
+    expect(npc.debuffs?.boundUntilTick).toBeUndefined();
     expect(world.pendingHits).toEqual([]);
   });
 
@@ -2822,6 +2828,14 @@ describe('special attack target eligibility', () => {
 
     expect(npc.debuffs?.boundFromTick).toBe(SCORCHING_WORLD_TICK + 2);
     expect(npc.debuffs?.boundUntilTick).toBe(SCORCHING_WORLD_TICK + 2 + 21);
+  });
+
+  // Held, not refused: a manual cast never attempts the special, so a non-demon cannot cost the toggle.
+  it('keeps the special armed through a manual cast at a non-demon', () => {
+    const { player } = fireScorchingSpec(['dragon'], 'Fire Strike');
+
+    expect(player.specialAttack.energy).toBe(100);
+    expect(player.isSpecialAttackActive).toBe(true);
   });
 
   // The wiki refuses the special outright against a non-demon rather than firing an inert one, so
@@ -2881,6 +2895,21 @@ describe('processPlayerAutoAttack — staff passives', () => {
     );
   });
 
+  it('leaves Hitpoints boosted above the maximum unhealed by a leech, and still shows its graphic', () => {
+    const { player, deps } = castWith(SANGUINESTI, { formulaStats: certain });
+    player.vitals.hp = 110;
+    player.stats.hitpoints.current = 110;
+    mockHitDelayFromEndTime.mockReturnValue(2);
+    mockCalculateHitDelay.mockReturnValue(2);
+
+    processPlayerAutoAttack(player, deps);
+
+    expect({ hp: player.vitals.hp, mirrored: player.stats.hitpoints.current }).toEqual({ hp: 110, mirrored: 110 });
+    expect(deps.tickEvents.flush()).toContainEqual(
+      expect.objectContaining({ type: 'npc_graphic_applied', targetId: 'target', spotAnimId: 1542 }),
+    );
+  });
+
   it('does not leech a spellbook spell cast with the Sanguinesti staff', () => {
     const { player, deps, world } = castWith(SANGUINESTI, { formulaStats: certain });
     player.vitals.hp = 20;
@@ -2923,6 +2952,33 @@ describe('processPlayerAutoAttack — staff passives', () => {
         { skill: 'hitpoints', amount: 29 },
       ],
     });
+  });
+
+  it("takes the Twinflame second spell from the first's damage as dealt, and does not scale it again", () => {
+    const accurate = { ...FIRST_PARTY_TARGET_STATS, alwaysAccuratePlayerHit: true };
+    const { player, deps, world } = castWith(TWINFLAME, { formulaStats: accurate });
+    mockResolveActiveSpell.mockReturnValue(autocast('Fire Wave'));
+    deps.combatSupplies = {
+      ...deps.combatSupplies,
+      runePouch: { kind: 'standard', slots: [{ id: RUNE.air }, { id: RUNE.blood }, null] },
+    };
+    deps.encounterRules = { outgoingDamageMultiplier: 1.5 };
+    // floor(0.1 * 23): a roll of 2 from Fire Wave's 0-22.
+    deps.random = () => 0.1;
+    mockHitDelayFromEndTime.mockReturnValue(2);
+
+    processPlayerAutoAttack(player, deps);
+    world.tick = 13;
+    deps.combatSystem.processPendingHits(world, {
+      events: deps.tickEvents,
+      infiniteHealth: deps.infiniteHealth,
+      outgoingDamageMultiplier: 1.5,
+      onDamageApplied: deps.onDamageApplied,
+    });
+
+    // The 2 deals floor(2 * 1.5) = 3, so the second deals floor(3 * 2/5) = 1, as is.
+    const splats = deps.tickEvents.flush().filter((event) => isCoreEvent(event, 'hit_applied'));
+    expect(splats.map((event) => event.damage)).toEqual([3, 1]);
   });
 
   it('autocasts the Twinflame staff into the spell its target is weak to, when it can cast it', () => {

@@ -7,7 +7,8 @@ import type { FormulaRatio } from '../playerAttackProfiles';
  * the same increases, "attacking every 2 ticks instead of every 3"; a special cast with buffed attacks
  * stored adds up to three more, to at most five, and that cast stacks both increases (+300% and
  * +120%). The buffed attacks are kept for 30 seconds, through weapon switches, and each one used
- * restarts the 30 seconds. Teleporting clears them, which nothing here does.
+ * restarts the 30 seconds. Teleporting clears them, including an encounter's scripted teleport
+ * (`SimulationEngine.teleportPlayer`).
  *
  * Simulator readings of what the page leaves open (docs/research/fractured-archive-weapons.md):
  * a special does not spend a stored buffed attack, keeps the tome's 3-tick speed even while buffed,

@@ -112,6 +112,44 @@ export interface LaunchHeal {
   readonly minimumHeal: number;
 }
 
+/**
+ * A special's hit profile in `playerAttackProfileSelection.ts`. `ordinary` is the weapon's plain
+ * attack without its gear modifiers, `ordinaryWithModifiers` with them; the rest are named for the
+ * special (or the weapon, where several share one).
+ */
+export type SpecialAttackProfileKey =
+  | 'ordinary'
+  | 'ordinaryWithModifiers'
+  | 'condemn'
+  | 'voidwaker'
+  | 'quarterAccuracy'
+  | 'dragonDagger'
+  | 'abyssalDagger'
+  | 'dragonWarhammer'
+  | 'bandosGodsword'
+  | 'armadylGodsword'
+  | 'saradominGodsword'
+  | 'zamorakGodsword'
+  | 'toxicBlowpipe'
+  | 'elderMaul'
+  | 'eyeOfAyak'
+  | 'eviscerate'
+  | 'flamesOfRalos'
+  | 'brutalSwing'
+  | 'burningBarrage'
+  | 'sliceAndDice'
+  | 'penance'
+  | 'behead'
+  | 'armadylEye'
+  | 'evoke'
+  | 'division'
+  | 'backstab'
+  | 'swarm'
+  | 'sweep'
+  | 'breakShackles'
+  | 'pulsate'
+  | 'zoryasFlow';
+
 export interface SpecialAttackDef {
   /** Power of Death is activated by the toggle, not by an attack. */
   readonly instantEffect?: 'powerOfDeath';
@@ -140,10 +178,13 @@ export interface SpecialAttackDef {
   readonly requiredEquipment?: Readonly<Partial<Record<keyof PlayerEquipment, readonly number[]>>>;
 
   /**
-   * Fired only by a melee attack. A spell cast, autocast or manual, neither fires nor spends it,
-   * and the special stays armed for the next melee attack (Break Shackles, /w/Blue_Moon_spear).
+   * The weapon attack the special rides on; melee when absent. Any other attack, such as an
+   * autocast with a melee special armed, and every manual spell, even with a magic special armed,
+   * neither fires nor spends it, and it stays armed for the next attack of its type (Break Shackles:
+   * /w/Blue_Moon_spear). Not the damage type of its hits, which is {@link styleOverride}. Unused by
+   * a {@link poweredSpellWeaponId} special, which casts its own spell in place of any attack.
    */
-  readonly meleeOnly?: true;
+  readonly attackType?: DamageType;
 
   /** Attack speed override in ticks. */
   attackSpeedOverride?: number;
@@ -168,9 +209,11 @@ export interface SpecialAttackDef {
 
   attackKindOverride?: AttackKind;
 
-  isMultiHit?: boolean;
-
-  guaranteedHit?: boolean;
+  /**
+   * The hits the special rolls, one of `playerAttackProfileSelection.ts`'s special profiles. Absent
+   * means its damage is not modeled, and the theoretical DPS calls it unsupported.
+   */
+  readonly profile?: SpecialAttackProfileKey;
 
   /**
    * Ticks from the swing to the hitsplat, replacing the WEAPON's projectile timing — a spell's

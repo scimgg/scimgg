@@ -760,7 +760,8 @@ export class UIOverlayRenderer {
           interpolatedTick - (actorState.healthBarVisibleUntilTick - UIOverlayRenderer.HEALTHBAR_DURATION_TICKS);
         progress = Math.min(elapsed / UIOverlayRenderer.HEALTHBAR_DURATION_TICKS, 1);
       }
-      const ratio = npc.maxHp > 0 ? Math.max(0, npc.hp / npc.maxHp) : 1;
+      const { hp, maxHp } = npc.healthBarVitals ?? npc;
+      const ratio = maxHp > 0 ? Math.max(0, hp / maxHp) : 1;
 
       if (!queue.healthBars) queue.healthBars = [];
       queue.healthBars.push({

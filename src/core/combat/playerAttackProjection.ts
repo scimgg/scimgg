@@ -1,7 +1,6 @@
 import { visitDamageSpecOutcomes } from './damageSpecMass';
 import { collectFutureDependencies, dependencyKey } from './playerAttackProjectionDependencies';
 import type {
-  AccuracySpec,
   AttackProjection,
   BranchSelectionSpec,
   HitGate,
@@ -12,6 +11,7 @@ import type {
   ReadyPlayerAttackPlan,
   SelectedBranch,
 } from './playerAttackTypes';
+import { accurateHitBonusDamage, appliedPlayerHitDamage } from './playerHitApplication';
 
 type Branch = {
   readonly probability: number;
@@ -25,6 +25,7 @@ type Branch = {
 type ProjectionStep = {
   readonly planIndex: number;
   readonly hit: PlannedHit;
+  readonly priorHits: readonly PlannedHit[];
   readonly branches: readonly Branch[];
   readonly application: PlayerDamageApplication;
   readonly futureDependencies: ReturnType<typeof collectFutureDependencies>;
@@ -39,6 +40,7 @@ type HitOutcome = {
   readonly accuracySucceeded: boolean;
   readonly rolledDamage: number;
   readonly probability: number;
+  readonly procActivated?: true;
 };
 
 export function projectPlayerAttack(plan: ReadyPlayerAttackPlan): AttackProjection {
@@ -48,6 +50,7 @@ export function projectPlayerAttack(plan: ReadyPlayerAttackPlan): AttackProjecti
   const firstResult = projectHit({
     planIndex: 0,
     hit: firstHit,
+    priorHits: [],
     branches,
     application: plan.application,
     futureDependencies: collectFutureDependencies(plan.hits, 1),
@@ -60,6 +63,7 @@ export function projectPlayerAttack(plan: ReadyPlayerAttackPlan): AttackProjecti
     const result = projectHit({
       planIndex,
       hit,
+      priorHits: plan.hits.slice(0, planIndex),
       branches,
       application: plan.application,
       futureDependencies: collectFutureDependencies(plan.hits, planIndex + 1),
@@ -162,13 +166,19 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
   let expectedAppliedDamage = 0;
   let maximumRolledDamage = 0;
   let maximumAppliedDamage = 0;
+  let procProbability = 0;
 
   const recordOutcome = (branch: Branch, outcome: HitOutcome): void => {
-    const applicationBaseDamage = outcome.accuracySucceeded ? Math.max(1, outcome.rolledDamage) : 0;
-    const appliedDamage = applyDamage(applicationBaseDamage, step.application);
+    const appliedDamage = appliedPlayerHitDamage(
+      step.hit,
+      outcome.accuracySucceeded,
+      outcome.rolledDamage,
+      step.application,
+    );
     if (outcome.accuracySucceeded) {
       accuracyProbability += outcome.probability;
     }
+    if (outcome.procActivated === true) procProbability += outcome.probability;
     expectedRolledDamage += outcome.probability * outcome.rolledDamage;
     expectedAppliedDamage += outcome.probability * appliedDamage;
     maximumRolledDamage = Math.max(maximumRolledDamage, outcome.rolledDamage);
@@ -203,6 +213,7 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
   };
 
   for (const branch of step.branches) {
+    const priorDamage = step.hit.appliedDamage === true ? priorAppliedDamage(step, branch) : branch.priorDamage;
     if (!gatePasses(step.hit.gate, branch.priorAccuracy)) {
       recordOutcome(branch, { accuracySucceeded: false, rolledDamage: 0, probability: branch.probability });
       continue;
@@ -210,7 +221,7 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
 
     gateProbability += branch.probability;
     if (step.hit.accuracy.kind === 'whenDamagePositive') {
-      visitDamageSpecOutcomes(step.hit.damage, branch.priorDamage, branch.selectedBranch, (rolledDamage, chance) => {
+      visitDamageSpecOutcomes(step.hit.damage, priorDamage, branch.selectedBranch, (rolledDamage, chance) => {
         recordOutcome(branch, {
           accuracySucceeded: rolledDamage > 0,
           rolledDamage,
@@ -227,11 +238,12 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
           accuracySucceeded: true,
           rolledDamage,
           probability: branch.probability * procChance * damageProbability,
+          procActivated: true,
         });
       });
     }
 
-    const successChance = accuracySuccessChance(step.hit.accuracy, branch.priorAccuracy);
+    const successChance = accuracySuccessChance(step, branch);
     if (successChance < 1) {
       recordOutcome(branch, {
         accuracySucceeded: false,
@@ -245,18 +257,29 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
           accuracySucceeded: true,
           rolledDamage,
           probability: branch.probability * (1 - procChance) * successChance * damageProbability,
+          procActivated: true,
         });
       });
     } else if (successChance > 0) {
+      const bonus = step.hit.accurateHitBonus;
       visitDamageSpecOutcomes(
         step.hit.damage,
-        branch.priorDamage,
+        priorDamage,
         branch.selectedBranch,
         (rolledDamage, damageProbability) => {
+          const probability = branch.probability * (1 - procChance) * successChance * damageProbability;
+          if (bonus !== undefined) {
+            recordOutcome(branch, {
+              accuracySucceeded: true,
+              rolledDamage: accurateHitBonusDamage(bonus, rolledDamage, true),
+              probability: probability * bonus.chance,
+              procActivated: true,
+            });
+          }
           recordOutcome(branch, {
             accuracySucceeded: true,
-            rolledDamage,
-            probability: branch.probability * (1 - procChance) * successChance * damageProbability,
+            rolledDamage: bonus === undefined ? rolledDamage : accurateHitBonusDamage(bonus, rolledDamage, false),
+            probability: probability * (1 - (bonus?.chance ?? 0)),
           });
         },
       );
@@ -272,6 +295,7 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
       expectedAppliedDamage,
       maximumRolledDamage,
       maximumAppliedDamage,
+      procProbability,
     },
     branches: [...nextBranches.values()],
   };
@@ -280,12 +304,12 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
 function visitProcDamageOutcomes(proc: HitProcSpec, visit: (damage: number, probability: number) => void): void {
   switch (proc.kind) {
     case 'fixedDamage':
-      visit(proc.damage, 1);
+      visit(Math.max(proc.minimumDamage ?? 0, proc.damage), 1);
       return;
     case 'uniformDamage': {
       const probability = 1 / (proc.maximumInclusive - proc.minimumInclusive + 1);
       for (let damage = proc.minimumInclusive; damage <= proc.maximumInclusive; damage += 1) {
-        visit(damage, probability);
+        visit(Math.max(proc.minimumDamage ?? 0, damage), probability);
       }
       return;
     }
@@ -307,7 +331,20 @@ function gatePasses(gate: HitGate, priorAccuracy: readonly boolean[]): boolean {
   }
 }
 
-function accuracySuccessChance(spec: AccuracySpec, priorAccuracy: readonly boolean[]): number {
+/** The damage each earlier hit deals on `branch`, for a hit whose damage is damage dealt. */
+function priorAppliedDamage(step: ProjectionStep, { priorAccuracy, priorDamage }: Branch): readonly number[] {
+  return priorDamage.map((damage, index) =>
+    appliedPlayerHitDamage(
+      getPriorHit(step.priorHits, index),
+      getPriorAccuracy(priorAccuracy, index),
+      damage,
+      step.application,
+    ),
+  );
+}
+
+function accuracySuccessChance(step: ProjectionStep, { priorAccuracy, priorDamage }: Branch): number {
+  const spec = step.hit.accuracy;
   switch (spec.kind) {
     case 'roll':
       return spec.chance;
@@ -315,10 +352,21 @@ function accuracySuccessChance(spec: AccuracySpec, priorAccuracy: readonly boole
       return 1;
     case 'rollUnlessAnyPriorAccurate':
       return spec.priorHitIndices.some((index) => getPriorAccuracy(priorAccuracy, index)) ? 1 : spec.chance;
-    case 'rollByAccuratePriorCount': {
-      const accurate = spec.priorHitIndices.filter((index) => getPriorAccuracy(priorAccuracy, index)).length;
-      const chance = spec.chances[accurate];
-      if (chance === undefined) throw new RangeError(`Missing hit chance after ${accurate} accurate hits`);
+    case 'rollByDrainingPriorCount': {
+      const drained = spec.priorHitIndices.filter((index) => {
+        const damage = priorDamage[index];
+        if (damage === undefined) throw new RangeError(`Missing resolved damage for prior hit ${index}`);
+        return (
+          appliedPlayerHitDamage(
+            getPriorHit(step.priorHits, index),
+            getPriorAccuracy(priorAccuracy, index),
+            damage,
+            step.application,
+          ) > 0
+        );
+      }).length;
+      const chance = spec.chances[drained];
+      if (chance === undefined) throw new RangeError(`Missing hit chance after ${drained} draining hits`);
       return chance;
     }
     case 'whenDamagePositive':
@@ -328,10 +376,10 @@ function accuracySuccessChance(spec: AccuracySpec, priorAccuracy: readonly boole
   }
 }
 
-function applyDamage(damage: number, application: PlayerDamageApplication): number {
-  return Math.floor(
-    Math.floor(damage * application.outgoingDamageMultiplier) * application.specialAttackDamageMultiplier,
-  );
+function getPriorHit(priorHits: readonly PlannedHit[], index: number): PlannedHit {
+  const hit = priorHits[index];
+  if (hit === undefined) throw new RangeError(`Missing planned prior hit ${index}`);
+  return hit;
 }
 
 function getPriorAccuracy(priorAccuracy: readonly boolean[], index: number): boolean {

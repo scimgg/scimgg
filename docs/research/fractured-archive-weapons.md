@@ -41,11 +41,12 @@ In the simulator (`src/core/combat/player/obligator.ts`):
 - The Thrust's rolls are a `highestOfUniformToMaxHit` damage profile. It compiles to a weighted
   roll: damage `x` weighs `(x + 1)^k - x^k`.
 - The large-target bonus is a last max-hit stage of 6/5 or 7/5. The 3x1 range is read as the three
-  tiles straight ahead of the player toward the target. A range-1 melee attack always touches its
-  target on a side, so the range holds `min(size, 3)` of the target's tiles.
+  tiles straight ahead of the player toward the main target. The bonus counts each target's own
+  tiles in those three (`obligatorRangeTiles`): a 3x3 primary fills all three, but a 3x3 pierced
+  behind a 1x1 primary may hold only one and get no bonus.
 - The pierce reuses the supplemental-target path, as a chinchompa's explosion does. Up to two other
   NPCs with a tile in those three tiles are picked, nearest first. Each rolls its own accuracy and
-  damage against its own defences and size. Single-combat encounters (`multiCombat: false`) get no
+  damage against its own defences and tiles in range. Single-combat encounters (`multiCombat: false`) get no
   pierce. The secondaries never consume a one-shot guaranteed maximum.
 - Charges are not tracked: the charged id is always charged.
 
@@ -83,12 +84,16 @@ From [/w/Zorya's_tome](https://oldschool.runescape.wiki/w/Zorya%27s_tome) (rev 1
   the other uncharged powered weapons.
 - `CombatStyles|Powered Book`: Accurate and Longrange, the new `powered_book` category (range 9 on
   Longrange). Its style icons are not mirrored, so its buttons show only their labels.
-- Maximum hit `floor(Magic / 3) - 10`, 18 at the 85 Magic requirement (`poweredStaffData.ts`).
+- Maximum hit `floor(Magic / 3) - 10`, 18 at the 85 Magic requirement (`poweredStaffData.ts`). Below
+  30 Magic the formula goes negative; the simulator stops it at 0, so a landed cast deals the magic
+  minimum of 1.
 - Zorya's flow, the special: 50% energy, +150% accuracy and +60% damage. A successful hit gives "the
   next three attacks from the tome" the same increases, "attacking every 2 ticks instead of every 3".
   A special cast while those attacks are stored adds up to three more, to at most five. That cast's
   own increases stack, to +300% and +120%. The stored attacks last 30 seconds, through weapon
-  switches, and each one used restarts the 30 seconds. A teleport clears them.
+  switches, and each one used restarts the 30 seconds. "Teleporting clears any stored buffed
+  attacks." The page names no exception, so the simulator clears them on every teleport, including
+  an encounter's scripted one (`SimulationEngine.teleportPlayer`, such as the Inferno's move to Zuk).
 - Bug note: "The initial hit of Zorya's Flow does not benefit from the +2 attack range of the
   Longrange attack style." (`SpecialAttackDef.withoutLongrangeRange`).
 - [/w/Successful_hit](https://oldschool.runescape.wiki/w/Successful_hit) (rev 15341618): a successful
@@ -108,7 +113,6 @@ Simulator readings of what the wiki leaves open:
   next cast comes 3 ticks after 21 of 27 specials, and never sooner. The rest are later.
 - A missed special leaves the stored attacks as they were.
 - A buffed ordinary cast that misses still uses one up.
-- Nothing here teleports, so nothing clears the buff early.
 
 **Observed**: 85 casts and 27 specials in 5 recordings. In the 3 runs of five uninterrupted casts
 after a special, the first three casts are each followed by the next one 2 ticks later. The fourth
@@ -190,5 +194,7 @@ shots, on either side, in place of the crossbows' shared 2695.
 - **Uncharged Obligator.** It is not observed, and is assumed to swing and sound as the charged one.
 - **Zorya's flow edge cases.** These are the readings listed above: a special while buffed, a missed
   special, and expiry.
-- **The tome's max hit at very low Magic.** `floor(Magic / 3) - 10` is used as written, with no
-  floor, as for the other powered weapons whose wiki formula has none.
+- **The tome's max hit at very low Magic.** The page gives only the formula; 0 below 30 Magic is the
+  simulator's floor.
+- **Scripted teleports.** Whether the game's forced moves (the Zuk intro's) clear the buff is not
+  established; the wiki's plain "Teleporting" is read to include them.

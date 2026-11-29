@@ -2,8 +2,9 @@
  * Source: geheur/weapon-animation-replacer data.json (RuneLite plugin).
  */
 
-import type { AttackKind, WeaponMotion } from '../core/combat/attackTypes';
+import type { AttackKind } from '../core/combat/attackTypes';
 import { findWeaponCategoryKey } from '../types/attackStyles';
+import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS, forEachId } from './daggers';
 import { getEquipmentCombatBaseId } from './equipmentCombatFamilies';
 import { WEAPON_ANIMATION_SETS } from './weaponCombatVisuals.generated';
 
@@ -143,10 +144,9 @@ const CHINCHOMPA_ANIMS: WeaponAnimationSet = {
 
 /**
  * Halberds: the staff poses (RuneLite gameval AnimationID HUMAN_HALBERD* 1205-1210, ready 813), the
- * Swipe human_scythe_sweep (440) and the block human_spear_block (430). Observed in game (community
- * encounter recordings): 22 crystal halberd and 254 Noxious halberd pose sets, Swipe 440 on both,
- * and 430 on 7 crystal and 9 Noxious blocks. Jab and Fend: {@link POLEARM_STYLE_ATTACK_ANIMATIONS}.
- * Before this set the category took the staff's attack, human_stafforb_pummel (419).
+ * Swipe human_scythe_sweep (440) and the block human_spear_block (430), observed in game (community
+ * encounter recordings) on the crystal and Noxious halberds; the other halberds are assumed to match.
+ * Jab and Fend: {@link POLEARM_STYLE_ATTACK_ANIMATIONS}. docs/research/weapon-wiki-gameval-evidence.md#halberds.
  */
 const HALBERD_ANIMS: WeaponAnimationSet = { ...STAFF_ANIMS, attack: 440, block: 430 };
 
@@ -270,13 +270,13 @@ const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
   // The Fractured Archive's weapons, body type A (the only one the player model renders): RuneLite
   // gameval AnimationID TFA_HUMAN_* (commit 31bc6440), observed in game (community encounter
   // recordings) in this order: idle, idle turn, walk, walk back, strafes, run, and the block. The
-  // swings are in WEAPON_MOTION_ATTACK_ANIMATIONS below. docs/research/fractured-archive-weapons.md.
-  // Obligator: OBLIGATOR_{READY,WALK_F,WALK_B,RUN_F} and _DEF, 537 pose sets in 21 recordings and 635
-  // blocks; the body type B _FEMALE clips are not drawn. The uncharged one is not observed and
+  // swings, which differ by `WeaponMotion`, are in `weaponCombatVisuals.ts`.
+  // docs/research/fractured-archive-weapons.md.
+  // Obligator: OBLIGATOR_{READY,WALK_F,WALK_B,RUN_F} and _DEF. The uncharged one is not observed and
   // assumed to move as the charged one.
   34715: OBLIGATOR_ANIMS,
   34717: OBLIGATOR_ANIMS,
-  // Zorya's tome: ZORYA_TOME_{READY,WALK_F,WALK_B,RUN} and _DEFEND, 27 pose sets in 5 recordings, 21 blocks.
+  // Zorya's tome: ZORYA_TOME_{READY,WALK_F,WALK_B,RUN} and _DEFEND.
   34725: {
     idle: 15135,
     walk: 15136,
@@ -289,7 +289,7 @@ const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
     block: 15141,
   },
   // Ascension crossbows: ASCENSION_CROSSBOW_{READY,WALK_F,RUN}, walking back and turning on the default
-  // clips, 296 pose sets in 19 recordings; no block clip of their own, and 163 blocks play the unarmed 424.
+  // clips; no block clip of their own, so they block with the unarmed 424.
   34681: {
     idle: 15110,
     walk: 15111,
@@ -316,17 +316,10 @@ const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
   },
 
   // Dragon and bone daggers — the default poses, not the stab_sword category's 809 idle, and the
-  // dagger block HUMAN_DDAGGER_BLOCK (378, RuneLite gameval). Observed in game (community encounter
-  // recordings): the default poses on 4 dragon dagger (p++) and 8 bone dagger (p) pose sets, and 378
-  // on 3 dragon dagger (p++) blocks and the bone dagger (p)'s 1. Swings: STYLE_ATTACK_ANIMATIONS.
-  1215: DRAGON_DAGGER_ANIMS,
-  1231: DRAGON_DAGGER_ANIMS,
-  5680: DRAGON_DAGGER_ANIMS,
-  5698: DRAGON_DAGGER_ANIMS,
-  8872: BONE_DAGGER_ANIMS,
-  8874: BONE_DAGGER_ANIMS,
-  8876: BONE_DAGGER_ANIMS,
-  8878: BONE_DAGGER_ANIMS,
+  // dagger block HUMAN_DDAGGER_BLOCK (378, RuneLite gameval), observed in game (community encounter
+  // recordings). Swings: STYLE_ATTACK_ANIMATIONS. docs/research/bone-and-dragon-daggers.md.
+  ...forEachId(DRAGON_DAGGER_IDS, DRAGON_DAGGER_ANIMS),
+  ...forEachId(BONE_DAGGER_IDS, BONE_DAGGER_ANIMS),
 
   // Crimson kisten — RuneLite gameval AnimationID HUMAN_WEAPONS_CRIMSON_KISTEN_READY01 (14251),
   // _WALK_F (14252), _RUN_F (14254) and _DEF (14257). Observed in game (community encounter
@@ -435,18 +428,12 @@ const STYLE_ATTACK_ANIMATIONS: Record<number, Partial<Record<AttackKind, number>
 
   // Observed in game (community encounter recordings) unless noted. docs/research/bone-and-dragon-daggers.md,
   // crimson-kisten.md and sulphur-blades.md.
-  // Dragon daggers — the stab styles play HUMAN_DDAGGER_LUNGE (376, 20 swings of the (p++), on other
-  // players); Slash is not seen and plays HUMAN_DDAGGER_HACK (377, RuneLite gameval).
-  1215: DRAGON_DAGGER_STYLE_ANIMATIONS,
-  1231: DRAGON_DAGGER_STYLE_ANIMATIONS,
-  5680: DRAGON_DAGGER_STYLE_ANIMATIONS,
-  5698: DRAGON_DAGGER_STYLE_ANIMATIONS,
-  // Bone daggers — Lunge plays human_sword_stab (386, 16/16 of the (p)'s); Slash is not seen and plays
-  // human_sword_slash (390), the plain dagger's generated slash clip.
-  8872: BONE_DAGGER_STYLE_ANIMATIONS,
-  8874: BONE_DAGGER_STYLE_ANIMATIONS,
-  8876: BONE_DAGGER_STYLE_ANIMATIONS,
-  8878: BONE_DAGGER_STYLE_ANIMATIONS,
+  // Dragon daggers — the stab styles play HUMAN_DDAGGER_LUNGE (376); Slash is not seen and is assumed
+  // HUMAN_DDAGGER_HACK (377, RuneLite gameval).
+  ...forEachId(DRAGON_DAGGER_IDS, DRAGON_DAGGER_STYLE_ANIMATIONS),
+  // Bone daggers — Lunge plays human_sword_stab (386); Slash is not seen and is assumed
+  // human_sword_slash (390), the plain bone dagger's generated slash clip.
+  ...forEachId(BONE_DAGGER_IDS, BONE_DAGGER_STYLE_ANIMATIONS),
   // Crimson kisten — Pummel plays HUMAN_WEAPONS_CRIMSON_KISTEN_ATTACK (14253, 1 swing of the recording
   // player's and 9 of others'). Spike is not seen; it plays _ATTACK_ALT (566, RuneLite gameval), since
   // "the original remains for its stab attack style" (/w/Crimson_kisten § Changes, 8 July 2026).
@@ -455,31 +442,6 @@ const STYLE_ATTACK_ANIMATIONS: Record<number, Partial<Record<AttackKind, number>
   // gameval SULPHUR_BLADE_SLASH (10990) none. Lunge, unseen, takes the same clip.
   29084: { melee_slash: 2068, melee_stab: 2068 },
 };
-
-/**
- * Swings told apart by {@link WeaponMotion} rather than attack kind, keyed by exact item id. Obligator:
- * TFA_HUMAN_OBLIGATOR_MULTIHIT (15123) on both Thrusts and _ATTACK (15122) on Smash; observed in game
- * (community encounter recordings), 2205 multihits on Thrust and 2 attacks on Smash, the local
- * player's. Ascension crossbows: TFA_HUMAN_ASCENSION_CROSSBOW_FIRE_RIGHT_PVN (15116) and _LEFT_PVN
- * (15114), alternating, 1440 and 1293 shots. The uncharged Obligator is assumed to swing as the charged.
- */
-const OBLIGATOR_MOTIONS: Partial<Record<WeaponMotion, number>> = { thrust: 15123, smash: 15122 };
-const WEAPON_MOTION_ATTACK_ANIMATIONS: Readonly<Record<number, Partial<Record<WeaponMotion, number>>>> = {
-  34715: OBLIGATOR_MOTIONS,
-  34717: OBLIGATOR_MOTIONS,
-  34681: { right: 15116, left: 15114 },
-};
-
-export function getWeaponMotionAttackAnimation(
-  weaponId: number | undefined,
-  weaponMotion: WeaponMotion | undefined,
-): number | undefined {
-  if (weaponId === undefined || weaponMotion === undefined) return undefined;
-  return (
-    WEAPON_MOTION_ATTACK_ANIMATIONS[weaponId]?.[weaponMotion] ??
-    WEAPON_MOTION_ATTACK_ANIMATIONS[getEquipmentCombatBaseId(weaponId)]?.[weaponMotion]
-  );
-}
 
 /**
  * Every halberd's styles, the Noxious halberd's captured pair (STYLE_ATTACK_ANIMATIONS): Jab and Fend
@@ -661,7 +623,6 @@ export const PLAYER_ANIMATION_SEQ_IDS: readonly number[] = [
       .flatMap((set) => Object.values(set))
       .filter((id): id is number => typeof id === 'number' && id >= 0),
     ...Object.values(STYLE_ATTACK_ANIMATIONS).flatMap((byKind) => Object.values(byKind)),
-    ...Object.values(WEAPON_MOTION_ATTACK_ANIMATIONS).flatMap((byMotion) => Object.values(byMotion)),
     ...Object.values(OFFHAND_BLOCK_ANIMATIONS),
     ...Object.values(WEAPON_BLOCK_ANIMATIONS),
     UNARMED_BLOCK,

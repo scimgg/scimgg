@@ -20,6 +20,8 @@ from this order; do not recreate timing by scanning pending hits or diffing stat
 
 1. Pending encounter commands, `onTickStart` rules, then the input band (client ops in click order).
 2. `resolveHazards`: tile damage against the player's end-of-last-tick position.
+   `ctx.applyNpcImpact` applies already-arriving NPC attacks through shared combat
+   resolution in this phase, before any damage returned by the hook.
 3. NPC band ([NPC hit queue](npc-hit-queue-and-death.md#2-per-npc-interleaved-turns)): due
    retaliation, then `prepareNpcBand`, then one whole turn per NPC in `processingOrder`: its own
    pending hits and any due death processing, its burn, poison and regen, then (if it may still

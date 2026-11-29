@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { getPresetsForEncounter } from '../tilePackPresets';
+import type { RuneLiteGroundMarkerPoint } from '../../types/tileMarkers';
+import { exportRuneLiteMarkers } from '../../util/tilePackIO';
+import { getListedPresetsForEncounter, getPresetsForEncounter } from '../tilePackPresets';
 
 describe('Zuk tile-marker preset', () => {
   it('registers the Zuk Inferno markers with the shared semantic colors', () => {
@@ -30,5 +32,24 @@ describe('Zuk tile-marker preset', () => {
     expect(preset?.markers.filter((marker) => marker.color === '#FF6B35')).toHaveLength(7);
     expect(preset?.markers.filter((marker) => marker.color === '#90A4AE')).toHaveLength(3);
     expect(preset?.markers).toContainEqual({ x: 31, y: 45, color: '#FF6B35', opacity: 0.8, label: 'UNSAFE' });
+  });
+});
+
+describe('Duke tile-marker preset', () => {
+  it('offers the supplied route as an opt-in pack with RuneLite-compatible markers', () => {
+    const preset = getListedPresetsForEncounter('duke').find(({ id }) => id === 'duke_tiles');
+    expect(preset).toBeDefined();
+    expect(preset?.defaultActive).toBeFalsy();
+
+    const exported = exportRuneLiteMarkers(preset?.markers ?? [], 'duke');
+    expect(exported).not.toBeNull();
+    const points: RuneLiteGroundMarkerPoint[] = JSON.parse(exported ?? '[]');
+    expect(points).toHaveLength(25);
+    expect(points.every(({ regionId, z }) => regionId === 12132 && z === 0)).toBe(true);
+    expect(points.filter(({ label }) => label === 'WAIT')).toEqual([
+      { regionId: 12132, regionX: 35, regionY: 49, z: 0, color: '#B51DD362', label: 'WAIT' },
+      { regionId: 12132, regionX: 27, regionY: 49, z: 0, color: '#B51DD362', label: 'WAIT' },
+    ]);
+    expect(points).toContainEqual({ regionId: 12132, regionX: 30, regionY: 50, z: 0, color: '#C700F1FF', label: '1' });
   });
 });

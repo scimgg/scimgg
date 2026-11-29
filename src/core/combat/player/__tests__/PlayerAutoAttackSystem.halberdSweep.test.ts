@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { RUNE } from '../../../../data/spellRunes';
 import { createEmptyCombatSupplies } from '../../../../types/encounterLoadout';
 import { createEmptyStats } from '../../../../types/equipmentStats';
-import { createDefaultSpecialAttack } from '../../../../types/playerState';
 import type { NpcActor } from '../../../actors/NpcActor';
 import type { PlayerActor } from '../../../actors/PlayerActor';
 import { setArenaConfig } from '../../../constants';
@@ -9,16 +9,14 @@ import type { EncounterEngineRules } from '../../../encounters/types';
 import { TickEvents } from '../../../events/TickEvents';
 import { type GameEvent, isCoreEvent } from '../../../events/types';
 import { WorldState } from '../../../WorldState';
-import { CombatSystem } from '../../CombatSystem';
-import {
-  HALBERD_SWEEP_MAX_TARGETS,
-  halberdSweepArea,
-  isHalberdSweep,
-  selectHalberdSweepTargets,
-} from '../halberdSweep';
+import { CombatSystem, type DamageAppliedInfo } from '../../CombatSystem';
+import { HALBERD_SWEEP_MAX_TARGETS, halberdSweepArea, selectHalberdSweepTargets } from '../halberdSweep';
+import { AMULET_OF_BLOOD_FURY, BLOOD_FURY_SPOTANIM } from '../onHitPassives';
 import type { PlayerAutoAttackDeps } from '../PlayerAutoAttackSystem';
 import { processPlayerAutoAttack } from '../PlayerAutoAttackSystem';
 import { selectPlayerAttackProfile } from '../playerAttackProfileSelection';
+import { getSpecialAttackDef } from '../specialAttacks/registry';
+import { baselineNpc, baselinePlayer } from './playerAttackActors';
 
 const DRAGON_HALBERD = 3204;
 const DRAGON_HALBERD_CR = 28049;
@@ -26,67 +24,15 @@ const CRYSTAL_HALBERD = 23987;
 const CRYSTAL_HALBERD_NEW = 24125;
 const SWIPE = 1;
 const TICK = 10;
-const STATS = {
-  levels: { attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1 },
-  offensive: { atk: 0, ranged: 0, magic: 0, str: 0, rangedStr: 0, magicStr: 0 },
-  defensive: { stab: 0, slash: 0, crush: 0, rangedLight: 0, rangedStandard: 0, rangedHeavy: 0, magic: 0 },
-} satisfies NonNullable<NpcActor['formulaStats']>;
-
 afterEach(() => setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true));
 
 function npc(id: string, position: [number, number], size = 1): NpcActor {
-  return {
-    id,
-    kind: 'npc',
-    alive: true,
-    position,
-    previousPosition: position,
-    facing: 0,
-    size,
-    vitals: { hp: 1000, maxHp: 1000 },
-    combat: { attackSpeed: 4, attackStyle: 'melee', attackRange: 1, nextActionTick: 0, targetId: null, animations: {} },
-    npcTypeId: 1,
-    formulaStats: STATS,
-  } as NpcActor;
+  return baselineNpc(id, position, { size });
 }
 
 function wielder(weaponId: number): PlayerActor {
-  return {
-    id: 'player',
-    kind: 'player',
-    alive: true,
-    position: [10, 5],
-    previousPosition: [10, 5],
-    facing: 0,
-    size: 1,
-    vitals: { hp: 99, maxHp: 99 },
-    movementPath: [],
-    isMoving: false,
-    isRunning: false,
-    history: new Map(),
-    activePrayer: null,
-    boostPrayers: [],
-    independentPrayers: [],
-    prayerState: { points: 99, maxPoints: 99, drainCounter: 0, activePrayers: [], prayerActivationTicks: {} },
-    stats: Object.fromEntries(
-      ['attack', 'strength', 'defence', 'ranged', 'magic', 'prayer', 'hitpoints', 'agility'].map((skill) => [
-        skill,
-        { current: 99, max: 99 },
-      ]),
-    ),
-    specialAttack: createDefaultSpecialAttack(),
-    combatTimers: {
-      saturatedHeartCooldownTicks: 0,
-      markOfDarknessCooldownTicks: 0,
-      markOfDarknessActiveTicks: 0,
-      statBoostDecayTick: 100,
-    },
-    inventory: Array(28).fill(null),
-    combatSupplies: createEmptyCombatSupplies(),
-    isRunEnabled: true,
+  return baselinePlayer({
     isSpecialAttackActive: true,
-    runEnergy: { energy: 10000 },
-    ctrlClickOverride: false,
     equipment: { weapon: weaponId },
     // The dragon halberd's cache bonuses, speed and reach.
     equipmentStats: {
@@ -97,22 +43,37 @@ function wielder(weaponId: number): PlayerActor {
       attackSpeed: 7,
       attackRange: 2,
     },
-    cooldownTracks: { food: 0, potion: 0, combo_food: 0 },
-    pendingInputOps: [],
-    quickPrayersActive: false,
-    activeEffects: [],
     attackTarget: 'primary',
-    autoAttackPause: null,
     selectedAttackStyleIndex: SWIPE,
-    pendingConflictionAttack: null,
-    attackInteractionActive: true,
-    xpCounters: {},
-  } as unknown as PlayerActor;
+  });
 }
 
-function sweep(weaponId: number, npcs: readonly NpcActor[], encounterRules?: EncounterEngineRules) {
+function sweep(
+  weaponId: number,
+  npcs: readonly NpcActor[],
+  options: {
+    readonly encounterRules?: EncounterEngineRules;
+    readonly manualCastSpell?: string;
+    readonly amulet?: number;
+    readonly hp?: number;
+    /** 0, the default, lands every accuracy roll. */
+    readonly random?: () => number;
+  } = {},
+) {
+  const { encounterRules, manualCastSpell } = options;
   setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
   const player = wielder(weaponId);
+  if (options.amulet !== undefined) player.equipment.amulet = options.amulet;
+  if (options.hp !== undefined) {
+    player.vitals.hp = options.hp;
+    player.stats.hitpoints.current = options.hp;
+  }
+  if (manualCastSpell !== undefined) {
+    player.manualCastSpell = manualCastSpell;
+    player.inventory[0] = { id: RUNE.air, quantity: 100 };
+    player.inventory[1] = { id: RUNE.fire, quantity: 100 };
+    player.inventory[2] = { id: RUNE.chaos, quantity: 100 };
+  }
   const world = new WorldState();
   world.tick = TICK;
   world.actors.set(player.id, player);
@@ -126,25 +87,29 @@ function sweep(weaponId: number, npcs: readonly NpcActor[], encounterRules?: Enc
     combatSupplies: createEmptyCombatSupplies(),
     ...(encounterRules === undefined ? {} : { encounterRules }),
     lookupItemStats: () => null,
-    // 0 lands every accuracy roll.
-    random: () => 0,
+    random: options.random ?? (() => 0),
   };
   deps.tickEvents.setTick(TICK);
   processPlayerAutoAttack(player, deps);
   const events: readonly GameEvent[] = deps.tickEvents.flush();
   return {
     player,
+    world,
+    deps,
+    events,
     started: events.find((event) => isCoreEvent(event, 'attack_started')),
     hits: world.pendingHits.map((hit) => ({ targetId: hit.targetId, impactTick: hit.impactTick })),
+    styles: world.pendingHits.map((hit) => hit.style),
+    damages: world.pendingHits.map((hit) => hit.rolledDamage),
   };
 }
 
 describe('Sweep, the halberd special', () => {
   it('belongs to the dragon and crystal halberds, their (cr) and new copies, and nothing else', () => {
     for (const id of [DRAGON_HALBERD, DRAGON_HALBERD_CR, CRYSTAL_HALBERD, CRYSTAL_HALBERD_NEW]) {
-      expect(isHalberdSweep(id)).toBe(true);
+      expect(getSpecialAttackDef(id)?.profile).toBe('sweep');
     }
-    for (const id of [23989, 29796, 3202, 23986, undefined]) expect(isHalberdSweep(id)).toBe(false);
+    for (const id of [23989, 29796, 3202, 23986]) expect(getSpecialAttackDef(id)?.profile).toBeUndefined();
   });
 
   it('raises the max hit by 10%, and hits a large target twice, the second at 25% less accuracy', () => {
@@ -220,11 +185,115 @@ describe('Sweep, the halberd special', () => {
     ]);
   });
 
+  // Each other target's landed hitsplats roll the amulet of blood fury too, and show its graphic on
+  // that target: here the primary is forced to miss (an encounter refusal) and both others land.
+  it('rolls the amulet of blood fury on each swept target that is hit, not only the primary', () => {
+    const { player, events } = sweep(
+      DRAGON_HALBERD,
+      [npc('primary', [10, 7]), npc('west', [9, 7]), npc('east', [11, 7])],
+      {
+        encounterRules: { validateAttack: (_kind, targetId) => targetId !== 'primary' } as EncounterEngineRules,
+        amulet: AMULET_OF_BLOOD_FURY,
+        hp: 50,
+        // Below the 20% proc chance and every accuracy chance, and high enough to roll damage.
+        random: () => 0.19,
+      },
+    );
+
+    const graphics = events.flatMap((event) =>
+      isCoreEvent(event, 'npc_graphic_applied') && event.spotAnimId === BLOOD_FURY_SPOTANIM.spotAnimId
+        ? [event.targetId]
+        : [],
+    );
+    expect(graphics).toEqual(['west', 'east']);
+    expect(player.vitals.hp).toBeGreaterThan(50);
+    expect(player.stats.hitpoints.current).toBe(player.vitals.hp);
+  });
+
+  // A landed hit deals at least 1, so a rolled 0 that lands still rolls the amulet (its graphic shows;
+  // 30% of 1 heals nothing); a hit an encounter damps to 0 deals nothing and does not roll.
+  it.each([
+    ['an accurate rolled 0', 1, ['west']],
+    ['a hit damped to 0', 0, []],
+  ] as const)('rolls blood fury on %s on a swept target only when it deals damage', (_case, multiplier, graphics) => {
+    const { events } = sweep(DRAGON_HALBERD, [npc('primary', [10, 7]), npc('west', [9, 7])], {
+      encounterRules: {
+        validateAttack: (_kind, targetId) => targetId !== 'primary',
+        outgoingDamageMultiplier: multiplier,
+      } as EncounterEngineRules,
+      amulet: AMULET_OF_BLOOD_FURY,
+      hp: 50,
+      // Lands every roll, rolls 0 damage, and procs.
+      random: () => 0,
+    });
+
+    expect(
+      events.flatMap((event) =>
+        isCoreEvent(event, 'npc_graphic_applied') && event.spotAnimId === BLOOD_FURY_SPOTANIM.spotAnimId
+          ? [event.targetId]
+          : [],
+      ),
+    ).toEqual(graphics);
+  });
+
+  it('never lowers Hitpoints boosted above the maximum with a blood fury heal', () => {
+    const { player } = sweep(DRAGON_HALBERD, [npc('primary', [10, 7]), npc('west', [9, 7])], {
+      amulet: AMULET_OF_BLOOD_FURY,
+      hp: 110,
+      random: () => 0.19,
+    });
+
+    expect(player.vitals.hp).toBe(110);
+  });
+
+  // The HUD sums the expected damage booked on each history entry: a large target swept beside a 1x1
+  // one takes two hits, and is booked its whole expected damage once, on the first, as the primary is.
+  it("books a swept large target's expected damage once, not on each of its two hits", () => {
+    const { world, deps } = sweep(DRAGON_HALBERD, [npc('primary', [10, 7]), npc('large', [11, 7], 2)]);
+    const history: DamageAppliedInfo[] = [];
+    world.tick = TICK + 1;
+    deps.combatSystem.processPendingHits(world, {
+      events: deps.tickEvents,
+      infiniteHealth: true,
+      onDamageApplied: (info) => history.push(info),
+    });
+
+    const large = history.filter((entry) => entry.targetId === 'large');
+    expect(large).toHaveLength(2);
+    expect(large.map((entry) => entry.expectedHit !== undefined)).toEqual([true, false]);
+    expect(large[0]?.expectedHit).toBeGreaterThan(0);
+  });
+
   it('hits only its target in single combat', () => {
     const { hits } = sweep(DRAGON_HALBERD, [npc('primary', [10, 7]), npc('west', [9, 7])], {
-      multiCombat: false,
-    } as EncounterEngineRules);
+      encounterRules: { multiCombat: false } as EncounterEngineRules,
+    });
 
     expect(hits.map(({ targetId }) => targetId)).toEqual(['primary']);
+  });
+});
+
+describe('a weapon special armed through a manual spell', () => {
+  // Fire Bolt from 8 tiles: the spell is cast as an ordinary one, and the special is held, unspent and
+  // still armed, for the next attack it rides on (`SpecialAttackDef.attackType`).
+  it.each([
+    [DRAGON_HALBERD, 'the melee Sweep'],
+    [11785, "the Armadyl crossbow's ranged Armadyl Eye, with no bolts"],
+    // A magic special is held too: only Condemn replaces a manual spell.
+    [22516, "the Dawnbringer's magic Pulsate"],
+  ])('holds %i (%s) and casts the spell alone', (weaponId) => {
+    const { player, started, hits, styles, damages } = sweep(
+      weaponId,
+      [npc('primary', [10, 13]), npc('west', [9, 13]), npc('east', [11, 13])],
+      // The highest roll: a Fire Bolt's own max, never a special's.
+      { manualCastSpell: 'Fire Bolt', random: () => 0.999 },
+    );
+
+    expect(started).toMatchObject({ targetId: 'primary', usingSpecialAttack: false, spellId: 'Fire Bolt' });
+    expect(hits.map(({ targetId }) => targetId)).toEqual(['primary']);
+    expect(styles).toEqual(['magic']);
+    expect(damages[0]).toBeLessThanOrEqual(12);
+    expect(player.specialAttack.energy).toBe(100);
+    expect(player.isSpecialAttackActive).toBe(true);
   });
 });

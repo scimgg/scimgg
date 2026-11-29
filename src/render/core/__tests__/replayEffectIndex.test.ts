@@ -299,6 +299,27 @@ describe('ReplayEffectIndex', () => {
     expect(effects).toEqual([]);
   });
 
+  // Slice and Dice's graphic starts 10 cycles after the swing, as PlayerGraphicController draws it.
+  it('keeps a delayed graphic for its whole lifetime after its delayed start', () => {
+    const slice: GameEvent = {
+      type: 'attack_started',
+      eventId: 50,
+      tick: 50,
+      sourceId: 'player',
+      targetId: 'target',
+      style: 'melee',
+      attackKind: 'melee_slash',
+      weaponId: 13652,
+      usingSpecialAttack: true,
+    };
+    const index = new ReplayEffectIndex([frame(50, [slice])]);
+    const graphicAt = (cycle: number) =>
+      index.playerEffects({ cycle, throughFrameIndex: 0 }, () => 90).filter((effect) => effect.kind === 'graphic');
+
+    expect(graphicAt(50 * 30 + 10 + 89)).toMatchObject([{ spotAnimId: 1171, delayCycles: 10 }]);
+    expect(graphicAt(50 * 30 + 10 + 90)).toEqual([]);
+  });
+
   it('keeps a long-lived graphic when seeking beyond a fixed history window', () => {
     const index = new ReplayEffectIndex([frame(50, [graphic(50)])]);
 

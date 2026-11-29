@@ -29,7 +29,8 @@ From [/w/Twinflame_staff](https://oldschool.runescape.wiki/w/Twinflame_staff) (r
   agrees: 40% of the final hit, floored, for Bolt, Blast and Wave spells. It is a
   `priorDamageHits` profile whose follow-up has no accuracy roll of its own (it is accurate when it
   deals damage) and grants no experience (`grantsExperience: false` on the planned and resolved
-  hit, skipped by `emitPlayerAttackXp`). It runs whether or not the first spell landed: see the
+  hit, skipped by `emitPlayerAttackXp`). The 40% is of the first hit as dealt, after an encounter's
+  damage multipliers, and is not scaled again (`appliedDamage` on the follow-up). It runs whether or not the first spell landed: see the
   observations below.
 - **Elemental weakness.** The staff "will automatically cast the appropriate elemental spell for an
   NPC with a different elemental weakness than what the player is autocasting, provided that the

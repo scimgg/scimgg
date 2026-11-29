@@ -3,7 +3,6 @@ import { RUNE } from '../../../../data/spellRunes';
 import { createEmptyCombatSupplies } from '../../../../types/encounterLoadout';
 import { createEmptyStats } from '../../../../types/equipmentStats';
 import { createEmptyInventory } from '../../../../types/inventory';
-import { createDefaultSpecialAttack, createDefaultTimers } from '../../../../types/playerState';
 import type { SpellbookType } from '../../../../types/spellbook';
 import type { NpcActor } from '../../../actors/NpcActor';
 import type { PlayerActor } from '../../../actors/PlayerActor';
@@ -14,6 +13,7 @@ import { WorldState } from '../../../WorldState';
 import { CombatSystem } from '../../CombatSystem';
 import type { PlayerAutoAttackDeps } from '../PlayerAutoAttackSystem';
 import { processPlayerAutoAttack } from '../PlayerAutoAttackSystem';
+import { baselineNpc, baselinePlayer } from './playerAttackActors';
 
 // Real categories, spells, profiles and launch: the Blue Moon spear's set effect and special end to end.
 const BLUE_MOON_SPEAR = 28988;
@@ -26,59 +26,20 @@ const SPELL = 3;
 afterEach(() => setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true));
 
 function target(position: [number, number], defence = 1): NpcActor {
-  return {
-    id: 'target',
-    kind: 'npc',
-    alive: true,
-    position,
-    previousPosition: position,
-    facing: 0,
-    size: 1,
-    vitals: { hp: 1000, maxHp: 1000 },
-    combat: { attackSpeed: 4, attackStyle: 'melee', attackRange: 1, nextActionTick: 0, targetId: null, animations: {} },
-    npcTypeId: 1,
+  return baselineNpc('target', position, {
     formulaStats: {
       levels: { attack: 1, strength: 1, defence, ranged: 1, magic: defence },
       offensive: { atk: 0, ranged: 0, magic: 0, str: 0, rangedStr: 0, magicStr: 0 },
       defensive: { stab: 0, slash: 0, crush: 0, rangedLight: 0, rangedStandard: 0, rangedHeavy: 0, magic: 0 },
     },
-  } as NpcActor;
+  });
 }
 
 function wielder(equipment: PlayerActor['equipment'], styleIndex: number): PlayerActor {
   const inventory = createEmptyInventory();
   for (const [index, runeId] of Object.values(RUNE).entries()) inventory[index] = { id: runeId, quantity: 1_000 };
-  return {
-    id: 'player',
-    kind: 'player',
-    alive: true,
-    position: [10, 5],
-    previousPosition: [10, 5],
-    facing: 0,
-    size: 1,
-    vitals: { hp: 99, maxHp: 99 },
-    movementPath: [],
-    isMoving: false,
-    isRunning: false,
-    history: new Map(),
-    activePrayer: null,
-    boostPrayers: [],
-    independentPrayers: [],
-    prayerState: { points: 99, maxPoints: 99, drainCounter: 0, activePrayers: [], prayerActivationTicks: {} },
-    stats: Object.fromEntries(
-      ['attack', 'strength', 'defence', 'ranged', 'magic', 'prayer', 'hitpoints', 'agility'].map((skill) => [
-        skill,
-        { current: 99, max: 99 },
-      ]),
-    ),
-    specialAttack: createDefaultSpecialAttack(),
-    combatTimers: createDefaultTimers(),
+  return baselinePlayer({
     inventory,
-    combatSupplies: createEmptyCombatSupplies(),
-    isRunEnabled: true,
-    isSpecialAttackActive: false,
-    runEnergy: { energy: 10000 },
-    ctrlClickOverride: false,
     equipment,
     // The spear's cache stats that matter here: +70 stab, +62 crush, +71 strength, 5 ticks, 1 tile.
     equipmentStats: {
@@ -89,17 +50,9 @@ function wielder(equipment: PlayerActor['equipment'], styleIndex: number): Playe
       attackSpeed: 5,
       attackRange: 1,
     },
-    cooldownTracks: { food: 0, potion: 0, combo_food: 0 },
-    pendingInputOps: [],
-    quickPrayersActive: false,
-    activeEffects: [],
     attackTarget: 'target',
-    autoAttackPause: null,
     selectedAttackStyleIndex: styleIndex,
-    pendingConflictionAttack: null,
-    attackInteractionActive: true,
-    xpCounters: {},
-  } as unknown as PlayerActor;
+  });
 }
 
 function fixture(options: {

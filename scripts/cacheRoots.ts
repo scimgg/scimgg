@@ -57,6 +57,8 @@ export interface CacheRoots {
   readonly spotAnims: Map<number, string>;
   readonly seqs: Map<number, string>;
   readonly npcs: Map<number, string>;
+  /** Models loaded directly by the renderer, outside an item, NPC, loc, or spotanim. */
+  readonly models: Map<number, string>;
   /** Items the player can wear: their worn models, and those of their combat base item. */
   readonly wornItems: Map<number, string>;
   /** Items that can sit in a slot or on the ground: their inventory (ground) model. */
@@ -78,6 +80,7 @@ export function collectCacheRoots(usage?: CacheUsage): CacheRoots {
     spotAnims: new Map(),
     seqs: new Map(),
     npcs: new Map(),
+    models: new Map(),
     wornItems: new Map(),
     droppedItems: new Map(),
     identKits: new Map(),
@@ -162,6 +165,11 @@ export function collectCacheRoots(usage?: CacheUsage): CacheRoots {
     if (primary) add(roots.npcs, primary.npcTypeId, `${kind} render config primaryNpc`);
     for (const npc of config.preloadNpcTypes ?? []) {
       add(roots.npcs, npc.npcTypeId, `${kind} render config preloadNpcTypes`);
+    }
+    for (const { modelId, sequenceIds } of config.animatedModels ?? []) {
+      const label = `${kind} render config animated model ${modelId}`;
+      add(roots.models, modelId, label);
+      for (const id of sequenceIds) add(roots.seqs, id, label);
     }
   }
   for (const [seqId, label] of collectDeclaredNpcSeqIds()) add(roots.seqs, seqId, label);

@@ -54,6 +54,8 @@ export type FirstPartyPlayerAttackInput = {
   readonly lookupItemStats?: (itemId: number) => EquipmentStats | null;
   /** Chebyshev tiles from the player to the target's nearest tile, for distance-scaled accuracy. */
   readonly targetDistance?: number;
+  /** The target's tiles in the Obligator Thrust's 3x1 range (`obligatorRangeTiles`); absent is none. */
+  readonly obligatorRangeTiles?: number;
 };
 
 export type FirstPartyPlayerAttackResult = {
@@ -70,8 +72,9 @@ export type FirstPartyPlayerAttackResult = {
     };
     /** `false` for a hit that grants no combat experience (the Twinflame staff's second spell). */
     readonly grantsExperience?: false;
+    /** `damage` is already damage dealt: the swing's multipliers do not scale it again. */
+    readonly appliedDamage?: true;
   }[];
-  readonly maximumRolledDamages: readonly number[];
   readonly expectedHit: number;
   readonly selectedBranchIndex: number | null;
 };
@@ -117,6 +120,10 @@ export type FirstPartyPlayerAttackProjectionSummary = {
     readonly expectedAppliedDamage: number;
     readonly maximumRolledDamage: number;
     readonly maximumAppliedDamage: number;
+    /**
+     * The chance per attack that the hit's effect activates, accuracy included: a bolt effect's
+     * roll (more with Evoke's), or the Sanguinesti staff's leech on one accurate cast in five.
+     */
     readonly procChance: number;
   }[];
 };
@@ -166,7 +173,7 @@ export function projectFirstPartyPlayerAttack(
             applied: plan.diagnostics?.elementalWeaknessPercent !== undefined,
           },
         }),
-    hits: projection.hits.map((hit, index) => ({
+    hits: projection.hits.map((hit) => ({
       planIndex: hit.planIndex,
       accuracyProbability: hit.accuracyProbability,
       gateProbability: hit.gateProbability,
@@ -174,7 +181,7 @@ export function projectFirstPartyPlayerAttack(
       expectedAppliedDamage: hit.expectedAppliedDamage,
       maximumRolledDamage: hit.maximumRolledDamage,
       maximumAppliedDamage: hit.maximumAppliedDamage,
-      procChance: plan.hits[index]?.proc?.chance ?? 0,
+      procChance: hit.procProbability,
     })),
   };
 }
@@ -212,6 +219,7 @@ function planFirstPartyPlayerAttackInternal(
       input.encounterContext === undefined ? 0 : npcBoundTicksRemaining(input.target, input.encounterContext.tick),
     targetMeleeDefence: input.target.formulaStats?.defensive,
     weaponMotion: obligatorMotion(input.player.equipment.weapon, input.player.selectedAttackStyleIndex),
+    obligatorRangeTiles: input.obligatorRangeTiles,
     zoryasFlowActive: hasZoryasFlow(input.player.zoryasFlow),
   });
   if (profile === null) return null;
@@ -308,8 +316,8 @@ export function resolveFirstPartyPlayerAttack(
       ...(hit.procActivated === true ? { procActivated: true } : {}),
       ...(hit.procSelfDamageRatio === undefined ? {} : { procSelfDamageRatio: hit.procSelfDamageRatio }),
       ...(hit.grantsExperience === false ? { grantsExperience: false as const } : {}),
+      ...(hit.appliedDamage === true ? { appliedDamage: true as const } : {}),
     })),
-    maximumRolledDamages: projection.hits.map((hit) => hit.maximumRolledDamage),
     expectedHit: projection.expectedAppliedDamagePerAttack,
     selectedBranchIndex: resolved.selectedBranch?.kind === 'landed' ? resolved.selectedBranch.index : null,
   };
@@ -333,7 +341,6 @@ function resolveWithSharedAccuracy(
         attackKind: hit.attackKind,
         impactDelayTicks: hit.impactDelayTicks,
       })),
-    maximumRolledDamages: projection.hits.map((hit) => hit.maximumRolledDamage),
     expectedHit: sharedAccuracy.chance * projection.expectedAppliedDamagePerAttack,
     selectedBranchIndex: landed?.selectedBranchIndex ?? null,
   };

@@ -4,6 +4,7 @@
  * Sources: OSRS Wiki Weapons/Types and Combat_Options; RuneLite
  * AttackStyle.java / WeaponType.
  */
+import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS, forEachId } from '../data/daggers';
 import { getEquipmentCombatBaseId } from '../data/equipmentCombatFamilies';
 import { getSpellCastInfo } from '../data/spellCatalog';
 import { DEFAULT_SPELLBOOK, type SpellbookType } from './spellbook';
@@ -301,16 +302,10 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   // Sulphur blades (/w/Sulphur_blades, rev 15192275): CombatStyles Slash Sword, speed 4, range 1.
   29084: 'slash_sword',
   22324: 'stab_sword', // Ghrazi rapier
-  // Dragon dagger and bone dagger, each with its (p), (p+) and (p++): CombatStyles Stab Sword, speed 4,
-  // range 1 (/w/Dragon_dagger, rev 15182980; /w/Bone_dagger, rev 15320268). Each poison is its own item.
-  1215: 'stab_sword',
-  1231: 'stab_sword',
-  5680: 'stab_sword',
-  5698: 'stab_sword',
-  8872: 'stab_sword',
-  8874: 'stab_sword',
-  8876: 'stab_sword',
-  8878: 'stab_sword',
+  // Dragon and bone daggers: CombatStyles Stab Sword, speed 4, range 1 (/w/Dragon_dagger, rev
+  // 15182980; /w/Bone_dagger, rev 15320268).
+  ...forEachId(DRAGON_DAGGER_IDS, 'stab_sword'),
+  ...forEachId(BONE_DAGGER_IDS, 'stab_sword'),
 
   4151: 'whip', // Abyssal whip
   12006: 'whip', // Abyssal tentacle
@@ -515,12 +510,25 @@ const CATEGORY_DEFAULT_COMBAT_STYLE: Readonly<Partial<Record<string, CombatStyle
 };
 
 /**
- * Priority: autocast, a category's explicit default, fastest attack, greatest range, greatest melee
- * Strength stance bonus, then the first style in interface order.
+ * A style's attack speed in ticks on a weapon that attacks every `weaponSpeed` ticks: its own speed
+ * if it has one, a tick faster on ranged Rapid, 5 in a casting stance, otherwise the weapon's.
+ */
+export function getStyleAttackSpeed(style: AttackStyleOption, weaponSpeed: number): number {
+  if (style.attackSpeed !== undefined) return style.attackSpeed;
+  if (style.attackType === 'Ranged' && style.combatStyle === 'Rapid') return weaponSpeed - 1;
+  if (style.combatStyle === 'Casting' || style.combatStyle === 'Defensive Casting') return 5;
+  return weaponSpeed;
+}
+
+/**
+ * Priority: autocast, a category's explicit default, fastest attack on a weapon of `weaponSpeed`
+ * ticks, greatest range, greatest melee Strength stance bonus, then the first style in interface
+ * order. Casting stances are only the autocast default: without a spell they do not attack.
  */
 export function getDefaultAttackStyleIndex(
   weaponId: number | undefined,
   spellbook: SpellbookType = DEFAULT_SPELLBOOK,
+  weaponSpeed = 4,
 ): number {
   if (findWeaponCategoryKey(weaponId) === undefined) return 0;
 
@@ -535,12 +543,13 @@ export function getDefaultAttackStyleIndex(
   if (preferredIndex >= 0) return preferredIndex;
 
   let bestIndex = 0;
-  let bestScore = -1;
+  let bestScore = Number.NEGATIVE_INFINITY;
   for (const [index, style] of category.styles.entries()) {
-    const speedScore = style.combatStyle === 'Rapid' ? 100 : 0;
+    if (style.combatStyle === 'Casting' || style.combatStyle === 'Defensive Casting') continue;
+    const ticksSaved = weaponSpeed - getStyleAttackSpeed(style, weaponSpeed);
     const rangeScore = style.combatStyle === 'Longrange' ? 10 : 0;
     const strengthScore = style.combatStyle === 'Aggressive' ? 3 : style.combatStyle === 'Controlled' ? 1 : 0;
-    const score = speedScore + rangeScore + strengthScore;
+    const score = ticksSaved * 100 + rangeScore + strengthScore;
     if (score > bestScore) {
       bestIndex = index;
       bestScore = score;

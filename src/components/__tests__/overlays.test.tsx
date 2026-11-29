@@ -188,6 +188,18 @@ describe('BossHealthBarOverlay', () => {
     expect(container.querySelector('.boss-hp')?.getAttribute('translate')).toBe('no');
   });
 
+  it('displays encounter progress when it has been assigned to the boss bar', () => {
+    const simulationState = makeSimulationState([
+      {
+        ...makeNpc({ id: 'boss', archetypeId: 'yama', role: 'boss', hp: 1697, maxHp: 1697 }),
+        healthBarVitals: { hp: 125, maxHp: 370 },
+      },
+    ]);
+
+    const { container } = renderBossHealthBar(simulationState);
+    expect(container.querySelector('.boss-hp__values')?.textContent).toBe('125/370');
+  });
+
   it('marks a beta encounter beside the boss name, and only beside the name', () => {
     const simulationState = makeSimulationState([
       makeNpc({ id: 'boss', archetypeId: 'zuk', role: 'boss', hp: 1200, maxHp: 1500 }),

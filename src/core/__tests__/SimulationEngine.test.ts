@@ -3,6 +3,7 @@ import type { AudioEngine } from '../../audio/AudioEngine';
 import { coreAudioRules } from '../../audio/coreAudioRules';
 import { EventAudioPlayer } from '../../audio/EventAudioPlayer';
 import { getMonsterFormulaStats } from '../../data/monsterData';
+import { RUNE } from '../../data/spellRunes';
 import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import { VOID_FLARE_CHARGE_TICKS } from '../../encounters/yamaP3/contractConfig';
 import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
@@ -13,6 +14,7 @@ import { DummyTypeLoader } from '../../rs/config/TypeLoader';
 import { enqueueEnginePendingHit } from '../../test/helpers/pendingHits';
 import { createZukWaveEncounter } from '../../test/helpers/zukWave';
 import { WIKI_TIERED_PRAYER_ROWS } from '../../types/__tests__/fixtures/wikiPrayerTable';
+import { getWeaponCategory } from '../../types/attackStyles';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
 import { createStatsFromBaseLevels, type PlayerStats } from '../../types/playerState';
@@ -27,6 +29,7 @@ import type { NpcActor } from '../actors/NpcActor';
 import type { PrevalidatedAttackRequest } from '../combat/CombatSystem';
 import { applyNpcPoison, POISON_PERIOD_TICKS } from '../combat/npcPoison';
 import { projectFirstPartyPlayerAttack } from '../combat/player/firstPartyPlayerAttack';
+import { ZORYAS_FLOW_ATTACK_SPEED, ZORYAS_TOME_ID } from '../combat/player/zoryasFlow';
 import { formulaStyleToAttackKind, formulaStyleToDamageType, getFormulaStyle } from '../combat/weaponCombatData';
 import { DEAD_ACTOR_PRUNE_GRACE_TICKS, setArenaConfig } from '../constants';
 import type {
@@ -934,6 +937,52 @@ describe('SimulationEngine equipment effects', () => {
     expect(first).toEqual(second);
     expect(consumeGuaranteedMax).not.toHaveBeenCalled();
   });
+
+  it("rates the Twinflame staff's swap to the spell its target is weak to, as its attack casts it", () => {
+    const ratedAgainstWeakness = (element: 'fire' | 'water') => {
+      const engine = makeYamaEngine();
+      engine.setEquipment({ weapon: 30634 });
+      engine.setSelectedAttackStyleIndex(
+        getWeaponCategory(30634).styles.findIndex((style) => style.combatStyle === 'Casting'),
+      );
+      engine.setCombatSupplies({
+        ...createEmptyCombatSupplies(),
+        runePouch: { kind: 'standard', slots: [{ id: RUNE.air }, { id: RUNE.blood }, null] },
+      });
+      engine.setSelectedSpell('Water Wave');
+      const boss = engine['worldState'].getNpcs().find((npc) => npc.id === YAMA_TARGET_ID);
+      if (boss?.formulaStats === undefined) throw new Error('Expected the Yama boss actor and its formula stats');
+      boss.formulaStats = { ...boss.formulaStats, elementalWeakness: { element, percent: 50 } };
+      return engine.getAdjustedTheoreticalDps();
+    };
+
+    // Water Wave selected: against fire weakness the staff casts Fire Wave, which the weakness boosts.
+    const swapped = ratedAgainstWeakness('fire');
+    expect(swapped?.maxHit).toBe(ratedAgainstWeakness('water')?.maxHit);
+    expect(swapped?.elementalWeakness).toMatchObject({ element: 'fire', applied: true });
+  });
+
+  it("rates Zorya's tome's buffed attacks at their 2-tick speed", () => {
+    const engine = makeYamaEngine();
+    engine.setEquipment({ weapon: ZORYAS_TOME_ID });
+    const unbuffed = engine.getAdjustedTheoreticalDps();
+    const player = engine['worldState'].getPlayer();
+    if (!player) throw new Error('missing player');
+    player.zoryasFlow = { attacks: 3, expiresTick: 1000 };
+
+    expect(unbuffed?.attackSpeedTicks).toBeGreaterThan(ZORYAS_FLOW_ATTACK_SPEED);
+    expect(engine.getAdjustedTheoreticalDps()?.attackSpeedTicks).toBe(ZORYAS_FLOW_ATTACK_SPEED);
+  });
+
+  it("reports the Sanguinesti staff's leech as its proc, per attack, with its +8 in the max hit", () => {
+    const engine = makeYamaEngine();
+    engine.setEquipment({ weapon: 22323 });
+
+    const rated = engine.getAdjustedTheoreticalDps();
+
+    expect(rated?.hits[0]?.procChance).toBeCloseTo((rated?.accuracy ?? 0) * 0.2, 10);
+    expect(rated?.maxHit).toBe((rated?.profileMaxHit ?? 0) + 8);
+  });
 });
 
 const CUSTOM_STATS: PlayerStats = {
@@ -1060,6 +1109,32 @@ describe('SimulationEngine startHp', () => {
     engine.reset();
 
     expect(engine.getState().playerHP).toBe(10);
+  });
+});
+
+describe('SimulationEngine environmental damage', () => {
+  it('drops the rest of a hazard batch once the first damage kills the player', () => {
+    const combatRandom = vi.fn(() => 0.25);
+    const engine = new SimulationEngine({ encounter: new LobbyEncounter(), combatRandom, startHp: 3 });
+    vi.spyOn(engine['encounter'], 'resolveHazards').mockReturnValueOnce([
+      { baseDamage: 5, attackType: 'typeless', source: 'Fireball' },
+      { baseDamage: 4, attackType: 'typeless', source: 'Poison', accuracy: 0.5 },
+    ]);
+    const rollsBefore = combatRandom.mock.calls.length;
+
+    engine.advanceTick(engine.getState().playerPosition);
+
+    expect(engine.getDamageHistory()).toEqual([
+      expect.objectContaining({ source: 'Fireball', hpBefore: 3, hpAfter: 0 }),
+    ]);
+    expect(engine.getEventLog().filter((event) => event.type === EventType.DEATH)).toEqual([
+      expect.objectContaining({ tick: 1, cause: 'Fireball' }),
+    ]);
+    const tickEvents = engine.getLastTickEvents();
+    expect(tickEvents.filter((event) => event.type === 'actor_died')).toHaveLength(1);
+    expect(tickEvents.filter((event) => event.type === 'hitsplat_spawned')).toHaveLength(1);
+    // The fixed first damage draws no roll; the dropped accuracy check must not draw one either.
+    expect(combatRandom.mock.calls.length).toBe(rollsBefore);
   });
 });
 
@@ -2636,6 +2711,22 @@ describe('SimulationEngine scripted player control', () => {
     engine.advanceTick(TARGET);
     expect(engine.didLastTickDiscardWalkTarget()).toBe(false);
     expect(player(engine).position).not.toEqual(LANDING);
+  });
+
+  // "Teleporting clears any stored buffed attacks." (/w/Zorya's_tome § Special attack, rev 15405627);
+  // a scripted teleport (the Zuk intro's) is a teleport too.
+  it("clears Zorya's flow's stored buffed attacks on a teleport, and only then", () => {
+    const { engine, encounter } = makeScriptedEngine();
+    encounter.teleports.set(3, { position: LANDING, facing: 1024 });
+    player(engine).zoryasFlow = { attacks: 3, expiresTick: 1000 };
+    engine.advanceTick(TARGET);
+    engine.advanceTick(TARGET);
+    expect(player(engine).zoryasFlow).toEqual({ attacks: 3, expiresTick: 1000 });
+
+    engine.advanceTick(TARGET);
+
+    expect(player(engine).position).toEqual(LANDING);
+    expect(player(engine).zoryasFlow).toBeUndefined();
   });
 
   it('locks only the current tick with an unlock tick one past it, dropping that tick’s inputs', () => {

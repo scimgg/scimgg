@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
 import type { EncounterModifierSelection, EncounterModifierTier } from '../core/encounters/encounterFactory';
-import { consolidateRetiredEncounterKinds } from '../encounters/catalog';
+import { consolidateRetiredEncounterKinds, DUKE_KIND, LEGACY_DUKE_KIND } from '../encounters/catalog';
 import {
   DEFAULT_TOUCH_PREFS,
   setTouchPrefs,
@@ -32,6 +32,7 @@ import {
   normalizeCompactOrbsLayout,
   normalizeCompactOrbsOrder,
 } from '../types/compactOrbs';
+import { migrateDukeMechanics } from '../types/duke';
 import { DEFAULT_ENTITY_HIDER_OPTIONS, type EntityHiderOptions, parseEntityHiderOptions } from '../types/entityHider';
 import {
   DEFAULT_PILLAR_ADDITIONS_OPTIONS,
@@ -1078,7 +1079,8 @@ function parseMechanicsConfigPerEncounter(value: unknown): Record<string, Partia
         config[key] = setting;
       }
     }
-    result[encounter] = config;
+    result[encounter] =
+      encounter === DUKE_KIND || encounter === LEGACY_DUKE_KIND ? migrateDukeMechanics(config) : config;
   }
   // A retired kind's choices (Zuk's toggles) move onto the kind that owns it, as its saved loadout
   // does (`consolidateRetiredLoadouts`): on a shared key the retired kind's choice wins.

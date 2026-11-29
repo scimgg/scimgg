@@ -8,6 +8,7 @@ import {
 } from '../../../types/attackStyles';
 import { calculateHitDelay } from '../hitDelay';
 import {
+  getEffectiveCombatParams,
   getFormulaStyle,
   getHitDelayModel,
   getPlayerEffectiveCombatParams,
@@ -379,6 +380,12 @@ describe('Default attack style index', () => {
     expect(category.styles[getDefaultAttackStyleIndex(4151)].name).toBe('Flick');
   });
 
+  it("ranks by each style's own attack speed: the Obligator's 3-tick Smash over its 5-tick Thrusts", () => {
+    const category = getWeaponCategory(34715);
+    expect(category.styles[getDefaultAttackStyleIndex(34715, 'standard', 5)].name).toBe('Smash');
+    expect(getEffectiveCombatParams(5, 1, 34715, getDefaultAttackStyleIndex(34715, 'standard', 5)).attackSpeed).toBe(3);
+  });
+
   it('applies the default-style priority to every mapped weapon', () => {
     const expectedByCategory: Readonly<Record<string, number>> = {
       '2h_sword': 1,
@@ -391,7 +398,7 @@ describe('Default attack style index', () => {
       chinchompa: 1, // Medium fuse (Rapid)
       claw: 1,
       crossbow: 1,
-      extending_chain_mace: 1, // Thrust (Aggressive)
+      extending_chain_mace: 2, // Smash: 3 ticks, faster than the Thrusts
       partisan: 1,
       pickaxe: 1,
       polearm: 1,

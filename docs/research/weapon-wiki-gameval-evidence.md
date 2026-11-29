@@ -23,7 +23,7 @@ their timing.
 - They are cited generically, never by recording, fight or player. No recording, and no line from
   one, is committed.
 - For an observed value they take precedence over the wiki and gameval. One observation is not a
-  rule, so the code beside each value gives the observation count.
+  rule, so the research docs give each value's observation count; the code cites the doc.
 - A sound reaches the recording in one of two ways:
   - The recording's own player's sounds arrive unpositioned, so they are attributed to that
     player's weapon only on a cycle when no other player started an animation.
@@ -112,6 +112,20 @@ overflow into Strength, Prayer, Attack, Magic and Ranged that the page describes
   = 7642` with `SpotanimID.DH_SWORD_UPDATE_BANDOS_SPECIAL_SPOTANIM = 1212` at height 0 from the
   swing: 9 of 9 specials observed in one recording.
 
+## Godsword ornaments
+
+The four ornate godswords swing their own special clip, `AnimationID.{SGS,ZGS,BGS,AGS}_SPECIAL_ORNATE_PLAYER`
+([/w/Saradomin_godsword_(or)](https://oldschool.runescape.wiki/w/Saradomin_godsword_(or)) § Changes,
+24 August 2017, rev 15373595), and the plain godswords' special sound. Observed in game (community
+encounter recordings):
+
+| Ornament | Ornate special clip | Area sound 3869 on the wielder's tile |
+|---|---|---|
+| Saradomin godsword (or) | 6 of 6, one recording | 5 of 5 clean specials |
+| Zamorak godsword (or) | 4 of 4, in 4 recordings | 2 of 2 clean specials |
+
+The Bandos and Armadyl ornaments are not observed; they rest on the wiki and gameval.
+
 ## Echo venator bow
 
 `ItemID.VENATOR_BOW_ORNAMENT = 30434`,
@@ -172,7 +186,7 @@ infoboxes. The other halberds work, but nobody has checked them.
     - the two hits land together, the tick after the swing;
     - a white sweep graphic, `DRAGON_HALBERD_SPECIAL_<DIR>_WHITE` (1232–1235), sits on the tile in
       front of the player at the swing's own cycle, at the height of a scythe's sweep on the same
-      tiles.
+      tiles: south 1232, north 1233 and east 1234 are seen, west (1235) is not.
   - The dragon halberd's sweep is not observed. It takes the red set (478, 506, 1172, 1231) that the
     gameval names give it.
 - **Readings the wiki leaves open (simulator policy).**

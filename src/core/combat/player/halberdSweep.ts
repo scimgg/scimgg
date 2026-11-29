@@ -1,4 +1,3 @@
-import { getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies';
 import type { Coordinate } from '../../../types/simulation';
 import type { NpcActor } from '../../actors/NpcActor';
 
@@ -16,15 +15,11 @@ import type { NpcActor } from '../../actors/NpcActor';
  * tile and its two neighbours across the line of attack, a target not straight ahead of the player
  * sweeps no one else, and each other NPC rolls its own accuracy and damage against its own defences,
  * twice when it is itself larger than 1x1 (/w/Special_attacks: "For monsters that occupy two or
- * more tiles, the halberd will hit twice").
+ * more tiles, the halberd will hit twice"). Its weapons are the registry's `profile: 'sweep'` rows.
  */
-const SWEEP_WEAPON_IDS: ReadonlySet<number> = new Set([3204, 23987, 24125]);
+
 /** "Hits up to 10 NPCs", the main target among them. */
 export const HALBERD_SWEEP_MAX_TARGETS = 10;
-
-export function isHalberdSweep(weaponId: number | undefined): boolean {
-  return weaponId !== undefined && SWEEP_WEAPON_IDS.has(getEquipmentCombatBaseId(weaponId));
-}
 
 /** The 3x1 area around a 1x1 target straight ahead of the player; undefined otherwise. */
 export function halberdSweepArea(

@@ -1,3 +1,4 @@
+import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS, forEachId } from '../../../../data/daggers';
 import { getEquipmentCombatBaseId } from '../../../../data/equipmentCombatFamilies';
 import { SpotAnimID } from '../../../../rs/config/spotanimtype/SpotAnimID';
 import { BLUE_MOON_ARMOUR } from '../blueMoonSet';
@@ -6,6 +7,7 @@ import type { SpecialAttackDef, SpecialAttackEffect, SpecialAttackRegistry } fro
 const ELDER_MAUL_SPECIAL_ATTACK = {
   energyCost: 50,
   defenceStyle: 'melee_crush',
+  profile: 'elderMaul',
   animationId: 11124,
   graphicId: 2804,
   postHitEffects: [{ effect: 'drain_defence', percent: 35 }],
@@ -15,6 +17,7 @@ const ELDER_MAUL_SPECIAL_ATTACK = {
 const CONDEMN = {
   energyCost: 50,
   poweredSpellWeaponId: 27665,
+  profile: 'condemn',
   styleOverride: 'magic',
   attackKindOverride: 'magic_fire',
   animationId: 9961,
@@ -26,6 +29,7 @@ const CONDEMN = {
 // /w/Abyssal_tentacle#Special_attack: freeze and approximate 50% poison even on a miss.
 const BINDING_TENTACLE = {
   energyCost: 50,
+  profile: 'ordinary',
   animationId: 1658,
   targetGraphic: { spotAnimId: 341, delayCycles: 0, height: 96 },
   onFireEffects: [
@@ -39,11 +43,17 @@ const DIVISION_DRAIN = {
   targetMagicLevelRatio: { numerator: 1, denominator: 8 },
 } as const satisfies SpecialAttackEffect;
 
-const SOULREAPER_AXE_BEHEAD = { energyCost: 0, animationId: 10173, graphicId: 2430 } satisfies SpecialAttackDef;
+const SOULREAPER_AXE_BEHEAD = {
+  energyCost: 0,
+  profile: 'behead',
+  animationId: 10173,
+  graphicId: 2430,
+} satisfies SpecialAttackDef;
 
 const PUNCTURE = {
   energyCost: 25,
   defenceStyle: 'melee_slash',
+  profile: 'dragonDagger',
   animationId: 1062,
   graphicId: 252,
   graphicHeight: 96,
@@ -51,6 +61,7 @@ const PUNCTURE = {
 
 const BACKSTAB = {
   energyCost: 75,
+  profile: 'backstab',
   animationId: 4198,
   graphicId: 704,
   postHitEffects: [{ effect: 'drain_defence', flat: true, onlyFromBaseLevel: true }],
@@ -60,7 +71,7 @@ const VOIDWAKER_SPECIAL = {
   energyCost: 50,
   styleOverride: 'magic',
   attackKindOverride: 'magic_fire',
-  guaranteedHit: true,
+  profile: 'voidwaker',
   animationId: 11275,
   graphicId: 2834,
   targetGraphic: { spotAnimId: 2363, delayCycles: 0, height: 0 },
@@ -75,6 +86,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   29589: {
     energyCost: 50,
     defenceStyle: 'melee_stab',
+    profile: 'ordinaryWithModifiers',
     animationId: 11138,
     graphicId: 2810,
     postHitEffects: [{ effect: 'weaken' }],
@@ -94,7 +106,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   13652: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
-    isMultiHit: true,
+    profile: 'sliceAndDice',
     animationId: 7514,
     graphicId: 1171, // Slice and Dice spec graphic
     graphicDelayCycles: 10,
@@ -102,7 +114,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   20784: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
-    isMultiHit: true,
+    profile: 'sliceAndDice',
     animationId: 7514,
     graphicId: 1171,
     graphicDelayCycles: 10,
@@ -112,6 +124,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   11806: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
+    profile: 'saradominGodsword',
     animationId: 7640,
     graphicId: 1209, // Healing Blade spec graphic
     postHitEffects: [
@@ -127,6 +140,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   20372: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
+    profile: 'saradominGodsword',
     animationId: 7641,
     graphicId: 1209, // Healing Blade spec graphic
     postHitEffects: [
@@ -140,6 +154,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   11804: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
+    profile: 'bandosGodsword',
     animationId: 7642,
     graphicId: 1212,
     postHitEffects: [{ effect: 'drain_defence', flat: true }],
@@ -147,6 +162,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   20370: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
+    profile: 'bandosGodsword',
     animationId: 7643,
     graphicId: 1212,
     postHitEffects: [{ effect: 'drain_defence', flat: true }],
@@ -156,15 +172,23 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   11802: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
+    profile: 'armadylGodsword',
     animationId: 7644,
     graphicId: 1211,
   },
-  20368: { defenceStyle: 'melee_slash', energyCost: 50, animationId: 7645, graphicId: 1211 },
+  20368: {
+    defenceStyle: 'melee_slash',
+    energyCost: 50,
+    profile: 'armadylGodsword',
+    animationId: 7645,
+    graphicId: 1211,
+  },
 
   // ZAMORAK_GODSWORD
   11808: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
+    profile: 'zamorakGodsword',
     animationId: 7638,
     graphicId: 1210,
     // /w/Zamorak_godsword#Special_attack: successful-hit freeze for 19.2 seconds.
@@ -173,6 +197,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   20374: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
+    profile: 'zamorakGodsword',
     animationId: 7639,
     graphicId: 1210,
     postHitEffects: [{ effect: 'freeze', durationTicks: 32 }],
@@ -182,6 +207,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   13576: {
     defenceStyle: 'melee_crush',
     energyCost: 50,
+    profile: 'dragonWarhammer',
     animationId: 1378,
     graphicId: 1292,
     postHitEffects: [{ effect: 'drain_defence', percent: 30 }],
@@ -190,6 +216,8 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // EYE_OF_AYAK
   31113: {
     energyCost: 50,
+    attackType: 'magic',
+    profile: 'eyeOfAyak',
     // capture yama_forfeit_breath.txt:210-212, the only captured spec (a splash).
     animationId: 12394,
     graphicId: 3364,
@@ -200,6 +228,10 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // PURGING_STAFF
   29594: {
     energyCost: 25,
+    attackType: 'magic',
+    // "Scatter ashes uses the best demonbane spell the player can cast" (/w/Purging_staff): the
+    // ordinary cast, the refund and the 3-tick reduction below being the whole of the special.
+    profile: 'ordinaryWithModifiers',
     styleOverride: 'magic',
     onKillEffect: {
       refundSpecEnergy: 25,
@@ -228,7 +260,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   28988: {
     energyCost: 50,
     requiredEquipment: BLUE_MOON_ARMOUR,
-    meleeOnly: true,
+    profile: 'breakShackles',
     animationId: 1710,
     postHitEffects: [{ effect: 'unbind' }],
   },
@@ -238,7 +270,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // (community encounter recordings): 1167 on 17/17 Pulsates and a 35% drop on all 6 whose energy is
   // visible. Its 1546 cast graphic is the special's visuals in `weaponCombatVisuals.ts`, which a
   // registry graphic would replace at height 0. docs/research/dawnbringer.md.
-  22516: { energyCost: 35, guaranteedHit: true, animationId: 1167 },
+  22516: { energyCost: 35, attackType: 'magic', profile: 'pulsate', animationId: 1167 },
 
   // SCORCHING_BOW — "Scorching shackles"
   //
@@ -261,7 +293,10 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // `weaponCombatVisuals.ts`; the second target spotanim, 2808, lands with the impact.
   29591: {
     energyCost: 25,
+    attackType: 'range',
     targetAttribute: 'demon',
+    // No damage modifier of its own: the bind and the burn below are the whole special.
+    profile: 'ordinary',
     animationId: 11133,
     graphicId: 2806,
     targetGraphic: { spotAnimId: 2808, delayCycles: 'projectile_arrival', height: 0 },
@@ -281,7 +316,8 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // One burn chance is rolled per hitsplat. Its first pulse stays one full period after impact.
   29577: {
     energyCost: 35,
-    isMultiHit: true,
+    // Burning barrage uses the weapon's ordinary max hit and accuracy, including demonbane.
+    profile: 'burningBarrage',
     animationId: 11140,
     graphicId: 2814,
     postHitEffects: [
@@ -304,6 +340,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   30955: {
     energyCost: 30,
     defenceStyle: 'melee_slash',
+    profile: 'flamesOfRalos',
     animationId: 12297,
     graphicId: 3336,
     postHitEffects: [{ effect: 'burn', firstPulseDelayTicks: 0, pulses: 11, severity: 'strong' }],
@@ -312,27 +349,40 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // Armadyl crossbow: the ordinary reload clip on the special too (weapon sweep capture, tick 1024).
   // Armadyl Eye: 50% energy (/w/Armadyl_crossbow § Special attack, rev 15403140); its doubled
   // accuracy and bolt chance are in `playerAttackProfileSelection.ts`.
-  11785: { energyCost: 50, animationId: 7552 },
+  11785: { energyCost: 50, attackType: 'range', profile: 'armadylEye', animationId: 7552 },
   // ZORYAS_TOME — Zorya's flow: 50% energy; its accuracy, damage and buff are in
   // `playerAttackProfileSelection.ts` and `zoryasFlow.ts` (/w/Zorya's_tome § Special attack, rev
   // 15405627), and "The initial hit of Zorya's Flow does not benefit from the +2 attack range of the
   // Longrange attack style" (the page's bug note, which also covers a special cast while empowered).
-  // TFA_HUMAN_ZORYA_TOME_SPECIAL_ATTACK (RuneLite gameval, commit 31bc6440); observed in game (community
-  // encounter recordings) on 27 specials, the local player's one dropping 50%. Its graphic and
-  // projectile are Zorya's flow's visuals in `weaponCombatVisuals.ts`.
-  // The special itself takes the tome's 3 ticks: observed in game (community encounter recordings),
-  // the next cast comes 3 ticks later after 21 of 27 specials and never sooner. That it keeps 3 ticks
-  // while buffed is a simulator reading (`zoryasFlow.ts`).
-  34725: { energyCost: 50, animationId: 15140, attackSpeedOverride: 3, withoutLongrangeRange: true },
+  // TFA_HUMAN_ZORYA_TOME_SPECIAL_ATTACK (RuneLite gameval, commit 31bc6440), observed in game (community
+  // encounter recordings), as is its 50% drop. Its graphic and projectile are Zorya's flow's visuals in
+  // `weaponCombatVisuals.ts`. The special itself takes the tome's 3 ticks (observed: the next cast never
+  // comes sooner); that it keeps 3 ticks while buffed is a simulator reading (`zoryasFlow.ts`).
+  // Counts: docs/research/fractured-archive-weapons.md.
+  34725: {
+    energyCost: 50,
+    attackType: 'magic',
+    profile: 'zoryasFlow',
+    animationId: 15140,
+    attackSpeedOverride: 3,
+    withoutLongrangeRange: true,
+  },
   // Zaryte crossbow: Evoke, 75% energy (/w/Zaryte_crossbow § Special attack, rev 15382611). No public
   // source names a special player animation, so the ordinary shot's plays.
-  26374: { energyCost: 75 },
+  26374: { energyCost: 75, attackType: 'range', profile: 'evoke' },
   // Tonalztics of Ralos: Division, 50% energy; each damaging hit lowers Defence by 1/8 of the target's
   // Magic level (/w/Tonalztics_of_Ralos § Special attack, rev 15368852: "12.5%" since 22 July 2026).
   // Animation and player graphic: RuneLite gameval AnimationID.HUMAN_GLAIVE_RALOS01_CHARGED_SPECIAL and
   // SpotanimID.VFX_GLAIVE_CHARGED_SPECIAL (commit 31bc6440); the graphic's sequence carries the
   // special's sounds as cache frame sounds. Only the charged glaive is offered.
-  28922: { energyCost: 50, animationId: 10914, graphicId: 2725, postHitEffects: [DIVISION_DRAIN] },
+  28922: {
+    energyCost: 50,
+    attackType: 'range',
+    profile: 'division',
+    animationId: 10914,
+    graphicId: 2725,
+    postHitEffects: [DIVISION_DRAIN],
+  },
 
   // Webweaver bow: Swarm, 50% energy, four hits that "can inflict poison, starting at four damage"
   // (/w/Webweaver_bow § Special attack, rev 15309891); its damage is `playerAttackProfileSelection.ts`'s.
@@ -343,6 +393,8 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // encounter recordings) on 7/7 specs, the graphic at height 0, with no projectile and no sound.
   27655: {
     energyCost: 50,
+    attackType: 'range',
+    profile: 'swarm',
     animationId: 9964,
     graphicId: 2354,
     postHitEffects: [{ effect: 'poison', severity: 20, chancePercent: 12.5 }],
@@ -350,6 +402,8 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
 
   12926: {
     energyCost: 50,
+    attackType: 'range',
+    profile: 'toxicBlowpipe',
     animationId: 5061,
     // capture inferno-waves-69-zuk-packet-data.txt:18647,18748,18843:
     // HP 52->59 at launch tick 1088, before the 15-damage impact at tick 1091.
@@ -359,33 +413,27 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // DRAGON_DAGGER — Puncture: 25% energy (/w/Dragon_dagger § Special attack, rev 15182980). Player graphic:
   // RuneLite gameval SpotanimID.SP_ATTACK_PUNCTURE_SPOTANIM = 252 (commit 31bc6440), at height 96: observed
   // in game (community encounter recordings), 25 of 25 Punctures (the (p++), one recording).
-  1215: PUNCTURE,
-  1231: PUNCTURE,
-  5680: PUNCTURE,
-  5698: PUNCTURE,
+  ...forEachId(DRAGON_DAGGER_IDS, PUNCTURE),
 
   // BONE_DAGGER — Backstab, 75% energy (/w/Bone_dagger § Special attack, rev 15320268), on every
   // variant. Observed in game (community encounter recordings): 3/3 specials of the (p) drop 75%, play
   // 4198 (gameval DTTD_PLAYER_STAB_BONE_DAGGER) and graphic 704 (DTTD_DAGGER_SP_ATTACK_SPOTANIM) on the
   // player at height 0. It lowers Defence by the damage dealt, only from an undrained level; its
   // accuracy is in `playerAttackProfileSelection.ts`. docs/research/bone-and-dragon-daggers.md.
-  8872: BACKSTAB,
-  8874: BACKSTAB,
-  8876: BACKSTAB,
-  8878: BACKSTAB,
+  ...forEachId(BONE_DAGGER_IDS, BACKSTAB),
 
   // CRIMSON_KISTEN — Brutal Swing, 50% energy, rolls against crush (/w/Crimson_kisten, rev 15396945;
   // /w/Special_attacks, rev 15410960). Observed in game (community encounter recordings): 18/18 of the
   // recording player's specials play 14255 (gameval HUMAN_WEAPONS_CRIMSON_KISTEN_SPECIAL), 16 with
   // graphic 3908 (VFX_CRIMSON_KISTEN_SPECIAL) at height 0, and 17 drop 50%. Its four accuracy rolls are
   // in `playerAttackProfileSelection.ts`. docs/research/crimson-kisten.md.
-  33631: { energyCost: 50, defenceStyle: 'melee_crush', animationId: 14255, graphicId: 3908 },
+  33631: { energyCost: 50, defenceStyle: 'melee_crush', profile: 'brutalSwing', animationId: 14255, graphicId: 3908 },
 
   // ABYSSAL_DAGGER
-  13265: { defenceStyle: 'melee_slash', animationId: 3300 },
-  13267: { defenceStyle: 'melee_slash', animationId: 3300 },
-  13269: { defenceStyle: 'melee_slash', animationId: 3300 },
-  13271: { defenceStyle: 'melee_slash', animationId: 3300 },
+  13265: { defenceStyle: 'melee_slash', profile: 'abyssalDagger', animationId: 3300 },
+  13267: { defenceStyle: 'melee_slash', profile: 'abyssalDagger', animationId: 3300 },
+  13269: { defenceStyle: 'melee_slash', profile: 'abyssalDagger', animationId: 3300 },
+  13271: { defenceStyle: 'melee_slash', profile: 'abyssalDagger', animationId: 3300 },
 
   // DRAGON_LONGSWORD
   1305: { defenceStyle: 'melee_slash', animationId: 1058 },
@@ -395,7 +443,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
 
   // DRAGON_SCIMITAR
   // /w/Dragon_scimitar#Special_attack: 55%, not the usual 50%.
-  4587: { energyCost: 55, defenceStyle: 'melee_slash', animationId: 1872 },
+  4587: { energyCost: 55, defenceStyle: 'melee_slash', profile: 'quarterAccuracy', animationId: 1872 },
 
   // DRAGON_MACE
   1434: { defenceStyle: 'melee_crush', animationId: 1060 },
@@ -412,13 +460,13 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
 
   // DRAGON_HALBERD — Sweep: 30% energy (/w/Dragon_halberd § Special attack, rev 15395372). Its hits
   // and area: `halberdSweep.ts`; its sweep graphic: `getMeleeSweep`.
-  3204: { energyCost: 30, defenceStyle: 'melee_slash', animationId: 1203 },
+  3204: { energyCost: 30, defenceStyle: 'melee_slash', profile: 'sweep', animationId: 1203 },
 
   // CRYSTAL_HALBERD — the dragon halberd's Sweep, "consuming 30%" (/w/Crystal_halberd § Special attack,
   // rev 15414704).
-  23987: { energyCost: 30, defenceStyle: 'melee_slash', animationId: 1203 },
+  23987: { energyCost: 30, defenceStyle: 'melee_slash', profile: 'sweep', animationId: 1203 },
   // CRYSTAL_HALBERD_2500, the new one. (This row was 23986, an inactive crystal bow placeholder.)
-  24125: { energyCost: 30, defenceStyle: 'melee_slash', animationId: 1203 },
+  24125: { energyCost: 30, defenceStyle: 'melee_slash', profile: 'sweep', animationId: 1203 },
 
   // SHOVE — dragon spear, Zamorakian spear, Zamorakian hasta.
   // Explicit 25% avoids the registry default of 50% (wiki, Zamorakian hasta § Special attack).
@@ -433,24 +481,28 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   4151: {
     energyCost: 50,
     defenceStyle: 'melee_slash',
+    profile: 'quarterAccuracy',
     animationId: 1658,
     targetGraphic: { spotAnimId: 341, delayCycles: 0, height: 96 },
   },
   12773: {
     energyCost: 50,
     defenceStyle: 'melee_slash',
+    profile: 'quarterAccuracy',
     animationId: 1658,
     targetGraphic: { spotAnimId: 341, delayCycles: 0, height: 96 },
   },
   12774: {
     energyCost: 50,
     defenceStyle: 'melee_slash',
+    profile: 'quarterAccuracy',
     animationId: 1658,
     targetGraphic: { spotAnimId: 341, delayCycles: 0, height: 96 },
   },
   26482: {
     energyCost: 50,
     defenceStyle: 'melee_slash',
+    profile: 'quarterAccuracy',
     animationId: 1658,
     targetGraphic: { spotAnimId: 341, delayCycles: 0, height: 96 },
   },
@@ -463,7 +515,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
 
   // ABYSSAL_BLUDGEON
   // capture abyssal-bludgeon-special-attack-packet-data.txt:15: abyssal_miasma_spotanim_bludgeon on the target.
-  13263: { animationId: 3299, targetGraphic: { spotAnimId: 1284, delayCycles: 15, height: 0 } },
+  13263: { profile: 'penance', animationId: 3299, targetGraphic: { spotAnimId: 1284, delayCycles: 15, height: 0 } },
 
   // ELDER_MAUL
   21003: ELDER_MAUL_SPECIAL_ATTACK,
@@ -473,29 +525,29 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   21015: { defenceStyle: 'melee_crush', animationId: 7511 },
 
   // DARK_BOW
-  11235: { animationId: 426 },
-  12765: { animationId: 426 },
-  12766: { animationId: 426 },
-  12767: { animationId: 426 },
-  12768: { animationId: 426 },
+  11235: { attackType: 'range', animationId: 426 },
+  12765: { attackType: 'range', animationId: 426 },
+  12766: { attackType: 'range', animationId: 426 },
+  12767: { attackType: 'range', animationId: 426 },
+  12768: { attackType: 'range', animationId: 426 },
 
   // MAGIC_SHORTBOW
-  861: { animationId: 426 },
+  861: { attackType: 'range', animationId: 426 },
 
   // MAGIC_SHORTBOW_I
-  12788: { animationId: 426 },
+  12788: { attackType: 'range', animationId: 426 },
 
   // BALLISTA
-  19478: { animationId: 7555 },
-  19481: { animationId: 7555 },
+  19478: { attackType: 'range', animationId: 7555 },
+  19481: { attackType: 'range', animationId: 7555 },
 
   // DRAGON_CROSSBOW
-  21902: { animationId: 4230 },
+  21902: { attackType: 'range', animationId: 4230 },
 
   // OSMUMTENS_FANG — Eviscerate: `weapon_sword_osmumten03_special` with
   // `spotanim_weapon_sword_osmumten_special` on the player, 25% energy (CAPTURE tick 522).
-  26219: { defenceStyle: 'melee_stab', energyCost: 25, animationId: 11222, graphicId: 2833 },
-  27246: { defenceStyle: 'melee_stab', energyCost: 25, animationId: 11222, graphicId: 2833 },
+  26219: { defenceStyle: 'melee_stab', energyCost: 25, profile: 'eviscerate', animationId: 11222, graphicId: 2833 },
+  27246: { defenceStyle: 'melee_stab', energyCost: 25, profile: 'eviscerate', animationId: 11222, graphicId: 2833 },
 
   // SOULREAPER_AXE — Behead: free, usable at any energy, spends the soul stacks
   // (/w/Soulreaper_axe). `ancient_axe_special` with its spotanim on the player (CAPTURE tick 473).
@@ -516,13 +568,9 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   22610: { animationId: 8184 },
   22619: { animationId: 8184 },
 
-  // MORRIGANS_THROWING_AXE
-  22634: { animationId: 929 },
-  22636: { animationId: 929 },
-
-  // MORRIGANS_JAVELIN
-  22631: { animationId: 929 },
-  22633: { animationId: 929 },
+  // MORRIGANS_THROWNAXE and MORRIGANS_JAVELIN (RuneLite gameval ItemID).
+  22634: { attackType: 'range', animationId: 929 },
+  22636: { attackType: 'range', animationId: 929 },
 
   // DRAGON_PICKAXE
   11920: { animationId: 400 },

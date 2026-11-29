@@ -1,5 +1,5 @@
 import type { MonsterStatOverrides } from '../../types/monsterStatOverride';
-import type { CombatSkill } from '../../types/playerState';
+import type { RestorableStat } from '../../types/playerState';
 import type { Coordinate, FailCondition, MechanicsConfig, PrayerType, SimulationEvent } from '../../types/simulation';
 import type { NpcActor } from '../actors/NpcActor';
 import type { PlayerActor } from '../actors/PlayerActor';
@@ -69,8 +69,8 @@ export interface EncounterHookEffect {
   /** Delta applied to player run energy (0-10000 scale). Negative = drain. */
   runEnergyDelta?: number;
   prayerPointsDelta?: number;
-  /** Levels drained from the player's current combat stats (floored at 0), e.g. a Jal-MejRah hit. */
-  playerStatDrains?: Readonly<Partial<Record<CombatSkill, number>>>;
+  /** Levels drained from the player's current skill stats (floored at 0). */
+  playerStatDrains?: Readonly<Partial<Record<RestorableStat, number>>>;
   /** Additional splats emitted at the hook's normal timing (after the triggering damage splat). */
   playerHitsplats?: readonly { amount: number; hitsplatType: HitsplatType }[];
   /** A game chat line emitted with the hook. */
@@ -184,7 +184,10 @@ export interface EncounterInputState {
  * The encounter answers whether it claims an interaction so generic UI does not inspect
  * encounter-specific state or use replay data as a command-routing API.
  */
-export type EncounterInput = { readonly kind: 'equipmentSlotClick'; readonly slot: EquipmentClickSlot };
+export type EncounterNpcInteraction = { readonly kind: 'npcInteraction'; readonly targetId: ActorId };
+export type EncounterInput =
+  | { readonly kind: 'equipmentSlotClick'; readonly slot: EquipmentClickSlot }
+  | EncounterNpcInteraction;
 
 export interface NpcMovementRequest {
   npcId: string;
@@ -249,6 +252,14 @@ export interface EncounterContext {
    * otherwise the next. The attacker must be registered and alive.
    */
   queueNpcHit?: (attack: NpcAttackRequest) => void;
+  /**
+   * Resolve a committed NPC attack that reaches the player during hazard resolution. Uses the
+   * shared combat rules with the current HP and prayer, without starting another attack or
+   * deferring the impact to the player's turn.
+   */
+  applyNpcImpact?: (attack: Omit<NpcAttackRequest, 'impactDelayTicks'>) => void;
+  /** Read the combat stream when the encounter calculates an NPC hit outside its normal turn. */
+  rollCombat?: () => number;
   /** Tick-local player inputs the encounter may react to (parry clicks, etc.). */
   inputs?: EncounterInputState;
   /** NPC movements applied so far this tick: empty in resolveHazards, complete by `completeNpcBand`. */
@@ -263,9 +274,10 @@ export interface EncounterContext {
    * the interaction), it ends the queued walk and the interaction: the player takes no step toward
    * this tick's walk target and `didLastTickDiscardWalkTarget` reports it, so the caller drops it;
    * a fresh click next tick walks again. The renderer snaps rather than slides. Inputs already
-   * processed this tick, timers, prayers, the inventory and pending hits are untouched, and it
-   * does not lock the player's actions. Call it before the player band (an NPC-band hook) so this
-   * tick's player turn starts from the new tile.
+   * processed this tick, timers, prayers, the inventory and pending hits are untouched, and it does
+   * not lock the player's actions; only Zorya's flow's stored attacks are lost, as on any teleport.
+   * Call it before the player band (an NPC-band hook) so this tick's player turn starts from the new
+   * tile.
    */
   teleportPlayer: (position: Coordinate, facing: number) => void;
   /**
@@ -401,6 +413,8 @@ export interface EnvironmentalDamage {
   baseDamage: DamageValue;
   attackType: DamageType;
   source: FailCondition;
+  /** Chance for a hit on an eligible tile. Omit for damage that bypasses defence. */
+  accuracy?: number;
   prayerReduction?: PrayerReduction;
   playerPosition?: Coordinate;
   /** Ordinary poison/venom severity, applied through the engine's existing immunity/timer policy. */
@@ -722,7 +736,9 @@ export interface Encounter {
    * routes the accepted input through the engine's normal input-lag + replay-recording path, so
    * that a replay reproduces the click exactly.
    */
-  acceptsInput?(input: EncounterInput): boolean;
+  acceptsInput?(input: EncounterInput, ctx: EncounterEngineContext): boolean;
+  /** Resolve a claimed non-combat interaction once the player is adjacent to its NPC. */
+  onNpcInteraction?(input: EncounterNpcInteraction, ctx: EncounterContext): void;
 
   getSnapshot(ctx: EncounterSnapshotContext): EncounterSnapshot;
   getOutcome(): EncounterOutcome;
