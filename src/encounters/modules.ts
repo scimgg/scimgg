@@ -278,9 +278,10 @@ export function encounterModuleForKind(kind: string): EncounterCoreModule | unde
  * Appended to every kind's own list rather than declared beside the other aids in
  * `GLOBAL_MECHANICS_TOGGLES`: in-fight Practice renders the encounter list raw, and only the setup
  * panel splices the globals around it, so a global aid declared only there would vanish
- * mid-fight. Every encounter gets both infinite cheats through this one path.
+ * mid-fight. Every encounter gets the infinite cheats through this one path.
  */
 const INFINITE_HEALTH_TOGGLE: MechanicsToggleInfo = { key: 'infiniteHealth', label: 'Infinite Health', group: 'aid' };
+const INFINITE_PRAYER_TOGGLE: MechanicsToggleInfo = { key: 'infinitePrayer', label: 'Infinite Prayer', group: 'aid' };
 const INFINITE_SPECIAL_ATTACK_TOGGLE: MechanicsToggleInfo = {
   key: 'infiniteSpecialAttack',
   label: 'Infinite Special Attack',
@@ -295,7 +296,12 @@ const CONTROLS_BY_KIND: ReadonlyMap<string, EncounterControls> = new Map(
         kind,
         {
           ...controls,
-          mechanicsToggles: [...controls.mechanicsToggles, INFINITE_HEALTH_TOGGLE, INFINITE_SPECIAL_ATTACK_TOGGLE],
+          mechanicsToggles: [
+            ...controls.mechanicsToggles,
+            INFINITE_HEALTH_TOGGLE,
+            INFINITE_PRAYER_TOGGLE,
+            INFINITE_SPECIAL_ATTACK_TOGGLE,
+          ],
         },
       ] as const;
     }),
@@ -304,7 +310,7 @@ const CONTROLS_BY_KIND: ReadonlyMap<string, EncounterControls> = new Map(
 
 /**
  * The control surface for `kind`: its variant-specific entry, else its base encounter's, with the
- * two infinite aids appended. Precomputed because Practice memoizes on the toggle list's identity.
+ * infinite aids appended. Precomputed because Practice memoizes on the toggle list's identity.
  */
 export function encounterControlsForKind(kind: string): EncounterControls | undefined {
   return CONTROLS_BY_KIND.get(kind);

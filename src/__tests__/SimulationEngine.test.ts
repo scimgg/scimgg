@@ -570,6 +570,61 @@ describe('SimulationEngine', () => {
     });
   });
 
+  describe('infinite prayer toggle', () => {
+    const lightPrayers = () => {
+      engine.queueProtectionPrayer(PrayerType.ProtectMagic);
+      engine.queueBoostPrayer(PrayerType.Piety);
+    };
+    const points = () => engine['worldState'].getPlayer()!.prayerState.points;
+
+    it('keeps the points full while prayers stay lit', () => {
+      engine.setMechanicsConfig({ infinitePrayer: true, infiniteHealth: true });
+      lightPrayers();
+      const max = engine['worldState'].getPlayer()!.prayerState.maxPoints;
+      for (let tick = 0; tick < 30; tick++) {
+        engine.advanceTick(PLAYER_START_POS);
+        expect(points()).toBe(max);
+      }
+      const state = engine.getState();
+      expect(state.activePrayer).toBe(PrayerType.ProtectMagic);
+      expect(state.boostPrayers).toContain(PrayerType.Piety);
+    });
+
+    it('tops the points up when switched on mid-fight, as Infinite Special Attack refills the bar', () => {
+      engine.setMechanicsConfig({ infiniteHealth: true });
+      const player = engine['worldState'].getPlayer()!;
+      player.prayerState = { ...player.prayerState, points: 12 };
+      engine.advanceTick(PLAYER_START_POS);
+      engine.setMechanicsConfig({ infinitePrayer: true, infiniteHealth: true });
+      engine.advanceTick(PLAYER_START_POS);
+      expect(engine.getState().prayerState.points).toBe(player.prayerState.maxPoints);
+      expect(engine.getState().stats.prayer.current).toBe(player.prayerState.maxPoints);
+    });
+
+    it('drains as normal when the toggle is off', () => {
+      engine.setMechanicsConfig({ infiniteHealth: true });
+      lightPrayers();
+      const max = engine['worldState'].getPlayer()!.prayerState.maxPoints;
+      // Magic 12 + Piety 24 = 36 against a resistance of at most 60 + 2 × bonus, so 30 ticks cost points.
+      for (let tick = 0; tick < 30; tick++) engine.advanceTick(PLAYER_START_POS);
+      expect(points()).toBeLessThan(max);
+    });
+
+    it('keeps the points through a Redemption proc, which still heals and turns the prayers off', () => {
+      engine.setMechanicsConfig({ infinitePrayer: true, infiniteHealth: true });
+      engine.queueProtectionPrayer(PrayerType.Redemption);
+      engine.advanceTick(PLAYER_START_POS);
+      const player = engine['worldState'].getPlayer()!;
+      expect(player.activePrayer).toBe(PrayerType.Redemption);
+      player.vitals.hp = 1;
+      engine['tryRedemption'](engine.currentTick);
+      expect(player.vitals.hp).toBeGreaterThan(1);
+      expect(player.activePrayer).toBeNull();
+      expect(player.prayerState.points).toBe(player.prayerState.maxPoints);
+      expect(player.stats.prayer.current).toBe(player.prayerState.maxPoints);
+    });
+  });
+
   describe('NPC and player turn ordering', () => {
     it('gives an NPC added during the NPC turns its turn that tick, and one added before or after them none', () => {
       const first = createTrackingNpc([10, 10], 0);

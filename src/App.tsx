@@ -2745,6 +2745,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                 mechanicsToggles={
                   encounterControlsForKind(setupKind)?.mechanicsToggles ?? [
                     { key: 'infiniteHealth', label: 'Infinite Health' },
+                    { key: 'infinitePrayer', label: 'Infinite Prayer' },
                   ]
                 }
                 onStart={() => {

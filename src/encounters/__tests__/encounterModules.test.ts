@@ -692,21 +692,41 @@ describe('infinite cheat aids', () => {
     }
   });
 
-  it('keeps both infinite cheats out of the pre-fight setup rail', () => {
+  it('lists Infinite Prayer right after Infinite Health for every registered kind', () => {
+    for (const kind of encounterRegistry.getRegisteredKinds()) {
+      const keys = (encounterControlsForKind(kind)?.mechanicsToggles ?? []).map((toggle) => toggle.key);
+      expect(
+        keys.filter((key) => key === 'infinitePrayer'),
+        `'${kind}' HUD toggle list`,
+      ).toHaveLength(1);
+      expect(keys[keys.indexOf('infiniteHealth') + 1], `'${kind}' HUD toggle list`).toBe('infinitePrayer');
+      expect(
+        encounterControlsForKind(kind)?.mechanicsToggles.find((toggle) => toggle.key === 'infinitePrayer'),
+      ).toEqual({
+        key: 'infinitePrayer',
+        label: 'Infinite Prayer',
+        group: 'aid',
+      });
+    }
+  });
+
+  it('keeps the infinite cheats out of the pre-fight setup rail', () => {
     for (const kind of encounterRegistry.getRegisteredKinds()) {
       const toggles = encounterControlsForKind(kind)?.mechanicsToggles ?? [];
       const setupKeys = selectSetupToggles(toggles).map((toggle) => toggle.key);
       expect(setupKeys, `'${kind}' setup rail`).not.toContain('infiniteHealth');
       expect(setupKeys, `'${kind}' setup rail`).not.toContain('infiniteSpecialAttack');
+      expect(setupKeys, `'${kind}' setup rail`).not.toContain('infinitePrayer');
     }
   });
 
-  it('leaves both infinite cheats off by default for every registered kind', () => {
+  it('leaves the infinite cheats off by default for every registered kind', () => {
     for (const kind of encounterRegistry.getRegisteredKinds()) {
       const defaults = encounterControlsForKind(kind)?.defaultMechanicsConfig;
       const merged = mergeMechanicsConfig(defaults);
       expect(merged.infiniteHealth, `'${kind}' starts invulnerable`).toBe(false);
       expect(merged.infiniteSpecialAttack, `'${kind}' starts with infinite special attack`).toBe(false);
+      expect(merged.infinitePrayer, `'${kind}' starts with infinite prayer`).toBe(false);
     }
   });
 

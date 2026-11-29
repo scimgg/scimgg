@@ -472,6 +472,23 @@ describe('usePersistedSettings exhaustive untrusted boundary', () => {
     second.unmount();
   });
 
+  it('persists Infinite Prayer as a boolean aid like Infinite Health', () => {
+    expect(
+      normalizeSettings({
+        mechanicsConfigPerEncounter: {
+          yama_p3: { infiniteHealth: true, infinitePrayer: true },
+          inferno: { infinitePrayer: 'true' },
+        },
+      }).mechanicsConfigPerEncounter,
+    ).toEqual({ yama_p3: { infiniteHealth: true, infinitePrayer: true }, inferno: {} });
+    const first = renderHook(() => usePersistedSettings());
+    act(() => first.result.current[1]('mechanicsConfigPerEncounter', { yama_p3: { infinitePrayer: true } }));
+    first.unmount();
+    const second = renderHook(() => usePersistedSettings());
+    expect(second.result.current[0].mechanicsConfigPerEncounter.yama_p3?.infinitePrayer).toBe(true);
+    second.unmount();
+  });
+
   it('drops string boolean mechanics without dropping encounter choices', () => {
     expect(
       normalizeSettings({

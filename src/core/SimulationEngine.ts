@@ -745,7 +745,11 @@ export class SimulationEngine {
       };
     }
 
-    if (result.prayerPointsDelta !== undefined) {
+    // Infinite Prayer ignores a drain but keeps a restore; the hook's other effects (a lockout, say) still apply.
+    if (
+      result.prayerPointsDelta !== undefined &&
+      !(this.mechanicsConfig.infinitePrayer && result.prayerPointsDelta < 0)
+    ) {
       const player = this.player();
       const previousPoints = player.prayerState.points;
       player.prayerState = {
@@ -1987,15 +1991,20 @@ export class SimulationEngine {
             : undefined,
         }
       : undefined;
-    const prayerResult = tickPrayerDrain(
-      player.prayerState,
-      player.equipmentStats.prayer,
-      nextTick,
-      prayerDrainModifiers,
-    );
-    player.prayerState = prayerResult.state;
-    if (prayerResult.drained) {
-      this.finalizePrayerDepletion(nextTick);
+    if (this.mechanicsConfig.infinitePrayer) {
+      // Refilled each tick like Infinite Special Attack, so switching it on mid-fight tops the points up.
+      player.prayerState = { ...player.prayerState, points: player.prayerState.maxPoints };
+    } else {
+      const prayerResult = tickPrayerDrain(
+        player.prayerState,
+        player.equipmentStats.prayer,
+        nextTick,
+        prayerDrainModifiers,
+      );
+      player.prayerState = prayerResult.state;
+      if (prayerResult.drained) {
+        this.finalizePrayerDepletion(nextTick);
+      }
     }
 
     // Re-read the ring every tick rather than on equip alone: a mid-fight inventory switch changes
@@ -3888,6 +3897,11 @@ export class SimulationEngine {
     player.vitals.hp = Math.min(maxHp, hp + heal);
 
     this.finalizePrayerDepletion(tick);
+    // Infinite Prayer keeps the points; the heal and the prayers going dark still apply, which is
+    // also what stops it proccing again on the next hit.
+    if (this.mechanicsConfig.infinitePrayer) {
+      player.prayerState = { ...player.prayerState, points: player.prayerState.maxPoints };
+    }
 
     this.tickEvents.setTick(tick);
     this.tickEvents.emit({ type: 'player_graphic_applied', spotAnimId: REDEMPTION_SPOTANIM_ID });
