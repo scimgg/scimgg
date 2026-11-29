@@ -30,6 +30,13 @@ export function getPoweredStaffBaseMaxHit(weaponId: number | undefined, magicLev
       return 39;
     case 31113:
       return Math.max(1, Math.floor(magicLevel / 3) - 6);
+    // Zorya's tome: floor(Magic / 3) - 10, 18 at its 85 Magic requirement (/w/Zorya's_tome § Maximum hit).
+    case 34725:
+      return Math.floor(magicLevel / 3) - 10;
+    // Dawnbringer: the Trident of the swamp's formula halved and floored, "at least 2, even when
+    // reduced to 0 magic" (/w/Dawnbringer § Maximum hit, rev 15235020).
+    case 22516:
+      return Math.max(2, Math.floor((Math.floor(magicLevel / 3) - 2) / 2));
     default:
       return undefined;
   }

@@ -48,6 +48,7 @@ vi.mock('../../weaponCombatData', async (importOriginal) => ({
   getPoweredStaffBaseMaxHit: (await importOriginal<typeof import('../../weaponCombatData')>())
     .getPoweredStaffBaseMaxHit,
   getPlayerEffectiveCombatParams: mockGetPlayerEffectiveCombatParams,
+  getSpellCastSpeed: (await importOriginal<typeof import('../../weaponCombatData')>()).getSpellCastSpeed,
   getHitDelayModel: () => 'melee',
   getProjectileTiming: () => null,
   getFormulaStyle: mockGetFormulaStyle,
@@ -2837,5 +2838,123 @@ describe('special attack target eligibility', () => {
 
     expect(player.specialAttack.energy).toBe(100);
     expect(npc.debuffs?.boundUntilTick).toBeUndefined();
+  });
+});
+
+describe('processPlayerAutoAttack — staff passives', () => {
+  const certain = { ...FIRST_PARTY_TARGET_STATS, alwaysAccuratePlayerHit: true, alwaysMaximumPlayerHit: true };
+  const SANGUINESTI = 22323;
+  const TWINFLAME = 30634;
+
+  function castWith(weapon: number, npcOverrides: Partial<NpcActor> = {}) {
+    const npc = makeNpc({ id: 'target', position: [31, 28], previousPosition: [31, 28], size: 1, ...npcOverrides });
+    const world = makeMultiNpcWorld(10, [npc]);
+    const player = getRequiredPlayer(world);
+    player.equipment = { weapon };
+    mockGetFormulaStyle.mockReturnValue('magic');
+    mockFormulaStyleToDamageType.mockReturnValue('magic');
+    mockFormulaStyleToAttackKind.mockReturnValue('magic_fire');
+    const deps = makeDeps(world, new CombatSystem());
+    deps.random = () => 0;
+    deps.tickEvents.setTick(10);
+    return { npc, world, player, deps };
+  }
+
+  function autocast(name: string): AutocastSpellInfo {
+    return { name, icon: '', spellbook: 'standard', attackRange: 10 };
+  }
+
+  it("heals half the Sanguinesti staff's leeched cast, its +8 included, on the cast tick", () => {
+    const { player, deps, world } = castWith(SANGUINESTI, { formulaStats: certain });
+    player.vitals.hp = 20;
+    player.stats.hitpoints.current = 20;
+    mockHitDelayFromEndTime.mockReturnValue(2);
+    mockCalculateHitDelay.mockReturnValue(2);
+
+    processPlayerAutoAttack(player, deps);
+
+    // 99 Magic: max hit 33, so the proc's 41 heals 20 while the cast is still airborne.
+    expect(world.pendingHits.map((hit) => hit.rolledDamage)).toEqual([41]);
+    expect({ hp: player.vitals.hp, mirrored: player.stats.hitpoints.current }).toEqual({ hp: 40, mirrored: 40 });
+    expect(deps.tickEvents.flush()).toContainEqual(
+      expect.objectContaining({ type: 'npc_graphic_applied', targetId: 'target', spotAnimId: 1542, height: 92 }),
+    );
+  });
+
+  it('does not leech a spellbook spell cast with the Sanguinesti staff', () => {
+    const { player, deps, world } = castWith(SANGUINESTI, { formulaStats: certain });
+    player.vitals.hp = 20;
+    player.stats.hitpoints.current = 20;
+    mockResolveActiveSpell.mockReturnValue(autocast('Fire Bolt'));
+    deps.combatSupplies = {
+      ...deps.combatSupplies,
+      runePouch: { kind: 'standard', slots: [{ id: RUNE.air }, { id: RUNE.fire }, { id: RUNE.chaos }] },
+    };
+    mockHitDelayFromEndTime.mockReturnValue(2);
+    mockCalculateHitDelay.mockReturnValue(2);
+
+    processPlayerAutoAttack(player, deps);
+
+    expect(world.pendingHits).toHaveLength(1);
+    expect(player.vitals.hp).toBe(20);
+  });
+
+  it('fires the Twinflame second spell a tick later for 40% of the first, without its XP', () => {
+    const { player, deps, world } = castWith(TWINFLAME, { formulaStats: certain });
+    mockResolveActiveSpell.mockReturnValue(autocast('Fire Wave'));
+    deps.combatSupplies = {
+      ...deps.combatSupplies,
+      runePouch: { kind: 'standard', slots: [{ id: RUNE.air }, { id: RUNE.blood }, null] },
+    };
+    mockHitDelayFromEndTime.mockReturnValue(2);
+
+    processPlayerAutoAttack(player, deps);
+
+    const hits = [...world.pendingHits].sort((a, b) => a.impactTick - b.impactTick);
+    expect(hits.map((hit) => hit.impactTick - 10)).toEqual([2, 3]);
+    // Fire Wave's 20 at 99 Magic, +10% damage: 22, then floor(22 * 2/5) = 8.
+    expect(hits.map((hit) => hit.rolledDamage)).toEqual([22, 8]);
+    const drop = deps.tickEvents.flush().find((event) => event.type === 'xp_drop');
+    // Only the first spell's 22 earns XP.
+    expect(drop).toMatchObject({
+      predictedHit: 22,
+      skills: [
+        { skill: 'magic', amount: 44 },
+        { skill: 'hitpoints', amount: 29 },
+      ],
+    });
+  });
+
+  it('autocasts the Twinflame staff into the spell its target is weak to, when it can cast it', () => {
+    const weakToFire = { ...certain, elementalWeakness: { element: 'fire' as const, percent: 50 } };
+    const { player, deps } = castWith(TWINFLAME, { formulaStats: weakToFire });
+    mockResolveActiveSpell.mockReturnValue(autocast('Water Wave'));
+    deps.combatSupplies = {
+      ...deps.combatSupplies,
+      runePouch: { kind: 'standard', slots: [{ id: RUNE.air }, { id: RUNE.blood }, null] },
+    };
+
+    processPlayerAutoAttack(player, deps);
+    expect(launchedAttack(deps)).toMatchObject({ spellId: 'Fire Wave' });
+
+    // Fire Wave needs 75 Magic: below it, the selected Water Wave is cast.
+    const low = castWith(TWINFLAME, { formulaStats: weakToFire });
+    low.player.stats.magic.current = 74;
+    low.deps.combatSupplies = deps.combatSupplies;
+    processPlayerAutoAttack(low.player, low.deps);
+    expect(launchedAttack(low.deps)).toMatchObject({ spellId: 'Water Wave' });
+  });
+
+  it('keeps a manual Twinflame cast as chosen against a weakness', () => {
+    const weakToFire = { ...certain, elementalWeakness: { element: 'fire' as const, percent: 50 } };
+    const { player, deps } = castWith(TWINFLAME, { formulaStats: weakToFire });
+    player.manualCastSpell = 'Water Wave';
+    deps.combatSupplies = {
+      ...deps.combatSupplies,
+      runePouch: { kind: 'standard', slots: [{ id: RUNE.air }, { id: RUNE.blood }, null] },
+    };
+
+    processPlayerAutoAttack(player, deps);
+    expect(launchedAttack(deps)).toMatchObject({ spellId: 'Water Wave' });
   });
 });

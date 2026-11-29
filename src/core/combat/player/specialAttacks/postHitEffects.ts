@@ -1,4 +1,4 @@
-import { isNpcFreezeImmune, type NpcActor, setNpcDefenceDrain } from '../../../actors/NpcActor';
+import { isNpcBound, isNpcFreezeImmune, type NpcActor, setNpcDefenceDrain } from '../../../actors/NpcActor';
 import type { PlayerActor } from '../../../actors/PlayerActor';
 import { layBurnStack } from '../../burnStacks';
 import { applyNpcPoison } from '../../npcPoison';
@@ -45,6 +45,7 @@ export function appliesOnAccurateHit(effect: SpecialAttackEffect): boolean {
 export function isStatDrainEffect(effect: SpecialAttackEffect): boolean {
   return (
     effect.effect === 'drain_defence' ||
+    effect.effect === 'drain_defence_by_magic' ||
     effect.effect === 'drain_magic' ||
     effect.effect === 'drain_attack' ||
     effect.effect === 'weaken' ||
@@ -117,6 +118,7 @@ function applyEffects(
         break;
       }
       case 'drain_defence': {
+        if (effect.onlyFromBaseLevel === true && (target.debuffs.defenceDrain ?? 0) > 0) break;
         if (effect.flat) {
           setNpcDefenceDrain(target, (target.debuffs.defenceDrain ?? 0) + damage);
         } else if (effect.percent) {
@@ -127,6 +129,15 @@ function applyEffects(
           );
           setNpcDefenceDrain(target, (target.debuffs.defenceDrain ?? 0) + drain);
         }
+        break;
+      }
+      case 'drain_defence_by_magic': {
+        // The planner's `defenceDrainBetweenHits` assumes this exact amount for a later hit's roll.
+        const magic = Math.max(0, (target.formulaStats?.levels.magic ?? 1) - (target.debuffs.magicDrain ?? 0));
+        const drain = Math.floor(
+          (magic * effect.targetMagicLevelRatio.numerator) / effect.targetMagicLevelRatio.denominator,
+        );
+        setNpcDefenceDrain(target, (target.debuffs.defenceDrain ?? 0) + drain);
         break;
       }
       case 'drain_magic': {
@@ -174,6 +185,13 @@ function applyEffects(
         const overlaps = existingUntil !== undefined && (existingFrom ?? 0) <= until && from <= existingUntil;
         target.debuffs.boundFromTick = overlaps ? Math.min(existingFrom ?? 0, from) : from;
         target.debuffs.boundUntilTick = overlaps ? Math.max(existingUntil, until) : until;
+        break;
+      }
+      case 'unbind': {
+        // Ends a bind that holds the target now, on this tick, so the shared freeze immunity runs
+        // from here as it would from a natural thaw (a simulator policy: the wiki names no immunity
+        // for Break Shackles). A bind reserved for a later tick is not yet active and is left alone.
+        if (isNpcBound(target, tick)) target.debuffs.boundUntilTick = tick;
         break;
       }
       case 'burn': {

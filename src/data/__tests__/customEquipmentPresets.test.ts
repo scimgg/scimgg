@@ -305,7 +305,7 @@ describe('gear catalog verification', () => {
   });
 
   it('rejects a weapon that clears all three checks but that nobody has verified', () => {
-    expect(weapon(23987).verified).toBe(false); // Crystal halberd
+    expect(weapon(3202).verified).toBe(false); // Rune halberd
   });
 
   it('verifies every non-weapon slot with first-party equipment support', () => {

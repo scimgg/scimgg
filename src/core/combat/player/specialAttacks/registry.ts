@@ -1,6 +1,7 @@
 import { getEquipmentCombatBaseId } from '../../../../data/equipmentCombatFamilies';
 import { SpotAnimID } from '../../../../rs/config/spotanimtype/SpotAnimID';
-import type { SpecialAttackDef, SpecialAttackRegistry } from './types';
+import { BLUE_MOON_ARMOUR } from '../blueMoonSet';
+import type { SpecialAttackDef, SpecialAttackEffect, SpecialAttackRegistry } from './types';
 
 const ELDER_MAUL_SPECIAL_ATTACK = {
   energyCost: 50,
@@ -31,6 +32,28 @@ const BINDING_TENTACLE = {
     { effect: 'freeze', durationTicks: 8 },
     { effect: 'poison', severity: 4, chancePercent: 50 },
   ],
+} satisfies SpecialAttackDef;
+
+const DIVISION_DRAIN = {
+  effect: 'drain_defence_by_magic',
+  targetMagicLevelRatio: { numerator: 1, denominator: 8 },
+} as const satisfies SpecialAttackEffect;
+
+const SOULREAPER_AXE_BEHEAD = { energyCost: 0, animationId: 10173, graphicId: 2430 } satisfies SpecialAttackDef;
+
+const PUNCTURE = {
+  energyCost: 25,
+  defenceStyle: 'melee_slash',
+  animationId: 1062,
+  graphicId: 252,
+  graphicHeight: 96,
+} satisfies SpecialAttackDef;
+
+const BACKSTAB = {
+  energyCost: 75,
+  animationId: 4198,
+  graphicId: 704,
+  postHitEffects: [{ effect: 'drain_defence', flat: true, onlyFromBaseLevel: true }],
 } satisfies SpecialAttackDef;
 
 const VOIDWAKER_SPECIAL = {
@@ -66,15 +89,24 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   24144: { energyCost: 100, instantEffect: 'powerOfDeath' },
   12006: BINDING_TENTACLE,
   26484: BINDING_TENTACLE,
-  // DRAGON_CLAWS
+  // DRAGON_CLAWS — Slice and Dice's graphic starts 10 cycles after the swing: observed in game
+  // (community encounter recordings), 21 of 21 specials in 2 recordings.
   13652: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
     isMultiHit: true,
     animationId: 7514,
     graphicId: 1171, // Slice and Dice spec graphic
+    graphicDelayCycles: 10,
   },
-  20784: { defenceStyle: 'melee_slash', energyCost: 50, isMultiHit: true, animationId: 7514, graphicId: 1171 },
+  20784: {
+    defenceStyle: 'melee_slash',
+    energyCost: 50,
+    isMultiHit: true,
+    animationId: 7514,
+    graphicId: 1171,
+    graphicDelayCycles: 10,
+  },
 
   // SARADOMIN_GODSWORD
   11806: {
@@ -87,10 +119,15 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
       { effect: 'restore_prayer', percentOfDamage: 25 },
     ],
   },
+  // The four ornate godswords swing their own special clip: "The special attacks of the four
+  // godswords' ornate versions now show the ornate graphic of the sword during the animations"
+  // (/w/Saradomin_godsword_(or) § Changes, 24 August 2017, rev 15373595), RuneLite gameval AnimationID
+  // {SGS,ZGS,BGS,AGS}_SPECIAL_ORNATE_PLAYER. Observed in game (community encounter recordings) for the
+  // Saradomin (6 of 6, one recording) and Zamorak (4 of 4 in 4) ornaments.
   20372: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
-    animationId: 7640,
+    animationId: 7641,
     graphicId: 1209, // Healing Blade spec graphic
     postHitEffects: [
       { effect: 'heal_hp', percentOfDamage: 50 },
@@ -98,17 +135,20 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     ],
   },
 
-  // BANDOS_GODSWORD
+  // BANDOS_GODSWORD — Warstrike. RuneLite gameval (runelite-api/src/main/java/net/runelite/api/gameval/
+  // SpotanimID.java, commit 31bc6440d20f26b0df355491bf03e6b20d78d77e) DH_SWORD_UPDATE_BANDOS_SPECIAL_SPOTANIM = 1212.
   11804: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
     animationId: 7642,
+    graphicId: 1212,
     postHitEffects: [{ effect: 'drain_defence', flat: true }],
   },
   20370: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
-    animationId: 7642,
+    animationId: 7643,
+    graphicId: 1212,
     postHitEffects: [{ effect: 'drain_defence', flat: true }],
   },
 
@@ -119,7 +159,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     animationId: 7644,
     graphicId: 1211,
   },
-  20368: { defenceStyle: 'melee_slash', energyCost: 50, animationId: 7644, graphicId: 1211 },
+  20368: { defenceStyle: 'melee_slash', energyCost: 50, animationId: 7645, graphicId: 1211 },
 
   // ZAMORAK_GODSWORD
   11808: {
@@ -133,7 +173,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   20374: {
     defenceStyle: 'melee_slash',
     energyCost: 50,
-    animationId: 7638,
+    animationId: 7639,
     graphicId: 1210,
     postHitEffects: [{ effect: 'freeze', durationTicks: 32 }],
   },
@@ -178,6 +218,27 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
 
   // VOIDWAKER
   27690: VOIDWAKER_SPECIAL,
+
+  // BLUE_MOON_SPEAR — Break Shackles: 50% energy, the full Blue Moon set required (/w/Blue_Moon_spear
+  // § Special attack, rev 15355018). "After dealing damage, the binding effects are removed from the
+  // target" (/w/Special_attacks, rev 15410960); its bind-scaled accuracy and damage are in
+  // `playerAttackProfileSelection.ts`. A melee special: it "uses the Fend animation", which is the
+  // spear's crush clip (`weaponAnimations.ts`). No public source names a graphic or sound for it.
+  // docs/research/blue-moon-spear.md.
+  28988: {
+    energyCost: 50,
+    requiredEquipment: BLUE_MOON_ARMOUR,
+    meleeOnly: true,
+    animationId: 1710,
+    postHitEffects: [{ effect: 'unbind' }],
+  },
+
+  // DAWNBRINGER — Pulsate: 35% energy, a guaranteed 75-150 that gear, prayer and Magic do not move
+  // (/w/Dawnbringer § Special attack, rev 15235020; /w/Special_attacks, rev 15410960). Observed in game
+  // (community encounter recordings): 1167 on 17/17 Pulsates and a 35% drop on all 6 whose energy is
+  // visible. Its 1546 cast graphic is the special's visuals in `weaponCombatVisuals.ts`, which a
+  // registry graphic would replace at height 0. docs/research/dawnbringer.md.
+  22516: { energyCost: 35, guaranteedHit: true, animationId: 1167 },
 
   // SCORCHING_BOW — "Scorching shackles"
   //
@@ -230,8 +291,62 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     ],
   },
 
+  // ARKAN_BLADE — Flames of Ralos: 30% energy, rolls against slash (/w/Special_attacks rev 15410960;
+  // /w/Arkan_blade rev 15255954). Observed in game (community encounter recordings): all 68 specials
+  // play 12297 (gameval VMQ4_ARKAN_BLADE_SPECIAL), and 33 of the 34 whose energy is visible drop 30%.
+  // Every one draws 3337, VMQ4_ARKAN_BLADE_SPECIAL_SPOTANIM_F, but every wielder seen is body type B.
+  // The player here is always body type A, so it draws the unsuffixed 3336, which no recording shows.
+  // A strong burn on a hit that deals damage (/w/Arkan_blade). Ten pulses one period apart
+  // (/w/Burn rev 15410099) is not what plays: each fresh burn seen splats on the special's own impact
+  // tick and then every four ticks, eleven splats in all (seven specials on a target that outlived the
+  // burn, each exactly 11). The recordings win, as the Scorching bow's six-splat burn above does.
+  // docs/research/arkan-blade.md.
+  30955: {
+    energyCost: 30,
+    defenceStyle: 'melee_slash',
+    animationId: 12297,
+    graphicId: 3336,
+    postHitEffects: [{ effect: 'burn', firstPulseDelayTicks: 0, pulses: 11, severity: 'strong' }],
+  },
+
   // Armadyl crossbow: the ordinary reload clip on the special too (weapon sweep capture, tick 1024).
+  // Armadyl Eye: 50% energy (/w/Armadyl_crossbow § Special attack, rev 15403140); its doubled
+  // accuracy and bolt chance are in `playerAttackProfileSelection.ts`.
   11785: { energyCost: 50, animationId: 7552 },
+  // ZORYAS_TOME — Zorya's flow: 50% energy; its accuracy, damage and buff are in
+  // `playerAttackProfileSelection.ts` and `zoryasFlow.ts` (/w/Zorya's_tome § Special attack, rev
+  // 15405627), and "The initial hit of Zorya's Flow does not benefit from the +2 attack range of the
+  // Longrange attack style" (the page's bug note, which also covers a special cast while empowered).
+  // TFA_HUMAN_ZORYA_TOME_SPECIAL_ATTACK (RuneLite gameval, commit 31bc6440); observed in game (community
+  // encounter recordings) on 27 specials, the local player's one dropping 50%. Its graphic and
+  // projectile are Zorya's flow's visuals in `weaponCombatVisuals.ts`.
+  // The special itself takes the tome's 3 ticks: observed in game (community encounter recordings),
+  // the next cast comes 3 ticks later after 21 of 27 specials and never sooner. That it keeps 3 ticks
+  // while buffed is a simulator reading (`zoryasFlow.ts`).
+  34725: { energyCost: 50, animationId: 15140, attackSpeedOverride: 3, withoutLongrangeRange: true },
+  // Zaryte crossbow: Evoke, 75% energy (/w/Zaryte_crossbow § Special attack, rev 15382611). No public
+  // source names a special player animation, so the ordinary shot's plays.
+  26374: { energyCost: 75 },
+  // Tonalztics of Ralos: Division, 50% energy; each damaging hit lowers Defence by 1/8 of the target's
+  // Magic level (/w/Tonalztics_of_Ralos § Special attack, rev 15368852: "12.5%" since 22 July 2026).
+  // Animation and player graphic: RuneLite gameval AnimationID.HUMAN_GLAIVE_RALOS01_CHARGED_SPECIAL and
+  // SpotanimID.VFX_GLAIVE_CHARGED_SPECIAL (commit 31bc6440); the graphic's sequence carries the
+  // special's sounds as cache frame sounds. Only the charged glaive is offered.
+  28922: { energyCost: 50, animationId: 10914, graphicId: 2725, postHitEffects: [DIVISION_DRAIN] },
+
+  // Webweaver bow: Swarm, 50% energy, four hits that "can inflict poison, starting at four damage"
+  // (/w/Webweaver_bow § Special attack, rev 15309891); its damage is `playerAttackProfileSelection.ts`'s.
+  // Severity 20 starts at 4 (/w/Poison § Weapon poisoning, rev 15409179). The wiki gives no chance, so
+  // each damaging hit takes the page's ranged one, "1/8 for ranged" (Mod Ash), a simulator policy.
+  // Visuals: RuneLite gameval AnimationID.HUMAN_SPECIAL01_WEBWEAVER = 9964 and
+  // SpotanimID.FX_WEBWEAVER01_LAUNCH_SPOTANIM = 2354 (commit 31bc6440); observed in game (community
+  // encounter recordings) on 7/7 specs, the graphic at height 0, with no projectile and no sound.
+  27655: {
+    energyCost: 50,
+    animationId: 9964,
+    graphicId: 2354,
+    postHitEffects: [{ effect: 'poison', severity: 20, chancePercent: 12.5 }],
+  },
 
   12926: {
     energyCost: 50,
@@ -241,11 +356,30 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     launchHeal: { percentOfDamage: 50, minimumHeal: 0 },
   },
 
-  // DRAGON_DAGGER
-  1215: { defenceStyle: 'melee_slash', animationId: 1062 },
-  1231: { defenceStyle: 'melee_slash', animationId: 1062 },
-  5680: { defenceStyle: 'melee_slash', animationId: 1062 },
-  5698: { defenceStyle: 'melee_slash', animationId: 1062 },
+  // DRAGON_DAGGER — Puncture: 25% energy (/w/Dragon_dagger § Special attack, rev 15182980). Player graphic:
+  // RuneLite gameval SpotanimID.SP_ATTACK_PUNCTURE_SPOTANIM = 252 (commit 31bc6440), at height 96: observed
+  // in game (community encounter recordings), 25 of 25 Punctures (the (p++), one recording).
+  1215: PUNCTURE,
+  1231: PUNCTURE,
+  5680: PUNCTURE,
+  5698: PUNCTURE,
+
+  // BONE_DAGGER — Backstab, 75% energy (/w/Bone_dagger § Special attack, rev 15320268), on every
+  // variant. Observed in game (community encounter recordings): 3/3 specials of the (p) drop 75%, play
+  // 4198 (gameval DTTD_PLAYER_STAB_BONE_DAGGER) and graphic 704 (DTTD_DAGGER_SP_ATTACK_SPOTANIM) on the
+  // player at height 0. It lowers Defence by the damage dealt, only from an undrained level; its
+  // accuracy is in `playerAttackProfileSelection.ts`. docs/research/bone-and-dragon-daggers.md.
+  8872: BACKSTAB,
+  8874: BACKSTAB,
+  8876: BACKSTAB,
+  8878: BACKSTAB,
+
+  // CRIMSON_KISTEN — Brutal Swing, 50% energy, rolls against crush (/w/Crimson_kisten, rev 15396945;
+  // /w/Special_attacks, rev 15410960). Observed in game (community encounter recordings): 18/18 of the
+  // recording player's specials play 14255 (gameval HUMAN_WEAPONS_CRIMSON_KISTEN_SPECIAL), 16 with
+  // graphic 3908 (VFX_CRIMSON_KISTEN_SPECIAL) at height 0, and 17 drop 50%. Its four accuracy rolls are
+  // in `playerAttackProfileSelection.ts`. docs/research/crimson-kisten.md.
+  33631: { energyCost: 50, defenceStyle: 'melee_crush', animationId: 14255, graphicId: 3908 },
 
   // ABYSSAL_DAGGER
   13265: { defenceStyle: 'melee_slash', animationId: 3300 },
@@ -276,12 +410,15 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // DRAGON_BATTLEAXE
   1377: { animationId: 1056 },
 
-  // DRAGON_HALBERD
-  3204: { defenceStyle: 'melee_slash', animationId: 1203 },
+  // DRAGON_HALBERD — Sweep: 30% energy (/w/Dragon_halberd § Special attack, rev 15395372). Its hits
+  // and area: `halberdSweep.ts`; its sweep graphic: `getMeleeSweep`.
+  3204: { energyCost: 30, defenceStyle: 'melee_slash', animationId: 1203 },
 
-  // CRYSTAL_HALBERD
-  23987: { defenceStyle: 'melee_slash', animationId: 1203 },
-  23986: { defenceStyle: 'melee_slash', animationId: 1203 },
+  // CRYSTAL_HALBERD — the dragon halberd's Sweep, "consuming 30%" (/w/Crystal_halberd § Special attack,
+  // rev 15414704).
+  23987: { energyCost: 30, defenceStyle: 'melee_slash', animationId: 1203 },
+  // CRYSTAL_HALBERD_2500, the new one. (This row was 23986, an inactive crystal bow placeholder.)
+  24125: { energyCost: 30, defenceStyle: 'melee_slash', animationId: 1203 },
 
   // SHOVE — dragon spear, Zamorakian spear, Zamorakian hasta.
   // Explicit 25% avoids the registry default of 50% (wiki, Zamorakian hasta § Special attack).
@@ -362,7 +499,10 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
 
   // SOULREAPER_AXE — Behead: free, usable at any energy, spends the soul stacks
   // (/w/Soulreaper_axe). `ancient_axe_special` with its spotanim on the player (CAPTURE tick 473).
-  28338: { energyCost: 0, animationId: 10173, graphicId: 2430 },
+  28338: SOULREAPER_AXE_BEHEAD,
+  // The (o) kit's own "Behead (o)" (/w/Soulreaper_axe_(o), rev 15273151): RuneLite gameval
+  // SpotanimID.ANCIENT_AXE_SPECIAL_SPOTANIM_ORN = 4008 (commit 31bc6440).
+  33335: { ...SOULREAPER_AXE_BEHEAD, graphicId: 4008 },
 
   // VESTAS_LONGSWORD
   22613: { defenceStyle: 'melee_stab', animationId: 7515 },
@@ -395,8 +535,13 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   4982: { animationId: 2062 },
 } as const;
 
+/**
+ * An exact-id entry wins over its combat family's base, so a cosmetic variant whose special draws its
+ * own graphic or clip (the Soulreaper axe (o), the ornate godswords) can say so. Such an entry must
+ * keep the base's rules.
+ */
 export function getSpecialAttackDef(weaponId: number): SpecialAttackDef | undefined {
-  const definition = SPECIAL_ATTACK_REGISTRY[getEquipmentCombatBaseId(weaponId)];
+  const definition = SPECIAL_ATTACK_REGISTRY[weaponId] ?? SPECIAL_ATTACK_REGISTRY[getEquipmentCombatBaseId(weaponId)];
   return definition !== undefined && weaponId === 28688 ? { ...definition, animationId: 10656 } : definition;
 }
 

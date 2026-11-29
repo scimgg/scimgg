@@ -7,7 +7,12 @@ import {
   ITEM_WEAPON_CATEGORY,
 } from '../../../types/attackStyles';
 import { calculateHitDelay } from '../hitDelay';
-import { getFormulaStyle, getHitDelayModel, getPlayerEffectiveCombatParams } from '../weaponCombatData';
+import {
+  getFormulaStyle,
+  getHitDelayModel,
+  getPlayerEffectiveCombatParams,
+  getSpellCastSpeed,
+} from '../weaponCombatData';
 
 const PURGING_STAFF = 29594;
 const DRAGON_SCIMITAR = 4587;
@@ -128,6 +133,31 @@ describe('Autocast attack speed', () => {
   it('Purging Staff Bash → weapon base speed (4)', () => {
     const params = getPlayerEffectiveCombatParams(makePlayer(PURGING_STAFF, BASH_INDEX));
     expect(params.attackSpeed).toBe(4);
+  });
+
+  // /w/Harmonised_Nightmare_staff: 4 ticks for an autocast standard spell, 5 for anything else.
+  it.each([
+    { spellbook: 'standard', selectedSpell: 'Fire Surge', speed: 4 },
+    { spellbook: 'ancient', selectedSpell: 'Ice Barrage', speed: 5 },
+  ] as const)('Harmonised Nightmare staff autocasting $selectedSpell → $speed', ({
+    spellbook,
+    selectedSpell,
+    speed,
+  }) => {
+    const player = { ...makePlayer(24423, CASTING_INDEX), combatSupplies: { selectedSpell, spellbook } };
+    expect(getPlayerEffectiveCombatParams(player).attackSpeed).toBe(speed);
+    expect(getSpellCastSpeed(24423, spellbook, 'manual')).toBe(5);
+  });
+
+  // /w/Twinflame_staff: "an attack and cast speed of 6".
+  it('Twinflame staff casts every 6 ticks, autocast or manual', () => {
+    const player = {
+      ...makePlayer(30634, CASTING_INDEX),
+      combatSupplies: { selectedSpell: 'Fire Wave', spellbook: 'standard' as const },
+    };
+    expect(getPlayerEffectiveCombatParams(player).attackSpeed).toBe(6);
+    expect(getSpellCastSpeed(30634, 'standard', 'manual')).toBe(6);
+    expect(getSpellCastSpeed(24422, 'standard', 'autocast')).toBe(5);
   });
 });
 
@@ -353,6 +383,7 @@ describe('Default attack style index', () => {
     const expectedByCategory: Readonly<Record<string, number>> = {
       '2h_sword': 1,
       axe: 1,
+      bladed_staff: 1, // Swipe (Aggressive)
       blunt: 1,
       bludgeon: 0,
       bow: 1,
@@ -360,9 +391,11 @@ describe('Default attack style index', () => {
       chinchompa: 1, // Medium fuse (Rapid)
       claw: 1,
       crossbow: 1,
+      extending_chain_mace: 1, // Thrust (Aggressive)
       partisan: 1,
       pickaxe: 1,
       polearm: 1,
+      powered_book: 1, // Longrange
       powered_staff: 1,
       scythe: 1,
       slash_sword: 1,

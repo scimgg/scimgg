@@ -210,6 +210,19 @@ const MONSTER_FIELDS = [
 type WearCheck = (itemId: number) => boolean;
 
 /**
+ * Ids kept out of the catalog on purpose. Dharok's equipment 100/75/50/25 and 0 (helm, greataxe,
+ * platebody, platelegs; RuneLite gameval ItemID BARROWS_DHAROK_*_100 to _BROKEN): the simulator does
+ * not model Barrows degradation, so only the undegraded set (4716-4722) is offered
+ * (docs/research/dharoks-greataxe.md). The 0 copies have no equip op and would be dropped anyway.
+ * The uncharged Tonalztics of Ralos (RuneLite gameval ItemID TONALZTICS_OF_RALOS_UNCHARGED): only the
+ * charged glaive is modeled (docs/research/armadyl-zaryte-crossbows-tonalztics.md).
+ */
+const EXCLUDED_EQUIPMENT_IDS: ReadonlySet<number> = new Set([
+  4880, 4881, 4882, 4883, 4884, 4886, 4887, 4888, 4889, 4890, 4892, 4893, 4894, 4895, 4896, 4898, 4899, 4900, 4901,
+  4902, 28919,
+]);
+
+/**
  * Whether the game cache lets an item into an equipment slot. The wiki lists broken and
  * mangled copies, inactive Bounty Hunter gear, morph rings and similar on the same pages as
  * the wearable item; none of them can be equipped, and in the cache they have no worn
@@ -540,7 +553,8 @@ async function main(): Promise<void> {
   ];
 
   const { canWear, dropped } = await loadWearCheck();
-  const { records: equipment, unpairablePages, aliases } = buildEquipment(bonuses, items, canWear);
+  const keep: WearCheck = (itemId) => !EXCLUDED_EQUIPMENT_IDS.has(itemId) && canWear(itemId);
+  const { records: equipment, unpairablePages, aliases } = buildEquipment(bonuses, items, keep);
   const droppedCount = dropped.size;
   // Only the monsters the simulator can spawn: the NPC roots the cache trim follows.
   const simulatorNpcIds = collectCacheRoots(await discoverCacheUsage(REPO_ROOT)).npcs;

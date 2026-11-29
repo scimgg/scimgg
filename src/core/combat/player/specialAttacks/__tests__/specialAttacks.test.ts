@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { getEquipmentCombatBaseId } from '../../../../../data/equipmentCombatFamilies';
 import { createEmptyStats } from '../../../../../types/equipmentStats';
 import { createDefaultTimers } from '../../../../../types/playerState';
+import { ordinaryPoisonDamage } from '../../../../timers';
 import { BURN_PERIOD_TICKS } from '../../../burnStacks';
+import { hitChance } from '../../../formulas';
 import { projectFirstPartyPlayerAttack } from '../../firstPartyPlayerAttack';
 import { getSpecialAttackDef, hasSpecialAttack, SPECIAL_ATTACK_REGISTRY } from '../registry';
 import type { SpecialAttackDef, SpecialAttackEffect } from '../types';
@@ -116,6 +119,29 @@ describe('Burning claws (29577)', () => {
   });
 });
 
+describe('Arkan blade (30955) — Flames of Ralos', () => {
+  const def = getSpecialAttackDef(30955)!;
+
+  // /w/Special_attacks: 30% energy, slash defence roll. Clip 12297 and the 30% drop observed in game
+  // (community encounter recordings). SpotanimID VMQ4_ARKAN_BLADE_SPECIAL_SPOTANIM is body type A's.
+  it('costs 30%, rolls against slash, and swings its own clip and graphic', () => {
+    expect(def).toMatchObject({ energyCost: 30, defenceStyle: 'melee_slash', animationId: 12297, graphicId: 3336 });
+  });
+
+  // /w/Arkan_blade: "if the attack is successful, it will apply a strong burn". Observed in game
+  // (community encounter recordings): eleven splats, the first on the impact tick.
+  it('lays one strong burn on a successful hit only, pulsing from the impact tick', () => {
+    expect(def.postHitEffects).toEqual([{ effect: 'burn', firstPulseDelayTicks: 0, pulses: 11, severity: 'strong' }]);
+    expect(def.onFireEffects).toBeUndefined();
+  });
+
+  it('is one ordinary single hit, neither multi-hit nor guaranteed', () => {
+    expect(def.isMultiHit).toBeUndefined();
+    expect(def.guaranteedHit).toBeUndefined();
+    expect(def.styleOverride).toBeUndefined();
+  });
+});
+
 describe('Saradomin Godsword (11806)', () => {
   const def = getSpecialAttackDef(SGS)!;
 
@@ -145,6 +171,23 @@ describe('Bandos Godsword (11804)', () => {
     expect(fx).toBeDefined();
     expect(fx!.flat).toBe(true);
     expect(fx!.percent).toBeUndefined();
+  });
+  // RuneLite gameval SpotanimID.DH_SWORD_UPDATE_BANDOS_SPECIAL_SPOTANIM.
+  it('puts its own Warstrike graphic on the player, (or) included', () => {
+    expect(def).toMatchObject({ animationId: 7642, graphicId: 1212 });
+    expect(getSpecialAttackDef(20370)).toEqual({ ...def, animationId: 7643 });
+  });
+});
+
+describe('ornate godswords', () => {
+  // /w/Saradomin_godsword_(or) § Changes (24 August 2017); gameval AnimationID *_SPECIAL_ORNATE_PLAYER.
+  it.each([
+    [20368, AGS, 7645],
+    [20370, BGS, 7643],
+    [20372, SGS, 7641],
+    [20374, ZGS, 7639],
+  ])('%i swings its ornate special clip and otherwise shares %i', (ornate, base, animationId) => {
+    expect(getSpecialAttackDef(ornate)).toEqual({ ...getSpecialAttackDef(base), animationId });
   });
 });
 
@@ -488,10 +531,81 @@ describe('integration invariants', () => {
     }
   });
 
-  it('soulreaper axe Behead is free and shared with the (o) variant', () => {
+  it('soulreaper axe Behead is free and shared with the (o) variant, which draws its own graphic', () => {
     // The soulreaper/fang/warhammer capture, tick 473.
     expect(getSpecialAttackDef(SOULREAPER_AXE)).toMatchObject({ energyCost: 0, animationId: 10173, graphicId: 2430 });
-    expect(getSpecialAttackDef(33335)).toEqual(getSpecialAttackDef(SOULREAPER_AXE));
+    // RuneLite gameval SpotanimID.ANCIENT_AXE_SPECIAL_SPOTANIM_ORN; /w/Soulreaper_axe_(o) "Behead (o)".
+    expect(getSpecialAttackDef(33335)).toEqual({ ...getSpecialAttackDef(SOULREAPER_AXE), graphicId: 4008 });
+  });
+
+  it('keeps every cosmetic variant entry on its base rules, differing at most in presentation', () => {
+    for (const [key, def] of Object.entries(SPECIAL_ATTACK_REGISTRY)) {
+      const baseId = getEquipmentCombatBaseId(Number(key));
+      const base = SPECIAL_ATTACK_REGISTRY[baseId];
+      if (baseId === Number(key) || base === undefined) continue;
+      const { animationId: _a, graphicId: _g, graphicHeight: _h, graphicDelayCycles: _d, ...rules } = def;
+      const { animationId: _ba, graphicId: _bg, graphicHeight: _bh, graphicDelayCycles: _bd, ...baseRules } = base;
+      expect(rules, key).toEqual(baseRules);
+    }
+  });
+});
+
+describe('Dragon dagger — Puncture', () => {
+  // /w/Dragon_dagger § Special attack: 25%; RuneLite gameval SpotanimID.SP_ATTACK_PUNCTURE_SPOTANIM,
+  // at the height observed in game (community encounter recordings).
+  it.each([1215, 1231, 5680, 5698])('%i costs 25% and puts Puncture graphic 252 on the player', (weaponId) => {
+    expect(getSpecialAttackDef(weaponId)).toMatchObject({
+      energyCost: 25,
+      defenceStyle: 'melee_slash',
+      animationId: 1062,
+      graphicId: 252,
+      graphicHeight: 96,
+    });
+  });
+});
+
+describe('Bone daggers — Backstab', () => {
+  // /w/Bone_dagger: 75%, a Defence drain by the damage dealt, only from an undrained level. Observed in
+  // game (community encounter recordings): 4198 with graphic 704 at height 0.
+  it.each([8872, 8874, 8876, 8878])('%i costs 75%, plays 4198 with graphic 704 and drains by damage', (weaponId) => {
+    const def = getSpecialAttackDef(weaponId);
+    expect(def).toMatchObject({ energyCost: 75, animationId: 4198, graphicId: 704 });
+    expect(def?.graphicHeight).toBeUndefined();
+    expect(def?.defenceStyle).toBeUndefined();
+    expect(def?.postHitEffects).toEqual([{ effect: 'drain_defence', flat: true, onlyFromBaseLevel: true }]);
+  });
+});
+
+describe('Crimson kisten — Brutal Swing', () => {
+  // /w/Crimson_kisten and /w/Special_attacks: 50%, against crush. Observed in game (community encounter
+  // recordings): 14255 with graphic 3908 at height 0.
+  it('costs 50%, rolls against crush and plays 14255 with graphic 3908', () => {
+    expect(getSpecialAttackDef(33631)).toEqual({
+      energyCost: 50,
+      defenceStyle: 'melee_crush',
+      animationId: 14255,
+      graphicId: 3908,
+    });
+  });
+});
+
+describe('Dragon claws — Slice and Dice graphic', () => {
+  // Observed in game (community encounter recordings): 10 cycles after the swing, at height 0.
+  it.each([DRAGON_CLAWS, 20784])('%i starts 1171 ten cycles after the swing', (weaponId) => {
+    expect(getSpecialAttackDef(weaponId)).toMatchObject({ graphicId: 1171, graphicDelayCycles: 10 });
+    expect(getSpecialAttackDef(weaponId)?.graphicHeight).toBeUndefined();
+  });
+});
+
+describe('Halberds — Sweep', () => {
+  // /w/Dragon_halberd and /w/Crystal_halberd § Special attack: 30%.
+  it.each([3204, 28049, 23987, 24125])('%i costs 30%', (weaponId) => {
+    expect(getSpecialAttackDef(weaponId)).toMatchObject({ energyCost: 30, animationId: 1203 });
+  });
+
+  it('gives no special to the inactive crystal halberd or the inactive crystal bow placeholder', () => {
+    expect(getSpecialAttackDef(23989)).toBeUndefined();
+    expect(getSpecialAttackDef(23986)).toBeUndefined();
   });
 });
 
@@ -509,6 +623,7 @@ describe('special attack defence rolls', () => {
     [1215, 'melee_slash'], // dragon dagger, a stab weapon whose special rolls against slash
     [13265, 'melee_slash'], // abyssal dagger
     [26219, 'melee_stab'], // Osmumten's fang
+    [30955, 'melee_slash'], // Arkan blade (rev 15410960)
   ] as const)('%i always rolls against %s', (weaponId, style) => {
     expect(getSpecialAttackDef(weaponId)?.defenceStyle).toBe(style);
   });
@@ -561,6 +676,7 @@ describe('special attack defence rolls', () => {
       defence: projection?.baseDefenceRoll,
       baseMaxHit: projection?.baseMaxHit,
       maxHit: projection?.profileMaxHit,
+      accuracy: projection?.accuracy,
     };
   }
 
@@ -582,5 +698,59 @@ describe('special attack defence rolls', () => {
     // Defence roll = (defence level + 9) * (style bonus + 64).
     expect(claws.defence).toBe((100 + 9) * (10 + 64));
     expect(burning.defence).toBe((100 + 9) * (200 + 64));
+  });
+
+  it('fires Flames of Ralos from the selected Lunge with +50% accuracy and damage, against slash', () => {
+    // /w/Arkan_blade: 50% increased accuracy and damage, rolled against slash defence. Slice and Dice
+    // is the control: the same Lunge rolls and slash defence, with ordinary accuracy and max hit.
+    const flames = lungeRolls(30955);
+    const claws = lungeRolls(DRAGON_CLAWS);
+    const defence = (100 + 9) * (10 + 64);
+    expect(flames.defence).toBe(defence);
+    expect(flames.attack).toBe(claws.attack);
+    expect(flames.accuracy).toBeCloseTo(hitChance(Math.floor(((flames.attack ?? 0) * 3) / 2), defence), 12);
+    expect(flames.baseMaxHit).toBe(claws.baseMaxHit);
+    expect(flames.maxHit).toBe(Math.floor(((flames.baseMaxHit ?? 0) * 3) / 2));
+  });
+});
+
+describe('ranged specials: Armadyl Eye, Evoke and Division', () => {
+  it('costs Armadyl Eye 50% and Evoke 75%, keeping the ordinary shot clip', () => {
+    // /w/Armadyl_crossbow and /w/Zaryte_crossbow § Special attack.
+    expect(getSpecialAttackDef(11785)).toEqual({ energyCost: 50, animationId: 7552 });
+    expect(getSpecialAttackDef(26374)).toEqual({ energyCost: 75 });
+  });
+
+  it.each([
+    // RuneLite gameval AnimationID.HUMAN_GLAIVE_RALOS01_CHARGED_SPECIAL and SpotanimID.VFX_GLAIVE_CHARGED_SPECIAL.
+    { weaponId: 28922, animationId: 10914, graphicId: 2725 },
+  ])('costs Division 50% on $weaponId and drains Defence by an eighth of Magic', ({
+    weaponId,
+    animationId,
+    graphicId,
+  }) => {
+    expect(getSpecialAttackDef(weaponId)).toEqual({
+      energyCost: 50,
+      animationId,
+      graphicId,
+      postHitEffects: [{ effect: 'drain_defence_by_magic', targetMagicLevelRatio: { numerator: 1, denominator: 8 } }],
+    });
+  });
+});
+
+describe('Webweaver bow (27655) — Swarm', () => {
+  it('costs 50%, plays its own clip and graphic, and may poison each hit from 4 damage', () => {
+    // RuneLite gameval AnimationID.HUMAN_SPECIAL01_WEBWEAVER and SpotanimID.FX_WEBWEAVER01_LAUNCH_SPOTANIM.
+    const swarm = getSpecialAttackDef(27655);
+    expect(swarm).toEqual({
+      energyCost: 50,
+      animationId: 9964,
+      graphicId: 2354,
+      postHitEffects: [{ effect: 'poison', severity: 20, chancePercent: 12.5 }],
+    });
+    const poison = swarm?.postHitEffects?.[0];
+    expect(poison?.effect === 'poison' && ordinaryPoisonDamage(poison.severity)).toBe(4);
+    // Uncharged, the bow cannot fire, so it has no special.
+    expect(hasSpecialAttack(27652)).toBe(false);
   });
 });

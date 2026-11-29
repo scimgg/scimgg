@@ -1,22 +1,27 @@
+import { getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies';
 import { getWeaponCategory } from '../../../types/attackStyles';
 import type { NpcActor } from '../../actors/NpcActor';
 import type { PlayerActor } from '../../actors/PlayerActor';
-import type { RicochetFlight } from '../../events/types';
+import type { RicochetFlight, WeaponMotion } from '../../events/types';
 import type { ResolvedAttackResources } from '../attackResources';
 import type { AttackResolution, DamageAppliedInfo } from '../CombatSystem';
+import { chebyshevDistanceToRect } from '../distance';
 import type { CombatFormulaStyle } from '../formulas';
+import { calculateProjectileEndTime } from '../hitDelay';
 import { notifyNpcOfPlayerAttack } from '../retaliation';
+import { getProjectileTiming } from '../weaponCombatData';
 import { accumulateXpDeltas, computeXpGains } from '../xp';
 import type { PendingConflictionAttack } from './confliction';
 import { updatePendingConflictionAttack } from './confliction';
 import { captureEquipmentHitEffects } from './equipmentHitEffects';
 import type { FirstPartyPlayerAttackResult } from './firstPartyPlayerAttack';
-import { BLOOD_FURY_SPOTANIM, rollBloodFury } from './onHitPassives';
+import { BLOOD_FURY_SPOTANIM, rollBloodFury, rollSanguinestiLeech, SANGUINESTI_HEAL_SPOTANIM } from './onHitPassives';
 import type { PlayerAutoAttackDeps } from './PlayerAutoAttackSystem';
 import { clearPlayerAttackIntent } from './playerAttackIntent';
 import { applyOnFireSpecialAttackEffects } from './specialAttacks/postHitEffects';
 import type { LaunchHeal, SpecialAttackDef, SpecialAttackEffect } from './specialAttacks/types';
 import { resolveSpellHitEffects, resolveSpellLaunchHeal } from './spellHitEffects';
+import { rollMeleeWeaponPoison } from './weaponPoison';
 
 export interface ResolvedSupplementalPlayerTarget {
   readonly target: NpcActor;
@@ -51,6 +56,9 @@ type PlayerAttackLaunchInput = {
   readonly onLaunchEffects?: readonly SpecialAttackEffect[];
   /** Presentation of a ricocheting shot; its hops' hits are already in the targets above. */
   readonly ricochets?: readonly RicochetFlight[];
+  readonly weaponMotion?: WeaponMotion;
+  /** Made outside the attack cooldown (Frostweaver); see `CombatSystem.processAttack`. */
+  readonly outsideCooldown?: boolean;
 };
 
 /**
@@ -74,16 +82,31 @@ function rollBranchedEffects(
   });
 }
 
-export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
-  const [firstHit, ...remainingHits] = input.hits;
+/** Whether the attack was made; `CombatSystem.processAttack` can still refuse it. */
+export function launchPlayerAttack(input: PlayerAttackLaunchInput): boolean {
   const random = input.deps.random ?? Math.random;
+  const leechDamage = rollSanguinestiLeechAtLaunch(input, random);
+  // The leech's +8 is part of the cast's damage from here on: the splat, the XP and any heal read it.
+  const hits: PlayerAttackLaunchInput['hits'] =
+    leechDamage === null
+      ? input.hits
+      : input.hits.map((hit, index) => (index === 0 ? { ...hit, damage: leechDamage } : hit));
+  const [firstHit, ...remainingHits] = hits;
   const specialPostHitEffects = input.isSpecialAttack ? input.specialAttackDef?.postHitEffects : undefined;
   // A special attack overrides the cast it was fired from, so the two never contribute effects to
   // the same swing: a spec thrown with an autocast set still resolves as the spec.
-  const rollPostHitEffects = (): readonly SpecialAttackEffect[] | undefined =>
+  const rollOwnPostHitEffects = (): readonly SpecialAttackEffect[] | undefined =>
     input.isSpecialAttack
       ? rollBranchedEffects(specialPostHitEffects, input.selectedBranchIndex, random)
       : resolveSpellHitEffects(input.spellId, random, input.player.equipment);
+  // A poisoned weapon's own roll rides every melee hitsplat, a special's included (/w/Dragon_dagger:
+  // Puncture "can occasionally stack with the poison damage").
+  const meleeWeaponId = input.formulaStyle.startsWith('melee_') ? input.player.equipment.weapon : undefined;
+  const rollPostHitEffects = (): readonly SpecialAttackEffect[] | undefined => {
+    const own = rollOwnPostHitEffects();
+    const poison = rollMeleeWeaponPoison(meleeWeaponId, random);
+    return poison === undefined ? own : [...(own ?? []), poison];
+  };
   const forcedMiss = isForcedMiss(input, input.target, firstHit);
   const supplementalLaunches = (input.supplementalTargets ?? []).map((supplemental) => ({
     ...supplemental,
@@ -119,6 +142,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
       expectedHit: input.expectedHit,
       sourceSelfDamageRatio: accuracySucceeded ? firstHit.procSelfDamageRatio : undefined,
       ...(input.ricochets === undefined ? {} : { ricochets: input.ricochets }),
+      ...(input.weaponMotion === undefined ? {} : { weaponMotion: input.weaponMotion }),
     }),
     onDamageApplied: (info: DamageAppliedInfo): void => input.deps.onDamageApplied(info),
     onAttackStarted: (): void => {
@@ -142,6 +166,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
         { hit: firstHit, landed: accuracySucceeded },
         ...remainingHits.map((hit) => ({ hit, landed: !forcedMiss && hit.accurate })),
       ]);
+      if (leechDamage !== null) healSanguinestiLeechAtLaunch(input, leechDamage);
       if (input.onLaunchEffects && input.onLaunchEffects.length > 0) {
         applyOnFireSpecialAttackEffects(
           input.player,
@@ -165,9 +190,10 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
   if (
     !input.deps.combatSystem.processAttack(input.deps.world, input.player, input.target, playerAttackBridge, {
       acceptKillTickTarget: input.manualCast,
+      outsideCooldown: input.outsideCooldown === true,
     })
   )
-    return;
+    return false;
 
   for (const supplemental of supplementalLaunches) {
     for (const [hitIndex, hit] of supplemental.hits.entries()) {
@@ -254,13 +280,14 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
   }
 
   emitPlayerAttackXp(input, [
-    { hits: input.hits, forcedMiss, hpAtLaunch: targetHpAtLaunch },
+    { hits, forcedMiss, hpAtLaunch: targetHpAtLaunch },
     ...supplementalLaunches.map((supplemental) => ({
       hits: supplemental.hits,
       forcedMiss: supplemental.forcedMisses.every(Boolean),
       hpAtLaunch: supplemental.hpAtLaunch,
     })),
   ]);
+  return true;
 }
 
 /**
@@ -291,6 +318,48 @@ function rollBloodFuryAtLaunch(
   input.player.vitals.hp = Math.min(input.player.vitals.maxHp, input.player.vitals.hp + healed);
   input.player.stats.hitpoints.current = input.player.vitals.hp;
   input.deps.tickEvents.emit({ type: 'npc_graphic_applied', targetId: input.target.id, ...BLOOD_FURY_SPOTANIM });
+}
+
+/**
+ * The Sanguinesti staff's leech, rolled once per cast off the seeded stream before the cast
+ * resolves, so the +8 rides the hit it boosts. A powered staff's own spell carries no `spellId`.
+ */
+function rollSanguinestiLeechAtLaunch(input: PlayerAttackLaunchInput, random: () => number): number | null {
+  const [firstHit] = input.hits;
+  const weaponId = input.player.equipment.weapon;
+  if (firstHit === undefined || weaponId === undefined) return null;
+  return rollSanguinestiLeech({
+    weaponBaseId: getEquipmentCombatBaseId(weaponId),
+    builtInSpell: input.spellId === undefined && firstHit.style === 'magic' && !input.isSpecialAttack,
+    landed: firstHit.accurate && !isForcedMiss(input, input.target, firstHit),
+    rolledDamage: firstHit.damage,
+    roll: random,
+  });
+}
+
+/**
+ * Heals on the cast tick, like {@link LaunchHeal}: observed in game (community encounter
+ * recordings), the player's Hitpoints rise on the cast tick of every proc below full health (12/12)
+ * and on no other cast. The graphic plays even at full health, timed to the projectile's arrival.
+ */
+function healSanguinestiLeechAtLaunch(input: PlayerAttackLaunchInput, leechDamage: number): void {
+  const healed = Math.floor(scaledOutgoingDamage(input, leechDamage) / 2);
+  input.player.vitals.hp = Math.min(input.player.vitals.maxHp, input.player.vitals.hp + healed);
+  input.player.stats.hitpoints.current = input.player.vitals.hp;
+  const timing = getProjectileTiming(input.player.equipment.weapon);
+  const distance = chebyshevDistanceToRect(
+    input.player.position[0],
+    input.player.position[1],
+    input.target.position[0],
+    input.target.position[1],
+    input.target.size,
+  );
+  input.deps.tickEvents.emit({
+    type: 'npc_graphic_applied',
+    targetId: input.target.id,
+    ...SANGUINESTI_HEAL_SPOTANIM,
+    ...(timing === undefined ? {} : { delayCycles: calculateProjectileEndTime(timing, distance) }),
+  });
 }
 
 /** A hit's rolled damage scaled exactly as the hit itself will be when it lands. */
@@ -336,7 +405,7 @@ function emitPlayerAttackXp(input: PlayerAttackLaunchInput, targets: readonly Xp
   const xpDamage = targets.reduce((castTotal, target) => {
     let projectedHpLost = 0;
     const targetDamage = target.hits.reduce((targetTotal, hit) => {
-      if (target.forcedMiss || !hit.accurate) return targetTotal;
+      if (target.forcedMiss || !hit.accurate || hit.grantsExperience === false) return targetTotal;
       const rolledDamage = Math.max(1, Math.max(0, Math.floor(hit.damage)));
       const outgoingDamage = Math.max(0, Math.floor(rolledDamage * input.outgoingDamageMultiplier));
       const scaledDamage = Math.max(0, Math.floor(outgoingDamage * input.specialAttackDamageMultiplier));

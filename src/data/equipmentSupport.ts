@@ -12,7 +12,12 @@ import { getWeaponCombatVisuals } from './weaponCombatVisuals';
 
 // Bows/crossbows resolve launch ammunition separately; staffs resolve the explicitly cast spell.
 // Neither can require a weapon-only projectile row in this equipment verification gate.
-const SELF_PROJECTILE_CATEGORIES: ReadonlySet<string> = new Set(['thrown', 'chinchompa', 'powered_staff']);
+const SELF_PROJECTILE_CATEGORIES: ReadonlySet<string> = new Set([
+  'thrown',
+  'chinchompa',
+  'powered_staff',
+  'powered_book',
+]);
 
 /**
  * Does a swing of this weapon look like the weapon?

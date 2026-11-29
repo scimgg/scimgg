@@ -83,6 +83,24 @@ describe('PlayerGraphicController', () => {
     expect([...renderer['activeInstances'].keys()]).toEqual(['player-graphic-active']);
   });
 
+  it("starts a descriptor's graphic its delay cycles after the tick", () => {
+    const { controller, update } = fixture();
+    controller.consumeDescriptor({
+      kind: 'graphic',
+      key: 'graphic',
+      spotAnimId: 100,
+      tick: 10,
+      height: 0,
+      delayCycles: 10,
+    });
+
+    expect(update(10)).toEqual([]);
+    expect(update(10 + 10 / 30).map((mesh) => mesh.id)).toEqual(['100-0']);
+    // Frame 1 starts 30 cycles after the delayed start, not after the tick.
+    expect(update(11).map((mesh) => mesh.id)).toEqual(['100-0']);
+    expect(update(11 + 10 / 30).map((mesh) => mesh.id)).toEqual(['100-1']);
+  });
+
   it('clears metadata on a game-tick rewind rather than replaying it later', () => {
     const { controller, update } = fixture();
     controller.triggerGraphic(100, 10);

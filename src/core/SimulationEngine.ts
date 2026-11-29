@@ -114,6 +114,7 @@ import {
 } from './combat/player/specialAttacks/instantSpecial';
 import { hasSpecialAttack } from './combat/player/specialAttacks/registry';
 import type { OnKillEffect } from './combat/player/specialAttacks/types';
+import { tickZoryasFlowExpiry } from './combat/player/zoryasFlow';
 import { processNpcRetaliations } from './combat/retaliation';
 import { canCastSpell } from './combat/runeAvailability';
 import {
@@ -1948,6 +1949,7 @@ export class SimulationEngine {
     // A boost or prayer that expires on this tick therefore does not apply to it.
     this.processActiveEffects(nextTick);
     this.processPoison(nextTick);
+    player.zoryasFlow = tickZoryasFlowExpiry(player.zoryasFlow, nextTick);
 
     const prayerRules = this.getEncounterRules()?.prayerDrain;
     const prayerDrainModifiers = prayerRules

@@ -2,6 +2,7 @@ import { chebyshevDistanceToRect } from '../../core/combat/distance';
 import { calculateProjectileEndTime, PROJ_ANIM_TIMINGS, type ProjAnimTiming } from '../../core/combat/hitDelay';
 import { getSpecialAttackDef } from '../../core/combat/player/specialAttacks/registry';
 import type { SpecialAttackDef } from '../../core/combat/player/specialAttacks/types';
+import { isTwinflameDoubleCast, TWINFLAME_SECOND_PROJECTILE_EXTRA_CYCLES } from '../../core/combat/player/twinflame';
 import { getProjectileTiming } from '../../core/combat/weaponCombatData';
 import { isCoreEvent, type RicochetFlight } from '../../core/events/types';
 import { getSpellVisuals } from '../../data/spellVisuals';
@@ -16,6 +17,8 @@ export type PlayerGraphicDescriptor = {
   readonly tick: number;
   readonly spotAnimId: number;
   readonly height: number;
+  /** Client cycles after `tick` that the graphic starts; 0 when omitted. */
+  readonly delayCycles?: number;
 };
 
 export type EffectTarget = {
@@ -100,7 +103,7 @@ function ricochetProjectile(
       attackAnimation: -1,
       castSpotanim: -1,
       castSpotanimHeight: 0,
-      projectileId: RICOCHET_PROJECTILE_SPOTANIM,
+      projectileId: RICOCHET_PROJECTILE_BY_WEAPON[event.weaponId ?? 0] ?? RICOCHET_PROJECTILE_SPOTANIM,
       projectileStartHeight: 127,
       projectileEndHeight: 127,
       projectileSlope: 127,
@@ -113,6 +116,12 @@ function ricochetProjectile(
 
 /** RuneLite gameval `SpotanimID.NEX_FINALE_ATTACK_PROJ`. */
 export const RICOCHET_PROJECTILE_SPOTANIM = 2007;
+/**
+ * The Echo venator bow's ricochets fly its own arrow, `LEAGUE_5_VENTATOR_PROJ`: observed in game
+ * (community encounter recordings), 114 of 114 first hops after an Echo shot, where the plain
+ * Venator's 49 fly 2007.
+ */
+const RICOCHET_PROJECTILE_BY_WEAPON: Readonly<Record<number, number>> = { 30434: 3201 };
 
 /** A projectile-timed graphic needs the launch snapshot to find its arrival; without one it is skipped. */
 function targetGraphicDelayCycles(
@@ -137,13 +146,14 @@ function targetGraphicDelayCycles(
 
 /**
  * The swing graphic a sweeping weapon lays on the tile in front of the player, on every swing, hit or
- * miss. Melee only reaches cardinally, so the target's footprint always touches exactly one of the
+ * miss, or a halberd's on its special. Melee only reaches cardinally, so the target's footprint always touches exactly one of the
  * player's four neighbors; any other layout draws nothing rather than guessing a direction.
  */
 function meleeSweepEffect(
   weaponId: number | undefined,
   player: Readonly<Coordinate>,
   target: EffectTarget,
+  usingSpecialAttack: boolean,
 ):
   | { readonly tile: Coordinate; readonly spotAnimId: number; readonly delayCycles: number; readonly height: number }
   | undefined {
@@ -153,7 +163,7 @@ function meleeSweepEffect(
   const direction =
     dx === 0 && dy !== 0 ? (dy > 0 ? 'north' : 'south') : dy === 0 && dx !== 0 ? (dx > 0 ? 'east' : 'west') : null;
   if (direction === null) return undefined;
-  const sweep = getMeleeSweep(weaponId, direction);
+  const sweep = getMeleeSweep(weaponId, direction, usingSpecialAttack);
   if (!sweep) return undefined;
   return { ...sweep, tile: [player[0] + Math.sign(dx), player[1] + Math.sign(dy)] };
 }
@@ -207,7 +217,7 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
           height: spell.castSpotanimHeight ?? 0,
         };
       if (spell.projectileId >= 0) {
-        effects.push({
+        const projectile: PlayerProjectileDescriptor = {
           kind: 'projectile',
           key,
           tick: event.tick,
@@ -228,7 +238,23 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
             hitSpotanim: impact.spotAnimId,
             hitSpotanimHeight: impact.height,
           },
-        });
+        };
+        if (isCoreEvent(event, 'attack_started') && isTwinflameDoubleCast(event.weaponId, event.spellId)) {
+          // The second spell flies the first's path 30 cycles longer, and only it shows the impact
+          // (or splash) graphic: the recordings' one target graphic per cast is at its arrival.
+          effects.push(
+            { ...projectile, visuals: { ...projectile.visuals, hitSpotanim: -1, hitSpotanimHeight: 0 } },
+            {
+              ...projectile,
+              key: `${key}-twinflame`,
+              timing: {
+                ...PROJ_ANIM_TIMINGS.magic_spell,
+                lengthAdjustment:
+                  PROJ_ANIM_TIMINGS.magic_spell.lengthAdjustment + TWINFLAME_SECOND_PROJECTILE_EXTRA_CYCLES,
+              },
+            },
+          );
+        } else effects.push(projectile);
       } else if (impact.spotAnimId >= 0) {
         const delay = spell.impactTiming
           ? calculateProjectileEndTime(
@@ -251,7 +277,12 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
     } else if (isCoreEvent(event, 'attack_started')) {
       const special =
         event.usingSpecialAttack && event.weaponId !== undefined ? getSpecialAttackDef(event.weaponId) : undefined;
-      const weaponVisuals = getWeaponCombatVisuals(event.weaponId, event.ammoId, event.usingSpecialAttack);
+      const weaponVisuals = getWeaponCombatVisuals(
+        event.weaponId,
+        event.ammoId,
+        event.usingSpecialAttack,
+        event.weaponMotion,
+      );
       // A missed shot is only a splash when magic: a powered staff's built-in spell.
       const splashed = event.style === 'magic' && event.spellCast?.accurate === false;
       const visuals =
@@ -259,7 +290,14 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
           ? { ...weaponVisuals, hitSpotanim: SPLASH_IMPACT.spotAnimId, hitSpotanimHeight: SPLASH_IMPACT.height }
           : weaponVisuals;
       if (special?.graphicId !== undefined && special.graphicId >= 0)
-        graphic = { kind: 'graphic', key, tick: event.tick, spotAnimId: special.graphicId, height: 0 };
+        graphic = {
+          kind: 'graphic',
+          key,
+          tick: event.tick,
+          spotAnimId: special.graphicId,
+          height: special.graphicHeight ?? 0,
+          delayCycles: special.graphicDelayCycles ?? 0,
+        };
       else if (visuals && visuals.castSpotanim >= 0)
         graphic = {
           kind: 'graphic',
@@ -277,7 +315,7 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
           target,
           weaponId: event.weaponId ?? 0,
           visuals,
-          timing: getProjectileTiming(event.weaponId, event.usingSpecialAttack),
+          timing: getProjectileTiming(event.weaponId, event.usingSpecialAttack, event.weaponMotion),
           presentation: splashed ? { impactHeightMode: SPLASH_IMPACT.heightMode } : {},
         });
       for (const [hop, ricochet] of (event.ricochets ?? []).entries()) {
@@ -296,7 +334,12 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
           height: special.targetGraphic.height,
           heightMode: 'actor',
         });
-      const sweep = meleeSweepEffect(event.weaponId, frame.state.playerPosition, target);
+      const sweep = meleeSweepEffect(
+        event.weaponId,
+        frame.state.playerPosition,
+        target,
+        event.usingSpecialAttack === true,
+      );
       if (sweep)
         effects.push({
           kind: 'impact',
@@ -318,7 +361,7 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
           kind: 'impact',
           key: `event-${event.eventId}`,
           tick: event.tick,
-          startTick: event.tick,
+          startTick: event.tick + (event.delayCycles ?? 0) / 30,
           target: { position: npc.position, size: npc.size, npcTypeId: npc.npcTypeId, actorId: npc.id },
           spotAnimId: event.spotAnimId,
           height: event.height,

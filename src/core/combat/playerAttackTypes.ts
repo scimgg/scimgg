@@ -24,6 +24,17 @@ export type AccuracySpec =
     }
   | {
       /**
+       * One roll whose chance depends on how many of `priorHitIndices` were accurate: `chances[k]`
+       * applies when `k` of them were, so `chances` has one more entry than `priorHitIndices`. For a
+       * swing whose earlier hits lower the target's Defence before this one rolls, which the
+       * Tonalztics of Ralos' Division does against an NPC.
+       */
+      readonly kind: 'rollByAccuratePriorCount';
+      readonly priorHitIndices: NonEmptyReadonlyArray<number>;
+      readonly chances: NonEmptyReadonlyArray<number>;
+    }
+  | {
+      /**
        * The hitsplat counts as a hit exactly when it deals damage, because the swing's accuracy
        * was already rolled once by {@link BranchSelectionSpec}. Giving these splats a roll of
        * their own instead re-rolls accuracy the game rolled once, and feeds a share that floors
@@ -109,8 +120,15 @@ export type AttackBranchSpec = {
 };
 
 /**
- * One accuracy roll per attempt, in order, stopping at the first success; that attempt's index
- * picks every `bySelectedBranch` splat's share and its `total` range is rolled once for the whole
+ * How a swing's accuracy attempts pick its branch. `firstAccurate`: the attempts roll in order and
+ * stop at the first success, whose index is the branch (the claws). `accurateCount`: every attempt
+ * rolls, and the number that succeed, less one, is the branch (Brutal Swing's four rolls).
+ */
+export type BranchSelectionMode = 'firstAccurate' | 'accurateCount';
+
+/**
+ * One accuracy roll per attempt, picked by {@link BranchSelectionMode}; the picked branch decides
+ * every `bySelectedBranch` splat's share, and its `total` range is rolled once for the whole
  * swing. Burning barrage is why the total is rolled here rather than on the first hitsplat: its
  * shares are 25%/25%/50% of one roll, and no later splat can recover that roll from an earlier
  * splat's floored share. When every attempt misses, one all-miss outcome is picked by weight for
@@ -120,6 +138,8 @@ export type AttackBranchSpec = {
 export type BranchSelectionSpec = {
   readonly attempts: NonEmptyReadonlyArray<AttackBranchSpec>;
   readonly allMissWeights: NonEmptyReadonlyArray<number>;
+  /** Absent means `firstAccurate`. */
+  readonly selection?: BranchSelectionMode;
 };
 
 export type SelectedBranch =
@@ -148,7 +168,12 @@ export type HitGate =
       readonly priorHitIndex: number;
     };
 
-export type HitProcSpec =
+/**
+ * Rolled before accuracy: an activated proc lands whatever the accuracy roll would have said. With
+ * `guaranteedOnAccurateHit`, a proc that did not activate is still forced by an accurate roll, which
+ * is the Zaryte crossbow's Evoke.
+ */
+export type HitProcSpec = (
   | {
       readonly kind: 'fixedDamage';
       readonly chance: number;
@@ -160,7 +185,8 @@ export type HitProcSpec =
       readonly chance: number;
       readonly minimumInclusive: number;
       readonly maximumInclusive: number;
-    };
+    }
+) & { readonly guaranteedOnAccurateHit?: true };
 
 export type PlannedHit = {
   readonly style: DamageType;
@@ -171,6 +197,8 @@ export type PlannedHit = {
   readonly accuracy: AccuracySpec;
   readonly damage: DamageSpec;
   readonly proc?: HitProcSpec;
+  /** `false` for a hit that grants no combat experience; see `PriorDamageFollowUpProfile`. */
+  readonly grantsExperience?: false;
 };
 
 export type PlayerDamageApplication = {
@@ -214,6 +242,7 @@ export type ResolvedHit = {
   readonly rolledDamage: number;
   readonly procActivated?: true;
   readonly procSelfDamageRatio?: FloorRatio;
+  readonly grantsExperience?: false;
 };
 
 export type ResolvedAttack = {

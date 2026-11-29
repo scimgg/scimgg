@@ -20,6 +20,7 @@ interface ActiveGraphic {
   spotAnimId: number;
   startTime: number;
   readonly height: number;
+  readonly delayCycles: number;
 }
 
 interface PlayerGraphicUpdateInput {
@@ -44,8 +45,8 @@ export class PlayerGraphicController {
     this.lastObservedTick = Number.NEGATIVE_INFINITY;
   }
 
-  triggerGraphic(spotAnimId: number, tick: number, height = 0): void {
-    this.activeGraphic = { spotAnimId, startTime: tick, height };
+  triggerGraphic(spotAnimId: number, tick: number, height = 0, delayCycles = 0): void {
+    this.activeGraphic = { spotAnimId, startTime: tick, height, delayCycles };
     if (spotAnimId >= 0) {
       this.pendingLoadIds.add(spotAnimId);
     }
@@ -54,7 +55,7 @@ export class PlayerGraphicController {
   consumeDescriptor(descriptor: PlayerGraphicDescriptor): boolean {
     if (this.descriptor === descriptor) return false;
     this.descriptor = descriptor;
-    this.triggerGraphic(descriptor.spotAnimId, descriptor.tick, descriptor.height);
+    this.triggerGraphic(descriptor.spotAnimId, descriptor.tick, descriptor.height, descriptor.delayCycles);
     return true;
   }
 
@@ -94,7 +95,7 @@ export class PlayerGraphicController {
       {
         instanceId: 'player-graphic-active',
         spotAnimId: active.spotAnimId,
-        startCycle: active.startTime * CLIENT_TICKS_PER_GAME_TICK,
+        startCycle: active.startTime * CLIENT_TICKS_PER_GAME_TICK + active.delayCycles,
         transformSource: {
           kind: 'dynamic',
           resolve: (_t, _it, terrainHeights) => ({

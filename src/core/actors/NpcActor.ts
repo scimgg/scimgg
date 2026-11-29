@@ -30,6 +30,13 @@ export function isNpcBound(npc: NpcActor, tick: number): boolean {
   return tick >= (boundFromTick ?? 0) && tick < boundUntilTick;
 }
 
+/** Ticks left on the bind holding the NPC on `tick`, counting `tick` itself; 0 when it is not bound. */
+export function npcBoundTicksRemaining(npc: Pick<NpcActor, 'debuffs'>, tick: number): number {
+  const { boundFromTick, boundUntilTick } = npc.debuffs ?? {};
+  if (boundUntilTick === undefined || tick < (boundFromTick ?? 0) || tick >= boundUntilTick) return 0;
+  return boundUntilTick - tick;
+}
+
 /**
  * /w/Ice_spells: a target cannot be re-frozen until five ticks after its freeze ENDS, and a live
  * freeze cannot be refreshed by another cast. Both rules read off the end of the bind window, so
@@ -128,6 +135,12 @@ export interface NpcActor<State extends object = object> extends ActorBase {
    */
   burnNextPulseTick?: number;
   poison?: NpcPoison;
+  /**
+   * Source of the latest hit that took hitpoints off this NPC, poison and burn pulses included; set by
+   * `CombatSystem`. Backstab reads it (/w/Bone_dagger: it never misses unless you were "the last one
+   * to damage the target"). Absent until something damages it.
+   */
+  lastDamagedBy?: ActorId;
   /** Next natural-regen tick; undefined means no regen. Set through `npcRegeneration.ts`. */
   hitpointRegenNextTick?: number;
   /** Step tiles taken this tick (for render interpolation of a moving NPC). */

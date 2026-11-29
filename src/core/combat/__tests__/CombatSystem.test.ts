@@ -922,6 +922,38 @@ describe('calculation-time NPC hitpoints cap', () => {
   });
 });
 
+describe('the last attacker to damage an NPC', () => {
+  // Bone dagger Backstab is guaranteed unless the player was "the last one to damage the target".
+  it('records the source of a damaging hit and ignores a 0', () => {
+    const player = makePlayer();
+    const missingAlly = { ...makePlayer(), id: 'missing-ally' };
+    const ally = { ...makePlayer(), id: 'ally' };
+    const npc = makeNpc();
+    const world = new WorldState();
+    for (const actor of [player, missingAlly, ally, npc]) world.actors.set(actor.id, actor);
+    const system = new CombatSystem({ enablePendingHits: true, random: () => 0.9 });
+    const bridge: CombatBridge = { events: new TickEvents() };
+    const hit = (attacker: PlayerActor, rolledDamage: number) => {
+      const attack: AttackResolution = {
+        style: 'melee',
+        attackKind: 'melee_stab',
+        rolledDamage,
+        accuracySucceeded: rolledDamage > 0,
+        impactDelayTicks: 0,
+      };
+      system.processAttack(world, attacker, npc, { ...bridge, resolveAttack: () => attack });
+    };
+
+    expect(npc.lastDamagedBy).toBeUndefined();
+    hit(player, 5);
+    expect(npc.lastDamagedBy).toBe('player');
+    hit(missingAlly, 0);
+    expect(npc.lastDamagedBy).toBe('player');
+    hit(ally, 3);
+    expect(npc.lastDamagedBy).toBe('ally');
+  });
+});
+
 describe('Elysian spirit shield combat mitigation', () => {
   it('reduces positive NPC damage, HP loss, callback damage, and events on a roll below 0.70', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.699_999);
@@ -3345,6 +3377,25 @@ describe('CombatSystem encounter target hit resolution', () => {
     expect(blocked.target.debuffs?.defenceDrain).toBeUndefined();
     expect(blocked.target.debuffs?.attackDrain).toBeUndefined();
     expect(allowed.target.debuffs).toMatchObject({ defenceDrain: 30, attackDrain: 10 });
+  });
+
+  // /w/Tonalztics_of_Ralos § Trivia: Division "requires a specific check for damage to be dealt", so an
+  // accurate hit the target's own reduction takes to 0 drains nothing.
+  it.each([
+    { damage: 20, blockStatDrains: false, drain: 12 },
+    { damage: 0, blockStatDrains: false, drain: undefined },
+    { damage: 20, blockStatDrains: true, drain: undefined },
+  ])('drains Division only off a hit that dealt damage ($damage, blocked $blockStatDrains)', ({
+    damage,
+    blockStatDrains,
+    drain,
+  }) => {
+    const { target } = land(
+      { kind: 'damage', damage, blockStatDrains },
+      { attack: { postHitEffects: getSpecialAttackDef(28922)?.postHitEffects } },
+    );
+
+    expect(target.debuffs?.defenceDrain).toBe(drain);
   });
 
   it.each([

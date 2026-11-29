@@ -31,6 +31,11 @@ export interface AttackStyleOption {
    * the style (the defensive-autocast composite), so its button shows only the label.
    */
   icon?: string;
+  /**
+   * The style's own attack speed in ticks, replacing the weapon's. Only the Extending Chain Mace's
+   * Smash has one: 3 ticks while its Thrusts keep the weapon's 5 (Module:CombatStyles, rev 15399017).
+   */
+  attackSpeed?: number;
 }
 
 export interface WeaponCategory {
@@ -231,11 +236,43 @@ export const WEAPON_CATEGORIES: Record<string, WeaponCategory> = {
       { name: 'Spell', attackType: 'Magic', combatStyle: 'Defensive Casting' },
     ],
   },
+  // Module:CombatStyles 'Bladed Staff' (rev 15399017): Jab, Swipe, Fend and the two Spell styles. The
+  // wiki's CombatStyles (bladed staff, *) icons are pixel-identical to the staff ones.
+  bladed_staff: {
+    name: 'Bladed Staff',
+    styles: [
+      { name: 'Jab', attackType: 'Stab', combatStyle: 'Accurate', icon: 'staff_bash.png' },
+      { name: 'Swipe', attackType: 'Slash', combatStyle: 'Aggressive', icon: 'staff_pound.png' },
+      { name: 'Fend', attackType: 'Crush', combatStyle: 'Defensive', icon: 'staff_focus.png' },
+      { name: 'Spell', attackType: 'Magic', combatStyle: 'Casting', icon: 'staff_spell.png' },
+      { name: 'Spell', attackType: 'Magic', combatStyle: 'Defensive Casting' },
+    ],
+  },
   powered_staff: {
     name: 'Powered Staff',
     styles: [
       { name: 'Accurate', attackType: 'Magic', combatStyle: 'Accurate', icon: 'powered_staff_accurate.png' },
       { name: 'Longrange', attackType: 'Magic', combatStyle: 'Longrange', icon: 'powered_staff_longrange.png' },
+    ],
+  },
+  // Module:CombatStyles (rev 15399017): 'Extending Chain Mace' is Thrust (crush, Accurate), Thrust
+  // (crush, Aggressive) and Smash (crush, Aggressive), and 'Powered Book' is the Powered Staff's
+  // Accurate and Longrange (its two Accurate buttons are one style here, as for the staff). Neither
+  // category's style sprites are mirrored (the wiki's CombatStyles (powered book, *) icons are not the
+  // staff's), so their buttons show only the label.
+  extending_chain_mace: {
+    name: 'Extending Chain Mace',
+    styles: [
+      { name: 'Thrust', attackType: 'Crush', combatStyle: 'Accurate' },
+      { name: 'Thrust', attackType: 'Crush', combatStyle: 'Aggressive' },
+      { name: 'Smash', attackType: 'Crush', combatStyle: 'Aggressive', attackSpeed: 3 },
+    ],
+  },
+  powered_book: {
+    name: 'Powered Book',
+    styles: [
+      { name: 'Accurate', attackType: 'Magic', combatStyle: 'Accurate' },
+      { name: 'Longrange', attackType: 'Magic', combatStyle: 'Longrange' },
     ],
   },
 };
@@ -259,7 +296,21 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   // /w/Blade_of_Saeldor: CombatStyles Slash Sword, speed 4, range 1, no special attack.
   23995: 'slash_sword',
   24551: 'slash_sword',
+  // Arkan blade (/w/Arkan_blade): CombatStyles Slash Sword, speed 4, range 1.
+  30955: 'slash_sword',
+  // Sulphur blades (/w/Sulphur_blades, rev 15192275): CombatStyles Slash Sword, speed 4, range 1.
+  29084: 'slash_sword',
   22324: 'stab_sword', // Ghrazi rapier
+  // Dragon dagger and bone dagger, each with its (p), (p+) and (p++): CombatStyles Stab Sword, speed 4,
+  // range 1 (/w/Dragon_dagger, rev 15182980; /w/Bone_dagger, rev 15320268). Each poison is its own item.
+  1215: 'stab_sword',
+  1231: 'stab_sword',
+  5680: 'stab_sword',
+  5698: 'stab_sword',
+  8872: 'stab_sword',
+  8874: 'stab_sword',
+  8876: 'stab_sword',
+  8878: 'stab_sword',
 
   4151: 'whip', // Abyssal whip
   12006: 'whip', // Abyssal tentacle
@@ -269,6 +320,14 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
 
   28338: 'axe', // Soulreaper axe
   28810: 'axe', // Zombie axe
+  // Dharok's greataxe, undegraded only (/w/Dharok's_greataxe: Axe styles, 7 ticks, range 1). Its
+  // degraded copies are not in the catalog; degradation is not modeled.
+  4718: 'axe',
+
+  // Obligator, charged and uncharged (/w/Obligator, rev 15416856): CombatStyles Extending Chain Mace,
+  // speed 5 (Smash 3), range 1.
+  34715: 'extending_chain_mace',
+  34717: 'extending_chain_mace',
 
   22325: 'scythe', // Scythe of vitur
   22486: 'scythe', // Scythe of vitur (uncharged)
@@ -288,11 +347,17 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   27610: 'bow', // Venator bow (/w/Venator_bow: CombatStyles Bow, speed 5, range 6)
   29000: 'bow',
   29591: 'bow', // Scorching bow
+  // Webweaver bow, charged (/w/Webweaver_bow, rev 15309891): CombatStyles Bow, speed 4, range 9. It
+  // makes its own arrows. The uncharged bow (27652) cannot fire and stays uncategorized.
+  27655: 'bow',
 
   9185: 'crossbow',
   11785: 'crossbow', // Armadyl crossbow
   21012: 'crossbow', // Dragon hunter crossbow
   26374: 'crossbow', // Zaryte crossbow
+  // Ascension crossbows (/w/Ascension_crossbows, rev 15411492): CombatStyles Crossbow; speed 3 (2 on
+  // Rapid) and range 6 (8 on Longrange) are the cache's weapon params.
+  34681: 'crossbow',
 
   11905: 'powered_staff',
   11907: 'powered_staff', // Trident of the seas
@@ -324,8 +389,16 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   33322: 'powered_staff',
   33323: 'powered_staff',
   33326: 'powered_staff',
+  // Zorya's tome, charged only (/w/Zorya's_tome, rev 15405627): CombatStyles Powered Book, speed 3,
+  // range 7. The uncharged tome cannot cast its spell and stays uncategorized.
+  34725: 'powered_book',
+  // Dawnbringer (/w/Dawnbringer, rev 15235020): CombatStyles Powered Staff, speed 4, range 7.
+  22516: 'powered_staff',
 
   12926: 'thrown', // Toxic blowpipe
+  // Tonalztics of Ralos, charged: "a one-handed thrown weapon", CombatStyles Thrown
+  // (/w/Tonalztics_of_Ralos, rev 15368852). Speed 7 and range 7 are the cache's weapon params.
+  28922: 'thrown',
 
   10033: 'chinchompa', // Chinchompa
   10034: 'chinchompa', // Red chinchompa
@@ -337,15 +410,22 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   21006: 'staff',
   22296: 'staff', // Staff of light
   // Nightmare, Volatile and Eldritch Nightmare staves: Staff combat styles, 5-tick casts
-  // (/w/Nightmare_staff, /w/Eldritch_Nightmare_staff). The Harmonised staff (24423) is left out:
-  // its faster standard-spellbook casts are not modeled.
+  // (/w/Nightmare_staff, /w/Eldritch_Nightmare_staff). The Harmonised staff's 4-tick standard
+  // autocasts (/w/Harmonised_Nightmare_staff, rev 15344005) are `getSpellCastSpeed`'s.
   24422: 'staff',
+  24423: 'staff',
   24424: 'staff',
   24425: 'staff',
+  // Twinflame staff (/w/Twinflame_staff, rev 15389683): Staff combat styles, speed 6; its double cast
+  // and bonuses are `twinflame.ts`'s.
+  30634: 'staff',
   27624: 'staff',
   27676: 'staff', // Accursed sceptre (au)
   27679: 'staff', // Accursed sceptre (a)
   30070: 'staff',
+  // Blue Moon spear (/w/Blue_Moon_spear, rev 15355018): a two-handed bladed staff, speed 5, range 1.
+  // The Staff of the dead family is a bladed staff too (/w/Bladed_staff) but stays on `staff` here.
+  28988: 'bladed_staff',
 
   26219: 'stab_sword', // Osmumten's fang: Stab, Lunge, Slash, Block (/w/Osmumten's_fang)
 
@@ -357,6 +437,9 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   28997: 'spiked',
   29850: 'spiked',
   30759: 'spiked', // Soulflame horn
+  // Crimson kisten (/w/Crimson_kisten, rev 15396945): CombatStyles Spiked, speed 4, range 1; "now
+  // correctly classified as a spiked weapon instead of an axe" since 8 July 2026.
+  33631: 'spiked',
 
   11824: 'spear', // Zamorakian spear
   11889: 'spear', // Zamorakian hasta
@@ -365,6 +448,27 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   23987: 'polearm', // Crystal halberd
   // Noxious halberd: Jab/Swipe/Fend; its 5-tick speed and 2-tile reach are the cache's weapon params.
   29796: 'polearm',
+  // Every other halberd: "the only weapons in the polearm weapon category" (/w/Halberd, rev 15265274;
+  // CombatStyles Polearm on /w/Dragon_halberd, rev 15395372, and /w/Crystal_halberd, rev 15414704).
+  // Speed and reach are each item's cache params. The Dragon halberd (cr) is 3204's combat family.
+  3190: 'polearm', // Bronze halberd
+  3192: 'polearm', // Iron halberd
+  3194: 'polearm', // Steel halberd
+  3196: 'polearm', // Black halberd
+  3198: 'polearm', // Mithril halberd
+  3200: 'polearm', // Adamant halberd
+  3202: 'polearm', // Rune halberd
+  3204: 'polearm', // Dragon halberd
+  6599: 'polearm', // White halberd
+  23989: 'polearm', // Crystal halberd (inactive)
+  24125: 'polearm', // Crystal halberd (new)
+  23849: 'polearm', // Corrupted halberd (basic)
+  23850: 'polearm', // Corrupted halberd (attuned)
+  23851: 'polearm', // Corrupted halberd (perfected)
+  23895: 'polearm', // Crystal halberd (basic)
+  23896: 'polearm', // Crystal halberd (attuned)
+  23897: 'polearm', // Crystal halberd (perfected)
+  33178: 'polearm', // Noxious halberd (battle royale copy)
 
   11920: 'pickaxe', // Dragon pickaxe
   13243: 'pickaxe', // Infernal pickaxe

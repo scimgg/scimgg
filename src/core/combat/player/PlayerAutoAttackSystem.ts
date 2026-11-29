@@ -1,5 +1,5 @@
 import { DEFAULT_SPELL_ATTACK_RANGE, getSpellCastInfo, SPELL_CAST_SPEED } from '../../../data/spellCatalog';
-import { resolveActiveSpell } from '../../../types/attackStyles';
+import { type AutocastSpellInfo, resolveActiveSpell } from '../../../types/attackStyles';
 import type { CombatSupplies } from '../../../types/encounterLoadout';
 import type { EquipmentStats } from '../../../types/equipmentStats';
 import { canInitiateAttackOnNpc, type NpcActor } from '../../actors/NpcActor';
@@ -7,7 +7,7 @@ import type { PlayerActor } from '../../actors/PlayerActor';
 import type { EncounterEngineRules, EncounterPlayerAttackStartedInfo } from '../../encounters/types';
 import { resolveDynamic } from '../../encounters/types';
 import type { TickEvents } from '../../events/TickEvents';
-import type { RicochetFlight } from '../../events/types';
+import type { RicochetFlight, WeaponMotion } from '../../events/types';
 import { canReceiveKillTickSpell, canReceiveNewAttack } from '../../npcDeath';
 import { useSpecialAttack as spendSpecialAttackEnergy } from '../../timers';
 import type { WorldState } from '../../WorldState';
@@ -17,6 +17,7 @@ import { chebyshevDistanceToRect, isInAttackRange, isUnderNpc } from '../distanc
 import type { CombatFormulaStyle } from '../formulas';
 import { calculateHitDelay, calculateProjectileEndTime, hitDelayFromEndTime, PROJ_ANIM_TIMINGS } from '../hitDelay';
 import type { ReadyPlayerAttackPlan } from '../playerAttackTypes';
+import { checkSpellCast } from '../runeAvailability';
 import {
   type EffectiveCombatParams,
   formulaStyleToAttackKind,
@@ -25,7 +26,10 @@ import {
   getHitDelayModel,
   getPlayerEffectiveCombatParams,
   getProjectileTiming,
+  getSpellCastSpeed,
 } from '../weaponCombatData';
+import { isAscensionCrossbows, nextAscensionCrossbowSide } from './ascensionCrossbows';
+import { wearsRequiredEquipment } from './blueMoonSet';
 import { getChinchompaArea } from './chinchompa';
 import { getConflictionAccuracyMode, resolveConflictionAttackIdentity } from './confliction';
 import {
@@ -33,8 +37,12 @@ import {
   planFirstPartyPlayerAttack,
   resolveFirstPartyPlayerAttack,
   type SharedAccuracy,
+  selectedCombatStyle,
   sharedAccuracyOf,
 } from './firstPartyPlayerAttack';
+import { rollFrostweaverAfterCast } from './frostweaver';
+import { halberdSweepArea, isHalberdSweep, selectHalberdSweepTargets } from './halberdSweep';
+import { obligatorMotion, obligatorStrip, selectObligatorPierceTargets } from './obligator';
 import { cancelBlockedPlayerAttack, canPlayerStartAttackOn, clearPlayerAttackIntent } from './playerAttackIntent';
 import { launchPlayerAttack, type ResolvedSupplementalPlayerTarget } from './playerAttackLaunch';
 import { facePlayerTowardNpc } from './playerFacing';
@@ -50,6 +58,8 @@ import { afterSoulreaperAttack, isSoulreaperAxe } from './soulreaper';
 import { getSpecialAttackDef } from './specialAttacks/registry';
 import type { SpecialAttackDef } from './specialAttacks/types';
 import { selectSecondarySpellTargets } from './spellAreaTargets';
+import { twinflameWeaknessSpell } from './twinflame';
+import { afterZoryasTomeAttack, hasZoryasFlow, isZoryasTome, ZORYAS_FLOW_ATTACK_SPEED } from './zoryasFlow';
 
 export interface PlayerAutoAttackDeps {
   world: WorldState;
@@ -78,9 +88,16 @@ export function resolvePlayerAttackParams(
 ): EffectiveCombatParams {
   // A manual cast works from any weapon on any attack style, so it overrides the
   // weapon's own reach with the 10-tile combat-spell range and casts at spell speed.
+  const manualSpellbook = player.manualCastSpell ? getSpellCastInfo(player.manualCastSpell)?.spellbook : undefined;
   const params: EffectiveCombatParams = player.manualCastSpell
-    ? { attackSpeed: SPELL_CAST_SPEED, attackRange: DEFAULT_SPELL_ATTACK_RANGE }
-    : (deps.combatParamOverrides ?? getPlayerEffectiveCombatParams(player));
+    ? {
+        attackSpeed:
+          manualSpellbook === undefined
+            ? SPELL_CAST_SPEED
+            : getSpellCastSpeed(player.equipment.weapon, manualSpellbook, 'manual'),
+        attackRange: DEFAULT_SPELL_ATTACK_RANGE,
+      }
+    : withWeaponStateParams(player, deps.combatParamOverrides ?? getPlayerEffectiveCombatParams(player));
   return (
     deps.encounterRules?.modifyPlayerCombatParams?.(params, {
       tick: deps.world.tick,
@@ -89,6 +106,58 @@ export function resolvePlayerAttackParams(
     }) ?? params
   );
 }
+
+/**
+ * The Twinflame staff's autocast of the spell its target is weak to ({@link twinflameWeaknessSpell}),
+ * or null to keep the selected one: when the target has no other weakness, or the player lacks the
+ * replacement's runes or Magic level.
+ */
+function twinflameWeaknessAutocast(
+  player: PlayerActor,
+  npc: NpcActor,
+  autocast: AutocastSpellInfo | null,
+  supplies: CombatSupplies,
+): AutocastSpellInfo | null {
+  const name = twinflameWeaknessSpell(
+    player.equipment.weapon,
+    autocast?.name,
+    npc.formulaStats?.elementalWeakness?.element,
+  );
+  if (name === null) return null;
+  const info = getSpellCastInfo(name);
+  if (info === null) return null;
+  const castable = checkSpellCast(name, {
+    equipment: player.equipment,
+    inventory: player.inventory,
+    runePouch: supplies.runePouch,
+    magicLevel: player.stats.magic.current,
+  }).ok;
+  return castable
+    ? { name: info.name, icon: info.icon, spellbook: info.spellbook, attackRange: info.attackRange }
+    : null;
+}
+
+/**
+ * What the player's own weapon state changes about its attack: Zorya's flow's buffed attacks come
+ * every 2 ticks, and a special that `withoutLongrangeRange` loses Longrange's +2 tiles while armed.
+ */
+function withWeaponStateParams(player: PlayerActor, params: EffectiveCombatParams): EffectiveCombatParams {
+  const weaponId = player.equipment.weapon;
+  const withoutLongrange =
+    player.isSpecialAttackActive &&
+    weaponId !== undefined &&
+    getSpecialAttackDef(weaponId)?.withoutLongrangeRange === true &&
+    selectedCombatStyle(player) === 'Longrange';
+  const buffed = isZoryasTome(weaponId) && hasZoryasFlow(player.zoryasFlow);
+  if (!withoutLongrange && !buffed) return params;
+  return {
+    ...params,
+    ...(buffed ? { attackSpeed: ZORYAS_FLOW_ATTACK_SPEED } : {}),
+    ...(withoutLongrange ? { attackRange: params.attackRange - LONGRANGE_RANGE_BONUS } : {}),
+  };
+}
+
+const LONGRANGE_RANGE_BONUS = 2;
 
 export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAttackDeps): void {
   if (!player.alive || !player.attackTarget) return;
@@ -146,6 +215,8 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
   const specialAttackRequested = player.isSpecialAttackActive;
   let specDef: SpecialAttackDef | undefined;
   let plannedSpecialAttackState: ReturnType<typeof spendSpecialAttackEnergy> = null;
+  // A melee-only special held through a cast: unspent, and still armed afterwards.
+  let specialAttackDeferred = false;
 
   if (specialAttackRequested) {
     if (player.equipment.weapon !== undefined) {
@@ -156,6 +227,20 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     // leaves an ordinary attack behind. See `SpecialAttackDef.targetAttribute`.
     if (specDef?.targetAttribute !== undefined && !npc.formulaStats?.attributes?.includes(specDef.targetAttribute)) {
       specDef = undefined;
+    }
+    // Refused the same way without the equipment it needs (Break Shackles' Blue Moon set).
+    if (
+      specDef?.requiredEquipment !== undefined &&
+      !wearsRequiredEquipment(player.equipment, specDef.requiredEquipment)
+    ) {
+      specDef = undefined;
+    }
+    if (
+      specDef?.meleeOnly === true &&
+      (Boolean(manualCastSpell) || getFormulaStyle(player.equipment.weapon, styleIndex) === 'magic')
+    ) {
+      specDef = undefined;
+      specialAttackDeferred = true;
     }
     // Only the manual spell itself reaches an NPC on its kill tick; a weapon special does not.
     if (!canReceiveNewAttack(npc)) specDef = undefined;
@@ -176,7 +261,7 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
 
   // /w/Accursed_sceptre_(a)#Special_attack: Condemn replaces autocast with the built-in spell.
   const poweredSpecial = isSpecAttack && specDef?.poweredSpellWeaponId !== undefined;
-  const activeSpell = poweredSpecial
+  const selectedAutocast = poweredSpecial
     ? null
     : resolveActiveSpell({
         weaponId: player.equipment.weapon,
@@ -184,6 +269,9 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
         selectedSpell: player.combatSupplies.selectedSpell,
         spellbook: player.combatSupplies.spellbook,
       });
+  const activeSpell = manualCastSpell
+    ? selectedAutocast
+    : (twinflameWeaknessAutocast(player, npc, selectedAutocast, deps.combatSupplies) ?? selectedAutocast);
   const weaponFormulaStyle = getFormulaStyle(player.equipment.weapon, styleIndex);
   const formulaStyle: CombatFormulaStyle = poweredSpecial || manualCastSpell ? 'magic' : weaponFormulaStyle;
   const attackResources = poweredSpecial
@@ -206,6 +294,13 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
   }
   const damageType = formulaStyleToDamageType(formulaStyle);
   const attackKind = formulaStyleToAttackKind(formulaStyle);
+  const weaponMotion: WeaponMotion | undefined = manualCastSpell
+    ? undefined
+    : isAscensionCrossbows(player.equipment.weapon) && formulaStyle === 'ranged'
+      ? nextAscensionCrossbowSide(player.ascensionCrossbowSide)
+      : formulaStyle.startsWith('melee_')
+        ? obligatorMotion(player.equipment.weapon, styleIndex)
+        : undefined;
 
   const spellId = attackResources.kind === 'spell' ? attackResources.spellId : activeSpell?.name;
   const conflictionAttack = resolveConflictionAttackIdentity({
@@ -242,7 +337,7 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
   } else if (isSpecAttack && specDef?.hitDelayTicks !== undefined) {
     impactDelayTicks = specDef.hitDelayTicks;
   } else {
-    const projTiming = getProjectileTiming(player.equipment.weapon, isSpecAttack);
+    const projTiming = getProjectileTiming(player.equipment.weapon, isSpecAttack, weaponMotion);
     projectileEndCycles = projTiming ? calculateProjectileEndTime(projTiming, distance) : undefined;
     impactDelayTicks =
       projectileEndCycles !== undefined
@@ -265,19 +360,38 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
       ? undefined
       : getChinchompaArea(player.equipment.weapon);
   const area = multiTarget ?? chinchompaArea;
+  // The Obligator's Thrust pierces up to two NPCs on or behind its target (`obligator.ts`).
+  const obligatorPierceStrip =
+    weaponMotion === 'thrust' && !isSpecAttack && deps.encounterRules?.multiCombat !== false
+      ? obligatorStrip(player.position, npc)
+      : undefined;
+  // A halberd's Sweep on a 1x1 target also hits the NPCs beside it (`halberdSweep.ts`).
+  const halberdSweep =
+    isSpecAttack && isHalberdSweep(player.equipment.weapon) && deps.encounterRules?.multiCombat !== false
+      ? halberdSweepArea(player.position, npc)
+      : undefined;
+  const canTakeMeleeSecondary = (candidate: NpcActor) =>
+    candidate.formulaStats !== undefined &&
+    canInitiateAttackOnNpc(candidate, deps.world.tick) &&
+    canReceiveNewAttack(candidate) &&
+    deps.encounterRules?.validateAttack?.(attackKind, candidate.id, encounterCtx) !== false;
   const targets =
-    area === undefined
-      ? [npc]
-      : [
-          npc,
-          ...selectSecondarySpellTargets(
-            npc,
-            deps.world.getNpcs().filter((candidate) => canInitiateAttackOnNpc(candidate, deps.world.tick)),
-            area,
-            // A Burst/Barrage, manual or autocast, also takes a neighbor on its kill tick; a chinchompa does not.
-            multiTarget !== undefined ? canReceiveKillTickSpell : canReceiveNewAttack,
-          ),
-        ];
+    obligatorPierceStrip !== undefined
+      ? [npc, ...selectObligatorPierceTargets(npc, obligatorPierceStrip, deps.world.getNpcs(), canTakeMeleeSecondary)]
+      : halberdSweep !== undefined
+        ? [npc, ...selectHalberdSweepTargets(npc, halberdSweep, deps.world.getNpcs(), canTakeMeleeSecondary)]
+        : area === undefined
+          ? [npc]
+          : [
+              npc,
+              ...selectSecondarySpellTargets(
+                npc,
+                deps.world.getNpcs().filter((candidate) => canInitiateAttackOnNpc(candidate, deps.world.tick)),
+                area,
+                // A Burst/Barrage, manual or autocast, also takes a neighbor on its kill tick; a chinchompa does not.
+                multiTarget !== undefined ? canReceiveKillTickSpell : canReceiveNewAttack,
+              ),
+            ];
   const guaranteedMaximumForCast =
     multiTarget === undefined ? false : (deps.encounterRules?.consumePlayerGuaranteedMaxHit?.(encounterCtx) ?? false);
 
@@ -318,14 +432,15 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
       impactDelayTicks,
       multiTarget !== undefined
         ? { consumeGuaranteedMaximum: false, guaranteedMaximum: guaranteedMaximumForCast }
-        : chinchompaArea !== undefined && !isPrimary
+        : (chinchompaArea !== undefined || obligatorPierceStrip !== undefined || halberdSweep !== undefined) &&
+            !isPrimary
           ? // Like a ricochet hop: the one-shot guaranteed maximum belongs to the primary hit.
             { consumeGuaranteedMaximum: false, guaranteedMaximum: false }
           : {},
     );
     if (firstPartyPlan?.kind === 'unsupported' || (firstPartyPlan === null && isSpecAttack)) {
       if (isPrimary) {
-        if (specialAttackRequested) player.isSpecialAttackActive = false;
+        if (specialAttackRequested && !specialAttackDeferred) player.isSpecialAttackActive = false;
         return;
       }
       continue;
@@ -402,16 +517,25 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
 
   const [primaryResult, ...supplementalTargets] = resolvedTargets;
   if (!primaryResult) return;
-  if (specialAttackRequested) player.isSpecialAttackActive = false;
+  if (specialAttackRequested && !specialAttackDeferred) player.isSpecialAttackActive = false;
   if (plannedSpecialAttackState !== null) player.specialAttack = plannedSpecialAttackState;
   // Only now, with this attack's damage already rolled above, so its own stack cannot boost it.
   if (!manualCastSpell && isSoulreaperAxe(player.equipment.weapon)) {
     player.soulreaper = afterSoulreaperAttack(player.soulreaper, deps.world.tick, isSpecAttack);
   }
+  if (!manualCastSpell && formulaStyle === 'magic' && isZoryasTome(player.equipment.weapon)) {
+    player.zoryasFlow = afterZoryasTomeAttack(player.zoryasFlow, deps.world.tick, {
+      isSpecialAttack: isSpecAttack,
+      successful:
+        primaryResult.hits[0]?.accurate === true &&
+        deps.encounterRules?.validateAttack?.(finalKind, npc.id, encounterCtx) !== false,
+    });
+  }
+  if (weaponMotion === 'right' || weaponMotion === 'left') player.ascensionCrossbowSide = weaponMotion;
 
   const launchEffects = isSpecAttack ? specDef?.onFireEffects : undefined;
 
-  launchPlayerAttack({
+  const launched = launchPlayerAttack({
     player,
     target: npc,
     deps,
@@ -433,7 +557,21 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     selectedBranchIndex: primarySelectedBranchIndex,
     ...(launchEffects === undefined ? {} : { onLaunchEffects: launchEffects }),
     ...(ricochet === undefined || ricochet.flights.length === 0 ? {} : { ricochets: ricochet.flights }),
+    ...(weaponMotion === undefined ? {} : { weaponMotion }),
   });
+  if (launched && formulaStyle === 'magic' && !isSpecAttack) {
+    rollFrostweaverAfterCast({
+      player,
+      target: npc,
+      deps,
+      spellId,
+      castLanded:
+        primaryResult.hits[0]?.accurate === true &&
+        deps.encounterRules?.validateAttack?.(finalKind, npc.id, encounterCtx) !== false,
+      outgoingDamageMultiplier,
+      random,
+    });
+  }
 }
 
 /**

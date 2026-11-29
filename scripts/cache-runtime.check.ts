@@ -1064,7 +1064,10 @@ function weaponAttackSignature(weaponId: number, ammoIds: readonly number[]): st
     visuals: [getWeaponCombatVisuals(weaponId), getWeaponCombatVisuals(weaponId, undefined, true)],
     ammoVisuals: [...ammoVisuals].sort(),
     special,
-    sweeps: CARDINALS.map((direction) => getMeleeSweep(weaponId, direction)),
+    sweeps: CARDINALS.flatMap((direction) => [
+      getMeleeSweep(weaponId, direction),
+      getMeleeSweep(weaponId, direction, true),
+    ]),
     autocasts: styles.map((_, index) => ALL_SPELLBOOKS.map((book) => getAutocastSpell(weaponId, index, book)?.name)),
     styles: styles.map((style) => `${style.combatStyle}/${style.attackType}`),
   });

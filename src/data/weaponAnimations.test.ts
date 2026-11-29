@@ -4,7 +4,9 @@ import {
   DEFAULT_ANIMATION_SET,
   getPlayerBlockAnimations,
   getWeaponAnimationSetWithFallbacks,
+  getWeaponMotionAttackAnimation,
   getWeaponStyleAttackAnimation,
+  PLAYER_ANIMATION_SEQ_IDS,
 } from './weaponAnimations';
 
 describe('style attack animations from the weapon sweep capture', () => {
@@ -33,6 +35,33 @@ describe('Blade of Saeldor, never captured: the shared slash-sword set', () => {
   });
 });
 
+describe('Arkan blade: the shared slash-sword set, observed in game (community encounter recordings)', () => {
+  it('lunges with human_sword_stab and slashes with the sword swing', () => {
+    expect(getWeaponStyleAttackAnimation(30955, 'melee_stab')).toBe(386);
+    expect(getWeaponStyleAttackAnimation(30955, 'melee_slash')).toBeUndefined();
+    expect(getWeaponAnimationSetWithFallbacks(30955).find((set) => set.attack !== undefined)?.attack).toBe(390);
+  });
+});
+
+describe("Dharok's greataxe: gameval clips with swapped names", () => {
+  // Observed in game (community encounter recordings): Hack plays 2067, BARROW_DHAROK_CRUSH, and
+  // Smash 2066, BARROW_DHAROK_SLASH, as on the Soulreaper axe. Chop and Block are slash, like Hack.
+  it('plays 2067 on Chop, Hack and Block and 2066 on Smash', () => {
+    expect(getWeaponStyleAttackAnimation(4718, 'melee_slash')).toBe(2067);
+    expect(getWeaponStyleAttackAnimation(4718, 'melee_crush')).toBe(2066);
+  });
+
+  it('carries its own swing, ready, walk and run, rather than the unarmed set', () => {
+    // BARROW_DHAROK_READY 2065, _WALK 2064, _RUN 11466.
+    expect(getWeaponAnimationSetWithFallbacks(4718)[0]).toMatchObject({
+      idle: 2065,
+      walk: 2064,
+      run: 11466,
+      attack: 2067,
+    });
+  });
+});
+
 describe('style attack animations from the soulreaper/fang/warhammer/axe/halberd capture', () => {
   // capture weapon-soulreaper-fang-dragonwarhammer-zombieaxe-noxhalberd-tridentoftheswamps-tridentoftheseas-packet-data.txt, by tick.
   it.each([
@@ -55,6 +84,36 @@ describe('style attack animations from the soulreaper/fang/warhammer/axe/halberd
     [28810, 7004],
   ])('gives %i its own swing (%i) rather than the unarmed punch', (weaponId, expected) => {
     expect(getWeaponAnimationSetWithFallbacks(weaponId).find((set) => set.attack !== undefined)?.attack).toBe(expected);
+  });
+});
+
+describe('halberds', () => {
+  const HALBERDS = [3190, 3202, 3204, 28049, 6599, 23987, 23989, 24125, 23849, 23897, 33178] as const;
+
+  // Jab and Fend are the Noxious halberd's captured 428; Swipe 440 is also observed in game (community
+  // encounter recordings) on the crystal halberd. They used to swing the staff's 419 or punch.
+  it.each(HALBERDS)('swings %i with human_spear_spike on Jab and Fend and human_scythe_sweep on Swipe', (weaponId) => {
+    expect(getWeaponStyleAttackAnimation(weaponId, 'melee_stab')).toBe(428);
+    expect(getWeaponStyleAttackAnimation(weaponId, 'melee_slash')).toBe(440);
+    expect(getWeaponAnimationSetWithFallbacks(weaponId).find((set) => set.attack !== undefined)?.attack).toBe(440);
+  });
+
+  it.each(HALBERDS)('stands, moves and blocks %i on the halberd clips', (weaponId) => {
+    expect(getWeaponAnimationSetWithFallbacks(weaponId)[0]).toMatchObject({
+      idle: 813,
+      walk: 1205,
+      run: 1210,
+      walkBack: 1206,
+      turnLeft: 1207,
+      turnRight: 1208,
+      turn180: 1209,
+    });
+    expect(getPlayerBlockAnimations(weaponId, undefined)[0]).toBe(430);
+  });
+
+  it('keeps the category rule off other weapons', () => {
+    expect(getWeaponStyleAttackAnimation(22978, 'melee_stab')).toBe(8288);
+    expect(getWeaponStyleAttackAnimation(4151, 'melee_stab')).toBeUndefined();
   });
 });
 
@@ -167,5 +226,161 @@ describe('player block animation', () => {
   it("gives Dinh's bulwark its own flinch", () => {
     // Two-handed, so it never competes with an offhand; the row exists because the generated table has none.
     expect(getPlayerBlockAnimations(21015, undefined)[0]).toBe(7512);
+  });
+
+  // Observed in game (community encounter recordings), the weapon with no offhand.
+  it.each([
+    [12926, 430],
+    [28688, 430],
+    [27275, 420],
+    [31113, 420],
+    [24422, 420],
+    [22978, 420],
+    [21006, 415],
+    [13263, 1666],
+    [22325, 435],
+    [25736, 435],
+    [21003, 7517],
+    [27100, 7517],
+    [28810, 397],
+    [29796, 430],
+    [23987, 430],
+    [11804, 7056],
+    [20370, 7056],
+    [20372, 7056],
+    [20374, 7056],
+  ])('blocks with %i as observed: %i', (weapon, expected) => {
+    expect(getPlayerBlockAnimations(weapon, undefined)[0]).toBe(expected);
+  });
+
+  it("blocks with Ghommal's avernic defender 5 as a defender", () => {
+    for (const shield of [27550, 27551]) expect(getPlayerBlockAnimations(22978, shield)[0]).toBe(4177);
+  });
+
+  it('lets the Book of the dead decline, so the weapon flinches instead', () => {
+    expect(getPlayerBlockAnimations(31113, 25818)[0]).toBe(420);
+    expect(getPlayerBlockAnimations(11785, 25818)).toEqual(getPlayerBlockAnimations(11785, undefined));
+  });
+});
+
+describe('observed stances', () => {
+  // Observed in game (community encounter recordings): the staff set.
+  it.each([12926, 28688])('stands, walks and runs blowpipe %i on the staff set', (weaponId) => {
+    expect(getWeaponAnimationSetWithFallbacks(weaponId)[0]).toMatchObject({
+      idle: 813,
+      turn180: 1209,
+      walk: 1205,
+      walkBack: 1206,
+      turnLeft: 1207,
+      turnRight: 1208,
+      run: 1210,
+    });
+  });
+
+  it.each([28338, 33335])('turns Soulreaper axe %i on the spot with its ready clip', (weaponId) => {
+    expect(getWeaponAnimationSetWithFallbacks(weaponId)[0]?.turn180).toBe(10169);
+  });
+});
+
+describe('daggers, the crimson kisten and the sulphur blades, observed in game (community encounter recordings)', () => {
+  it.each([1215, 1231, 5680, 5698])('lunges dragon dagger %i and hacks with the dagger clips', (id) => {
+    expect(getWeaponStyleAttackAnimation(id, 'melee_stab')).toBe(376);
+    expect(getWeaponStyleAttackAnimation(id, 'melee_slash')).toBe(377);
+  });
+
+  it.each([
+    8872, 8874, 8876, 8878,
+  ])('stabs bone dagger %i with the sword stab and slashes with the sword slash', (id) => {
+    expect(getWeaponStyleAttackAnimation(id, 'melee_stab')).toBe(386);
+    expect(getWeaponStyleAttackAnimation(id, 'melee_slash')).toBe(390);
+  });
+
+  it.each([
+    1215, 1231, 5680, 5698, 8872, 8874, 8876, 8878,
+  ])('stands dagger %i on the default poses and blocks with the dagger block', (id) => {
+    const [first] = getWeaponAnimationSetWithFallbacks(id);
+    expect(first).toMatchObject({ idle: 808, walk: 819, run: 824, turn180: 823 });
+    expect(getPlayerBlockAnimations(id, undefined)[0]).toBe(378);
+    // A defender still flinches with its own clip.
+    expect(getPlayerBlockAnimations(id, 12954)[0]).toBe(4177);
+  });
+
+  it('swings the crimson kisten with its attack on crush and its original clip on Spike', () => {
+    expect(getWeaponStyleAttackAnimation(33631, 'melee_crush')).toBe(14253);
+    expect(getWeaponStyleAttackAnimation(33631, 'melee_stab')).toBe(566);
+  });
+
+  it('stands, walks, runs and blocks the crimson kisten on its own clips', () => {
+    expect(getWeaponAnimationSetWithFallbacks(33631)[0]).toEqual({
+      idle: 14251,
+      walk: 14252,
+      run: 14254,
+      walkBack: 14252,
+      turnLeft: 14252,
+      turnRight: 14252,
+      turn180: 14252,
+      attack: 14253,
+      block: 14257,
+    });
+    expect(getPlayerBlockAnimations(33631, undefined)[0]).toBe(14257);
+  });
+
+  it("swings the sulphur blades with Torag's crush clip on every style and blocks with the sword", () => {
+    expect(getWeaponStyleAttackAnimation(29084, 'melee_slash')).toBe(2068);
+    expect(getWeaponStyleAttackAnimation(29084, 'melee_stab')).toBe(2068);
+    expect(getWeaponAnimationSetWithFallbacks(29084)[0]).toMatchObject({ idle: 808, walk: 819, run: 824 });
+    expect(getPlayerBlockAnimations(29084, undefined)[0]).toBe(388);
+  });
+});
+
+describe('Blue Moon spear', () => {
+  it('stands, walks and runs on the Zamorakian spear set and blocks with human_staff_block, as observed', () => {
+    // Observed in game (community encounter recordings): 51 pose sets and 9 blocks, one recording.
+    expect(getWeaponAnimationSetWithFallbacks(28988)[0]).toMatchObject({
+      idle: 1713,
+      walk: 1703,
+      run: 1707,
+      walkBack: 1704,
+      turnLeft: 1706,
+      turnRight: 1705,
+      turn180: 1702,
+    });
+    expect(getPlayerBlockAnimations(28988, undefined)[0]).toBe(415);
+  });
+
+  it('swings the Zamorakian spear clips, assumed: Jab 1711, Swipe 1712, Fend 1710', () => {
+    expect(getWeaponStyleAttackAnimation(28988, 'melee_stab')).toBe(1711);
+    expect(getWeaponStyleAttackAnimation(28988, 'melee_slash')).toBe(1712);
+    expect(getWeaponStyleAttackAnimation(28988, 'melee_crush')).toBe(1710);
+  });
+});
+
+describe("the Fractured Archive's weapon animations", () => {
+  // RuneLite gameval TFA_HUMAN_* (commit 31bc6440), body type A, observed in game (community
+  // encounter recordings): the poses, block and swings in `weaponAnimations.ts`.
+  it.each([
+    [34715, { idle: 15118, walk: 15119, run: 15121, walkBack: 15120, turn180: 15119, attack: 15123, block: 15133 }],
+    [34717, { idle: 15118, walk: 15119, run: 15121, walkBack: 15120, turn180: 15119, attack: 15123, block: 15133 }],
+    [34725, { idle: 15135, walk: 15136, run: 15138, walkBack: 15137, turn180: 15136, attack: 15139, block: 15141 }],
+    [34681, { idle: 15110, walk: 15111, run: 15112, walkBack: 4227, turn180: 823, attack: 15116, block: 424 }],
+  ])('poses %i on its own clips', (weaponId, expected) => {
+    expect(getWeaponAnimationSetWithFallbacks(weaponId)[0]).toMatchObject(expected);
+    expect(getPlayerBlockAnimations(weaponId, undefined)[0]).toBe(expected.block);
+  });
+
+  it.each([
+    [34715, 'thrust', 15123],
+    [34715, 'smash', 15122],
+    [34717, 'smash', 15122],
+    [34681, 'right', 15116],
+    [34681, 'left', 15114],
+  ] as const)('swings %i on its %s clip', (weaponId, motion, expected) => {
+    expect(getWeaponMotionAttackAnimation(weaponId, motion)).toBe(expected);
+    expect(PLAYER_ANIMATION_SEQ_IDS).toContain(expected);
+  });
+
+  it('has no motion clip for a weapon without motions, or a swing without one', () => {
+    expect(getWeaponMotionAttackAnimation(4151, 'thrust')).toBeUndefined();
+    expect(getWeaponMotionAttackAnimation(34715, undefined)).toBeUndefined();
   });
 });

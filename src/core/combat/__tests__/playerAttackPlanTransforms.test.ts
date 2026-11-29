@@ -69,6 +69,17 @@ describe('transformPlayerAttackPlan with a branch selection', () => {
     expect(resolved.hits.map((resolvedHit) => resolvedHit.rolledDamage)).toEqual([5, 5]);
   });
 
+  it('lands every counted attempt on a guaranteed swing', () => {
+    // /w/Crimson_kisten: on a guaranteed hit Brutal Swing "will act as if all four rolls were successful".
+    const counted = branchedPlan(0);
+    const transformed = transformPlayerAttackPlan(
+      { ...counted, branchSelection: { ...counted.branchSelection!, selection: 'accurateCount' } },
+      { guaranteedAccuracy: true, guaranteedMaximum: false },
+    );
+
+    expect(transformed.branchSelection?.attempts.map((attempt) => attempt.chance)).toEqual([1, 1]);
+  });
+
   it('leaves the selection rolling when accuracy is not guaranteed', () => {
     const resolved = resolvePlayerAttack(branchedPlan(0), () => 0.99);
 

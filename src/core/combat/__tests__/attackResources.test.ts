@@ -157,6 +157,30 @@ describe('resolveAttackResources', () => {
     expect(result).toEqual({ kind: 'ammo', source: 'equipped', ammoId: 21944 });
   });
 
+  // /w/Ascension_crossbows (rev 15411492): "only ... ascension bolts and their gem-tipped variants",
+  // which no other crossbow fires; Dizana's quiver holds them as it does any bolts.
+  it.each([
+    34684, 34690, 34696, 34702, 34708,
+  ])('fires ascension bolt %i only from the ascension crossbows', (ammoId) => {
+    expect(isAmmoCompatible(34681, ammoId)).toBe(true);
+    expect([9185, 11785, 21012, 26374].some((weaponId) => isAmmoCompatible(weaponId, ammoId))).toBe(false);
+    expect(isQuiverStorableAmmo(ammoId)).toBe(true);
+    expect(resolve(34681, supplies({ quiverAmmo: { id: ammoId } }), 'ranged')).toEqual({
+      kind: 'ammo',
+      source: 'quiver',
+      ammoId,
+    });
+  });
+
+  it('fires nothing from the ascension crossbows without ascension bolts', () => {
+    expect(weaponRequiresExternalAmmo(34681)).toBe(true);
+    expect([9243, 21946, 21905].some((ammoId) => isAmmoCompatible(34681, ammoId))).toBe(false);
+    expect(resolve(34681, supplies({ equippedAmmo: { id: 21946 } }), 'ranged')).toEqual({
+      kind: 'unavailable',
+      source: 'none',
+    });
+  });
+
   it('keeps the Bow of Faerdhinen self-contained', () => {
     expect(weaponRequiresExternalAmmo(25865)).toBe(false);
     expect(resolve(25865, createEmptyCombatSupplies(), 'ranged')).toEqual({ kind: 'none', source: 'none' });

@@ -104,31 +104,54 @@ function seedBranches(selection: BranchSelectionSpec | undefined): readonly Bran
   // contributes its damage to the per-hit maxima — which `guaranteedMaximum` then pins as fixed
   // damage, combining splats from branches that cannot both happen.
   const seeded: Branch[] = [];
-  let reachedProbability = 1;
+  const { landed, allMiss } = branchProbabilities(selection);
   for (const [index, attempt] of selection.attempts.entries()) {
     const { minimumInclusive, maximumInclusive } = attempt.total;
     const totalCount = maximumInclusive - minimumInclusive + 1;
-    const perTotal = (reachedProbability * attempt.chance) / totalCount;
+    const perTotal = (landed[index] ?? 0) / totalCount;
     if (perTotal > 0) {
       for (let total = minimumInclusive; total <= maximumInclusive; total += 1) {
         seeded.push({ ...empty, probability: perTotal, selectedBranch: { kind: 'landed', index, total } });
       }
     }
-    reachedProbability *= 1 - attempt.chance;
   }
-  if (reachedProbability > 0 || seeded.length === 0) {
+  if (allMiss > 0 || seeded.length === 0) {
     const totalWeight = selection.allMissWeights.reduce((total, weight) => total + weight, 0);
     for (const [outcome, weight] of selection.allMissWeights.entries()) {
       if (weight > 0 || seeded.length === 0) {
         seeded.push({
           ...empty,
-          probability: (reachedProbability * weight) / totalWeight,
+          probability: (allMiss * weight) / totalWeight,
           selectedBranch: { kind: 'allMiss', outcome },
         });
       }
     }
   }
   return seeded;
+}
+
+/** The chance each branch is picked, and that none is, under the selection's mode. */
+function branchProbabilities(selection: BranchSelectionSpec): {
+  readonly landed: readonly number[];
+  readonly allMiss: number;
+} {
+  if (selection.selection === 'accurateCount') {
+    // byCount[k]: the chance exactly k of the attempts rolled so far landed.
+    let byCount = [1];
+    for (const { chance } of selection.attempts) {
+      byCount = [...byCount, 0].map(
+        (probability, count) => probability * (1 - chance) + (count > 0 ? (byCount[count - 1] ?? 0) * chance : 0),
+      );
+    }
+    return { landed: byCount.slice(1), allMiss: byCount[0] ?? 0 };
+  }
+  const landed: number[] = [];
+  let reachedProbability = 1;
+  for (const { chance } of selection.attempts) {
+    landed.push(reachedProbability * chance);
+    reachedProbability *= 1 - chance;
+  }
+  return { landed, allMiss: reachedProbability };
 }
 
 function projectHit(step: ProjectionStep): ProjectionStepResult {
@@ -216,7 +239,15 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
         probability: branch.probability * (1 - procChance) * (1 - successChance),
       });
     }
-    if (successChance > 0) {
+    if (successChance > 0 && step.hit.proc?.guaranteedOnAccurateHit === true) {
+      visitProcDamageOutcomes(step.hit.proc, (rolledDamage, damageProbability) => {
+        recordOutcome(branch, {
+          accuracySucceeded: true,
+          rolledDamage,
+          probability: branch.probability * (1 - procChance) * successChance * damageProbability,
+        });
+      });
+    } else if (successChance > 0) {
       visitDamageSpecOutcomes(
         step.hit.damage,
         branch.priorDamage,
@@ -284,6 +315,12 @@ function accuracySuccessChance(spec: AccuracySpec, priorAccuracy: readonly boole
       return 1;
     case 'rollUnlessAnyPriorAccurate':
       return spec.priorHitIndices.some((index) => getPriorAccuracy(priorAccuracy, index)) ? 1 : spec.chance;
+    case 'rollByAccuratePriorCount': {
+      const accurate = spec.priorHitIndices.filter((index) => getPriorAccuracy(priorAccuracy, index)).length;
+      const chance = spec.chances[accurate];
+      if (chance === undefined) throw new RangeError(`Missing hit chance after ${accurate} accurate hits`);
+      return chance;
+    }
     case 'whenDamagePositive':
       throw new TypeError('whenDamagePositive accuracy is projected from the damage mass, not from a chance');
     default:

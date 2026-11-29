@@ -84,6 +84,42 @@ describe('capture-backed projectile timing', () => {
   });
 });
 
+describe("the Fractured Archive's weapons", () => {
+  // Observed in game (community encounter recordings): Zorya's tome lands at 35 + 5d, the right
+  // ascension crossbow at 32 + 5d and the left at 30 + 5d (`weaponCombatData.ts`).
+  it.each([
+    ["Zorya's tome", 34725, false, undefined, [40, 60, 65, 80]],
+    ["Zorya's flow", 34725, true, undefined, [40, 60, 65, 80]],
+    ['right ascension crossbow', 34681, false, 'right', [37, 57, 62, 77]],
+    ['left ascension crossbow', 34681, false, 'left', [35, 55, 60, 75]],
+    ['unsided ascension crossbows', 34681, false, undefined, [37, 57, 62, 77]],
+  ] as const)('lands the %s at its observed end cycle', (_what, weaponId, special, motion, expected) => {
+    const timing = getProjectileTiming(weaponId, special, motion);
+    if (!timing) expect.fail('expected a projectile timing');
+    expect([1, 5, 6, 9].map((distance) => calculateProjectileEndTime(timing, distance))).toEqual(expected);
+  });
+
+  // Module:CombatStyles (rev 15399017) with the cache's speed and range.
+  it.each([
+    { weaponId: 34715, speed: 5, range: 1, styles: [5, 5, 3], ranges: [1, 1, 1] },
+    { weaponId: 34725, speed: 3, range: 7, styles: [3, 3], ranges: [7, 9] },
+    { weaponId: 34681, speed: 3, range: 6, styles: [3, 2, 3], ranges: [6, 6, 8] },
+  ])("gives $weaponId its styles' speeds and ranges", ({ weaponId, speed, range, styles, ranges }) => {
+    for (const [styleIndex, attackSpeed] of styles.entries()) {
+      expect(getEffectiveCombatParams(speed, range, weaponId, styleIndex)).toEqual({
+        attackSpeed,
+        attackRange: ranges[styleIndex],
+      });
+    }
+  });
+
+  it('hits with the Obligator a tick out, like any melee weapon', () => {
+    expect(getHitDelayModel(34715)).toBe('melee');
+    expect(getFormulaStyle(34715, 2)).toBe('melee_crush');
+    expect(getFormulaStyle(34725, 1)).toBe('magic');
+  });
+});
+
 describe('getHitDelayModel', () => {
   it('should return melee for unarmed', () => {
     expect(getHitDelayModel(undefined)).toBe('melee');
@@ -230,6 +266,8 @@ describe('getPoweredStaffBaseMaxHit', () => {
     { itemId: 23898, expected: 23 },
     { itemId: 23899, expected: 31 },
     { itemId: 23900, expected: 39 },
+    // Zorya's tome: floor(Magic / 3) - 10 (/w/Zorya's_tome § Maximum hit).
+    { itemId: 34725, expected: 23 },
   ])('resolves item $itemId at 99 Magic', ({ itemId, expected }) => {
     expect(getPoweredStaffBaseMaxHit(itemId, 99)).toBe(expected);
   });
@@ -243,7 +281,7 @@ describe('getPoweredStaffBaseMaxHit', () => {
   });
 
   it.each([
-    22481, 22552, 25733, 27277, 27662, 28549, 28583, 31115,
+    22481, 22552, 25733, 27277, 27662, 28549, 28583, 31115, 34727,
   ])('returns undefined for uncharged staff %s', (itemId) => {
     expect(getPoweredStaffBaseMaxHit(itemId, 99)).toBeUndefined();
   });

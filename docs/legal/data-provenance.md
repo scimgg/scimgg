@@ -84,6 +84,10 @@ because these shapes are ours rather than the Wiki's.
   and mangled copies, inactive Bounty Hunter gear and similar) are removed from `equipment.json`
   and never become aliases: an id needs both a wear position and an equip op (Wear, Wield, Equip,
   Hold or Ride). The cache is read only for this check; ids it does not contain yet are kept.
+- **Excluded ids.** A short list in `sync-osrs-data.ts` (`EXCLUDED_EQUIPMENT_IDS`) keeps wearable
+  ids the simulator does not model out of `equipment.json` and the aliases: the degraded and broken
+  Dharok's helm, greataxe, platebody and platelegs, since Barrows degradation is not modeled, and
+  the uncharged Tonalztics of Ralos, since only the charged glaive is modeled.
 - **Monsters filtered.** `sync-osrs-data.ts` filters `monsters.json` to the NPCs the simulator can
   spawn, the NPC roots the cache trim follows (`collectCacheRoots(discoverCacheUsage(...))`).
 - **Alias derivation.** Two ids alias only when they share a base name after stripping selected

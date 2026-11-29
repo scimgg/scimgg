@@ -5,6 +5,10 @@ import {
   BLOOD_FURY_PROC_CHANCE,
   type BloodFuryHit,
   rollBloodFury,
+  rollSanguinestiLeech,
+  SANGUINESTI_PROC_CHANCE,
+  SANGUINESTI_STAFF,
+  type SanguinestiCast,
 } from '../onHitPassives';
 
 const OTHER_AMULET = 99999;
@@ -62,5 +66,31 @@ describe('rollBloodFury — amulet of blood fury life-leech', () => {
     expect(AMULET_OF_BLOOD_FURY).toBe(24780);
     expect(BLOOD_FURY_PROC_CHANCE).toBe(0.2);
     expect(BLOOD_FURY_HEAL_FRACTION).toBe(0.3);
+  });
+});
+
+describe('rollSanguinestiLeech — the Sanguinesti staff life leech', () => {
+  const cast = (overrides: Partial<SanguinestiCast> = {}): SanguinestiCast => ({
+    weaponBaseId: SANGUINESTI_STAFF,
+    builtInSpell: true,
+    landed: true,
+    rolledDamage: 31,
+    roll: () => 0,
+    ...overrides,
+  });
+
+  it('adds 8 to a landed built-in cast on a 1/5 roll', () => {
+    expect(rollSanguinestiLeech(cast())).toBe(39);
+    // An accurate 0 still procs: the splat is the 8 alone.
+    expect(rollSanguinestiLeech(cast({ rolledDamage: 0, roll: () => SANGUINESTI_PROC_CHANCE - 0.001 }))).toBe(8);
+    expect(rollSanguinestiLeech(cast({ roll: () => SANGUINESTI_PROC_CHANCE }))).toBeNull();
+  });
+
+  it('never leeches on a splash, a spellbook cast, or another weapon, and rolls nothing then', () => {
+    const roll = vi.fn(() => 0);
+    expect(rollSanguinestiLeech(cast({ landed: false, roll }))).toBeNull();
+    expect(rollSanguinestiLeech(cast({ builtInSpell: false, roll }))).toBeNull();
+    expect(rollSanguinestiLeech(cast({ weaponBaseId: 12899, roll }))).toBeNull();
+    expect(roll).not.toHaveBeenCalled();
   });
 });

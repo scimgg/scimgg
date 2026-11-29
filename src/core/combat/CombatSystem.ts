@@ -5,7 +5,7 @@ import { clearBurnStacks, clearNpcPoison, type NpcActor } from '../actors/NpcAct
 import type { PlayerActor } from '../actors/PlayerActor';
 import type { ActorId, DamageType } from '../actors/types';
 import type { TickEvents } from '../events/TickEvents';
-import type { AttackKind, GameEvent, HitsplatType, RicochetFlight } from '../events/types';
+import type { AttackKind, GameEvent, HitsplatType, RicochetFlight, WeaponMotion } from '../events/types';
 import {
   canNpcActThisTurn,
   canReceiveKillTickSpell,
@@ -148,6 +148,8 @@ export interface AttackResolution {
   damageCap?: 'target-hp' | 'none';
   /** Presentation only: the hops a ricocheting shot flies. Their hits are separate requests. */
   ricochets?: readonly RicochetFlight[];
+  /** Presentation only: which of the weapon's swings this is (`WeaponMotion`). */
+  weaponMotion?: WeaponMotion;
   /**
    * See {@link SourceDeathPolicy}. Production NPC requests always set it (`NpcAttackRequest`
    * requires it). Absent, a player attack persists and an NPC attack cancels, which is how every
@@ -403,7 +405,14 @@ export class CombatSystem {
     attacker: ActorBase,
     target: ActorBase,
     bridge: CombatBridge,
-    options: { readonly acceptKillTickTarget?: boolean } = {},
+    options: {
+      readonly acceptKillTickTarget?: boolean;
+      /**
+       * An attack made "without any action delays" (Frostweaver): it neither waits for nor restarts
+       * the attacker's cooldown, so the attack that came before it keeps its own.
+       */
+      readonly outsideCooldown?: boolean;
+    } = {},
   ): boolean {
     const targetAccepts = options.acceptKillTickTarget === true ? canReceiveKillTickSpell : canReceiveNewAttack;
     if (!this.canAttackerAct(world, attacker) || !targetAccepts(target)) {
@@ -411,7 +420,7 @@ export class CombatSystem {
     }
 
     const currentTick = world.tick;
-    if (!this.canAttack(currentTick, attacker, bridge)) {
+    if (options.outsideCooldown !== true && !this.canAttack(currentTick, attacker, bridge)) {
       return false;
     }
 
@@ -530,6 +539,7 @@ export class CombatSystem {
         ammoId: attack.ammoId,
         ammoSource: attack.ammoSource,
         ...(attack.ricochets === undefined ? {} : { ricochets: attack.ricochets }),
+        ...(attack.weaponMotion === undefined ? {} : { weaponMotion: attack.weaponMotion }),
       };
       bridge.events.emit(attackStartedEvent);
       bridge.onAttackStarted?.();
@@ -1006,6 +1016,7 @@ export class CombatSystem {
       damageBonusPercent: override.damageBonusPercent,
       damageCap: override.damageCap,
       ricochets: override.ricochets,
+      weaponMotion: override.weaponMotion,
       sourceDeathPolicy: override.sourceDeathPolicy,
     };
   }
@@ -1389,6 +1400,7 @@ export class CombatSystem {
         target.vitals.hp = 0;
       }
     }
+    if (effectiveDamage > 0 && this.isNpcActor(target)) target.lastDamagedBy = source.id;
 
     const prayedCorrectly = attackType === 'typeless' ? null : this.didPrayCorrectly(attackType, activePrayer);
 

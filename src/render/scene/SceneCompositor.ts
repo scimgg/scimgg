@@ -2198,6 +2198,7 @@ export class SceneCompositor {
             kind: 'weapon',
             weaponId: currentWeaponId,
             attackKind: event.attackKind,
+            ...(event.weaponMotion === undefined ? {} : { weaponMotion: event.weaponMotion }),
             ...(specAnimationId !== undefined ? { specAnimationId } : {}),
           };
         }

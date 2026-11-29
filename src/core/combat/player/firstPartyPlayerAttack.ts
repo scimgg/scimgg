@@ -1,7 +1,7 @@
 import type { SpellElement } from '../../../data/spellCatalog';
 import { type CombatStyle, getWeaponCategory } from '../../../types/attackStyles';
 import type { EquipmentStats } from '../../../types/equipmentStats';
-import type { NpcActor } from '../../actors/NpcActor';
+import { type NpcActor, npcBoundTicksRemaining } from '../../actors/NpcActor';
 import type { PlayerActor } from '../../actors/PlayerActor';
 import type { EncounterEngineContext, EncounterEngineRules } from '../../encounters/types';
 import type { ResolvedAttackResources } from '../attackResources';
@@ -19,9 +19,11 @@ import type {
   ReadyPlayerAttackPlan,
 } from '../playerAttackTypes';
 import { getPoweredStaffBaseMaxHit } from '../poweredStaffData';
+import { obligatorMotion } from './obligator';
 import { selectPlayerAttackProfile } from './playerAttackProfileSelection';
 import { soulreaperStackCount, soulreaperStrengthBonusPercent } from './soulreaper';
 import { getSpecialAttackDef } from './specialAttacks/registry';
+import { hasZoryasFlow } from './zoryasFlow';
 
 export type FirstPartyPlayerAttackInput = {
   readonly player: Readonly<
@@ -36,9 +38,9 @@ export type FirstPartyPlayerAttackInput = {
       | 'combatTimers'
     >
   > &
-    Readonly<Partial<Pick<PlayerActor, 'vitals' | 'soulreaper'>>>;
+    Readonly<Partial<Pick<PlayerActor, 'id' | 'vitals' | 'soulreaper' | 'zoryasFlow'>>>;
   readonly target: Readonly<Pick<NpcActor, 'size' | 'npcTypeId' | 'formulaStats' | 'debuffs'>> &
-    Readonly<Partial<Pick<NpcActor, 'vitals'>>>;
+    Readonly<Partial<Pick<NpcActor, 'vitals' | 'defenceDrainFloor' | 'lastDamagedBy'>>>;
   readonly formulaStyle: CombatFormulaStyle;
   readonly resources: ResolvedAttackResources;
   readonly attackSpeedTicks: number;
@@ -66,6 +68,8 @@ export type FirstPartyPlayerAttackResult = {
       readonly numerator: number;
       readonly denominator: number;
     };
+    /** `false` for a hit that grants no combat experience (the Twinflame staff's second spell). */
+    readonly grantsExperience?: false;
   }[];
   readonly maximumRolledDamages: readonly number[];
   readonly expectedHit: number;
@@ -195,12 +199,20 @@ function planFirstPartyPlayerAttackInternal(
     targetMagicAttackBonus: input.target.formulaStats?.offensive.magic,
     targetCurrentHp: input.target.vitals?.hp,
     playerCurrentHp: input.player.vitals?.hp ?? input.player.stats.hitpoints.current,
+    playerMaxHp: input.player.vitals?.maxHp ?? input.player.stats.hitpoints.max,
     playerMissingPrayerPoints: input.player.stats.prayer.max - input.player.stats.prayer.current,
     markOfDarknessActive: input.player.combatTimers.markOfDarknessActiveTicks > 0,
     demonbaneVulnerability: input.target.formulaStats?.demonbaneVulnerability,
     soulreaperStacks: soulreaperStackCount(input.player.soulreaper),
     combatStyle: selectedCombatStyle(input.player),
     targetDistance: input.targetDistance,
+    targetLastDamagedByPlayer: input.player.id !== undefined && input.target.lastDamagedBy === input.player.id,
+    // Read on the launch tick; a projection without a tick sees no bind.
+    targetBoundTicks:
+      input.encounterContext === undefined ? 0 : npcBoundTicksRemaining(input.target, input.encounterContext.tick),
+    targetMeleeDefence: input.target.formulaStats?.defensive,
+    weaponMotion: obligatorMotion(input.player.equipment.weapon, input.player.selectedAttackStyleIndex),
+    zoryasFlowActive: hasZoryasFlow(input.player.zoryasFlow),
   });
   if (profile === null) return null;
 
@@ -295,6 +307,7 @@ export function resolveFirstPartyPlayerAttack(
       impactDelayTicks: hit.impactDelayTicks,
       ...(hit.procActivated === true ? { procActivated: true } : {}),
       ...(hit.procSelfDamageRatio === undefined ? {} : { procSelfDamageRatio: hit.procSelfDamageRatio }),
+      ...(hit.grantsExperience === false ? { grantsExperience: false as const } : {}),
     })),
     maximumRolledDamages: projection.hits.map((hit) => hit.maximumRolledDamage),
     expectedHit: projection.expectedAppliedDamagePerAttack,
@@ -327,7 +340,9 @@ function resolveWithSharedAccuracy(
 }
 
 /** The stance the player's selected style button sets, as `getFormulaStyle` reads the button. */
-function selectedCombatStyle(player: FirstPartyPlayerAttackInput['player']): CombatStyle | undefined {
+export function selectedCombatStyle(
+  player: Pick<FirstPartyPlayerAttackInput['player'], 'equipment' | 'selectedAttackStyleIndex'>,
+): CombatStyle | undefined {
   const styles = getWeaponCategory(player.equipment.weapon).styles;
   return (styles[player.selectedAttackStyleIndex] ?? styles[0])?.combatStyle;
 }

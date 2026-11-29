@@ -53,6 +53,7 @@ function collectAccuracyIndices(spec: AccuracySpec, indices: Set<number>): void 
     case 'whenDamagePositive':
       return;
     case 'rollUnlessAnyPriorAccurate':
+    case 'rollByAccuratePriorCount':
       for (const index of spec.priorHitIndices) {
         indices.add(index);
       }

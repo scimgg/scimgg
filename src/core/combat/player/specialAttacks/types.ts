@@ -1,3 +1,4 @@
+import type { PlayerEquipment } from '../../../../rs/model/PlayerModelLoader';
 import type { DamageType } from '../../../actors/types';
 import type { AttackKind } from '../../../events/types';
 import type { BurnSeverity, LayBurnStackInput } from '../../burnStacks';
@@ -9,6 +10,11 @@ type SharedSpecialAttackEffect =
       effect: 'drain_defence';
       percent?: number; // e.g., 30 for DWH (30% of current defence)
       flat?: boolean; // true for BGS (drain by damage dealt — handled at resolution time)
+      /**
+       * Refused while the target's Defence is already drained: Backstab "will only try to reduce it
+       * if it's on (or above) its base level" (Mod Ash, cited on /w/Bone_dagger, rev 15320268).
+       */
+      readonly onlyFromBaseLevel?: true;
     }
   | {
       effect: 'drain_magic';
@@ -73,6 +79,22 @@ export type SpecialAttackEffect =
        */
       effect: 'freeze';
       durationTicks: number;
+    }
+  | {
+      /**
+       * Lowers the target's DEFENCE by this fraction of its current MAGIC level, floored, on each
+       * damaging hit (Division). Not a `drain_defence` option: that one reads the Defence level or
+       * the damage, and this reads a different stat and leaves it alone.
+       */
+      effect: 'drain_defence_by_magic';
+      readonly targetMagicLevelRatio: { readonly numerator: number; readonly denominator: number };
+    }
+  | {
+      /**
+       * Ends every bind or freeze holding the target (Break Shackles). Its own immunity is not
+       * granted: /w/Blue_Moon_spear names none, so the target may be bound again at once.
+       */
+      readonly effect: 'unbind';
     };
 
 /**
@@ -111,8 +133,26 @@ export interface SpecialAttackDef {
    */
   targetAttribute?: string;
 
+  /**
+   * Equipment the special needs, by slot: each slot must hold one of its ids, or the special is
+   * refused like {@link targetAttribute}. Break Shackles needs the full Blue Moon set.
+   */
+  readonly requiredEquipment?: Readonly<Partial<Record<keyof PlayerEquipment, readonly number[]>>>;
+
+  /**
+   * Fired only by a melee attack. A spell cast, autocast or manual, neither fires nor spends it,
+   * and the special stays armed for the next melee attack (Break Shackles, /w/Blue_Moon_spear).
+   */
+  readonly meleeOnly?: true;
+
   /** Attack speed override in ticks. */
   attackSpeedOverride?: number;
+
+  /**
+   * The special reaches only the weapon's own range: Longrange's +2 tiles do not apply to it
+   * (Zorya's flow, whose wiki page lists this as a bug).
+   */
+  readonly withoutLongrangeRange?: true;
 
   styleOverride?: DamageType;
 
@@ -158,6 +198,10 @@ export interface SpecialAttackDef {
 
   /** Player spotanim/graphic played with the spec (e.g. dragon claws 1171). undefined/-1 = none. */
   graphicId?: number;
+  /** Height of {@link graphicId} above the player; 0 when omitted. */
+  readonly graphicHeight?: number;
+  /** Client cycles (30 per tick) from the swing to {@link graphicId}; 0 when omitted. */
+  readonly graphicDelayCycles?: number;
 
   /**
    * Graphic played on the TARGET when the spec is fired, as the capture's NPC `spotanim` line gives it:

@@ -21,11 +21,17 @@ export function transformPlayerAttackPlan(
     );
     if (transformed.branchSelection !== undefined) {
       const [firstAttempt, ...remainingAttempts] = transformed.branchSelection.attempts;
+      // Counted attempts all land: Brutal Swing on a guaranteed hit "will act as if all four rolls
+      // were successful" (/w/Crimson_kisten § Special attack, rev 15396945).
+      const landedAll = transformed.branchSelection.selection === 'accurateCount';
       transformed = {
         ...transformed,
         branchSelection: {
           ...transformed.branchSelection,
-          attempts: [{ ...firstAttempt, chance: 1 }, ...remainingAttempts],
+          attempts: [
+            { ...firstAttempt, chance: 1 },
+            ...(landedAll ? remainingAttempts.map((attempt) => ({ ...attempt, chance: 1 })) : remainingAttempts),
+          ],
         },
       };
     }

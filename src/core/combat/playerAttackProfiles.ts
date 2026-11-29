@@ -9,7 +9,7 @@ import type {
   PrayerMultipliers,
   RangedDefenceType,
 } from './formulas';
-import type { NonEmptyReadonlyArray, PlayerDamageApplication } from './playerAttackTypes';
+import type { BranchSelectionMode, NonEmptyReadonlyArray, PlayerDamageApplication } from './playerAttackTypes';
 
 export type FormulaRatio = {
   readonly numerator: number;
@@ -66,18 +66,38 @@ export type DamageRollProfile =
       /** From `floor(max * trim)` to `max - floor(max * trim)`: the same amount trimmed off each end. */
       readonly kind: 'uniformTrimmedMaxHit';
       readonly trim: FormulaRatio;
+    }
+  | {
+      /** A fixed range that no max hit, gear or prayer moves (the Dawnbringer's Pulsate). */
+      readonly kind: 'uniformFixed';
+      readonly minimumInclusive: number;
+      readonly maximumInclusive: number;
+    }
+  | {
+      /** The highest of `rolls` independent rolls from 0 to the max hit (the charged Obligator's Thrust). */
+      readonly kind: 'highestOfUniformToMaxHit';
+      readonly rolls: number;
     };
 
-export type HitProcProfile =
+export type HitProcProfile = (
   | {
       readonly kind: 'rubyBolt';
       readonly chancePercent: number;
       readonly targetCurrentHp: number;
+      /** Damage is this percent of the target's current hitpoints, floored, up to `damageCap`. */
+      readonly targetHpPercent: number;
+      readonly damageCap: number;
     }
   | {
       readonly kind: 'diamondBolt';
       readonly chancePercent: number;
-    };
+      /** Damage rolls from 0 to this percent of the max hit, floored. */
+      readonly maxHitPercent: number;
+    }
+) & {
+  /** An accurate roll activates the proc even when its chance did not (the Zaryte crossbow's Evoke). */
+  readonly guaranteedOnAccurateHit?: true;
+};
 
 export type HitRollProfile = {
   readonly impactDelayOffsetTicks?: number;
@@ -90,6 +110,14 @@ export type PriorDamageFollowUpProfile = {
   readonly referenceHitIndex: number;
   readonly fraction: FormulaRatio;
   readonly impactDelayOffsetTicks?: number;
+  /**
+   * `guaranteed` (the default) lands the share as a hit even when it floors to 0, which the player
+   * minimum then raises to 1. `whenDamagePositive` lands it only when it deals damage, and blocks
+   * otherwise: the Twinflame staff's second spell after a first hit of 1 or a splash.
+   */
+  readonly accuracy?: 'guaranteed' | 'whenDamagePositive';
+  /** `false` for a hit that grants no combat experience (the Twinflame staff's second spell). */
+  readonly grantsExperience?: false;
 };
 
 export type SplitShareProfile = {
@@ -114,12 +142,28 @@ export type PlayerAttackProfile =
       readonly maxHit: MaxHitProfile;
       readonly accuracy: FormulaAccuracyProfile;
       readonly maximumFractions: readonly [FormulaRatio, ...FormulaRatio[]];
+      /**
+       * Each accurate hit lowers the target's Defence by this fraction of its current Magic level,
+       * floored, before the next hit rolls: Division against an NPC. The post-hit drain itself is
+       * the special's registry effect; this only lets the later rolls see it.
+       */
+      readonly defenceDrainBetweenHits?: { readonly targetMagicLevelRatio: FormulaRatio };
     }
   | {
       readonly kind: 'secondHitIfFirstAccurate';
       readonly maxHit: MaxHitProfile;
       readonly first: HitRollProfile;
       readonly second: HitRollProfile;
+    }
+  | {
+      /**
+       * Hits that each roll their own accuracy and damage, none gated on another: the twin weapons'
+       * two halves. Unlike `independentMultiHit`, whose fractions all floor, each hit has its own
+       * roll profile, so the halves of an odd max hit can round apart (45 is 22 + 23).
+       */
+      readonly kind: 'independentHits';
+      readonly maxHit: MaxHitProfile;
+      readonly hits: NonEmptyReadonlyArray<HitRollProfile>;
     }
   | {
       readonly kind: 'priorDamageHits';
@@ -131,6 +175,8 @@ export type PlayerAttackProfile =
       readonly kind: 'accuracyBranchedSplit';
       readonly maxHit: MaxHitProfile;
       readonly accuracy: FormulaAccuracyProfile;
+      /** One accuracy attempt per branch; absent means `firstAccurate`. */
+      readonly selection?: BranchSelectionMode;
       readonly branches: NonEmptyReadonlyArray<AccuracyBranchProfile>;
       /** Whole-swing outcomes, so a miss can spread damage across splats (Slice and Dice's 1-1-0-0). */
       readonly allMiss: NonEmptyReadonlyArray<AllMissOutcomeProfile>;

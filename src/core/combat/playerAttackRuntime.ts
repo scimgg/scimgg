@@ -1,6 +1,7 @@
 import { getEquipmentCombatBaseId } from '../../data/equipmentCombatFamilies';
 import spells from '../../data/osrs/spells.json';
 import { SEEKING_ARROWS } from '../../data/seekingArrows';
+import { getSpellCastInfo } from '../../data/spellCatalog';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
 import type { EquipmentStats } from '../../types/equipmentStats';
 import type { NpcActor } from '../actors/NpcActor';
@@ -14,6 +15,7 @@ import {
   type PlayerFormulaActor,
   type PlayerVoidSet,
 } from './formulas';
+import { isTwinflameStaff, TWINFLAME_MAGIC_DAMAGE_PERCENT } from './player/twinflame';
 import { type PlayerAttackDelivery, type PlayerAttackProfile, planPlayerAttack } from './playerAttackPlanning';
 import { transformPlayerAttackPlan } from './playerAttackPlanTransforms';
 import type { StandardAccuracyMode } from './playerAttackProfiles';
@@ -44,7 +46,8 @@ export type PlayerAttackRuntimeInput = {
       'stats' | 'equipment' | 'equipmentStats' | 'activePrayer' | 'boostPrayers' | 'selectedAttackStyleIndex'
     >
   >;
-  readonly target: Readonly<Pick<NpcActor, 'npcTypeId' | 'formulaStats' | 'debuffs'>>;
+  readonly target: Readonly<Pick<NpcActor, 'npcTypeId' | 'formulaStats' | 'debuffs'>> &
+    Readonly<Partial<Pick<NpcActor, 'defenceDrainFloor'>>>;
   readonly formulaStyle: CombatFormulaStyle;
   readonly magicBaseMaxHitOverride?: number;
   /** Whole percent added to the prayer Strength multiplier; see `PlayerFormulaActor`. */
@@ -143,6 +146,7 @@ function resolveTarget(target: PlayerAttackRuntimeInput['target']): NpcFormulaAc
     offensive: { ...stats.offensive },
     defensive: { ...stats.defensive },
     ...(stats.maxHit === undefined ? {} : { maxHit: stats.maxHit }),
+    ...(target.defenceDrainFloor === undefined ? {} : { defenceDrainFloor: target.defenceDrainFloor }),
   };
 }
 
@@ -178,6 +182,13 @@ function applyWeaponStatEffects(
       ? { ...stats, attackRanged: stats.attackRanged + 10, rangedStrength: stats.rangedStrength + 1 }
       : stats;
   if (isEclipseAtlatl(weaponId)) return { ...quiverStats, rangedStrength: quiverStats.meleeStrength };
+  if (
+    isTwinflameStaff(weaponId) &&
+    input.resources.kind === 'spell' &&
+    getSpellCastInfo(input.resources.spellId)?.spellbook === 'standard'
+  ) {
+    return { ...quiverStats, magicDamage: quiverStats.magicDamage + TWINFLAME_MAGIC_DAMAGE_PERCENT };
+  }
   if (weaponId !== 27275) return quiverStats;
   return {
     ...quiverStats,

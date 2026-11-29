@@ -1,7 +1,9 @@
 import { getCanonicalEquipmentItemId } from '../../../data/equipmentCatalog';
 import { getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies';
+import { getSpellCastInfo } from '../../../data/spellCatalog';
 import type { CombatStyle } from '../../../types/attackStyles';
 import type { ResolvedAttackResources } from '../attackResources';
+import type { WeaponMotion } from '../attackTypes';
 import { CALC_GAPS } from '../combatGaps';
 import type { CombatFormulaStyle } from '../formulas';
 import type {
@@ -15,7 +17,11 @@ import type {
   PlayerAttackProfile,
 } from '../playerAttackProfiles';
 import type { NonEmptyReadonlyArray } from '../playerAttackTypes';
+import { isAscensionCrossbows } from './ascensionCrossbows';
+import { BLUE_MOON_SPEAR_ID } from './blueMoonSet';
 import { chinchompaFuseAccuracy } from './chinchompa';
+import { isHalberdSweep } from './halberdSweep';
+import { isChargedObligator, obligatorDamageRolls, obligatorLargeTargetBonus } from './obligator';
 import {
   CRYSTAL_ARMOUR_BOW_IDS,
   DRAGON_HUNTER_CROSSBOW_ID,
@@ -25,6 +31,14 @@ import {
 } from './ordinaryAttackModifiers';
 import { SOULREAPER_AXE_ID, SOULREAPER_MAX_STACKS } from './soulreaper';
 import { getSpecialAttackDef, hasSpecialAttack } from './specialAttacks/registry';
+import { isTwinflameDoubleCast, isTwinflameStaff, TWINFLAME_ACCURACY, TWINFLAME_SECOND_HIT } from './twinflame';
+import {
+  ZORYAS_FLOW_ACCURACY,
+  ZORYAS_FLOW_DAMAGE,
+  ZORYAS_FLOW_STACKED_ACCURACY,
+  ZORYAS_FLOW_STACKED_DAMAGE,
+  ZORYAS_TOME_ID,
+} from './zoryasFlow';
 
 const SCYTHE_IDS: ReadonlySet<number> = new Set([22325, 22486, 25736, 25738, 25739, 25741, 28543, 28545]);
 const DUAL_MACUAHUITL_IDS: ReadonlySet<number> = new Set([28997, 29850]);
@@ -37,7 +51,47 @@ const ABYSSAL_BLUDGEON_IDS: ReadonlySet<number> = new Set([13263]);
 const DRAGONBANE_WEAPON_IDS: ReadonlySet<number> = new Set([30070]);
 const ECLIPSE_ATLATL_IDS: ReadonlySet<number> = new Set([29000, 29851]);
 const RUBY_BOLT_IDS: ReadonlySet<number> = new Set([9242, 21944]);
-const DIAMOND_BOLT_IDS: ReadonlySet<number> = new Set([9243, 21946]);
+// Diamond ascension bolts (e), 34696: "a 5% chance" (/w/Diamond_ascension_bolts_(e), rev 15417605),
+// the ascension crossbows' halved chance below.
+const DIAMOND_BOLT_IDS: ReadonlySet<number> = new Set([9243, 21946, 34696]);
+const ZARYTE_CROSSBOW_ID = 26374;
+/**
+ * Armadyl Eye (/w/Armadyl_crossbow § Special attack, rev 15403140) doubles "overall accuracy" and
+ * "the base chance of an enchanted bolt's special effect". Evoke (/w/Zaryte_crossbow § Special
+ * attack, rev 15382611) doubles accuracy and guarantees the bolt's effect "provided that the player
+ * lands a successful hit".
+ */
+type BoltSpecial = 'armadylEye' | 'evoke';
+const BOLT_SPECIALS: ReadonlyMap<number, BoltSpecial> = new Map([
+  [11785, 'armadylEye'],
+  [ZARYTE_CROSSBOW_ID, 'evoke'],
+]);
+/**
+ * Tonalztics of Ralos, charged (/w/Tonalztics_of_Ralos, rev 15368852): "it hits a target for 0-75% of
+ * the player's maximum ranged hit. When charged, the weapon will hit twice, with two independent
+ * damage rolls". Charges are not tracked, so it is always charged; the uncharged glaive is not offered.
+ */
+const TONALZTICS_ID = 28922;
+const TONALZTICS_MAXIMUM: FormulaRatio = { numerator: 3, denominator: 4 };
+/**
+ * Dharok the Wretched's full set, undegraded (RuneLite gameval ItemID BARROWS_DHAROK_HEAD, _WEAPON,
+ * _BODY, _LEGS; commit 31bc6440). Degradation is not modeled, so the numbered copies are left out.
+ */
+const DHAROK_HELM_ID = 4716;
+const DHAROKS_GREATAXE_ID = 4718;
+const DHAROK_PLATEBODY_ID = 4720;
+const DHAROK_PLATELEGS_ID = 4722;
+/** Bone dagger, (p), (p+) and (p++): RuneLite gameval ItemID DTTD_BONE_DAGGER{,_P,_P_,_P__} (commit 31bc6440). */
+const BONE_DAGGER_IDS: ReadonlySet<number> = new Set([8872, 8874, 8876, 8878]);
+/** Charged only: RuneLite gameval ItemID.WILD_CAVE_WEBWEAVER_CHARGED (commit 31bc6440). */
+const WEBWEAVER_BOW_ID = 27655;
+/**
+ * Sulphur blades (/w/Sulphur_blades, rev 15192275; /w/Multi-hit_weapons, rev 15311031): "two
+ * independently rolled hits per attack, hitting twice on the same game tick", each up to half the
+ * max hit; "if the combined max hit is odd, one max hit is rounded up while the other is rounded
+ * down (e.g., 45 → 22 + 23)".
+ */
+const SULPHUR_BLADES_ID = 29084;
 
 const WHOLE: FormulaRatio = { numerator: 1, denominator: 1 };
 const SLAYER_MELEE_BONUS: FormulaRatio = { numerator: 7, denominator: 6 };
@@ -105,6 +159,29 @@ const TOXIC_BLOWPIPE_PROFILE = singleHitSpecialProfile(DOUBLE, THREE_HALVES);
 const ELDER_MAUL_PROFILE = singleHitSpecialProfile(ABYSSAL_DAGGER_ACCURACY);
 const EYE_OF_AYAK_PROFILE = singleHitSpecialProfile(DOUBLE, EYE_OF_AYAK_MAX_HIT);
 const SARADOMIN_GODSWORD_PROFILE = singleHitSpecialProfile(DOUBLE, SARADOMIN_GODSWORD_MAX_HIT);
+/**
+ * Sweep (`halberdSweep.ts`): "Damage in all cases is increased by 10% of your max hit"; the second
+ * hit on a large target has "-25% accuracy" and lands with the first (/w/Special_attacks, rev 15410960;
+ * observed in game, community encounter recordings: 10 of 10 pairs on the same tick).
+ */
+const SWEEP_MAX_HIT: FormulaRatio = { numerator: 11, denominator: 10 };
+const SWEEP_SECOND_HIT_ACCURACY: FormulaRatio = { numerator: 3, denominator: 4 };
+const SWEEP_SMALL_TARGET_PROFILE = singleHitSpecialProfile(WHOLE, SWEEP_MAX_HIT);
+const SWEEP_LARGE_TARGET_PROFILE: PlayerAttackProfile = {
+  kind: 'independentHits',
+  maxHit: { kind: 'staged', stages: [SWEEP_MAX_HIT] },
+  hits: [
+    { accuracy: { kind: 'standard' }, damage: { kind: 'uniformToMaxHit' } },
+    {
+      accuracy: { kind: 'standard', attackRollStages: [SWEEP_SECOND_HIT_ACCURACY] },
+      damage: { kind: 'uniformToMaxHit' },
+    },
+  ],
+};
+
+function sweepProfile(targetSize: number): PlayerAttackProfile {
+  return targetSize > 1 ? SWEEP_LARGE_TARGET_PROFILE : SWEEP_SMALL_TARGET_PROFILE;
+}
 const OSMUMTENS_FANG_ID = 26219;
 /**
  * The fang's 15%, floored. /w/Osmumten's_fang states no rounding for either end of its 15-85% roll.
@@ -136,6 +213,31 @@ const EVISCERATE_PROFILE: PlayerAttackProfile = {
 };
 // /w/Accursed_sceptre#Special_attack: +50% accuracy and max hit.
 const CONDEMN_PROFILE = singleHitSpecialProfile(THREE_HALVES, THREE_HALVES);
+// Flames of Ralos (/w/Arkan_blade § Special attack, rev 15255954): "1 hit with 50% increased
+// accuracy and damage"; /w/Special_attacks (rev 15410960) gives +50% attack and damage roll modifiers.
+const FLAMES_OF_RALOS_PROFILE = singleHitSpecialProfile(THREE_HALVES, THREE_HALVES);
+/**
+ * Brutal Swing (/w/Crimson_kisten § Special attack, rev 15396945; /w/Special_attacks, rev 15410960):
+ * one hit that "rolls accuracy 4 times" with no accuracy modifier, against crush. If any roll lands it
+ * deals 70-110% of the max hit, and each further roll that lands adds 20% to both ends: 90-130%,
+ * 110-150%, 130-170%. All four missing is a miss. The wiki states no rounding; both ends floor.
+ */
+const BRUTAL_SWING_PROFILE: PlayerAttackProfile = {
+  kind: 'accuracyBranchedSplit',
+  maxHit: { kind: 'base' },
+  accuracy: { kind: 'standard' },
+  selection: 'accurateCount',
+  branches: [brutalSwingBand(70, 110), brutalSwingBand(90, 130), brutalSwingBand(110, 150), brutalSwingBand(130, 170)],
+  allMiss: [{ weight: 1, damages: [0] }],
+};
+
+function brutalSwingBand(minimumPercent: number, maximumPercent: number): AccuracyBranchProfile {
+  return {
+    totalMinimum: { ratio: { numerator: minimumPercent, denominator: 100 }, rounding: 'floor' },
+    totalMaximum: { ratio: { numerator: maximumPercent, denominator: 100 }, rounding: 'floor' },
+    shares: [{ fraction: WHOLE, offset: 0 }],
+  };
+}
 // /w/Abyssal_whip#Special_attack and /w/Dragon_scimitar#Special_attack: +25% accuracy.
 const QUARTER_ACCURACY_PROFILE = singleHitSpecialProfile(ABYSSAL_DAGGER_ACCURACY);
 // /w/Voidwaker#Special_attack: guaranteed magic damage from the ordinary MELEE max hit.
@@ -291,6 +393,8 @@ const SPECIAL_ATTACK_PROFILES: ReadonlyMap<number, PlayerAttackProfile> = new Ma
   [27100, ELDER_MAUL_PROFILE],
   [31113, EYE_OF_AYAK_PROFILE],
   [OSMUMTENS_FANG_ID, EVISCERATE_PROFILE],
+  [30955, FLAMES_OF_RALOS_PROFILE],
+  [33631, BRUTAL_SWING_PROFILE],
 ]);
 
 export type PlayerAttackProfileSelectionInput = {
@@ -307,6 +411,8 @@ export type PlayerAttackProfileSelectionInput = {
   readonly targetMagicAttackBonus?: number | undefined;
   readonly targetCurrentHp?: number | undefined;
   readonly playerCurrentHp?: number | undefined;
+  /** The player's maximum hitpoints; with `playerCurrentHp`, drives Dharok's set effect. */
+  readonly playerMaxHp?: number | undefined;
   /** Prayer points below the player's Prayer level; drives the bludgeon's Penance. */
   readonly playerMissingPrayerPoints?: number | undefined;
   readonly markOfDarknessActive?: boolean | undefined;
@@ -317,6 +423,16 @@ export type PlayerAttackProfileSelectionInput = {
   readonly combatStyle?: CombatStyle | undefined;
   /** Chebyshev tiles to the target's nearest footprint tile; unknown leaves out distance modifiers. */
   readonly targetDistance?: number | undefined;
+  /** Whether the latest hit to damage the target was this player's; drives Backstab. Unknown is false. */
+  readonly targetLastDamagedByPlayer?: boolean | undefined;
+  /** Ticks left on the bind holding the target (`npcBoundTicksRemaining`); drives Break Shackles. */
+  readonly targetBoundTicks?: number | undefined;
+  /** The target's stab, slash and crush defence bonuses; drive the charged Obligator's damage rolls. */
+  readonly targetMeleeDefence?: { readonly stab: number; readonly slash: number; readonly crush: number } | undefined;
+  /** Which of the weapon's swings this is (`WeaponMotion`): the Obligator's Thrust or Smash. */
+  readonly weaponMotion?: WeaponMotion | undefined;
+  /** Whether Zorya's flow has buffed attacks stored (`zoryasFlow.ts`). */
+  readonly zoryasFlowActive?: boolean | undefined;
 };
 
 export function selectPlayerAttackProfile(selection: PlayerAttackProfileSelectionInput): PlayerAttackProfile | null {
@@ -327,8 +443,38 @@ export function selectPlayerAttackProfile(selection: PlayerAttackProfileSelectio
   const profile = selectBasePlayerAttackProfile(input);
   if (profile === null || profile.kind === 'unsupported') return profile;
   const withSlayer = withSlayerTaskBonus(profile, input);
+  // First of the gear passives, as /w/Maximum_melee_hit lists them. The set fills the head, body and
+  // legs, so neither a Slayer helmet nor Inquisitor's armour can join it today.
+  const wretched = wretchedStrengthBonus(input);
+  const withWretched = wretched === null ? withSlayer : prependMaxHitBonus(withSlayer, wretched);
   const inquisitor = inquisitorCrushBonus(input);
-  return withChinchompaFuse(inquisitor === null ? withSlayer : appendGearBonus(withSlayer, inquisitor), input);
+  return withChinchompaFuse(inquisitor === null ? withWretched : appendGearBonus(withWretched, inquisitor), input);
+}
+
+/**
+ * Wretched Strength (/w/Dharok_the_Wretched's_equipment, rev 15236529): with the full set, the hit is
+ * multiplied by `1 + (maxHp - hp) / 100 × maxHp / 100`; /w/Maximum_melee_hit (rev 15382973) lists the
+ * same factor as a passive max-hit multiplier, floored. Max hit only: no accuracy bonus. HP above the
+ * maximum counts as nothing missing, a simulator policy (docs/research/dharoks-greataxe.md).
+ */
+function wretchedStrengthBonus(input: PlayerAttackProfileSelectionInput): FormulaRatio | null {
+  if (input.formulaStyle === undefined || !input.formulaStyle.startsWith('melee_')) return null;
+  if (
+    input.weaponId !== DHAROKS_GREATAXE_ID ||
+    input.headId !== DHAROK_HELM_ID ||
+    input.bodyId !== DHAROK_PLATEBODY_ID ||
+    input.legsId !== DHAROK_PLATELEGS_ID
+  ) {
+    return null;
+  }
+  if (input.playerCurrentHp === undefined || input.playerMaxHp === undefined) return null;
+  const maxHp = Math.max(1, Math.trunc(input.playerMaxHp));
+  const missing = Math.min(maxHp, Math.max(0, maxHp - Math.trunc(input.playerCurrentHp)));
+  return missing === 0 ? null : { numerator: 10_000 + missing * maxHp, denominator: 10_000 };
+}
+
+function prependMaxHitBonus(profile: PlayerAttackProfile, bonus: FormulaRatio): PlayerAttackProfile {
+  return profile.kind === 'unsupported' ? profile : { ...profile, maxHit: prependMaxHitStage(profile.maxHit, bonus) };
 }
 
 /** A chinchompa's fuse scales only the attack roll, after every gear bonus. */
@@ -413,14 +559,40 @@ function selectBasePlayerAttackProfile(input: PlayerAttackProfileSelectionInput)
     }
     if (ABYSSAL_BLUDGEON_IDS.has(input.weaponId)) return penanceProfile(input.playerMissingPrayerPoints ?? 0);
     if (input.weaponId === SOULREAPER_AXE_ID) return beheadProfile(input.soulreaperStacks ?? 0);
+    const boltSpecial = BOLT_SPECIALS.get(input.weaponId);
+    if (boltSpecial !== undefined) return boltSpecialProfile(input, boltSpecial);
+    if (input.weaponId === TONALZTICS_ID) return tonalzticsProfile(input);
+    if (BONE_DAGGER_IDS.has(input.weaponId)) return backstabProfile(input.targetLastDamagedByPlayer === true);
+    if (input.weaponId === WEBWEAVER_BOW_ID) return swarmProfile(input);
+    if (isHalberdSweep(input.weaponId)) return sweepProfile(input.targetSize);
+    if (input.weaponId === BLUE_MOON_SPEAR_ID) return breakShacklesProfile(input.targetBoundTicks ?? 0);
+    if (input.weaponId === DAWNBRINGER_ID) return PULSATE_PROFILE;
+    if (input.weaponId === ZORYAS_TOME_ID) {
+      return input.zoryasFlowActive === true
+        ? zoryasTomeProfile(input, ZORYAS_FLOW_STACKED_ACCURACY, ZORYAS_FLOW_STACKED_DAMAGE)
+        : zoryasTomeProfile(input, ZORYAS_FLOW_ACCURACY, ZORYAS_FLOW_DAMAGE);
+    }
     const readyProfile = SPECIAL_ATTACK_PROFILES.get(input.weaponId);
     if (readyProfile !== undefined) return readyProfile;
     return hasSpecialAttack(input.weaponId) ? { kind: 'unsupported', gaps: [CALC_GAPS.ANIMATION_ONLY_SPECIAL] } : null;
   }
   if (hasUnsupportedOrdinaryModifier(input)) return null;
-  if (input.resources?.kind === 'spell') return ordinaryProfileWithModifiers(input);
+  if (input.resources?.kind === 'spell') {
+    return isTwinflameStaff(input.weaponId)
+      ? twinflameSpellProfile(input, input.resources.spellId)
+      : ordinaryProfileWithModifiers(input);
+  }
+  if (input.weaponId === DAWNBRINGER_ID) return dawnbringerOrdinaryProfile(input);
+  if (input.weaponId === ZORYAS_TOME_ID && input.zoryasFlowActive === true) {
+    return zoryasTomeProfile(input, ZORYAS_FLOW_ACCURACY, ZORYAS_FLOW_DAMAGE);
+  }
+  if (isChargedObligator(input.weaponId) && input.weaponMotion === 'thrust' && input.formulaStyle === 'melee_crush') {
+    return obligatorThrustProfile(input);
+  }
   if (input.weaponId === OSMUMTENS_FANG_ID) return fangOrdinaryProfile(input);
   if (input.weaponId === undefined) return ORDINARY_ATTACK_PROFILE;
+  if (input.weaponId === TONALZTICS_ID) return tonalzticsProfile(input);
+  if (input.weaponId === SULPHUR_BLADES_ID) return twinWeaponProfile(input);
   if (!SCYTHE_IDS.has(input.weaponId) && !DUAL_MACUAHUITL_IDS.has(input.weaponId)) {
     return ordinaryProfileWithModifiers(input);
   }
@@ -472,6 +644,12 @@ function prependGearBonus(profile: PlayerAttackProfile, bonus: FormulaRatio): Pl
         first: { ...profile.first, accuracy: prependAccuracyStage(profile.first.accuracy, bonus) },
         second: { ...profile.second, accuracy: prependAccuracyStage(profile.second.accuracy, bonus) },
       };
+    case 'independentHits':
+      return {
+        ...profile,
+        maxHit: prependMaxHitStage(profile.maxHit, bonus),
+        hits: mapHitRolls(profile.hits, (hit) => ({ ...hit, accuracy: prependAccuracyStage(hit.accuracy, bonus) })),
+      };
     case 'priorDamageHits':
       return {
         ...profile,
@@ -511,6 +689,12 @@ function appendGearBonus(profile: PlayerAttackProfile, bonus: FormulaRatio): Pla
         maxHit: appendMaxHitStage(profile.maxHit, bonus),
         first: { ...profile.first, accuracy: appendAccuracyStage(profile.first.accuracy, bonus) },
         second: { ...profile.second, accuracy: appendAccuracyStage(profile.second.accuracy, bonus) },
+      };
+    case 'independentHits':
+      return {
+        ...profile,
+        maxHit: appendMaxHitStage(profile.maxHit, bonus),
+        hits: mapHitRolls(profile.hits, (hit) => ({ ...hit, accuracy: appendAccuracyStage(hit.accuracy, bonus) })),
       };
     case 'priorDamageHits':
       return {
@@ -649,8 +833,80 @@ function ordinaryProfileWithModifiers(input: PlayerAttackProfileSelectionInput):
   };
 }
 
-function enchantedBoltProc(input: PlayerAttackProfileSelectionInput): Pick<HitRollProfile, 'proc'> {
+/**
+ * Swarm: "hits an enemy four times in succession with doubled accuracy" (/w/Webweaver_bow § Special
+ * attack, rev 15309891), each roll separate ("It doubles the value used for the accuracy roll on all
+ * four. Yes, they're rolled separately", Mod Ash, 8 April 2023, cited there). The page's "each
+ * dealing up to 40%, rounded up, of the player's max hit" is NOT followed: observed in game
+ * (community encounter recordings), each hit rolls up to the ordinary max hit. On 7/7 specs the
+ * hits were all at most our own max for the recorded gear and Ranged level, 23 of the 28 above 40%
+ * of it, and all four max-hit splats (28, 35, 35, 37) equal it. The first hit lands with the
+ * ordinary shot and the other three a tick later (7/7, distance 4-5); other distances are assumed
+ * to keep that spacing. docs/research/webweaver-bow.md.
+ */
+function swarmProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  const hit = (impactDelayOffsetTicks: number): HitRollProfile => ({
+    ...(impactDelayOffsetTicks === 0 ? {} : { impactDelayOffsetTicks }),
+    accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, DOUBLE] },
+    damage: { kind: 'uniformToMaxHit' },
+  });
+  return {
+    kind: 'independentHits',
+    maxHit: toMaxHitProfile(stages.maxHitStages),
+    hits: [hit(0), hit(1), hit(1), hit(1)],
+  };
+}
+
+/**
+ * A spell cast with the Twinflame staff (`twinflame.ts`): a standard spell's attack roll gets the
+ * staff's 10% (its 10% damage is a magic damage bonus, `playerAttackRuntime.ts`), and a Bolt, Blast
+ * or Wave adds the second spell, a tick later for 40% of the first hit's damage, floored.
+ */
+function twinflameSpellProfile(input: PlayerAttackProfileSelectionInput, spellId: string): PlayerAttackProfile {
+  if (getSpellCastInfo(spellId)?.spellbook !== 'standard') return ordinaryProfileWithModifiers(input);
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  const first: HitRollProfile = {
+    accuracy: toAccuracyProfile([...stages.attackRollStages, TWINFLAME_ACCURACY]),
+    damage: { kind: 'uniformToMaxHit' },
+  };
+  const maxHit = toMaxHitProfile(stages.maxHitStages);
+  if (!isTwinflameDoubleCast(input.weaponId, spellId)) return { kind: 'singleHit', maxHit, hit: first };
+  return {
+    kind: 'priorDamageHits',
+    maxHit,
+    first,
+    followUps: [
+      {
+        referenceHitIndex: 0,
+        fraction: TWINFLAME_SECOND_HIT.fraction,
+        impactDelayOffsetTicks: TWINFLAME_SECOND_HIT.impactDelayOffsetTicks,
+        accuracy: 'whenDamagePositive',
+        grantsExperience: false,
+      },
+    ],
+  };
+}
+
+/**
+ * The two modeled enchanted bolts, each rolling its chance "regardless of whether or not it passes an
+ * accuracy roll": ruby 6% for 20% of the target's current hitpoints capped at 100, diamond 10% for up
+ * to 115% of the max hit (/w/Ruby_bolts_(e), /w/Diamond_bolts_(e)). The Zaryte crossbow's passive
+ * makes them 22% capped at 110, and 126% (/w/Zaryte_crossbow § Passive effect, rev 15382611).
+ * Armadyl Eye doubles the chance; Evoke forces the effect on an accurate roll and leaves the
+ * ordinary chance to roll first, a simulator reading of "guarantees ... provided that the player
+ * lands a successful hit". Other enchanted bolts have no effect here.
+ */
+function enchantedBoltProc(
+  input: PlayerAttackProfileSelectionInput,
+  special?: BoltSpecial,
+): Pick<HitRollProfile, 'proc'> {
   const ammoId = input.resources?.kind === 'ammo' ? getCanonicalEquipmentItemId(input.resources.ammoId) : undefined;
+  const zarytePassive = input.weaponId === ZARYTE_CROSSBOW_ID;
+  // The ascension crossbows' "chance to trigger the effects of enchanted bolts is reduced by 50%"
+  // (/w/Ascension_crossbows, rev 15411492).
+  const chanceMultiplier = (special === 'armadylEye' ? 2 : 1) * (isAscensionCrossbows(input.weaponId) ? 1 / 2 : 1);
+  const guaranteed = special === 'evoke' ? { guaranteedOnAccurateHit: true as const } : {};
   if (
     ammoId !== undefined &&
     RUBY_BOLT_IDS.has(ammoId) &&
@@ -661,15 +917,112 @@ function enchantedBoltProc(input: PlayerAttackProfileSelectionInput): Pick<HitRo
     return {
       proc: {
         kind: 'rubyBolt',
-        chancePercent: 6,
+        chancePercent: 6 * chanceMultiplier,
         targetCurrentHp: input.targetCurrentHp,
+        targetHpPercent: zarytePassive ? 22 : 20,
+        damageCap: zarytePassive ? 110 : 100,
+        ...guaranteed,
       },
     };
   }
   if (ammoId !== undefined && DIAMOND_BOLT_IDS.has(ammoId)) {
-    return { proc: { kind: 'diamondBolt', chancePercent: 10 } };
+    return {
+      proc: {
+        kind: 'diamondBolt',
+        chancePercent: 10 * chanceMultiplier,
+        maxHitPercent: zarytePassive ? 126 : 115,
+        ...guaranteed,
+      },
+    };
   }
   return {};
+}
+
+/**
+ * A Zorya's tome cast with Zorya's flow's increases (`zoryasFlow.ts`) on the attack roll and the max
+ * hit, after every gear bonus, as a bolt special's are.
+ */
+function zoryasTomeProfile(
+  input: PlayerAttackProfileSelectionInput,
+  accuracy: FormulaRatio,
+  damage: FormulaRatio,
+): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  return {
+    kind: 'singleHit',
+    maxHit: toMaxHitProfile([...stages.maxHitStages, damage]),
+    hit: {
+      accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, accuracy] },
+      damage: { kind: 'uniformToMaxHit' },
+    },
+  };
+}
+
+/**
+ * The charged Obligator's Thrust (`obligator.ts`): the ordinary hit, keeping the highest of its damage
+ * rolls, with the large-target bonus last on the max hit. A melee hit always touches its target on a
+ * side, so the 3x1 range holds as many of its tiles as it is wide, up to 3. Unknown defences give the
+ * two rolls every target gets.
+ */
+function obligatorThrustProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  const bonus = obligatorLargeTargetBonus(Math.min(3, input.targetSize));
+  const maxHitStages = bonus === null ? stages.maxHitStages : [...stages.maxHitStages, bonus];
+  const defence = input.targetMeleeDefence;
+  return {
+    kind: 'singleHit',
+    maxHit: toMaxHitProfile(maxHitStages),
+    hit: {
+      accuracy: toAccuracyProfile(stages.attackRollStages),
+      damage: {
+        kind: 'highestOfUniformToMaxHit',
+        rolls: obligatorDamageRolls(defence ?? { stab: 0, slash: 0, crush: 0 }),
+      },
+    },
+  };
+}
+
+/** Armadyl Eye or Evoke: the ordinary shot with its attack roll doubled, after every gear bonus. */
+function boltSpecialProfile(input: PlayerAttackProfileSelectionInput, special: BoltSpecial): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  return {
+    kind: 'singleHit',
+    maxHit: toMaxHitProfile(stages.maxHitStages),
+    hit: {
+      accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, DOUBLE] },
+      damage: { kind: 'uniformToMaxHit' },
+      ...enchantedBoltProc(input, special),
+    },
+  };
+}
+
+/**
+ * Each of the two hits rolls 0 to 75% of the max hit, floored (the wiki gives no rounding). Division (/w/Tonalztics_of_Ralos § Special attack, rev 15368852) "increases
+ * accuracy by 50%", and against an NPC "the defence reduction from a successful first hit will apply
+ * for the calculation of the second hit". The reduction is the registry's Division drain.
+ */
+function tonalzticsProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  const maximumFractions: [FormulaRatio, ...FormulaRatio[]] = [TONALZTICS_MAXIMUM, TONALZTICS_MAXIMUM];
+  const maxHit = toMaxHitProfile(stages.maxHitStages);
+  if (!input.isSpecialAttack) {
+    return {
+      kind: 'independentMultiHit',
+      maxHit,
+      accuracy: toAccuracyProfile(stages.attackRollStages),
+      maximumFractions,
+    };
+  }
+  const drain = getSpecialAttackDef(TONALZTICS_ID)?.postHitEffects?.find(
+    (effect) => effect.effect === 'drain_defence_by_magic',
+  );
+  return {
+    kind: 'independentMultiHit',
+    maxHit,
+    accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, THREE_HALVES] },
+    maximumFractions,
+    ...(drain === undefined ? {} : { defenceDrainBetweenHits: { targetMagicLevelRatio: drain.targetMagicLevelRatio } }),
+  };
 }
 
 function toMaxHitProfile(stages: OrdinaryModifierStages['maxHitStages']): MaxHitProfile {
@@ -745,6 +1098,48 @@ function beheadProfile(soulStacks: number): PlayerAttackProfile {
   };
 }
 
+/**
+ * Backstab (/w/Bone_dagger § Special attack, rev 15320268): it "will never miss as long as the target
+ * has not been damaged previously or you weren't the last one to damage the target"; otherwise it is
+ * an ordinary attack, with no damage modifier (/w/Special_attacks, rev 15410960). Its Defence drain is
+ * the registry's post-hit effect.
+ */
+function backstabProfile(targetLastDamagedByPlayer: boolean): PlayerAttackProfile {
+  if (targetLastDamagedByPlayer) return ORDINARY_ATTACK_PROFILE;
+  return {
+    kind: 'singleHit',
+    maxHit: { kind: 'base' },
+    hit: { accuracy: { kind: 'guaranteed' }, damage: { kind: 'uniformToMaxHit' } },
+  };
+}
+
+/** The sulphur blades' two halves, each its own accuracy roll, with the ordinary attack's modifiers. */
+function twinWeaponProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  const accuracy = toAccuracyProfile(stages.attackRollStages);
+  const half = (rounding: FractionBound['rounding']): HitRollProfile => ({
+    accuracy,
+    damage: {
+      kind: 'uniformMaxHitFractionBounds',
+      minimum: { ratio: NONE, rounding: 'floor' },
+      maximum: { ratio: HALF, rounding },
+    },
+  });
+  return {
+    kind: 'independentHits',
+    maxHit: toMaxHitProfile(stages.maxHitStages),
+    hits: [half('floor'), half('ceiling')],
+  };
+}
+
+function mapHitRolls(
+  hits: NonEmptyReadonlyArray<HitRollProfile>,
+  transform: (hit: HitRollProfile) => HitRollProfile,
+): NonEmptyReadonlyArray<HitRollProfile> {
+  const [first, ...rest] = hits;
+  return [transform(first), ...rest.map(transform)];
+}
+
 function independentSpecialProfile(attackRollStage: FormulaRatio, maxHitStage: FormulaRatio): PlayerAttackProfile {
   return {
     kind: 'independentMultiHit',
@@ -768,6 +1163,44 @@ function penanceProfile(missingPrayerPoints: number): PlayerAttackProfile {
     hit: { accuracy: { kind: 'standard' }, damage: { kind: 'uniformToMaxHit' } },
   };
 }
+
+/**
+ * Break Shackles (/w/Blue_Moon_spear § Special attack, rev 15355018; /w/Special_attacks, rev
+ * 15410960): +1.5% accuracy and damage per tick of bind it removes, the damage capped at +112.5%
+ * (75 ticks) since the 30 October 2025 hotfix and the accuracy uncapped. The ticks are those left at
+ * launch; an unbound target takes no bonus. Applied as exact per-mille stages, floored like every
+ * other roll modifier.
+ */
+function breakShacklesProfile(boundTicks: number): PlayerAttackProfile {
+  const perMille = 15 * Math.max(0, Math.floor(boundTicks));
+  return singleHitSpecialProfile(
+    { numerator: 1000 + perMille, denominator: 1000 },
+    { numerator: 1000 + Math.min(perMille, 1125), denominator: 1000 },
+  );
+}
+
+const DAWNBRINGER_ID = 22516;
+
+/**
+ * The Dawnbringer "ignores accuracy rolls, meaning the player will always deal successful hits"
+ * (/w/Dawnbringer, rev 15235020). Its max hit, and the magic damage bonus on it, are the ordinary
+ * powered-staff path's (`poweredStaffData.ts`).
+ */
+function dawnbringerOrdinaryProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  const profile = ordinaryProfileWithModifiers(input);
+  if (profile.kind !== 'singleHit') throw new TypeError(`The Dawnbringer casts a single hit, not ${profile.kind}`);
+  return { ...profile, hit: { ...profile.hit, accuracy: { kind: 'guaranteed' } } };
+}
+
+/** Pulsate: a guaranteed 75-150 "independent of user's stats" (/w/Special_attacks, rev 15410960). */
+const PULSATE_PROFILE: PlayerAttackProfile = {
+  kind: 'singleHit',
+  maxHit: { kind: 'base' },
+  hit: {
+    accuracy: { kind: 'guaranteed' },
+    damage: { kind: 'uniformFixed', minimumInclusive: 75, maximumInclusive: 150 },
+  },
+};
 
 function singleHitSpecialProfile(attackRollStage: FormulaRatio, maxHitStage?: FormulaRatio): PlayerAttackProfile {
   return {

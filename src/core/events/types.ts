@@ -1,9 +1,9 @@
 import type { Coordinate, PrayerType } from '../../types/simulation';
 import type { ActorId, DamageType } from '../actors/types';
 import type { AttackResourceSource } from '../combat/attackResources';
-import type { AttackKind } from '../combat/attackTypes';
+import type { AttackKind, WeaponMotion } from '../combat/attackTypes';
 
-export type { AttackKind } from '../combat/attackTypes';
+export type { AttackKind, WeaponMotion } from '../combat/attackTypes';
 
 export type HitsplatType = 'damage' | 'block' | 'poison' | 'venom' | 'disease' | 'doom' | 'heal' | 'burn';
 
@@ -70,6 +70,8 @@ export type CoreGameEvent =
       ammoId?: number;
       ammoSource?: AttackResourceSource;
       readonly ricochets?: readonly RicochetFlight[];
+      /** Presentation only; see {@link WeaponMotion}. */
+      readonly weaponMotion?: WeaponMotion;
     } & BaseGameEvent)
   | ({
       readonly type: 'spell_targeted';
@@ -206,6 +208,8 @@ export type CoreGameEvent =
       targetId: ActorId;
       spotAnimId: number;
       height: number;
+      /** The packet's start delay in client cycles (30 per tick); absent plays it on the event's tick. */
+      delayCycles?: number;
     } & BaseGameEvent)
   | ({
       type: 'spell_self_cast';

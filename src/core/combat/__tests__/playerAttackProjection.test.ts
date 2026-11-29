@@ -92,6 +92,35 @@ describe('projectPlayerAttack with a branch selection', () => {
     expect(projection.expectedRolledDamagePerAttack).toBeCloseTo(5.5, 10);
     expect(projection.maximumRolledDamagePerAttack).toBe(8);
   });
+
+  it('weights a counted selection by how many attempts land, all of them rolled', () => {
+    // Brutal Swing's shape: one splat whose total is picked by the number of landed attempts. With
+    // two attempts at 50%, one lands with chance 0.5 and both with 0.25.
+    const WHOLE_SHARE = { fraction: { numerator: 1, denominator: 1 }, offset: 0 };
+    const counted: ReadyPlayerAttackPlan = {
+      ...plan([
+        hit(
+          { kind: 'bySelectedBranch', branches: [WHOLE_SHARE, WHOLE_SHARE], allMiss: [0] },
+          { accuracy: { kind: 'whenDamagePositive' } },
+        ),
+      ]),
+      branchSelection: {
+        selection: 'accurateCount',
+        attempts: [
+          { chance: 0.5, total: { minimumInclusive: 4, maximumInclusive: 4 } },
+          { chance: 0.5, total: { minimumInclusive: 10, maximumInclusive: 10 } },
+        ],
+        allMissWeights: [1],
+      },
+    };
+
+    const projection = projectPlayerAttack(counted);
+
+    expect(projection.hits[0].accuracyProbability).toBeCloseTo(0.75, 10);
+    // 0.5 x 4 + 0.25 x 10.
+    expect(projection.expectedRolledDamagePerAttack).toBeCloseTo(4.5, 10);
+    expect(projection.maximumRolledDamagePerAttack).toBe(10);
+  });
 });
 
 describe('projectPlayerAttack', () => {
@@ -341,5 +370,41 @@ describe('projectPlayerAttack', () => {
     expect(projection.maximumRolledDamagePerAttack).toBe(3_000);
     expect(projection.maximumAppliedDamagePerAttack).toBe(3_000);
     expect(projection.appliedDamagePerSecond).toBeCloseTo(500);
+  });
+});
+
+describe('projectPlayerAttack with accuracy-dependent procs and rolls', () => {
+  it('projects a guaranteed-on-accurate proc as the ordinary chance, then the accurate rest', () => {
+    const projection = projectPlayerAttack(
+      plan([
+        hit(
+          { kind: 'fixed', damage: 10 },
+          {
+            accuracy: { kind: 'roll', chance: 0.5 },
+            proc: { kind: 'fixedDamage', chance: 0.2, damage: 100, guaranteedOnAccurateHit: true },
+          },
+        ),
+      ]),
+    );
+
+    // 0.2 proc, then 0.8 x 0.5 accurate and forced: 0.6 x 100; the plain 10 never lands.
+    expect(projection.hits[0].accuracyProbability).toBeCloseTo(0.6);
+    expect(projection.expectedRolledDamagePerAttack).toBeCloseTo(60);
+    expect(projection.maximumRolledDamagePerAttack).toBe(100);
+  });
+
+  it('rolls a later hit at the chance its accurate prior hits leave', () => {
+    const projection = projectPlayerAttack(
+      plan([
+        hit({ kind: 'fixed', damage: 10 }, { accuracy: { kind: 'roll', chance: 0.5 } }),
+        hit(
+          { kind: 'fixed', damage: 10 },
+          { accuracy: { kind: 'rollByAccuratePriorCount', priorHitIndices: [0], chances: [0.2, 0.6] } },
+        ),
+      ]),
+    );
+
+    expect(projection.hits[1].accuracyProbability).toBeCloseTo(0.5 * 0.2 + 0.5 * 0.6);
+    expect(projection.expectedRolledDamagePerAttack).toBeCloseTo(5 + 4);
   });
 });

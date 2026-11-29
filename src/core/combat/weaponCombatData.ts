@@ -11,6 +11,7 @@
  * TzKal-Zuk draw from the same table.
  */
 import { getEquipmentCombatBaseId } from '../../data/equipmentCombatFamilies';
+import { SPELL_CAST_SPEED } from '../../data/spellCatalog';
 import {
   type AttackStyleOption,
   findWeaponCategoryKey,
@@ -18,7 +19,7 @@ import {
   WEAPON_CATEGORIES,
 } from '../../types/attackStyles';
 import { DEFAULT_SPELLBOOK, type SpellbookType } from '../../types/spellbook';
-import type { AttackKind, DamageType, MeleeReach } from './attackTypes';
+import type { AttackKind, DamageType, MeleeReach, WeaponMotion } from './attackTypes';
 import type { CombatFormulaStyle, RangedDefenceType } from './formulaTypes';
 import type { HitDelayModel } from './hitDelay';
 import { PROJ_ANIM_TIMINGS, type ProjAnimTiming } from './hitDelay';
@@ -31,7 +32,10 @@ const CATEGORY_HIT_DELAY: Record<string, HitDelayModel> = {
   thrown: 'thrown',
   chinchompa: 'thrown',
   powered_staff: 'magic',
+  powered_book: 'magic',
+  extending_chain_mace: 'melee',
   staff: 'melee',
+  bladed_staff: 'melee',
   '2h_sword': 'melee',
   axe: 'melee',
   banner: 'melee',
@@ -144,7 +148,9 @@ export function getEffectiveCombatParams(
   let speed = baseSpeed;
   let range = baseRange;
 
-  if (style.attackType === 'Ranged' && style.combatStyle === 'Rapid') {
+  if (style.attackSpeed !== undefined) {
+    speed = style.attackSpeed;
+  } else if (style.attackType === 'Ranged' && style.combatStyle === 'Rapid') {
     speed -= 1;
   } else if (CAST_STANCES.has(style.combatStyle)) {
     speed = 5;
@@ -183,9 +189,33 @@ export function getPlayerEffectiveCombatParams(player: {
   });
   if (spell) {
     params.attackRange = spell.attackRange;
+    params.attackSpeed = getSpellCastSpeed(player.equipment.weapon, spell.spellbook, 'autocast');
   }
 
   return params;
+}
+
+const HARMONISED_NIGHTMARE_STAFF = 24423;
+const TWINFLAME_STAFF = 30634;
+
+/**
+ * Ticks a spell cast takes with this weapon: {@link SPELL_CAST_SPEED} unless the weapon says
+ * otherwise. The Harmonised Nightmare staff casts offensive standard spells in 4 ticks, but "The
+ * 4-tick spell speed only applies when autocasting. Manually casting spells with the staff equipped
+ * will result in a 5-tick attack speed" (/w/Harmonised_Nightmare_staff, rev 15344005). The Twinflame
+ * staff "has an attack and cast speed of 6" (/w/Twinflame_staff, rev 15389683); observed in game
+ * (community encounter recordings), 101 of 116 consecutive autocasts are 6 ticks apart, and no
+ * cast is quicker. Its manual casts take 6 too on the wiki's reading, which no recording covers.
+ */
+export function getSpellCastSpeed(
+  weaponId: number | undefined,
+  spellbook: SpellbookType,
+  cast: 'autocast' | 'manual',
+): number {
+  const baseId = weaponId === undefined ? undefined : getEquipmentCombatBaseId(weaponId);
+  if (baseId === HARMONISED_NIGHTMARE_STAFF && cast === 'autocast' && spellbook === 'standard') return 4;
+  if (baseId === TWINFLAME_STAFF) return 6;
+  return SPELL_CAST_SPEED;
 }
 
 export function formulaStyleToDamageType(style: CombatFormulaStyle): DamageType {
@@ -228,7 +258,29 @@ const CATEGORY_PROJ_TIMING: Record<string, ProjAnimTiming> = {
 const ACCURSED_SCEPTRE_TIMING: ProjAnimTiming = { delay: 46, lengthAdjustment: 0, stepMultiplier: 10, progress: 64 };
 const CONDEMN_TIMING: ProjAnimTiming = { delay: 50, lengthAdjustment: -4, stepMultiplier: 10, progress: 70 };
 
+/**
+ * Observed in game (community encounter recordings), the local player's casts: Zorya's tome's spell
+ * (75) and Zorya's flow (26) leave at 30 with start offset 75 and land at `35 + 5 * distance` to the
+ * target's footprint (54 of the 70 attributed casts, d 1-9; the rest land 5 or 10 cycles later,
+ * against moving targets). Every recording postdates the 18 November 2026 change that made the
+ * tome's projectiles "travel faster and ... less affected by distance" (/w/Zorya's_tome § Changes).
+ */
+const ZORYAS_TOME_TIMING: ProjAnimTiming = { delay: 30, lengthAdjustment: 5, stepMultiplier: 5, progress: 75 };
+
+/**
+ * Observed in game (community encounter recordings), on 1421 right and 1275 left shots of diamond
+ * ascension bolts (19 recordings, d 1-6): the right crossbow's bolt leaves at 30 and lands at
+ * `32 + 5 * distance`, the left's leaves at 32 and lands at `30 + 5 * distance`, both at start offset
+ * 126. The hit lands 1 + floor(end / 30) ticks later on both (the local player's 606 shots).
+ */
+const ASCENSION_CROSSBOW_TIMING: Readonly<Record<'right' | 'left', ProjAnimTiming>> = {
+  right: { delay: 30, lengthAdjustment: 2, stepMultiplier: 5, progress: 126 },
+  left: { delay: 32, lengthAdjustment: -2, stepMultiplier: 5, progress: 126 },
+};
+const ASCENSION_CROSSBOWS_ID = 34681;
+
 const ITEM_PROJ_TIMING_OVERRIDE: Record<number, ProjAnimTiming> = {
+  34725: ZORYAS_TOME_TIMING,
   // The blowpipe muzzle differs from thrown darts: capture inferno-waves-69-zuk-packet-data.txt:18827.
   12926: { ...PROJ_ANIM_TIMINGS.thrown, progress: 105 },
   27275: PROJ_ANIM_TIMINGS.tumekens_shadow,
@@ -238,6 +290,14 @@ const ITEM_PROJ_TIMING_OVERRIDE: Record<number, ProjAnimTiming> = {
   // Venator bow: `endtime = 46 + 2 * distance` to the target's nearest tile on 124/124 shots in the three
   // Colosseum wave captures (78 after the 19 August 2026 update, 46 before it, alike), 1x1 to 5x5 at 1-4.
   27610: { delay: 31, lengthAdjustment: 15, stepMultiplier: 2, progress: 11 },
+  // Observed in game (community encounter recordings): the Zaryte crossbow's bolt leaves at start
+  // offset 72, not the other crossbows' 11, on the bolt's usual `46 + 5 * distance` (220/220 shots, d 1-8).
+  26374: { ...PROJ_ANIM_TIMINGS.arrow, progress: 72 },
+  // Observed in game (community encounter recordings): the charged throw leaves at 24 with start offset
+  // 117 and lands at `40 + 2 * distance` (3/3 throws, d 2-5), hitting 2 ticks later at every distance:
+  // the "fixed hit delay of 2 ticks regardless of distance" of /w/Hit_delay § Tonalztics of Ralos
+  // (rev 15406093).
+  28922: { delay: 24, lengthAdjustment: 16, stepMultiplier: 2, progress: 117 },
 };
 
 /** A special attack whose projectile flies differently from the weapon's ordinary shot. */
@@ -250,14 +310,25 @@ const SPECIAL_PROJ_TIMING_OVERRIDE: Record<number, ProjAnimTiming> = {
   27676: CONDEMN_TIMING,
   // Scorching bow: `endtime = 50 + 4 * distance` on 10/10 specs in capture yama-contract-of-sensory-clouding-*.txt.
   29591: { delay: 46, lengthAdjustment: 4, stepMultiplier: 4, progress: 80 },
+  // Observed in game (community encounter recordings): Armadyl Eye (6/6, d 1-8) and Evoke (31/31,
+  // d 1-8) land at 75 whatever the distance, so the hit is 3 ticks later: the "hit delay of 2" of
+  // /w/Hit_delay (rev 15406093), plus the tick every hit on an NPC adds.
+  11785: { delay: 41, lengthAdjustment: 34, stepMultiplier: 0, progress: 11 },
+  26374: { delay: 41, lengthAdjustment: 34, stepMultiplier: 0, progress: 72 },
+  // Observed in game (community encounter recordings): Division leaves at 36 with start offset 96 and
+  // lands at `40 + 2 * distance` (37/37 charged specs, d 1-7), hitting 2 ticks later.
+  28922: { delay: 36, lengthAdjustment: 4, stepMultiplier: 2, progress: 96 },
 };
 
 export function getProjectileTiming(
   weaponId: number | undefined,
   usingSpecialAttack = false,
+  weaponMotion?: WeaponMotion,
 ): ProjAnimTiming | undefined {
   if (weaponId !== undefined) {
     const baseId = getEquipmentCombatBaseId(weaponId);
+    // The ascension crossbows have no special; a shot with no side is the first one, the right.
+    if (baseId === ASCENSION_CROSSBOWS_ID) return ASCENSION_CROSSBOW_TIMING[weaponMotion === 'left' ? 'left' : 'right'];
     const specialOverride = usingSpecialAttack ? SPECIAL_PROJ_TIMING_OVERRIDE[baseId] : undefined;
     if (specialOverride) return specialOverride;
     const itemOverride = ITEM_PROJ_TIMING_OVERRIDE[baseId];
