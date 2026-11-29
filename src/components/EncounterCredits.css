@@ -1,0 +1,141 @@
+.encounter-credits,
+.credit-roster {
+  min-width: 0;
+  color: var(--color-text-body);
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+}
+.encounter-credits {
+  margin-top: 2px;
+}
+.credit-line + .credit-line {
+  margin-top: 2px;
+}
+.credit-label {
+  color: var(--color-text-muted);
+}
+.credit-name {
+  overflow-wrap: anywhere;
+}
+a.credit-name,
+.credit-more {
+  color: var(--color-secondary);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-structure);
+  text-underline-offset: 3px;
+  touch-action: manipulation;
+}
+a.credit-name:hover,
+.credit-more:hover {
+  color: var(--color-accent-text);
+  text-decoration-color: currentColor;
+}
+.credit-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 8px;
+  padding: 0;
+  background: none;
+  border: 0;
+  white-space: nowrap;
+  font: inherit;
+  cursor: pointer;
+}
+.credit-short-label {
+  display: none;
+}
+.credit-roster {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-primary-structure);
+  border-radius: 2px;
+}
+.credit-roster-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px 8px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+.credit-roster h3,
+.credit-roster h4 {
+  margin: 0;
+  color: var(--color-heading);
+  font:
+    16px / 20px "RuneScape Bold 12",
+    sans-serif;
+}
+.credit-roster-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 16px;
+  background: var(--color-bg-solid);
+}
+.credit-roster-list section + section {
+  margin-top: 12px;
+}
+.credit-roster-list ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.credit-roster-list li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 26px;
+}
+@media (max-width: 600px), (pointer: coarse) {
+  a.credit-name,
+  .credit-more {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    min-height: 44px;
+  }
+  .credit-line span.credit-name {
+    display: inline-block;
+    max-width: 100%;
+  }
+  .credit-line:has(.credit-more) {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .credit-names {
+    min-width: 0;
+  }
+  .credit-more {
+    flex: none;
+    margin-inline-start: 4px;
+  }
+  .credit-roster-bar {
+    padding-block: 0;
+  }
+  .credit-roster-bar .close-button {
+    width: 44px;
+    height: 44px;
+  }
+  .credit-roster-list li {
+    min-height: 32px;
+  }
+}
+@media (max-width: 600px) {
+  .credit-full-label {
+    display: none;
+  }
+  .credit-short-label {
+    display: inline;
+  }
+}

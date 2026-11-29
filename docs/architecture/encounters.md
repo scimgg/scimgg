@@ -284,7 +284,10 @@ spawn command (reset instead); reviving before the defeat is adjudicated is supp
    [`core/encounters/commands.ts`](../../src/core/encounters/commands.ts).
 6. Add an entry to `modules.ts` and register its render config in `ENCOUNTER_RENDER_CONFIGS`. Add a
    `presentationModules.ts` row only for picker art, an opening camera, audio rules or a scene of
-   its own. Then add lobby access and tutorials where applicable.
+   its own. Then add lobby access and tutorials where applicable. The descriptor's optional
+   `credits` (authors, and people thanked) appear below the encounter title in the picker and
+   configurer, with an overlaid roster for larger teams;
+   see [Crediting your work](../../CONTRIBUTING.md#crediting-your-work).
 7. Test source-backed behavior, full-engine tick timing, NPC stage enrollment, reset/seed
    determinism, snapshot cloneability and manifest agreement. Give each new kind, variants included,
    a scenario in `ENCOUNTER_DYNAMIC_COVERAGE` in

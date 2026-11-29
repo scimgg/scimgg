@@ -71,6 +71,40 @@ function headerBadges(): HTMLElement {
 }
 
 describe('EncounterPanel', () => {
+  it('adds a thanks-only byline under the title only when supplied', () => {
+    const { rerender } = render(<EncounterPanel {...panelProps()} />);
+    expect(document.querySelector('.encounter-credits')).toBeNull();
+    rerender(
+      <EncounterPanel
+        {...panelProps({ credits: { thanks: [{ name: 'Example Helper', github: 'example-helper' }] } })}
+      />,
+    );
+    const credits = document.querySelector<HTMLElement>('.encounter-panel-title-row + .encounter-credits')!;
+    expect(credits).toHaveTextContent('With thanks to Example Helper');
+    expect(within(credits).queryByRole('button')).toBeNull();
+    expect(within(credits).getByRole('link')).toHaveAttribute('href', 'https://github.com/example-helper');
+  });
+
+  it('opens a larger thanks-only roster outside the setup columns and dismisses it without closing setup', () => {
+    const props = panelProps({
+      credits: { thanks: ['One', 'Two', 'Three', 'Four', 'Five'].map((name) => ({ name })) },
+    });
+    render(<EncounterPanel {...props} />);
+    const more = screen.getByRole('button', { name: 'View all 5 encounter credits' });
+    expect(more.parentElement).toHaveTextContent('With thanks to One');
+    fireEvent.click(more);
+    const roster = screen.getByRole('region', { name: 'Encounter credits' });
+    expect(roster.parentElement).toHaveClass('encounter-panel-card');
+    expect(within(roster).queryByRole('heading', { name: 'By' })).toBeNull();
+    expect(within(roster).getAllByRole('listitem')).toHaveLength(5);
+    fireEvent.click(screen.getByRole('heading', { name: 'Yama' }));
+    expect(roster).not.toBeInTheDocument();
+    fireEvent.click(more);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
   it('retains phase and selected contract in the compact identity', () => {
     const { rerender } = render(<EncounterPanel {...panelProps()} />);
     expect(document.querySelector('.configurer-compact-context')).toHaveTextContent('Phase 3');

@@ -2718,6 +2718,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                 encounterKind={selectedLobbyEncounter.encounterKind}
                 displayName={selectedLobbyEncounter.displayName}
                 description={selectedLobbyEncounter.description}
+                credits={desc?.credits}
                 isAvailable={encounterRegistry.hasKind(baseKind) && (activeVariant?.available ?? true)}
                 isWorkInProgress={desc?.isWorkInProgress ?? false}
                 playerConfig={playerConfig}

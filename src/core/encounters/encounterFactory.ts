@@ -44,6 +44,28 @@ export interface EncounterDescriptor {
   readonly defaultModifierSelection?: EncounterModifierSelection;
   isWorkInProgress?: boolean;
   readonly victory?: EncounterVictoryDescriptor;
+  /** The people credited for the encounter in its picker and configurer. */
+  readonly credits?: EncounterCredits;
+}
+
+/**
+ * Who built an encounter, and who helped. Each list is shown in array order, so append new names
+ * rather than re-sorting. The registry test checks every descriptor's credits: at least one person
+ * across the two lists, trimmed names, valid GitHub usernames and no GitHub account listed twice.
+ * See CONTRIBUTING.md (Crediting your work).
+ */
+export interface EncounterCredits {
+  /** Shown under "By": people who built the encounter or a substantial part of it. */
+  readonly authors?: readonly EncounterContributor[];
+  /** Shown as "With thanks to …": a specific contribution, such as a diagnosed bug or a smaller fix. */
+  readonly thanks?: readonly EncounterContributor[];
+}
+
+export interface EncounterContributor {
+  /** The name the person chose to be credited by, often their GitHub username. */
+  readonly name: string;
+  /** Their GitHub username, without the `@`. When present, the name links to their profile. */
+  readonly github?: string;
 }
 
 /** One of an encounter's optional run modifiers, offered at one or three tiers of severity. */
