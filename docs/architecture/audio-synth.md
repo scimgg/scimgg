@@ -108,8 +108,10 @@ other runtime indices and exposes it through `getSoundEffectIndex()`.
   first play, in idle callbacks (`requestIdleCallback`, or one render per turn without it): the
   displayed scene's first, then every rule set's, then the frame sounds. Nothing warms while game
   sounds cannot be heard (master or both channels at zero, or focus muted), and a change that
-  makes them audible resumes it. A cue played before it is warm renders on demand and keeps what
-  is left of its delay, counted from when it was dispatched.
+  makes them audible resumes it. A sound the cache lacks is skipped, but a failed load (the cache
+  itself did not load) clears the queue rather than failing once per sound; the bootstrap warms
+  again after the next successful load. A cue played before it is warm renders on demand and keeps
+  what is left of its delay, counted from when it was dispatched.
 - **Cache not loaded yet.** A request waits for the cache. Resolving `null` instead would mark the
   id unavailable for the session. If the cache fails to load, waiting requests reject, and the
   engine retries them on the next play.

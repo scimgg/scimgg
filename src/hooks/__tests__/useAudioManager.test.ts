@@ -410,6 +410,18 @@ describe('useEventAudioScope', () => {
     expect(play.mock.calls.map(([id]) => id)).toEqual([156]);
   });
 
+  it("moves the displayed encounter's sounds to the front of the warm-up", () => {
+    const { player, rerender } = mountScoped('lobby');
+    const warmSounds = vi.spyOn(activeAudio?.audioEngine as AudioEngine, 'warmSounds').mockImplementation(() => {});
+    const lobbyIds = player.getDispatchSoundIds();
+
+    rerender({ kind: 'inferno', sceneLoadId: 2 });
+
+    expect(warmSounds).toHaveBeenCalledOnce();
+    expect(warmSounds.mock.lastCall?.[0]).toEqual(player.getDispatchSoundIds());
+    expect(player.getDispatchSoundIds()).not.toEqual(lobbyIds);
+  });
+
   it("drops the old scene's queued replay sounds when the displayed encounter changes", () => {
     const { play, player, rerender } = mountScoped('inferno');
     player.updateReplayClock(1200);
@@ -478,7 +490,7 @@ describe('useEventAudioScope', () => {
     }
 
     it('stops a delayed live sound before its onset when a new load replaces the scene, not on rerender', async () => {
-      await engine.preloadSounds([156]);
+      await engine.loadSound(156);
       const { player, rerender } = mountLiveScope('inferno', 1);
       player.onEvents([spark], [25, 25]);
       expect(sources).toHaveLength(1);
@@ -493,7 +505,7 @@ describe('useEventAudioScope', () => {
     });
 
     it("keeps a finished replay's tail sounds, which end no scene", async () => {
-      await engine.preloadSounds([156]);
+      await engine.loadSound(156);
       const { player, rerender } = mountLiveScope('inferno', 1);
       player.updateReplayClock(1200);
       player.onEvents([spark], [25, 25]);
@@ -510,7 +522,7 @@ describe('useEventAudioScope', () => {
       player.onEvents([spark], [25, 25]);
 
       rerender({ kind: 'lobby', sceneLoadId: 1 });
-      await engine.preloadSounds([156]);
+      await engine.loadSound(156);
 
       expect(sources).toHaveLength(0);
     });

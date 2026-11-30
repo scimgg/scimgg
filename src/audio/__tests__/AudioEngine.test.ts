@@ -81,7 +81,7 @@ describe('AudioEngine', () => {
 
     silent.play(2500, undefined, 'test:silent');
     silent.play(2500);
-    await silent.preloadSounds([2500, 2517]);
+    await Promise.all([silent.loadSound(2500), silent.loadSound(2517)]);
     await Promise.resolve();
 
     expect(fetchMock).not.toHaveBeenCalled();
@@ -234,6 +234,17 @@ describe('AudioEngine', () => {
       await vi.waitFor(() => expect(loads).toEqual([1, 2]));
     });
 
+    it('resumes when the sound-effect channel is turned back up', async () => {
+      warmed.setSfxVolume(0);
+      warmed.setAreaVolume(0);
+      warmed.warmSounds([1, 2]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(loads).toEqual([]);
+
+      warmed.setSfxVolume(0.5);
+      await vi.waitFor(() => expect(loads).toEqual([1, 2]));
+    });
+
     it('still renders a cue on its first play when it is not warm yet', async () => {
       warmed.setMasterVolume(0);
       warmed.warmSounds([7]);
@@ -312,6 +323,41 @@ describe('AudioEngine', () => {
       expect(loads).toEqual([9]);
       expect(mockSource.start).toHaveBeenCalledTimes(1);
       expect(idle).toHaveLength(0);
+    });
+
+    it('skips a sound the cache lacks and warms the rest', async () => {
+      const missing = new AudioEngine(undefined, async (id) => {
+        loads.push(id);
+        return id === 1 ? null : buffer;
+      });
+      missing.warmSounds([1, 2]);
+      await runIdle(5);
+      expect(loads).toEqual([1, 2]);
+      expect(missing.getCacheStats().retainedSounds).toBe(1);
+      missing.dispose();
+    });
+
+    it('stops at the first failed load, clearing the queue, and warms again on the next request', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      let cacheLoaded = false;
+      const failing = new AudioEngine(undefined, async (id) => {
+        loads.push(id);
+        if (!cacheLoaded) throw new Error('cache failed to load');
+        return buffer;
+      });
+      failing.warmSounds([1, 2, 3]);
+      await runIdle(5);
+      expect(loads).toEqual([1]);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(failing['warmQueue']).toEqual([]);
+      expect(idle).toHaveLength(0);
+
+      cacheLoaded = true;
+      failing.warmSounds([1, 2, 3]);
+      await runIdle(5);
+      expect(loads).toEqual([1, 1, 2, 3]);
+      expect(failing.getCacheStats().retainedSounds).toBe(3);
+      failing.dispose();
     });
   });
 
@@ -406,7 +452,7 @@ describe('AudioEngine', () => {
       await vi.waitFor(() => expect(engine.getCacheStats().pendingDecodes).toBe(0));
       engine.stopAll();
       engine.play(8143);
-      await engine.preloadSounds([8143, 8143]);
+      await Promise.all([engine.loadSound(8143), engine.loadSound(8143)]);
 
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(mockContext.decodeAudioData).not.toHaveBeenCalled();

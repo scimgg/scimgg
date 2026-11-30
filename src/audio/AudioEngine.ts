@@ -212,10 +212,6 @@ export class AudioEngine {
     return this.requestBuffer(id).catch(() => null);
   }
 
-  async preloadSounds(ids: number[]): Promise<void> {
-    await Promise.all(ids.map(async (id) => this.loadSound(id)));
-  }
-
   /**
    * Loads sounds ahead of their first play, in idle time, without anyone waiting on it. The latest
    * call's ids go to the front, in order (the displayed scene's before the rest of the catalog); ids
@@ -227,6 +223,9 @@ export class AudioEngine {
    * channels, at zero, or focus muted); a volume or focus change that makes them audible resumes
    * the queue. A sound played before it is warm loads on demand, with no idle wait, and plays once
    * ready.
+   *
+   * A sound the cache lacks is skipped. A load that fails (the cache itself did not load) clears the
+   * queue instead of failing once per sound; the next call, made once the cache loads, warms again.
    */
   warmSounds(ids: readonly number[]): void {
     if (this.disposed) return;
@@ -254,7 +253,15 @@ export class AudioEngine {
         let id = this.warmQueue.shift();
         while (id !== undefined && (this.bufferCache.has(id) || this.failedLoads.has(id))) id = this.warmQueue.shift();
         if (id === undefined) return;
-        await this.loadSound(id);
+        // `null` (no such sound) resolves, so warming moves on; only a failed load rejects.
+        const available = await this.requestBuffer(id).then(
+          () => true,
+          () => false,
+        );
+        if (!available) {
+          this.warmQueue = [];
+          return;
+        }
       } while (deadline.timeRemaining() > 0);
     } finally {
       this.warming = false;

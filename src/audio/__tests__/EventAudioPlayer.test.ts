@@ -8,14 +8,12 @@ import { EventAudioPlayer, pass, play, silent } from '../EventAudioPlayer';
 describe('EventAudioPlayer', () => {
   let mockAudioEngine: {
     play: ReturnType<typeof vi.fn>;
-    preloadSounds: ReturnType<typeof vi.fn>;
     warmSounds: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
     mockAudioEngine = {
       play: vi.fn(),
-      preloadSounds: vi.fn().mockResolvedValue(undefined),
       warmSounds: vi.fn(),
     };
   });
@@ -427,7 +425,6 @@ describe('EventAudioPlayer', () => {
       expect(player.warm([9000])).toBeUndefined();
       expect(mockAudioEngine.warmSounds).toHaveBeenCalledTimes(1);
       expect(mockAudioEngine.warmSounds.mock.calls[0][0]).toEqual([2727, 157, 2727, 9000]);
-      expect(mockAudioEngine.preloadSounds).not.toHaveBeenCalled();
     });
   });
 
