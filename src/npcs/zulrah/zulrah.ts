@@ -1,4 +1,4 @@
-import type { NpcActor } from '../../core/actors/NpcActor';
+import { type NpcActor, surfaceNpc } from '../../core/actors/NpcActor';
 import type { PlayerActor } from '../../core/actors/PlayerActor';
 import { calculateProjectileEndTime } from '../../core/combat/hitDelay';
 import { isNpcActionReady, scheduleNpcAction } from '../../core/combat/npcActionClock';
@@ -102,7 +102,10 @@ export type CreateZulrahActorInput = {
   readonly hp: number;
   readonly maxHp: number;
   readonly spawnTick: TickNumber;
-  /** Ticks after `spawnTick` before it can be targeted (the emerge). */
+  /**
+   * Ticks after `spawnTick` before the player can start an attack on it (the emerge). It is clickable
+   * throughout; an attack clicked earlier is dropped (`attackBlockedUntilTick`).
+   */
   readonly emergeTicks: number;
   /** Ticks after `spawnTick` before its first turn; `emergeTicks` when absent. */
   readonly firstTurnDelayTicks?: number;
@@ -479,7 +482,6 @@ export function createZulrahActor(input: CreateZulrahActorInput) {
   const npcTypeId = ZULRAH_NPC_ID_BY_FORM[input.form];
   const formulaStats = getMonsterFormulaStats(npcTypeId);
   if (formulaStats === undefined) throw new TypeError(`Missing Zulrah formula stats for ${npcTypeId}`);
-  const targetableFromTick = input.spawnTick + input.emergeTicks;
   const actor: NpcActor = {
     id: input.id,
     kind: 'npc',
@@ -493,7 +495,7 @@ export function createZulrahActor(input: CreateZulrahActorInput) {
     npcTypeId,
     archetypeId: 'zulrah',
     spawnTick: input.spawnTick,
-    targetableFromTick,
+    attackBlockedUntilTick: input.spawnTick + input.emergeTicks,
     history: new Map<TickNumber, Coordinate>(),
     actionFacing: surfaceFacing(input.position),
     combat: {
@@ -533,13 +535,14 @@ export function transformZulrah(actor: NpcActor, input: Omit<CreateZulrahActorIn
   const npcTypeId = ZULRAH_NPC_ID_BY_FORM[input.form];
   const formulaStats = getMonsterFormulaStats(npcTypeId);
   if (formulaStats === undefined) throw new TypeError(`Missing Zulrah formula stats for ${npcTypeId}`);
-  const targetableFromTick = input.spawnTick + input.emergeTicks;
   actor.npcTypeId = npcTypeId;
   actor.formulaStats = formulaStats;
   actor.position = [input.position[0], input.position[1]];
   actor.previousPosition = [input.position[0], input.position[1]];
   actor.spawnTick = input.spawnTick;
-  actor.targetableFromTick = targetableFromTick;
+  // Back above water: drawn and clickable at once, attackable after the emerge.
+  surfaceNpc(actor);
+  actor.attackBlockedUntilTick = input.spawnTick + input.emergeTicks;
   actor.hidden = false;
   actor.actionFacing = surfaceFacing(input.position);
   actor.combat.attackStyle = input.form === 'tanzanite' ? 'magic' : 'range';

@@ -158,13 +158,15 @@ export function nextZulrahPosition(
  * - dive: SINKFAST (5072) at the old spot on tick S;
  * - on S+3 Zulrah moves to its next spot, transforms and plays EMERGEFAST (5073), all on one tick;
  * - its first turn is 3 ticks after that (`ZULRAH_SURFACE_PAUSE_TICKS`);
- * - the player can attack it from 4 ticks after that (`ZULRAH_EMERGE_TICKS`): zulrah-packet-data-2.txt
- *   emerge t3239, attack clicks on t3241 and t3242 made no attack, the attack went off on t3243;
- *   zulrah-packet-data-4.txt the same four times, e.g. refused on t2080 and attacking on t2081 after the
- *   t2077 emerge (the opening, below, is attacked at the same delay).
+ * - the player can start an attack on it from 4 ticks after that (`ZULRAH_EMERGE_TICKS`):
+ *   zulrah-packet-data-2.txt emerge t3239, attack clicks on t3241 and t3242 made no attack, the attack
+ *   went off on t3243; zulrah-packet-data-4.txt the same four times, e.g. refused on t2080 and attacking
+ *   on t2081 after the t2077 emerge (the opening, below, is attacked at the same delay).
  * The captures never remove Zulrah. Simulator policy: it is drawn through SINKFAST's 60 cycles
  * (`ZULRAH_DIVE_TICKS`) and hidden for the one tick left (`ZULRAH_UNDERWATER_TICKS`), so the idle
- * pose does not pop back up at the old spot; it cannot be targeted from S.
+ * pose does not pop back up at the old spot. Also simulator policy (docs/encounters/zulrah-policy.md):
+ * while it is drawn it can be clicked, but an attack processed before E+4, or after S, is dropped
+ * (`NpcActor.attackBlockedUntilTick`); only underwater is it out of reach of the cursor.
  * The fight's opening (zulrah-packet-data-2.txt): Zulrah is added at the middle spot on SNAKEBOSS_SPAWN
  * (5071) on t2973; the player's first attack click, on t2977, cast at once (hit for 47 on t2981), so it
  * can be attacked by `ZULRAH_OPENING_RISE_TICKS` after the spawn (earlier is untested); its first

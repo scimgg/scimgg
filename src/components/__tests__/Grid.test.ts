@@ -8,14 +8,16 @@ import { getEncounterRenderConfig } from '../../render/scene/encounterRenderConf
 import type { LocModelLoader } from '../../rs/config/loctype/LocModelLoader';
 import { LocModelType } from '../../rs/config/loctype/LocModelType';
 import type { LocType } from '../../rs/config/loctype/LocType';
-import type { Coordinate } from '../../types/simulation';
+import { NpcType } from '../../rs/config/npctype/NpcType';
+import type { NpcTypeLoader } from '../../rs/config/npctype/NpcTypeLoader';
+import type { Coordinate, NpcSnapshot } from '../../types/simulation';
 import {
   buildViewportContextMenu,
   type Ray3D,
   rayFindInteractiveLoc,
   rayFindInteractiveLocWithCoord,
 } from '../ContextMenu';
-import { getSceneBuilderLifecycleKey } from '../Grid';
+import { getSceneBuilderLifecycleKey, primaryNpcForFallbackPick } from '../Grid';
 import { getEncounterMapFootprint } from '../gridEncounterMapSquare';
 
 describe('getSceneBuilderLifecycleKey', () => {
@@ -39,6 +41,88 @@ describe('getEncounterMapFootprint', () => {
 
   it('is undefined for a kind with no descriptor', () => {
     expect(getEncounterMapFootprint('not_an_encounter')).toBeUndefined();
+  });
+});
+
+// The model-less fallbacks (the coarse ray box before models load, the no-ray footprint menu) must
+// offer the primary NPC exactly when the model pick would: not underwater, but still while an attack
+// lock holds (Zulrah surfacing or sinking, which the snapshot does not even carry).
+describe('primaryNpcForFallbackPick', () => {
+  const ZULRAH_TYPE_ID = 2042;
+  const ZULRAH_TILE: Coordinate = [27, 69];
+
+  function zulrahSnapshot(overrides: Partial<NpcSnapshot> = {}): NpcSnapshot {
+    return {
+      id: 'zulrah',
+      npcTypeId: ZULRAH_TYPE_ID,
+      archetypeId: 'zulrah',
+      role: 'boss',
+      alive: true,
+      position: ZULRAH_TILE,
+      previousPosition: ZULRAH_TILE,
+      facingAngle: 0,
+      size: 5,
+      hp: 500,
+      maxHp: 500,
+      ...overrides,
+    };
+  }
+
+  const npcTypeLoader: NpcTypeLoader = {
+    load: (id: number) => {
+      const type = new NpcType(id, {
+        name: 'test',
+        game: 'oldschool',
+        environment: 'live',
+        revision: 225,
+        timestamp: '2025-01-01T00:00:00Z',
+        size: 0,
+      });
+      type.name = 'Zulrah';
+      type.combatLevel = 725;
+      type.actions = ['Attack'];
+      return type;
+    },
+    getCount: () => 1,
+    clearCache: () => {},
+  };
+
+  /** Grid's `entityContext` composition for the no-ray footprint menu, at tick 10. */
+  function footprintMenuActions(npcs: NpcSnapshot[]): string[] {
+    const primary = primaryNpcForFallbackPick(npcs, 10);
+    const menu = buildViewportContextMenu({
+      tile: [ZULRAH_TILE[0] + 2, ZULRAH_TILE[1] + 2],
+      entityContext: {
+        npcPosition: primary ? ZULRAH_TILE : undefined,
+        npcSize: primary ? 5 : undefined,
+        npcTypeLoader,
+        npcId: ZULRAH_TYPE_ID,
+        npcActorId: 'zulrah',
+      },
+      onTileClick: vi.fn(),
+    });
+    return (menu?.entries ?? []).map((entry) => entry.action);
+  }
+
+  it('keeps an underwater boss out of the fallbacks', () => {
+    const underwater = zulrahSnapshot({ hidden: true, targetableFromTick: 15 });
+    expect(primaryNpcForFallbackPick([underwater], 10)).toBeNull();
+    expect(footprintMenuActions([underwater])).not.toContain('Attack');
+  });
+
+  it('offers a drawn boss under an attack lock, as the model pick does', () => {
+    const surfacing = zulrahSnapshot();
+    expect(primaryNpcForFallbackPick([surfacing], 10)).toBe(surfacing);
+    expect(footprintMenuActions([surfacing])).toContain('Attack');
+  });
+
+  it('keeps a drawn boss that is not yet targetable out, and prefers the boss to the first NPC', () => {
+    expect(primaryNpcForFallbackPick([zulrahSnapshot({ targetableFromTick: 11 })], 10)).toBeNull();
+    expect(primaryNpcForFallbackPick([zulrahSnapshot({ targetableFromTick: 10 })], 10)).not.toBeNull();
+    const snakeling = zulrahSnapshot({ id: 'snakeling', role: 'minion', npcTypeId: 2045, size: 1 });
+    const boss = zulrahSnapshot();
+    expect(primaryNpcForFallbackPick([snakeling, boss], 10)).toBe(boss);
+    expect(primaryNpcForFallbackPick([], 10)).toBeNull();
   });
 });
 

@@ -1,5 +1,11 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { isNpcTargetable, type NpcActor } from '../../../core/actors/NpcActor';
+import {
+  canInitiateAttackOnNpc,
+  canShowNpcHealthBar,
+  isNpcTargetable,
+  type NpcActor,
+} from '../../../core/actors/NpcActor';
+import type { PlayerActor } from '../../../core/actors/PlayerActor';
 import { isImmuneToBurn } from '../../../core/combat/burnStacks';
 import { npcHitDelayFromEndTime } from '../../../core/combat/hitDelay';
 import {
@@ -73,6 +79,8 @@ import {
 } from '../clouds';
 import { zulrahIslandTiles } from '../constants';
 import {
+  ZULRAH_DIVE_TICKS,
+  ZULRAH_EMERGE_TICKS,
   ZULRAH_FORM_CHANGE_TICKS,
   ZULRAH_OPENING_PAUSE_TICKS,
   ZULRAH_OPENING_POSITION,
@@ -259,8 +267,10 @@ describe('ZulrahEncounter', () => {
       if (stateOf(run).stage === 'submerged') {
         empty += 1;
         // Still in the world, but not drawn and not targetable.
-        expect(run.zulrah()?.hidden).toBe(true);
-        expect((run.zulrah()?.targetableFromTick ?? 0) > run.world.tick).toBe(true);
+        const zulrah = run.zulrah();
+        if (!zulrah) throw new Error('No Zulrah');
+        expect(zulrah.hidden).toBe(true);
+        expect(isNpcTargetable(zulrah, run.world.tick)).toBe(false);
       }
     }
     expect(empty).toBe(ZULRAH_UNDERWATER_TICKS);
@@ -341,12 +351,6 @@ describe('ZulrahEncounter', () => {
       if (zulrah.combat.lastAttackTick === run.world.tick) styles.push(zulrah.combat.attackStyle);
     }
     expect(styles).toEqual(Array.from({ length: 10 }, (_, i) => (i % 2 === 0 ? 'range' : 'magic')));
-  });
-
-  it('is untargetable while emerging', () => {
-    const run = startRun();
-    const zulrah = run.zulrah();
-    expect(zulrah?.targetableFromTick).toBeGreaterThan(run.world.tick);
   });
 
   it('never attacks with attacks turned off, yet still rotates', () => {
@@ -479,9 +483,9 @@ describe('Zulrah damage cap', () => {
   /** Lands one player hit of `damage` on the current Zulrah and returns the HP it took. */
   function landHit(run: Run, damage: number, hp = 500): number {
     runToPhase(run, 3); // A targetable serpentine phase with time to spare.
-    while (!run.zulrah()?.targetableFromTick || (run.zulrah()?.targetableFromTick ?? 0) > run.world.tick) run.tick();
     const zulrah = run.zulrah();
     if (!zulrah) throw new Error('No Zulrah');
+    while (!canInitiateAttackOnNpc(zulrah, run.world.tick)) run.tick();
     zulrah.vitals.hp = hp;
     enqueueEnginePendingHit(run.engine, {
       sourceId: 'player',
@@ -1519,7 +1523,7 @@ describe('Zulrah snakelings', () => {
     expect(snakelings(run).length).toBeGreaterThan(0);
     const zulrah = run.zulrah();
     if (!zulrah) throw new Error('No Zulrah');
-    while ((zulrah.targetableFromTick ?? 0) > run.world.tick) run.tick();
+    while (!canInitiateAttackOnNpc(zulrah, run.world.tick)) run.tick();
     zulrah.vitals.hp = 1;
     enqueueEnginePendingHit(run.engine, {
       sourceId: 'player',
@@ -2043,7 +2047,11 @@ describe('Zulrah opening and first attackable tick, against private gameplay cap
     if (!zulrah) throw new Error('No Zulrah');
     const risen = zulrah.spawnTick ?? 0;
     expect(risen).toBe(run.world.tick);
-    expect((zulrah.targetableFromTick ?? 0) - risen).toBe(firstCast - spawn);
+    const firstAttackable = risen + (firstCast - spawn);
+    expect([firstAttackable - 1, firstAttackable].map((tick) => canInitiateAttackOnNpc(zulrah, tick))).toEqual([
+      false,
+      true,
+    ]);
     let firstSpit: number | null = null;
     while (firstSpit === null) {
       run.tick();
@@ -2106,8 +2114,126 @@ describe('Zulrah opening and first attackable tick, against private gameplay cap
         .some((event) => event.type === 'attack_started' && event.sourceId === player.id);
       if (attacked) firstAttack = run.world.tick;
     }
-    for (const tick of refused) expect(isNpcTargetable(zulrah, emerged + (tick - emerge))).toBe(false);
+    // The refused clicks: Zulrah could be clicked (simulator policy), but no attack could start.
+    for (const tick of refused) {
+      expect(isNpcTargetable(zulrah, emerged + (tick - emerge)), `t${tick}`).toBe(true);
+      expect(canInitiateAttackOnNpc(zulrah, emerged + (tick - emerge)), `t${tick}`).toBe(false);
+    }
     expect(firstAttack).toBe(emerged + (attack - emerge));
+  });
+});
+
+describe('Zulrah clickable while it surfaces and sinks, without an attack (simulator policy)', () => {
+  /**
+   * A punching bag on rotation 1, whose phases 2 and 3 surface at the middle spot in a blowpipe's reach
+   * of the start tile (the weapon set by hand, as there is no item loader).
+   */
+  function armedRun(): { run: Run; zulrah: NpcActor; player: PlayerActor } {
+    const run = startRun(5, { zulrahAttacks: false, zulrahClouds: false, zulrahSnakelings: false });
+    const zulrah = run.zulrah();
+    const player = run.world.getPlayer();
+    if (!zulrah || !player) throw new Error('No Zulrah or player');
+    run.engine.setEquipment({ weapon: 12926 });
+    player.equipmentStats = { ...createEmptyStats(), attackSpeed: 2, attackRange: 6 };
+    return { run, zulrah, player };
+  }
+
+  function playerAttacked(run: Run, player: PlayerActor): boolean {
+    return run.engine
+      .getLastTickEvents()
+      .some((event) => event.type === 'attack_started' && event.sourceId === player.id);
+  }
+
+  /** A click sent now, handled in the next tick's input band. */
+  function clickAttack(run: Run, zulrah: NpcActor): void {
+    run.engine.applyAction({ type: 'attackTarget', targetId: zulrah.id });
+    run.tick();
+  }
+
+  it('is hidden underwater, else clickable, and attackable only from E+4 until it sinks', () => {
+    const run = startRun(1);
+    const zulrah = run.zulrah();
+    if (!zulrah) throw new Error('No Zulrah');
+    const view = (tick: number) => ({
+      hidden: zulrah.hidden === true,
+      clickable: isNpcTargetable(zulrah, tick),
+      attackable: canInitiateAttackOnNpc(zulrah, tick),
+    });
+    // Before the opening rise: underwater.
+    expect(view(run.world.tick)).toEqual({ hidden: true, clickable: false, attackable: false });
+    const stages = new Set<string>();
+    let previous = 'submerged';
+    let sink: number | null = null;
+    while (phaseIndexOf(run) < 3) {
+      run.tick();
+      const tick = run.world.tick;
+      const { stage } = stateOf(run);
+      stages.add(stage);
+      if (stage === 'submerged') {
+        expect(view(tick), `t${tick} ${stage}`).toEqual({ hidden: true, clickable: false, attackable: false });
+      } else if (stage === 'emerging' || stage === 'diving') {
+        expect(view(tick), `t${tick} ${stage}`).toEqual({ hidden: false, clickable: true, attackable: false });
+        // As with the Zuk healers' lock: the health bar may show while it is locked.
+        expect(canShowNpcHealthBar(zulrah, tick), `t${tick} ${stage}`).toBe(true);
+      } else {
+        expect(view(tick), `t${tick} ${stage}`).toEqual({ hidden: false, clickable: true, attackable: true });
+      }
+      // Attackable on the emerge's 4th tick, whether the opening rise or a later form's.
+      if (previous === 'emerging' && stage === 'active')
+        expect(tick - (zulrah.spawnTick ?? 0)).toBe(ZULRAH_EMERGE_TICKS);
+      // Locked from the sink through the dive's last drawn tick, then underwater.
+      if (previous !== 'diving' && stage === 'diving') sink = tick;
+      if (previous === 'diving' && stage === 'submerged') expect(tick - (sink ?? 0)).toBe(ZULRAH_DIVE_TICKS);
+      previous = stage;
+    }
+    expect([...stages].sort()).toEqual(['active', 'diving', 'emerging', 'submerged']);
+  });
+
+  it('drops one early click, never acting on it, and takes a fresh click on E+4', () => {
+    const { run, zulrah, player } = armedRun();
+    runToPhase(run, 1);
+    const emerged = zulrah.spawnTick ?? 0;
+    expect(emerged).toBe(run.world.tick);
+    const start = [...player.position];
+
+    clickAttack(run, zulrah); // Handled on E+1.
+    expect(player).toMatchObject({ attackTarget: null, attackInteractionActive: false, manualCastSpell: null });
+    // No input through the lock's expiry and past it: nothing was saved for later.
+    while (run.world.tick < emerged + ZULRAH_EMERGE_TICKS + 2) {
+      run.tick();
+      expect(playerAttacked(run, player), `t${run.world.tick}`).toBe(false);
+      expect(player.attackTarget, `t${run.world.tick}`).toBeNull();
+    }
+    expect(player.position).toEqual(start);
+
+    clickAttack(run, zulrah);
+    expect(playerAttacked(run, player)).toBe(true);
+    expect(player.attackTarget).toBe(zulrah.id);
+  });
+
+  it('drops the attack and a fresh click at the sink, and does not resume on the next form', () => {
+    const { run, zulrah, player } = armedRun();
+    runToPhase(run, 1);
+    while (stateOf(run).stage !== 'active') run.tick();
+    clickAttack(run, zulrah);
+    expect(player.attackTarget).toBe(zulrah.id);
+    while (stateOf(run).stage !== 'diving') run.tick();
+    const sink = run.world.tick;
+    // Still attacking on S itself: the lock starts with the tick after it.
+    expect(player.attackTarget).toBe(zulrah.id);
+
+    clickAttack(run, zulrah); // Handled on S+1.
+    expect(player.attackTarget).toBeNull();
+    expect(playerAttacked(run, player)).toBe(false);
+    runToPhase(run, 2);
+    const emerged = zulrah.spawnTick ?? 0;
+    expect(emerged - sink).toBe(ZULRAH_FORM_CHANGE_TICKS);
+    while (run.world.tick < emerged + ZULRAH_EMERGE_TICKS + 2) {
+      run.tick();
+      expect(playerAttacked(run, player), `t${run.world.tick}`).toBe(false);
+    }
+    clickAttack(run, zulrah);
+    expect(playerAttacked(run, player)).toBe(true);
   });
 });
 

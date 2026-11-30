@@ -140,6 +140,11 @@ export interface NpcActor<State extends object = object> extends ActorBase {
    * fight's own spawns. Mechanic toggles gate only the fight's own: see {@link isPracticeSpawn}.
    */
   spawnOrigin?: NpcSpawnOrigin;
+  /**
+   * First tick the player may start an attack on this NPC, which stays clickable meanwhile: the menu
+   * still offers Attack, but an attack processed earlier is dropped, not saved for later (e.g. a
+   * Jal-MejJak's first engagement, Zulrah surfacing or sinking). See {@link canInitiateAttackOnNpc}.
+   */
   attackBlockedUntilTick?: TickNumber;
   debuffs?: NpcDebuffs;
   burnStacks?: NpcBurnStack[];

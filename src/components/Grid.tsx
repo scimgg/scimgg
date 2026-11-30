@@ -119,7 +119,7 @@ import type { PlayerConfig } from '../types/player';
 import type { PracticeSessionState } from '../types/practiceSession';
 import type { ReplayPracticeControls } from '../types/replayPractice';
 import type { SetupContextControls } from '../types/setupContext';
-import type { Coordinate, MechanicsConfig, PrayerType, SimulationState } from '../types/simulation';
+import type { Coordinate, MechanicsConfig, NpcSnapshot, PrayerType, SimulationState } from '../types/simulation';
 import type { TileGridStyle } from '../types/tileGrid';
 import type { TileIndicatorConfig } from '../types/tileIndicators';
 import {
@@ -258,6 +258,17 @@ function sameCameraConfig(a: EncounterCameraConfig, b: EncounterCameraConfig): b
 
 export function getSceneBuilderLifecycleKey(encounterKind: string, sceneLoadId = 0): string {
   return `${encounterKind}${SCENE_BUILDER_LIFECYCLE_DELIMITER}${sceneLoadId}`;
+}
+
+/**
+ * The primary NPC (the boss, else the first NPC) when the model-less pick fallbacks may offer it: drawn
+ * and targetable at `tick`, as the model pick requires. An attack lock (`attackBlockedUntilTick`) does
+ * not matter here: a locked NPC stays clickable. Plugin hiding is left to the caller.
+ */
+export function primaryNpcForFallbackPick(npcs: readonly NpcSnapshot[], tick: number): NpcSnapshot | null {
+  const npc = npcs.find((candidate) => candidate.role === 'boss') ?? npcs[0];
+  if (!npc || npc.hidden || !isNpcTargetable(npc, tick)) return null;
+  return npc;
 }
 
 /** The painted sizes of the Mobile layout's native XP drops and boss bar, at the chrome's scale. */
@@ -2059,7 +2070,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   const primaryNpcActorId = simulationState.npcs.find((n) => n.role === 'boss')?.id ?? simulationState.npcs[0]?.id;
   const primaryNpcTypeId =
     simulationState.npcs.find((n) => n.role === 'boss')?.npcTypeId ?? simulationState.npcs[0]?.npcTypeId;
-  const hasPrimaryNpc = primaryNpcTypeId !== undefined;
+  const fallbackPrimaryNpc = primaryNpcForFallbackPick(simulationState.npcs, simulationState.currentTick);
 
   const resolveNpcActor = useCallback(
     (rawActorId: string): { actorId: string; npcTypeId: number; position: Coordinate } | null => {
@@ -2092,14 +2103,16 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     (ray: Ray3D, screenPx: { x: number; y: number }): PickedNpc[] => {
       const entries = sceneBuilder.getAllNpcHitTestData?.() ?? [];
       if (entries.length === 0) {
-        // Model not yet loaded - coarse tile AABB fallback for the primary NPC. The scene also
-        // leaves out the clickbox of a model a hiding plugin keeps undrawn, so the same verdict
-        // keeps a hidden boss out of this fallback.
-        if (hasPrimaryNpc && rayHitsNpc(ray, simulationState.primaryNpcPosition, simulationState.primaryNpcSize)) {
-          const boss = simulationState.npcs.find((n) => n.role === 'boss') ?? simulationState.npcs[0];
-          if (boss && !isNpcModelHidden(boss, npcHidingPlugins, PLAYER_ACTOR_ID)) {
-            return [{ actorId: boss.id, npcTypeId: boss.npcTypeId, position: boss.position, distance: 0 }];
-          }
+        // Model not yet loaded - coarse tile AABB fallback for the primary NPC, while it is drawn and
+        // targetable. The scene also leaves out the clickbox of a model a hiding plugin keeps
+        // undrawn, so the same verdict keeps a plugin-hidden boss out of this fallback.
+        const boss = fallbackPrimaryNpc;
+        if (
+          boss &&
+          rayHitsNpc(ray, simulationState.primaryNpcPosition, simulationState.primaryNpcSize) &&
+          !isNpcModelHidden(boss, npcHidingPlugins, PLAYER_ACTOR_ID)
+        ) {
+          return [{ actorId: boss.id, npcTypeId: boss.npcTypeId, position: boss.position, distance: 0 }];
         }
         return [];
       }
@@ -2117,10 +2130,9 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     },
     [
       sceneBuilder,
-      hasPrimaryNpc,
+      fallbackPrimaryNpc,
       simulationState.primaryNpcPosition,
       simulationState.primaryNpcSize,
-      simulationState.npcs,
       npcHidingPlugins,
       resolveNpcActor,
     ],
@@ -2222,8 +2234,9 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
   const entityContext = useMemo(
     (): ViewportEntityContext => ({
-      npcPosition: hasPrimaryNpc ? simulationState.primaryNpcPosition : undefined,
-      npcSize: hasPrimaryNpc ? simulationState.primaryNpcSize : undefined,
+      // The no-ray footprint menu offers the primary NPC only while the model pick could.
+      npcPosition: fallbackPrimaryNpc ? simulationState.primaryNpcPosition : undefined,
+      npcSize: fallbackPrimaryNpc ? simulationState.primaryNpcSize : undefined,
       npcTypeLoader,
       npcId: primaryNpcTypeId,
       npcActorId: primaryNpcActorId,
@@ -2235,7 +2248,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       npcMenuColor,
     }),
     [
-      hasPrimaryNpc,
+      fallbackPrimaryNpc,
       simulationState.primaryNpcPosition,
       simulationState.primaryNpcSize,
       npcTypeLoader,

@@ -26,6 +26,14 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
   'sol_heredit/no-modifiers': { 'engine=17,sol_heredit=1': 'b891d3f8', 'engine=18,sol_heredit=1': 'b891d3f8' },
   'sol_heredit/colosseum-modifiers': { 'engine=17,sol_heredit=1': '6bf76cc7', 'engine=18,sol_heredit=1': '6bf76cc7' },
   'duke/feed-and-opening': { 'engine=17,duke=1': '8b346f41', 'engine=18,duke=1': '8b346f41' },
-  'zulrah/rotation4-recoil-and-anti-venom': { 'engine=17,zulrah=1': '2ec7f8fb', 'engine=18,zulrah=1': '8c44e94f' },
-  'zulrah/rotation1-suffering-and-venom': { 'engine=17,zulrah=1': '2906dc52', 'engine=18,zulrah=1': 'fe2788ca' },
+  'zulrah/rotation4-recoil-and-anti-venom': {
+    'engine=17,zulrah=1': '2ec7f8fb',
+    'engine=18,zulrah=1': '8c44e94f',
+    'engine=18,zulrah=2': '8c44e94f',
+  },
+  'zulrah/rotation1-suffering-and-venom': {
+    'engine=17,zulrah=1': '2906dc52',
+    'engine=18,zulrah=1': 'fe2788ca',
+    'engine=18,zulrah=2': 'fe2788ca',
+  },
 };
