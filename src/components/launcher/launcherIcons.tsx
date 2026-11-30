@@ -216,7 +216,8 @@ export const LAUNCHER_GLYPHS = {
   // 15x11: the Discord mark, thresholded from the official logo's coverage at this size: ear tips
   // over a shallow dip, a head that widens to the cheeks, 2x2 eyes with a 3px bridge between them
   // (set wider, the face stops reading as Discord's), and the two feet below the jaw with the open
-  // curve between them. Odd wide: one pixel more on the right and below.
+  // curve between them. Odd wide: one pixel more on the right and below. Discord's trademark, used
+  // only for the link; see THIRD_PARTY_NOTICES.md.
   discord: {
     origin: [0, 2],
     rows: [

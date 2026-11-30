@@ -405,7 +405,7 @@ export function EncounterPicker({
                       {selectedBoss.isWorkInProgress && (
                         <>
                           {presentation.blurb && ' '}
-                          <ReportIssues form="sentence" />
+                          <ReportIssues />
                         </>
                       )}
                     </p>

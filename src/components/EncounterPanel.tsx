@@ -315,7 +315,11 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               <EncounterCredits key={baseEncounterKind ?? encounterKind} credits={credits} frameRef={cardRef} />
             )}
             <p className="encounter-description">{description}</p>
-            {isWorkInProgress && <ReportIssues form="note" />}
+            {isWorkInProgress && (
+              <p className="encounter-beta-note">
+                <ReportIssues />
+              </p>
+            )}
           </div>
           <CloseButton {...sheet.close} onClick={onClose} aria-label="Close" />
         </header>

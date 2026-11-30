@@ -381,6 +381,13 @@ describe('renderLicenseNotices', () => {
     expect(rendered).toContain('art, names and text in this build belong to Jagex Ltd.');
   });
 
+  it("states that the community links' Discord mark is Discord's, not licensed here", () => {
+    const rendered = renderLicenseNotices([], VENDORED_NOTICES);
+
+    expect(rendered).toContain('The Discord logo is a trademark of Discord Inc.');
+    expect(rendered).toContain('Simple Icons: the GitHub mark');
+  });
+
   // RuneLite's files carry their own headers, whose holders the repository LICENSE (Adam alone)
   // does not name; each ported file is attributed with its header as read at the pinned revision.
   it.each([

@@ -269,7 +269,8 @@ describe('EncounterPanel', () => {
     expect(screen.getByText('Beta').closest('.encounter-panel-header')).not.toBeNull();
     // Where to report problems, under the description, before anything is opened.
     const note = document.querySelector('.encounter-panel-header .encounter-beta-note') as HTMLElement;
-    expect(note).toHaveTextContent("Report issues in Discord's #bug-reports channel, or open a GitHub issue");
+    expect(note.tagName).toBe('P');
+    expect(note).toHaveTextContent('Report issues in #bug-reports on the Scim.GG Discord, or open a GitHub issue.');
     expect(within(note).getByRole('link', { name: '#bug-reports' })).toHaveAttribute(
       'href',
       'https://discord.gg/NDnxuScBsb',

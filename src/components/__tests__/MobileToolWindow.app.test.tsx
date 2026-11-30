@@ -206,6 +206,12 @@ describe('MobileToolWindow in the app', () => {
       expect(link.querySelector('svg')).not.toBeNull();
       expect(link.textContent).toBe('');
     }
+    // Browse lists destinations only; Menu brings the links back.
+    fireEvent.click(within(menu).getByRole('button', { name: 'Browse' }));
+    expect(menu).toHaveClass('osm-tools__menu--browse');
+    expect(within(menu).queryByRole('link')).toBeNull();
+    fireEvent.click(within(menu).getByRole('button', { name: 'Back to Menu' }));
+    expect(within(menu).getAllByRole('link')).toHaveLength(2);
     // Plugins is the Menu's in Mobile: no button sits over the minimap.
     expect(document.querySelector('.right-nav')).toBeNull();
 
@@ -213,6 +219,21 @@ describe('MobileToolWindow in the app', () => {
     await waitFor(() => expect(document.querySelector('.plugins-overlay.open')).not.toBeNull());
     // The window docks behind the drawer it opened.
     expect(document.querySelector('.osm-tools__window')).toHaveAttribute('hidden');
+  }, 20_000);
+
+  it('closes the window behind a followed community link, as behind any menu choice', async () => {
+    const { toolTab } = await mountMobile(0);
+    fireEvent.click(toolTab('menu'));
+    expect(document.querySelector('.osm-tools__window')).not.toHaveAttribute('hidden');
+    // The new tab itself is the browser's; the test stops short of opening it.
+    const stayOnPage = (event: Event) => event.preventDefault();
+    document.addEventListener('click', stayOnPage);
+    try {
+      fireEvent.click(screen.getByRole('link', { name: 'Join the Scim.GG Discord' }));
+    } finally {
+      document.removeEventListener('click', stayOnPage);
+    }
+    await waitFor(() => expect(document.querySelector('.osm-tools__window')).toHaveAttribute('hidden'));
   }, 20_000);
 
   it('plays the last fight back on the Replay tab, and ends it on leaving the tab', async () => {

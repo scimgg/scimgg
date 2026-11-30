@@ -646,7 +646,6 @@
   flex: 1;
   min-width: 44px;
   justify-content: center;
-  color: var(--color-heading);
 }
 .osm-tools__menu--browse {
   display: flex;

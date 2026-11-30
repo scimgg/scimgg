@@ -8,15 +8,15 @@ import './CommunityLinks.css';
  * still in beta.
  */
 
-export const DISCORD_URL = 'https://discord.gg/ScjNrusYeD';
+const DISCORD_URL = 'https://discord.gg/ScjNrusYeD';
 
 /** An invite straight to the server's #bug-reports channel. */
-export const BUG_REPORTS_URL = 'https://discord.gg/NDnxuScBsb';
+const BUG_REPORTS_URL = 'https://discord.gg/NDnxuScBsb';
 
-export const GITHUB_URL = 'https://github.com/scimgg/scimgg';
+const GITHUB_URL = 'https://github.com/scimgg/scimgg';
 
 /** The issue form picker (`.github/ISSUE_TEMPLATE`). */
-export const NEW_ISSUE_URL = `${GITHUB_URL}/issues/new/choose`;
+const NEW_ISSUE_URL = `${GITHUB_URL}/issues/new/choose`;
 
 export interface CommunityLinkData {
   readonly id: string;
@@ -79,30 +79,31 @@ export function CommunityLink({
   );
 }
 
-/** A link inside a line of body copy, opened in a new tab. */
+/** A link inside a line of body copy, opened in a new tab without leaving a focus ring. */
 function ReportLink({ href, children }: { readonly href: string; readonly children: string }) {
   return (
-    <a className="report-issues-link" href={href} target="_blank" rel="noopener noreferrer">
+    <a
+      className="report-issues-link"
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      tabIndex={-1}
+      onMouseDown={(event) => event.preventDefault()}
+    >
       {children}
     </a>
   );
 }
 
 /**
- * Where players report problems with an encounter still in beta: a sentence after the picker's
- * blurb, or a note under the setup panel's description.
+ * Where players report problems with an encounter still in beta, as one sentence for its host's
+ * paragraph: after the picker's blurb, or the setup panel's note under its description.
  */
-export function ReportIssues({ form }: { readonly form: 'sentence' | 'note' }) {
-  const discord = <ReportLink href={BUG_REPORTS_URL}>#bug-reports</ReportLink>;
-  const github = <ReportLink href={NEW_ISSUE_URL}>GitHub issue</ReportLink>;
-  return form === 'sentence' ? (
+export function ReportIssues() {
+  return (
     <>
-      Report issues in Discord's {discord} channel, or open a {github}.
+      Report issues in <ReportLink href={BUG_REPORTS_URL}>#bug-reports</ReportLink> on the Scim.GG Discord, or open a{' '}
+      <ReportLink href={NEW_ISSUE_URL}>GitHub issue</ReportLink>.
     </>
-  ) : (
-    // The note's words and links wrap as whole pieces, so each link keeps its touch target.
-    <p className="encounter-beta-note">
-      <span>Report issues in Discord's</span> {discord} <span>channel, or open a</span> {github}
-    </p>
   );
 }

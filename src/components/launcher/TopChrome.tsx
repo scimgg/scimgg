@@ -176,7 +176,10 @@ interface Measured {
    */
   readonly labelledWidths: readonly number[];
   readonly iconWidths: readonly number[];
+  /** The corner group, the community links and Plugins, as its probe lays it out. */
   readonly pluginsSize: { readonly width: number; readonly height: number } | null;
+  /** Plugins alone, the corner where the links give way to the row. */
+  readonly pluginsAloneWidth: number;
 }
 
 function childWidths(row: Element | null): number[] {
@@ -201,7 +204,8 @@ function sameMeasured(a: Measured, b: Measured): boolean {
     a.chrome.every((rect, i) => sameRect(rect, b.chrome[i])) &&
     sameNumbers(a.labelledWidths, b.labelledWidths) &&
     sameNumbers(a.iconWidths, b.iconWidths) &&
-    sameSize(a.pluginsSize, b.pluginsSize)
+    sameSize(a.pluginsSize, b.pluginsSize) &&
+    a.pluginsAloneWidth === b.pluginsAloneWidth
   );
 }
 
@@ -358,7 +362,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
   const [placement, setPlacement] = useState<{ kind: PaneKind; at: PanePlacement; fromIcon: boolean } | null>(null);
   const probeRef = useRef<HTMLDivElement>(null);
   const iconProbeRef = useRef<HTMLDivElement>(null);
-  const pluginsRef = useRef<HTMLButtonElement>(null);
+  const cornerRef = useRef<HTMLDivElement>(null);
   const pluginsProbeRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const paneRef = useRef<HTMLDivElement>(null);
@@ -430,6 +434,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
       pluginsSize: pluginsProbeRef.current
         ? { width: pluginsProbeRef.current.offsetWidth * zoom, height: pluginsProbeRef.current.offsetHeight * zoom }
         : null,
+      pluginsAloneWidth: ((pluginsProbeRef.current?.lastElementChild as HTMLElement | null)?.offsetWidth ?? 0) * zoom,
     };
     setMeasured((previous) => (previous && sameMeasured(previous, next) ? previous : next));
     // Watched for size: the chat collapsing or resizing, the chrome resizing within its panel,
@@ -463,10 +468,6 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
 
   const chromeFrame: ChromeFrame | null = measured ? { rect: measured.frame, fixed } : null;
   const rowHeight = LAUNCHER_BUTTON_HEIGHT * zoom;
-  const pluginsRect: Rect | null =
-    measured?.pluginsSize && plugins
-      ? { ...pluginsPosition(measured.pluginsSize, measured.window, zoom, rightInset), ...measured.pluginsSize }
-      : null;
   // Two forms: all labeled, or every launcher (Menu too) as its icon. Decided on the labeled row
   // of every launcher the encounter can show (the probes), from the viewport alone: the boss bar and the rest place themselves around the row, never the other way round.
   const gap = HUD_TOOL_GAP * zoom;
@@ -494,6 +495,19 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
         }
       : null;
 
+  const cornerAt = (size: { width: number; height: number }): Rect => ({
+    ...(measured ? pluginsPosition(size, measured.window, zoom, rightInset) : { x: 0, y: 0 }),
+    ...size,
+  });
+  const groupRect = measured?.pluginsSize && plugins ? cornerAt(measured.pluginsSize) : null;
+  // The links give way to the row first: where the whole group would meet it, Plugins stands alone
+  // in the corner, and only hides (below) where even it would.
+  const cornerLinksShown = groupRect !== null && pluginsClearOfRow(groupRect, row, zoom);
+  const pluginsRect: Rect | null =
+    groupRect && !cornerLinksShown && measured
+      ? cornerAt({ width: measured.pluginsAloneWidth, height: groupRect.height })
+      : groupRect;
+
   const rowKey = row ? rectKey(row) : '';
   // biome-ignore lint/correctness/useExhaustiveDependencies: rowKey stands for row's values.
   useEffect(() => {
@@ -502,8 +516,8 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
   // Hidden under a full-window drawer, or giving way to the row where both drawers leave no room.
   const pluginsHidden = rowTucked || (pluginsRect !== null && !pluginsClearOfRow(pluginsRect, row, zoom));
   const shownPlugins = plugins && !pluginsHidden ? pluginsRect : null;
-  // Panels snap against Plugins while it is shown.
-  usePassiveSnapTarget('nav-plugins', pluginsRef, shownPlugins !== null);
+  // Panels snap against the corner group (the community links and Plugins) while it is shown.
+  usePassiveSnapTarget('nav-corner', cornerRef, shownPlugins !== null);
   const pluginsKey = shownPlugins ? rectKey(shownPlugins) : '';
   // biome-ignore lint/correctness/useExhaustiveDependencies: pluginsKey stands for shownPlugins' values.
   useEffect(() => {
@@ -937,16 +951,17 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
       )}
       {plugins && pluginsRect && (
         <div
+          ref={cornerRef}
           className="top-chrome__item launcher-row top-chrome__corner"
           data-tucked={pluginsHidden}
           style={at(pluginsRect.x, pluginsRect.y)}
         >
-          {CORNER_LINKS.map((link) => (
-            <CommunityLink key={link.id} link={link} className="launcher-btn launcher-btn--icon launcher-btn--link" />
-          ))}
+          {cornerLinksShown &&
+            CORNER_LINKS.map((link) => (
+              <CommunityLink key={link.id} link={link} className="launcher-btn launcher-btn--icon launcher-btn--link" />
+            ))}
           {/* A toggle, like Replay: pressed while its drawer is open, and a press closes it again. */}
           <button
-            ref={pluginsRef}
             type="button"
             className={`launcher-btn launcher-btn--plugins${pluginsOpen ? ' is-open' : ''}`}
             aria-pressed={pluginsOpen}
