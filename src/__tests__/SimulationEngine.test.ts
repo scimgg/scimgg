@@ -623,6 +623,22 @@ describe('SimulationEngine', () => {
       expect(player.prayerState.points).toBe(player.prayerState.maxPoints);
       expect(player.stats.prayer.current).toBe(player.prayerState.maxPoints);
     });
+
+    it.each([
+      [false, 'empties the points and turns the prayers off'],
+      [true, 'is ignored, so the prayers stay lit'],
+    ])('an encounter drain larger than the points with Infinite Prayer=%s %s', (infinitePrayer) => {
+      engine.setMechanicsConfig({ infinitePrayer, infiniteHealth: true });
+      lightPrayers();
+      engine.advanceTick(PLAYER_START_POS);
+      const player = engine['worldState'].getPlayer()!;
+      const max = player.prayerState.maxPoints;
+      // The shape Duke's orb and Colosseum Blasphemy return from `onPlayerDamageTaken`.
+      engine['processHookResult']({ prayerPointsDelta: -(max + 1) });
+      expect(player.prayerState.points).toBe(infinitePrayer ? max : 0);
+      expect(player.activePrayer).toBe(infinitePrayer ? PrayerType.ProtectMagic : null);
+      expect(player.boostPrayers).toEqual(infinitePrayer ? [PrayerType.Piety] : []);
+    });
   });
 
   describe('NPC and player turn ordering', () => {

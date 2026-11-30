@@ -67,9 +67,9 @@ export interface EncounterCoreModule {
   /** Play the encounter's intro animation when entering it. Defaults to false. */
   readonly enableIntro?: boolean;
   /**
-   * Static control surface the UI renders without instantiating a fight. The Infinite Health and
-   * Infinite Special Attack aids are appended by {@link encounterControlsForKind}; listing either
-   * here again renders it twice.
+   * Static control surface the UI renders without instantiating a fight. The Infinite Health,
+   * Infinite Prayer and Infinite Special Attack aids are appended by
+   * {@link encounterControlsForKind}; listing one here again renders it twice.
    */
   readonly controls: EncounterControls;
   /** Per-variant control surfaces; a variant kind absent here inherits {@link controls}. */
