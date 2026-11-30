@@ -90,7 +90,7 @@ spell-family pages. The pages, revisions and simplifications are in
 
 ## Code and data adapted from other projects
 
-These licenses are permissive, but all except the public-domain dedication require their copyright
+These licenses are permissive, but all except the public-domain dedications require their copyright
 notice to accompany copies. Each adapted file names its upstream in a comment.
 
 | Upstream | License | Used in |
@@ -105,6 +105,7 @@ notice to accompany copies. Each adapted file names its upstream in a comment.
 | [Tile Packs](https://github.com/TrevorMDev/tile-packs/tree/fa48c15408c9dc86f1739c8d6def18d7a2fb19a6) (TrevorMDev) | BSD-2-Clause, Copyright (c) 2022, TrevorMDev | `src/data/tilePackPresets.ts`: the "Yama No Fly" pack (id 66 in its `tilePacks.jsonc`), recolored. |
 | [RuneMarkers](https://github.com/jamiegyoung/runemarkers/tree/b6fb9d0b3aa5706662267c2bdf0b00d4113dd158) (Jamie Young) | MIT, Copyright (c) 2024 Jamie Young | `src/data/tilePackPresets.ts`: the Zuk Inferno pack, from its `entities/inferno.json`, recolored. RuneMarkers credits those tiles to the We Do Raids community's `!infernotiles` command, and the UNSAFE label to Brew Time. |
 | [bryc/code `PRNGs.md`](https://github.com/bryc/code/blob/88c1317ea6f9b25c153afa9c369c365fed11b482/jshash/PRNGs.md#mulberry32) (Tommy Ettinger's Mulberry32) | Public domain (`PRNGs.md`); the original C is CC0 1.0 | `src/core/rng.ts`: `mulberry32`, hand-vendored. Both dedications are reproduced in `licenses.txt`. |
+| [Simple Icons](https://github.com/simple-icons/simple-icons/tree/801eaab5b70f4933137069397ebbd2ce5f9ad56e) | CC0 1.0 | `src/components/launcher/launcherIcons.tsx`: the GitHub mark, reduced to a monochrome pixel grid for the community links. CC0 waives no trademark rights: GitHub's mark, like Discord's beside it, is its owner's trademark. |
 
 **RuneLite copyright holders.** RuneLite's repository license is Copyright (c) 2016-2017, Adam, but
 most of its source files carry their own BSD-2-Clause header naming their own holders, and a port

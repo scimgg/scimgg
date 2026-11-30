@@ -267,6 +267,17 @@ describe('EncounterPanel', () => {
 
     // Status belongs to the encounter identity, not the configuration fields.
     expect(screen.getByText('Beta').closest('.encounter-panel-header')).not.toBeNull();
+    // Where to report problems, under the description, before anything is opened.
+    const note = document.querySelector('.encounter-panel-header .encounter-beta-note') as HTMLElement;
+    expect(note).toHaveTextContent("Report issues in Discord's #bug-reports channel, or open a GitHub issue");
+    expect(within(note).getByRole('link', { name: '#bug-reports' })).toHaveAttribute(
+      'href',
+      'https://discord.gg/NDnxuScBsb',
+    );
+    expect(within(note).getByRole('link', { name: 'GitHub issue' })).toHaveAttribute(
+      'href',
+      'https://github.com/scimgg/scimgg/issues/new/choose',
+    );
 
     const startButton = screen.getByRole('button', { name: 'Start Encounter' });
     expect(startButton).toBeEnabled();
@@ -277,6 +288,7 @@ describe('EncounterPanel', () => {
 
     rerender(<EncounterPanel {...panelProps({ onStatsChange: undefined })} />);
     expect(screen.queryByLabelText('Attack')).not.toBeInTheDocument();
+    expect(document.querySelector('.encounter-beta-note')).toBeNull();
   });
 
   it('shows blocked preset requirements and does not apply blocked presets', () => {

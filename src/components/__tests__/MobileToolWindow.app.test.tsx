@@ -180,7 +180,7 @@ describe('MobileToolWindow in the app', () => {
     expect(windowEl()).toHaveAttribute('hidden');
   }, 30_000);
 
-  it('lists four destinations in the Menu, Plugins among them, and nothing over the minimap', async () => {
+  it('lists four destinations and the Discord and GitHub links in the Menu, and nothing over the minimap', async () => {
     const { toolTab } = await mountMobile(0);
     fireEvent.click(toolTab('menu'));
     const menu = document.querySelector<HTMLElement>('.osm-tools__menu') as HTMLElement;
@@ -193,7 +193,19 @@ describe('MobileToolWindow in the app', () => {
       )
       .map((button) => button.textContent);
     expect(entries.sort()).toEqual(['Encounters', 'Plugins', 'Settings', 'Training']);
-    expect(within(menu).queryByRole('link')).toBeNull();
+    // The community links are one tap from the Menu, opening outside the app, marks only.
+    const discord = within(menu).getByRole('link', { name: 'Join the Scim.GG Discord' });
+    const github = within(menu).getByRole('link', { name: 'View the Scim.GG source on GitHub' });
+    expect(discord).toHaveAttribute('href', 'https://discord.gg/ScjNrusYeD');
+    expect(github).toHaveAttribute('href', 'https://github.com/scimgg/scimgg');
+    expect(github.parentElement).toBe(discord.parentElement);
+    for (const link of [discord, github]) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveAttribute('tabindex', '-1');
+      expect(link.querySelector('svg')).not.toBeNull();
+      expect(link.textContent).toBe('');
+    }
     // Plugins is the Menu's in Mobile: no button sits over the minimap.
     expect(document.querySelector('.right-nav')).toBeNull();
 

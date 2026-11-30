@@ -1,0 +1,45 @@
+/* Sits inside a sentence of body copy, so it takes the sentence's face and size and only shifts
+   color. Same underline vocabulary as `.wiki-link-label`: a real underline at a set offset, in the
+   structure tone until hovered. */
+.report-issues-link {
+  color: var(--color-secondary);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--color-primary-structure);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  transition:
+    color 0.15s ease,
+    text-decoration-color 0.15s ease;
+}
+
+.report-issues-link:hover {
+  color: var(--color-accent-text);
+  text-decoration-color: var(--color-primary);
+}
+
+/* The setup panel's beta note. Body-text token, not muted: this is copy the player must read
+   before entering. */
+.encounter-beta-note {
+  margin: 0;
+  color: var(--color-text-body);
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+}
+
+.encounter-panel-header .encounter-beta-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  background: var(--color-bg-elevated);
+}
+
+@media (max-width: 720px), (max-height: 540px) {
+  .encounter-panel-card .encounter-beta-note a[href] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

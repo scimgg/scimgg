@@ -26,6 +26,7 @@ import type { ReplayPracticeControls } from '../../types/replayPractice';
 import type { SetupContextControls } from '../../types/setupContext';
 import type { MechanicsConfig, SimulationState } from '../../types/simulation';
 import { HUD_TOOL_GAP } from '../../util/viewportLayout';
+import { COMMUNITY_LINKS, CommunityLink } from '../CommunityLinks';
 import { chromeZoomStyle } from '../chromeZoom';
 import { FPS_OVERLAY_INSET, FpsOverlay } from '../FpsOverlay';
 import { usePracticeControls } from '../hudModel';
@@ -103,9 +104,10 @@ export interface TopChromeProps {
     readonly onOpenedOnce?: () => void;
   };
   /**
-   * Plugins, in the window's top-right corner, toggling its drawer. While the drawer is open the
-   * button shows pressed and it moves left past it (`inset`, its width in window pixels), as the row does past Settings; a
-   * drawer that covers the whole window (inset 0) hides it instead.
+   * Plugins, in the window's top-right corner, toggling its drawer, with the community links beside
+   * it as one corner group. While the drawer is open the button shows pressed and the group moves
+   * left past it (`inset`, its width in window pixels), as the row does past Settings; a drawer that
+   * covers the whole window (inset 0) hides it instead.
    */
   readonly plugins: { readonly open: boolean; readonly inset: number; readonly onToggle: () => void } | null;
   /**
@@ -151,8 +153,8 @@ export interface TopChromeProps {
    */
   readonly onRowChange?: (rect: Rect | null) => void;
   /**
-   * Plugins on screen, in window pixels, or null while hidden: the boss bar's default keeps clear
-   * of it.
+   * Plugins and the links beside it on screen, in window pixels, or null while hidden: the boss
+   * bar's default keeps clear of it.
    */
   readonly onPluginsChange?: (rect: Rect | null) => void;
 }
@@ -308,6 +310,9 @@ const LauncherButton: React.FC<LauncherButtonProps> = ({
     </>
   );
 };
+
+/** The community links beside Plugins, the first nearest it. */
+const CORNER_LINKS = [...COMMUNITY_LINKS].reverse();
 
 /**
  * The chrome along the top of the game on desktop: the launcher row and the one pane it opens at a
@@ -913,6 +918,8 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
           {encounterTool.content}
         </EncounterWorkbench>
       )}
+      {/* The community links and Plugins are one corner group, measured, placed and avoided as one
+          rect. */}
       {plugins && (
         <div
           ref={pluginsProbeRef}
@@ -920,6 +927,9 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
           style={zoomStyle}
           aria-hidden="true"
         >
+          {CORNER_LINKS.map((link) => (
+            <span key={link.id} className="launcher-btn launcher-btn--icon" />
+          ))}
           <button type="button" className="launcher-btn launcher-btn--plugins">
             Plugins
           </button>
@@ -931,6 +941,9 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
           data-tucked={pluginsHidden}
           style={at(pluginsRect.x, pluginsRect.y)}
         >
+          {CORNER_LINKS.map((link) => (
+            <CommunityLink key={link.id} link={link} className="launcher-btn launcher-btn--icon launcher-btn--link" />
+          ))}
           {/* A toggle, like Replay: pressed while its drawer is open, and a press closes it again. */}
           <button
             ref={pluginsRef}

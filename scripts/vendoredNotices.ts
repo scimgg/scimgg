@@ -527,6 +527,15 @@ worldwide. This software is distributed without any warranty.
 See <http://creativecommons.org/publicdomain/zero/1.0/>.`,
   },
   {
+    component: 'Simple Icons: the GitHub mark',
+    source: 'https://github.com/simple-icons/simple-icons/tree/801eaab5b70f4933137069397ebbd2ce5f9ad56e',
+    license: 'CC0-1.0',
+    applies: ['src/components/launcher/launcherIcons.tsx — the GitHub mark reduced to a monochrome pixel grid'],
+    text: `The GitHub mark from Simple Icons is dedicated to the public domain under CC0 1.0 Universal:
+https://creativecommons.org/publicdomain/zero/1.0/
+The mark was adapted to a monochrome pixel grid. Trademark rights are not waived by CC0.`,
+  },
+  {
     component: 'bzip2 / libbzip2',
     source: 'https://sourceware.org/bzip2/',
     license: 'bzip2-1.0.6',

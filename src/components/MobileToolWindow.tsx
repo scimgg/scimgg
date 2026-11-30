@@ -24,6 +24,7 @@ import type { PracticeSessionState } from '../types/practiceSession';
 import type { ReplayPracticeControls } from '../types/replayPractice';
 import type { SetupContextControls } from '../types/setupContext';
 import type { MechanicsConfig, SimulationState } from '../types/simulation';
+import { COMMUNITY_LINKS, CommunityLink } from './CommunityLinks';
 import { LauncherIcon } from './launcher/launcherIcons';
 import { MobilePracticeControls } from './MobilePracticeControls';
 import { ReplayControls, type ReplayControlsProps } from './ReplayControls';
@@ -211,6 +212,18 @@ export const MobileToolWindow: React.FC<MobileToolWindowProps> = (props) => {
         <span>{showBrowse ? 'Menu' : 'Browse'}</span>
       </button>
       <div ref={setMenuHost} className="osm-tools__menu-host" />
+      {/* A full-width row of their own, so each keeps a usable touch target. */}
+      <div className="osm-tools__links">
+        {COMMUNITY_LINKS.map((link) => (
+          <CommunityLink
+            key={link.id}
+            link={link}
+            className="controls-toggle-open"
+            // Following one leaves the page, as a menu choice does: the menu closes behind it.
+            onClick={() => dispatch({ type: 'menuChosen' })}
+          />
+        ))}
+      </div>
     </div>
   );
   const panes: Record<ToolTab, React.ReactNode> = { practice: practicePane, replay: replayPane, menu: menuPane };

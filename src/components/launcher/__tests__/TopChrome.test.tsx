@@ -1635,6 +1635,27 @@ describe('Plugins and the FPS readout', () => {
     expect(fps).toHaveClass('fps-overlay--backed');
   });
 
+  it('carries GitHub and Discord beside Plugins as one corner group, in new tabs', () => {
+    renderChrome({ plugins: closed() });
+    const corner = pluginsButton().parentElement as HTMLElement;
+    const discord = within(corner).getByRole('link', { name: 'Join the Scim.GG Discord' });
+    const github = within(corner).getByRole('link', { name: 'View the Scim.GG source on GitHub' });
+    for (const link of [github, discord]) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveClass('launcher-btn', 'launcher-btn--icon', 'launcher-btn--link');
+      expect(link).toHaveAttribute('tabindex', '-1');
+      expect(fireEvent.mouseDown(link)).toBe(false);
+    }
+    // Before Plugins, so the group grows leftward from the corner and Plugins keeps its place.
+    expect(corner.firstElementChild).toBe(github);
+    expect(github.nextElementSibling).toBe(discord);
+    expect(discord.nextElementSibling).toBe(pluginsButton());
+    // The measuring probe holds the same group, so placement keeps all of it clear of the corner.
+    const probe = document.querySelector('.launcher-row--probe.top-chrome__corner') as HTMLElement;
+    expect(probe.querySelectorAll('.launcher-btn--icon')).toHaveLength(2);
+  });
+
   it('moves left past its open drawer, pressed, and closes it on a press, the FPS readout following', () => {
     const onToggle = vi.fn();
     renderChrome({ plugins: open(320, onToggle), showFps: true });

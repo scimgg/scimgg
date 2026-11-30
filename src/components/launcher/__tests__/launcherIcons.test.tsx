@@ -10,8 +10,8 @@ import {
 } from '../launcherIcons';
 
 const NAMES = Object.keys(LAUNCHER_GLYPHS) as LauncherGlyph[];
-/** The sidebar headers' marks beside Search; the rest are the launcher row's. */
-const HEADER_MARKS: readonly LauncherGlyph[] = ['search', 'keyboard', 'close'];
+/** The sidebar headers' marks, Search and the community links among them; the rest are the launcher row's. */
+const HEADER_MARKS: readonly LauncherGlyph[] = ['search', 'discord', 'github', 'keyboard', 'close'];
 /** Where the button centers the cell: (28 - 16) / 2. */
 const CELL_AT = (LAUNCHER_ICON_BUTTON - LAUNCHER_GLYPH_CELL) / 2;
 
@@ -33,6 +33,8 @@ describe('the launcher icon set', () => {
     expect([...NAMES].sort()).toEqual([
       'actions',
       'close',
+      'discord',
+      'github',
       'keyboard',
       'layout',
       'menu',
@@ -77,6 +79,10 @@ describe('the launcher icon set', () => {
     expect(margins('keyboard')).toEqual({ left: 5, right: 6, top: 8, bottom: 9 });
     // 12x12, the client's own close X: even both ways.
     expect(margins('close')).toEqual({ left: 8, right: 8, top: 8, bottom: 8 });
+    // The solid Discord mark, 15x11: one more right and below.
+    expect(margins('discord')).toEqual({ left: 6, right: 7, top: 8, bottom: 9 });
+    // 13x13: one more right and below.
+    expect(margins('github')).toEqual({ left: 7, right: 8, top: 7, bottom: 8 });
     for (const name of NAMES) {
       const m = margins(name);
       expect(Math.abs(m.left - m.right), name).toBeLessThanOrEqual(1);
@@ -103,7 +109,7 @@ describe('the launcher icon set', () => {
   });
 
   it('keeps the header marks mirror-symmetric, as the shapes they draw are', () => {
-    for (const name of ['keyboard', 'close'] as const) {
+    for (const name of ['keyboard', 'close', 'discord'] as const) {
       for (const row of LAUNCHER_GLYPHS[name].rows) expect(row, name).toBe([...row].reverse().join(''));
     }
   });

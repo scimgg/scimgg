@@ -556,7 +556,8 @@
   box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: repeat(2, minmax(56px, 1fr));
+  /* The destinations, then Browse across the middle row, then the community links (.osm-tools__links). */
+  grid-template-rows: repeat(3, minmax(44px, 1fr));
   gap: 4px;
   padding: 4px;
 }
@@ -606,6 +607,9 @@
 .osm-tools__browse {
   order: 3;
 }
+.osm-tools__menu:not(.osm-tools__menu--browse) > .osm-tools__browse {
+  grid-column: 1 / -1;
+}
 .osm-tools__browse svg {
   flex: none;
   color: var(--color-secondary);
@@ -629,6 +633,20 @@
   width: 16px;
   height: 16px;
   color: var(--color-secondary);
+}
+/* The community links: a full-width row after the destinations. */
+.osm-tools__links {
+  order: 4;
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.osm-tools .osm-tools__links .controls-toggle-open {
+  flex: 1;
+  min-width: 44px;
+  justify-content: center;
+  color: var(--color-heading);
 }
 .osm-tools__menu--browse {
   display: flex;
