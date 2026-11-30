@@ -10,7 +10,7 @@ Each seam is guarded by a leading `import.meta.env.DEV &&` so production folds i
 
 | Seam | Effect |
 |---|---|
-| `useCacheBootstrap({ devHarness })` | Reports "loaded, empty cache" without `CacheManager`, `ensureCache()`, or asset/audio preloads. |
+| `useCacheBootstrap({ devHarness })` | Reports "loaded, empty cache" without `CacheManager`, `ensureCache()`, asset preloads, or the audio warm-up. |
 | `useEncounterManager({ devHarness })` | Skips per-encounter cache round-trips (map locs, arena collision) and any entry intro (`enableIntro`, e.g. Yama's landing). |
 | `rendererType: 'none'` | `Grid` mounts no viewport or GL context; `useSimulationWiring` treats it as scene-ready. |
 | No `<LoadingScreen>` | Nothing loads. |

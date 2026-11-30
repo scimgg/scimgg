@@ -81,24 +81,27 @@ type PendingReplaySound = {
 
 export class EventAudioPlayer {
   private readonly ruleSets: readonly SoundRules[];
+  private dispatchRuleSets: readonly SoundRules[];
   private ruleChains: Record<string, SoundRule[]>;
   private replayTimeMs: number | null = null;
   private readonly pendingReplaySounds: PendingReplaySound[] = [];
 
-  /** `ruleSets` are every sound this player preloads, and dispatch in order until {@link setDispatchRules}. */
+  /** `ruleSets` are every sound this player warms, and dispatch in order until {@link setDispatchRules}. */
   constructor(
     private readonly engine: AudioEngine,
     ...ruleSets: SoundRules[]
   ) {
     this.ruleSets = ruleSets;
+    this.dispatchRuleSets = ruleSets;
     this.ruleChains = ruleChainsOf(ruleSets);
   }
 
   /**
-   * Dispatches events through `ruleSets` alone, in the given order. Preloading still covers every
+   * Dispatches events through `ruleSets` alone, in the given order. Warming still covers every
    * constructor rule set, so a sound can be ready before its rules dispatch.
    */
   setDispatchRules(ruleSets: readonly SoundRules[]): void {
+    this.dispatchRuleSets = ruleSets;
     this.ruleChains = ruleChainsOf(ruleSets);
   }
 
@@ -192,30 +195,22 @@ export class EventAudioPlayer {
     }
   }
 
+  /** Every sound any constructor rule set can play. */
   getAllSoundIds(): number[] {
-    const ids = new Set<number>();
-
-    for (const rules of this.ruleSets) {
-      for (const handler of Object.values(rules)) {
-        if (typeof handler.resolve === 'number') {
-          ids.add(handler.resolve);
-        } else if (Array.isArray(handler.resolve)) {
-          for (const sound of normalizeRuleValue(handler.resolve)) ids.add(sound.id);
-        } else if (isTimedSound(handler.resolve)) {
-          ids.add(handler.resolve.id);
-        }
-
-        if (handler.preloadIds) {
-          for (const id of handler.preloadIds) ids.add(id);
-        }
-      }
-    }
-
-    return [...ids];
+    return soundIdsOf(this.ruleSets);
   }
 
-  async preload(): Promise<void> {
-    await this.engine.preloadSounds(this.getAllSoundIds());
+  /** The sounds the rules now dispatching can play: the displayed scene's and core's. */
+  getDispatchSoundIds(): number[] {
+    return soundIdsOf(this.dispatchRuleSets);
+  }
+
+  /**
+   * Asks the engine to load sounds ahead of use, in idle time ({@link AudioEngine.warmSounds}): the
+   * dispatching rules' first, then every other rule set's, then `extraIds` (such as frame sounds).
+   */
+  warm(extraIds: readonly number[] = []): void {
+    this.engine.warmSounds([...this.getDispatchSoundIds(), ...this.getAllSoundIds(), ...extraIds]);
   }
 
   reset(): void {
@@ -225,6 +220,28 @@ export class EventAudioPlayer {
 }
 
 const CLIENT_CYCLE_MS = 20;
+
+function soundIdsOf(ruleSets: readonly SoundRules[]): number[] {
+  const ids = new Set<number>();
+
+  for (const rules of ruleSets) {
+    for (const handler of Object.values(rules)) {
+      if (typeof handler.resolve === 'number') {
+        ids.add(handler.resolve);
+      } else if (Array.isArray(handler.resolve)) {
+        for (const sound of normalizeRuleValue(handler.resolve)) ids.add(sound.id);
+      } else if (isTimedSound(handler.resolve)) {
+        ids.add(handler.resolve.id);
+      }
+
+      if (handler.preloadIds) {
+        for (const id of handler.preloadIds) ids.add(id);
+      }
+    }
+  }
+
+  return [...ids];
+}
 
 /** Each event type's rules across `ruleSets`, in order: the first non-`pass` rule wins. */
 function ruleChainsOf(ruleSets: readonly SoundRules[]): Record<string, SoundRule[]> {

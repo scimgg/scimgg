@@ -13,14 +13,11 @@ export interface SoundEffectCache {
 }
 
 /**
- * Renders after this long in one turn yield to the event loop first. The startup preload asks for
- * every frame and rule sound at once; rendering them back to back (~3 ms each) would block the
- * main thread for most of a second.
- */
-const RENDER_SLICE_MS = 8;
-
-/**
  * Renders game sounds from the runtime cache's sound-effect index, one `AudioBuffer` per id.
+ *
+ * It renders as soon as it is asked (once the cache is loaded) and schedules nothing itself: when a
+ * render runs is the caller's choice. `AudioEngine` asks on a cue's first play, and from idle
+ * callbacks to warm sounds ahead of time (`AudioEngine.warmSounds`).
  *
  * A request made while the cache is still loading waits for it: resolving `null` would mark the id
  * unavailable for the session (the `SoundBufferLoader` contract). If the cache fails to load the
@@ -30,7 +27,6 @@ const RENDER_SLICE_MS = 8;
  */
 export function cacheSoundBufferLoader(cache: SoundEffectCache): SoundBufferLoader {
   const loaded = readiness(cache);
-  const schedule = renderScheduler();
   let missingIndexWarned = false;
   return async (soundId) => {
     await loaded();
@@ -41,7 +37,7 @@ export function cacheSoundBufferLoader(cache: SoundEffectCache): SoundBufferLoad
       missingIndexWarned = true;
       return null;
     }
-    return schedule(() => renderBuffer(index, soundId));
+    return renderBuffer(index, soundId);
   };
 }
 
@@ -89,22 +85,5 @@ function readiness(cache: SoundEffectCache): () => Promise<void> {
       if (settled) unsubscribe();
     });
     return pending;
-  };
-}
-
-/** Runs render tasks one at a time, yielding to the event loop once a slice has run long. */
-function renderScheduler(): <T>(task: () => T) => Promise<T> {
-  let tail: Promise<unknown> = Promise.resolve();
-  let sliceStart = Number.NEGATIVE_INFINITY;
-  return (task) => {
-    const run = tail.then(async () => {
-      if (performance.now() - sliceStart > RENDER_SLICE_MS) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        sliceStart = performance.now();
-      }
-      return task();
-    });
-    tail = run.catch(() => {});
-    return run;
   };
 }

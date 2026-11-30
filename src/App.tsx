@@ -455,7 +455,6 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     loaders,
     actions: { handleCacheRetry },
   } = useCacheBootstrap({
-    audioEngine,
     bindingsRef: encounterBindingsRef,
     cacheManagerRef,
     eventAudioPlayerRef,

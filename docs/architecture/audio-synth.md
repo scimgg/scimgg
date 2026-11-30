@@ -101,9 +101,15 @@ other runtime indices and exposes it through `getSoundEffectIndex()`.
 - **Rendering.** On a sound's first request the loader reads index 4, group = sound id, file 0,
   calls `renderSoundEffect` and copies the samples into a mono 22,050 Hz `AudioBuffer`. The
   browser resamples to the context rate on playback, and the engine keeps the buffer per id.
-  Renders run one at a time and yield to the event loop after 8 ms of work, so the startup
-  preload of every frame and rule sound does not block the main thread. A render takes about
-  3 ms median, 45 ms for the longest (9 s) patch, on a desktop CPU.
+  The loader renders as soon as it is asked and schedules nothing itself. A render takes about
+  3 ms median, 45 ms for the longest (9 s) patch, on a desktop CPU, so sounds are not part of the
+  startup gate.
+- **Warm-up.** Once the cache has loaded, `AudioEngine.warmSounds` renders sounds ahead of their
+  first play, in idle callbacks (`requestIdleCallback`, or one render per turn without it): the
+  displayed scene's first, then every rule set's, then the frame sounds. Nothing warms while game
+  sounds cannot be heard (master or both channels at zero, or focus muted), and a change that
+  makes them audible resumes it. A cue played before it is warm renders on demand and keeps what
+  is left of its delay, counted from when it was dispatched.
 - **Cache not loaded yet.** A request waits for the cache. Resolving `null` instead would mark the
   id unavailable for the session. If the cache fails to load, waiting requests reject, and the
   engine retries them on the next play.

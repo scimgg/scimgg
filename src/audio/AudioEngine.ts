@@ -29,6 +29,29 @@ export interface AudioCacheStats {
   readonly budgetBytes: number;
 }
 
+/**
+ * Longest a queued warm-up waits for an idle period before rendering anyway, so warming still
+ * finishes on a page that is never idle.
+ */
+const WARM_IDLE_TIMEOUT_MS = 1000;
+
+/** The part of `IdleDeadline` warming reads. */
+interface WarmDeadline {
+  timeRemaining(): number;
+}
+
+/**
+ * Runs `callback` in the next idle period, or after `WARM_IDLE_TIMEOUT_MS` with no time left.
+ * Without the API (Safari), it runs next turn with no time left, so one sound renders per turn.
+ */
+function requestIdle(callback: (deadline: WarmDeadline) => void): void {
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(callback, { timeout: WARM_IDLE_TIMEOUT_MS });
+  } else {
+    setTimeout(() => callback({ timeRemaining: () => 0 }), 0);
+  }
+}
+
 export interface SoundPlayEvent {
   eventId: number;
   soundId: number;
@@ -65,6 +88,9 @@ export class AudioEngine {
   private bufferCache = new Map<number, AudioBuffer>();
   private retainedDecodedBytes = 0;
   private decodeCount = 0;
+  private warmQueue: number[] = [];
+  /** An idle callback is requested, or one is still rendering. */
+  private warming = false;
   private failedLoads = new Set<number>();
   private activeSources = new Map<AudioBufferSourceNode, ActiveVoice>();
   private pausedVoices: PausedVoice[] = [];
@@ -190,6 +216,52 @@ export class AudioEngine {
     await Promise.all(ids.map(async (id) => this.loadSound(id)));
   }
 
+  /**
+   * Loads sounds ahead of their first play, in idle time, without anyone waiting on it. The latest
+   * call's ids go to the front, in order (the displayed scene's before the rest of the catalog); ids
+   * already queued move rather than repeat, and ones already held are skipped.
+   *
+   * This is the only background scheduling: each idle callback starts loads while it has time left
+   * (at least one), and the loader renders when asked, so a warm render runs inside that callback
+   * once the cache is loaded. Nothing loads while game sounds cannot be heard (master, or both
+   * channels, at zero, or focus muted); a volume or focus change that makes them audible resumes
+   * the queue. A sound played before it is warm loads on demand, with no idle wait, and plays once
+   * ready.
+   */
+  warmSounds(ids: readonly number[]): void {
+    if (this.disposed) return;
+    const first = new Set(ids);
+    this.warmQueue = [...first, ...this.warmQueue.filter((id) => !first.has(id))];
+    this.drainWarmQueue();
+  }
+
+  private canWarm(): boolean {
+    if (this.disposed || this.focusSuspended || this.masterVolume <= 0) return false;
+    return this.sfxVolumeValue > 0 || this.areaVolumeValue > 0;
+  }
+
+  private drainWarmQueue(): void {
+    if (this.warming || this.warmQueue.length === 0 || !this.canWarm()) return;
+    this.warming = true;
+    requestIdle((deadline) => void this.warmDuring(deadline));
+  }
+
+  private async warmDuring(deadline: WarmDeadline): Promise<void> {
+    try {
+      // Re-read each time: a newer call may have reordered the queue, or a volume or focus muted it.
+      do {
+        if (!this.canWarm()) return;
+        let id = this.warmQueue.shift();
+        while (id !== undefined && (this.bufferCache.has(id) || this.failedLoads.has(id))) id = this.warmQueue.shift();
+        if (id === undefined) return;
+        await this.loadSound(id);
+      } while (deadline.timeRemaining() > 0);
+    } finally {
+      this.warming = false;
+      this.drainWarmQueue();
+    }
+  }
+
   private playGeneration = 0;
 
   play(soundId: number, options?: SoundPlayOptions, trigger?: string): void {
@@ -207,11 +279,14 @@ export class AudioEngine {
     if (!buffer) {
       if (this.failedLoads.has(soundId)) return;
       // Load a sound not yet preloaded and play it once it arrives, for every caller that asked:
-      // they share one load, and each keeps its own options.
+      // they share one load, and each keeps its own options. The cue's delay runs from now, not from
+      // when the load finishes: what is left of it is kept, and a cue already due starts at once.
+      const requestedAt = performance.now();
       this.requestBuffer(soundId).then(
         (loaded) => {
           if (!loaded || this.disposed || playGeneration !== this.playGeneration) return;
-          this.play(soundId, options, trigger);
+          const remainingMs = Math.max(0, (options?.delayMs ?? 0) - (performance.now() - requestedAt));
+          this.play(soundId, { ...options, delayMs: remainingMs }, trigger);
         },
         () => {},
       );
@@ -403,6 +478,7 @@ export class AudioEngine {
     if (this.masterVolume <= 0) {
       this.discardSounds();
     }
+    this.drainWarmQueue();
   }
 
   setSfxVolume(v: number): void {
@@ -410,6 +486,7 @@ export class AudioEngine {
     if (this.sfxGain) {
       this.sfxGain.gain.value = this.sfxVolumeValue;
     }
+    this.drainWarmQueue();
   }
 
   setAreaVolume(v: number): void {
@@ -417,6 +494,7 @@ export class AudioEngine {
     if (this.areaGain) {
       this.areaGain.gain.value = this.areaVolumeValue;
     }
+    this.drainWarmQueue();
   }
 
   setMetronomeVolume(v: number): void {
@@ -439,6 +517,7 @@ export class AudioEngine {
     if (suspended) {
       this.discardSounds();
     }
+    this.drainWarmQueue();
   }
 
   isFocusSuspended(): boolean {
@@ -484,6 +563,7 @@ export class AudioEngine {
 
   dispose(): void {
     this.disposed = true;
+    this.warmQueue = [];
     this.stopAll();
     this.bufferCache.clear();
     this.retainedDecodedBytes = 0;
