@@ -612,7 +612,7 @@ describe('encounter catalog invariants', () => {
       expect(pitch, module.kind).toBeLessThanOrEqual(0);
       expect(span, module.kind).toBeGreaterThan(0);
     }
-    expect(portrayed.sort()).toEqual(['inferno', 'sol_heredit', 'yama_p3', 'zulrah']);
+    expect(portrayed.sort()).toEqual(['duke', 'inferno', 'sol_heredit', 'yama_p3', 'zulrah']);
   });
 
   it('collects every npc clip a render config declares', () => {

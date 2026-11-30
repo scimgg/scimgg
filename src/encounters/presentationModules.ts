@@ -19,6 +19,7 @@ import { solHereditAudioRules } from '../audio/solHereditAudioRules';
 import { yamaAudioRules } from '../audio/yamaAudioRules';
 import { zukAudioRules } from '../audio/zukAudioRules';
 import { SOL_NPC_ID } from '../npcs/colosseum/constants';
+import { DUKE_NPC_ID } from '../npcs/duke/duke';
 import { ZUK_NPC_ID, ZUK_SEQS } from '../npcs/inferno/constants';
 import { ZULRAH_RANGED_NPC_ID, ZULRAH_SEQS } from '../npcs/zulrah/constants';
 import type { BossPortraitConfig } from '../render/preview/bossPortraitFraming';
@@ -33,6 +34,7 @@ import type { NpcType } from '../rs/config/npctype/NpcType';
 import { YAMA_NPC_ID } from '../rs/model/NpcModelLoader';
 import type { Coordinate, MechanicsConfig } from '../types/simulation';
 import { DUKE_KIND } from './catalog';
+import { DUKE_SEQS } from './duke/constants';
 import { FIRST_INFERNO_WAVE, INFERNO_PRACTICE_START_TILE, WAVE_67_JAD_TILE, ZUK_WAVE } from './inferno/constants';
 import { INFERNO_START_WAVE_KEY } from './inferno/controls';
 import { ENCOUNTER_CORE_MODULES, encounterKindsOf } from './modules';
@@ -239,6 +241,14 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       tagline: 'Duke Sucellus · Awakened',
       blurb: 'Start at full health or jump straight to vents, bile, orbs, or enrage.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Duke_Sucellus/Strategies#Awakened_mode',
+      // The awake form, with the stand clip its render config loads. Its model carries the ice
+      // alcove over its head, so the face sits low in the pose: the crop centers the mouth with
+      // the alcove's lip as headroom, wide enough that the breathing jaw clears the fade.
+      portrait: {
+        npcTypeId: DUKE_NPC_ID,
+        idleSeqId: DUKE_SEQS.awake,
+        framing: { yaw: -30, pitch: -12, focusHeight: 0.38, span: 0.78 },
+      },
     },
   },
   {
@@ -256,7 +266,10 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       portrait: {
         npcTypeId: ZULRAH_RANGED_NPC_ID,
         idleSeqId: ZULRAH_SEQS.idle,
-        framing: { yaw: -30, pitch: -12, focusHeight: 0.8, span: 0.6 },
+        // The model reaches five tiles below the water it surfaces from, more than half its
+        // height, so the head is near the top of the pose: aim just under it, with the wings'
+        // roots as shoulders and the neck running into the fade.
+        framing: { yaw: -30, pitch: -12, focusHeight: 0.88, span: 0.36 },
       },
     },
   },
