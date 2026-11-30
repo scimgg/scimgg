@@ -160,8 +160,12 @@ function solScenario(heights: Int32Array[]): Scenario {
           },
   });
   const controller = new SolHereditSceneObjectController();
+  // The goldens predate Sol's throne (one static LOC on every frame of a direct start); it is drawn
+  // on its own in SceneObjectRenderer.realCache.test.ts, so these keep pinning the pools and fence.
   const specs = (state: SimulationState, tick: number) =>
-    controller.update({ currentTick: tick, interpolatedTick: tick, state, terrainHeights: heights });
+    controller
+      .update({ currentTick: tick, interpolatedTick: tick, state, terrainHeights: heights })
+      .filter((spec) => spec.id !== 'sol-throne');
   const half = tiles.slice(0, 15);
   const fewer = tiles.filter((_, index) => index % 3 !== 0);
   const steps: ScenarioStep[] = [{ kind: 'terrain', heights }];

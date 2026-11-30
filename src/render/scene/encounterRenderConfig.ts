@@ -67,6 +67,12 @@ export interface EncounterNpcTypeRenderConfig {
   depthBias?: number;
   /** Additional NDC depth offset for the translucent command, relative to whole-model depthBias. */
   transparentDepthBiasOffset?: number;
+  /**
+   * OSRS height units every instance stands above its tile's ground. The actor height grid is the
+   * map's level 0, so an NPC the game draws on a bridge tile's upper level (the client takes an
+   * actor's height from level 1 where that tile is bridged) says how far up it is.
+   */
+  heightOffset?: number;
 }
 
 export type EncounterSceneObjectControllerFactory = () => SceneObjectController<SimulationState, SceneObjectLocData>;

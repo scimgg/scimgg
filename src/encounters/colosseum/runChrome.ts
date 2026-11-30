@@ -81,11 +81,6 @@ export function colosseumOwnedModifiers(picks: readonly ColosseumPick[]): Coloss
   return [...owned.values()];
 }
 
-/** The owned tier's source in a few words: "Setup", or "Wave 7" for a pick made going into wave 7. */
-export function colosseumOwnedSourceText(source: ColosseumOwnedModifier['source']): string {
-  return source.origin === 'set' ? 'Setup' : `Wave ${source.wave}`;
-}
-
 const SPECIES_NAMES: Readonly<Record<ColosseumWaveSpecies, { readonly one: string; readonly many: string }>> = {
   serpentShaman: { one: 'serpent shaman', many: 'serpent shamans' },
   javelinColossus: { one: 'javelin colossus', many: 'javelin colossi' },

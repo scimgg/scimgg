@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NpcActor } from '../../core/actors/NpcActor';
 import { type EncounterVisualEvent, isEncounterVisualEvent } from '../../core/events/encounterVisual';
+import { TickEvents } from '../../core/events/TickEvents';
 import type { GameEvent } from '../../core/events/types';
 import type { NpcDefinitionContext } from '../../core/npcs';
 import { ReplayRecorder } from '../../core/ReplayRecorder';
 import type { WorldState } from '../../core/WorldState';
-import { volatilityExplosionTiles, volatilityRingDelay } from '../../encounters/colosseum/modifiers/volatility';
+import {
+  emitVolatilityExplosion,
+  isVolatilityExplodedEvent,
+  volatilityGibForNpcType,
+} from '../../encounters/colosseum/modifiers/volatility';
 import {
   clearWave,
   confirm,
@@ -26,7 +31,8 @@ import {
   resetArena,
 } from '../../npcs/colosseum/__tests__/colossusReachHarness';
 import { COLOSSUS_FIRST_ATTACK_TICKS } from '../../npcs/colosseum/colossusReach';
-import { COLOSSEUM_SPOTANIMS } from '../../npcs/colosseum/constants';
+import { COLOSSEUM_SPOTANIMS, SOL_SIZE } from '../../npcs/colosseum/constants';
+import { JAGUAR_WARRIOR_NPC_ID, JAGUAR_WARRIOR_SIZE } from '../../npcs/colosseum/jaguarWarrior';
 import { createJavelinColossus } from '../../npcs/colosseum/javelinColossus';
 import { createManticore, MANTICORE_ORB_IMPACTS, manticoreDefinition } from '../../npcs/colosseum/manticore';
 import {
@@ -408,7 +414,7 @@ describe('wave enemy hit and death sounds through the wave run', () => {
     { tier: 1, sound: 7970 },
     { tier: 2, sound: 7992 },
     { tier: 3, sound: 7992 },
-  ] as const)('plays Volatility $tier as $sound at the explosion centre, range 8 (A:2662, A:3575)', ({
+  ] as const)('plays Volatility $tier as $sound at the explosion centre, range 8 (A:2662, A:3575, A:4257)', ({
     tier,
     sound,
   }) => {
@@ -418,56 +424,81 @@ describe('wave enemy hit and death sounds through the wave run', () => {
     confirmAndStart(run, unrelatedPick(run, ['volatility']));
     const victims = [12818, 12815].map((id) => waveFighters(run).find((npc) => npc.npcTypeId === id)!);
     for (const npc of victims) kill(run, npc);
-    const explosions: { id: number; position: unknown; range: unknown }[] = [];
-    const rule = solHereditAudioRules.encounter_visual;
-    if (typeof rule.resolve !== 'function') throw new TypeError('expected a resolver');
-    for (let i = 0; i < 12; i++) {
-      for (const event of step(run).filter(isEncounterVisualEvent)) {
-        const result = rule.resolve(event);
-        if (result.kind !== 'play') continue;
-        for (const cue of [result.sound].flat()) {
-          if (typeof cue === 'number' || (cue.id !== 7970 && cue.id !== 7992)) continue;
-          explosions.push({ id: cue.id, position: cue.position, range: cue.range });
-        }
-      }
-    }
+    const events: GameEvent[] = [];
+    for (let i = 0; i < 12; i++) events.push(...step(run));
 
-    // One per explosion, the manticore's (3x3) and the seer's (1x1), on each explosion graphic's tile.
-    expect(explosions).toHaveLength(2);
-    expect(explosions.map(({ id, range }) => ({ id, range }))).toEqual([
-      { id: sound, range: 8 },
-      { id: sound, range: 8 },
-    ]);
+    // One per explosion, the manticore's (3x3) and the seer's (1x1), each on its footprint's centre.
+    const explosions = events.filter(isVolatilityExplodedEvent);
+    expect(
+      explosions.map(({ tier, position }) => ({ tier, position })).sort((a, b) => a.position[0] - b.position[0]),
+    ).toEqual(victims.map((npc) => ({ tier, position: centre(npc) })).sort((a, b) => a.position[0] - b.position[0]));
+    // Heard on its own centre at full volume, through every rule over every event of those ticks; the
+    // explosion graphics themselves play nothing, so there is no second copy.
+    const volatilitySounds = (heard: ReturnType<typeof played>) =>
+      heard.filter(({ id }) => id === 7970 || id === 7992).map(({ id, volume, channel }) => ({ id, volume, channel }));
+    for (const { position } of explosions) {
+      expect(volatilitySounds(played(events, position)).filter(({ volume }) => volume === 1)).toEqual([
+        { id: sound, volume: 1, channel: 'area' },
+      ]);
+      expect(volatilitySounds(played(events.filter(isEncounterVisualEvent), position))).toEqual([]);
+    }
   });
 
-  it("plays Sol's Volatility explosion by the same radius rule (M:7790 tier I, L:8521)", () => {
-    const rule = solHereditAudioRules.encounter_visual;
-    if (typeof rule.resolve !== 'function') throw new TypeError('expected a resolver');
-    const solTile: Coordinate = [20, 20];
-    const centre: Coordinate = [22, 22];
-    const batch = (tier: 1 | 2): EncounterVisualEvent => ({
-      type: 'encounter_visual',
-      eventId: 1,
-      tick: 10,
-      animations: [],
-      projectiles: [],
-      graphics: [
-        {
-          spotAnimId: COLOSSEUM_SPOTANIMS.finalBossExplosion,
-          target: { kind: 'tile', position: centre },
-          delayCycles: 0,
-          height: 0,
-        },
-        ...volatilityExplosionTiles(solTile, 5, tier).map((position) => ({
-          spotAnimId: COLOSSEUM_SPOTANIMS.fireblastImpact,
-          target: { kind: 'tile' as const, position },
-          delayCycles: volatilityRingDelay(position, centre),
-          height: 0,
-        })),
-      ],
+  /** What one explosion emits, through `emitVolatilityExplosion`, and the sound the rules give it. */
+  function explode(input: Parameters<typeof emitVolatilityExplosion>[1]) {
+    const tickEvents = new TickEvents();
+    tickEvents.setTick(10);
+    emitVolatilityExplosion(tickEvents, input);
+    const events = tickEvents.flush();
+    const [explosion] = events.filter(isVolatilityExplodedEvent);
+    return { explosion: explosion!, events, sounds: played(events, explosion!.position) };
+  }
+
+  it("plays a jaguar's tier I explosion as 7970, though its 2x2 footprint draws two tiles out from the centre", () => {
+    const gib = volatilityGibForNpcType(JAGUAR_WARRIOR_NPC_ID)!;
+    const { explosion, sounds } = explode({
+      npcPosition: [30, 32],
+      npcSize: JAGUAR_WARRIOR_SIZE,
+      tier: 1,
+      explosionSpotAnimId: gib.explosionSpotAnimId,
+      isWalkable: () => true,
     });
-    expect(rule.resolve(batch(1))).toMatchObject({ sound: [{ id: 7970, position: centre, range: 8 }] });
-    expect(rule.resolve(batch(2))).toMatchObject({ sound: [{ id: 7992, position: centre, range: 8 }] });
+    expect(explosion).toMatchObject({ tier: 1, position: [31, 33] });
+    expect(sounds).toEqual([{ id: 7970, volume: 1, channel: 'area' }]);
+  });
+
+  it('plays a tier III explosion as 7992 even when its whole outer ring is unwalkable and undrawn', () => {
+    const gib = volatilityGibForNpcType(12811)!;
+    const centreTile: Coordinate = [20, 20];
+    const { events, sounds } = explode({
+      npcPosition: centreTile,
+      npcSize: 1,
+      tier: 3,
+      explosionSpotAnimId: gib.explosionSpotAnimId,
+      // Only the inner 3x3 is open: the drawn blast looks like tier I's.
+      isWalkable: ([x, y]) => Math.max(Math.abs(x - centreTile[0]), Math.abs(y - centreTile[1])) <= 1,
+    });
+    const drawn = events.filter(isEncounterVisualEvent).flatMap((event) => event.graphics);
+    expect(drawn.filter((cue) => cue.spotAnimId === COLOSSEUM_SPOTANIMS.fireblastImpact)).toHaveLength(9);
+    expect(sounds).toEqual([{ id: 7992, volume: 1, channel: 'area' }]);
+  });
+
+  it.each([
+    { tier: 1, sound: 7970 },
+    { tier: 2, sound: 7992 },
+  ] as const)("plays Sol's tier $tier Volatility explosion as $sound on his centre (M:7790, L:8521)", ({
+    tier,
+    sound,
+  }) => {
+    const { explosion, sounds } = explode({
+      npcPosition: [20, 20],
+      npcSize: SOL_SIZE,
+      tier,
+      explosionSpotAnimId: COLOSSEUM_SPOTANIMS.finalBossExplosion,
+      isWalkable: () => true,
+    });
+    expect(explosion).toMatchObject({ tier, position: [22, 22] });
+    expect(sounds).toEqual([{ id: sound, volume: 1, channel: 'area' }]);
   });
 });
 

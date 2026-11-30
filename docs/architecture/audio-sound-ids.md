@@ -355,7 +355,7 @@ and `-solar-flare-doom-volatility-packet-data.txt`. "Positional" is `sound_area`
 | Warband seer Fire Blast | **7961** with the projectile | | C:1645; 27/27, four of them sent without the cast sequence |
 | Hit on a shaman, jaguar or warbander / Manticore / javelin colossus | **513** / **600** / **8353** | positional, range 10, at the footprint centre (SW + 1 for 3×3) | one per NPC per tick, when that tick's first splat on it deals damage: 1,199/1,206 NPC-ticks; a tick that opens on a 0 sounds only 119/315, so it stays silent (A:869 opens 0, 16, 2: silent) |
 | Hit on Sol, a minotaur or the shockwave colossus | `sound_area id=-1` | | nothing to play |
-| Volatility explosion | **7970** tier I, **7992** tiers II–III | positional, range 8, at the explosion graphic | 36/36 (A:2662 tier I, A:3575 tier II; Sol: M:7790 7970, N:5842 and L:8521 7992) |
+| Volatility explosion | **7970** tier I, **7992** tiers II–III | positional, range 8, at the explosion's centre | 36/36 (A:2662 tier I, A:3575 tier II, A:4257 tier III; Sol: M:7790 7970, N:5842 and L:8521 7992) |
 | Bees! jars | **8016**, **7974** `delay=123`, **7983** `delay=143` | positional, range 15, at the arena centre (world 1824, 3104) | 5/5 wave starts with Bees (B:2361), once however many jars fly |
 | Doom point | **8025** per Doom splat on the player | | A:3259; 56/56 (A, C, K, M) |
 | Intermission Continue accepted | 8010 | | A:832; 32/32 |
@@ -364,9 +364,13 @@ and `-solar-flare-doom-volatility-packet-data.txt`. "Positional" is `sound_area`
 
 The hit and death sounds come from `colosseum_npc_hit` (`SolHereditEncounter.onPlayerAttackResolved`)
 and `colosseum_npc_death` (the Manticore's `onDeathAnimation`), both in
-[`soundEvents.ts`](../../src/npcs/colosseum/soundEvents.ts); the rules pick the id by NPC type. The
-other cues are the visuals the mechanic already emits. The bee jar set waits on the jar projectile
-(2708), which the waves do not yet throw. The hit range is 10 in A and B and 9 in C, the oldest
+[`soundEvents.ts`](../../src/npcs/colosseum/soundEvents.ts); the rules pick the id by NPC type. A
+Volatility explosion's sound comes from `colosseum_volatility_exploded`, which
+`emitVolatilityExplosion` ([`volatility.ts`](../../src/encounters/colosseum/modifiers/volatility.ts))
+sends beside the explosion's graphics with the tier and centre it was made with, for the waves and Sol
+alike; the drawn tiles cannot give the tier (a 2×2 jaguar's tier I reaches as far from the centre as
+a 1×1's tier II, and unwalkable tiles are not drawn). The other cues are the visuals the mechanic
+already emits; the bee jar set plays with the jar projectile (2708). The hit range is 10 in A and B and 9 in C, the oldest
 capture; the newer 10 is used. The `size` field some `sound_area`s carry (6 for Volatility, 15 for
 the jars, 20 for the beams) is not modelled; attenuation reads `range` only.
 
@@ -374,8 +378,9 @@ the jars, 20 for the beams) is not modelled; attenuation reads `range` only.
 ticks in K and 2 in M, N and L.
 
 **Frame sounds** for every captured Colosseum clip and graphic are in `extracted-frame-sounds.json`
-except four the sim does not draw yet: the jaguar's defend (seq 10848, 513 range 8), Sol's arena jump
-and landing (10876, 10877) and the Doom death graphic on the player (spotanim 2711, seq 10819).
+except two the sim does not draw yet: the jaguar's defend (seq 10848, 513 range 8) and the Doom death
+graphic on the player (spotanim 2711, seq 10819). Sol's arena jump (10876: 8297, 8254, 8172, 8101)
+and landing (10877: 8203, 8064, 8167, 8262) play with wave 12's arrival after wave 11.
 Declaring one and re-running `scripts/extract-frame-sounds.ts` is all they need. No captured loc
 animation (fences 10872, chest 10825, 10816, hot sand 10814) has frame sounds and no captured loc has
 an ambient sound. No wave start, wave end or fence sound is sent.

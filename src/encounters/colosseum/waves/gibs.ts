@@ -2,16 +2,15 @@ import type { NpcActor } from '../../../core/actors/NpcActor';
 import { isWalkableTile } from '../../../core/constants';
 import type { EncounterModifierTier } from '../../../core/encounters/encounterFactory';
 import type { EncounterContext, EnvironmentalDamage } from '../../../core/encounters/types';
-import { emitEncounterVisual } from '../../../core/events/encounterVisual';
 import { createNpcDefinition, type DefinedNpcActor } from '../../../core/npcs';
 import type { Coordinate } from '../../../types/simulation';
 import type { ColosseumMoltenPools, MoltenPoolPlacement } from '../modifiers/moltenPools';
 import {
+  emitVolatilityExplosion,
   VOLATILITY_GIB_LIFETIME_TICKS,
   type VolatilityGib,
   volatilityExplosionCentre,
   volatilityExplosionDamage,
-  volatilityExplosionGraphics,
 } from '../modifiers/volatility';
 
 export const VOLATILITY_GIB_ACTOR_PREFIX = 'colosseum_gib';
@@ -107,16 +106,12 @@ export function explodeVolatilityDeath(
 ): EnvironmentalDamage[] {
   const { gib, npcPosition, npcSize, tier } = input;
   const damages = volatilityExplosionDamage(npcPosition, npcSize, tier, ctx.playerPos);
-  emitEncounterVisual(ctx.tickEvents, {
-    animations: [],
-    projectiles: [],
-    graphics: volatilityExplosionGraphics({
-      npcPosition,
-      npcSize,
-      tier,
-      explosionSpotAnimId: gib.explosionSpotAnimId,
-      isWalkable: ([x, y]) => isWalkableTile(x, y),
-    }),
+  emitVolatilityExplosion(ctx.tickEvents, {
+    npcPosition,
+    npcSize,
+    tier,
+    explosionSpotAnimId: gib.explosionSpotAnimId,
+    isWalkable: ([x, y]) => isWalkableTile(x, y),
   });
   ctx.spawnNpc(createVolatilityGib({ id: input.gibId, gib, position: npcPosition, tick: ctx.tick }));
   if (tier === 3) input.pools.add(volatilityExplosionCentre(npcPosition, npcSize), input.poolPlacement);

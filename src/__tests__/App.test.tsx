@@ -742,6 +742,30 @@ describe('App Colosseum loadout follows the start wave', () => {
     expect(worn()).toBe('Budget (Tentacle)');
     expect(loadSetting<Record<string, unknown>>('osrs-encounter-equipment')?.sol_heredit).toEqual(budget);
   }, 30000);
+
+  it('keeps the start default through Reset to defaults and its Undo with no loadout saved', async () => {
+    localStorage.setItem(
+      'osrs-yama-settings',
+      JSON.stringify({ mechanicsConfigPerEncounter: { sol_heredit: { colosseumStartWave: '4' } } }),
+    );
+    const startWave = () =>
+      JSON.parse(localStorage.getItem('osrs-yama-settings') ?? '{}').mechanicsConfigPerEncounter?.sol_heredit
+        ?.colosseumStartWave;
+    openConfigurer();
+    expect(worn()).toBe('Max (Shadow)');
+
+    // The wave default it wore is saved, rather than the reset moving it to Sol's.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    await waitFor(() => expect(startWave()).toBeUndefined());
+    expect(worn()).toBe('Max (Shadow)');
+    const waves = presets.waves_max;
+    const kept = { equipment: waves.equipment, inventory: waves.inventory, supplies: waves.supplies };
+    expect(loadSetting<Record<string, unknown>>('osrs-encounter-equipment')?.sol_heredit).toEqual(kept);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(startWave()).toBe('4'));
+    expect(worn()).toBe('Max (Shadow)');
+    expect(loadSetting<Record<string, unknown>>('osrs-encounter-equipment')?.sol_heredit).toEqual(kept);
+  }, 30000);
 });
 
 describe('App encounter modifier selection', () => {

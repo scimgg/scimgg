@@ -74,6 +74,7 @@ import {
 import type { AnimationSystem } from '../render/core/animation';
 import type { RenderStatus } from '../render/core/renderer';
 import { resolveEffectiveLocs } from '../render/environment/locRenderFilter';
+import { isNpcStandingAt } from '../render/npc/npcStanding';
 import type { OverheadNumberPlacement, PlayerOverheadNumbers } from '../render/overlay/UIOverlayRenderer';
 import {
   createProjection3D,
@@ -88,7 +89,7 @@ import { resolveEncounterLocRenderOptions } from '../render/scene/encounterLocRe
 import type { EncounterRenderConfig } from '../render/scene/encounterRenderConfig';
 import { pickGroundItemsAtScreen } from '../render/scene/groundItemPick';
 import { type PickedNpc, pickNpcsAtScreen } from '../render/scene/npcPick';
-import { isNpcModelHidden } from '../render/scene/npcPluginVisibility';
+import { isNpcModelHidden, type NpcHidingPlugins } from '../render/scene/npcPluginVisibility';
 import { PLAYER_ACTOR_ID } from '../render/scene/SceneCompositor';
 import { createSceneBuilderForKind } from '../render/scene/sceneBuilderFactory';
 import { getTerrainHeightInterpolated } from '../render/shared/renderUtils';
@@ -119,7 +120,7 @@ import type { PlayerConfig } from '../types/player';
 import type { PracticeSessionState } from '../types/practiceSession';
 import type { ReplayPracticeControls } from '../types/replayPractice';
 import type { SetupContextControls } from '../types/setupContext';
-import type { Coordinate, MechanicsConfig, PrayerType, SimulationState } from '../types/simulation';
+import type { Coordinate, MechanicsConfig, NpcSnapshot, PrayerType, SimulationState } from '../types/simulation';
 import type { TileGridStyle } from '../types/tileGrid';
 import type { TileIndicatorConfig } from '../types/tileIndicators';
 import {
@@ -258,6 +259,22 @@ function sameCameraConfig(a: EncounterCameraConfig, b: EncounterCameraConfig): b
 
 export function getSceneBuilderLifecycleKey(encounterKind: string, sceneLoadId = 0): string {
   return `${encounterKind}${SCENE_BUILDER_LIFECYCLE_DELIMITER}${sceneLoadId}`;
+}
+
+/**
+ * The primary NPC (the boss, else the first NPC) when the model-less pick fallbacks (the coarse ray box
+ * before models load, the no-ray footprint menu) may offer it: only while the model pick could, so
+ * drawn, still standing at `tick` (a queued death stands until its animation starts), targetable, and
+ * not left undrawn by a hiding plugin. An attack lock (`attackBlockedUntilTick`) does not matter here:
+ * a locked NPC stays clickable.
+ */
+function primaryNpcForFallbackPick(
+  npc: NpcSnapshot | undefined,
+  tick: number,
+  plugins: NpcHidingPlugins,
+): NpcSnapshot | null {
+  if (!npc || npc.hidden || !isNpcStandingAt(npc, tick * 30) || !isNpcTargetable(npc, tick)) return null;
+  return isNpcModelHidden(npc, plugins, PLAYER_ACTOR_ID) ? null : npc;
 }
 
 /** The painted sizes of the Mobile layout's native XP drops and boss bar, at the chrome's scale. */
@@ -2072,10 +2089,11 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     minimapRef.current?.setCameraYaw(0);
   }, []);
 
-  const primaryNpcActorId = simulationState.npcs.find((n) => n.role === 'boss')?.id ?? simulationState.npcs[0]?.id;
-  const primaryNpcTypeId =
-    simulationState.npcs.find((n) => n.role === 'boss')?.npcTypeId ?? simulationState.npcs[0]?.npcTypeId;
-  const hasPrimaryNpc = primaryNpcTypeId !== undefined;
+  const primaryNpc = simulationState.npcs.find((n) => n.role === 'boss') ?? simulationState.npcs[0];
+  const primaryNpcActorId = primaryNpc?.id;
+  const npcHidingPlugins = useMemo(() => ({ entityHider, tzhaarHpTracker }), [entityHider, tzhaarHpTracker]);
+  // The one primary-NPC verdict both model-less fallbacks share: the coarse ray box and the no-ray menu.
+  const fallbackPrimaryNpc = primaryNpcForFallbackPick(primaryNpc, simulationState.currentTick, npcHidingPlugins);
 
   const resolveNpcActor = useCallback(
     (rawActorId: string): { actorId: string; npcTypeId: number; position: Coordinate } | null => {
@@ -2097,8 +2115,6 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     [simulationState.npcs, simulationState.currentTick],
   );
 
-  const npcHidingPlugins = useMemo(() => ({ entityHider, tzhaarHpTracker }), [entityHider, tzhaarHpTracker]);
-
   // Unified NPC pick used by hover, left-click, and right-click. Iterates every
   // live NPC instance and runs the OSRS-faithful per-face narrowphase on its
   // animated pose - no primary-NPC singleton path, no idle-pose broadphase.
@@ -2108,14 +2124,11 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     (ray: Ray3D, screenPx: { x: number; y: number }): PickedNpc[] => {
       const entries = sceneBuilder.getAllNpcHitTestData?.() ?? [];
       if (entries.length === 0) {
-        // Model not yet loaded - coarse tile AABB fallback for the primary NPC. The scene also
-        // leaves out the clickbox of a model a hiding plugin keeps undrawn, so the same verdict
-        // keeps a hidden boss out of this fallback.
-        if (hasPrimaryNpc && rayHitsNpc(ray, simulationState.primaryNpcPosition, simulationState.primaryNpcSize)) {
-          const boss = simulationState.npcs.find((n) => n.role === 'boss') ?? simulationState.npcs[0];
-          if (boss && !isNpcModelHidden(boss, npcHidingPlugins, PLAYER_ACTOR_ID)) {
-            return [{ actorId: boss.id, npcTypeId: boss.npcTypeId, position: boss.position, distance: 0 }];
-          }
+        // No clickbox registered (models not loaded yet, or the NPC is dead, underwater or hidden by a
+        // plugin): a coarse footprint box for the primary NPC, only while the model pick could offer it.
+        const boss = fallbackPrimaryNpc;
+        if (boss && rayHitsNpc(ray, boss.position, boss.size)) {
+          return [{ actorId: boss.id, npcTypeId: boss.npcTypeId, position: boss.position, distance: 0 }];
         }
         return [];
       }
@@ -2131,15 +2144,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
         resolveNpcActor,
       );
     },
-    [
-      sceneBuilder,
-      hasPrimaryNpc,
-      simulationState.primaryNpcPosition,
-      simulationState.primaryNpcSize,
-      simulationState.npcs,
-      npcHidingPlugins,
-      resolveNpcActor,
-    ],
+    [sceneBuilder, fallbackPrimaryNpc, resolveNpcActor],
   );
 
   // The pile under the cursor, or null. Every model in a pile reports the tile's
@@ -2238,11 +2243,12 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
   const entityContext = useMemo(
     (): ViewportEntityContext => ({
-      npcPosition: hasPrimaryNpc ? simulationState.primaryNpcPosition : undefined,
-      npcSize: hasPrimaryNpc ? simulationState.primaryNpcSize : undefined,
+      // The no-ray footprint menu offers the same primary NPC as the coarse ray box, or none.
+      npcPosition: fallbackPrimaryNpc?.position,
+      npcSize: fallbackPrimaryNpc?.size,
       npcTypeLoader,
-      npcId: primaryNpcTypeId,
-      npcActorId: primaryNpcActorId,
+      npcId: fallbackPrimaryNpc?.npcTypeId,
+      npcActorId: fallbackPrimaryNpc?.id,
       locs: interactionLocs,
       pickNpcs,
       attackTargetActorId: simulationState.attackTarget,
@@ -2251,12 +2257,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       npcMenuColor,
     }),
     [
-      hasPrimaryNpc,
-      simulationState.primaryNpcPosition,
-      simulationState.primaryNpcSize,
+      fallbackPrimaryNpc,
       npcTypeLoader,
-      primaryNpcTypeId,
-      primaryNpcActorId,
       interactionLocs,
       pickNpcs,
       simulationState.attackTarget,
@@ -2315,7 +2317,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
           : [];
         const swapped = resolveViewportLeftClickSwap({
           tile: tile ? [tile.x, tile.y] : null,
-          onTileClick: (coord) => wrappedOnTileClick(coord, ctrlKey),
+          // NPC entries carry their own target below; a tile or loc entry must not borrow a stale hover.
+          onTileClick: (coord) => wrappedOnTileClick(coord, ctrlKey, null),
           entityContext,
           ray,
           screenPx,
@@ -2338,16 +2341,16 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       }
 
       const resolved = resolveInteractiveNpcPick(pickNpcs(ray, screenPx), npcTypeLoader);
-      if (resolved) {
-        if (resolved.npcType && hasNpcClickAction(resolved.npcType)) {
-          wrappedOnTileClick(resolved.picked.position, ctrlKey, resolved.picked.actorId);
-          return true;
-        }
-        // The NPC has no supported action. Clear the hovered actor so the fall-through
-        // tile walk does not route through it.
-        hoveredNpcActorIdRef.current = null;
-        return false;
+      if (resolved?.npcType && hasNpcClickAction(resolved.npcType)) {
+        wrappedOnTileClick(resolved.picked.position, ctrlKey, resolved.picked.actorId);
+        return true;
       }
+      // This fresh pick found no NPC to act on (none under the cursor, or one with no supported
+      // action). Clear the hovered actor so neither the loc click below nor the viewport's tile walk,
+      // when this returns false, routes through a hover that has not caught up yet, such as a boss
+      // that went underwater since the last mouse move.
+      hoveredNpcActorIdRef.current = null;
+      if (resolved) return false;
 
       if (onTakeGroundItem) {
         const groundItemHit = pickGroundItems(screenPx)[0];
@@ -2360,7 +2363,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       if (entityContext.locs && entityContext.locs.length > 0) {
         const result = rayFindInteractiveLocWithCoord(ray, entityContext.locs);
         if (result) {
-          wrappedOnTileClick(result.coord, ctrlKey);
+          wrappedOnTileClick(result.coord, ctrlKey, null);
           return true;
         }
       }

@@ -126,6 +126,8 @@ export interface NpcTypeLoadConfig {
   depthBias?: number;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.transparentDepthBiasOffset}. */
   transparentDepthBiasOffset?: number;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.heightOffset}. */
+  heightOffset?: number;
 }
 
 export interface NpcOverlayHeights {
@@ -292,6 +294,8 @@ interface NpcTypeRenderData {
   /** The corpse lasts while its NPC is in the snapshot, rather than for its death clip's length. */
   holdDeathUntilRemoved?: boolean;
   depthBias?: number;
+  /** OSRS height units every instance stands above its tile's ground (`NpcTypeLoadConfig.heightOffset`). */
+  heightOffset?: number;
 }
 
 interface NpcRenderInstance {
@@ -505,7 +509,7 @@ export class NpcInstanceManager {
 
     const { position: initialPosition, size: initialSize } = this.getInitialModelPlacement(npcTypeId, modelData.size);
     const initialModelMatrix = new Float32Array(16);
-    this.computeModelMatrixInto(initialModelMatrix, initialPosition, initialSize, 0);
+    this.computeModelMatrixInto(initialModelMatrix, initialPosition, initialSize, 0, 0, config?.heightOffset ?? 0);
     const { commands, faceSplitMap, splitBuffers, transparentFaceMap, unsortedTransparentStatic } = this.buildNpcMesh3D(
       mesh,
       npcTypeId,
@@ -546,6 +550,7 @@ export class NpcInstanceManager {
       deathClipDurationsMs: deathClipDurationsMs(config),
       holdDeathUntilRemoved: config?.holdDeathUntilRemoved ?? false,
       depthBias: config?.depthBias,
+      ...(config?.heightOffset ? { heightOffset: config.heightOffset } : {}),
     };
 
     this.typeRegistry.set(npcTypeId, typeData);
@@ -648,6 +653,7 @@ export class NpcInstanceManager {
         typeData.size,
         npc.facingAngle,
         npcModelLiftFromAnimationHeightOffset(instance.animController?.getAnimationHeightOffset()),
+        typeData.heightOffset ?? 0,
       );
       instance.lastRenderPosition = [interpPos[0], interpPos[1]];
       instance.lastRenderSize = typeData.size;
@@ -791,6 +797,7 @@ export class NpcInstanceManager {
       size,
       facingAngle,
       npcModelLiftFromAnimationHeightOffset(instance.animController?.getAnimationHeightOffset()),
+      this.typeRegistry.get(instance.npcTypeId)?.heightOffset ?? 0,
     );
     if (
       prevM0 !== modelMatrix[0] ||
@@ -1596,11 +1603,14 @@ export class NpcInstanceManager {
     size: number,
     facingAngle: number,
     modelLift = 0,
+    heightOffset = 0,
   ): void {
     const SCALE = 1 / 128;
     const tx = position[0] + size / 2;
     const ty = position[1] + size / 2;
-    const tz = getLocCenterHeight(this.terrainHeights, position[0], position[1], size, size) + modelLift * MODEL_SCALE;
+    const tz =
+      getLocCenterHeight(this.terrainHeights, position[0], position[1], size, size) +
+      (modelLift + heightOffset) * MODEL_SCALE;
     const theta = (facingAngle / 2048) * 2 * Math.PI;
     const cos = Math.cos(theta);
     const sin = Math.sin(theta);
@@ -1637,6 +1647,7 @@ export class NpcInstanceManager {
       instance.lastRenderSize,
       instance.lastRenderFacingAngle,
       npcModelLiftFromAnimationHeightOffset(instance.animController.getAnimationHeightOffset()),
+      this.typeRegistry.get(instance.npcTypeId)?.heightOffset ?? 0,
     );
     for (const command of instance.instanceMeshCommands) {
       command.modelMatrix = instance.currentModelMatrix;
@@ -1645,7 +1656,14 @@ export class NpcInstanceManager {
 
   private createInstance(npc: NpcSnapshot, typeData: NpcTypeRenderData): NpcRenderInstance {
     const currentModelMatrix = new Float32Array(16);
-    this.computeModelMatrixInto(currentModelMatrix, npc.position, typeData.size, npc.facingAngle);
+    this.computeModelMatrixInto(
+      currentModelMatrix,
+      npc.position,
+      typeData.size,
+      npc.facingAngle,
+      0,
+      typeData.heightOffset ?? 0,
+    );
     const instanceMeshCommands = typeData.baseMeshCommands.map((cmd) => ({
       ...cmd,
       meshId: `${cmd.meshId}-${npc.id}`,

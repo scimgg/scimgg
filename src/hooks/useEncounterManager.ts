@@ -128,6 +128,11 @@ interface UseEncounterManagerParams {
     before: Readonly<Partial<MechanicsConfig>>,
     after: Readonly<Partial<MechanicsConfig>>,
   ) => EncounterLoadout;
+  /**
+   * Before a reset of `encounterKind`'s saved setup (`before`): saves the worn default where nothing
+   * is saved and the reset would move it (`useEncounterEquipment.keepLoadoutThroughReset`).
+   */
+  keepLoadoutThroughReset: (encounterKind: string, before: Readonly<Partial<MechanicsConfig>>) => void;
   isFullyLoaded: boolean;
   /**
    * Dev UI harness: skip the two cache round-trips an encounter normally makes
@@ -211,7 +216,7 @@ export interface UseEncounterManagerReturn {
   saveEncounterStartingHp: (encounterKind: string, hitpoints: number) => void;
   /**
    * Reset `encounterKind`'s saved mechanics, modifiers and starting hitpoints to the defaults
-   * (account unlocks, gear and sibling variants untouched). Returns the undo, which puts those three
+   * (account unlocks, worn gear and sibling variants untouched). Returns the undo, which puts those three
    * entries back as they were, over whatever else has been saved since.
    */
   resetSavedSetup: (encounterKind: string) => () => void;
@@ -307,6 +312,7 @@ export function useEncounterManager({
   getEncounterInventory,
   getEncounterSupplies,
   commitSetupLoadout,
+  keepLoadoutThroughReset,
   isFullyLoaded,
   mechanicsConfigPerEncounter,
   modifiersPerEncounter,
@@ -812,6 +818,7 @@ export function useEncounterManager({
         modifiers: modifiersPerEncounter[encounterKind],
         startingHp: startingHpPerEncounter[encounterKind],
       };
+      keepLoadoutThroughReset(encounterKind, before.mechanics ?? {});
       resetEncounterMechanicsConfig(encounterKind);
       if (encounterKind in modifiersPerEncounter) {
         updateModifiersPerEncounter(withEntry(modifiersPerEncounter, encounterKind, undefined));
@@ -829,6 +836,7 @@ export function useEncounterManager({
       };
     },
     [
+      keepLoadoutThroughReset,
       mechanicsConfigPerEncounter,
       modifiersPerEncounter,
       resetEncounterMechanicsConfig,

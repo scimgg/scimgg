@@ -140,6 +140,43 @@ export const SOL_FIRST_ATTACK_TICK = 5;
 export const SOL_OPENING_HOLD_UNTIL_TICK = 6;
 
 /**
+ * Wave 12's arrival after wave 11, in ticks relative to control C (Sol's add), as all five captures
+ * that reach it record it (A:4970-4976, K:3992-3998, M:8267-8273, N:7296-7302, L:3445-3451;
+ * docs/encounters/fortis-colosseum-facts-spec.md §1.4). At C-6 (wave 12's T0, which the wave run
+ * owns) the seated Sol plays his jump; at C-5 "Sol Heredit jumps down from his seat..."; at C-2 the
+ * player is moved to Sol's arena (the game's one-tick plane-2 hop is not reproduced) and the seated
+ * Sol is removed; at C-1 the throne LOC returns and the camera turns north; at C Sol lands. The
+ * fade, camera and shake are the renderer's (`arrivalCutscene.ts`). A direct start has none of it.
+ */
+export const SOL_ARRIVAL = {
+  jump: -6,
+  jumpMessage: -5,
+  relocate: -2,
+  throne: -1,
+} as const;
+/** The `encounter_visual` clip Sol lands with at C after wave 11 (seq 10877, `COLOSSEUM_SEQS.sol.arenaLand`). */
+export const SOL_LAND_CLIP = 'land';
+/** Spotanim 2666 (`COLOSSEUM_SPOTANIMS.solLand`) on Sol's add carries delay 15 in all five captures. */
+export const SOL_LAND_GRAPHIC_DELAY_CYCLES = 15;
+
+/**
+ * The throne above the north gate (cache map 28_48, map level 1, rotation 0, 4x4): the seated Sol's
+ * own model includes it, so the game swaps it for an invisible blocker while he sits (C:1426) and
+ * puts it back at C-1 (A:4975, K:3997, M:8272, N:7301, L:3450).
+ */
+export const SOL_THRONE_LOC_ID = 52514;
+/** The throne's and the seated Sol's SW tile, (1823, 3123) in every capture. */
+export const SOL_THRONE_TILE: Coordinate = [31, 51];
+export const SOL_THRONE_LEVEL = 1;
+/**
+ * How far the throne's bridged level-1 floor stands above the level-0 ground the actor and scene
+ * object height grids carry, in OSRS height units: -1744 against -1360 on every corner of its 4x4
+ * footprint (cache map 28_48, rev 232 and 2485). The client draws an actor on a bridge tile at the
+ * upper level's height, so the seated Sol sits there, on his throne.
+ */
+export const SOL_THRONE_RAISE = 384;
+
+/**
  * VERIFIED in all four kills: the crystals play their despawn (seq 10800) on the death tick and are
  * removed at death+1, and the victory taunt is said at death+1 (K:4221/4222, M:8512/8513,
  * N:7781/7782, L:5833/5834). Exception: a crystal indexed below Sol, processed before his death

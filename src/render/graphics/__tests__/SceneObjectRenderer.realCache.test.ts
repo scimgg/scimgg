@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { COLOSSEUM_MOLTEN_POOL_LOC_ID } from '../../../encounters/colosseum/modifiers/moltenPools';
+import { SOL_THRONE_LOC_ID, SOL_THRONE_RAISE } from '../../../encounters/solHeredit/constants';
 import { SolHereditEncounter } from '../../../encounters/solHeredit/SolHereditEncounter';
 import {
   MOLTEN_SAND_DESPAWN_SEQ_ID,
@@ -17,7 +18,7 @@ import {
   skipWithoutRealCache,
 } from '../../../test/helpers/real-cache';
 import type { SimulationState } from '../../../types/simulation';
-import type { NpcMesh3DCommand, RenderQueue } from '../../core/commands';
+import { createQueue, type NpcMesh3DCommand, type RenderQueue } from '../../core/commands';
 import { type SceneObjectLocData, type SceneObjectLocModelLoader, SceneObjectRenderer } from '../SceneObjectRenderer';
 import type { SceneObjectSpec } from '../sceneObjectTypes';
 import {
@@ -323,6 +324,27 @@ describe.skipIf(skipWithoutRealCache())("the Colosseum modifiers' molten pool on
     expect(draws.length).toBeGreaterThan(0);
     // The renderer bakes this loc per placement, under the spec's own id.
     expect(draws.every((draw) => draw.meshId.startsWith('colosseum-pool-30-33-frame-'))).toBe(true);
+  }, 120_000);
+});
+
+describe.skipIf(skipWithoutRealCache())("Sol's throne on the real cache", () => {
+  it('draws throne_civitas_colosseum01_big01 (52514) on its floor, 384 above the level-0 grid (flat here)', async () => {
+    const { loader } = await loadFixture();
+    expect(loader.loadLocType?.(SOL_THRONE_LOC_ID)).toBeDefined();
+    const state = new SimulationEngine({ encounter: new SolHereditEncounter(7), combatSeed: 1 }).getState();
+    const specs = new SolHereditSceneObjectController()
+      .update({ currentTick: 1, interpolatedTick: 1, state, terrainHeights: null })
+      .filter((spec) => spec.id === 'sol-throne');
+    expect(specs).toHaveLength(1);
+    const renderer = new SceneObjectRenderer(loader);
+    renderer.sync(specs, 1);
+    const queue = createQueue();
+    renderer.render(queue, 1, 1);
+    const draws = queue.commands.filter((command): command is NpcMesh3DCommand => command.kind === 'mesh3d');
+    expect(draws.length).toBeGreaterThan(0);
+    for (const draw of draws) {
+      expect(draw.modelMatrix[14]).toBeCloseTo(SOL_THRONE_RAISE / 128, 9);
+    }
   }, 120_000);
 });
 

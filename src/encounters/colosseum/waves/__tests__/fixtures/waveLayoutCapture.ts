@@ -99,13 +99,20 @@ export const CAPTURED_PLAYER_TILES: readonly CapturedPlayerTiles[] = [
 ];
 
 /**
- * The wave-12 hand-off in A and in C's continuation (colosseum-sol-heredit-packet-data.txt, K), as
- * offsets from that wave's start (the `colosseum_wave_start_time` write): the jump message, the
- * player's relocation and Sol's add with the fence, and where the player was put.
+ * The wave-12 hand-off in A, in C's continuation (colosseum-sol-heredit-packet-data.txt, K) and in M
+ * (colosseum-sol-heredit-solar-flare-doom-volatility-packet-data.txt), N
+ * (colosseum-sol-heredit-packet-data-2.txt) and L (colosseum-sol-heredit-long-fight-packet-data-3.txt),
+ * as offsets from that wave's start (the `colosseum_wave_start_time` write): the seated Sol's jump
+ * (12827 seq 10876), the jump message with the fade out, the player's relocation with the seated Sol's
+ * `del`, the throne's `loc_add_change` (52514 at (1823, 3123)) with `cam_forceangle(181, 0)`, and Sol's
+ * add (seq 10877, spotanim 2666 delay 15) with the fence and the fade in; and where the player was put.
  */
 export const CAPTURED_SOL_HANDOFFS = [
-  { capture: 'A', waveStart: 4970, jumpMessage: 1, relocate: 4, control: 6, playerTile: [33, 31] },
-  { capture: 'K', waveStart: 3992, jumpMessage: 1, relocate: 4, control: 6, playerTile: [33, 31] },
+  { capture: 'A', waveStart: 4970, jump: 0, jumpMessage: 1, relocate: 4, throne: 5, control: 6, playerTile: [33, 31] },
+  { capture: 'K', waveStart: 3992, jump: 0, jumpMessage: 1, relocate: 4, throne: 5, control: 6, playerTile: [33, 31] },
+  { capture: 'M', waveStart: 8267, jump: 0, jumpMessage: 1, relocate: 4, throne: 5, control: 6, playerTile: [33, 31] },
+  { capture: 'N', waveStart: 7296, jump: 0, jumpMessage: 1, relocate: 4, throne: 5, control: 6, playerTile: [33, 31] },
+  { capture: 'L', waveStart: 3445, jump: 0, jumpMessage: 1, relocate: 4, throne: 5, control: 6, playerTile: [33, 31] },
 ] as const;
 
 /**

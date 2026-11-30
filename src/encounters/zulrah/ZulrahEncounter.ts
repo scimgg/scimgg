@@ -452,7 +452,9 @@ export class ZulrahEncounter implements Encounter {
     const diveEnd = ctx.tick + ZULRAH_DIVE_TICKS;
     if (actor) {
       this.holdRecoilForDive(actor, ctx, ctx.tick);
-      submergeNpc(actor, diveEnd + 1);
+      // Still drawn and clickable while it sinks, but no new attack starts on it (simulator policy,
+      // docs/encounters/zulrah-policy.md); `goUnderwater` takes it out of reach at the dive's end.
+      actor.attackBlockedUntilTick = diveEnd + 1;
       emitEncounterVisual(ctx.tickEvents, {
         animations: [{ actorId: actor.id, clipId: 'dive', delayCycles: 0 }],
         projectiles: [],
@@ -471,7 +473,8 @@ export class ZulrahEncounter implements Encounter {
     const zulrah = ctx.world.getNpc(this.phase.actorId);
     if (zulrah) {
       zulrah.hidden = true;
-      submergeNpc(zulrah, ctx.tick + ZULRAH_UNDERWATER_TICKS + ZULRAH_EMERGE_TICKS + 1);
+      // Until it surfaces; `surfaceNextForm` lifts this and the attack lock covers the emerge.
+      submergeNpc(zulrah, ctx.tick + ZULRAH_UNDERWATER_TICKS);
     }
     this.phase.stage = 'submerged';
     this.phase.stageEndTick = ctx.tick + ZULRAH_UNDERWATER_TICKS;

@@ -14,6 +14,13 @@ import type { NpcProjectileCue } from '../../core/events/encounterVisual';
 
 export const SOL_NPC_ID = 12821; // COLOSSEUM_SOL_P1
 export const SOL_SIZE = 5;
+/**
+ * COLOSSEUM_BOSS_SEATED: Sol on his throne above the north gate through waves 1-11, size 4. Its
+ * models (52580, 52583) are Sol's body and the throne LOC's own model, so the throne LOC is hidden
+ * while he sits (cache rev 232).
+ */
+export const SOL_SEATED_NPC_ID = 12827;
+export const SOL_SEATED_SIZE = 4;
 
 // --- Regular attacks -------------------------------------------------------------------------
 
@@ -160,7 +167,11 @@ export const COLOSSEUM_SEQS = {
   sol: {
     idle: 10874, // NPC_COLOSSI_FINALBOSS_01_IDLE
     walk: 10878, // NPC_COLOSSI_FINALBOSS_01_WALK
+    /** The seated NPC's stand (cache 12827); 90 cycles. */
+    sittingIdle: 10875, // NPC_COLOSSI_FINALBOSS_01_SITTING_IDLE
+    /** On the seated NPC at wave 12's T0 (5/5: A:4970, K:3992, M:8267, N:7296, L:3445); 90 cycles. */
     arenaJump: 10876,
+    /** On Sol as he is added at C (5/5: A:4976, K:3998, M:8273, N:7302, L:3451); 90 cycles. */
     arenaLand: 10877,
     /** VERIFIED: warning to ground effects is +3 in all 114 observed bursts. */
     spearTelegraph: 10883,

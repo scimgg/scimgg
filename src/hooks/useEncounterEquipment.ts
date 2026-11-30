@@ -86,8 +86,9 @@ export function followDefaultPreset(
 /**
  * The saved loadout per encounter. `savedMechanics` is the saved setup per encounter kind
  * (`mechanicsConfigPerEncounter`): with nothing saved, an encounter whose default preset follows its
- * setup starts in that setup's default. A saved loadout changes only through a setter or
- * `commitSetupLoadout`, never by watching the setup, so a reset of the setup and its undo leave it.
+ * setup starts in that setup's default. A saved loadout changes only through a setter,
+ * `commitSetupLoadout` or `keepLoadoutThroughReset`, never by watching the setup, so a reset of the
+ * setup and its undo leave the worn gear.
  */
 export function useEncounterEquipment(savedMechanics: SavedMechanics = NO_SAVED_MECHANICS) {
   const needsInitialSave = useRef(false);
@@ -180,6 +181,23 @@ export function useEncounterEquipment(savedMechanics: SavedMechanics = NO_SAVED_
     [map],
   );
 
+  /**
+   * A reset of `kind`'s saved setup from `before` to its defaults, which changes no gear. With nothing
+   * saved the worn set is the default `before` starts in; where the reset moves that default (a
+   * Colosseum start wave across Sol), it is saved first, so the reset, its undo and any later edit all
+   * keep it.
+   */
+  const keepLoadoutThroughReset = useCallback((kind: string, before: Readonly<Partial<MechanicsConfig>>) => {
+    const presetsKey = canonicalEncounterKind(
+      resolveEncounterPresetsKey(kind, encounterRegistry.getDescriptorForKind(kind)?.variants),
+    );
+    const worn = setupDefaultPreset(kind, before);
+    if (worn === setupDefaultPreset(kind, {})) return;
+    setMap((previous) =>
+      previous[presetsKey] ? previous : { ...previous, [presetsKey]: getDefaultLoadout(presetsKey, worn) },
+    );
+  }, []);
+
   const setEquipment = useCallback(
     (requestedKind: string, equipment: PlayerEquipment) => {
       const encounterKind = canonicalEncounterKind(requestedKind);
@@ -232,5 +250,6 @@ export function useEncounterEquipment(savedMechanics: SavedMechanics = NO_SAVED_
     setSupplies,
     setLoadout,
     commitSetupLoadout,
+    keepLoadoutThroughReset,
   } as const;
 }

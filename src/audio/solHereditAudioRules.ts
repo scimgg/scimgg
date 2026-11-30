@@ -1,10 +1,10 @@
-import { type EncounterVisualEvent, isEncounterVisualEvent } from '../core/events/encounterVisual';
+import { isEncounterVisualEvent } from '../core/events/encounterVisual';
 import { isCoreEvent } from '../core/events/types';
+import { isVolatilityExplodedEvent, VOLATILITY_EXPLODED_EVENT } from '../encounters/colosseum/modifiers/volatility';
 import { COLOSSEUM_MODIFIER_CONFIRMED_EVENT } from '../encounters/colosseum/waves/waveTable';
 import { SOL_BEAM_PREPARED_EVENT } from '../encounters/solHeredit/constants';
 import {
   COLOSSEUM_SPOTANIMS,
-  SOL_SIZE,
   WARBAND_ARCHER_NPC_ID,
   WARBAND_BERSERKER_NPC_ID,
   WARBAND_SEER_NPC_ID,
@@ -15,7 +15,6 @@ import {
   MANTICORE_NPC_ID,
   MANTICORE_ORB_IMPACTS,
   MANTICORE_ORB_SPOTANIMS,
-  MANTICORE_SIZE,
   MANTICORE_THROW_CLIP,
 } from '../npcs/colosseum/manticore';
 import { SERPENT_SHAMAN_NPC_ID } from '../npcs/colosseum/serpentShaman';
@@ -24,7 +23,6 @@ import {
   COLOSSEUM_NPC_HIT_EVENT,
   isColosseumNpcSoundEvent,
 } from '../npcs/colosseum/soundEvents';
-import type { Coordinate } from '../types/simulation';
 import { pass, play, type SoundRule, silent, type TimedSound } from './EventAudioPlayer';
 
 /**
@@ -139,23 +137,13 @@ const NPC_HIT_SOUNDS: ReadonlyMap<number, number> = new Map([
 const NPC_HIT_RANGE = 10;
 
 /**
- * A Volatility explosion: one `sound_area range=8`, no delay, on the explosion graphic's tile, 7970 for
- * tier I's one-tile blast and 7992 for II and III's two (36/36 over A, M, N and L: A:2662 tier I,
- * A:3575 tier II; Sol's own M:7790 is 7970 and L:8521 7992). The batch's tiles give the radius: its
- * furthest fireblast tile less the footprint's half is it. A blast whose whole outer ring is unwalkable
- * (and so undrawn) would read as tier I.
+ * A Volatility explosion (`emitVolatilityExplosion`'s event): one `sound_area range=8`, no delay, on its
+ * centre tile, 7970 at tier I and 7992 at tiers II and III (36/36 over A, M, N and L: A:2662 tier I,
+ * A:3575 tier II, A:4257 tier III; Sol's own M:7790 is 7970 and L:8521 7992).
  */
 const VOLATILITY_SMALL_ID = 7970;
 const VOLATILITY_LARGE_ID = 7992;
 const VOLATILITY_RANGE = 8;
-/** The footprint each explosion graphic is drawn for: the gib's NPC (`gibs.ts`), or Sol. */
-const VOLATILITY_EXPLOSION_SIZES: ReadonlyMap<number, number> = new Map([
-  [COLOSSEUM_SPOTANIMS.volatilityHumanExplosion, 1],
-  [COLOSSEUM_SPOTANIMS.volatilityManticoreExplosion, MANTICORE_SIZE],
-  [COLOSSEUM_SPOTANIMS.volatilityColossiExplosion, 3],
-  [COLOSSEUM_SPOTANIMS.volatilityMinotaurExplosion, 3],
-  [COLOSSEUM_SPOTANIMS.finalBossExplosion, SOL_SIZE],
-]);
 
 /**
  * Bees!: one set per wave that throws its jars, however many it throws, as `sound_area range=15` at the
@@ -224,18 +212,6 @@ export const solHereditAudioRules: Record<string, SoundRule> = {
           sounds.push({ id: MANTICORE_UNPROTECTED_IMPACT_ID, delayCycles: cue.delayCycles, channel: 'sfx' });
         }
         if (cue.target.kind !== 'tile') continue;
-        const explosionSize = VOLATILITY_EXPLOSION_SIZES.get(cue.spotAnimId);
-        if (explosionSize !== undefined) {
-          sounds.push({
-            id:
-              volatilityRadius(event, cue.target.position, explosionSize) >= 2
-                ? VOLATILITY_LARGE_ID
-                : VOLATILITY_SMALL_ID,
-            position: [...cue.target.position],
-            range: VOLATILITY_RANGE,
-            channel: 'area',
-          });
-        }
         if (cue.spotAnimId === COLOSSEUM_SPOTANIMS.javelinArtilleryShadow) {
           const delayCycles = Math.max(0, cue.delayCycles - ARTILLERY_SHADOW_MAP_ANIM_DELAY_CYCLES);
           sounds.push({ id: ARTILLERY_WARNING_ID, delayCycles, channel: 'sfx' });
@@ -277,10 +253,20 @@ export const solHereditAudioRules: Record<string, SoundRule> = {
       SERPENT_SHAMAN_IMPACT_ID,
       WARBAND_SEER_CAST_ID,
       MANTICORE_UNPROTECTED_IMPACT_ID,
-      VOLATILITY_SMALL_ID,
-      VOLATILITY_LARGE_ID,
       ...BEE_JAR_SOUNDS.map((sound) => sound.id),
     ],
+  },
+  [VOLATILITY_EXPLODED_EVENT]: {
+    resolve: (event) =>
+      isVolatilityExplodedEvent(event)
+        ? play({
+            id: event.tier === 1 ? VOLATILITY_SMALL_ID : VOLATILITY_LARGE_ID,
+            position: event.position,
+            range: VOLATILITY_RANGE,
+            channel: 'area',
+          })
+        : silent,
+    preloadIds: [VOLATILITY_SMALL_ID, VOLATILITY_LARGE_ID],
   },
   [COLOSSEUM_NPC_HIT_EVENT]: {
     resolve: (event) => {
@@ -306,14 +292,3 @@ export const solHereditAudioRules: Record<string, SoundRule> = {
     preloadIds: [DOOM_POINT_ID],
   },
 };
-
-/** How far a Volatility blast reaches past the footprint, read off the batch's fireblast tiles. */
-function volatilityRadius(event: EncounterVisualEvent, centre: Readonly<Coordinate>, size: number): number {
-  let furthest = 0;
-  for (const cue of event.graphics) {
-    if (cue.spotAnimId !== COLOSSEUM_SPOTANIMS.fireblastImpact || cue.target.kind !== 'tile') continue;
-    const [x, y] = cue.target.position;
-    furthest = Math.max(furthest, Math.abs(x - centre[0]), Math.abs(y - centre[1]));
-  }
-  return furthest - Math.floor(size / 2);
-}

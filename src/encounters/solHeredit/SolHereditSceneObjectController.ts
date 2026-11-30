@@ -9,7 +9,10 @@ import type {
 import { LocModelType } from '../../rs/config/loctype/LocModelType';
 import type { Coordinate, SimulationState } from '../../types/simulation';
 import { COLOSSEUM_MOLTEN_POOL_LOC_ID } from '../colosseum/modifiers/moltenPools';
+import { colosseumRunState } from '../colosseum/waves/snapshot';
 import { SOL_BOUNDARY_WARRIORS } from './arenaBoundary';
+import { solThroneShown } from './arrivalCutscene';
+import { SOL_THRONE_LEVEL, SOL_THRONE_LOC_ID, SOL_THRONE_RAISE, SOL_THRONE_TILE } from './constants';
 
 /**
  * `vfx_colosseum_hot_sand_01_despawn_01`: 15 frames x 4 cycles = 60 cycles, so started on Sol's death
@@ -37,6 +40,9 @@ const poolRotation = ([x, y]: Readonly<Coordinate>) => Math.abs(x * 3 + y * 7) %
  *
  * The Colosseum modifiers' own pools (`colosseum_molten_pool_1`, Volatility III and Reentry) are drawn
  * the same way from `moltenPoolTiles`, for the waves and Sol's fight alike.
+ *
+ * Sol's empty throne (LOC 52514) is drawn here too, for the ticks it stands (`solThroneShown`): the
+ * static scene leaves it out, since the seated Sol's own model carries the throne while he sits.
  */
 export class SolHereditSceneObjectController implements SceneObjectController<SimulationState, SceneObjectLocData> {
   private readonly boundary = SOL_BOUNDARY_WARRIORS.map((placement) => {
@@ -60,6 +66,30 @@ export class SolHereditSceneObjectController implements SceneObjectController<Si
       },
     } satisfies SceneObjectSpec<SceneObjectLocData>;
   });
+
+  /**
+   * The static scene draws a level-1 LOC at that level's height, but scene objects stand on level 0's:
+   * the raise puts the throne back on its floor.
+   */
+  private readonly throne = {
+    id: 'sol-throne',
+    meshId: 'sol-throne',
+    materialId: 'osrs-npc',
+    modelMatrix: IDENTITY(),
+    lifecycle: { kind: 'sync' },
+    classification: 'sceneMesh',
+    style: { zOffset: SOL_THRONE_RAISE / 128 },
+    data: {
+      kind: 'loc',
+      locId: SOL_THRONE_LOC_ID,
+      modelType: LocModelType.NORMAL,
+      rotation: 0,
+      seqId: -1,
+      localX: SOL_THRONE_TILE[0],
+      localY: SOL_THRONE_TILE[1],
+      level: SOL_THRONE_LEVEL,
+    },
+  } satisfies SceneObjectSpec<SceneObjectLocData>;
 
   consumeEvents(): void {}
 
@@ -122,6 +152,9 @@ export class SolHereditSceneObjectController implements SceneObjectController<Si
         },
       } satisfies SceneObjectSpec<SceneObjectLocData>;
     });
-    return fenced ? [...this.boundary, ...pools, ...modifierPools] : [...pools, ...modifierPools];
+    const throne = solThroneShown(colosseumRunState(snapshot.state).solControlTick, context.currentTick)
+      ? [this.throne]
+      : [];
+    return fenced ? [...throne, ...this.boundary, ...pools, ...modifierPools] : [...throne, ...pools, ...modifierPools];
   }
 }

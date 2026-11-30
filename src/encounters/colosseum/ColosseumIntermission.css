@@ -22,6 +22,9 @@
   display: flex;
   flex-direction: column;
   margin: 0;
+  /* Never paints past the height it is given, onto the chrome around it (the scroller below the
+     header gives up the height; this only holds if even the header cannot fit). */
+  overflow: hidden;
   background: var(--color-bg-solid);
   border: 1px solid var(--color-border);
   border-radius: 2px;
@@ -228,12 +231,13 @@
 
 /* ---- The three, and "Choose another" ------------------------------------------------------------ */
 
-/* The tiles and the other picks: the one part of the panel that gives up height, scrolling on its
-   own opaque fill (Veto 2) while the header, the detail line and Continue stay put. At least the
-   tile row stays in view. Its scroll never chains into the page behind. */
+/* Everything under the header: the one part of the panel that gives up height, with no minimum of
+   its own, so the panel always fits the height it is given (a short phone's band between the
+   minimap and the chrome, the Fixed client's scene). It scrolls on its own opaque fill (Veto 2), and
+   its scroll never chains into the page behind. */
 .colosseum-intermission__scroll {
   flex: 0 1 auto;
-  min-height: 70px;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--color-bg-solid);
@@ -406,7 +410,6 @@
 /* Every description it can show shares one grid cell, so it is as tall as the longest and pointing
    from one pick to another never moves Continue; only the live one is visible. */
 .colosseum-intermission__detail {
-  flex: none;
   display: grid;
   margin: 6px 12px;
 }
@@ -438,13 +441,21 @@
 /* ---- Footer: what is owned, and Continue -------------------------------------------------------- */
 
 .colosseum-intermission__foot {
-  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 6px;
   background: var(--color-bg-elevated);
   border-top: 1px solid var(--color-border);
+}
+
+/* Continue stays in view where the panel has the room (PINNED_FOOTER_MIN_HEIGHT): when the
+   scroller overflows (a long description, the other picks open), the footer stays at its foot,
+   opaque, and the rest scrolls under it. A short phone's band cannot spare it, so there it scrolls
+   with the rest and the tiles come first. */
+.colosseum-intermission--pin-foot .colosseum-intermission__foot {
+  position: sticky;
+  bottom: 0;
 }
 
 /* What the run owns: reference, not a control. A muted label, then each icon and tier unframed on

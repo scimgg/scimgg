@@ -56,6 +56,7 @@ function useSavedSetup(bindings: EncounterManagerBindings | null = null) {
       inventory: createEmptyInventory(),
       supplies: createEmptyCombatSupplies(),
     }),
+    keepLoadoutThroughReset: () => {},
     isFullyLoaded: false,
     mechanicsConfigPerEncounter: settings.mechanicsConfigPerEncounter,
     modifiersPerEncounter: settings.modifiersPerEncounter,

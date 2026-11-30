@@ -58,8 +58,8 @@ import {
   COLOSSEUM_REINFORCEMENT_DELAY_TICKS,
   COLOSSEUM_WAVE_START_DELAY_TICKS,
   FIRST_COLOSSEUM_WAVE,
+  SOL_CONTROL_DELAY_TICKS,
   SOL_WAVE,
-  SOL_WAVE_SCHEDULE,
 } from './waveTable';
 
 /** C:334 `<col=ff3045>Wave: 1</col>`. */
@@ -102,21 +102,19 @@ export interface ColosseumWaveRunInput {
   readonly definitions: NpcDefinitionCollection;
   /** The run's modifier sand (Volatility III, Reentry), which Sol's stage inherits. */
   readonly pools: ColosseumMoltenPools;
-  /** Wave 12's control tick C: the owner adds Sol and closes his fence. */
-  readonly onSolControl: (ctx: EncounterContext, controlTick: number) => void;
 }
 
 /**
- * Waves 1-11 and the hand-off to Sol: intermissions and offers, each wave's spawns and
- * reinforcements, completion on the last required fighter's removal, wave-stage modifier effects and
- * wave 12's jump to Sol's arena. Times are world ticks; see `waveTable.ts` for the anchors.
+ * Waves 1-11 up to wave 12's start: intermissions and offers, each wave's spawns and reinforcements,
+ * completion on the last required fighter's removal, wave-stage modifier effects, and wave 12's T0,
+ * which fixes Sol's control tick C. The arrival from there to C is the encounter's
+ * (`SolHereditEncounter`). Times are world ticks; see `waveTable.ts` for the anchors.
  */
 export class ColosseumWaveRun {
   readonly startWave: number;
   private readonly seed: number;
   private readonly modifierState: ColosseumModifierState;
   private readonly definitions: NpcDefinitionCollection;
-  private readonly onSolControl: ColosseumWaveRunInput['onSolControl'];
   private stage: ColosseumStage = 'intermission';
   private wave: number;
   private waveStartTick: number | null = null;
@@ -130,8 +128,8 @@ export class ColosseumWaveRun {
    */
   private tickStart: { readonly tick: number; readonly tile: Coordinate } | null = null;
   private manticoreFirstStyle: 'ranged' | 'magic' = 'ranged';
-  private solControlTick: number | null = null;
-  private solStarted = false;
+  /** Wave 12's control tick C, fixed at its T0; null before. */
+  private controlTick: number | null = null;
   private offer: ColosseumModifierOfferState | null = null;
   /** The practice layout of the start wave's initial NPCs (`configureSetup`); null for random. */
   private spawnLayout: ColosseumSpawnLayout | null = null;
@@ -166,7 +164,6 @@ export class ColosseumWaveRun {
     this.modifierState = input.modifierState;
     this.effects = new ColosseumWaveModifiers(input.modifierState);
     this.definitions = input.definitions;
-    this.onSolControl = input.onSolControl;
     this.wave = input.startWave;
     this.npcRandom = colosseumStreams.npcs(this.seed, this.wave);
     this.poolRandom = colosseumStreams.pools(this.seed, this.wave);
@@ -200,6 +197,11 @@ export class ColosseumWaveRun {
       if (tier) modifiers[id] = tier;
     }
     return { wave: this.wave, modifiers: modifiers as EncounterModifierSelection };
+  }
+
+  /** C, the tick Sol is added, once wave 12 has started (its T0 + 6); null before. */
+  get solControlTick(): number | null {
+    return this.controlTick;
   }
 
   getPublicState(): ColosseumRunPublicState {
@@ -285,17 +287,6 @@ export class ColosseumWaveRun {
     return damages;
   }
 
-  prepareNpcBand(ctx: EncounterContext, jumpMessage: readonly OverheadTextSegment[], solStart: Coordinate): void {
-    const control = this.solControlTick;
-    if (control === null) return;
-    const start = control - SOL_WAVE_SCHEDULE.control;
-    if (ctx.tick === start + SOL_WAVE_SCHEDULE.jumpMessage)
-      ctx.tickEvents.emit({ type: 'game_message', kind: 'game', segments: jumpMessage });
-    // Before the player band, so the player's turn starts on Sol's arena tile (facing north, as a
-    // direct start opens).
-    if (ctx.tick === start + SOL_WAVE_SCHEDULE.relocate) ctx.teleportPlayer(solStart, 1024);
-  }
-
   /**
    * A required fighter leaves at its death sequence + its delay, in its own turn. Gibs leave on their
    * own clock (`removeVolatilityGibIfDue`, called by the encounter for every stage).
@@ -340,7 +331,8 @@ export class ColosseumWaveRun {
 
   /**
    * After the player band, in order: completion (so a clear on T0+66 wins the tie), the offers at
-   * Tc+3, a wave start at T0 (its spawns first act next tick), reinforcements, Bees, and Sol's control.
+   * Tc+3, a wave start at T0 (its spawns first act next tick), reinforcements and Bees. Sol's add at C
+   * follows this, in the encounter's own post-tick.
    */
   processPostTick(ctx: EncounterContext): void {
     const { tick } = ctx;
@@ -364,10 +356,6 @@ export class ColosseumWaveRun {
       for (const spawn of placeReinforcements(this.reinforcements, gate)) this.spawnSpecies(ctx, spawn);
     }
     if (this.stage === 'wave') this.effects.processPostTick(ctx, this.npcRandom);
-    if (this.stage === 'sol' && !this.solStarted && this.solControlTick !== null && tick >= this.solControlTick) {
-      this.solStarted = true;
-      this.onSolControl(ctx, this.solControlTick);
-    }
   }
 
   private startTile(ctx: EncounterContext): Coordinate {
@@ -444,13 +432,13 @@ export class ColosseumWaveRun {
     this.poolRandom = colosseumStreams.pools(this.seed, this.wave);
     const doomReset = this.modifierState.startWave();
     if (this.wave === SOL_WAVE) {
-      // No `Wave: 12` message; Sol follows at C (A:4970-4976, K:3992-3998).
+      // No `Wave: 12` message; Sol follows at C, his arrival the encounter's (A:4970-4976, K:3992-3998).
       if (doomReset) ctx.tickEvents.emit({ type: 'game_message', kind: 'game', segments: doomReset });
       this.stage = 'sol';
-      this.solControlTick = tick + SOL_WAVE_SCHEDULE.control;
+      this.controlTick = tick + SOL_CONTROL_DELAY_TICKS;
       // The jump keeps the player busy from T0+1 through C (A:4970 busy on, A:4976 off). Locked after
       // T0's movement, so T0's step stands and C+1 takes input again.
-      ctx.lockPlayerActionsUntil(this.solControlTick + 1);
+      ctx.lockPlayerActionsUntil(this.controlTick + 1);
       return;
     }
     ctx.tickEvents.emit({ type: 'game_message', kind: 'game', segments: waveMessage(this.wave) });

@@ -22,6 +22,7 @@ import type { Projection2D, Viewport } from '../core/camera';
 import type { RenderQueue } from '../core/commands';
 import type { PlayerVisualState } from '../core/interpolation';
 import type { ImmutableMeshSource } from '../core/meshSource';
+import type { Vec3 } from '../core/types';
 import type { FightStartCountdownPhase } from '../graphics/sceneObjectTypes';
 import type { NpcTypeLoadConfig } from '../npc/NpcInstanceManager';
 import type { PlayerOverheadNumbers } from '../overlay/UIOverlayRenderer';
@@ -205,6 +206,14 @@ export interface SceneCutsceneFrame {
   readonly fadeOpacity: number;
   /** The scripted camera, or null to show the player's own. */
   readonly camera: ScriptedCameraPose | null;
+  /**
+   * The server's `cam_forceangle` on the player's own orbit camera: its yaw and pitch (degrees, as
+   * `OrbitCameraState`) are set while a frame reports it, and stay the player's from then on. Zoom
+   * is untouched.
+   */
+  readonly orbitAngle?: { readonly yaw: number; readonly pitch: number };
+  /** `cam_shake` on the player's own orbit camera: this frame's offset of its eye, in world units. */
+  readonly orbitShake?: Vec3;
 }
 
 export type SceneBuilder = CoreSceneBuilder & SceneBuilderCapabilities;

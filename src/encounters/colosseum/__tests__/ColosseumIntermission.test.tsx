@@ -741,22 +741,56 @@ describe('ColosseumIntermission on Mobile', () => {
       ]);
     });
 
-    it('scrolls only the tiles and picks, keeping the header, detail line and Continue outside the scroller', () => {
-      renderPanel(MANY, undefined, true);
-      tap(more());
-      const scroller = document.querySelector('.colosseum-intermission__scroll')!;
-      expect(scroller.contains(screen.getByRole('group', { name: 'Modifiers on offer' }))).toBe(true);
-      expect(scroller.contains(screen.getByRole('group', { name: 'Other modifiers' }))).toBe(true);
-      for (const pinned of [
-        document.querySelector('.colosseum-intermission__head')!,
-        document.querySelector('.colosseum-intermission__detail')!,
-        continueButton(),
-      ]) {
-        expect(scroller.contains(pinned)).toBe(false);
+    it('scrolls everything under the header, so nothing has to fit outside the height it is given', () => {
+      // A short phone's band (375x667 gives 122px) holds the header and a scroller; the tiles, the
+      // other picks, the detail line, what is owned and Continue are all in that scroller.
+      for (const mobile of [true, false]) {
+        renderPanel(MANY, undefined, mobile);
+        tap(more());
+        const sheet = screen.getByRole('region', { name: 'Choose a modifier for wave 7' });
+        const scroller = sheet.querySelector('.colosseum-intermission__scroll')!;
+        expect([...sheet.children].map((child) => child.className)).toEqual([
+          'colosseum-intermission__head',
+          'colosseum-intermission__scroll',
+        ]);
+        for (const scrolled of [
+          screen.getByRole('group', { name: 'Modifiers on offer' }),
+          screen.getByRole('group', { name: 'Other modifiers' }),
+          document.querySelector('.colosseum-intermission__detail')!,
+          document.querySelector('.colosseum-intermission__foot')!,
+          continueButton(),
+        ]) {
+          expect(scroller.contains(scrolled)).toBe(true);
+        }
+        cleanup();
       }
     });
 
-    it('lets the scroller shrink on its own fill, and hovers only where a pointer can hover (CSS)', () => {
+    it('pins the footer on a desktop and on a tall enough sheet, and scrolls it on a short one', () => {
+      const sheet = (maxHeight: number | null, mobileLayout: boolean) => {
+        render(
+          <ColosseumIntermission
+            run={MANY}
+            offer={MANY.offer!}
+            currentTick={0}
+            execute={vi.fn()}
+            mobileLayout={mobileLayout}
+            sheetPlacement={maxHeight === null ? undefined : { top: 160, left: 6, width: 363, maxHeight }}
+          />,
+        );
+        const pinned = screen.getByRole('region').classList.contains('colosseum-intermission--pin-foot');
+        cleanup();
+        return pinned;
+      };
+      // 375x667 portrait gives 122px; 390x844 gives 202px.
+      expect(sheet(122, true)).toBe(false);
+      expect(sheet(181, true)).toBe(false);
+      expect(sheet(182, true)).toBe(true);
+      expect(sheet(202, true)).toBe(true);
+      expect(sheet(null, false)).toBe(true);
+    });
+
+    it('lets the scroller shrink to nothing on its own fill, clips the panel, and hovers only where a pointer can hover (CSS)', () => {
       const css = readFileSync(resolve(__dirname, '../ColosseumIntermission.css'), 'utf8').replace(
         /\/\*[\s\S]*?\*\//g,
         '',
@@ -767,14 +801,18 @@ describe('ColosseumIntermission on Mobile', () => {
       };
       const scroll = rule('.colosseum-intermission__scroll');
       expect(scroll).toMatch(/flex: 0 1 auto;/);
+      // No minimum the panel's allotted height could not hold (the old 70px painted the footer over
+      // the native tabs on a 375x667 phone).
+      expect(scroll).toMatch(/min-height: 0;/);
+      expect(css).not.toMatch(/\.colosseum-intermission__(scroll|offer|detail|foot) \{[^}]*min-height: [1-9]/);
       expect(scroll).toMatch(/overflow-y: auto;/);
       expect(scroll).toMatch(/background: var\(--color-bg-solid\);/);
-      for (const pinned of [
-        '.colosseum-intermission__head',
-        '.colosseum-intermission__detail',
-        '.colosseum-intermission__foot',
-      ])
-        expect(rule(pinned)).toMatch(/flex: none;/);
+      expect(rule('.colosseum-intermission__head')).toMatch(/flex: none;/);
+      // The panel never paints past its box, even where the header alone would not fit.
+      expect(rule('.colosseum-intermission')).toMatch(/overflow: hidden;/);
+      // The footer is pinned to the scroller's foot only where the panel is tall enough for it.
+      expect(rule('.colosseum-intermission--pin-foot .colosseum-intermission__foot')).toMatch(/position: sticky;/);
+      expect(css.match(/position: sticky/g)).toHaveLength(1);
       // An owned entry is information: no pointer cursor, and no hover rule of its own.
       expect(rule('.colosseum-owned')).toMatch(/cursor: default;/);
       expect(css).not.toMatch(/\.colosseum-owned[^,{]*:hover/);

@@ -1178,6 +1178,23 @@ describe('Projection3D — scripted (cutscene) camera', () => {
     cam.updateCamera({ yaw: 90 });
     expect(cam.getCameraState().yaw).toBe(90);
   });
+
+  it("shakes the player's orbit camera by moving only its eye, and clearing it returns exactly to the player's view", () => {
+    const cam = createProjection3D(viewport, { pitch: -45, yaw: 180, targetX: 31.5, targetY: 44.5 });
+    const state = cam.getCameraState();
+    const eye = cam.getCameraWorldPosition();
+    const view = cam.getViewMatrix().slice();
+    cam.setOrbitShake({ x: 5 / 128, y: -3 / 128, z: 2 / 128 });
+    const shaken = cam.getCameraWorldPosition();
+    expect(shaken.x).toBeCloseTo(eye.x + 5 / 128, 9);
+    expect(shaken.y).toBeCloseTo(eye.y - 3 / 128, 9);
+    expect(shaken.z).toBeCloseTo(eye.z + 2 / 128, 9);
+    expect(cam.getViewMatrix()).not.toEqual(view);
+    expect(cam.getCameraState()).toEqual(state);
+    cam.setOrbitShake(null);
+    expect(cam.getCameraWorldPosition()).toEqual(eye);
+    expect(cam.getViewMatrix()).toEqual(view);
+  });
 });
 
 describe('Projection3D — arena footprint picking', () => {

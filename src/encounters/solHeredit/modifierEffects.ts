@@ -29,11 +29,9 @@ import {
   TOTEMIC_HP_THRESHOLD,
 } from '../colosseum/modifiers/totemic';
 import {
-  volatilityExplosionCentre,
+  emitVolatilityExplosion,
   volatilityExplosionDamage,
-  volatilityExplosionTiles,
   volatilityGibForNpcType,
-  volatilityRingDelay,
 } from '../colosseum/modifiers/volatility';
 import { explodeVolatilityDeath, VOLATILITY_GIB_ACTOR_PREFIX } from '../colosseum/waves/gibs';
 import { WARBAND_REMOVAL_DELAY_TICKS } from '../colosseum/waves/species';
@@ -298,24 +296,13 @@ export class SolModifierEffects {
     const volatility = this.selection.volatility;
     if (!explosion || !volatility || ctx.tick < explosion.tick) return damages;
     this.explosion = null;
-    const centre = volatilityExplosionCentre(explosion.position, explosion.size);
-    emitEncounterVisual(ctx.tickEvents, {
-      animations: [],
-      projectiles: [],
-      graphics: [
-        {
-          spotAnimId: COLOSSEUM_SPOTANIMS.finalBossExplosion,
-          target: { kind: 'tile', position: centre },
-          delayCycles: 0,
-          height: 0,
-        },
-        ...volatilityExplosionTiles(explosion.position, explosion.size, volatility).map((position) => ({
-          spotAnimId: COLOSSEUM_SPOTANIMS.fireblastImpact,
-          target: { kind: 'tile' as const, position },
-          delayCycles: volatilityRingDelay(position, centre),
-          height: 0,
-        })),
-      ],
+    // Sol's blast is drawn on every tile of its footprint: no walkability filter.
+    emitVolatilityExplosion(ctx.tickEvents, {
+      npcPosition: explosion.position,
+      npcSize: explosion.size,
+      tier: volatility,
+      explosionSpotAnimId: COLOSSEUM_SPOTANIMS.finalBossExplosion,
+      isWalkable: () => true,
     });
     damages.push(...volatilityExplosionDamage(explosion.position, explosion.size, volatility, ctx.playerPos));
     return damages;

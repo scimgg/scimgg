@@ -43,7 +43,13 @@ import { volatilityGibForNpcType } from '../../colosseum/modifiers/volatility';
 import { startRun } from '../../colosseum/waves/__tests__/waveRunHarness';
 import { LobbyEncounter } from '../../lobby/LobbyEncounter';
 import { SOL_BOUNDARY_WARRIORS } from '../arenaBoundary';
-import { SOL_BEAM_PREPARED_EVENT, SOL_ENTRY_MESSAGE_TICK, SOL_OPENING_TAUNT_TICK } from '../constants';
+import {
+  SOL_BEAM_PREPARED_EVENT,
+  SOL_ENTRY_MESSAGE_TICK,
+  SOL_OPENING_TAUNT_TICK,
+  SOL_THRONE_LOC_ID,
+  SOL_THRONE_TILE,
+} from '../constants';
 import { SOL_OPENING_TAUNT, SOL_PHASE_TRANSITIONS, solVictoryTaunt } from '../phases';
 import { SOL_HEREDIT_RENDER_CONFIG } from '../renderConfig';
 import { SolHereditEncounter } from '../SolHereditEncounter';
@@ -343,7 +349,9 @@ describe('molten sand pools', () => {
       mechanicsConfig: { ...initial.mechanicsConfig, solHereditTelegraph: false, solHereditSand: false },
     };
     const context = { currentTick: 0, interpolatedTick: 0, state, terrainHeights: null };
-    const guards = controller.update(context);
+    const boundary = (specs: ReturnType<typeof controller.update>) =>
+      specs.filter((spec) => spec.id.startsWith('sol-boundary-'));
+    const guards = boundary(controller.update(context));
     expect(guards).toHaveLength(48);
     expect(new Set(guards.map((spec) => spec.id)).size).toBe(48);
     expect(
@@ -365,11 +373,13 @@ describe('molten sand pools', () => {
       expect(guard.data?.seqId).toBe(-1);
     }
     expect(
-      controller.update({
-        ...context,
-        currentTick: 20,
-        state: { ...state, npcs: state.npcs.map((npc) => ({ ...npc, alive: false })) },
-      }),
+      boundary(
+        controller.update({
+          ...context,
+          currentTick: 20,
+          state: { ...state, npcs: state.npcs.map((npc) => ({ ...npc, alive: false })) },
+        }),
+      ),
     ).toEqual(guards);
   });
   it('raises the fence only from C: none while waves 1-11 run, all 48 from the tick Sol is added (A:4976, K:3998)', () => {
@@ -393,6 +403,48 @@ describe('molten sand pools', () => {
     // A recording older than the waves leaves C out: it started on Sol.
     expect(guards(atControl(undefined), 0)).toHaveLength(48);
   });
+  it("draws Sol's empty throne only while he is not seated on it: from C-1, and throughout a direct start", () => {
+    const controller = new SolHereditSceneObjectController();
+    const wave = startRun(11).engine.getState();
+    if (wave.encounter.kind !== 'sol_heredit' || !wave.encounter.state.run) throw new Error('wrong snapshot');
+    const encounter = wave.encounter;
+    const run = wave.encounter.state.run;
+    const withControl = (solControlTick: number | null): SimulationState => ({
+      ...wave,
+      encounter: { ...encounter, state: { ...encounter.state, run: { ...run, solControlTick } } },
+    });
+    const throne = (state: SimulationState, currentTick: number) =>
+      controller
+        .update({ currentTick, interpolatedTick: currentTick, state, terrainHeights: null })
+        .filter((spec) => spec.id === 'sol-throne');
+    // Waves 1-11 and wave 12's choice (a Retry included): the seated Sol's model carries the throne.
+    expect(throne(withControl(null), 0)).toEqual([]);
+    expect(throne(withControl(null), 3000)).toEqual([]);
+    // Wave 12: he leaves at C-2 and the throne LOC returns at C-1 (A:4975, K:3997, M:8272, N:7301, L:3450).
+    expect(throne(withControl(4000), 3998)).toEqual([]);
+    const [shown] = throne(withControl(4000), 3999);
+    expect(shown?.data).toMatchObject({
+      locId: SOL_THRONE_LOC_ID,
+      localX: SOL_THRONE_TILE[0],
+      localY: SOL_THRONE_TILE[1],
+      rotation: 0,
+      seqId: -1,
+      level: 1,
+    });
+    // On its bridged level-1 floor, which the scene-object height grid (level 0) is 384 below.
+    expect(shown?.style?.zOffset).toBe(3);
+    expect(throne(withControl(4000), 4200)).toHaveLength(1);
+    // A direct start (C = 0) has no seated Sol: the throne stands from the first frame.
+    const direct = new SimulationEngine({ encounter: new SolHereditEncounter(7), combatSeed: 1 }).getState();
+    expect(throne(direct, 0)).toHaveLength(1);
+  });
+
+  it('leaves the cache throne out of the static scene, which the scene object draws instead', () => {
+    expect(SOL_HEREDIT_RENDER_CONFIG.locRender?.excludedLocs).toEqual([
+      { localX: SOL_THRONE_TILE[0], localY: SOL_THRONE_TILE[1], locId: SOL_THRONE_LOC_ID },
+    ]);
+  });
+
   it('renders one holy-fire LOC per pooled tile, with ids stable across frames', () => {
     const controller = new SolHereditSceneObjectController();
     const initial = new SimulationEngine({ encounter: new SolHereditEncounter(7), combatSeed: 1 }).getState();

@@ -5330,6 +5330,7 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
           inventory: createEmptyInventory(),
           supplies: createEmptyCombatSupplies(),
         }),
+        keepLoadoutThroughReset: () => {},
         isFullyLoaded: false,
         mechanicsConfigPerEncounter,
         modifiersPerEncounter,
@@ -5525,6 +5526,32 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
     nowMs = 0;
     const sol = renderColosseum(12);
     expect(sol.current().wiring.fightStartCountdown).toMatchObject({ startsAtMs: 0, endsAtMs: 1800 });
+  });
+
+  it("starts or drops the countdown with a tick-zero edit that moves the opening across Sol, as an entry's", () => {
+    for (const [from, to] of [
+      [12, 2],
+      [2, 12],
+      [3, 8],
+    ]) {
+      const run = renderColosseum(from);
+      expect(run.current().wiring.fightStartCountdown !== null).toBe(from === 12);
+      run.setWave(to);
+      expect(run.current().wiring.engine.currentTick).toBe(0);
+      expect(run.current().wiring.fightStartCountdown !== null).toBe(to === 12);
+      cleanup();
+    }
+    // An edit that keeps the opening a fight leaves its countdown running, not re-armed.
+    const sol = renderColosseum(12);
+    const counting = sol.current().wiring.fightStartCountdown;
+    expect(counting).not.toBeNull();
+    act(() => {
+      const mechanics = sol.current().manager.getSavedSetup(KIND).mechanics;
+      sol.current().manager.persistEncounterMechanicsConfig(KIND, { ...mechanics, infiniteHealth: true });
+    });
+    expect(sol.current().wiring.engine.getMechanicsConfig().infiniteHealth).toBe(true);
+    // The same countdown: a re-armed one would carry a new key.
+    expect(sol.current().wiring.fightStartCountdown).toEqual(counting);
   });
 
   it('retries the wave being fought on Ctrl+R from its choice where the player stands; Restart fight returns to the start wave', () => {

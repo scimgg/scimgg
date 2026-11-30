@@ -1,6 +1,9 @@
 import { isSolHereditSnapshot } from '../../core/encounters/snapshot';
 import type { EncounterGraphicCue } from '../../core/events/encounterVisual';
-import { COLOSSEUM_SPOTANIMS } from '../../npcs/colosseum/constants';
+import { colosseumRunState } from '../../encounters/colosseum/waves/snapshot';
+import { solArrivalFrame, solSeatedJumpTick, solSeatedOnThrone } from '../../encounters/solHeredit/arrivalCutscene';
+import { SOL_THRONE_TILE } from '../../encounters/solHeredit/constants';
+import { COLOSSEUM_SPOTANIMS, SOL_SEATED_NPC_ID, SOL_SEATED_SIZE } from '../../npcs/colosseum/constants';
 import type { ColosseumHeldOrb } from '../../npcs/colosseum/visualEvents';
 import { rgbToHsl } from '../../rs/util/ColorUtil';
 import type { Coordinate, NpcSnapshot, SimulationState } from '../../types/simulation';
@@ -13,7 +16,7 @@ import { FLOOR_EFFECT_DEPTH_BIAS } from '../effects/spotAnimRenderPolicy';
 import type { SpotAnimStyle, SpotAnimTransform } from '../effects/spotAnimTypes';
 import { PRIMARY_NPC_ACTOR_ID } from '../npc/NpcInstanceManager';
 import { SceneCompositor, Z_LAYERS } from './SceneCompositor';
-import type { RenderContext } from './types';
+import type { RenderContext, SceneCutsceneFrame } from './types';
 
 /**
  * Sol Heredit's scene, waves 1-11 included: his telegraph animations and the cache ground effects
@@ -93,6 +96,9 @@ const SOL_BEAM_SPOTANIMS: readonly number[] = [
   COLOSSEUM_SPOTANIMS.crystalImpact,
 ];
 
+/** The seated Sol's render-only actor: not in the simulation, never targetable or hit-tested. */
+export const SEATED_SOL_RENDER_ACTOR_ID = 'sol-seated';
+
 /** The 3D viewport hands `build` the `Projection3D` it then renders with; 2D projections are not cameras. */
 function isCamera3D(projection: Projection2D): projection is Projection2D & Camera3D {
   const candidate = projection as Partial<Camera3D>;
@@ -109,6 +115,8 @@ export class ColosseumSceneCompositor extends SceneCompositor {
     { readonly orb: ColosseumHeldOrb; readonly request: OneShotSpotAnimRequest }
   >();
   private heldOrbPlayerPosition: readonly [number, number] = [0, 0];
+  /** The jump tick the seated Sol's instance was built for (null: none yet), or undefined while he is not drawn. */
+  private seatedJumpTick: number | null | undefined;
 
   constructor(options: ColosseumSceneOptions = {}) {
     super();
@@ -139,6 +147,22 @@ export class ColosseumSceneCompositor extends SceneCompositor {
     return colosseumGraphicStyle(cue);
   }
 
+  /** Wave 12's arrival after wave 11 (`solArrivalFrame`): its fade, forced angle and camera shake. */
+  getCutsceneFrame(state: SimulationState, interpolatedTick: number): SceneCutsceneFrame | null {
+    const snapshot = state.encounter;
+    if (!isSolHereditSnapshot(snapshot)) return null;
+    const frame = solArrivalFrame(colosseumRunState(snapshot.state).solControlTick, interpolatedTick);
+    if (!frame) return null;
+    const { fadeOpacity, orbitAngle, shake } = frame;
+    return {
+      fadeOpacity,
+      camera: null,
+      ...(orbitAngle ? { orbitAngle } : {}),
+      // OSRS axes 0-2 are east, height (negative up) and north.
+      ...(shake ? { orbitShake: { x: shake[0] / 128, y: shake[2] / 128, z: -shake[1] / 128 } } : {}),
+    };
+  }
+
   /**
    * The primary instance is built with Sol's model as soon as it loads and is otherwise kept for the
    * scene's life. A run on waves 1-11 has no Sol until C, so it goes while his snapshot is absent and
@@ -150,11 +174,52 @@ export class ColosseumSceneCompositor extends SceneCompositor {
     simulationState?: SimulationState,
     paused = false,
   ): void {
-    super.syncNpcInstances(npcs, is2D, simulationState, paused);
+    super.syncNpcInstances(this.withSeatedSol(npcs, simulationState), is2D, simulationState, paused);
     const primary = this.encounterRenderConfig?.primaryNpc;
     if (primary && !npcs.some((npc) => npc.id === primary.actorId)) {
       this.npcInstanceManager.removePresentation(PRIMARY_NPC_ACTOR_ID);
     }
+  }
+
+  /**
+   * Adds the seated Sol on his throne while he sits there (`solSeatedOnThrone`): a render-only actor,
+   * as the game's 12827 is to the player (no options). Once wave 12 fixes C he plays his jump from
+   * C-6 as the spawn clip of an instance built for that tick, so a seek lands on the same frame.
+   */
+  private withSeatedSol(npcs: NpcSnapshot[], state?: SimulationState): NpcSnapshot[] {
+    const snapshot = state?.encounter;
+    const control = snapshot && isSolHereditSnapshot(snapshot) ? colosseumRunState(snapshot.state).solControlTick : 0;
+    if (!state || !solSeatedOnThrone(control, state.currentTick)) {
+      this.seatedJumpTick = undefined;
+      return npcs;
+    }
+    const jumpTick = solSeatedJumpTick(control);
+    if (this.seatedJumpTick !== undefined && this.seatedJumpTick !== jumpTick)
+      this.npcInstanceManager.removePresentation(SEATED_SOL_RENDER_ACTOR_ID);
+    this.seatedJumpTick = jumpTick;
+    return [
+      ...npcs,
+      {
+        id: SEATED_SOL_RENDER_ACTOR_ID,
+        archetypeId: SEATED_SOL_RENDER_ACTOR_ID,
+        npcTypeId: SOL_SEATED_NPC_ID,
+        role: 'npc',
+        alive: true,
+        position: SOL_THRONE_TILE,
+        previousPosition: SOL_THRONE_TILE,
+        // Unturned, as the throne LOC at rotation 0 his model carries.
+        facingAngle: 0,
+        size: SOL_SEATED_SIZE,
+        hp: 1,
+        maxHp: 1,
+        untargetable: true,
+        ...(jumpTick !== null ? { spawnTick: jumpTick } : {}),
+      },
+    ];
+  }
+
+  override getAllNpcHitTestData() {
+    return super.getAllNpcHitTestData().filter(({ actorId }) => actorId !== SEATED_SOL_RENDER_ACTOR_ID);
   }
 
   /** After the cue player, once every actor's rendered position is known: the held orbs. */

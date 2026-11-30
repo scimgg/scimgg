@@ -1,6 +1,8 @@
 import type { EncounterModifierTier } from '../../../core/encounters/encounterFactory';
 import type { EnvironmentalDamage } from '../../../core/encounters/types';
-import type { EncounterGraphicCue } from '../../../core/events/encounterVisual';
+import { type EncounterGraphicCue, emitEncounterVisual } from '../../../core/events/encounterVisual';
+import type { TickEvents } from '../../../core/events/TickEvents';
+import type { GameEvent } from '../../../core/events/types';
 import { COLOSSEUM_SPOTANIMS } from '../../../npcs/colosseum/constants';
 import type { Coordinate } from '../../../types/simulation';
 
@@ -104,6 +106,42 @@ export function volatilityExplosionGraphics(input: {
         height: 0,
       })),
   ];
+}
+
+/**
+ * The explosion as its sound needs it: the tier the explosion was made at and its centre tile. The
+ * audio rules choose the sound by tier, so it is stated here rather than read back off the drawn tiles,
+ * which a blocked ring or a 2x2 footprint would misreport.
+ */
+export const VOLATILITY_EXPLODED_EVENT = 'colosseum_volatility_exploded';
+export type VolatilityExplodedEvent = GameEvent & {
+  readonly type: typeof VOLATILITY_EXPLODED_EVENT;
+  readonly tier: EncounterModifierTier;
+  readonly position: Coordinate;
+};
+
+export function isVolatilityExplodedEvent(event: GameEvent): event is VolatilityExplodedEvent {
+  const { tier, position } = event as Record<string, unknown>;
+  return (
+    event.type === VOLATILITY_EXPLODED_EVENT &&
+    (tier === 1 || tier === 2 || tier === 3) &&
+    Array.isArray(position) &&
+    typeof position[0] === 'number' &&
+    typeof position[1] === 'number'
+  );
+}
+
+/** Every Volatility explosion, a wave enemy's or Sol's: its graphics batch, then its event. */
+export function emitVolatilityExplosion(
+  tickEvents: TickEvents,
+  input: Parameters<typeof volatilityExplosionGraphics>[0],
+): void {
+  emitEncounterVisual(tickEvents, { animations: [], projectiles: [], graphics: volatilityExplosionGraphics(input) });
+  tickEvents.emit({
+    type: VOLATILITY_EXPLODED_EVENT,
+    tier: input.tier,
+    position: volatilityExplosionCentre(input.npcPosition, input.npcSize),
+  } satisfies Omit<VolatilityExplodedEvent, 'eventId' | 'tick'>);
 }
 
 /** A:2800/2852/3487/3592/3608/4026: the visual footprint is also the damage footprint. */

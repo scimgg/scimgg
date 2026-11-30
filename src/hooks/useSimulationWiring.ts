@@ -1082,6 +1082,8 @@ export function useSimulationWiring({
   const countdownTicksRef = useRef<number | null>(null);
   countdownTicksRef.current = autoAdvance ? fightStartCountdownTicks : null;
   const countdownRunRef = useRef<CountdownRun | null>(null);
+  /** The engine whose fresh opening the countdown was last started or cancelled for, until it is left. */
+  const freshOpeningEngineRef = useRef<SimulationEngine | null>(null);
   const consumedCountdownKeyRef = useRef<number | null>(null);
   /** Close the positioning session without committing it: its run is being replaced or left. */
   const dropStartPreparation = useCallback(() => {
@@ -1113,6 +1115,7 @@ export function useSimulationWiring({
   const startFightStartCountdown = useCallback(
     (provenance: 'fresh' | 'restored') => {
       const engine = engineRef.current;
+      freshOpeningEngineRef.current = provenance === 'fresh' ? engine : null;
       // A fresh run whose setup is started by the player's own first choice (a Colosseum wave start's
       // modifier offer) runs at once, as with the countdown off; any earlier run's countdown goes.
       if (
@@ -1149,6 +1152,7 @@ export function useSimulationWiring({
     [fightStartCountdown.start, fightStartCountdown.cancel, dropStartPreparation],
   );
   const cancelFightStartCountdown = useCallback(() => {
+    freshOpeningEngineRef.current = null;
     countdownRunRef.current = null;
     dropStartPreparation();
     fightStartCountdown.cancel();
@@ -1415,9 +1419,22 @@ export function useSimulationWiring({
   ]);
 
   useEffect(() => {
-    engineRef.current.setMechanicsConfig(activeMechanicsConfig);
-    setSimulationState(engineRef.current.getState());
-  }, [activeMechanicsConfig]);
+    const current = engineRef.current;
+    const countsDown = () => encounterCountsDownFightStart(current.getEncounterKind(), current.getMechanicsConfig());
+    const countedDown = countsDown();
+    current.setMechanicsConfig(activeMechanicsConfig);
+    setSimulationState(current.getState());
+    // A tick-zero edit can move a fresh opening between the player's own first choice and a fight (a
+    // Colosseum start wave across Sol), whose countdown then starts or goes as at entry. A restored
+    // run keeps its recorded setup, and a replay or a left scene has cleared the fresh opening.
+    if (
+      freshOpeningEngineRef.current === current &&
+      current.currentTick === SIMULATION_START_TICK &&
+      countsDown() !== countedDown
+    ) {
+      startFightStartCountdown('fresh');
+    }
+  }, [activeMechanicsConfig, startFightStartCountdown]);
 
   // Mirror the engine's live loadout into the refs that seed a fresh engine. The
   // engine owns the loadout once a fight is running (gear swaps, eaten food,
@@ -1967,8 +1984,8 @@ export function useSimulationWiring({
    * which the engine records but never saves, so the next plain restart uses the player's setup.
    * Either opens where the encounter says (the Inferno: where the player stands), else its default,
    * and keeps the gear worn now where the restarted run offers countdown movement. Where the setup
-   * now builds a different encounter (a start wave whose default modifiers differ), the run starts
-   * on a fresh engine, as an entry would build it.
+   * now builds a different encounter (a modifier set saved, edited or reset since), the run starts
+   * on a fresh engine, as an entry would build it; a changed start wave alone resets this one.
    */
   const restartFight = (practiceRestart?: EncounterPracticeRestart) => {
     const startPosition = practiceRestart

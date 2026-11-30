@@ -66,12 +66,9 @@ export const COLOSSEUM_WAVE_START_DELAY_TICKS = 5;
  */
 export const COLOSSEUM_MODIFIER_CONFIRMED_EVENT = 'colosseum_modifier_confirmed';
 
-/** Wave 12 from its T0 (no `Wave: 12` message): A:4970-4976 and K:3992-3998. */
-export const SOL_WAVE_SCHEDULE = {
-  /** "Sol Heredit jumps down from his seat..." (A:4971, K:3993). */
-  jumpMessage: 1,
-  /** The player is moved to Sol's arena (A:4974, K:3996; the plane-0 placement follows at +5). */
-  relocate: 4,
-  /** Control C: Sol is added and the shield-warrior fence closes (A:4976, K:3998). */
-  control: 6,
-} as const;
+/**
+ * Wave 12's T0 (the 4133 change; no `Wave: 12` message) to its control tick C, when Sol is added and
+ * the shield-warrior fence closes: 5/5 (A:4970→4976, K:3992→3998, M:8267→8273, N:7296→7302,
+ * L:3445→3451). The arrival between them is `SOL_ARRIVAL` (`solHeredit/constants.ts`), relative to C.
+ */
+export const SOL_CONTROL_DELAY_TICKS = 6;

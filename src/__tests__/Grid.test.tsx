@@ -861,30 +861,49 @@ describe('Grid', () => {
       load: () => ({ name: 'Test NPC', combatLevel: 0, actions: ['Attack'] }),
     } as unknown as NpcTypeLoader;
 
-    // The scene left the sole boss's clickbox out (hidden, or its model not drawn yet), so Grid's
+    // The scene left the sole boss's clickbox out (hidden, dead, or its model not drawn yet), so Grid's
     // picker falls back to the boss's coarse footprint box. Clicks aim at the middle of it.
-    function renderBossGrid(entityHider: EntityHiderOptions | null) {
+    function renderBossGrid(entityHider: EntityHiderOptions | null, bossState: Partial<NpcState> = {}) {
       const onTileClick = vi.fn();
-      render(
+      const grid = (npc: NpcState) => (
         <Grid
           {...gridProps}
           rendererType="webgl"
           onTileClick={onTileClick}
           npcTypeLoader={npcTypeLoader}
           entityHider={entityHider}
-          simulationState={{ ...mockState, npcs: [boss] }}
-        />,
+          simulationState={{ ...mockState, npcs: [npc] }}
+        />
       );
-      const props = viewportProps.current;
-      if (!props?.sceneBuilder || !props.projection3D) throw new Error('Expected the 3D viewport props');
-      vi.spyOn(props.sceneBuilder, 'getAllNpcHitTestData').mockReturnValue([]);
+      const view = render(grid({ ...boss, ...bossState }));
+      const currentProps = () => {
+        const props = viewportProps.current;
+        if (!props?.sceneBuilder || !props.projection3D) throw new Error('Expected the 3D viewport props');
+        vi.spyOn(props.sceneBuilder, 'getAllNpcHitTestData').mockReturnValue([]);
+        return props;
+      };
+      const props = currentProps();
       const projection = props.projection3D;
+      if (!projection) throw new Error('Expected the 3D projection');
       const middle = { x: YAMA_START_POS[0] + 2.5, y: YAMA_START_POS[1] + 2.5, level: 1 };
       projection.updateViewport({ width: 800, height: 600, dpr: 1 });
       projection.updateCamera({ targetX: middle.x, targetY: middle.y, targetZ: 1 });
       const screenPx = projection.tileToScreen(middle);
       if (!screenPx) throw new Error('Expected the boss on screen');
-      return { props, onTileClick, screenPx };
+      /** Re-renders with the boss's snapshot changed, as a new tick does, and returns the new props. */
+      const update = (next: Partial<NpcState>) => {
+        view.rerender(grid({ ...boss, ...next }));
+        return currentProps();
+      };
+      return { props, onTileClick, screenPx, update };
+    }
+
+    /** Whether the right-click menu offers Attack: through the ray, or without one (the footprint test). */
+    function menuOffersAttack(props: NonNullable<typeof viewportProps.current>, screenPx?: { x: number; y: number }) {
+      act(() => {
+        props.onContextMenu?.(YAMA_START_POS, 100, 100, screenPx);
+      });
+      return screen.queryByRole('menuitem', { name: 'Attack Test NPC' }) !== null;
     }
 
     it('attacks and lists a shown boss through the footprint fallback', () => {
@@ -892,10 +911,8 @@ describe('Grid', () => {
 
       expect(props.onVoidClick?.(screenPx, false)).toBe(true);
       expect(onTileClick).toHaveBeenCalledExactlyOnceWith(boss.position, false, 'boss');
-      act(() => {
-        props.onContextMenu?.(YAMA_START_POS, 100, 100, screenPx);
-      });
-      expect(screen.getByRole('menuitem', { name: 'Attack Test NPC' })).toBeDefined();
+      expect(menuOffersAttack(props, screenPx)).toBe(true);
+      expect(menuOffersAttack(props)).toBe(true);
     });
 
     it.each([
@@ -906,10 +923,54 @@ describe('Grid', () => {
 
       expect(props.onVoidClick?.(screenPx, false)).toBe(false);
       expect(onTileClick).not.toHaveBeenCalled();
+      expect(menuOffersAttack(props, screenPx)).toBe(false);
+      expect(menuOffersAttack(props)).toBe(false);
+    });
+
+    // The snapshot is at tick 10. Both fallbacks, the coarse ray box (left click, ray menu) and the
+    // no-ray footprint menu, take one verdict: the boss only while the model pick could offer it.
+    it.each<{ label: string; npc: Partial<NpcState>; offered: boolean }>([
+      { label: 'under an attack lock (no snapshot field)', npc: {}, offered: true },
+      { label: 'underwater', npc: { hidden: true, targetableFromTick: 15 }, offered: false },
+      { label: 'not yet targetable', npc: { targetableFromTick: 11 }, offered: false },
+      { label: 'targetable from this tick', npc: { targetableFromTick: 10 }, offered: true },
+      { label: 'dead', npc: { alive: false, hp: 0 }, offered: false },
+      {
+        label: 'dead, its death animation started',
+        npc: { alive: false, hp: 0, deathAnimationTick: 10 },
+        offered: false,
+      },
+      {
+        label: 'killed, standing until its death animation',
+        npc: { alive: false, hp: 0, deathAnimationTick: 11 },
+        offered: true,
+      },
+    ])('offers a boss $label through every fallback: $offered', ({ npc, offered }) => {
+      const { props, onTileClick, screenPx } = renderBossGrid(null, npc);
+
+      expect(props.onVoidClick?.(screenPx, false)).toBe(offered);
+      if (offered) expect(onTileClick).toHaveBeenCalledExactlyOnceWith(boss.position, false, 'boss');
+      else expect(onTileClick).not.toHaveBeenCalled();
+      expect(menuOffersAttack(props, screenPx), 'ray menu').toBe(offered);
+      expect(menuOffersAttack(props), 'no-ray menu').toBe(offered);
+    });
+
+    it('walks, not attacks, when a click lands after the hovered boss went underwater but before the hover caught up', () => {
+      const { props, onTileClick, screenPx, update } = renderBossGrid(null);
       act(() => {
-        props.onContextMenu?.(YAMA_START_POS, 100, 100, screenPx);
+        props.onHoveredTileChange?.(YAMA_START_POS, screenPx);
       });
-      expect(screen.queryByRole('menuitem', { name: 'Attack Test NPC' })).toBeNull();
+      // The hover names the boss, and a plain tile click routes through it.
+      props.onTileClick(YAMA_START_POS, false);
+      expect(onTileClick).toHaveBeenCalledExactlyOnceWith(YAMA_START_POS, false, 'boss');
+      onTileClick.mockClear();
+
+      // A new tick takes it underwater; the click comes before any mouse move re-resolves the hover.
+      const underwater = update({ hidden: true, targetableFromTick: 15 });
+      expect(underwater.onVoidClick?.(screenPx, false)).toBe(false);
+      // The viewport's walk, as RenderViewport3D sends it when the void click declines.
+      underwater.onTileClick(YAMA_START_POS, false);
+      expect(onTileClick).toHaveBeenCalledExactlyOnceWith(YAMA_START_POS, false, null);
     });
   });
 

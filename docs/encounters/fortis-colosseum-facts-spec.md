@@ -25,9 +25,10 @@ used by maintainer decision, and corroborate wave 1's reinforcement (§2.1), the
 | B | `colosseum-waves-bees-death(no-sol)-packet-data-1.txt` | 1821..3435 | Arena entry, waves 1–8; Relentless III from B:2032, Quartet, Bees I–III, Frailty I | Death in wave 8 at T0+56 (HP 0 at B:3403), lobby B:3410 |
 | C | `colosseum-no-sol-packet-data.txt` | 1418..3727 | Lobby, entry (C:1421), waves 1–11, ends in the 11→12 intermission (C:3723) | No death |
 | K | `colosseum-sol-heredit-packet-data.txt` | 3959..4237 | **The same run as C**, continued: same Minimus and seated-Sol NPC indices, varp 4133's old value equals C's wave-11 value, and K:3978 reopens the intermission with C:3723's arguments. C:3728..K:3958 is not captured | Wave-12 pick (K:3987), Sol killed |
+| M, N, L | the [Sol captures](./sol-heredit-facts-spec.md) of those aliases | from T0−1, T0−17, T0−23 | Each opens just before a wave-12 start, so they add three hand-offs (§1.4) and nothing of waves 1–11 | Sol killed |
 
 That is 28 captured waves (A 9, B 8, C 11) and one captured wave-12 hand-off from a wave (A), plus
-K's hand-off after C's run.
+K's hand-off after C's run and M's, N's and L's.
 
 | Short | Source |
 |---|---|
@@ -91,18 +92,34 @@ the title "Fortis Colosseum". **VERIFIED** (C), B consistent.
 
 ### 1.4 Hand-off to wave 12
 
-Offsets from the final T0 (the 4133 change, Tk+5):
+Offsets from the final T0 (the 4133 change, Tk+5), in all five captured hand-offs; the later ticks
+read C (Sol's add) as the reference. K and M log ClientScripts by number (3932, 948 `fade_overlay`,
+143 `cam_forceangle`).
 
-| Offset | A | K | Event | Status |
-|---|---|---|---|---|
-| 0 | 4970 | 3992 | 4133 change, no `Wave: 12` message; seated Sol plays 10876 `npc_colossi_finalboss_01_arena_jump` | VERIFIED (A seq; 4133 both) |
-| +1 | 4971 | 3993 | "Sol Heredit jumps down from his seat..."; fade overlay | VERIFIED |
-| +4 | 4974 | 3996 | player teleported to (33,31) on plane 2; seated Sol `del` | VERIFIED |
-| +5 | 4975 | 3997 | player teleported to (33,31) plane 0 | VERIFIED |
-| **+6 = C** | 4976 | 3998 | Sol 12821 added at (31,36) (the Sol docs' *control*); busy → 0; the 48 shield-combatant locs (50753–50758) of the Sol enclosure are added | VERIFIED |
+| Offset | A | K | M | N | L | Event | Status |
+|---|---|---|---|---|---|---|---|
+| 0 = C−6 | 4970 | 3992 | 8267 | 7296 | 3445 | 4133 change, no `Wave: 12` message; busy → 1; the seated Sol 12827 at (31,51) plays 10876 `npc_colossi_finalboss_01_arena_jump`; `script3932` (`music_now_playing_text`) | VERIFIED 5/5 |
+| +1 = C−5 | 4971 | 3993 | 8268 | 7297 | 3446 | "Sol Heredit jumps down from his seat..."; `if_opensub` fade overlay 174 with `fade_overlay(0, 255, 0, 0, 50)`: black from clear to opaque over 50 cycles | VERIFIED 5/5 |
+| +2 = C−4 | 4972 | 3994 | 8269 | 7298 | 3447 | varbit `minimap_state` 6719 0 → 2 | VERIFIED 5/5 |
+| +4 = C−2 | 4974 | 3996 | 8271 | 7300 | 3449 | player teleported to (33,31) on plane 2; seated Sol `del` | VERIFIED 5/5 |
+| +5 = C−1 | 4975 | 3997 | 8272 | 7301 | 3450 | player teleported to (33,31) plane 0, facing north; `loc_add_change` 52514 `throne_civitas_colosseum01_big01` at (31,51), shape 10, rotation 0; `cam_forceangle(181, 0)` (pitch 181, yaw 0 = north; no zoom) | VERIFIED 5/5 |
+| **+6 = C** | 4976 | 3998 | 8273 | 7302 | 3451 | Sol 12821 added at (31,36) (the Sol docs' *control*) with seq 10877 `npc_colossi_finalboss_01_arena_land` and spotanim 2666 `npc_colossi_colossi_01_land` delay 15; busy → 0; minimap 2 → 0; the 48 shield-combatant locs (50753–50758) of the Sol enclosure are added; `fade_overlay(0, 0, 0, 255, 50)`: black back to clear over 50 cycles | VERIFIED 5/5 |
+| +7 = C+1 | 4977 | 3999 | 8274 | 7303 | 3452 | `cam_shake` on axes 0, 1 and 2, random 5, amplitude 0, rate 0 | VERIFIED 5/5 |
+| +8 = C+2 | 4978 | 4000 | 8275 | 7304 | 3453 | boss HP HUD (`hpbar_hud_npc` 12821); `if_closesub` fade overlay | VERIFIED 5/5 |
+| +10 = C+4 | 4980 | 4002 | 8277 | 7306 | 3455 | `cam_reset` | VERIFIED 5/5 |
 
 So **C = T0 + 6** for wave 12. In waves 1–11 the Solarflare orbs appear at T0 and Bees at T0+5; in
 wave 12 at C+3 and C+8 (the existing `SOL_SOLARFLARE_SPAWN_TICK`, `SOL_BEES_SPAWN_TICK`). DERIVED.
+
+The seated Sol and the throne, from the cache (rev 232 and 2485): NPC 12827 is size 4 with models
+52580 (the body active Sol 12821 also uses) and 52583, the model of the Throne LOC 52514, which map
+square 28_48 places at (31,51) on map level 1 (4×4, rotation 0). Its stand is 10875; 10875, 10876
+and 10877 are skeletal and 90 cycles (3 ticks) long. 10876's frame sounds are 8297, 8254, 8172 and
+8101; 10877's are 8203, 8064, 8167 and 8262. The throne's tiles are bridges (level-1 flag 0x2), and
+its level-1 floor stands 384 height units above level 0 on every corner (−1744 against −1360), the
+height the client draws the seated Sol at. The seated NPC carries the throne, which is why entry
+swaps the LOC for the blocker 50703 (§1.3) and wave 12 puts it back at C−1, a tick after the NPC
+leaves. **CACHE.**
 
 ### 1.5 Death
 

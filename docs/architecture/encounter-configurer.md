@@ -96,7 +96,10 @@ encounter whose sets name no section draws no section heading. Names are data, n
 - **Reset to defaults** (`SetupContextControls.onReset`) clears the shown variant's mechanics,
   modifiers and starting hitpoints entries, and nothing else: not gear, named presets, account
   unlocks or sibling variants. A worn set follows only a deliberate setup change
-  ([Loadout presets](../design/loadout-presets.md)), never a reset or its undo. `isDefault` says
+  ([Loadout presets](../design/loadout-presets.md)), never a reset or its undo. With no loadout
+  saved, the worn set is the setup's default; where the reset would move that default (a Colosseum
+  start wave across Sol), it is saved first (`useEncounterEquipment.keepLoadoutThroughReset`), and
+  the undo leaves it saved. `isDefault` says
   whether there is anything to reset (account unlocks are not compared). It returns an undo that
   writes those three entries back over whatever else has been saved since. Replays and tutorials
   offer no reset.

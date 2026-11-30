@@ -64,13 +64,14 @@ These are practice aids, not modeled game behavior.
 | `modifiers.ts` | the offered modifiers and setup notes |
 | `controls.ts`, `commands.ts` | practice toggles, HP presets and commands |
 | `arenaBoundary.ts` | the arena-fence LOCs, which also feed collision |
-| `SolHereditEncounter.ts` | wires the above to the `Encounter` contract |
-| `SolHereditSceneObjectController.ts`, `renderConfig.ts` | pool and fence LOCs; NPC clips and render settings |
+| `SolHereditEncounter.ts` | wires the above to the `Encounter` contract; owns wave 12's arrival after wave 11 from C−5 to Sol's add and landing cue at C (`SOL_ARRIVAL`) |
+| `arrivalCutscene.ts` | that arrival's presentation as pure functions of C: the fade, the forced camera angle and shake (`solArrivalFrame`), and when the seated Sol and the empty throne show |
+| `SolHereditSceneObjectController.ts`, `renderConfig.ts` | pool, fence and throne LOCs; NPC clips (the seated Sol's included) and render settings |
 | [`src/npcs/colosseum/`](../../npcs/colosseum/) | Sol (`sol.ts`), his attack scheduler and special selection (`attackScheduler.ts`), tile sets and aim (`solAttacks.ts`), grapple, beam crystals, the Fremennik warband, and their constants |
 | [`../colosseum/modifiers/`](../colosseum/modifiers/) | the shared Colosseum modifiers: rules (Doom, Blasphemy, Frailty, Myopia), Bees, Totemic, Solarflare and its route runner, Volatility |
 | `src/core` | shared behavior: `pursuePlayer` routing, `npcStickyPursuit.ts` (warband), `combat/npcRegeneration.ts` |
 | `src/audio/solHereditAudioRules.ts` | sand, beam warning and beam impact sounds |
-| `src/render/scene/ColosseumSceneCompositor.ts` | Sol-specific graphic styles, batching and tile overlays; shared cue playback is in `EncounterCuePlayer` |
+| `src/render/scene/ColosseumSceneCompositor.ts` | Sol-specific graphic styles, batching and tile overlays, the render-only seated Sol and the arrival's cutscene frame; shared cue playback is in `EncounterCuePlayer` |
 
 Telegraph geometry, asset identities and sampled timings are capture-backed. Per-tile variants, pool
 rotations and sub-tick presentation are modeled; the register's
@@ -81,8 +82,11 @@ The modifier icons (`public/assets/encounters/modifier-*.png`) are not committed
 draws each from one cache sprite, as listed in
 [`scripts/assets/sprite-manifest.json`](../../../scripts/assets/sprite-manifest.json). The warbander
 and totem clip sounds are rendered from cache sound data by the
-[runtime synth](../../../docs/architecture/audio-synth.md). Sol's arena entrance (`10876`/`10877`) is
-not wired: the simulation starts with him already in the arena.
+[runtime synth](../../../docs/architecture/audio-synth.md). Sol's arena entrance plays only after wave 11
+([facts §1.4](../../../docs/encounters/fortis-colosseum-facts-spec.md#14-hand-off-to-wave-12)): the
+seated Sol (12827, render-only, on his throne through the waves) jumps (`10876`) at wave 12's start,
+the screen fades out and the camera turns north, and Sol lands (`10877` with spotanim 2666) at C as it
+fades back in, the camera shaking for three ticks. A direct start opens with him already in the arena.
 
 ## Not simulated
 
@@ -93,8 +97,9 @@ Reentry) are run state in `colosseum/modifiers/moltenPools.ts`, carried from the
 ## Fortis Colosseum waves 1–11
 
 A run can start on any wave (the **Start Wave** setup choice; 12 is a direct Sol start). The waves
-and their intermissions are owned by [`../colosseum/waves/`](../colosseum/waves/), and
-`SolWaveDirector.ts` runs Sol's stage from his control tick. A wave start's practice setup (the
+and their intermissions are owned by [`../colosseum/waves/`](../colosseum/waves/) up to wave 12's
+start, which fixes Sol's control tick C; the encounter owns the arrival from there, and
+`SolWaveDirector.ts` runs Sol's stage from C. A wave start's practice setup (the
 start wave's spawn layout and start tile, `colosseumSpawnLayout` and `colosseumStartTile`) is
 modeled in `../colosseum/waves/spawnLayout.ts` and resolved in `controls.ts`; like the start wave,
 both are `runStartMechanicsKeys`, so a recording keeps them. The run publishes them back as the

@@ -27,7 +27,8 @@ sitting where a player would keep it. Follow every rule below when adding or cha
   12), a worn unmodified shipped set (any of them) switches to the new default, and an entry starts
   in it; a custom loadout (edited, imported or one of the player's saved presets) never does. A
   change that leaves the default in place, such as wave 3 to wave 7, changes nothing, and Reset to
-  defaults and its Undo change no gear. With nothing saved the player wears the setup's default.
+  defaults and its Undo change no gear. With nothing saved the player wears the setup's default,
+  which a Reset to defaults that would move it saves first.
 
 ### Sections
 

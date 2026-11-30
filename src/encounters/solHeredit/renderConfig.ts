@@ -5,6 +5,7 @@ import {
   HEALING_TOTEM_NPC_ID,
   SOL_ACTOR_ID,
   SOL_NPC_ID,
+  SOL_SEATED_NPC_ID,
   SOL_SIZE,
   SOLARFLARE_NPC_ID,
   WARBAND_ARCHER_NPC_ID,
@@ -26,7 +27,7 @@ import type {
 } from '../../render/scene/encounterRenderConfig';
 import type { Coordinate } from '../../types/simulation';
 import { type VolatilityGib, volatilityGibForNpcType } from '../colosseum/modifiers/volatility';
-import { SOL_START_POSITION } from './constants';
+import { SOL_START_POSITION, SOL_THRONE_LOC_ID, SOL_THRONE_RAISE, SOL_THRONE_TILE } from './constants';
 import { SolHereditSceneObjectController } from './SolHereditSceneObjectController';
 
 // Empirical tolerance for the totem's coplanar platform glow: eight D24 window-depth
@@ -173,6 +174,8 @@ export const SOL_HEREDIT_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
         grapple: COLOSSEUM_SEQS.sol.grappleTelegraph,
         triple: COLOSSEUM_SEQS.sol.tripleLong,
         tripleShort: COLOSSEUM_SEQS.sol.tripleShort,
+        // His landing as he is added after wave 11 (`SOL_LAND_CLIP`).
+        land: COLOSSEUM_SEQS.sol.arenaLand,
       },
       deathSeqId: COLOSSEUM_SEQS.sol.death,
       // His shield slam drives the shield into the floor, as Zuk's ground NPCs meet theirs.
@@ -190,6 +193,15 @@ export const SOL_HEREDIT_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       },
       deathSeqId: COLOSSEUM_SEQS.crystal.despawn,
     },
+    // Sol seated on his throne through the waves (render-only; ColosseumSceneCompositor). He jumps
+    // down at wave 12's start, played as the spawn clip of the instance built for that tick.
+    {
+      npcTypeId: SOL_SEATED_NPC_ID,
+      idleSeqId: COLOSSEUM_SEQS.sol.sittingIdle,
+      walkSeqId: -1,
+      spawnSeqId: COLOSSEUM_SEQS.sol.arenaJump,
+      heightOffset: SOL_THRONE_RAISE,
+    },
     ...WAVE_SPECIES,
     ...VOLATILITY_GIBS,
   ],
@@ -198,7 +210,12 @@ export const SOL_HEREDIT_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
   // ring is map level 1 and its awnings level 2 (level 3 is empty). Every tile with level 1 or 2
   // content is a bridge (level 1 flag 0x2, drawn as the player's plane) or visible-below (0x8),
   // so the client draws them from the arena floor; ColosseumAssets.test.ts checks this in the cache.
-  locRender: FULL_MAP_SQUARE_ALL_LEVELS,
+  // The throne is a scene object instead (SolHereditSceneObjectController), shown only while the seated
+  // Sol, whose model carries it, is not.
+  locRender: {
+    ...FULL_MAP_SQUARE_ALL_LEVELS,
+    excludedLocs: [{ localX: SOL_THRONE_TILE[0], localY: SOL_THRONE_TILE[1], locId: SOL_THRONE_LOC_ID }],
+  },
   // Molten sand pools are real LOCs in both captures and persist until Sol dies, so they are
   // scene objects driven by the snapshot rather than one-shot effects.
   createSceneObjectController: () => new SolHereditSceneObjectController(),

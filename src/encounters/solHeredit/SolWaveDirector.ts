@@ -68,7 +68,6 @@ import {
   SOL_FIRST_ATTACK_TICK,
   SOL_OPENING_HOLD_UNTIL_TICK,
   SOL_OPENING_TAUNT_TICK,
-  SOL_SOLARFLARE_ACTOR_PREFIX,
   SOL_START_POSITION,
   SOL_VICTORY_COMPLETION_DELAY_TICKS,
   TRANSITION_ATTACK_RESUME_TICKS,
@@ -173,12 +172,6 @@ export class SolWaveDirector {
 
   getOutcome(): EncounterOutcome {
     return this.outcome;
-  }
-
-  validateAttack(targetId: string): boolean | null {
-    return targetId.startsWith(BEAM_CRYSTAL_ACTOR_PREFIX) || targetId.startsWith(SOL_SOLARFLARE_ACTOR_PREFIX)
-      ? false
-      : null;
   }
 
   consumePlayerGuaranteedMaxHit(tick: number): boolean {

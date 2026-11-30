@@ -25,9 +25,10 @@ import type {
   NpcAttackRequest,
   NpcMovementRequest,
 } from '../../core/encounters/types';
+import { emitEncounterVisual } from '../../core/events/encounterVisual';
 import { NpcDefinitionCollection } from '../../core/npcs';
 import { mulberry32 } from '../../core/rng';
-import { BEAM_CRYSTAL_ACTOR_PREFIX } from '../../npcs/colosseum/constants';
+import { BEAM_CRYSTAL_ACTOR_PREFIX, COLOSSEUM_SPOTANIMS } from '../../npcs/colosseum/constants';
 import { crystalDefinition } from '../../npcs/colosseum/crystal';
 import { manticoreDefinition, manticoreHeldOrbs } from '../../npcs/colosseum/manticore';
 import { solDefinition } from '../../npcs/colosseum/sol';
@@ -54,7 +55,15 @@ import { colosseumWaveSpeciesRegistrations } from '../colosseum/waves/species';
 import { COLOSSEUM_MODIFIER_CONFIRMED_EVENT, FIRST_COLOSSEUM_WAVE, SOL_WAVE } from '../colosseum/waves/waveTable';
 import { composeSolStageArena, SOL_BOUNDARY_WARRIORS } from './arenaBoundary';
 import type { SolBeamRounds } from './beams';
-import { SOL_ARENA, SOL_PLAYER_START, SOL_QUARTET_ACTOR_ID, SOL_SOLARFLARE_ACTOR_PREFIX } from './constants';
+import {
+  SOL_ARENA,
+  SOL_ARRIVAL,
+  SOL_LAND_CLIP,
+  SOL_LAND_GRAPHIC_DELAY_CYCLES,
+  SOL_PLAYER_START,
+  SOL_QUARTET_ACTOR_ID,
+  SOL_SOLARFLARE_ACTOR_PREFIX,
+} from './constants';
 import {
   buildSolHereditControls,
   COLOSSEUM_RETRY_KEY,
@@ -69,6 +78,9 @@ import {
   serializeColosseumRetry,
 } from './controls';
 import { isSolStageCommand, SOL_ENTRY_MESSAGE, type SolStagePublicState, SolWaveDirector } from './SolWaveDirector';
+
+/** OSRS facing angle: the arrival's move to Sol's arena faces north, toward him (K:3997 `facing`). */
+const FACING_NORTH = 1024;
 
 const seedsSchema = z.object({ encounterSeed: z.number().int().min(0).max(0xffffffff) }).strict();
 type SpawnContext = Pick<EncounterContext, 'tick' | 'world' | 'spawnNpc' | 'despawnNpc'> & {
@@ -262,7 +274,6 @@ export class SolHereditEncounter implements Encounter {
       modifierState: this.modifierState,
       definitions: this.definitions,
       pools: this.pools,
-      onSolControl: (ctx, controlTick) => this.startSol(ctx, controlTick),
     });
   }
 
@@ -278,13 +289,45 @@ export class SolHereditEncounter implements Encounter {
     });
   }
 
-  /** Wave 12's control tick: Sol is added with the modifiers now owned, and the fence closes. */
+  /**
+   * Wave 12 after wave 11, before Sol is added (`SOL_ARRIVAL`, relative to control C): the jump
+   * message at C-5 and, before the player band so the player's turn starts there, the move to Sol's
+   * arena at C-2, facing north as a direct start opens. The wave run fixed C at wave 12's T0 and locked
+   * the player's actions through C; the add itself is `startSol`, after the run's post-tick at C.
+   */
+  private advanceSolArrival(ctx: EncounterContext): void {
+    const control = this.run?.solControlTick ?? null;
+    if (control === null || this.director !== null) return;
+    const offset = ctx.tick - control;
+    if (offset === SOL_ARRIVAL.jumpMessage)
+      ctx.tickEvents.emit({ type: 'game_message', kind: 'game', segments: SOL_ENTRY_MESSAGE });
+    if (offset === SOL_ARRIVAL.relocate) ctx.teleportPlayer(SOL_PLAYER_START, FACING_NORTH);
+  }
+
+  /**
+   * Wave 12's control tick: Sol is added with the modifiers now owned, landing (seq 10877 with
+   * spotanim 2666 after 15 cycles, 5/5: A:4976, K:3998, M:8273, N:7302, L:3451), and the fence closes.
+   * His spawn tick is C, as a direct start's is 0, so the fight from C is the direct one's.
+   */
   private startSol(ctx: EncounterContext, controlTick: number): void {
     // The fence's warriors take the tiles of any permanent pool under them: third-party encounter
     // recordings (not redistributed, used by maintainer decision) delete exactly those at C, 4/4.
     this.pools.removeTiles(SOL_BOUNDARY_WARRIORS.map((warrior): Coordinate => [warrior.localX, warrior.localY]));
     this.director = this.createDirector(controlTick);
-    ctx.spawnNpc(this.director.createSol());
+    const sol = this.director.createSol();
+    ctx.spawnNpc(sol);
+    emitEncounterVisual(ctx.tickEvents, {
+      animations: [{ actorId: sol.id, clipId: SOL_LAND_CLIP, delayCycles: 0 }],
+      projectiles: [],
+      graphics: [
+        {
+          spotAnimId: COLOSSEUM_SPOTANIMS.solLand,
+          target: { kind: 'attached', actorId: sol.id },
+          delayCycles: SOL_LAND_GRAPHIC_DELAY_CYCLES,
+          height: 0,
+        },
+      ],
+    });
     setArenaConfig(this.refineArenaConfig(this.arenaBase ?? this.getArenaConfig()), getArenaAllowUnboundedFallback());
   }
 
@@ -332,7 +375,7 @@ export class SolHereditEncounter implements Encounter {
 
   prepareNpcBand(ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): void {
     this.director?.prepareNpcBand(ctx, mechanics);
-    this.run?.prepareNpcBand(ctx, SOL_ENTRY_MESSAGE, SOL_PLAYER_START);
+    this.advanceSolArrival(ctx);
   }
   /** Each owner removes only its own dead: the run its wave fighters, Sol's stage his Quartet warbander. */
   removeNpcIfDue(actor: NpcActor, ctx: EncounterContext): void {
@@ -361,8 +404,14 @@ export class SolHereditEncounter implements Encounter {
     if (this.director) damages.push(...this.director.completeNpcBand(ctx, mechanics));
     return damages;
   }
+  /**
+   * The waves' post-tick, then Sol's add at C (wave 12's hand-off, `startSol`), then Sol's stage: one
+   * added here first acts next tick, as a direct start's Sol first acts on tick 1.
+   */
   processPostTick(ctx: EncounterContext): EnvironmentalDamage[] {
     this.run?.processPostTick(ctx);
+    const control = this.run?.solControlTick ?? null;
+    if (this.director === null && control !== null && ctx.tick >= control) this.startSol(ctx, control);
     this.director?.processPostTick(ctx);
     return [];
   }

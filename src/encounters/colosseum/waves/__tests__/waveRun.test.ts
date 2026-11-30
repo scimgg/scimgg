@@ -11,7 +11,7 @@ import type { EnvironmentalDamage } from '../../../../core/encounters/types';
 import { isEncounterVisualEvent } from '../../../../core/events/encounterVisual';
 import type { CoreGameEvent, GameEvent } from '../../../../core/events/types';
 import { SimulationEngine } from '../../../../core/SimulationEngine';
-import { SOL_ACTOR_ID } from '../../../../npcs/colosseum/constants';
+import { COLOSSEUM_SEQS, COLOSSEUM_SPOTANIMS, SOL_ACTOR_ID, SOL_NPC_ID } from '../../../../npcs/colosseum/constants';
 import { JAVELIN_COLOSSUS_SPOTANIMS, javelinColossusDefinition } from '../../../../npcs/colosseum/javelinColossus';
 import { manticoreDefinition, manticoreHeldOrbs } from '../../../../npcs/colosseum/manticore';
 import { MINOTAUR_NPC_ID, MINOTAUR_ROUTEFIND_NPC_ID, minotaurDefinition } from '../../../../npcs/colosseum/minotaur';
@@ -19,7 +19,12 @@ import { shockwaveColossusDefinition } from '../../../../npcs/colosseum/shockwav
 import { enqueueEnginePendingHit } from '../../../../test/helpers/pendingHits';
 import type { Coordinate } from '../../../../types/simulation';
 import { SOL_BOUNDARY_WARRIORS } from '../../../solHeredit/arenaBoundary';
-import { SOL_PLAYER_START } from '../../../solHeredit/constants';
+import {
+  SOL_ARRIVAL,
+  SOL_LAND_CLIP,
+  SOL_LAND_GRAPHIC_DELAY_CYCLES,
+  SOL_PLAYER_START,
+} from '../../../solHeredit/constants';
 import {
   buildSolHereditControls,
   COLOSSEUM_SPAWN_LAYOUT_KEY,
@@ -47,7 +52,7 @@ import { healingTotemDefinition, healingTotemSpawnTile } from '../../modifiers/t
 import { waveCompletedMessage } from '../ColosseumWaveRun';
 import { colosseumStreams, isSpawnPointClearOfPlayer, planColosseumWave } from '../layout';
 import { colosseumRunState, DIRECT_SOL_RUN_STATE } from '../snapshot';
-import { COLOSSEUM_MODIFIER_CONFIRMED_EVENT } from '../waveTable';
+import { COLOSSEUM_MODIFIER_CONFIRMED_EVENT, SOL_CONTROL_DELAY_TICKS } from '../waveTable';
 import { CAPTURED_SOL_HANDOFFS, CAPTURED_WAVE_SOLARFLARE } from './fixtures/waveLayoutCapture';
 import {
   advanceTo,
@@ -1312,6 +1317,65 @@ describe('a run from wave 1 into Sol', () => {
     expect((opening.get(control + 3) ?? []).some((event) => event.type === 'overhead_text')).toBe(true);
     step(run, [30, 40]);
     expect(run.engine.didLastTickDiscardWalkTarget()).toBe(false);
+  });
+
+  it('fixes C at T0 and leaves the arrival to the encounter: Sol lands at C, cued once (5/5)', () => {
+    const run = startRun(11, 5);
+    confirmAndStart(run);
+    clearWave(run);
+    const t0 = confirmAndStart(run);
+    const control = runState(run).solControlTick!;
+    // Every capture's offsets are the encounter's, relative to C.
+    for (const handoff of CAPTURED_SOL_HANDOFFS) {
+      expect(handoff.control).toBe(SOL_CONTROL_DELAY_TICKS);
+      expect(
+        [handoff.jump, handoff.jumpMessage, handoff.relocate, handoff.throne].map((at) => at - handoff.control),
+      ).toEqual([SOL_ARRIVAL.jump, SOL_ARRIVAL.jumpMessage, SOL_ARRIVAL.relocate, SOL_ARRIVAL.throne]);
+    }
+    expect(control).toBe(t0 + SOL_CONTROL_DELAY_TICKS);
+    const events = advanceTo(run, control + 6);
+    const landings = [...events].flatMap(([tick, tickEvents]) =>
+      tickEvents
+        .filter(isEncounterVisualEvent)
+        .flatMap((event) => [
+          ...event.animations.filter((cue) => cue.clipId === SOL_LAND_CLIP).map((cue) => ({ tick, cue })),
+          ...event.graphics
+            .filter((cue) => cue.spotAnimId === COLOSSEUM_SPOTANIMS.solLand)
+            .map((cue) => ({ tick, cue })),
+        ]),
+    );
+    expect(landings).toEqual([
+      { tick: control, cue: { actorId: SOL_ACTOR_ID, clipId: SOL_LAND_CLIP, delayCycles: 0 } },
+      {
+        tick: control,
+        cue: {
+          spotAnimId: COLOSSEUM_SPOTANIMS.solLand,
+          target: { kind: 'attached', actorId: SOL_ACTOR_ID },
+          delayCycles: SOL_LAND_GRAPHIC_DELAY_CYCLES,
+          height: 0,
+        },
+      },
+    ]);
+    expect(
+      SOL_HEREDIT_RENDER_CONFIG.preloadNpcTypes?.find((type) => type.npcTypeId === SOL_NPC_ID)?.attackClips,
+    ).toMatchObject({
+      [SOL_LAND_CLIP]: COLOSSEUM_SEQS.sol.arenaLand,
+    });
+  });
+
+  it('cues no landing on a direct start', () => {
+    const run = startRun(12, 5);
+    const events = advanceTo(run, 10);
+    expect(run.world.getNpc(SOL_ACTOR_ID)).toBeTruthy();
+    const cued = [...events.values()]
+      .flat()
+      .filter(isEncounterVisualEvent)
+      .some(
+        (event) =>
+          event.animations.some((cue) => cue.clipId === SOL_LAND_CLIP) ||
+          event.graphics.some((cue) => cue.spotAnimId === COLOSSEUM_SPOTANIMS.solLand),
+      );
+    expect(cued).toBe(false);
   });
 
   it('wins on Sol death + 9 after the waves', () => {

@@ -518,6 +518,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     setSupplies: setEncounterSupplies,
     setLoadout: setEncounterLoadout,
     commitSetupLoadout,
+    keepLoadoutThroughReset,
   } = useEncounterEquipment(mechanicsConfigPerEncounter);
   // Stable, so the mechanics-change handler built on it keeps its identity across renders.
   const updateMechanicsConfigPerEncounter = useCallback(
@@ -574,6 +575,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     getEncounterInventory,
     getEncounterSupplies,
     commitSetupLoadout,
+    keepLoadoutThroughReset,
     isFullyLoaded,
     mechanicsConfigPerEncounter,
     modifiersPerEncounter,

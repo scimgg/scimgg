@@ -174,6 +174,8 @@ export class Projection3D implements Projection2D, Camera3D {
   /** The squares a ray may pick a tile in: the displayed encounter's arena block. */
   private pickableBlock: readonly MapSquareBlockEntry[] = ORIGIN_SQUARE_BLOCK;
   private scriptedCamera: ScriptedCameraPose | null = null;
+  /** A cutscene's shake of the orbit camera's eye this frame (world units), or null. */
+  private orbitShake: Vec3 | null = null;
   /** Lowest pitch nearby high ground currently forces, in fine units (1/256 JAU). */
   private terrainPitchFloor = 0;
 
@@ -184,12 +186,26 @@ export class Projection3D implements Projection2D, Camera3D {
     const sp = Math.sin(pitchRad);
     const sy = Math.sin(yawRad);
     const cy = Math.cos(yawRad);
+    const shake = this.orbitShake;
 
     return {
-      x: this.targetX + this.distance * cp * sy,
-      y: this.targetY - this.distance * cp * cy,
-      z: this.targetZ + this.distance * sp,
+      x: this.targetX + this.distance * cp * sy + (shake?.x ?? 0),
+      y: this.targetY - this.distance * cp * cy + (shake?.y ?? 0),
+      z: this.targetZ + this.distance * sp + (shake?.z ?? 0),
     };
+  }
+
+  /**
+   * Offset the orbit camera's eye for a cutscene's shake (the server's `cam_shake` on axes 0-2, which
+   * move the camera, not its angles), or clear it with null. The player's own angles, zoom and
+   * follow target are untouched, so clearing it returns exactly to their view.
+   */
+  setOrbitShake(offset: Vec3 | null): void {
+    const current = this.orbitShake;
+    if (current === offset) return;
+    if (current && offset && current.x === offset.x && current.y === offset.y && current.z === offset.z) return;
+    this.orbitShake = offset;
+    this.invalidateMatrixCache();
   }
 
   /**

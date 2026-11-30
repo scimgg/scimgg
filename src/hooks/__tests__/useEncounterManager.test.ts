@@ -40,6 +40,7 @@ function createProps(overrides: Partial<UseEncounterManagerParams> = {}): UseEnc
       inventory: getEncounterInventory(kind),
       supplies: getEncounterSupplies(kind),
     }),
+    keepLoadoutThroughReset: vi.fn(),
     attackStylePerCategory: {},
     bindingsRef: { current: null },
     cacheManagerRef: { current: createCacheManagerMock() },

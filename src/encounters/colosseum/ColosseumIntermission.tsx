@@ -25,6 +25,12 @@ const MOBILE_TILE_ICON_BOX = { maxWidth: 32, maxHeight: 32 } as const;
 const CHIP_ICON_BOX = { maxWidth: 18, maxHeight: 18 } as const;
 /** Under the Practice and Actions panes (SIDE_PANEL), which close first, and over a replay. */
 const ESC_INTERMISSION = ESC_PRIORITY.SIDE_PANEL - 5;
+/**
+ * The least sheet height that keeps the footer pinned under the scroller with the tile row and a
+ * line of detail still in view: the header (30), the tiles (68), one line (26) and the footer (57),
+ * with the borders. A shorter sheet (a 375x667 phone's 122px band) scrolls the footer with the rest.
+ */
+const PINNED_FOOTER_MIN_HEIGHT = 182;
 
 /**
  * Mount one instance per offer of one attempt, keyed by the attempt and the offer's wave as
@@ -204,6 +210,8 @@ export const ColosseumIntermission: React.FC<ColosseumIntermissionProps> = ({
         } as React.CSSProperties)
       : undefined;
   const layout = mobileLayout ? 'colosseum-intermission--mobile' : 'colosseum-intermission--center';
+  // A desktop scene always has the room; Mobile's sheet only where its band is tall enough.
+  const pinFooter = !sheetPlaced || sheetPlacement.maxHeight >= PINNED_FOOTER_MIN_HEIGHT;
 
   const confirm = () => {
     if (selected === null || pending) return;
@@ -345,7 +353,7 @@ export const ColosseumIntermission: React.FC<ColosseumIntermissionProps> = ({
 
   return (
     <section
-      className={`colosseum-intermission ${layout}${placed}`}
+      className={`colosseum-intermission ${layout}${placed}${pinFooter ? ' colosseum-intermission--pin-foot' : ''}`}
       style={placement}
       aria-label={label}
       onMouseDown={keepFocusOff}
@@ -357,8 +365,11 @@ export const ColosseumIntermission: React.FC<ColosseumIntermissionProps> = ({
         {!mobileLayout && hideButton}
       </header>
 
-      {/* The tiles and the other picks scroll together when the panel runs out of height (the Fixed
-          client's short scene, a short phone), so the wave, the detail line and Continue stay put. */}
+      {/* Everything under the header is one scroller, so the panel never outgrows the height it is
+          given (the Fixed client's short scene, the band between a short phone's minimap and its
+          chrome): nothing below it has a minimum the box cannot hold. Where it fits, nothing scrolls.
+          Where there is room the footer stays pinned to the scroller's foot; a short phone's sheet
+          scrolls it with the rest, so the tiles are never squeezed out by it. */}
       <div className="colosseum-intermission__scroll">
         <div className={`colosseum-intermission__offer${others.length > 0 ? ' has-others' : ''}`}>
           {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would restyle the row; the group only names the options. */}
@@ -433,58 +444,58 @@ export const ColosseumIntermission: React.FC<ColosseumIntermissionProps> = ({
             })}
           </div>
         )}
-      </div>
 
-      {/* The line holds the tallest description it can show, so pointing from one pick to another
+        {/* The line holds the tallest description it can show, so pointing from one pick to another
           never moves Continue: every candidate is laid out in the same cell, and only one shows. */}
-      <div className="colosseum-intermission__detail">
-        <p className="colosseum-intermission__detail-text" aria-live="polite">
-          {detail}
-        </p>
-        {choosable.map(({ id, tier }) => (
-          <p key={id} className="colosseum-intermission__detail-text is-sizer" aria-hidden="true">
-            {pickDetail(id, tier)}
+        <div className="colosseum-intermission__detail">
+          <p className="colosseum-intermission__detail-text" aria-live="polite">
+            {detail}
           </p>
-        ))}
-        {owned.map((modifier) => (
-          <p key={`owned-${modifier.id}`} className="colosseum-intermission__detail-text is-sizer" aria-hidden="true">
-            {ownedDetail(modifier)}
-          </p>
-        ))}
-      </div>
+          {choosable.map(({ id, tier }) => (
+            <p key={id} className="colosseum-intermission__detail-text is-sizer" aria-hidden="true">
+              {pickDetail(id, tier)}
+            </p>
+          ))}
+          {owned.map((modifier) => (
+            <p key={`owned-${modifier.id}`} className="colosseum-intermission__detail-text is-sizer" aria-hidden="true">
+              {ownedDetail(modifier)}
+            </p>
+          ))}
+        </div>
 
-      <footer className="colosseum-intermission__foot">
-        {mobileLayout && hideButton}
-        {owned.length > 0 ? (
-          <div className="colosseum-intermission__owned">
-            <span className="colosseum-intermission__owned-label" aria-hidden="true">
-              Owned
-            </span>
-            <ul aria-label="Owned modifiers">
-              {owned.map((modifier) => {
-                const { numeral } = colosseumModifierParts(modifier.id, modifier.tier);
-                return (
-                  <li
-                    key={modifier.id}
-                    className={`colosseum-owned${describedOwned?.id === modifier.id ? ' is-described' : ''}`}
-                    aria-label={ownedDescription(modifier)}
-                    onPointerEnter={pointOwned(modifier.id)}
-                    onPointerLeave={unpoint}
-                  >
-                    <span className="colosseum-owned__icon" aria-hidden="true">
-                      <ModifierIcon id={modifier.id} box={CHIP_ICON_BOX} />
-                    </span>
-                    {numeral && <span aria-hidden="true">{numeral}</span>}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ) : (
-          <p className="colosseum-intermission__owned colosseum-intermission__none">No modifiers yet</p>
-        )}
-        {continueButton}
-      </footer>
+        <footer className="colosseum-intermission__foot">
+          {mobileLayout && hideButton}
+          {owned.length > 0 ? (
+            <div className="colosseum-intermission__owned">
+              <span className="colosseum-intermission__owned-label" aria-hidden="true">
+                Owned
+              </span>
+              <ul aria-label="Owned modifiers">
+                {owned.map((modifier) => {
+                  const { numeral } = colosseumModifierParts(modifier.id, modifier.tier);
+                  return (
+                    <li
+                      key={modifier.id}
+                      className={`colosseum-owned${describedOwned?.id === modifier.id ? ' is-described' : ''}`}
+                      aria-label={ownedDescription(modifier)}
+                      onPointerEnter={pointOwned(modifier.id)}
+                      onPointerLeave={unpoint}
+                    >
+                      <span className="colosseum-owned__icon" aria-hidden="true">
+                        <ModifierIcon id={modifier.id} box={CHIP_ICON_BOX} />
+                      </span>
+                      {numeral && <span aria-hidden="true">{numeral}</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : (
+            <p className="colosseum-intermission__owned colosseum-intermission__none">No modifiers yet</p>
+          )}
+          {continueButton}
+        </footer>
+      </div>
     </section>
   );
 };
