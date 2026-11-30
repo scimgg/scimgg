@@ -13,6 +13,14 @@ const RECOIL_RING_IDS: ReadonlySet<number> = new Set([
   26762, // Ring of suffering (ri)
 ]);
 
+/**
+ * Ticks from a hit to its recoil, ordinarily: the next tick (private gameplay captures
+ * zulrah-packet-data-1.txt and zulrah-packet-data-2.txt, e.g. a hit of 24 on t242 and its 3 on t243). An
+ * encounter may hold a queued recoil later: Zulrah's dive holds one due from its sink to the next form's
+ * first turn, the captures' only exceptions (t273 to t279, t3036 to t3042; `ZulrahEncounter`).
+ */
+export const RECOIL_DELAY_TICKS = 1;
+
 export function wearsRecoilRing(player: PlayerActor): boolean {
   const ring = player.equipment.ring;
   return ring !== undefined && RECOIL_RING_IDS.has(ring);

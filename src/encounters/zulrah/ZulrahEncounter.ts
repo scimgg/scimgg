@@ -317,6 +317,7 @@ export class ZulrahEncounter implements Encounter {
         break;
       case 'active':
         if (this.isPhaseDone(actor, ctx.tick)) this.startDive(actor, ctx);
+        else if (actor && this.isPhaseDone(actor, ctx.tick + 1)) this.holdRecoilForDive(actor, ctx, ctx.tick + 1);
         break;
       case 'diving':
         if (phase.stageEndTick !== null && ctx.tick >= phase.stageEndTick) this.goUnderwater(ctx);
@@ -432,9 +433,25 @@ export class ZulrahEncounter implements Encounter {
     return landTick === diveTick(actor) ? heldUntil(landTick) : landTick;
   }
 
+  /**
+   * Recoil due on Zulrah from its sink tick S on is held, like an orb landing on the dive, to the next
+   * form's first turn (E+3), with its damage: private gameplay captures zulrah-packet-data-1.txt (a hit
+   * on the sink, t273, its recoil of 2 on t279) and zulrah-packet-data-2.txt (t3036, 3 on t3042), 2 of
+   * 2. Run at the end of S-1, so a recoil due on S (from a hit on S-1, not captured) is held before S's
+   * NPC band, and again on S, for the recoil of Zulrah's last hit, which lands on S at the latest and
+   * queues its recoil for S+1 before this runs. Zulrah makes no hit after S, so nothing is queued later.
+   */
+  private holdRecoilForDive(actor: NpcActor, ctx: EncounterContext, sinkTick: number): void {
+    const held = heldUntil(sinkTick);
+    for (const hit of ctx.world.pendingHits) {
+      if (hit.recoil === true && hit.targetId === actor.id) hit.impactTick = Math.max(hit.impactTick, held);
+    }
+  }
+
   private startDive(actor: NpcActor | null, ctx: EncounterContext): void {
     const diveEnd = ctx.tick + ZULRAH_DIVE_TICKS;
     if (actor) {
+      this.holdRecoilForDive(actor, ctx, ctx.tick);
       submergeNpc(actor, diveEnd + 1);
       emitEncounterVisual(ctx.tickEvents, {
         animations: [{ actorId: actor.id, clipId: 'dive', delayCycles: 0 }],

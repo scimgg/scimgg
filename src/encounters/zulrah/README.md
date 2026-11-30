@@ -29,5 +29,7 @@ Not simulated: the random out-of-pattern phases the wiki describes after the fir
 | [`../../npcs/zulrah/constants.ts`](../../npcs/zulrah/constants.ts) | Ids and mechanic constants, each with its source |
 
 Shared engine support it relies on: the island's second map square (the descriptor's `mapSquareOffsets`), hidden NPCs
-(`NpcActor.hidden`), a per-NPC hit cap (`incomingHitCap`), the `playerStunned` engine rule, and
+(`NpcActor.hidden`), a per-NPC hit cap (`incomingHitCap`, which the player's expected damage and max
+hit also follow), recoil (`CombatSystem.queueRecoil`), with environmental damage naming its recoil target
+(`EnvironmentalDamage.recoilTargetId`) so the tail recoils, the `playerStunned` engine rule, and
 venom-immune helms (`data/venomImmunity.ts`).

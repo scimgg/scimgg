@@ -440,6 +440,13 @@ export interface EnvironmentalDamage {
    * prayer dropping on the hit tick, with the lockout length set per attack.
    */
   disablesProtectionPrayersForTicks?: number;
+  /**
+   * The NPC a recoil ring reflects this damage onto, as for any NPC hit (`CombatSystem.queueRecoil`):
+   * set it only where the damage recoils (Zulrah's tail slam). It controls recoil, not attribution, so
+   * damage from a recoil-immune NPC leaves it unset (Bee Swarm stings). Absent, or naming an id that
+   * is not a registered, living NPC, nothing is reflected.
+   */
+  recoilTargetId?: ActorId;
 }
 
 export interface EncounterTickResult {

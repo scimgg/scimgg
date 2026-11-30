@@ -65,7 +65,9 @@ export interface EngineRunBootstrap {
 // Version 16: poison, venom and both immunities share one counter (`core/poison.ts`); 15 plays back only.
 // Version 17: each encounter's own replay epoch (`encounterVersion`) joins this one; recoil rings (#9)
 // changed shared combat under 16, so 16 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 17;
+// Version 18: recoil lands the tick after the hit, as a queued player hit, and a tail slam recoils; 17
+// plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 18;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;

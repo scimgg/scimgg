@@ -1,3 +1,4 @@
+import type { IncomingHitCap } from '../actors/NpcActor';
 import { visitDamageSpecOutcomes } from './damageSpecMass';
 import { collectFutureDependencies, dependencyKey } from './playerAttackProjectionDependencies';
 import type {
@@ -169,27 +170,25 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
   let procProbability = 0;
 
   const recordOutcome = (branch: Branch, outcome: HitOutcome): void => {
-    const appliedDamage = appliedPlayerHitDamage(
-      step.hit,
-      outcome.accuracySucceeded,
-      outcome.rolledDamage,
-      step.application,
+    const applied = capTargetHit(
+      appliedPlayerHitDamage(step.hit, outcome.accuracySucceeded, outcome.rolledDamage, step.application),
+      step.application.targetHitCap,
     );
     if (outcome.accuracySucceeded) {
       accuracyProbability += outcome.probability;
     }
     if (outcome.procActivated === true) procProbability += outcome.probability;
     expectedRolledDamage += outcome.probability * outcome.rolledDamage;
-    expectedAppliedDamage += outcome.probability * appliedDamage;
+    expectedAppliedDamage += outcome.probability * applied.expected;
     maximumRolledDamage = Math.max(maximumRolledDamage, outcome.rolledDamage);
-    maximumAppliedDamage = Math.max(maximumAppliedDamage, appliedDamage);
+    maximumAppliedDamage = Math.max(maximumAppliedDamage, applied.maximum);
 
     const nextBranch: Branch = {
       probability: outcome.probability,
       priorAccuracy: [...branch.priorAccuracy, outcome.accuracySucceeded],
       priorDamage: [...branch.priorDamage, outcome.rolledDamage],
       maximumRolledTotal: branch.maximumRolledTotal + outcome.rolledDamage,
-      maximumAppliedTotal: branch.maximumAppliedTotal + appliedDamage,
+      maximumAppliedTotal: branch.maximumAppliedTotal + applied.maximum,
       selectedBranch: branch.selectedBranch,
     };
     const key = dependencyKey(
@@ -299,6 +298,18 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
     },
     branches: [...nextBranches.values()],
   };
+}
+
+/**
+ * The target's hit cap, in `CombatSystem.applyDamage`'s order for a player's hit on an NPC: after the
+ * application multipliers and before the remaining-HP clamp, which the projection does not model
+ * (nor an NPC's protection prayer between them; Elysian mitigation is for player targets only). A
+ * capped hit is a uniform draw in `[min, max]` there, so here it contributes that draw's mean, and
+ * `max` at most, without reading any RNG.
+ */
+function capTargetHit(damage: number, cap: IncomingHitCap | undefined): { expected: number; maximum: number } {
+  if (cap === undefined || damage <= cap.above) return { expected: damage, maximum: damage };
+  return { expected: (cap.min + cap.max) / 2, maximum: cap.max };
 }
 
 function visitProcDamageOutcomes(proc: HitProcSpec, visit: (damage: number, probability: number) => void): void {

@@ -375,6 +375,32 @@ export const ZULRAH_CAPTURE_SNAKELING_DEATHS: readonly {
   { capture: 3, appears: 935, death: 988, removed: 990 },
 ];
 
+/**
+ * Recoil (a Ring of suffering) onto Zulrah: `floor(d/10)+1` splats on Zulrah the tick after each hit
+ * `d` on the player (`nextTick`), tail slams included (capture 1's t242, t249 and t549, and all of
+ * capture 2's). One due from a sink S splats with its damage on the next form's first turn, S+6 (E+3),
+ * instead (`heldAtSink`, both from Zulrah's last hit, on S).
+ */
+export const ZULRAH_CAPTURE_RECOIL = {
+  nextTick: [
+    { capture: 1, hit: 242, damage: 24, recoil: 3, tail: true },
+    { capture: 1, hit: 249, damage: 22, recoil: 3, tail: true },
+    { capture: 1, hit: 363, damage: 27, recoil: 3, tail: false },
+    { capture: 1, hit: 398, damage: 5, recoil: 1, tail: false },
+    { capture: 1, hit: 549, damage: 29, recoil: 3, tail: true },
+    { capture: 1, hit: 564, damage: 38, recoil: 4, tail: false },
+    { capture: 2, hit: 3008, damage: 26, recoil: 3, tail: true },
+    { capture: 2, hit: 3015, damage: 27, recoil: 3, tail: true },
+    { capture: 2, hit: 3119, damage: 24, recoil: 3, tail: true },
+    { capture: 2, hit: 3247, damage: 24, recoil: 3, tail: true },
+    { capture: 2, hit: 3254, damage: 28, recoil: 3, tail: true },
+  ],
+  heldAtSink: [
+    { capture: 1, hit: 273, damage: 14, sink: 273, splat: 279, recoil: 2 },
+    { capture: 2, hit: 3036, damage: 25, sink: 3036, splat: 3042, recoil: 3 },
+  ],
+} as const;
+
 /** A snakeling killed by recoil (capture 2): the hit on t3197, the death animation t3198, removed t3200. */
 export const ZULRAH_CAPTURE_SNAKELING_KILL = { hit: 3197, death: 3198, removed: 3200 } as const;
 

@@ -22,6 +22,7 @@ Paths: **N/** = `src/npcs/zulrah/`, **E/** = `src/encounters/zulrah/`.
 |---|---|---|---|
 | Opening: arrival to spawn | Rises on the fight's first tick | OBSERVATION | Z2: the player arrives on t2968 and Zulrah is added on t2973, 5 ticks later. One case |
 | Opening: attackable | 4 ticks after the rise; `ZULRAH_OPENING_RISE_TICKS` | OBSERVATION | Z2: the first click, at spawn + 4 (t2977), cast at once; earlier clicks are untested |
+| Recoil due on the sink tick | A recoil due on S, from Zulrah's hit on S−1, is held to E+3 with its damage, as one due after S is; `E/ZulrahEncounter.ts` `holdRecoilForDive` | POLICY | Both captured holds come from a hit on S (Z1 t273, its 2 on t279; Z2 t3036, its 3 on t3042). A capture of Zulrah hitting a ring-wearing player on S−1 |
 | Drawn between SINKFAST's end and the emerge | Hidden for that one tick; no capture removes the NPC | POLICY | Video of a dive |
 | Minimap dot and NPC markers on that tick | Still shown at the spot Zulrah sank from; only the model is hidden | UNVERIFIED (the project owner is not sure what the game shows) | Video of a dive with the minimap and RuneLite NPC indicators in view |
 | Turn gaps of 4 | Every turn 3 ticks apart | OBSERVATION | Z1 has three 4-tick gaps where the turn kind changes (attack t462 → barrage t466, barrage t319 → orb t323, orb t531 → stare t535), but 3 at t376 → t379. Z3's extra phase has one between two attacks (t855 → t859) and dived 4 ticks after its last attack (t868 → t872) |

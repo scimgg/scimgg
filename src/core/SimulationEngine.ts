@@ -4288,7 +4288,7 @@ export class SimulationEngine {
     // a hit, or log a second death.
     if (!this.player().alive) return;
     const hit = damage.accuracy === undefined || this.rollCombat() < damage.accuracy;
-    this.applyDamage(
+    const effectiveDamage = this.applyDamage(
       hit ? damage.baseDamage : 0,
       damage.attackType,
       damage.source,
@@ -4297,6 +4297,8 @@ export class SimulationEngine {
       damage.playerPosition,
     );
     if (!hit) return;
+    const recoilTarget = damage.recoilTargetId === undefined ? null : this.worldState.getNpc(damage.recoilTargetId);
+    if (recoilTarget) this.combatSystem.queueRecoil(this.worldState, recoilTarget, this.player(), effectiveDamage);
     const lockoutTicks = damage.disablesProtectionPrayersForTicks;
     if (damage.applyPoison !== undefined && this.player().alive) this.applyPoisonToPlayer(damage.applyPoison);
     if (lockoutTicks === undefined || !this.player().alive) return;
@@ -4312,7 +4314,7 @@ export class SimulationEngine {
     prayerReduction?: PrayerReduction,
     playerPosition?: Coordinate,
     hitsplatTypeOverride?: 'damage' | 'block' | 'poison' | 'venom',
-  ): void {
+  ): number {
     const player = this.player();
     let baseDamage = Math.max(0, Math.floor(resolveDamage(rawBaseDamage, this.rollCombat)));
     const rules = this.getEncounterRules();
@@ -4414,6 +4416,7 @@ export class SimulationEngine {
     });
 
     this.syncVitalsToStats();
+    return effectiveDamage;
   }
 
   private notifyEncounterPlayerDamageTaken(info: EncounterPlayerDamageInfo): void {

@@ -3,6 +3,14 @@ import { isNpcTargetable, type NpcActor } from '../../../core/actors/NpcActor';
 import { isImmuneToBurn } from '../../../core/combat/burnStacks';
 import { npcHitDelayFromEndTime } from '../../../core/combat/hitDelay';
 import {
+  type FirstPartyPlayerAttackInput,
+  planFirstPartyPlayerAttack,
+  projectFirstPartyPlayerAttack,
+  resolveFirstPartyPlayerAttack,
+} from '../../../core/combat/player/firstPartyPlayerAttack';
+import { resolvePlayerAttack } from '../../../core/combat/playerAttackResolution';
+import { RECOIL_DELAY_TICKS, recoilDamage } from '../../../core/combat/recoil';
+import {
   clearResolvedArenaConfigs,
   getArenaAllowUnboundedFallback,
   getArenaConfig,
@@ -14,6 +22,7 @@ import {
 } from '../../../core/constants';
 import type { NpcProjectileCue } from '../../../core/events/encounterVisual';
 import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
+import { isCoreEvent } from '../../../core/events/types';
 import { canReceiveNewAttack } from '../../../core/npcDeath';
 import { VENOM_THRESHOLD } from '../../../core/poison';
 import { mulberry32 } from '../../../core/rng';
@@ -51,6 +60,7 @@ import { createCollisionMap, getBoundsFromRegion } from '../../../rs/collision/W
 import { enqueueEnginePendingHit } from '../../../test/helpers/pendingHits';
 import { createEmptyStats } from '../../../types/equipmentStats';
 import { parseInventoryFromSetup } from '../../../types/inventory';
+import { createDefaultTimers } from '../../../types/playerState';
 import { type Coordinate, type MechanicsConfig, PrayerType } from '../../../types/simulation';
 import {
   cloudCenter,
@@ -63,6 +73,7 @@ import {
 } from '../clouds';
 import { zulrahIslandTiles } from '../constants';
 import {
+  ZULRAH_FORM_CHANGE_TICKS,
   ZULRAH_OPENING_PAUSE_TICKS,
   ZULRAH_OPENING_POSITION,
   ZULRAH_OPENING_RISE_TICKS,
@@ -93,6 +104,7 @@ import {
   ZULRAH_CAPTURE_OPENING,
   ZULRAH_CAPTURE_PHASE_ATTACKS,
   ZULRAH_CAPTURE_PROJECTILES,
+  ZULRAH_CAPTURE_RECOIL,
   ZULRAH_CAPTURE_SIGHT,
   ZULRAH_CAPTURE_SIGHT_GIVE_UP,
   ZULRAH_CAPTURE_SIGHT_RESUME,
@@ -504,6 +516,95 @@ describe('Zulrah damage cap', () => {
   it('still never deals more than the HP left', () => {
     expect(landHit(startRun(4), 90, 20)).toBe(20);
   });
+
+  describe("in the player's expected damage", () => {
+    /** A Soulreaper axe swing at 300 melee strength: max hit 75 (floor((132 x 364 + 320) / 640)). */
+    function swingAt(target: FirstPartyPlayerAttackInput['target']): FirstPartyPlayerAttackInput {
+      const level = { current: 99, max: 99 };
+      return {
+        player: {
+          stats: {
+            attack: level,
+            strength: level,
+            defence: level,
+            ranged: level,
+            magic: level,
+            prayer: level,
+            hitpoints: level,
+            agility: level,
+          },
+          equipment: { weapon: 28338 },
+          equipmentStats: { ...createEmptyStats(), attackSlash: 100, meleeStrength: 300 },
+          activePrayer: null,
+          boostPrayers: [PrayerType.Piety],
+          selectedAttackStyleIndex: 1,
+          combatTimers: createDefaultTimers(),
+        },
+        target,
+        formulaStyle: 'melee_slash',
+        resources: { kind: 'none', source: 'none' },
+        attackSpeedTicks: 5,
+        delivery: { style: 'melee', attackKind: 'melee_slash', impactDelayTicks: 1 },
+        application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+        manualCast: false,
+        isSpecialAttack: false,
+        standardAccuracyMode: 'single_roll',
+      };
+    }
+    const zulrahActor = () => {
+      const zulrah = startRun(3).zulrah();
+      if (!zulrah?.incomingHitCap) throw new Error('No capped Zulrah');
+      return zulrah;
+    };
+
+    it("counts a hit over 50 at the cap draw's mean and caps the max hit at 50", () => {
+      const zulrah = zulrahActor();
+      const capped = projectFirstPartyPlayerAttack(swingAt(zulrah));
+      const uncapped = projectFirstPartyPlayerAttack(swingAt({ ...zulrah, incomingHitCap: undefined }));
+      if (!capped || !uncapped) throw new Error('Expected projections');
+
+      expect(uncapped.maximumRolledDamagePerAttack).toBe(75);
+      expect(uncapped.maximumAppliedDamagePerAttack).toBe(75);
+      expect(capped.maximumRolledDamagePerAttack).toBe(75);
+      expect(capped.maximumAppliedDamagePerAttack).toBe(50);
+      expect(capped.maxHit).toBe(50);
+      // Rolls 0-75 (76 values) at accuracy p: each of 51-75 counts 47.5 instead of itself,
+      // sum(51..75) - 25 x 47.5 = 1575 - 1187.5 = 387.5 less per 76 accurate rolls.
+      expect(capped.accuracy).toBe(uncapped.accuracy);
+      expect(capped.expectedAppliedDamagePerAttack).toBeCloseTo(
+        uncapped.expectedAppliedDamagePerAttack - (capped.accuracy * 387.5) / 76,
+        10,
+      );
+      expect(capped.dps).toBeCloseTo(capped.expectedAppliedDamagePerAttack / 3, 10);
+    });
+
+    it('records that expectation on the swing without drawing any extra combat RNG', () => {
+      const zulrah = zulrahActor();
+      const counted = (seed: number) => {
+        const random = mulberry32(seed);
+        let draws = 0;
+        return {
+          random: () => {
+            draws += 1;
+            return random();
+          },
+          draws: () => draws,
+        };
+      };
+      for (const target of [zulrah, { ...zulrah, incomingHitCap: undefined }]) {
+        const plan = planFirstPartyPlayerAttack(swingAt(target));
+        if (plan?.kind !== 'ready') throw new Error('Expected a ready plan');
+        const swing = counted(11);
+        const rollOnly = counted(11);
+        const result = resolveFirstPartyPlayerAttack(plan, swing.random);
+        const rolled = resolvePlayerAttack(plan, rollOnly.random);
+
+        expect(swing.draws()).toBe(rollOnly.draws());
+        expect(result.hits.map((h) => h.damage)).toEqual(rolled.hits.map((h) => h.rolledDamage));
+        expect(result.expectedHit).toBe(projectFirstPartyPlayerAttack(swingAt(target))?.expectedAppliedDamagePerAttack);
+      }
+    });
+  });
 });
 
 describe('Zulrah death with its attacks in flight', () => {
@@ -561,6 +662,35 @@ describe('Zulrah death with its attacks in flight', () => {
       expect.objectContaining({ targetId: player.id, damage: hit.rolledDamage, attackKind: hit.attackKind }),
     );
   });
+
+  it('lands an attack released before a kill and revival, but reflects no recoil onto the revived Zulrah', () => {
+    const found = Array.from({ length: 10 }, (_, seed) => seed + 1)
+      .map(attackInFlight)
+      .find((result) => result !== null);
+    if (!found) throw new Error('No damaging Zulrah attack in flight');
+    const { run, player, zulrah, hit } = found;
+    run.engine.setEquipment({ ring: 2550 }); // Ring of recoil.
+
+    // The practice HP control: to 0 and back up, before the attack lands. A new life of the same actor.
+    expect(run.engine.setBossHp(0)).toBe(0);
+    expect(zulrah.alive).toBe(false);
+    expect(run.engine.setBossHp(250)).toBe(250);
+    expect(zulrah.alive).toBe(true);
+    expect(run.world.pendingHits).toContain(hit);
+
+    const events: { tick: number; targetId: string; damage: number }[] = [];
+    while (run.world.tick < hit.impactTick + 1) {
+      run.tick();
+      for (const event of run.engine.getLastTickEvents())
+        if (isCoreEvent(event, 'hit_applied')) events.push({ ...event, tick: run.world.tick });
+    }
+    expect(events).toContainEqual(
+      expect.objectContaining({ tick: hit.impactTick, targetId: player.id, damage: hit.rolledDamage }),
+    );
+    expect(events.filter((event) => event.targetId === zulrah.id)).toEqual([]);
+    expect(run.world.pendingHits.filter((pending) => pending.recoil === true)).toEqual([]);
+    expect(zulrah.vitals.hp).toBe(250);
+  });
 });
 
 describe('Zulrah magma tail', () => {
@@ -614,6 +744,27 @@ describe('Zulrah magma tail', () => {
     run.engine.advanceTick([stuckAt[0] + 4, stuckAt[1]] as Coordinate);
     expect(run.engine.wasLastTickStunned()).toBe(true);
     expect(run.world.getPlayer()?.position).toEqual(stuckAt);
+  });
+
+  it('lands the recoil of a tail slam the tick after it', () => {
+    const run = startRun(5, { zulrahClouds: false, zulrahSnakelings: false });
+    run.engine.setEquipment({ ring: 2550 }); // Ring of recoil.
+    const pending = runToStare(run);
+    const zulrah = run.zulrah();
+    if (!zulrah) throw new Error('No Zulrah');
+    while (run.world.tick < pending.landTick - 1) run.engine.advanceTick([...pending.target] as Coordinate);
+    const ticks: [number, string, number][] = [];
+    for (let i = 0; i < 2; i++) {
+      run.engine.advanceTick([...pending.target] as Coordinate);
+      for (const e of run.engine.getLastTickEvents())
+        if (isCoreEvent(e, 'hit_applied') && e.damage > 0)
+          ticks.push([run.world.tick - pending.landTick, e.targetId, e.damage]);
+    }
+    const slam = ticks.find(([, target]) => target === 'player');
+    expect(slam?.[0]).toBe(0);
+    expect(ticks.filter(([, target]) => target === zulrah.id)).toEqual([
+      [RECOIL_DELAY_TICKS, zulrah.id, recoilDamage(slam?.[2] ?? 0)],
+    ]);
   });
 
   it('lets a stunned player pray but not move or attack, and shows the stun graphic', () => {
@@ -1302,20 +1453,25 @@ describe('Zulrah snakelings', () => {
 
   describe('recoil', () => {
     const recoils = (run: Run) =>
-      (run.engine['damageHistory'] as { source: string; targetId: string; effectiveDamage: number }[]).filter(
-        (entry) => entry.source === 'PlayerAttack' && entry.targetId.startsWith('zulrah-snakeling-'),
-      );
+      (
+        run.engine['damageHistory'] as { tick: number; source: string; targetId: string; effectiveDamage: number }[]
+      ).filter((entry) => entry.source === 'PlayerAttack' && entry.targetId.startsWith('zulrah-snakeling-'));
 
     it.each([
       ['Ring of recoil', 2550],
       ['Ring of suffering (ri)', 20657],
-    ])('kills a snakeling that hits a player wearing a %s', (_name, ring) => {
+    ])('kills a snakeling that hits a player wearing a %s, the tick after its hit lands', (_name, ring) => {
       const run = runToFirstSnakelings(8);
       run.world.getPlayer()!.equipment.ring = ring;
       for (let i = 0; i < 20 && recoils(run).length === 0; i++) run.tick();
       const [recoil] = recoils(run);
       expect(recoil).toMatchObject({ effectiveDamage: 1 });
-      expect(run.world.getNpc(recoil!.targetId)?.alive ?? false).toBe(false);
+      const snakeling = run.world.getNpc(recoil!.targetId);
+      if (!snakeling || !snakelingDefinition.isActor(snakeling)) throw new Error('No snakeling');
+      expect(snakeling.alive).toBe(false);
+      // Melee lands on its attack tick, the magic bolt a tick later; the recoil a tick after either.
+      const landed = (snakeling.combat.lastAttackTick ?? -1) + (snakeling.state.style === 'magic' ? 1 : 0);
+      expect(recoil!.tick).toBe(landed + RECOIL_DELAY_TICKS);
     });
 
     it('reflects nothing off an uncharged ring of suffering', () => {
@@ -1796,6 +1952,84 @@ describe.each([
       .filter((r) => r.phaseInRotation === jadPhase && r.action === 'attack')
       .map((r) => r.projectiles[0]?.spotAnimId);
     expect(ids.slice(0, jad.length)).toEqual(jad);
+  });
+});
+
+describe('Zulrah recoil, against private gameplay captures zulrah-packet-data-1.txt and zulrah-packet-data-2.txt', () => {
+  const RING_OF_RECOIL = 2550;
+
+  /** Zulrah's splats from the tick after `from` through `to`, as [tick, amount]. */
+  function splatsOnZulrah(run: Run, zulrahId: string, to: number): [number, number][] {
+    const splats: [number, number][] = [];
+    while (run.world.tick < to) {
+      run.tick();
+      for (const e of run.engine.getLastTickEvents())
+        if (isCoreEvent(e, 'hitsplat_spawned') && e.targetId === zulrahId) splats.push([run.world.tick, e.amount]);
+    }
+    return splats;
+  }
+
+  /** A run pinned to rotation 1, the ring on, standing still until phase 2 dives; null if no hit landed on S. */
+  function runToSinkWithHit(seed: number) {
+    const run = startRun(seed, { zulrahClouds: false, zulrahSnakelings: false });
+    runToPhase(run, 2);
+    run.engine.setEquipment({ ring: RING_OF_RECOIL });
+    const zulrah = run.zulrah();
+    if (!zulrah) throw new Error('No Zulrah');
+    for (let i = 0; i < 60 && stateOf(run).stage !== 'diving'; i++) run.tick();
+    expect(stateOf(run).stage).toBe('diving');
+    const sink = run.world.tick;
+    const hit = run.engine
+      .getLastTickEvents()
+      .find((e) => isCoreEvent(e, 'hit_applied') && e.targetId === 'player' && e.damage > 0);
+    return { run, zulrah, sink, hit: hit && isCoreEvent(hit, 'hit_applied') ? hit : null };
+  }
+
+  it('matches the captured recoil: floor(d/10)+1, the tick after the hit, or on E+3 when due from the sink', () => {
+    for (const { damage, recoil } of [...ZULRAH_CAPTURE_RECOIL.nextTick, ...ZULRAH_CAPTURE_RECOIL.heldAtSink]) {
+      expect(recoilDamage(damage)).toBe(recoil);
+    }
+    expect(RECOIL_DELAY_TICKS).toBe(1);
+    for (const { sink, splat } of ZULRAH_CAPTURE_RECOIL.heldAtSink) {
+      expect(splat - sink).toBe(ZULRAH_FORM_CHANGE_TICKS + ZULRAH_SURFACE_PAUSE_TICKS);
+    }
+  });
+
+  it("holds the recoil of Zulrah's last hit, on S, to E+3, with its damage", () => {
+    const found = [5, 6, 7, 8, 9].map(runToSinkWithHit).find((result) => result.hit !== null);
+    if (!found?.hit) throw new Error('No damaging hit on the sink tick');
+    const { run, zulrah, sink, hit } = found;
+    const firstTurn = sink + ZULRAH_FORM_CHANGE_TICKS + ZULRAH_SURFACE_PAUSE_TICKS;
+    expect(splatsOnZulrah(run, zulrah.id, firstTurn + 2)).toEqual([[firstTurn, recoilDamage(hit.damage)]]);
+  });
+
+  it('holds a recoil due on S itself, from a hit on S-1, to E+3 as well', () => {
+    const { sink } = runToSinkWithHit(5);
+    // The same seed again, to S-2, then a recoil due on S.
+    const run = startRun(5, { zulrahClouds: false, zulrahSnakelings: false });
+    runToPhase(run, 2);
+    run.engine.setEquipment({ ring: RING_OF_RECOIL });
+    while (run.world.tick < sink - 2) run.tick();
+    const zulrah = run.zulrah();
+    if (!zulrah) throw new Error('No Zulrah');
+    enqueueEnginePendingHit(run.engine, {
+      sourceId: 'player',
+      targetId: zulrah.id,
+      style: 'typeless',
+      attackKind: 'typeless',
+      launchTick: sink - 1,
+      impactTick: sink,
+      rolledDamage: 4,
+      accuracySucceeded: true,
+      recoil: true,
+    });
+    const firstTurn = sink + ZULRAH_FORM_CHANGE_TICKS + ZULRAH_SURFACE_PAUSE_TICKS;
+    const splats = splatsOnZulrah(run, zulrah.id, firstTurn + 2);
+    expect(splats.filter(([tick]) => tick < firstTurn)).toEqual(
+      // Only the recoil of a hit on S-2, if any, lands before the sink.
+      splats.filter(([tick]) => tick < sink),
+    );
+    expect(splats.filter(([tick]) => tick >= sink)).toContainEqual([firstTurn, 4]);
   });
 });
 
