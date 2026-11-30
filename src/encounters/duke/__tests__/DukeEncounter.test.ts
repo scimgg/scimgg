@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ELYSIAN_SPIRIT_SHIELD_ID } from '../../../core/combat/elysian';
+import { planFirstPartyPlayerAttack } from '../../../core/combat/player/firstPartyPlayerAttack';
 import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../../core/constants';
 import { ReplayRecorder } from '../../../core/ReplayRecorder';
 import { SimulationEngine } from '../../../core/SimulationEngine';
@@ -235,6 +236,32 @@ describe('Awakened Duke', () => {
     expect(duke.vitals.hp).toBeLessThan(hpBeforeAttack);
     expect(engine.getState().specialAttack.energy).toBe(50);
     expect(duke.debuffs ?? {}).toEqual({});
+  });
+
+  // Duke blocks stat drains, so Division's damaging first hit leaves his Defence where it was and the
+  // second hit rolls against his full 316, not the 258 a drain of floor(465 / 8) would leave.
+  it("rolls Division's second hit at Duke's full Defence", () => {
+    const engine = createDukeRun();
+    engine.setEquipment({ weapon: 28922 }); // Tonalztics of Ralos
+    const player = engine['worldState'].getPlayer()!;
+    const duke = engine['worldState'].getNpc(WARDEN_ID)!;
+    const plan = planFirstPartyPlayerAttack({
+      player,
+      target: duke,
+      formulaStyle: 'ranged',
+      resources: { kind: 'none', source: 'none' },
+      attackSpeedTicks: 7,
+      delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 2 },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      manualCast: false,
+      isSpecialAttack: true,
+      standardAccuracyMode: 'single_roll',
+    });
+    if (plan?.kind !== 'ready') throw new Error('Expected a ready Division plan');
+    const second = plan.hits[1]?.accuracy;
+    if (second?.kind !== 'rollByDrainingPriorCount') throw new Error('Expected a drain-dependent second roll');
+
+    expect(second.chances[1]).toBe(second.chances[0]);
   });
 
   it.each(DUKE_HIT_SOUND_CAPTURES)('plays $hitSounds Duke hit cues for the Scythe swing on capture tick $tick', ({

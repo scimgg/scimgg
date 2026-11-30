@@ -29,9 +29,10 @@ export type AccuracySpec =
        * `priorHitIndices`. A hit drains when it is accurate and still deals damage once the swing's
        * multipliers apply (`appliedPlayerHitDamage`), which is when `CombatSystem` lands a damaging
        * post-hit drain. The roll happens at launch, so an encounter's impact-time hit rule
-       * (`resolveTargetHitDamage`, whose `blockStatDrains` also stops a drain) cannot be foreseen;
-       * no encounter sets one. For a swing whose earlier hits lower the target's Defence before this
-       * one rolls, which the Tonalztics of Ralos' Division does against an NPC.
+       * (`resolveTargetHitDamage`, whose `blockStatDrains` also stops a drain) cannot be foreseen:
+       * a target that blocks Defence drains also needs a `defenceDrainFloor` at its Defence, as
+       * Awakened Duke has. For a swing whose earlier hits lower the target's Defence before this one
+       * rolls, which the Tonalztics of Ralos' Division does against an NPC.
        */
       readonly kind: 'rollByDrainingPriorCount';
       readonly priorHitIndices: NonEmptyReadonlyArray<number>;
