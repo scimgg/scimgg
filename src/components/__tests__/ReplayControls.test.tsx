@@ -414,6 +414,27 @@ describe('ReplayControls', () => {
     expect(screen.getByRole('slider')).toHaveValue(String(finalIndex));
   });
 
+  it('lets a clip-editor seek supersede an unacknowledged tick seek', () => {
+    const trim = {
+      range: { startFrame: 0, endFrame: 11 },
+      onStart: vi.fn(),
+      onChange: vi.fn(),
+      onCancel: vi.fn(),
+      onPreview: vi.fn(),
+    };
+    const props = makeProps();
+    const { rerender } = render(<ReplayControls {...props} />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Replay tick' }), { target: { value: '3' } });
+    rerender(<ReplayControls {...props} trim={trim} />);
+    const end = screen.getByRole('textbox', { name: 'End' });
+    fireEvent.change(end, { target: { value: '3.6' } });
+    fireEvent.blur(end);
+    expect(props.onSeek).toHaveBeenLastCalledWith(6);
+    rerender(<ReplayControls {...props} replayFrameIndex={6} />);
+    expect(screen.getByRole('textbox', { name: 'Replay tick' })).toHaveValue('7');
+    expect(screen.getByRole('slider')).toHaveValue('6');
+  });
+
   it.each(['', '42', '44.5', '1000', '1e2'])('blocks invalid tick %s without seeking or adopting', (value) => {
     const props = makeProps({
       frameTicks: [40, 41, 45],
@@ -891,6 +912,24 @@ describe('ReplayControls', () => {
       expect(screen.queryByRole('button', { name: /Choose a wave$/ })).toBeNull();
     });
 
+    it("hides the waves while a clip is being trimmed, where the bar is the clip's", () => {
+      render(
+        <ReplayControls
+          {...waveProps({
+            trim: {
+              range: { startFrame: 0, endFrame: 39 },
+              onStart: vi.fn(),
+              onCancel: vi.fn(),
+              onChange: vi.fn(),
+              onPreview: vi.fn(),
+            },
+          })}
+        />,
+      );
+      expect(screen.queryByRole('button', { name: 'Previous wave' })).toBeNull();
+      expect(document.querySelector('.replay-wave-marks')).toBeNull();
+    });
+
     it('names the wave under the pointer on the rail, with its late tick when it has one', () => {
       render(<ReplayControls {...waveProps({ lateTicks: [{ frameIndex: 20, lateByMs: 90 }] })} />);
       const slider = screen.getByRole('slider', { name: 'Seek replay' });
@@ -999,6 +1038,28 @@ describe('ReplayControls', () => {
     );
   });
 
+  it('offers Clip only when the clip editor is wired, beside Exit rather than in the transport', () => {
+    const trim = { range: null, onStart: vi.fn(), onChange: vi.fn(), onCancel: vi.fn(), onPreview: vi.fn() };
+    const { container, rerender } = render(<ReplayControls {...makeProps()} />);
+    expect(screen.queryByRole('button', { name: 'Clip' })).toBeNull();
+
+    rerender(<ReplayControls {...makeProps({ trim })} />);
+    const clip = screen.getByRole('button', { name: 'Clip' });
+    expect(clip).toBeEnabled();
+    expect(clip.closest('.replay-utilities')).not.toBeNull();
+    expect(container.querySelector('.replay-transport')?.textContent).not.toContain('Clip');
+  });
+
+  it('gives Clip the game tooltip rather than a native title', () => {
+    const trim = { range: null, onStart: vi.fn(), onChange: vi.fn(), onCancel: vi.fn(), onPreview: vi.fn() };
+    render(<ReplayControls {...makeProps({ trim })} />);
+
+    // OS tooltip chrome never appears on this pixel-font surface.
+    const clip = screen.getByRole('button', { name: 'Clip' });
+    expect(clip).toHaveAttribute('data-tooltip-bound', 'true');
+    expect(clip).not.toHaveAttribute('title');
+  });
+
   it('names every icon-only control for assistive technology', () => {
     // Given: the compact bar, where every control renders as a bare glyph.
     render(<ReplayControls {...makeProps({ compact: true })} />);
@@ -1077,6 +1138,82 @@ describe('ReplayControls', () => {
       );
       // No native title: the note is the explanation.
       expect(container.querySelector('.replay-takeover-wrap')).not.toHaveAttribute('title');
+    });
+
+    describe('while a clip is edited', () => {
+      const trim = () => ({
+        range: { startFrame: 0, endFrame: 6 },
+        onStart: vi.fn(),
+        onChange: vi.fn(),
+        onCancel: vi.fn(),
+        onPreview: vi.fn(),
+      });
+      const options = () => screen.getByRole('button', { name: 'Clip options' });
+
+      it('keeps Cancel and Export in the row, and puts the clip’s options behind More', () => {
+        const { container } = render(
+          <ReplayControls
+            {...makeProps({
+              compact: true,
+              moreMenu: true,
+              exportAction: { onExport: vi.fn(), label: 'Export clip' },
+              trim: trim(),
+            })}
+          />,
+        );
+        expect(screen.queryByRole('button', { name: 'More replay actions' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Cancel clip' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Export clip' })).toHaveTextContent('Export');
+        expect(screen.queryByRole('button', { name: 'Replay cursor' })).toBeNull();
+
+        // The options stay mounted (the editor owns their state); the bar's class shows them.
+        expect(options()).toHaveAttribute('aria-expanded', 'false');
+        expect(container.querySelector('.replay-bar')).not.toHaveClass('replay-bar--more-open');
+        fireEvent.click(options());
+        expect(options()).toHaveAttribute('aria-expanded', 'true');
+        expect(container.querySelector('.replay-bar')).toHaveClass('replay-bar--more-open');
+        expect(screen.getByRole('textbox', { name: 'Start' })).toBeInTheDocument();
+      });
+
+      it('closes the options on Escape before Escape cancels the clip', () => {
+        const edit = trim();
+        render(<ReplayControls {...makeProps({ compact: true, moreMenu: true, trim: edit })} />);
+        fireEvent.click(options());
+        fireEvent.keyDown(document.body, { key: 'Escape' });
+        expect(options()).toHaveAttribute('aria-expanded', 'false');
+        expect(edit.onCancel).not.toHaveBeenCalled();
+        fireEvent.keyDown(document.body, { key: 'Escape' });
+        expect(edit.onCancel).toHaveBeenCalledOnce();
+      });
+
+      it('closes Clip options on Escape from an option, without moving focus', () => {
+        render(<ReplayControls {...makeProps({ compact: true, moreMenu: true, trim: trim() })} />);
+        fireEvent.click(options());
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Last 30s' }), { key: 'Escape' });
+        expect(options()).toHaveAttribute('aria-expanded', 'false');
+        expect(options()).not.toHaveFocus();
+      });
+
+      it('never opens either set on its own when editing starts or ends', () => {
+        const props = makeProps({ compact: true, moreMenu: true });
+        const edit = trim();
+        const { rerender } = render(<ReplayControls {...props} trim={{ ...edit, range: null }} />);
+        fireEvent.click(screen.getByRole('button', { name: 'More replay actions' }));
+        rerender(<ReplayControls {...props} trim={edit} />);
+        expect(options()).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(options());
+        rerender(<ReplayControls {...props} trim={{ ...edit, range: null }} />);
+        expect(screen.getByRole('button', { name: 'More replay actions' })).toHaveAttribute('aria-expanded', 'false');
+      });
+
+      it('moves no focus when editing ends', () => {
+        const props = makeProps({ compact: true, moreMenu: true });
+        const edit = trim();
+        const { rerender } = render(<ReplayControls {...props} trim={edit} />);
+        rerender(<ReplayControls {...props} trim={{ ...edit, range: null }} />);
+        expect(screen.queryByRole('button', { name: 'Clip' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'More replay actions' })).not.toHaveFocus();
+      });
     });
   });
 
@@ -1196,6 +1333,250 @@ describe('ReplayControls', () => {
       const statuses = screen.getAllByRole('status');
       expect(statuses).toHaveLength(1);
       expect(statuses[0]).toHaveTextContent(/could not be rendered/);
+    });
+  });
+
+  describe('clip editor', () => {
+    const CLIP = { startFrame: 2, endFrame: 5 };
+    const makeTrim = () => ({
+      range: CLIP,
+      onStart: vi.fn(),
+      onChange: vi.fn(),
+      onCancel: vi.fn(),
+      onPreview: vi.fn(),
+    });
+
+    it('opens from Clip in the normal bar without opening a dialog or exporting', () => {
+      const trim = { ...makeTrim(), range: null };
+      const onExport = vi.fn();
+      render(<ReplayControls {...makeProps({ trim, exportAction: { onExport, label: 'Export clip' } })} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Clip' }));
+      expect(trim.onStart).toHaveBeenCalledOnce();
+      expect(trim.onStart).toHaveBeenCalledWith();
+      expect(onExport).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('retains the transport and bounds its step and jump buttons to the selection', () => {
+      const onSeek = vi.fn();
+      render(<ReplayControls {...makeProps({ trim: makeTrim(), onSeek })} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Previous tick' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Next tick' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Jump to first tick' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Jump to last tick' }));
+      expect(onSeek.mock.calls).toEqual([[3], [5], [2], [5]]);
+      expect(screen.getByRole('button', { name: 'Play selection' }).closest('.replay-transport')).not.toBeNull();
+    });
+
+    it('bounds the transport keys to the selection, Home and End included', () => {
+      const onSeek = vi.fn();
+      const onJumpToStart = vi.fn();
+      const onJumpToEnd = vi.fn();
+      const onStepBack = vi.fn();
+      const onStepForward = vi.fn();
+      render(
+        <ReplayControls
+          {...makeProps({ trim: makeTrim(), onSeek, onJumpToStart, onJumpToEnd, onStepBack, onStepForward })}
+        />,
+      );
+      for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) fireEvent.keyDown(document.body, { key });
+      expect(onSeek.mock.calls).toEqual([[3], [5], [2], [5]]);
+      for (const whole of [onJumpToStart, onJumpToEnd, onStepBack, onStepForward]) expect(whole).not.toHaveBeenCalled();
+    });
+
+    it('moves no focus to Clip after the editor closes', () => {
+      const props = makeProps({ trim: makeTrim() });
+      const { rerender } = render(<ReplayControls {...props} />);
+      rerender(<ReplayControls {...props} trim={{ ...makeTrim(), range: null }} />);
+      expect(screen.getByRole('button', { name: 'Clip' })).not.toHaveFocus();
+    });
+
+    it.each([
+      { frame: 2, button: 'Previous tick', key: 'ArrowLeft' },
+      { frame: 5, button: 'Next tick', key: 'ArrowRight' },
+    ])('stops at the selected edge on frame $frame', ({ frame, button, key }) => {
+      const onSeek = vi.fn();
+      render(<ReplayControls {...makeProps({ trim: makeTrim(), replayFrameIndex: frame, onSeek })} />);
+      expect(screen.getByRole('button', { name: button })).toBeDisabled();
+      fireEvent.keyDown(document.body, { key });
+      expect(onSeek).toHaveBeenCalledWith(frame);
+    });
+
+    it('leaves Space on an action button to native activation instead of starting playback', () => {
+      const trim = makeTrim();
+      render(<ReplayControls {...makeProps({ trim })} />);
+      const accepted = fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel clip' }), { key: ' ' });
+      expect(accepted).toBe(true);
+      expect(trim.onPreview).not.toHaveBeenCalled();
+    });
+
+    it('plays the selection and cancels trimming without exiting the recording', () => {
+      const trim = makeTrim();
+      const onExitReplay = vi.fn();
+      render(<ReplayControls {...makeProps({ trim, onExitReplay })} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Play selection' }));
+      expect(trim.onPreview).toHaveBeenCalledWith(CLIP);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel clip' }));
+      expect(trim.onCancel).toHaveBeenCalledOnce();
+      expect(onExitReplay).not.toHaveBeenCalled();
+    });
+
+    it('hides the tick field, late ticks and Take over while a clip is edited', () => {
+      render(
+        <ReplayControls
+          {...makeProps({
+            trim: makeTrim(),
+            lateTicks: [{ frameIndex: 3, lateByMs: 120 }],
+            frameTicks: [...Array(12).keys()],
+          })}
+        />,
+      );
+      expect(screen.queryByRole('textbox', { name: 'Replay tick' })).toBeNull();
+      expect(screen.queryByRole('note')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Take over' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Exit replay' })).toBeNull();
+    });
+
+    it('crosses out Take Over and exposes the clip-specific hover explanation', async () => {
+      render(<ReplayControls {...makeProps({ takeOverUnavailableReason: 'mid-run-clip' })} />);
+      const button = screen.getByRole('button', { name: /Take over unavailable/ });
+      expect(button).toBeDisabled();
+      expect(button).toHaveClass('replay-action--takeover-struck');
+      expect(button.parentElement).not.toHaveAttribute('title');
+      fireEvent.pointerEnter(button.parentElement as HTMLElement, { pointerType: 'mouse' });
+      expect(await waitFor(() => screen.getByRole('tooltip'))).toHaveTextContent(
+        'Take over and Practice are unavailable for clips that start mid-fight.',
+      );
+      expect(screen.getByRole('status')).toHaveTextContent('Watch-only clip. Take over and Practice unavailable.');
+    });
+
+    it('serves Escape to the preview stop instead of exiting the replay', () => {
+      const onExitReplay = vi.fn();
+      const onStopClipPreview = vi.fn();
+      render(<ReplayControls {...makeProps({ onExitReplay, clipPreview: CLIP, onStopClipPreview })} />);
+
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+
+      expect(onStopClipPreview).toHaveBeenCalledTimes(1);
+      expect(onExitReplay).not.toHaveBeenCalled();
+    });
+
+    // The one hard rule of the preview: no key state may drop the viewer out of the
+    // replay the editor is working on.
+    it('never exits on Escape while previewing, even without a stop handler', () => {
+      const onExitReplay = vi.fn();
+      render(<ReplayControls {...makeProps({ onExitReplay, clipPreview: CLIP })} />);
+
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+
+      expect(onExitReplay).not.toHaveBeenCalled();
+    });
+
+    it('cancels the clip on Escape, and exits only when no clip is edited', () => {
+      const onExitReplay = vi.fn();
+      const trim = makeTrim();
+      const { rerender } = render(<ReplayControls {...makeProps({ onExitReplay, trim })} />);
+
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(trim.onCancel).toHaveBeenCalledOnce();
+      expect(onExitReplay).not.toHaveBeenCalled();
+
+      rerender(<ReplayControls {...makeProps({ onExitReplay })} />);
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onExitReplay).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps both handles on screen during playback and exports the selected range', () => {
+      const onExport = vi.fn();
+      render(
+        <ReplayControls
+          {...makeProps({
+            exportAction: { onExport, label: 'Export clip' },
+            trim: makeTrim(),
+            clipPreview: CLIP,
+            isPlaying: true,
+          })}
+        />,
+      );
+
+      expect(screen.queryByRole('button', { name: 'Clip' })).toBeNull();
+      expect(screen.getByRole('slider', { name: 'Clip start' })).toBeInTheDocument();
+      expect(screen.getByRole('slider', { name: 'Clip end' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Pause preview' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Export clip' }));
+      expect(onExport).toHaveBeenCalledWith(CLIP);
+    });
+
+    it("renames the way in after the host's action, with its icon and hint, and names its export", () => {
+      const exportAction = {
+        onExport: vi.fn(),
+        label: 'Send clip',
+        Icon: () => <svg data-testid="host-export-icon" />,
+        entry: { label: 'Send', hint: 'Choose a part to send' },
+      };
+      const props = makeProps({ exportAction });
+      const { rerender } = render(<ReplayControls {...props} trim={{ ...makeTrim(), range: null }} />);
+      // The bar's button that opens the editor takes the entry's name and hint, and the icon.
+      const open = screen.getByRole('button', { name: 'Send' });
+      expect(open.querySelector('[data-testid="host-export-icon"]')).not.toBeNull();
+      expect(open).toHaveAttribute('data-tooltip-bound', 'true');
+      expect(tooltipMocks.boundContents).toContainEqual({
+        lines: [{ spans: [{ text: 'Choose a part to send', color: '#e8dcc8' }] }],
+      });
+      expect(screen.queryByRole('button', { name: 'Clip' })).toBeNull();
+
+      rerender(<ReplayControls {...props} trim={makeTrim()} />);
+      const send = screen.getByRole('button', { name: 'Send clip' });
+      expect(send).toHaveTextContent(/^Send clip$/);
+      expect(send.querySelector('[data-testid="host-export-icon"]')).not.toBeNull();
+      fireEvent.click(send);
+      expect(exportAction.onExport).toHaveBeenCalledWith(CLIP);
+
+      rerender(<ReplayControls {...props} compact moreMenu trim={makeTrim()} />);
+      expect(screen.getByRole('button', { name: 'Send clip' })).toHaveTextContent(/^Send$/);
+    });
+
+    it('keeps Clip as the way in when the action is not renamed, and names its export by its label', () => {
+      const exportAction = {
+        onExport: vi.fn(),
+        label: 'Save clip',
+        Icon: () => <svg data-testid="host-export-icon" />,
+      };
+      const trim = makeTrim();
+      const { rerender } = render(<ReplayControls {...makeProps({ exportAction, trim: { ...trim, range: null } })} />);
+      const open = screen.getByRole('button', { name: 'Clip' });
+      expect(open.querySelector('[data-testid="host-export-icon"]')).toBeNull();
+      expect(tooltipMocks.boundContents).toContainEqual({
+        lines: [{ spans: [{ text: 'Choose a part of the replay to play on its own', color: '#e8dcc8' }] }],
+      });
+      rerender(<ReplayControls {...makeProps({ exportAction, trim })} />);
+      expect(screen.getByRole('button', { name: 'Save clip' })).toHaveTextContent(/^Save clip$/);
+      rerender(<ReplayControls {...makeProps({ compact: true, moreMenu: true, exportAction, trim })} />);
+      expect(screen.getByRole('button', { name: 'Save clip' })).toHaveTextContent(/^Save clip$/);
+      expect(screen.queryByRole('button', { name: /Export/ })).toBeNull();
+    });
+
+    it('offers no export when nothing can export, leaving selection and preview', () => {
+      render(<ReplayControls {...makeProps({ trim: makeTrim() })} />);
+
+      expect(screen.queryByRole('button', { name: 'Export clip' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Privacy' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Play selection' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Cancel clip' })).toBeEnabled();
+    });
+
+    it('keeps trim actions explicitly labeled in compact layouts', () => {
+      render(
+        <ReplayControls
+          {...makeProps({ compact: true, trim: makeTrim(), exportAction: { onExport: vi.fn(), label: 'Export clip' } })}
+        />,
+      );
+
+      expect(screen.getByRole('button', { name: 'Cancel clip' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Export clip' })).toBeEnabled();
+      expect(screen.getByText('Take over and Practice require the original start.')).toHaveClass(
+        'clip-takeover-note--unavailable',
+      );
     });
   });
 });

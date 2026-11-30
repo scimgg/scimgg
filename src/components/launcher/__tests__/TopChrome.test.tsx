@@ -1202,6 +1202,22 @@ describe('Escape, with what else is open', () => {
     expect(onExitReplay).toHaveBeenCalledOnce();
   });
 
+  it('closes Practice before a clip preview stops', () => {
+    const onStopClipPreview = vi.fn();
+    const onExitReplay = vi.fn();
+    renderReplayBar({ onExitReplay, onStopClipPreview, clipPreview: { startFrame: 2, endFrame: 5 } });
+    renderChrome({ replay: REPLAYING });
+    fireEvent.click(launcher('Practice'));
+
+    press();
+    expect(pane()).toBeNull();
+    expect(onStopClipPreview).not.toHaveBeenCalled();
+
+    press();
+    expect(onStopClipPreview).toHaveBeenCalledOnce();
+    expect(onExitReplay).not.toHaveBeenCalled();
+  });
+
   it('closes the menu over a replay without exiting it', () => {
     const onExitReplay = vi.fn();
     renderReplayBar({ onExitReplay });
