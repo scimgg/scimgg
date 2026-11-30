@@ -24,17 +24,22 @@ export interface LobbyEncounterCard {
   description: string;
 }
 
+// The statues form a flat arc over the north 144° of the lobby, about 35° apart around its
+// center (31.5, 25.5) so the default camera shows all five. West to east: Duke, Zuk, Yama,
+// Sol, Zulrah. Neighbouring statue centers are 7.2-7.3 tiles apart; each faces the center.
 export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = [
   {
     actorId: 'lobby-npc-0',
     npcTypeId: 7706, // TzKal-Zuk
-    position: [20, 30],
-    facingAngle: 1712,
+    // North-northwest, facing south-southeast.
+    position: [23, 34],
+    facingAngle: 1849,
     available: true,
   },
   {
     actorId: 'lobby-npc-1',
     npcTypeId: 14176,
+    // Due north at the end of the north pathway, facing south.
     position: [30, 36],
     facingAngle: 0,
     available: true,
@@ -42,25 +47,25 @@ export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = [
   {
     actorId: 'lobby-npc-2',
     npcTypeId: SOL_NPC_ID,
-    // Mirrors Zuk across the north pathway, facing the lobby center.
-    position: [40, 30],
-    facingAngle: 336,
+    // North-northeast, mirroring Zuk, facing south-southwest.
+    position: [37, 34],
+    facingAngle: 199,
     available: true,
   },
   {
     actorId: 'lobby-npc-3',
     npcTypeId: ZULRAH_RANGED_NPC_ID,
-    // Mirrors Sol across the lobby center's east-west line, on the south-east side, facing the center.
-    position: [40, 18],
-    facingAngle: 688,
+    // East-northeast, the east end of the arc, mirroring Duke, facing west-southwest.
+    position: [41, 28],
+    facingAngle: 398,
     available: true,
   },
   {
     actorId: 'lobby-npc-4',
     npcTypeId: DUKE_NPC_ID,
-    // Mirrors Zuk across the lobby center's east-west line, facing the lobby center.
-    position: [20, 18],
-    facingAngle: 1360,
+    // West-northwest, the west end of the arc, mirroring Zulrah, facing east-southeast.
+    position: [19, 28],
+    facingAngle: 1650,
     available: true,
   },
 ];
