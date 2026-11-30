@@ -1,8 +1,12 @@
 import { baseEncounterKind } from '../encounters/catalog';
 import type { TileMarker, TilePackPreset } from '../types/tileMarkers';
 
-/** A RuneLite `#AARRGGBB` marker, whose alpha is the BORDER's. */
-function rl(x: number, y: number, aarrggbb: string, label?: string): TileMarker {
+/**
+ * A RuneLite `#AARRGGBB` marker, whose alpha is the BORDER's. RuneLite's fill is
+ * a separate client-wide config that no export carries, so a pack that leans on
+ * it has to state one here or it arrives as an invisible border and nothing else.
+ */
+function rl(x: number, y: number, aarrggbb: string, label?: string, fillOpacity = 0): TileMarker {
   const hex = aarrggbb.startsWith('#') ? aarrggbb.slice(1) : aarrggbb;
   const alpha = parseInt(hex.slice(0, 2), 16);
   const rgb = hex.slice(2);
@@ -11,6 +15,7 @@ function rl(x: number, y: number, aarrggbb: string, label?: string): TileMarker 
     y,
     color: `#${rgb.toUpperCase()}`,
     opacity: Math.round((alpha / 255) * 100) / 100,
+    ...(fillOpacity > 0 ? { fillOpacity } : {}),
     ...(label ? { label } : {}),
   };
 }
@@ -20,6 +25,7 @@ const C = {
   DANGER: '#CCFF6B35', // Hot orange — danger zones, no-fly areas
   SAFE: '#CC00BFA5', // Teal — safe tiles, landing spots
   CYCLE: '#CCFFAB00', // Warm gold — primary numbered cycle tiles
+  SPECIAL: '#CCFF4081', // Hot pink — special mechanic tiles (orb handling, transition tiles)
   WAVE: '#CC9B59B6', // Soft purple — wave dodge, early wave positions
   REFERENCE: '#9990A4AE', // Muted gray — faint reference/reset markers
 } as const;
@@ -96,6 +102,95 @@ const YAMA_DONOFLY: TilePackPreset = {
 };
 
 /**
+ * "Gnomonofly" — Extended Monofly for solo, by Gnomonkey & Monoatomix, recolored onto `C`.
+ * Source: https://pastebin.com/MynMZqR9, demonstrated in the `link` video.
+ */
+const YAMA_GNOMONOFLY: TilePackPreset = {
+  id: 'yama_p3_gnomonofly',
+  name: 'Gnomonofly (Solo)',
+  description: 'Extended Monofly for solo: melee cycle plus orb handling (by Gnomonkey & Monoatomix)',
+  encounterKind: 'yama_p3',
+  link: 'https://www.youtube.com/watch?v=AyPfaq5Kvnk',
+  markers: [
+    // Main cycle tiles (black)
+    rl(30, 39, C.CYCLE), // Start/return position
+    rl(32, 33, C.CYCLE, '1'),
+    rl(33, 36, C.CYCLE, '2'),
+    rl(38, 31, C.CYCLE, '3'),
+    rl(29, 33, C.CYCLE, '4'),
+    rl(25, 31, C.CYCLE, '5'),
+    // Jelly tile (green) — transition tile between orb and cycle
+    rl(37, 34, C.SPECIAL, 'jelly'),
+    // Early wave tiles (dark purple)
+    rl(30, 35, C.WAVE),
+    rl(32, 35, C.WAVE),
+    // Orb handling tiles (cyan)
+    rl(32, 36, C.SPECIAL, '1'),
+    rl(32, 37, C.SPECIAL, '2'),
+    rl(30, 33, C.SPECIAL, '3 wait and ember here'),
+    rl(26, 28, C.SPECIAL, 'After 3rd ember'),
+    rl(30, 37, C.REFERENCE), // Return tile
+  ],
+};
+
+/** RuneLite's own default fill (50/255), which Godfly was authored against. */
+const GODFLY_FILL = 0.2;
+
+/**
+ * "Godfly" — RedEyeJedi's Phase 3 method. Source: the `link` video.
+ *
+ * The one pack kept in its author's own colors rather than remapped onto `C`.
+ * Godfly is entirely white and encodes its hierarchy in RuneLite border alpha
+ * instead of hue — a transparent `#00FFFFFF` for the lane it walks, a faint
+ * `#19FFFFFF` for the reference tiles. Every entry in `C` is opaque, so
+ * remapping flattens the pack into tiles that all read as equally important.
+ *
+ * Nothing here is visible without a non-zero fill: 24 of the 30 tiles have a
+ * fully transparent border.
+ */
+const YAMA_GODFLY: TilePackPreset = {
+  id: 'yama_p3_godfly',
+  name: 'Godfly',
+  description: 'RedEyeJedi P3 method: the two step tiles, the center lane, and reference tiles',
+  encounterKind: 'yama_p3',
+  link: 'https://www.youtube.com/watch?v=jQhK99clzaA',
+  markers: [
+    rl(31, 32, '#00FFFFFF', '1', GODFLY_FILL),
+    rl(32, 34, '#00FFFFFF', '2', GODFLY_FILL),
+
+    rl(30, 20, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 21, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 22, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 23, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 24, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 25, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 26, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 27, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 28, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 29, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 30, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 31, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 32, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 34, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 36, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 37, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(29, 38, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 38, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(31, 38, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 39, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 40, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(57, 46, '#00FFFFFF', undefined, GODFLY_FILL),
+
+    rl(30, 33, '#19FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 35, '#19FFFFFF', undefined, GODFLY_FILL),
+    rl(32, 35, '#19FFFFFF', undefined, GODFLY_FILL),
+    rl(37, 40, '#19FFFFFF', undefined, GODFLY_FILL),
+    rl(2, 47, '#19FFFFFF', undefined, GODFLY_FILL),
+    rl(2, 48, '#19FFFFFF', undefined, GODFLY_FILL),
+  ],
+};
+
+/**
  * "Yama Mage Contract" — OSRS Wiki Phase 3 mage strategy tile pack.
  * Tile module: https://oldschool.runescape.wiki/w/Module:Tile_markers/Yama_mage_contract.json
  */
@@ -139,7 +234,14 @@ const YAMA_WAVE_CROSS: TilePackPreset = {
   markers: [rl(30, 40, C.SAFE), rl(30, 38, C.WAVE), rl(30, 36, C.SAFE), rl(30, 34, C.WAVE)],
 };
 
-const YAMA_P3_PRESETS: TilePackPreset[] = [YAMA_DONOFLY, YAMA_NO_FLY, YAMA_MAGE_CONTRACT, YAMA_WAVE_CROSS];
+const YAMA_P3_PRESETS: TilePackPreset[] = [
+  YAMA_GNOMONOFLY,
+  YAMA_DONOFLY,
+  YAMA_NO_FLY,
+  YAMA_GODFLY,
+  YAMA_MAGE_CONTRACT,
+  YAMA_WAVE_CROSS,
+];
 
 /**
  * Inferno tiles as published by RuneMarkers (MIT; it and its tile credits are attributed in
