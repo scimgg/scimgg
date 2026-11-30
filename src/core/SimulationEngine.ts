@@ -13,7 +13,7 @@ import { applyMonsterStatOverrideToFormulaStats } from '../data/monsterData';
 import { hasPrayerRestorationEnhancement } from '../data/prayerRestoration';
 import { DEATH_CHARGE_SPELL, MARK_OF_DARKNESS_SPELL } from '../data/spellRunes';
 import { gracefulRegenBonusPercent } from '../data/weightReducingClothing';
-import { baseEncounterKind } from '../encounters/catalog';
+import { baseEncounterKind, encounterReplayVersion } from '../encounters/catalog';
 import type { ObjTypeLoader } from '../rs/config/objtype/ObjTypeLoader';
 import { SpotAnimID } from '../rs/config/spotanimtype/SpotAnimID';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
@@ -3812,6 +3812,7 @@ export class SimulationEngine {
    */
   public getRunConfig(): EngineRunConfig {
     const player = this.player();
+    const encounterVersion = encounterReplayVersion(this.encounter.kind);
     return {
       completionOwnership: this.completionOwnership,
       encounter: {
@@ -3820,6 +3821,8 @@ export class SimulationEngine {
       },
       bootstrap: {
         version: ENGINE_RUN_BOOTSTRAP_VERSION,
+        // A kind outside the catalog (a test fixture) has no epoch; omitted, its takeover is refused.
+        ...(encounterVersion === null ? {} : { encounterVersion }),
         startPosition: [...this.runStartPosition] as Coordinate,
         baseStats: cloneBaseStats(this.configuredStats),
         ...(this.startHp === undefined ? {} : { startHp: this.startHp }),

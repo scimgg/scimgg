@@ -119,7 +119,9 @@ describe('decodeLegacyPrayerState', () => {
     engine.advanceTick(engine.getState().playerPosition);
     const current = engine.getRunConfig();
     if (current.bootstrap === undefined) throw new TypeError('Expected a bootstrap');
-    const version14: EngineRunConfig = { ...current, bootstrap: { ...current.bootstrap, version: 14 } };
+    // As a version-14 engine wrote it: no encounter epoch either.
+    const { encounterVersion: _encounterVersion, ...opening } = current.bootstrap;
+    const version14: EngineRunConfig = { ...current, bootstrap: { ...opening, version: 14 } };
 
     const recorder = loadSlotRecording(engine.getState(), version14);
 
@@ -127,7 +129,7 @@ describe('decodeLegacyPrayerState', () => {
     expect(resolveRunBootstrap(recorder.exportData().runConfig)).toBeNull();
     expect(createSimulationEngineFromRunConfig(version14, null)).toBeNull();
     // The same run under this engine's version rebuilds.
-    expect(ENGINE_RUN_BOOTSTRAP_VERSION).toBe(16);
+    expect(current.bootstrap.version).toBe(ENGINE_RUN_BOOTSTRAP_VERSION);
     expect(createSimulationEngineFromRunConfig(current, null)?.getState().currentTick).toBe(0);
   });
 });

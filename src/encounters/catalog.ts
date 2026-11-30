@@ -40,6 +40,13 @@ export interface EncounterCatalogEntry {
    * encounter's scene.
    */
   readonly retiredKinds?: readonly RetiredEncounterKind[];
+  /**
+   * Replay epoch of this fight and its variants, a positive integer. Bump it when a change to this
+   * encounter alone can alter what its recorded inputs reconstruct: its older recordings then play
+   * back without takeover, while every other encounter's still take over. Shared rules bump
+   * `ENGINE_RUN_BOOTSTRAP_VERSION` instead. See docs/agent-reference.md#replay-compatibility.
+   */
+  readonly replayVersion: number;
 }
 
 export interface RetiredEncounterKind {
@@ -60,15 +67,16 @@ export const DUKE_KIND = 'duke';
 export const LEGACY_DUKE_KIND = 'duke_practice';
 
 export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
-  { kind: 'yama_p3', variantKinds: YAMA_VARIANT_KINDS, slug: 'yama', registered: true },
-  { kind: 'lobby', variantKinds: [], slug: null, registered: true },
-  { kind: 'sol_heredit', variantKinds: [], slug: 'sol-heredit', registered: true },
+  { kind: 'yama_p3', variantKinds: YAMA_VARIANT_KINDS, slug: 'yama', registered: true, replayVersion: 1 },
+  { kind: 'lobby', variantKinds: [], slug: null, registered: true, replayVersion: 1 },
+  { kind: 'sol_heredit', variantKinds: [], slug: 'sol-heredit', registered: true, replayVersion: 1 },
   {
     kind: 'inferno',
     variantKinds: [],
     slug: 'inferno',
     registered: true,
     retiredKinds: [{ kind: 'zuk', slug: 'zuk' }],
+    replayVersion: 1,
   },
   {
     kind: DUKE_KIND,
@@ -76,8 +84,9 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     slug: 'awakened-duke',
     registered: true,
     retiredKinds: [{ kind: LEGACY_DUKE_KIND }],
+    replayVersion: 1,
   },
-  { kind: 'zulrah', variantKinds: [], slug: 'zulrah', registered: true },
+  { kind: 'zulrah', variantKinds: [], slug: 'zulrah', registered: true, replayVersion: 1 },
 ];
 
 const ENTRY_BY_KIND: ReadonlyMap<string, EncounterCatalogEntry> = new Map(
@@ -138,6 +147,15 @@ export function isRetiredEncounterKind(kind: string): boolean {
 export function baseEncounterKind(kind: string): string {
   const canonical = canonicalEncounterKind(kind);
   return ENTRY_BY_KIND.get(canonical)?.kind ?? canonical;
+}
+
+/**
+ * The replay epoch a live kind records under: its base encounter's `replayVersion`, so a variant
+ * shares its parent's. Null for a retired or unknown kind, which is deliberately not resolved to
+ * the encounter that now owns it: its recordings were made by a different fight.
+ */
+export function encounterReplayVersion(kind: string): number | null {
+  return ENTRY_BY_KIND.get(kind)?.replayVersion ?? null;
 }
 
 /** Every kind the production simulation registry must carry: registered bases and their variants. */

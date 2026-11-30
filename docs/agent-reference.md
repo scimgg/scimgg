@@ -67,6 +67,32 @@ Documentation-only changes need link and content checks, not a build or test run
 
 For UI-only browser work, `/ui-harness.html` boots the real `App` without cache downloads or WebGL (e.g. `?encounter=yama_p3&tab=prayer&ticks=5&chrome=0`, or `./dev harness 'encounter=yama_p3&tab=prayer&ticks=5&chrome=0'` to start the dev server on it); see [`ui-harness.md`](./testing/ui-harness.md). It does not cover the scene, models, item names, tooltips, or context menus.
 
+## Replay Compatibility
+
+A recording always plays back from its frames. Taking it over rebuilds a live engine by re-simulating the recorded inputs, which is only sound if this build would reproduce the recorded fight. Each recording's bootstrap carries two epochs, and takeover is offered only when both match this build ([`engineRunConfig.ts`](../src/core/engineRunConfig.ts)); a mismatch keeps playback and refuses takeover.
+
+- **`ENGINE_RUN_BOOTSTRAP_VERSION`** (bootstrap `version`) covers shared simulation (the tick and queue model, `CombatSystem`, prayers, poison, movement), shared combat data, and what the bootstrap fields and recorded inputs mean. Bumping it refuses takeover for every encounter's older recordings.
+- **`replayVersion`** on a base row of [`catalog.ts`](../src/encounters/catalog.ts) (bootstrap `encounterVersion`) covers one encounter's own code and data. Variants share their base's: all Yama contracts use Yama's, and every Inferno wave, Zuk's included, uses the Inferno's. Bumping it refuses takeover for that encounter's older recordings only.
+
+Classify a change by what it can affect, not by which encounter it shipped for or how many tests fail:
+
+- An Inferno-only change to its wave schedule bumps the Inferno's `replayVersion`.
+- A change to recoil processing in the shared `CombatSystem` bumps the engine version, even when only one encounter's test wears the ring.
+- A new encounter starts at `replayVersion: 1` and needs no other bump.
+- A presentation-only change (rendering, sound, UI, overlays reading recorded state) needs no bump.
+- When the scope is uncertain, bump the engine version.
+
+Bumps are permanent: never lower or reuse a number, and add a line to the version history beside `ENGINE_RUN_BOOTSTRAP_VERSION` when bumping it.
+
+Encounter epochs start at engine version 17, and every recording before it plays back only. From 17, a bootstrap without a valid `encounterVersion` is refused rather than defaulted. Loading a recording never restamps its bootstrap, so an exported recording keeps the pair it was made under.
+
+`npx vitest run src/encounters/__tests__/replayCompatibility.test.ts` replays pinned scenarios for each encounter and compares a digest of the result against a reviewed baseline in [`replayCompatibilityDigests.ts`](../src/encounters/__tests__/fixtures/replayCompatibilityDigests.ts), keyed by the (engine, encounter) pair:
+
+- A digest that changes under an existing pair fails by design: the change alters what an existing recording reconstructs. Classify it as above and bump the owning epoch.
+- After bumping, add a reviewed baseline for the new pair. Never overwrite or delete an existing pair's baseline to make the test pass.
+- Green scenarios do not waive a bump. They sample a few fights; if the change can alter reconstruction elsewhere, bump anyway.
+- Anything outside this repository that stores or shares replays must carry both numbers unchanged.
+
 ## UI Rendering Safeguards
 
 ### LCD text

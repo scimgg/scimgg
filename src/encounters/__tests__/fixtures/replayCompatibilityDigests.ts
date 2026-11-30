@@ -1,0 +1,27 @@
+/**
+ * Reviewed behavior digests for `replayCompatibility.test.ts`, keyed by scenario and then by the
+ * replay epoch pair `engine=<ENGINE_RUN_BOOTSTRAP_VERSION>,<base encounter kind>=<replayVersion>`.
+ *
+ * Each entry records what one pinned run did under that pair, so a recording made under the pair
+ * reconstructs to that behavior. Add an entry only after reviewing the behavior change it records.
+ * Never edit or delete an existing entry: when recorded behavior changes, bump the epoch that owns
+ * the change and add the new pair beside the old one.
+ */
+export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  'lobby/walk-pray-and-drink': { 'engine=17,lobby=1': '5cf5d845' },
+  'inferno/wave1': { 'engine=17,inferno=1': '9208b313' },
+  'inferno/wave61': { 'engine=17,inferno=1': 'ba546cf1' },
+  'inferno/wave67-jad': { 'engine=17,inferno=1': '09f83926' },
+  'inferno/wave69': { 'engine=17,inferno=1': 'af6f9eca' },
+  'yama_p3/no-contract': { 'engine=17,yama_p3=1': '51f528fe' },
+  'yama_p3/divine-severance': { 'engine=17,yama_p3=1': '34ad0f2f' },
+  'yama_p3/forfeit-breath': { 'engine=17,yama_p3=1': '704eb408' },
+  'yama_p3/sensory-clouding': { 'engine=17,yama_p3=1': 'ab83b27c' },
+  'yama_p3/bloodied-blows': { 'engine=17,yama_p3=1': 'd3aa8b58' },
+  'yama_p3/glyphic-attenuation': { 'engine=17,yama_p3=1': '2072ed75' },
+  'sol_heredit/no-modifiers': { 'engine=17,sol_heredit=1': 'b891d3f8' },
+  'sol_heredit/colosseum-modifiers': { 'engine=17,sol_heredit=1': '6bf76cc7' },
+  'duke/feed-and-opening': { 'engine=17,duke=1': '8b346f41' },
+  'zulrah/rotation4-recoil-and-anti-venom': { 'engine=17,zulrah=1': '2ec7f8fb' },
+  'zulrah/rotation1-suffering-and-venom': { 'engine=17,zulrah=1': '2906dc52' },
+};

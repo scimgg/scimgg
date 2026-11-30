@@ -184,6 +184,8 @@ names may repeat, since two people can share one.
 - Keep each pull request to one change, and say where its numbers came from. The evidence standard
   above applies to every mechanic.
 - Update the encounter's facts, open questions and policy notes in the same pull request.
+- If the change can alter what a recording's inputs reconstruct, bump its replay version as
+  [Replay compatibility](./docs/agent-reference.md#replay-compatibility) describes.
 - Run the checks listed under [Building an encounter](#building-an-encounter) and say which you ran.
 - To review or try someone else's pull request, run it in the [sandbox](./docs/sandbox.md)
   (`./dev-sandbox --pr N`, `./dev-sandbox test --pr N`) rather than checking it out and running it
