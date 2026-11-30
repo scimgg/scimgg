@@ -16,6 +16,12 @@ export interface LobbyBossNpcDefinition {
   facingAngle: number;
   available?: boolean;
   displaySize?: number;
+  /**
+   * Model-space depth, in OSRS units below the model origin (model space is `+Y` down), past which
+   * the NPC's geometry is hidden in game. The statue stands on its plinth by its lowest geometry
+   * above this depth instead of its lowest geometry overall.
+   */
+  hiddenBelowModelY?: number;
 }
 
 export interface LobbyEncounterCard {
@@ -59,6 +65,10 @@ export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = [
     position: [41, 28],
     facingAngle: 398,
     available: true,
+    // Zulrah rises from water at its model origin. In its idle (seq 5070, pinned cache), its body
+    // reaches about 180 units below that, and a small near-black piece the water hides sits apart
+    // at about 565-660 units. Standing on that piece left the visible body about 2 tiles up.
+    hiddenBelowModelY: 384,
   },
   {
     actorId: 'lobby-npc-4',

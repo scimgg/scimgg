@@ -100,9 +100,10 @@ export function buildAmbientMotes(baseZ: number): EmbeddedMeshCommand[] {
   }
 
   // Per-boss mote budget. Looping this for EACH available boss (rather than
-  // splitting a fixed total round-robin) keeps every boss's cloud at full
-  // density no matter how many bosses are unlocked.
-  const MOTES_PER_BOSS = 175;
+  // splitting a fixed total round-robin) keeps every boss's cloud at the same
+  // density no matter how many bosses are unlocked; the budget and the motes'
+  // alpha are sized so five clouds stay calm together.
+  const MOTES_PER_BOSS = 100;
   for (const bossIndex of availableBossIndices) {
     const bossCenter = getLobbyBossCenter(bossIndex);
     const group = groups.get(bossIndex)!;
@@ -120,7 +121,7 @@ export function buildAmbientMotes(baseZ: number): EmbeddedMeshCommand[] {
       const size = 0.02 + sizeFrac ** 2.0 * 0.14;
       const spin = (((seed >> 14) & 511) / 511) * Math.PI * 2;
       const color = motePalette[seed % motePalette.length];
-      addOctahedron(group, x, y, z, size, color, 1.0, spin);
+      addOctahedron(group, x, y, z, size, color, 0.75, spin);
     }
   }
 

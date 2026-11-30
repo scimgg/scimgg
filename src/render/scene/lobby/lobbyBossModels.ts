@@ -56,8 +56,12 @@ interface PosedFootprint {
 /**
  * Measure one posed frame because rest-pose bounds omit animation and NpcType resize.
  * Use a thin ground-slab mean instead of the full silhouette so limbs do not shift the plinth anchor.
+ * Geometry deeper than `hiddenBelowY` (see `LobbyBossNpcDefinition`) is left out of both.
  */
-function measurePosedFootprint(commands: LobbyMeshCommand[] | null | undefined): PosedFootprint | null {
+function measurePosedFootprint(
+  commands: LobbyMeshCommand[] | null | undefined,
+  hiddenBelowY = Infinity,
+): PosedFootprint | null {
   if (!commands || commands.length === 0) return null;
 
   let topY = Infinity;
@@ -67,6 +71,7 @@ function measurePosedFootprint(commands: LobbyMeshCommand[] | null | undefined):
     if (!positions) continue;
     for (let i = 1; i < positions.length; i += 3) {
       const y = positions[i];
+      if (y > hiddenBelowY) continue;
       if (y < topY) topY = y;
       if (y > bottomY) bottomY = y;
     }
@@ -81,7 +86,7 @@ function measurePosedFootprint(commands: LobbyMeshCommand[] | null | undefined):
     const positions = command.positions;
     if (!positions) continue;
     for (let i = 0; i < positions.length; i += 3) {
-      if (positions[i + 1] < slabTop) continue;
+      if (positions[i + 1] < slabTop || positions[i + 1] > hiddenBelowY) continue;
       sumX += positions[i];
       sumZ += positions[i + 2];
       count++;
@@ -107,7 +112,7 @@ export function applyLobbyBossTransforms(
     const meshCommands = npcInstanceManager.getInstanceMeshCommands(actorId);
     let footprint = footprintCache.get(actorId);
     if (!footprint) {
-      footprint = measurePosedFootprint(meshCommands) ?? undefined;
+      footprint = measurePosedFootprint(meshCommands, boss.hiddenBelowModelY) ?? undefined;
       if (footprint) footprintCache.set(actorId, footprint);
     }
 

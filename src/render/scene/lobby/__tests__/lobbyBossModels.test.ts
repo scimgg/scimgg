@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LOBBY_BOSS_NPCS } from '../../../../encounters/lobby/metadata';
+import { ZULRAH_RANGED_NPC_ID } from '../../../../npcs/zulrah/constants';
 import { YAMA_NPC_ID } from '../../../../rs/model/NpcModelLoader';
 import { PRIMARY_NPC_ACTOR_ID } from '../../../npc/NpcInstanceManager';
 import { applyLobbyBossTransforms, type LobbyNpcInstanceManagerLike } from '../lobbyBossModels';
@@ -100,6 +101,28 @@ describe('applyLobbyBossTransforms', () => {
     const matrix = matrixFor(matrices, zuk);
     expect(toWorld(matrix, 0, bottomY, 0).z).toBeCloseTo(0, 6);
     expect(matrix[14]).toBeCloseTo(bottomY * pedestalScale(zuk, 7), 6);
+  });
+
+  it('stands Zulrah on its visible body, not on the hidden piece deep below its waterline', () => {
+    const zulrah = LOBBY_BOSS_NPCS.find((boss) => boss.npcTypeId === ZULRAH_RANGED_NPC_ID);
+    if (!zulrah?.hiddenBelowModelY) throw new Error('Zulrah needs a hiddenBelowModelY');
+    // Shaped like the cache model's idle: the body ends 180 units below the origin, and a small
+    // detached piece sits apart at 565-657 units.
+    const bodyBottomY = 180;
+    const body = meshFigure({ baseX: 10, baseZ: 20, bottomY: bodyBottomY })[0].positions;
+    const hiddenPiece = [-30, 565, -30, 30, 657, 40, 0, 600, 0];
+    const mesh = [{ meshId: 'zulrah', positions: new Float32Array([...body, ...hiddenPiece]) }];
+    const { manager, matrices } = makeManager({ [zulrah.npcTypeId]: 5 }, { [actorIdOf(zulrah)]: mesh });
+    applyLobbyBossTransforms(manager, new Map(), new Map());
+
+    expect(bodyBottomY).toBeLessThan(zulrah.hiddenBelowModelY);
+    expect(Math.min(...hiddenPiece.filter((_, i) => i % 3 === 1))).toBeGreaterThan(zulrah.hiddenBelowModelY);
+    const matrix = matrixFor(matrices, zulrah);
+    expect(toWorld(matrix, 10, bodyBottomY, 20)).toMatchObject({
+      x: expect.closeTo(pedestalCenter(zulrah).x, 4),
+      y: expect.closeTo(pedestalCenter(zulrah).y, 4),
+      z: expect.closeTo(0, 6),
+    });
   });
 
   it('plants the figure by its base, ignoring limbs held far off to one side', () => {

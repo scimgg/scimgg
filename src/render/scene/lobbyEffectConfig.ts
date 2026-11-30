@@ -35,8 +35,8 @@ export const LOBBY_EFFECT_METADATA: Record<string, LobbyEffectMeta> = {
   ambientHaze: { defaultAlpha: 0.2 },
   ambientMotes: { defaultAlpha: 0.1 },
   godRays: {
-    defaultAlpha: 0.675,
-    animatedAlpha: () => 0.675 + 0.075 * Math.sin((performance.now() / 1000) * 1.2),
+    defaultAlpha: 0.6,
+    animatedAlpha: () => 0.6 + 0.06 * Math.sin((performance.now() / 1000) * 1.2),
   },
   arenaFloorTiles: { defaultAlpha: 0.03 },
   starSpikes: { defaultAlpha: 0.05 },

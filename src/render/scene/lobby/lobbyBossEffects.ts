@@ -61,8 +61,8 @@ export function buildBossGroundEffects(baseZ: number): {
           const t1 = armOffset + ((s + 1) / 16) * 2.0;
           const wIn = 0.3 * (1.0 - (s / 16) * 0.5) + 0.05;
           const wOut = 0.3 * (1.0 - ((s + 1) / 16) * 0.5) + 0.05;
-          const aIn = 0.6 * (1.0 - (s / 16) * 0.5);
-          const aOut = 0.6 * (1.0 - ((s + 1) / 16) * 0.5);
+          const aIn = 0.42 * (1.0 - (s / 16) * 0.5);
+          const aOut = 0.42 * (1.0 - ((s + 1) / 16) * 0.5);
           addQuad(
             { x: cx + Math.cos(t0 - wIn) * rIn, y: cy + Math.sin(t0 - wIn) * rIn, z, c: coreColor, a: aIn },
             { x: cx + Math.cos(t0 + wIn) * rIn, y: cy + Math.sin(t0 + wIn) * rIn, z, c: coreColor, a: aIn },
@@ -82,8 +82,8 @@ export function buildBossGroundEffects(baseZ: number): {
           const t1 = armOffset + ((s + 1) / 20) * 2.5;
           const wIn = 0.2 * (1.0 - s / 20) + 0.05;
           const wOut = 0.2 * (1.0 - (s + 1) / 20) + 0.05;
-          const aIn = 0.4 * (1.0 - s / 20);
-          const aOut = 0.4 * (1.0 - (s + 1) / 20);
+          const aIn = 0.28 * (1.0 - s / 20);
+          const aOut = 0.28 * (1.0 - (s + 1) / 20);
           addQuad(
             { x: cx + Math.cos(t0 - wIn) * rIn, y: cy + Math.sin(t0 - wIn) * rIn, z: z + 0.001, c: midColor, a: aIn },
             { x: cx + Math.cos(t0 + wIn) * rIn, y: cy + Math.sin(t0 + wIn) * rIn, z: z + 0.001, c: midColor, a: aIn },
@@ -115,8 +115,8 @@ export function buildBossGroundEffects(baseZ: number): {
           const t1 = armOffset + ((s + 1) / 16) * 3.0;
           const wIn = 0.15 * (1.0 - s / 16) + 0.02;
           const wOut = 0.15 * (1.0 - (s + 1) / 16) + 0.02;
-          const aIn = 0.2 * (1.0 - s / 16);
-          const aOut = 0.2 * (1.0 - (s + 1) / 16);
+          const aIn = 0.14 * (1.0 - s / 16);
+          const aOut = 0.14 * (1.0 - (s + 1) / 16);
           addQuad(
             { x: cx + Math.cos(t0 - wIn) * rIn, y: cy + Math.sin(t0 - wIn) * rIn, z: z + 0.002, c: outerColor, a: aIn },
             { x: cx + Math.cos(t0 + wIn) * rIn, y: cy + Math.sin(t0 + wIn) * rIn, z: z + 0.002, c: outerColor, a: aIn },
@@ -351,7 +351,7 @@ export function buildGodRays(baseZ: number): EmbeddedMeshCommand[] {
       const idx: number[] = [];
       const vIdxRef = { v: 0 };
       const armCount = 3;
-      const particlesPerArm = 60;
+      const particlesPerArm = 40;
       const turns = 3.5;
       const zStart = baseZ + 1.0;
       const totalHeight = 10.0;
@@ -400,7 +400,7 @@ export function buildGodRays(baseZ: number): EmbeddedMeshCommand[] {
         ? [packHsl(0, 160, 50), packHsl(0, 128, 40), packHsl(0, 192, 60), packHsl(0, 140, 35)]
         : [packHsl(0, 0, 30), packHsl(0, 0, 25), packHsl(0, 0, 35), packHsl(0, 0, 22)];
 
-      for (let p = 0; p < 45; p++) {
+      for (let p = 0; p < 28; p++) {
         const theta = nextRand() * Math.PI * 2;
         const radius = 1.8 + Math.sqrt(nextRand()) * 1.8;
         const z = baseZ + 2.0 + nextRand() * 6.0;
@@ -449,7 +449,7 @@ export function buildGodRays(baseZ: number): EmbeddedMeshCommand[] {
       const idx: number[] = [];
       const vIdxRef = { v: 0 };
 
-      for (let p = 0; p < 30; p++) {
+      for (let p = 0; p < 18; p++) {
         const theta = nextRand() * Math.PI * 2;
         const radius = 2.5 + Math.sqrt(nextRand()) * 1.3;
         const z = baseZ + 5.0 + nextRand() * 7.0;
@@ -500,7 +500,7 @@ export function buildGodRays(baseZ: number): EmbeddedMeshCommand[] {
         ? [packHsl(0, 224, 150), packHsl(4, 224, 140), packHsl(0, 200, 160)]
         : [packHsl(0, 0, 75), packHsl(0, 0, 65), packHsl(0, 0, 80)];
 
-      for (let p = 0; p < 35; p++) {
+      for (let p = 0; p < 22; p++) {
         const theta = nextRand() * Math.PI * 2;
         const radius = 1.6 + nextRand() * 2.0;
         const z = baseZ + 0.5 + nextRand() * 5.0;
@@ -549,7 +549,7 @@ export function buildGodRays(baseZ: number): EmbeddedMeshCommand[] {
       const idx: number[] = [];
       const vIdxRef = { v: 0 };
 
-      for (let p = 0; p < 20; p++) {
+      for (let p = 0; p < 14; p++) {
         const theta = nextRand() * Math.PI * 2;
         const radius = 2.0 + nextRand() * 1.8;
         const z = baseZ + 0.3 + nextRand() * 2.0;
@@ -889,12 +889,14 @@ export function buildBossSpotlights(baseZ: number): EmbeddedMeshCommand[] {
     const baseZOff = baseZ + 0.12;
     const floorZ = baseZ + 0.015;
     const helixBaseZ = baseZ + 1.15;
+    // Five beams share the backdrop, so each stays slim and faint enough that they read as separate
+    // shafts of light rather than one red wash.
     const helixTopZ = baseZ + 10.8;
-    const topZ = baseZ + 15.5;
-    const canopyZ = baseZ + 18.0;
+    const topZ = baseZ + 14.0;
+    const canopyZ = baseZ + 16.0;
 
-    addShell(16, 0.26, 0.1, baseZOff, canopyZ, colCore, colHeart, 0.8, 0.5, 0.0, Math.PI / 16, 0.08, 0.22, 0.02);
-    addShell(18, 0.78, 0.34, baseZOff, topZ, colCrimson, colCore, 0.55, 0.25, 0.0, 0.0, 0.1, -0.16, 0.1);
+    addShell(16, 0.26, 0.1, baseZOff, canopyZ, colCore, colHeart, 0.62, 0.36, 0.0, Math.PI / 16, 0.08, 0.22, 0.02);
+    addShell(18, 0.78, 0.34, baseZOff, topZ, colCrimson, colCore, 0.4, 0.17, 0.0, 0.0, 0.1, -0.16, 0.1);
     addShell(
       20,
       1.38,
@@ -903,8 +905,8 @@ export function buildBossSpotlights(baseZ: number): EmbeddedMeshCommand[] {
       helixTopZ,
       colCrimson,
       colHelix,
-      0.38,
-      0.28,
+      0.24,
+      0.17,
       0.0,
       Math.PI / 20,
       0.12,
@@ -919,25 +921,25 @@ export function buildBossSpotlights(baseZ: number): EmbeddedMeshCommand[] {
       helixTopZ + 1.8,
       colHelix,
       colCore,
-      0.28,
-      0.18,
+      0.17,
+      0.11,
       0.0,
       Math.PI / 10,
       0.1,
       -0.28,
       0.18,
     );
-    addShell(28, 3.55, 1.58, baseZOff, topZ + 1.8, colWine, colBlood, 0.18, 0.08, 0.0, 0.0, 0.08, 0.18, 0.16);
+    addShell(28, 2.7, 1.4, baseZOff, topZ + 1.8, colWine, colBlood, 0.1, 0.045, 0.0, 0.0, 0.08, 0.18, 0.12);
     addShell(
       24,
-      2.8,
-      2.1,
+      2.3,
+      1.8,
       baseZ + 2.2,
       canopyZ,
       colBlood,
       colCrimson,
-      0.1,
-      0.06,
+      0.055,
+      0.03,
       0.0,
       Math.PI / 24,
       0.06,
@@ -970,22 +972,24 @@ export function buildBossSpotlights(baseZ: number): EmbeddedMeshCommand[] {
           y: center.y + Math.sin(angle - spread * 1.35) * outerR,
           z: baseZOff,
           c: colCrimson,
-          a: 0.22,
+          a: 0.13,
         },
         {
           x: center.x + Math.cos(angle + spread * 1.35) * outerR,
           y: center.y + Math.sin(angle + spread * 1.35) * outerR,
           z: baseZOff,
           c: colCrimson,
-          a: 0.22,
+          a: 0.13,
         },
       );
     }
 
-    addDisc(1.15, 24, floorZ, colGroundHot, 0.65, colCore, 0.12);
-    addRing(1.05, 2.35, 28, floorZ, colHelix, 0.2, colGroundHot, 0.0, Math.PI / 28);
-    addRing(1.55, 3.25, 32, floorZ, colCrimson, 0.14, colGroundOuter, 0.0, 0.0);
-    addDisc(4.1, 36, floorZ, colGroundOuter, 0.08, colWine, 0.0);
+    // The floor glow fades out within 3 tiles, so the pools of neighbouring statues (about 7.2 tiles
+    // apart) stay separate.
+    addDisc(1.15, 24, floorZ, colGroundHot, 0.48, colCore, 0.09);
+    addRing(1.05, 2.1, 28, floorZ, colHelix, 0.14, colGroundHot, 0.0, Math.PI / 28);
+    addRing(1.45, 2.6, 32, floorZ, colCrimson, 0.09, colGroundOuter, 0.0, 0.0);
+    addDisc(3.0, 36, floorZ, colGroundOuter, 0.05, colWine, 0.0);
 
     commands.push({
       kind: 'mesh3d',
