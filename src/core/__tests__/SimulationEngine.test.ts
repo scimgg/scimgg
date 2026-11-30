@@ -1988,7 +1988,7 @@ describe('SimulationEngine boost prayer conflicts', () => {
     const engine = engineWithSingleStats();
     engine.queueBoostPrayer(PrayerType.Chivalry);
     tick(engine);
-    const audio = { play: vi.fn(), preloadSounds: vi.fn().mockResolvedValue(undefined) };
+    const audio = { play: vi.fn() };
 
     new EventAudioPlayer(audio as unknown as AudioEngine, coreAudioRules).onEvents(
       [...engine.getLastTickEvents()],

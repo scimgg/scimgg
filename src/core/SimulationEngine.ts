@@ -13,7 +13,7 @@ import { applyMonsterStatOverrideToFormulaStats } from '../data/monsterData';
 import { hasPrayerRestorationEnhancement } from '../data/prayerRestoration';
 import { DEATH_CHARGE_SPELL, MARK_OF_DARKNESS_SPELL } from '../data/spellRunes';
 import { gracefulRegenBonusPercent } from '../data/weightReducingClothing';
-import { baseEncounterKind } from '../encounters/catalog';
+import { baseEncounterKind, encounterReplayVersion } from '../encounters/catalog';
 import type { ObjTypeLoader } from '../rs/config/objtype/ObjTypeLoader';
 import { SpotAnimID } from '../rs/config/spotanimtype/SpotAnimID';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
@@ -166,6 +166,7 @@ import {
   type EngineRunConfig,
   resolveRunBootstrap,
 } from './engineRunConfig';
+import { emitEncounterVisual } from './events/encounterVisual';
 import { type EmittableGameEvent, TickEvents } from './events/TickEvents';
 import type { EquipSoundKind, GameEvent, OverheadTextSegment } from './events/types';
 import {
@@ -470,6 +471,8 @@ export class SimulationEngine {
    * Cleared at the start of every advanced tick; see {@link didLastTickDiscardWalkTarget}.
    */
   private walkTargetDiscarded = false;
+  /** Whether the last advanced tick had the player stunned (`EncounterEngineRules.playerStunned`). */
+  private lastTickStunned = false;
   /** Run at the start of the next tick; see {@link queueEncounterCommand}. */
   private pendingEncounterCommands: EncounterCommand[] = [];
   private completionOwnership: EncounterCompletionOwnership = 'encounter-owned';
@@ -694,6 +697,11 @@ export class SimulationEngine {
     return this.walkTargetDiscarded;
   }
 
+  /** Whether the last advanced tick had the player stunned (`EncounterEngineRules.playerStunned`). */
+  public wasLastTickStunned(): boolean {
+    return this.lastTickStunned;
+  }
+
   private buildNpcDefinitionContext(): NpcDefinitionContext {
     return {
       tick: this.worldState.tick,
@@ -804,6 +812,7 @@ export class SimulationEngine {
       this.tickEvents.emit({ type: 'hitsplat_spawned', targetId: PLAYER_ACTOR_ID, ...splat });
     }
     if (result.gameMessage) this.tickEvents.emit({ type: 'game_message', kind: 'game', segments: result.gameMessage });
+    if (result.visual) emitEncounterVisual(this.tickEvents, result.visual);
 
     const fail = result.fail ?? null;
     if (fail && this.mechanicsConfig.infiniteStamina && fail === 'StaminaDepleted') return null;
@@ -1440,6 +1449,21 @@ export class SimulationEngine {
       this.pendingEquipmentSlotClicks = [];
       this.endPlayerInteraction();
     }
+    // A stunned player cannot move or attack, but can still pray, eat, drink and switch gear. The action
+    // lock already drops everything, so the stun is only read outside it.
+    const isStunnedNow = (): boolean =>
+      nextTick >= this.playerActionsUnlockTick &&
+      resolveDynamic(rules?.playerStunned, this.buildEngineContext()) === true;
+    let stunned = isStunnedNow();
+    this.lastTickStunned = stunned;
+    if (stunned) {
+      this.walkTargetDiscarded = true;
+      player.pendingInputOps = player.pendingInputOps.filter(
+        (op) => op.type !== 'attack_target' && op.type !== 'pickup_ground_item',
+      );
+      player.pendingItemPickup = null;
+      clearPlayerAttackIntent(player);
+    }
 
     // BAND 2 — INPUT. Every client op for this tick, in click order.
     this.processInputBand(nextTick);
@@ -1479,6 +1503,17 @@ export class SimulationEngine {
     this.processPlayerTimerBand(nextTick, previousTick, specEnergyAtTickStart);
     cancelBlockedPlayerAttack(player, this.worldState);
 
+    // A stun applied since the tick started (a hazard, an NPC turn, a hit from the player's queue)
+    // already blocks this tick's walk and attack, because all of those act before the player does.
+    // The prayer, food and gear inputs the input band ran this tick stand.
+    if (!stunned && isStunnedNow()) {
+      stunned = true;
+      this.lastTickStunned = true;
+      this.walkTargetDiscarded = true;
+      player.pendingItemPickup = null;
+      clearPlayerAttackIntent(player);
+    }
+
     // BAND 4 — PLAYER pre-move interaction. Runs before the step below because standing
     // on the tile is a precondition, not something this tick's step can satisfy: clicking a
     // pile you are already on takes one tick, walking to one takes the arrival tick plus one.
@@ -1493,7 +1528,7 @@ export class SimulationEngine {
     if (nextTick < this.playerMovementUnbindTick) this.walkTargetDiscarded = true;
     const attackNpc = player.attackTarget ? this.worldState.actors.get(player.attackTarget) : undefined;
     const interactionNpc = this.getNpcInteractionTarget(player);
-    // Locked, bound or teleported earlier this tick: the walk target is no longer the player's to follow.
+    // Locked, bound, stunned or teleported earlier this tick: the walk target is no longer the player's to follow.
     if (this.walkTargetDiscarded) {
       movementResult = { position: [...player.position] as Coordinate, stepTiles: [] };
     } else if (interactionNpc) {
@@ -3835,6 +3870,7 @@ export class SimulationEngine {
    */
   public getRunConfig(): EngineRunConfig {
     const player = this.player();
+    const encounterVersion = encounterReplayVersion(this.encounter.kind);
     return {
       completionOwnership: this.completionOwnership,
       encounter: {
@@ -3843,6 +3879,8 @@ export class SimulationEngine {
       },
       bootstrap: {
         version: ENGINE_RUN_BOOTSTRAP_VERSION,
+        // A kind outside the catalog (a test fixture) has no epoch; omitted, its takeover is refused.
+        ...(encounterVersion === null ? {} : { encounterVersion }),
         startPosition: [...this.runStartPosition] as Coordinate,
         baseStats: cloneBaseStats(this.configuredStats),
         ...(this.startHp === undefined ? {} : { startHp: this.startHp }),
@@ -4035,6 +4073,7 @@ export class SimulationEngine {
     this.playerActionsUnlockTick = Number.NEGATIVE_INFINITY;
     this.playerMovementUnbindTick = Number.NEGATIVE_INFINITY;
     this.walkTargetDiscarded = false;
+    this.lastTickStunned = false;
     this.pendingNpcDefeats = [];
     // A command queued against the old run must not land in the new one.
     this.pendingEncounterCommands = [];
@@ -4321,7 +4360,7 @@ export class SimulationEngine {
     // a hit, or log a second death.
     if (!this.player().alive) return;
     const hit = damage.accuracy === undefined || this.rollCombat() < damage.accuracy;
-    this.applyDamage(
+    const effectiveDamage = this.applyDamage(
       hit ? damage.baseDamage : 0,
       damage.attackType,
       damage.source,
@@ -4330,6 +4369,8 @@ export class SimulationEngine {
       damage.playerPosition,
     );
     if (!hit) return;
+    const recoilTarget = damage.recoilTargetId === undefined ? null : this.worldState.getNpc(damage.recoilTargetId);
+    if (recoilTarget) this.combatSystem.queueRecoil(this.worldState, recoilTarget, this.player(), effectiveDamage);
     const lockoutTicks = damage.disablesProtectionPrayersForTicks;
     if (damage.applyPoison !== undefined && this.player().alive) this.applyPoisonToPlayer(damage.applyPoison);
     if (lockoutTicks === undefined || !this.player().alive) return;
@@ -4345,7 +4386,7 @@ export class SimulationEngine {
     prayerReduction?: PrayerReduction,
     playerPosition?: Coordinate,
     hitsplatTypeOverride?: 'damage' | 'block' | 'poison' | 'venom',
-  ): void {
+  ): number {
     const player = this.player();
     let baseDamage = Math.max(0, Math.floor(resolveDamage(rawBaseDamage, this.rollCombat)));
     const rules = this.getEncounterRules();
@@ -4447,6 +4488,7 @@ export class SimulationEngine {
     });
 
     this.syncVitalsToStats();
+    return effectiveDamage;
   }
 
   private notifyEncounterPlayerDamageTaken(info: EncounterPlayerDamageInfo): void {

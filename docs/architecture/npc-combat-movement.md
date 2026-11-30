@@ -21,9 +21,26 @@ Movement stopping and NPC attacks share `hasNpcAttackReach`: non-overlapping foo
 configured reach, and target-to-attacker LOS. Overlapping combat targets instead cause one
 random cardinal escape attempt. Binds and the [Red-X][wiki-red-x] hold suppress this before it
 consumes randomness. The hold applies while the NPC is targeting the player, the player stands
-under its footprint, and the player has an active red-X interaction: an attack on any NPC that
-eating, equipping or drinking has not canceled, or a pending Take. It gates every movement
-path through `isNpcMovementSuppressed`; Warband NPCs opt out with `movesWithAttackerUnder`.
+under its footprint, and the player's current red-X interaction does not target another NPC. In
+the simulator that interaction is a pending Take, a pending talk-to, or else an attack (a manual
+cast included) that eating, equipping or drinking has not canceled. A Take is the newest of these
+(an attack or talk click clears it, and the UI drops the attack before queueing it), so it holds
+the NPC whatever the player attacked before. An attack or talk-to holds only its own target: an
+NPC the player stands under while attacking a different NPC is not held and steps off. A walk
+click ends every interaction. It gates every movement path through `isNpcMovementSuppressed`;
+Warband NPCs opt out with `movesWithAttackerUnder`.
+
+Sources: the [Wiki][wiki-red-x] describes the hold as any red-X interaction, such as clicking a
+dropped item, while in combat with the monster, and maintainer observation in game confirms that
+red-X actions not aimed at an NPC hold it. The exception for another NPC comes from the Wiki's
+"monster in question" ("have recently attacked said monster") and from the captures. In Fortis
+Colosseum B:2102 ([capture index][colosseum-captures]) the player stands under a serpent shaman
+that targets them and sends `opnpc2` on a javelin colossus, and the shaman steps west off them
+that tick (C:1686 is the same with a javelin colossus left by a player attacking a warband
+archer). In the Inferno, P t2858, t5128 and t8809 ([capture index][inferno-captures]) a Jal-ImKot
+resurfaces onto a player who stands still shooting a Jal-Xil (a Jal-Zek at t5128), and steps off
+at up+3. RSMod's [overlap branch][overlap] holds while the player has any interaction, other NPCs
+included, with a TODO that the rule has changed; the captures take precedence for that case.
 
 Immediately before each NPC's movement, after that actor's hit and timer stages, the engine
 samples footprint overlap with its live combat target. The sample is taken in that actor's turn,
@@ -146,3 +163,5 @@ these movement decisions. License notices for these references are in
 [wiki]: https://oldschool.runescape.wiki/w/Monster?oldid=15264774#Combat_features
 [wiki-pathfinding]: https://oldschool.runescape.wiki/w/Pathfinding?oldid=14947485#The_checkpoint_tiles_and_destination_tile
 [wiki-red-x]: https://oldschool.runescape.wiki/w/Red-X?oldid=15144408
+[colosseum-captures]: ../encounters/fortis-colosseum-facts-spec.md#sources
+[inferno-captures]: ../encounters/inferno-facts-spec.md

@@ -18,5 +18,6 @@ Closes #
 ## Confirmations
 
 - [ ] The encounter's facts, open questions and policy notes are updated, or this change does not affect them.
+- [ ] Replay impact: engine bump / encounter bump (name) / none (why).
 - [ ] No raw captures, game assets or personal data are included.
 - [ ] I have the right to license this under MIT, and it follows the [source rules](https://github.com/scimgg/scimgg/blob/main/CONTRIBUTING.md#source-rules).

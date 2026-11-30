@@ -168,6 +168,18 @@ describe('useAppHotkeys browser shortcut suppression', () => {
     });
   });
 
+  it('cancels close and new tab/window (Ctrl/Cmd+W, T, N) for an installed app window to honor', () => {
+    renderUseAppHotkeys();
+
+    act(() => {
+      expect(dispatchKeyDown({ key: 'w', ctrlKey: true })).toBe(true);
+      expect(dispatchKeyDown({ key: 'W', ctrlKey: true, shiftKey: true })).toBe(true);
+      expect(dispatchKeyDown({ key: 't', ctrlKey: true })).toBe(true);
+      expect(dispatchKeyDown({ key: 'n', ctrlKey: true })).toBe(true);
+      expect(dispatchKeyDown({ key: 'w', metaKey: true })).toBe(true);
+    });
+  });
+
   it('leaves clipboard, select-all, and hard-reload shortcuts alone', () => {
     renderUseAppHotkeys();
 

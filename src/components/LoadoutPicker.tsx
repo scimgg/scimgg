@@ -120,6 +120,11 @@ interface LoadoutPickerProps {
   status?: LoadoutStatus | null;
   /** The configurer keeps alternatives behind Change while the current gear stays visible. */
   presetsExpanded?: boolean;
+  /**
+   * A section shown open until closed by hand, beside the one holding the selection (the
+   * Colosseum's Waves or Sol Heredit, by start wave). Absent: sections follow the selection only.
+   */
+  defaultOpenSection?: string;
 }
 
 /**
@@ -137,6 +142,7 @@ export const LoadoutPicker: React.FC<LoadoutPickerProps> = ({
   draft,
   status,
   presetsExpanded = true,
+  defaultOpenSection,
 }) => {
   const listRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -145,8 +151,9 @@ export const LoadoutPicker: React.FC<LoadoutPickerProps> = ({
   const savedGroupId = `${idPrefix}-saved-group`;
   const [pendingDeleteKey, setPendingDeleteKey] = useState<string | null>(null);
   /**
-   * Sections opened or closed by hand, by name. A section with no entry follows the selection
-   * instead, which makes "closed by default" and "never folds the worn set away" one rule.
+   * Sections opened or closed by hand, by name. A section with no entry follows the selection and
+   * `defaultOpenSection` instead, which makes "closed by default" and "never folds the worn set
+   * away" one rule.
    */
   const [sectionOverrides, setSectionOverrides] = useState<Readonly<Record<string, boolean>>>({});
   const naming = draft?.naming === true;
@@ -175,6 +182,21 @@ export const LoadoutPicker: React.FC<LoadoutPickerProps> = ({
     if (selectedSection !== undefined && sectionOverrides[selectedSection] !== undefined) {
       const { [selectedSection]: _released, ...rest } = sectionOverrides;
       setSectionOverrides(rest);
+    }
+  }
+
+  // A new setup default is a change of subject too: the section it names is handed back to the
+  // default, so one closed by hand earlier reopens when the setup asks for it again. An updater,
+  // so it composes with a release by the selection rule above in the same render.
+  const [seenDefaultSection, setSeenDefaultSection] = useState(defaultOpenSection);
+  if (seenDefaultSection !== defaultOpenSection) {
+    setSeenDefaultSection(defaultOpenSection);
+    if (defaultOpenSection !== undefined) {
+      setSectionOverrides((current) => {
+        if (current[defaultOpenSection] === undefined) return current;
+        const { [defaultOpenSection]: _released, ...rest } = current;
+        return rest;
+      });
     }
   }
 
@@ -299,11 +321,14 @@ export const LoadoutPicker: React.FC<LoadoutPickerProps> = ({
       tiles,
       locked: blockedOptions.filter((opt) => opt.section === name),
       id: `${idPrefix}-section-${index}`,
-      expanded: sectionOverrides[name] ?? tiles.some((opt) => opt.key === selectedKey),
+      expanded: sectionOverrides[name] ?? (name === defaultOpenSection || tiles.some((opt) => opt.key === selectedKey)),
     };
   });
   const mainOptions = stockOptions.filter((opt) => opt.section === undefined);
   const mainBlockedOptions = blockedOptions.filter((opt) => opt.section === undefined);
+  // The Presets heading names the unsectioned sets. With every set filed in a section (the
+  // Colosseum's), it would head nothing and stack straight onto the section toggles.
+  const hasMainGroup = mainOptions.length > 0 || mainBlockedOptions.length > 0;
   // Owned rather than contained, so section headings and saved-tile deletes stay out of the
   // listbox's option-only hierarchy. Listed in the order they are drawn.
   const ownedGroupIds = [
@@ -433,9 +458,9 @@ export const LoadoutPicker: React.FC<LoadoutPickerProps> = ({
       )}
 
       <div ref={listRef} className="loadout-body" hidden={!presetsExpanded}>
-        <h3 className="loadout-group-heading">Presets</h3>
+        {hasMainGroup && <h3 className="loadout-group-heading">Presets</h3>}
         <div
-          className="loadout-list"
+          className={`loadout-list${hasMainGroup ? '' : ' loadout-list--empty'}`}
           role="listbox"
           aria-label="Equipment loadout presets"
           onKeyDown={onListKeyDown}

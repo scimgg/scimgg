@@ -304,6 +304,66 @@ describe('LoadoutPicker — named sections', () => {
   });
 });
 
+describe('LoadoutPicker — setup default section', () => {
+  /** Every set sectioned, as the Colosseum's are: the worn set in one, the setup's default in the other. */
+  const twoSections = [
+    { key: 'sol-max', name: 'Sol Max', iconItemIds: [22325], section: 'Sol Heredit' },
+    { key: 'waves-max', name: 'Waves Max', iconItemIds: [22324], section: 'Waves' },
+  ];
+  const toggle = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
+  const element = (defaultOpenSection?: string) => (
+    <LoadoutPicker
+      label="LOADOUT"
+      selectedKey="sol-max"
+      selectedLabel="Sol Max"
+      options={twoSections}
+      blockedOptions={[]}
+      onSelect={vi.fn()}
+      defaultOpenSection={defaultOpenSection}
+    />
+  );
+
+  it('opens the default section beside the one holding the worn set', () => {
+    render(element('Waves'));
+
+    expect(toggle('Waves')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('option', { name: 'Waves Max' })).toBeInTheDocument();
+    // The worn set's section is never folded away by the default naming another.
+    expect(toggle('Sol Heredit')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('drops the Presets heading when every set is in a section, keeping the listbox that owns them', () => {
+    render(element('Waves'));
+
+    expect(screen.queryByRole('heading', { name: 'Presets' })).toBeNull();
+    const owned = screen.getByRole('listbox').getAttribute('aria-owns')?.split(' ');
+    expect(owned).toEqual([
+      screen.getByRole('group', { name: 'Sol Heredit (1)' }).id,
+      screen.getByRole('group', { name: 'Waves (1)' }).id,
+    ]);
+  });
+
+  it('keeps every other section closed', () => {
+    render(element('Sol Heredit'));
+
+    expect(toggle('Sol Heredit')).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle('Waves')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('option', { name: 'Waves Max' })).toBeNull();
+  });
+
+  it('lets the player close the default, and reopens it when the setup names it again', () => {
+    const { rerender } = render(element('Waves'));
+    fireEvent.click(toggle('Waves'));
+    expect(toggle('Waves')).toHaveAttribute('aria-expanded', 'false');
+
+    // Another setup leaves the hand-closed section closed; naming it again hands it back.
+    rerender(element('Sol Heredit'));
+    expect(toggle('Waves')).toHaveAttribute('aria-expanded', 'false');
+    rerender(element('Waves'));
+    expect(toggle('Waves')).toHaveAttribute('aria-expanded', 'true');
+  });
+});
+
 describe('LoadoutPicker — gear-sprite strip', () => {
   it('reserves the same decorative selection mark for stock and saved tiles in both states', () => {
     const options = [

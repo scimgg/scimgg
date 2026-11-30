@@ -71,7 +71,6 @@ const SCROLLING_TEXT_BOXES: readonly (readonly [file: string, selector: string])
   ['components/launcher/TopChrome.css', '.launcher-pane__body'],
   ['tutorial/components/TutorialOverlay.css', '.tutorial-codex-body'],
   ['components/ModifiersModal.css', '.modifiers-modal-body'],
-  ['encounters/colosseum/ColosseumIntermission.css', '.colosseum-intermission__body'],
   ['encounters/colosseum/ColosseumIntermission.css', '.colosseum-intermission__scroll'],
   ['components/MobileToolWindow.css', '.osm-tools__practice-content'],
   ['components/MobileToolWindow.css', '.osm-tools__transport'],

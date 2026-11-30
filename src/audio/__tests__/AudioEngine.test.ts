@@ -81,7 +81,7 @@ describe('AudioEngine', () => {
 
     silent.play(2500, undefined, 'test:silent');
     silent.play(2500);
-    await silent.preloadSounds([2500, 2517]);
+    await Promise.all([silent.loadSound(2500), silent.loadSound(2517)]);
     await Promise.resolve();
 
     expect(fetchMock).not.toHaveBeenCalled();
@@ -195,6 +195,210 @@ describe('AudioEngine', () => {
     });
   });
 
+  describe('warmSounds', () => {
+    const buffer = { length: 4, numberOfChannels: 1 } as AudioBuffer;
+    let loads: number[];
+    let warmed: AudioEngine;
+    beforeEach(() => {
+      loads = [];
+      warmed = new AudioEngine(undefined, async (id) => {
+        loads.push(id);
+        return buffer;
+      });
+    });
+    afterEach(() => warmed.dispose());
+
+    it('loads in the background, the latest request first, each id once, without anyone awaiting it', async () => {
+      warmed.warmSounds([1, 2, 3]);
+      warmed.warmSounds([3, 4]);
+      expect(loads).toEqual([]);
+
+      await vi.waitFor(() => expect(loads).toHaveLength(4));
+      expect(loads).toEqual([3, 4, 1, 2]);
+      warmed.warmSounds([1, 4]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(loads).toHaveLength(4);
+      expect(warmed.getCacheStats()).toMatchObject({ retainedSounds: 4, decodeCount: 4 });
+    });
+
+    it('loads nothing while every game sound is muted, and resumes when one is audible', async () => {
+      warmed.setMasterVolume(0);
+      warmed.warmSounds([1, 2]);
+      warmed.setSfxVolume(0);
+      warmed.setAreaVolume(0);
+      warmed.setMasterVolume(1);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(loads).toEqual([]);
+
+      warmed.setAreaVolume(0.5);
+      await vi.waitFor(() => expect(loads).toEqual([1, 2]));
+    });
+
+    it('resumes when the sound-effect channel is turned back up', async () => {
+      warmed.setSfxVolume(0);
+      warmed.setAreaVolume(0);
+      warmed.warmSounds([1, 2]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(loads).toEqual([]);
+
+      warmed.setSfxVolume(0.5);
+      await vi.waitFor(() => expect(loads).toEqual([1, 2]));
+    });
+
+    it('still renders a cue on its first play when it is not warm yet', async () => {
+      warmed.setMasterVolume(0);
+      warmed.warmSounds([7]);
+      warmed.setMasterVolume(1);
+      warmed.play(8, { channel: 'sfx' }, 'test:cold');
+      expect(mockSource.start).not.toHaveBeenCalled();
+
+      await vi.waitFor(() => expect(mockSource.start).toHaveBeenCalledTimes(1));
+      expect(loads[0]).toBe(8);
+    });
+  });
+
+  describe('warm-up scheduling', () => {
+    const buffer = { length: 4, numberOfChannels: 1 } as AudioBuffer;
+    let loads: number[];
+    let idle: Array<(deadline: { timeRemaining(): number; didTimeout: boolean }) => void>;
+    let warmed: AudioEngine;
+    beforeEach(() => {
+      loads = [];
+      idle = [];
+      vi.stubGlobal('requestIdleCallback', (callback: (typeof idle)[number]) => idle.push(callback));
+      warmed = new AudioEngine(undefined, async (id) => {
+        loads.push(id);
+        return buffer;
+      });
+    });
+    afterEach(() => warmed.dispose());
+
+    const settle = async () => {
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    /** Runs the pending idle callback with `slots` checks of time left, then none. */
+    const runIdle = async (slots: number) => {
+      const callback = idle.shift();
+      expect(callback).toBeDefined();
+      let left = slots;
+      callback?.({ didTimeout: false, timeRemaining: () => (left-- > 0 ? 5 : 0) });
+      await settle();
+    };
+
+    it('renders only inside idle callbacks, as many as each has time for', async () => {
+      warmed.warmSounds([1, 2, 3]);
+      await settle();
+      expect(loads).toEqual([]);
+      expect(idle).toHaveLength(1);
+
+      await runIdle(1);
+      expect(loads).toEqual([1, 2]);
+      expect(idle).toHaveLength(1);
+      await runIdle(0);
+      expect(loads).toEqual([1, 2, 3]);
+      expect(idle).toHaveLength(0);
+    });
+
+    it('pauses while focus mutes the game, and resumes when focus returns', async () => {
+      warmed.warmSounds([1, 2]);
+      warmed.setFocusSuspended(true);
+      await runIdle(5);
+      expect(loads).toEqual([]);
+      expect(idle).toHaveLength(0);
+
+      warmed.warmSounds([3]);
+      await settle();
+      expect(idle).toHaveLength(0);
+
+      warmed.setFocusSuspended(false);
+      expect(idle).toHaveLength(1);
+      await runIdle(5);
+      expect(loads).toEqual([3, 1, 2]);
+    });
+
+    it('plays a cold cue without waiting for an idle callback', async () => {
+      warmed.play(9, { channel: 'sfx' }, 'test:cold');
+      await settle();
+      expect(loads).toEqual([9]);
+      expect(mockSource.start).toHaveBeenCalledTimes(1);
+      expect(idle).toHaveLength(0);
+    });
+
+    it('skips a sound the cache lacks and warms the rest', async () => {
+      const missing = new AudioEngine(undefined, async (id) => {
+        loads.push(id);
+        return id === 1 ? null : buffer;
+      });
+      missing.warmSounds([1, 2]);
+      await runIdle(5);
+      expect(loads).toEqual([1, 2]);
+      expect(missing.getCacheStats().retainedSounds).toBe(1);
+      missing.dispose();
+    });
+
+    it('stops at the first failed load, clearing the queue, and warms again on the next request', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      let cacheLoaded = false;
+      const failing = new AudioEngine(undefined, async (id) => {
+        loads.push(id);
+        if (!cacheLoaded) throw new Error('cache failed to load');
+        return buffer;
+      });
+      failing.warmSounds([1, 2, 3]);
+      await runIdle(5);
+      expect(loads).toEqual([1]);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(failing['warmQueue']).toEqual([]);
+      expect(idle).toHaveLength(0);
+
+      cacheLoaded = true;
+      failing.warmSounds([1, 2, 3]);
+      await runIdle(5);
+      expect(loads).toEqual([1, 1, 2, 3]);
+      expect(failing.getCacheStats().retainedSounds).toBe(3);
+      failing.dispose();
+    });
+  });
+
+  describe('cold cue timing', () => {
+    let now: number;
+    let finish: (buffer: AudioBuffer) => void;
+    let cold: AudioEngine;
+    beforeEach(() => {
+      now = 1000;
+      vi.spyOn(performance, 'now').mockImplementation(() => now);
+      cold = new AudioEngine(
+        undefined,
+        () =>
+          new Promise<AudioBuffer>((resolve) => {
+            finish = resolve;
+          }),
+      );
+    });
+    afterEach(() => cold.dispose());
+
+    /** The render takes `renderMs` on both clocks, then the buffer arrives. */
+    async function finishAfter(renderMs: number): Promise<void> {
+      now += renderMs;
+      mockContext.currentTime += renderMs / 1000;
+      finish({ length: 4, numberOfChannels: 1, duration: 1 } as AudioBuffer);
+      await vi.waitFor(() => expect(mockSource.start).toHaveBeenCalled());
+    }
+
+    it("keeps a delayed cue's start where its dispatch put it (Sol's 10046 beam, +90 cycles)", async () => {
+      cold.play(10046, { channel: 'sfx', delayMs: 1800 }, 'test:sol');
+      await finishAfter(54);
+      expect(mockSource.start.mock.calls[0][0]).toBeCloseTo(10 + 1.8, 6);
+    });
+
+    it('starts a cue at once when its render outlasted its delay', async () => {
+      cold.play(10046, { channel: 'sfx', delayMs: 20 }, 'test:late');
+      await finishAfter(54);
+      expect(mockSource.start).toHaveBeenCalledWith(10.054, 0);
+    });
+  });
+
   describe('lazy load on play', () => {
     beforeEach(() => {
       mockContext.decodeAudioData = vi.fn().mockResolvedValue({ length: 4, numberOfChannels: 1 } as AudioBuffer);
@@ -248,7 +452,7 @@ describe('AudioEngine', () => {
       await vi.waitFor(() => expect(engine.getCacheStats().pendingDecodes).toBe(0));
       engine.stopAll();
       engine.play(8143);
-      await engine.preloadSounds([8143, 8143]);
+      await Promise.all([engine.loadSound(8143), engine.loadSound(8143)]);
 
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(mockContext.decodeAudioData).not.toHaveBeenCalled();
@@ -672,6 +876,8 @@ describe('AudioEngine', () => {
     });
 
     it("keeps each shared-decode caller's volume, channel, delay and trigger", async () => {
+      // The load takes no time on the wall clock either, so each delay is kept whole.
+      vi.spyOn(performance, 'now').mockReturnValue(0);
       let finishDecode!: (value: AudioBuffer) => void;
       const decoded = new Promise<AudioBuffer>((resolve) => {
         finishDecode = resolve;
@@ -843,6 +1049,8 @@ describe('AudioEngine', () => {
       });
 
       it('protects scheduled and paused voices with a zero budget and resumes their exact remaining delay', async () => {
+        // The load takes no time on the wall clock either, so each delay is kept whole.
+        vi.spyOn(performance, 'now').mockReturnValue(0);
         engine.dispose();
         engine = new AudioEngine(0, decodeOnly);
         await playDecoded(200);

@@ -12,7 +12,7 @@ import {
   scheduleColossusAttack,
 } from './colossusReach';
 import { COLOSSEUM_SPOTANIMS, type ColosseumRelentlessRank } from './constants';
-import { withRelentlessDefence, withRelentlessPlan } from './relentless';
+import { applyRelentless } from './relentless';
 
 /**
  * Fortis Colosseum Shockwave Colossus: single-target magic, no ground cue (W-NPC "no special mechanics";
@@ -32,7 +32,12 @@ export const SHOCKWAVE_COLOSSUS_SEQS = {
 
 export const SHOCKWAVE_COLOSSUS_SPOTANIMS = {
   projectile: COLOSSEUM_SPOTANIMS.shockwaveProjectile, // A:2431
-  /** On the player, `delay` = the projectile's end; missing on ~14/63 casts (slot conflicts), never a cue. */
+  /**
+   * On the player at height 64, `delay` = the projectile's end (51/51 sent). Not sent on 12/63 casts, all landing 0;
+   * only A:2697 had another graphic in its slot (the seer's 131), and A:2662, A:2667, B:3268, B:3374 and C:2444 sent
+   * no other player graphic at all. UNRESOLVED, so it is drawn on every cast: the shaman's accurate-only rule would
+   * fit A and C, but B's two are under Relentless III, whose skipped accuracy roll shows every shaman impact there.
+   */
   impact: COLOSSEUM_SPOTANIMS.shockwaveImpact,
 } as const;
 const IMPACT_HEIGHT = 64;
@@ -86,11 +91,9 @@ export const shockwaveColossusDefinition = createNpcDefinition<ShockwaveColossus
     const player = context.world.getPlayer();
     if (!canNpcActThisTurn(actor, tick) || !canColossusLaunch(actor, player, tick)) return none;
     scheduleColossusAttack(actor, tick);
-    const { relentless } = actor.state;
     const attack = resolveAttackRequest({
       attacker: actor,
-      target: relentless === 0 ? player : withRelentlessDefence(player, relentless),
-      plan: relentless === 0 ? MAGIC_PLAN : withRelentlessPlan(MAGIC_PLAN, relentless),
+      ...applyRelentless(player, MAGIC_PLAN, actor.state.relentless),
       random: context.random,
     });
     if (attack === null) throw new TypeError(`Missing formula stats for ${actor.id}`);

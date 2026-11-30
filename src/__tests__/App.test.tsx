@@ -20,6 +20,7 @@ import type { RenderStatus } from '../render/core/renderer';
 import { ReplayPresentationStateSchema } from '../replay/format/presentationFormat';
 import * as replayCapture from '../replay/replayCapture';
 import { TUTORIAL_PROGRESS_KEY } from '../tutorial/persistence';
+import { createEmptyCombatSupplies } from '../types/encounterLoadout';
 import type { ReplayPracticeControls } from '../types/replayPractice';
 import { animationFrames } from '../util/animationFrames';
 import { DEVICE_MODE_STORAGE_KEY, resetDeviceModeForTests, setDeviceMode } from '../util/deviceMode';
@@ -647,6 +648,102 @@ describe('App preserves edited encounter loadouts', () => {
   }, 30000);
 });
 
+describe('App Colosseum loadout follows the start wave', () => {
+  const presets = EQUIPMENT_PRESETS.sol_heredit;
+
+  beforeEach(() => {
+    cacheBootstrapTestState.isFullyLoaded = true;
+    window.history.replaceState(null, '', '/');
+  });
+
+  afterEach(() => {
+    cacheBootstrapTestState.isFullyLoaded = false;
+    deleteSetting('osrs-encounter-equipment');
+    deleteSetting('osrs-custom-equipment-presets');
+    localStorage.removeItem('osrs-yama-settings');
+    window.history.replaceState(null, '', '/');
+    setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
+  });
+
+  function openConfigurer() {
+    render(<HarnessApp devHarness={{ onReady: () => {} }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Encounters' }));
+    fireEvent.click(screen.getByRole('button', { name: /Fortis Colosseum/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+  }
+  const worn = () => document.querySelector('.loadout-bar-value')?.textContent;
+  const setStartWave = (wave: string) =>
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Start wave' }), { target: { value: wave } });
+  const shelves = () =>
+    Array.from(document.querySelectorAll<HTMLElement>('.loadout-shelf-toggle'), (toggle) => [
+      toggle.textContent?.replace(/\s*\(\d+\)$/, '').trim(),
+      toggle.getAttribute('aria-expanded'),
+    ]);
+
+  it('swaps a shipped set for the start default, opening only its section', async () => {
+    saveSetting('osrs-encounter-equipment', {
+      sol_heredit: {
+        equipment: presets.budget.equipment,
+        inventory: presets.budget.inventory,
+        supplies: presets.budget.supplies,
+      },
+    });
+    openConfigurer();
+    expect(worn()).toBe('Budget (Tentacle)');
+
+    setStartWave('3');
+    await waitFor(() => expect(worn()).toBe('Max (Shadow)'));
+    expect(shelves()).toEqual([
+      ['Sol Heredit', 'false'],
+      ['Waves', 'true'],
+    ]);
+    setStartWave('7');
+    expect(worn()).toBe('Max (Shadow)');
+    setStartWave('12');
+    await waitFor(() => expect(worn()).toBe('Max (Scythe)'));
+  }, 30000);
+
+  it('keeps a selected saved preset through start wave changes', async () => {
+    const mine = { ...presets.max, equipment: { ...presets.max.equipment, ring: 28310 } };
+    const loadout = { equipment: mine.equipment, inventory: mine.inventory, supplies: mine.supplies };
+    saveSetting('osrs-encounter-equipment', { sol_heredit: loadout });
+    saveSetting('osrs-custom-equipment-presets', { sol_heredit: [{ id: 'mine', name: 'My set', loadout }] });
+    openConfigurer();
+    expect(worn()).toBe('My set');
+
+    setStartWave('3');
+    setStartWave('12');
+    expect(worn()).toBe('My set');
+    expect(loadSetting<Record<string, unknown>>('osrs-encounter-equipment')?.sol_heredit).toEqual(loadout);
+  }, 30000);
+
+  it('keeps the worn set through Reset to defaults and its Undo, which change no gear', async () => {
+    const budget = {
+      equipment: presets.budget.equipment,
+      inventory: presets.budget.inventory,
+      supplies: presets.budget.supplies,
+    };
+    saveSetting('osrs-encounter-equipment', { sol_heredit: budget });
+    localStorage.setItem(
+      'osrs-yama-settings',
+      JSON.stringify({ mechanicsConfigPerEncounter: { sol_heredit: { colosseumStartWave: '4' } } }),
+    );
+    const startWave = () =>
+      JSON.parse(localStorage.getItem('osrs-yama-settings') ?? '{}').mechanicsConfigPerEncounter?.sol_heredit
+        ?.colosseumStartWave;
+    openConfigurer();
+    expect(worn()).toBe('Budget (Tentacle)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    await waitFor(() => expect(startWave()).toBeUndefined());
+    expect(worn()).toBe('Budget (Tentacle)');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(startWave()).toBe('4'));
+    expect(worn()).toBe('Budget (Tentacle)');
+    expect(loadSetting<Record<string, unknown>>('osrs-encounter-equipment')?.sol_heredit).toEqual(budget);
+  }, 30000);
+});
+
 describe('App encounter modifier selection', () => {
   afterEach(() => {
     cacheBootstrapTestState.isFullyLoaded = false;
@@ -680,7 +777,7 @@ describe('App encounter modifier selection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
     await waitFor(() => expect(source.ref?.current?.sceneKind).toBe('encounter'));
     // The default, which follows the start wave until the player edits it.
-    expect(runModifiers()).toEqual({ modifiers: { blasphemy: 3 }, modifiersFollowSetup: true });
+    expect(runModifiers()).toEqual({ modifiersFollowSetup: true });
 
     openSolPicker();
     fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
@@ -727,7 +824,7 @@ describe('App encounter modifier selection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
     await waitFor(() => expect(storedSettings().modifiersPerEncounter).toEqual({}));
     fireEvent.click(screen.getByRole('button', { name: 'Start Encounter' }));
-    await waitFor(() => expect(runModifiers()).toEqual({ modifiers: { blasphemy: 3 }, modifiersFollowSetup: true }));
+    await waitFor(() => expect(runModifiers()).toEqual({ modifiersFollowSetup: true }));
   }, 30000);
 });
 
@@ -735,6 +832,8 @@ describe('App remembered encounter setup', () => {
   afterEach(() => {
     cacheBootstrapTestState.isFullyLoaded = false;
     localStorage.removeItem('osrs-yama-settings');
+    deleteSetting('osrs-encounter-equipment');
+    deleteSetting('osrs-custom-equipment-presets');
     window.history.replaceState(null, '', '/');
     setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
   });
@@ -800,6 +899,53 @@ describe('App remembered encounter setup', () => {
     // Saved as a setup pick would be, so a reload of the canonical address stays on wave 12.
     expect(storedMechanics()).toEqual({ sol_heredit: { ...solHeredit, colosseumStartWave: '12' } });
   }, 30000);
+
+  describe('the former /sol-heredit link from a saved wave 4', () => {
+    const presets = EQUIPMENT_PRESETS.sol_heredit;
+    const loadoutOf = (key: string) => ({
+      equipment: presets[key].equipment,
+      inventory: presets[key].inventory,
+      supplies: presets[key].supplies ?? createEmptyCombatSupplies(),
+    });
+    const storedLoadout = () => loadSetting<Record<string, unknown>>('osrs-encounter-equipment')?.sol_heredit;
+
+    it.each([
+      // Nothing saved: the destination's default, Max (Scythe).
+      { worn: undefined, own: false, expected: 'max', stored: undefined },
+      // The waves' default, a shipped set: it moves with the setup, saved.
+      { worn: 'waves_max', own: false, expected: 'max', stored: 'max' },
+      // The same set saved as the player's own: never switched.
+      { worn: 'waves_max', own: true, expected: 'waves_max', stored: 'waves_max' },
+    ])('starts the engine in the gear of the setup it enters (worn $worn, own $own)', async ({
+      worn,
+      own,
+      expected,
+      stored,
+    }) => {
+      cacheBootstrapTestState.isFullyLoaded = true;
+      localStorage.setItem(
+        'osrs-yama-settings',
+        JSON.stringify({ mechanicsConfigPerEncounter: { sol_heredit: { colosseumStartWave: '4' } } }),
+      );
+      if (worn) saveSetting('osrs-encounter-equipment', { sol_heredit: loadoutOf(worn) });
+      if (own) {
+        saveSetting('osrs-custom-equipment-presets', {
+          sol_heredit: [{ id: 'mine', name: 'My set', loadout: loadoutOf(worn ?? '') }],
+        });
+      }
+      window.history.replaceState(null, '', '/sol-heredit/');
+      const harness = renderHarness();
+
+      await waitFor(() => expect(harness().sceneKind).toBe('encounter'));
+      expect(harness().engine.getState().mechanicsConfig).toMatchObject({ colosseumStartWave: '12' });
+      // The engine opens in it, and the recording starts from it: no other set first.
+      expect(harness().engine.playerEquipment).toEqual(presets[expected].equipment);
+      expect(harness().engine.getRunConfig().bootstrap?.equipment).toEqual(presets[expected].equipment);
+      expect(storedLoadout()).toEqual(stored === undefined ? undefined : loadoutOf(stored));
+      await act(async () => harness().reset());
+      expect(harness().engine.playerEquipment).toEqual(presets[expected].equipment);
+    }, 30000);
+  });
 
   it("applies a setup link over the saved Inferno options, and its notice's Undo puts them back", async () => {
     cacheBootstrapTestState.isFullyLoaded = true;

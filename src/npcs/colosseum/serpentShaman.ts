@@ -14,7 +14,7 @@ import { getMonsterFormulaStats, getMonsterHp } from '../../data/monsterData';
 import type { Coordinate } from '../../types/simulation';
 import { actorVisualTarget, npcProjectileSource } from '../projectileCue';
 import { COLOSSEUM_SPOTANIMS, type ColosseumRelentlessRank } from './constants';
-import { withRelentlessDefence, withRelentlessPlan } from './relentless';
+import { applyRelentless } from './relentless';
 
 /**
  * Fortis Colosseum serpent shaman, a wave 1-6 opener and a wave 4-6/10-11 reinforcement. Stats are the
@@ -136,11 +136,9 @@ export const serpentShamanDefinition = createNpcDefinition<SerpentShamanState, u
     const distance = projectileDistance(actor, player);
     const plan = { ...CAST_PLAN, impactDelayTicks: serpentShamanHitDelayTicks(distance) };
     // Relentless as for the warband (UNVERIFIED for the shaman).
-    const { relentless } = actor.state;
     const attack = resolveAttackRequest({
       attacker: actor,
-      target: relentless === 0 ? player : withRelentlessDefence(player, relentless),
-      plan: relentless === 0 ? plan : withRelentlessPlan(plan, relentless),
+      ...applyRelentless(player, plan, actor.state.relentless),
       random: context.random,
     });
     if (attack === null) throw new TypeError(`Missing formula stats for ${actor.id}`);

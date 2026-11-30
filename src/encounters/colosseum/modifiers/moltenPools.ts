@@ -90,11 +90,9 @@ export class ColosseumMoltenPools {
   }
 
   /**
-   * A javelin's artillery landing with Reentry owned (W-Mod rev 15163385, W-Strat rev 15414089): a pool
-   * on its tile, then for tier II its south-west tile a tick later, and for tier III the tile west of
-   * that one a tick after (W-Strat, stated twice; W-Mod says west of the targeted tile, open question
-   * B7). The third-party recordings put the javelin's pool on the blast tick: 165 landings, and the 11
-   * casts without one had their colossus dead by T+3.
+   * A javelin's artillery landing with Reentry owned: a pool on its tile, then for tier II its
+   * south-west tile a tick later, and for tier III the tile west of that one a tick after. Evidence and
+   * open questions: facts spec §5.6 (docs/encounters/fortis-colosseum-facts-spec.md).
    */
   landArtillery(target: Readonly<Coordinate>, tick: number, tier: number, placement: MoltenPoolPlacement): void {
     this.add(target, placement);
@@ -108,11 +106,10 @@ export class ColosseumMoltenPools {
   }
 
   /**
-   * Reentry's extra pools now due. A preferred tile that is not floor or already has sand moves to a
-   * random free floor tile beside its anchor (the target for the second tile, the second for the
-   * third): W-Strat's "or a random tile if that tile is blocked/covered". POLICY: uniform over the
-   * eight neighbours, one `random()` per fallback and none otherwise; with none free, no pool. The one
-   * recorded fallback (a pillar) went to the west tile.
+   * Reentry's extra pools now due. A preferred tile that is not free floor falls back to a random free
+   * tile around its anchor (none free: no pool). `random` must be a seeded stream of its own (the
+   * waves' pool stream): one draw per fallback and none otherwise, so no other stream shifts. Facts
+   * spec §5.6.
    */
   advance(tick: number, random: () => number, placement: MoltenPoolPlacement): void {
     const due = this.pending.filter((entry) => entry.tick <= tick);

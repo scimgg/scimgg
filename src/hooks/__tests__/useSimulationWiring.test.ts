@@ -21,6 +21,7 @@ import type { EquipmentClickSlot } from '../../core/encounters/types';
 import { ReplayRecorder } from '../../core/ReplayRecorder';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import type { WorldState } from '../../core/WorldState';
+import { colosseumDefaultModifiers } from '../../encounters/colosseum/modifiers/defaults';
 import { colosseumRunState } from '../../encounters/colosseum/waves/snapshot';
 import { loadInfernoArena } from '../../encounters/inferno/__tests__/infernoArenaFixture';
 import { INFERNO_SPAWN_LAYOUT_KEY } from '../../encounters/inferno/controls';
@@ -32,6 +33,7 @@ import { encounterModuleForKind } from '../../encounters/modules';
 import { encounterSetupStage } from '../../encounters/practiceChrome';
 import { encounterRegistry } from '../../encounters/registry';
 import * as engineFactory from '../../encounters/simulationEngineFactory';
+import { serializeColosseumRetry } from '../../encounters/solHeredit/controls';
 import { SolHereditEncounter } from '../../encounters/solHeredit/SolHereditEncounter';
 import type { SolHereditPublicState } from '../../encounters/solHeredit/snapshot';
 import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
@@ -5323,6 +5325,11 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
         getEncounterEquipment: () => ({}),
         getEncounterInventory: createEmptyInventory,
         getEncounterSupplies: createEmptyCombatSupplies,
+        commitSetupLoadout: () => ({
+          equipment: {},
+          inventory: createEmptyInventory(),
+          supplies: createEmptyCombatSupplies(),
+        }),
         isFullyLoaded: false,
         mechanicsConfigPerEncounter,
         modifiersPerEncounter,
@@ -5398,13 +5405,13 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
 
   it('restarts an untouched direct Sol start on wave 1 with no modifiers and its fixed first offer', () => {
     const run = renderColosseum(12);
-    expect(run.runModifiers().live).toEqual({ modifiers: { blasphemy: 3 }, modifiersFollowSetup: true });
+    expect(run.runModifiers().live).toEqual({ modifiersFollowSetup: true });
     const entered = run.current().wiring.engine;
     run.setWave(1);
     nowMs = 1000;
     run.restart();
-    // A fresh engine, as an entry would build it, started and recorded once.
-    expect(run.current().wiring.engine).not.toBe(entered);
+    // The same engine, reset: a set that follows the start wave needs no new one. Started and recorded once.
+    expect(run.current().wiring.engine).toBe(entered);
     expect(run.startRun).toHaveBeenCalledOnce();
     const followed = { modifiersFollowSetup: true };
     expect(run.runModifiers()).toEqual({
@@ -5428,7 +5435,6 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
     expect(run.current().wiring.engine.currentTick).toBe(0);
     advanceFrame(1600);
     expect(run.current().wiring.engine.currentTick).toBe(1);
-    expect(entered.currentTick).toBe(0);
   });
 
   it("gives an untouched run the new start wave's default on a tick-zero edit, without a restart, as recorded", () => {
@@ -5453,7 +5459,7 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
     // Take Over re-applies the edit from the recording and plays the same run.
     const { runConfig, frames } = run.current().wiring.replay.exportReplayData();
     if (!runConfig) expect.fail('Expected a recorded run');
-    expect(runConfig.bootstrap?.encounterConfig).toEqual({ modifiers: { blasphemy: 3 }, modifiersFollowSetup: true });
+    expect(runConfig.bootstrap?.encounterConfig).toEqual({ modifiersFollowSetup: true });
     const rebuilt = engineFactory.reconstructReplayPrefix(runConfig, frames, frames.length - 1, null);
     if (!rebuilt) expect.fail('Expected the recording to rebuild');
     expect(rebuilt.currentTick).toBe(entered.currentTick);
@@ -5462,10 +5468,10 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
 
   it("opens the Modifiers picker on a tick-zero edit's set, and its unchanged Restart keeps following the setup", () => {
     const definitions = encounterRegistry.getDescriptorForKind(KIND)?.modifiers;
-    /** The picker's Restart, opened on the running fight's set as App opens it and submitted as shown. */
+    /** The picker's Restart, opened on the running fight's set as App opens it and left unedited. */
     const pickerRestart = (run: ReturnType<typeof renderColosseum>) => {
       const shown = runModifierSelection(run.current().wiring.engine, definitions);
-      act(() => run.current().manager.enterEncounter(KIND, undefined, { modifiers: shown }));
+      act(() => run.current().manager.enterEncounter(KIND));
       return shown;
     };
     const automatic = renderColosseum(12);
@@ -5521,7 +5527,63 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
     expect(sol.current().wiring.fightStartCountdown).toMatchObject({ startsAtMs: 0, endsAtMs: 1800 });
   });
 
-  it('repeats a saved layout and start tile on every restart (Ctrl+R), while random spawns stay random', () => {
+  it('retries the wave being fought on Ctrl+R from its choice where the player stands; Restart fight returns to the start wave', () => {
+    const run = renderColosseum(4);
+    const engine = () => run.current().wiring.engine;
+    const state = () => colosseumRunState(snapshotState(engine()));
+    const stand: Coordinate = [27, 38];
+    const offer = run.offer();
+    if (!offer) expect.fail('Expected the opening choice');
+    act(() => {
+      run.current().wiring.handleExecuteEncounterCommand({
+        encounter: KIND,
+        type: 'confirm-modifier',
+        wave: offer.wave,
+        modifierId: offer.options[0]!.id,
+      });
+    });
+    act(() => run.current().wiring.fastForwardTicks(8));
+    expect(state()).toMatchObject({ wave: 4, stage: 'wave' });
+    const player = (Reflect.get(engine(), 'worldState') as WorldState).getPlayer();
+    if (!player) expect.fail('missing player');
+    player.position = [...stand];
+    const fought = snapshotState(engine()).modifiers;
+    // The start wave's default set and the pick going into it.
+    const tiers = (selection: EncounterModifierSelection) => Object.values(selection).reduce((sum, t) => sum + t, 0);
+    expect(tiers(fought)).toBe(tiers(colosseumDefaultModifiers(4)) + 1);
+    expect(run.current().wiring.encounterSession?.primary.label).toBe('Retry wave 4');
+
+    // Ctrl+R's own route: the replay's retry, which falls back to the encounter session's primary.
+    nowMs = 1000;
+    run.startRun.mockClear();
+    act(() => run.current().wiring.replay.replayPractice.onRetry());
+    expect(run.startRun).toHaveBeenCalledOnce();
+    expect(engine().currentTick).toBe(0);
+    expect(engine().getState().playerPosition).toEqual(stand);
+    // The wave's choice again, owning what was owned before it (not the pick): no countdown, as the
+    // player's Continue starts the wave five ticks later.
+    expect(state()).toMatchObject({ startWave: 4, wave: 4, stage: 'intermission', waveStartTick: null });
+    expect(run.offer()?.wave).toBe(4);
+    expect(state().picks.every((pick) => pick.origin === 'set')).toBe(true);
+    expect(run.current().wiring.fightStartCountdown).toBeNull();
+    const retry = serializeColosseumRetry(colosseumDefaultModifiers(4));
+    expect(run.current().wiring.replay.exportReplayData().runConfig?.bootstrap).toMatchObject({
+      startPosition: stand,
+      mechanicsConfig: { colosseumStartWave: '4', colosseumRetry: retry },
+    });
+    // A run override, never saved.
+    expect(run.current().manager.getSavedSetup(KIND).mechanics.colosseumRetry).toBeUndefined();
+
+    // Restart fight: the start wave's choice and configured set again, still where the player stands.
+    run.restart();
+    expect(engine().getState().playerPosition).toEqual(stand);
+    expect(state()).toMatchObject({ startWave: 4, wave: 4, stage: 'intermission', waveStartTick: null });
+    expect(run.offer()?.wave).toBe(4);
+    expect(engine().getRunConfig().bootstrap?.mechanicsConfig.colosseumRetry).toBeUndefined();
+    expect(run.current().wiring.fightStartCountdown).toBeNull();
+  });
+
+  it('repeats a saved layout on every Restart fight where the player stands, while random spawns stay random', () => {
     const run = renderColosseum(4);
     const save = (patch: Partial<MechanicsConfig>) =>
       act(() => {
@@ -5541,11 +5603,20 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
     const firstRandom = started();
     run.restart();
     expect(started().seeds).not.toEqual(firstRandom.seeds);
-    expect(started().setup).toMatchObject({ startSpawnLayout: '', startPlayerTile: '23,38' });
+    expect(started().setup).toMatchObject({ startSpawnLayout: '', startPlayerTile: '23,36' });
 
     save({ colosseumSpawnLayout: '4:s----------m', colosseumStartTile: '30,40' });
+    // Restart fight keeps the tile the player stands on; the layout tool's Start opens on the saved one.
+    run.restart();
+    expect(started()).toMatchObject({
+      setup: { startSpawnLayout: '4:s----------m', startPlayerTile: '30,40' },
+      tile: [23, 36],
+    });
+    act(() => {
+      run.current().wiring.handleExecuteEncounterCommand({ encounter: 'sol_heredit', type: 'go-to-wave', wave: 4 });
+    });
     for (let attempt = 0; attempt < 2; attempt++) {
-      run.restart();
+      if (attempt > 0) run.restart();
       expect(started()).toMatchObject({
         setup: { startSpawnLayout: '4:s----------m', startPlayerTile: '30,40' },
         tile: [30, 40],
@@ -5556,10 +5627,10 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
         colosseumStartTile: '30,40',
       });
     }
-    // Back to random spawns: the next restart is random again.
+    // Back to random spawns: the next restart is random again, still where the player stands.
     save({ colosseumSpawnLayout: '', colosseumStartTile: '' });
     run.restart();
-    expect(started()).toMatchObject({ setup: { startSpawnLayout: '' }, tile: [23, 38] });
+    expect(started()).toMatchObject({ setup: { startSpawnLayout: '' }, tile: [30, 40] });
   });
 
   it("starts the layout tool's wave as the Inferno's Go does: the wave being fought keeps its seed", () => {
@@ -5584,7 +5655,7 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
     run.setWave(12);
     run.restart();
     expect(run.startRun).toHaveBeenCalledOnce();
-    const followed = { modifiers: { blasphemy: 3 }, modifiersFollowSetup: true };
+    const followed = { modifiersFollowSetup: true };
     expect(run.runModifiers()).toEqual({
       live: followed,
       recorded: followed,

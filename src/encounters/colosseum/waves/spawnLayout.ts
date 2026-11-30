@@ -113,10 +113,10 @@ export function parseColosseumSpawnLayout(value: unknown): ColosseumSpawnLayout 
 }
 
 /**
- * Policy (maintainer's choice): a start on waves 1-11 opens on (23,38), on the west side of the
- * arena, unless the player picks another floor tile (`colosseumStartTile`).
+ * Policy (maintainer's choice): waves 1-11 open on the Wiki Strategies start tile (23,36) on
+ * the west side, unless the player picks another floor tile (`colosseumStartTile`).
  */
-export const COLOSSEUM_WAVE_START_TILE: Readonly<Coordinate> = [23, 38];
+export const COLOSSEUM_WAVE_START_TILE: Readonly<Coordinate> = [23, 36];
 
 const FLOOR = colosseumWaveFloorTiles();
 

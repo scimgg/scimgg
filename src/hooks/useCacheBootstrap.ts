@@ -1,5 +1,5 @@
 import { type MutableRefObject, useEffect, useState } from 'react';
-import type { AudioEngine, EventAudioPlayer } from '../audio';
+import type { EventAudioPlayer } from '../audio';
 import { FRAME_SOUND_IDS } from '../audio/frameSoundManifest';
 import type { CacheDownloadState, CacheManager } from '../cache/CacheManager';
 import { logLoadFailure } from '../cache/networkRetry';
@@ -22,7 +22,6 @@ import { profiler } from '../util/Profiler';
 import type { EncounterManagerBindings } from './useEncounterManager';
 
 interface UseCacheBootstrapArgs {
-  audioEngine: AudioEngine;
   bindingsRef: MutableRefObject<EncounterManagerBindings | null>;
   cacheManagerRef: MutableRefObject<CacheManager>;
   eventAudioPlayerRef: MutableRefObject<EventAudioPlayer>;
@@ -69,7 +68,6 @@ interface UseCacheBootstrapReturn {
 }
 
 export function useCacheBootstrap({
-  audioEngine,
   bindingsRef,
   cacheManagerRef,
   eventAudioPlayerRef,
@@ -156,11 +154,7 @@ export function useCacheBootstrap({
       engineRef.current.reapplyArenaConfig();
 
       profiler.start('preloadAllAssets');
-      Promise.allSettled([
-        preloadAllAssets(playerInventoryRef.current),
-        eventAudioPlayerRef.current.preload(),
-        audioEngine.preloadSounds([...FRAME_SOUND_IDS]),
-      ]).then((results) => {
+      Promise.allSettled([preloadAllAssets(playerInventoryRef.current)]).then((results) => {
         if (cancelled) return;
 
         profiler.end('preloadAllAssets');
@@ -172,6 +166,11 @@ export function useCacheBootstrap({
 
         setIsFullyLoaded(true);
         profiler.summary();
+
+        // Sounds render from the cache on the main thread (~1.4 s of desktop CPU for the whole
+        // catalog), so they are not part of the startup gate: they warm in idle time, the displayed
+        // scene's first, and a cue that is not warm yet renders on demand when it first plays.
+        eventAudioPlayerRef.current.warm(FRAME_SOUND_IDS);
 
         // Deliberately not awaited: the startup gate is already open, and the encounter picker
         // art this warms is at least one click away. Blocking on it would trade every session's
@@ -188,7 +187,7 @@ export function useCacheBootstrap({
       cancelled = true;
       unsubscribe();
     };
-  }, [audioEngine, bindingsRef, cacheManagerRef, eventAudioPlayerRef, harnessMode]);
+  }, [bindingsRef, cacheManagerRef, eventAudioPlayerRef, harnessMode]);
 
   return {
     bootstrapState: {

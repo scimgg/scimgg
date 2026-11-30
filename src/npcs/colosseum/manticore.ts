@@ -1,9 +1,14 @@
 import type { NpcActor } from '../../core/actors/NpcActor';
 import type { PlayerActor } from '../../core/actors/PlayerActor';
+import { didPrayCorrectly } from '../../core/combat/damageCalculation';
 import { npcHitDelayFromEndTime } from '../../core/combat/hitDelay';
 import { type AttackPlan, resolveAttackRequest } from '../../core/combat/npcAttackRequest';
 import type { EncounterTickResult, NpcAttackRequest } from '../../core/encounters/types';
-import { emitEncounterVisual, type NpcProjectileCue } from '../../core/events/encounterVisual';
+import {
+  type EncounterGraphicCue,
+  emitEncounterVisual,
+  type NpcProjectileCue,
+} from '../../core/events/encounterVisual';
 import { canNpcActThisTurn } from '../../core/npcDeath';
 import { createNpcDefinition, type DefinedNpcActor, type NpcDefinitionContext } from '../../core/npcs';
 import type { WorldState } from '../../core/WorldState';
@@ -12,7 +17,8 @@ import type { Coordinate } from '../../types/simulation';
 import { actorVisualTarget, npcProjectileSource } from '../projectileCue';
 import { COLOSSUS_ATTACK_RANGE, hasColossusReach, moveColossus } from './colossusReach';
 import { COLOSSEUM_SPOTANIMS, type ColosseumRelentlessRank } from './constants';
-import { withRelentlessDefence, withRelentlessPlan } from './relentless';
+import { applyRelentless } from './relentless';
+import { COLOSSEUM_NPC_DEATH_EVENT, emitColosseumNpcSound } from './soundEvents';
 import type { ColosseumHeldOrb } from './visualEvents';
 
 /**
@@ -63,6 +69,9 @@ export const MANTICORE_SEQS = {
   spawn: 10871, // SPAWN_02
 } as const;
 
+/** The throw's clip, emitted only in the batch that releases the first orb; its sound rule keys on it. */
+export const MANTICORE_THROW_CLIP = 'throw';
+
 export type ManticoreOrbStyle = 'ranged' | 'magic' | 'melee';
 /** The instance's first orb; the second is the other of the two and the third is always melee. */
 export type ManticoreFirstStyle = Exclude<ManticoreOrbStyle, 'melee'>;
@@ -81,6 +90,19 @@ export const MANTICORE_ORB_SPOTANIMS = {
 export const MANTICORE_ORB_HEIGHTS = [300, 400, 500] as const;
 const ORB_START_OFFSETS = [50, 0, 0] as const;
 const ORB_FLIGHT = { startDelayCycles: 0, endDelayCycles: 30, slope: 127, endHeight: 50 } as const;
+
+/**
+ * The impact on the player as an orb lands, at height 100 with no delay, on the landing tick. VERIFIED only for
+ * orbs not protected against at launch: all three such orbs show it (A:1703 magic 13, C:2018 ranged 9, B:3179
+ * melee 33, see `MANTICORE_PRAYER_CAPTURE`), and none of the 569 protected ones does. MODEL: an unprotected orb
+ * that fails its accuracy roll shows none, as the serpent shaman's inaccurate casts show none (never captured).
+ */
+export const MANTICORE_ORB_IMPACTS = {
+  ranged: COLOSSEUM_SPOTANIMS.manticoreRangedImpact,
+  magic: COLOSSEUM_SPOTANIMS.manticoreMagicImpact,
+  melee: COLOSSEUM_SPOTANIMS.manticoreMeleeImpact,
+} as const satisfies Record<ManticoreOrbStyle, number>;
+const ORB_IMPACT_HEIGHT = 100;
 
 /**
  * Wiki infobox (oldid 15200487): 31 melee / 36 ranged / 31 magic. Unprotected samples fit: magic 13
@@ -140,6 +162,8 @@ interface ManticoreState {
   cycle: ManticoreCycle;
   /** Read by the other Manticores for the pair delay; outlives the throw itself. */
   lastThrowTick: number | null;
+  /** The last orb's impact, drawn in this Manticore's turn on its landing tick unless the orb is cancelled. */
+  pendingImpact: { readonly tick: number; readonly spotAnimId: number } | null;
 }
 export type ManticoreActor = DefinedNpcActor<ManticoreState>;
 
@@ -210,14 +234,18 @@ function launchOrb(
   context: NpcDefinitionContext,
 ): OrbLaunch {
   const style = actor.state.orbs[index]!;
-  const { relentless } = actor.state;
   const attack = resolveAttackRequest({
     attacker: actor,
-    target: relentless === 0 ? player : withRelentlessDefence(player, relentless),
-    plan: relentless === 0 ? ORB_PLANS[style] : withRelentlessPlan(ORB_PLANS[style], relentless),
+    ...applyRelentless(player, ORB_PLANS[style], actor.state.relentless),
     random: context.random,
   });
   if (attack === null) throw new TypeError(`Missing formula stats for ${actor.id}`);
+  // Protection is judged on the player's overhead now, as the engine judges this launch.
+  const unprotected = attack.style === 'typeless' || !didPrayCorrectly(attack.style, player.activePrayer);
+  actor.state.pendingImpact =
+    attack.accuracySucceeded && unprotected
+      ? { tick: context.tick + attack.impactDelayTicks, spotAnimId: MANTICORE_ORB_IMPACTS[style] }
+      : null;
   // The first orb flies from the tile the Manticore threw from, after its step (9/9 throws made on a step).
   // Later orbs leave from where it started the tick (A:2864: it stepped south and orb 2 left the old center).
   const from = index === 0 ? actor.position : actor.previousPosition;
@@ -235,6 +263,25 @@ function launchOrb(
 }
 
 /**
+ * The impact of the orb landing this tick, taken in the Manticore's turn before it launches another. A
+ * Manticore already dying has its unlanded orbs cancelled (`cancel-before-impact`), so they show none.
+ */
+function takeLandingImpact(actor: ManticoreActor, player: PlayerActor, tick: number): EncounterGraphicCue[] {
+  const impact = actor.state.pendingImpact;
+  if (impact === null || impact.tick > tick) return [];
+  actor.state.pendingImpact = null;
+  if (impact.tick < tick || !actor.alive) return [];
+  return [
+    {
+      spotAnimId: impact.spotAnimId,
+      target: { kind: 'attached', actorId: player.id },
+      delayCycles: 0,
+      height: ORB_IMPACT_HEIGHT,
+    },
+  ];
+}
+
+/**
  * Releases the started throw's next orb once it is due, one per tick. A started throw finishes without reach
  * (UNVERIFIED beyond A:2864, where it had none from its start tile and its second orb still flew).
  */
@@ -245,15 +292,18 @@ function releaseNextOrb(
 ): EncounterTickResult {
   const { state } = actor;
   const { cycle } = state;
-  if (cycle.phase !== 'throwing' || context.tick < cycle.throwTick + cycle.launched)
+  const graphics = takeLandingImpact(actor, player, context.tick);
+  if (cycle.phase !== 'throwing' || context.tick < cycle.throwTick + cycle.launched) {
+    emitEncounterVisual(context.tickEvents, { animations: [], graphics, projectiles: [] });
     return { environmentalDamages: [] };
+  }
   const { attack, projectile } = launchOrb(actor, player, cycle.launched, context);
   const launched = cycle.launched + 1;
   state.cycle =
     launched < state.orbs.length
       ? { phase: 'throwing', throwTick: cycle.throwTick, launched }
       : { phase: 'recharging', throwTick: cycle.throwTick };
-  emitEncounterVisual(context.tickEvents, { animations: [], graphics: [], projectiles: [projectile] });
+  emitEncounterVisual(context.tickEvents, { animations: [], graphics, projectiles: [projectile] });
   return { environmentalDamages: [], npcAttacks: [attack] };
 }
 
@@ -266,6 +316,8 @@ export const manticoreDefinition = createNpcDefinition<ManticoreState, undefined
    * tick later in 3 (the queued rule's processing tick; promotion and the last-step floor are engine-owned).
    */
   deathPolicy: 'queued',
+  // `synth_sound 599`, no delay, on the death sequence's tick: 26/26 deaths (A:1218, A:1723), never elsewhere.
+  onDeathAnimation: ({ actor, context }) => emitColosseumNpcSound(context.tickEvents, COLOSSEUM_NPC_DEATH_EVENT, actor),
   // VERIFIED (27/27 Manticores, as for the colossi): one approach step on the first turn after the add even
   // with reach (A:1128, C:1799), then the standard step until it has reach.
   move: ({ actor, context }) => moveColossus(actor, context),
@@ -278,6 +330,8 @@ export const manticoreDefinition = createNpcDefinition<ManticoreState, undefined
     const { cycle } = state;
     if (cycle.phase === 'throwing' || !actor.alive) return releaseNextOrb(actor, player, context);
 
+    // The last orb of a throw lands as it recharges.
+    const graphics = takeLandingImpact(actor, player, tick);
     const clips: string[] = [];
     let launch: OrbLaunch | null = null;
     const charge = () => {
@@ -299,7 +353,7 @@ export const manticoreDefinition = createNpcDefinition<ManticoreState, undefined
           launch = launchOrb(actor, player, 0, context);
           state.cycle = { phase: 'throwing', throwTick: tick, launched: 1 };
           state.lastThrowTick = tick;
-          clips.push('throw');
+          clips.push(MANTICORE_THROW_CLIP);
         }
         break;
       }
@@ -310,7 +364,7 @@ export const manticoreDefinition = createNpcDefinition<ManticoreState, undefined
 
     emitEncounterVisual(context.tickEvents, {
       animations: clips.map((clipId) => ({ actorId: actor.id, clipId, delayCycles: 0 })),
-      graphics: [],
+      graphics,
       projectiles: launch ? [launch.projectile] : [],
     });
     return launch ? { environmentalDamages: [], npcAttacks: [launch.attack] } : none;
@@ -408,5 +462,6 @@ export function createManticore(input: {
     relentless: input.relentless ?? 0,
     cycle: { phase: 'unspotted' },
     lastThrowTick: null,
+    pendingImpact: null,
   });
 }

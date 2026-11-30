@@ -2,9 +2,12 @@
 
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { EQUIPMENT_PRESETS } from '../../data/playerPresets';
-import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
+import { COLOSSEUM_START_WAVE_KEY } from '../../encounters/solHeredit/controls';
+import { createEmptyCombatSupplies, type EncounterLoadout } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
-import { useEncounterEquipment } from '../useEncounterEquipment';
+import type { EncounterPreset } from '../../types/player';
+import type { MechanicsConfig } from '../../types/simulation';
+import { followDefaultPreset, useEncounterEquipment } from '../useEncounterEquipment';
 
 declare const vi: typeof import('vitest')['vi'];
 declare const describe: typeof import('vitest')['describe'];
@@ -409,5 +412,162 @@ describe('useEncounterEquipment', () => {
 
     expect(result.current.getEquipment('unknown_encounter')).toEqual({});
     expect(result.current.getInventory('unknown_encounter')).toEqual(createEmptyInventory());
+  });
+});
+
+describe('useEncounterEquipment Colosseum default follows the start wave', () => {
+  const presets = EQUIPMENT_PRESETS.sol_heredit;
+  const asLoadout = (preset: EncounterPreset): EncounterLoadout => ({
+    equipment: preset.equipment,
+    inventory: preset.inventory,
+    supplies: preset.supplies ?? createEmptyCombatSupplies(),
+  });
+  const SCYTHE = asLoadout(presets.max);
+  const SHADOW = asLoadout(presets.waves_max);
+  const BUDGET = asLoadout(presets.budget);
+  const EDITED: EncounterLoadout = { ...SCYTHE, equipment: { ...SCYTHE.equipment, weapon: 4151 } };
+  const wave = (value: string | undefined): Partial<MechanicsConfig> =>
+    value === undefined ? {} : { [COLOSSEUM_START_WAVE_KEY]: value };
+  const atWave = (value: string | undefined): Record<string, Partial<MechanicsConfig>> =>
+    value === undefined ? {} : { sol_heredit: wave(value) };
+
+  function mount(
+    from: string | undefined,
+    saved?: EncounterLoadout,
+    customPresets: readonly { id: string; name: string; loadout: EncounterLoadout }[] = [],
+  ) {
+    storageMocks.loadSetting.mockImplementation((key: string) => {
+      if (key === 'osrs-encounter-equipment') return saved ? { sol_heredit: saved } : {};
+      if (key === 'osrs-custom-equipment-presets') return customPresets.length ? { sol_heredit: customPresets } : {};
+      return undefined;
+    });
+    const view = renderHook(({ mechanics }) => useEncounterEquipment(mechanics), {
+      initialProps: { mechanics: atWave(from) },
+    });
+    /** A deliberate start-wave change, as the setup commits it: the loadout, then the saved setup. */
+    const commit = (to: string) => {
+      let started: EncounterLoadout | undefined;
+      act(() => {
+        started = view.result.current.commitSetupLoadout('sol_heredit', wave(from), wave(to));
+      });
+      view.rerender({ mechanics: atWave(to) });
+      return started;
+    };
+    return { ...view, commit };
+  }
+
+  it.each([
+    ['1', SHADOW],
+    ['11', SHADOW],
+    ['12', SCYTHE],
+    [undefined, SCYTHE],
+  ])('starts a first visit on wave %s in its default', (start, expected) => {
+    const { result } = mount(start);
+    expect(result.current.getLoadout('sol_heredit')).toEqual(expected);
+  });
+
+  it('moves the default with the start wave while nothing is saved, saving nothing', () => {
+    const { result, commit } = mount('12');
+    expect(commit('3')).toEqual(SHADOW);
+    expect(result.current.getLoadout('sol_heredit')).toEqual(SHADOW);
+    expect(storageMocks.saveSetting).not.toHaveBeenCalled();
+  });
+
+  it('edits the start wave default when nothing is saved', () => {
+    const { result } = mount('3');
+    act(() => result.current.setEquipment('sol_heredit', { ...SHADOW.equipment, ring: 28307 }));
+    expect(result.current.getLoadout('sol_heredit')).toEqual({
+      ...SHADOW,
+      equipment: { ...SHADOW.equipment, ring: 28307 },
+    });
+  });
+
+  it.each([
+    ['Max (Scythe)', SCYTHE],
+    ['Budget (Tentacle)', BUDGET],
+  ])('switches a worn %s to Max (Shadow) on 12 -> 3, and saves it', async (_name, worn) => {
+    const { result, commit } = mount('12', worn);
+    // The entry that commits the change starts in the switched set at once.
+    expect(commit('3')).toEqual(SHADOW);
+    expect(result.current.getLoadout('sol_heredit')).toEqual(SHADOW);
+    await waitFor(() =>
+      expect(storageMocks.saveSetting).toHaveBeenLastCalledWith('osrs-encounter-equipment', { sol_heredit: SHADOW }),
+    );
+  });
+
+  it('switches a worn Max (Shadow) back to Max (Scythe) on 3 -> 12', () => {
+    const { result, commit } = mount('3', SHADOW);
+    expect(commit('12')).toEqual(SCYTHE);
+    expect(result.current.getLoadout('sol_heredit')).toEqual(SCYTHE);
+  });
+
+  it('changes nothing between two wave starts (3 -> 7)', () => {
+    const { result, commit } = mount('3', BUDGET);
+    expect(commit('7')).toEqual(BUDGET);
+    expect(result.current.getLoadout('sol_heredit')).toEqual(BUDGET);
+    expect(storageMocks.saveSetting).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['12', '3'],
+    ['3', '12'],
+  ])('keeps an edited loadout on %s -> %s', (from, to) => {
+    const { result, commit } = mount(from, EDITED);
+    expect(commit(to)).toEqual(EDITED);
+    expect(result.current.getLoadout('sol_heredit')).toEqual(EDITED);
+    expect(storageMocks.saveSetting).not.toHaveBeenCalled();
+  });
+
+  // The player's own set stays on, even one whose contents match a shipped set.
+  it.each([
+    ['12', '3', EDITED],
+    ['3', '12', EDITED],
+    ['12', '3', SCYTHE],
+    ['3', '12', SHADOW],
+  ])('keeps a selected saved custom preset on %s -> %s', (from, to, loadout) => {
+    const { result, commit } = mount(from, loadout, [{ id: 'mine', name: 'My set', loadout }]);
+    expect(commit(to)).toEqual(loadout);
+    expect(result.current.getLoadout('sol_heredit')).toEqual(loadout);
+    expect(storageMocks.saveSetting).not.toHaveBeenCalled();
+  });
+
+  // A reset of the setup and its undo change the saved setup without committing a start-wave pick.
+  it.each([
+    ['3', '12'],
+    ['12', '3'],
+  ])('leaves a saved shipped set alone when the saved setup moves %s -> %s by itself', (from, to) => {
+    const { result, rerender } = mount(from, BUDGET);
+    rerender({ mechanics: atWave(to) });
+    rerender({ mechanics: atWave(from) });
+    rerender({ mechanics: atWave(to) });
+    expect(result.current.getLoadout('sol_heredit')).toEqual(BUDGET);
+    expect(storageMocks.saveSetting).not.toHaveBeenCalled();
+  });
+
+  it('leaves a shipped set saved before the setup alone on mount', () => {
+    const { result, rerender } = mount('3', SCYTHE);
+    rerender({ mechanics: atWave('3') });
+    expect(result.current.getLoadout('sol_heredit')).toEqual(SCYTHE);
+    expect(storageMocks.saveSetting).not.toHaveBeenCalled();
+  });
+});
+
+describe('followDefaultPreset', () => {
+  const presets = EQUIPMENT_PRESETS.sol_heredit;
+  const asLoadout = (preset: EncounterPreset): EncounterLoadout => ({
+    equipment: preset.equipment,
+    inventory: preset.inventory,
+    supplies: preset.supplies ?? createEmptyCombatSupplies(),
+  });
+
+  it("takes the player's own sets as given, and switches only an unmodified shipped set", () => {
+    const budget = asLoadout(presets.budget);
+    expect(followDefaultPreset(budget, 'sol_heredit', 'waves_max', [])).toEqual(asLoadout(presets.waves_max));
+    const mine = [{ id: 'mine', name: 'Mine', loadout: budget }];
+    expect(followDefaultPreset(budget, 'sol_heredit', 'waves_max', mine)).toBe(budget);
+    expect(followDefaultPreset(undefined, 'sol_heredit', 'waves_max', [])).toBeUndefined();
+    // The shared empty fallback is not a set to switch.
+    const naked = asLoadout(presets.naked);
+    expect(followDefaultPreset(naked, 'sol_heredit', 'waves_max', [])).toBe(naked);
   });
 });

@@ -83,7 +83,7 @@ import { canonicalEncounterKind } from './encounters/catalog';
 import { INFERNO_KIND } from './encounters/inferno/constants';
 import { infernoSetupQuery } from './encounters/inferno/setupLink';
 import { encounterControlsForKind } from './encounters/modules';
-import { EncounterRunPrompt } from './encounters/practiceChrome';
+import { EncounterRunPrompt, encounterModifierPresentation } from './encounters/practiceChrome';
 import { encounterRegistry } from './encounters/registry';
 import type { DevHarnessBoot, DevHarnessSource } from './harness/devHarnessTypes';
 import { useAntiDrag } from './hooks/useAntiDrag';
@@ -102,6 +102,7 @@ import { useInventoryTags } from './hooks/useInventoryTags';
 import { useIsMobile } from './hooks/useIsMobile';
 import { useIsMobileDevice } from './hooks/useIsMobileDevice';
 import { useIsTouchOnly } from './hooks/useIsTouchOnly';
+import { useLeaveSiteGuard } from './hooks/useLeaveSiteGuard';
 import { useLineMarkers } from './hooks/useLineMarkers';
 import { useLiveSetting } from './hooks/useLiveSetting';
 import { useMobileEntry } from './hooks/useMobileEntry';
@@ -462,7 +463,6 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     loaders,
     actions: { handleCacheRetry },
   } = useCacheBootstrap({
-    audioEngine,
     bindingsRef: encounterBindingsRef,
     cacheManagerRef,
     eventAudioPlayerRef,
@@ -517,7 +517,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     setInventory: setEncounterInventory,
     setSupplies: setEncounterSupplies,
     setLoadout: setEncounterLoadout,
-  } = useEncounterEquipment();
+    commitSetupLoadout,
+  } = useEncounterEquipment(mechanicsConfigPerEncounter);
   // Stable, so the mechanics-change handler built on it keeps its identity across renders.
   const updateMechanicsConfigPerEncounter = useCallback(
     (next: Record<string, Partial<MechanicsConfig>>) => updateSetting('mechanicsConfigPerEncounter', next),
@@ -572,6 +573,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     getEncounterEquipment,
     getEncounterInventory,
     getEncounterSupplies,
+    commitSetupLoadout,
     isFullyLoaded,
     mechanicsConfigPerEncounter,
     modifiersPerEncounter,
@@ -1641,6 +1643,13 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     tutorialOwned: tutorialMode,
     isReplaying: replay.replayMode,
     hasVictoryDescriptor: victoryDescriptor !== undefined,
+  });
+  useLeaveSiteGuard({
+    sceneKind: sceneState.kind,
+    outcomePhase: simulationState.encounterOutcome.phase,
+    playerFailed: simulationState.failedCondition !== null,
+    replaying: replay.replayMode,
+    currentTick: simulationState.currentTick,
   });
 
   const closeEncounterPicker = () => {
@@ -2801,6 +2810,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
           modelLoader={modelLoader}
           animationSystem={animationSystem}
           textureLoader={textureLoader}
+          soundEffectCache={cacheManagerRef.current}
+          masterVolume={masterVolume}
         />
 
         <QuickSearch
@@ -2851,14 +2862,21 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
               <ModifiersModal
                 encounterName={desc.displayName}
                 modifiers={desc.modifiers}
-                initialSelection={modifiersPicker.selection}
-                onRestart={(selection) => {
+                // The run's set, as the saved setup the restart starts presents it: that setup decides
+                // whether a set is owned at all.
+                presentation={encounterModifierPresentation(
+                  kind,
+                  getSavedSetup(kind).mechanics,
+                  modifiersPicker.selection,
+                )}
+                onRestart={(edited) => {
                   // A fresh fight of the same kind on the normal Enter path, so the loadout and the
-                  // mechanics settings carry over and the selection is saved as its modifiers; only
-                  // Tutorial Mode's setup and safety net are left, as the encounter picker's Enter
-                  // leaves them.
+                  // mechanics settings carry over; only an edited set is saved as its modifiers, so an
+                  // unedited restart plays the saved setup's own set, a set that follows the setup
+                  // included. Only Tutorial Mode's setup and safety net are left, as the encounter
+                  // picker's Enter leaves them.
                   if (tutorialMode) exitTutorialMode();
-                  enterEncounter(kind, undefined, { modifiers: selection });
+                  enterEncounter(kind, undefined, edited === undefined ? undefined : { modifiers: edited });
                   setModifiersPicker(null);
                 }}
                 onClose={() => setModifiersPicker(null)}

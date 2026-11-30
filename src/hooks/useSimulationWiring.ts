@@ -12,6 +12,7 @@ import {
 import type { AudioEngine, EventAudioPlayer, FrameSoundTracker } from '../audio';
 import type { PrayerFlickInputKind } from '../components/prayerFlick';
 import { prayerFlickTimeline } from '../components/prayerFlickTimeline';
+import type { ReplayExportAction } from '../components/ReplayControls';
 import type { QueuedEquipmentAction } from '../core/actors/types';
 import { SIMULATION_START_TICK } from '../core/constants';
 import type { EncounterCommand } from '../core/encounters/commands';
@@ -129,6 +130,8 @@ interface UseSimulationWiringParams {
   getPresentationState?: () => ReplayPresentationState | null;
   getOverlays?: () => ReplayOverlays | null;
   onReplayUiStateChange: (uiState: ReplayUiState) => void;
+  /** The clip editor's export, when the app can export a recording; see `UseReplayParams.exportAction`. */
+  exportAction?: ReplayExportAction;
   /** `'none'` mounts no viewport at all (UI test harness) — see {@link GridProps.rendererType}. */
   rendererType: 'webgl' | 'canvas2d' | 'none';
   sceneState: SceneState;
@@ -493,6 +496,7 @@ export function useSimulationWiring({
   getPresentationState,
   getOverlays,
   onReplayUiStateChange,
+  exportAction,
   rendererType,
   sceneState,
   setPlayerConfig,
@@ -964,6 +968,7 @@ export function useSimulationWiring({
     getOverlays,
     speedMultiplier,
     mechanicsConfig: activeMechanicsConfig,
+    exportAction,
     objTypeLoader,
     onTakeOver: (newEngine, newState, uiState, resumeTarget) => {
       takeOverEngineRef.current = true;

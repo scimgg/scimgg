@@ -10,7 +10,6 @@ export const COLOR_EDGE_STONE = packHsl(0, 0, 14);
 export const COLOR_GROUT = packHsl(0, 0, 8);
 export const COLOR_DROP_DARK = packHsl(0, 0, 4);
 export const COLOR_MAGIC_TEAL = packHsl(0, 224, 100);
-export const COLOR_MAGIC_VIOLET = packHsl(0, 192, 80);
 
 export function unpackHsl(packed: number): { h: number; s: number; l: number } {
   return {

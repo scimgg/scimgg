@@ -15,6 +15,14 @@ import { loadSetting, saveSetting } from '../util/storage';
 
 const STORAGE_KEY = 'osrs-custom-equipment-presets';
 
+/**
+ * The saved sets as stored. Each hook keeps its own copy and writes every change straight back, so
+ * a reader outside the picker (`useEncounterEquipment`) reads them here, at the moment it needs them.
+ */
+export function loadCustomEquipmentPresets(): CustomEquipmentPresetMap {
+  return normalizeCustomEquipmentPresetMap(loadSetting<unknown>(STORAGE_KEY)).presets;
+}
+
 export function useCustomEquipmentPresets() {
   const needsInitialSave = useRef(false);
   const [presets, setPresets] = useState<CustomEquipmentPresetMap>(() => {

@@ -1,144 +1,83 @@
-import { LOBBY_BOSS_NPCS } from '../../../encounters/lobby/metadata';
+import { mulberry32 } from '../../../core/rng';
 import { packHsl } from '../../../rs/util/ColorUtil';
-import { COLOR_MAGIC_TEAL, COLOR_MAGIC_VIOLET } from './lobbyColorUtils';
+import { getLobbyStatueLightPairs, lightRadiusAtHeight, SHAFT_RADII } from './lobbyBossEffects';
 import type { EmbeddedMeshCommand } from './lobbyConstants';
-import { ARENA_CENTER_X, ARENA_CENTER_Y, getLobbyBossCenter, hash, isLobbyBossAvailable } from './lobbyConstants';
+import { ARENA_CENTER_X, ARENA_CENTER_Y } from './lobbyConstants';
 import { createLobbyMeshBuilder } from './lobbyMeshBuilder';
 
-function addOctahedron(
-  mesh: ReturnType<typeof createLobbyMeshBuilder>,
-  px: number,
-  py: number,
-  pz: number,
-  size: number,
-  color: number,
-  alpha: number,
-  spin: number,
-): void {
-  const adjustedSize = size * 0.75;
-  const sizeZ = adjustedSize * 1.3;
-  const nx = Math.cos(spin);
-  const ny = Math.sin(spin);
-  const mx = -ny;
-  const my = nx;
-  const ux = nx * adjustedSize;
-  const uy = ny * adjustedSize;
-  const vx = mx * adjustedSize;
-  const vy = my * adjustedSize;
-  const v = mesh.vIdx();
+// Count, height band (tiles), drift rates for its heaviest and lightest flakes.
+const DUST_BANDS = [
+  [128, 0.18, 0.65, 0.42, 0.8],
+  [28, 0.65, 1.75, 0.65, 1.05],
+  [32, 1.75, 3.8, 0.85, 1.26],
+  [24, 3.8, 8, 1.02, 1.5],
+] as const;
 
-  mesh.addVertex(px + ux, py + uy, pz, nx, ny, 0, color, alpha);
-  mesh.addVertex(px - ux, py - uy, pz, -nx, -ny, 0, color, alpha);
-  mesh.addVertex(px + vx, py + vy, pz, mx, my, 0, color, alpha);
-  mesh.addVertex(px - vx, py - vy, pz, -mx, -my, 0, color, alpha);
-  mesh.addVertex(px, py, pz + sizeZ, 0, 0, 1, color, alpha);
-  mesh.addVertex(px, py, pz - sizeZ, 0, 0, -1, color, alpha);
+// Each mote is a clipped lozenge, in units of its size.
+const DUST_OUTLINE = [
+  [1, 0],
+  [0.23, 0.67],
+  [-0.27, 0.67],
+  [-1, 0],
+  [-0.23, -0.67],
+  [0.27, -0.67],
+] as const;
 
-  mesh.indices.push(
-    v,
-    v + 2,
-    v + 4,
-    v + 2,
-    v + 1,
-    v + 4,
-    v + 1,
-    v + 3,
-    v + 4,
-    v + 3,
-    v,
-    v + 4,
-    v,
-    v + 5,
-    v + 2,
-    v + 2,
-    v + 5,
-    v + 1,
-    v + 1,
-    v + 5,
-    v + 3,
-    v + 3,
-    v + 5,
-    v,
-  );
-}
-
-function addFlatQuad(
-  mesh: ReturnType<typeof createLobbyMeshBuilder>,
-  a: { x: number; y: number; z: number; c: number; a: number },
-  b: { x: number; y: number; z: number; c: number; a: number },
-  c: { x: number; y: number; z: number; c: number; a: number },
-  d: { x: number; y: number; z: number; c: number; a: number },
-): void {
-  mesh.addQuad(
-    { x: a.x, y: a.y, z: a.z, nx: 0, ny: 0, nz: 1, color: a.c, alpha: a.a },
-    { x: b.x, y: b.y, z: b.z, nx: 0, ny: 0, nz: 1, color: b.c, alpha: b.a },
-    { x: c.x, y: c.y, z: c.z, nx: 0, ny: 0, nz: 1, color: c.c, alpha: c.a },
-    { x: d.x, y: d.y, z: d.z, nx: 0, ny: 0, nz: 1, color: d.c, alpha: d.a },
-  );
-}
-
-export function buildAmbientMotes(baseZ: number): EmbeddedMeshCommand[] {
-  const availableBossIndices = LOBBY_BOSS_NPCS.map((boss, index) => ({ boss, index }))
-    .filter(({ boss }) => isLobbyBossAvailable(boss))
-    .map(({ index }) => index);
-
-  if (availableBossIndices.length === 0) {
-    return [];
-  }
-
-  const motePalette = [
-    COLOR_MAGIC_TEAL,
-    packHsl(0, 224, 90),
-    packHsl(0, 192, 70),
-    packHsl(4, 200, 100),
-    packHsl(0, 160, 55),
-  ];
-
-  const groups = new Map<number, ReturnType<typeof createLobbyMeshBuilder>>();
-  for (const bossIndex of availableBossIndices) {
-    groups.set(bossIndex, createLobbyMeshBuilder());
-  }
-
-  // Per-boss mote budget. Looping this for EACH available boss (rather than
-  // splitting a fixed total round-robin) keeps every boss's cloud at full
-  // density no matter how many bosses are unlocked.
-  const MOTES_PER_BOSS = 175;
-  for (const bossIndex of availableBossIndices) {
-    const bossCenter = getLobbyBossCenter(bossIndex);
-    const group = groups.get(bossIndex)!;
-    for (let i = 0; i < MOTES_PER_BOSS; i++) {
-      const seed = hash(bossIndex * 9973 + i + 11, i + 37);
-      const theta = ((seed & 1023) / 1023) * Math.PI * 2;
-      const zFrac = (((seed >> 20) & 1023) / 1023) ** 2.0;
-      const z = baseZ + 3.0 + zFrac * 4.5;
-      const maxR = 3.4 - zFrac * 1.4;
-      const rFrac = ((seed >> 10) & 1023) / 1023;
-      const r = 1.8 + Math.sqrt(rFrac) * (maxR - 1.8);
-      const x = bossCenter.x + Math.cos(theta) * r;
-      const y = bossCenter.y + Math.sin(theta) * r;
-      const sizeFrac = ((seed >> 6) & 255) / 255;
-      const size = 0.02 + sizeFrac ** 2.0 * 0.14;
-      const spin = (((seed >> 14) & 511) / 511) * Math.PI * 2;
-      const color = motePalette[seed % motePalette.length];
-      addOctahedron(group, x, y, z, size, color, 1.0, spin);
+export function buildPlazaDust(baseZ: number, statues = getLobbyStatueLightPairs()) {
+  const mesh = createLobbyMeshBuilder();
+  const dynamics: number[] = [];
+  const corners: number[] = [];
+  const rand = mulberry32(0xbbbbbbbb);
+  const mainShare = SHAFT_RADII[0] ** 2 / (SHAFT_RADII[0] ** 2 + SHAFT_RADII[1] ** 2);
+  // Continue the deal across bands so their remainders don't all favor the first statue.
+  let dealt = 0;
+  for (const [count, low, high, slow, fast] of DUST_BANDS) {
+    for (let i = 0; i < count && statues.length > 0; i++, dealt++) {
+      const pair = statues[dealt % statues.length];
+      const light = pair[rand() < mainShare ? 0 : 1];
+      const height = low + ((i + rand()) / count) * (high - low);
+      const z = baseZ + height;
+      const radius = lightRadiusAtHeight(light.layer, height);
+      // Sample uniformly by area over this shaft's lit shoulder at the grain's height.
+      const distance = radius * Math.sqrt(0.4 ** 2 + rand() * (1.1 ** 2 - 0.4 ** 2));
+      const angle = rand() * 2 * Math.PI;
+      const x = light.x + distance * Math.cos(angle);
+      const y = light.y + distance * Math.sin(angle);
+      const phase = rand();
+      const weight = rand() ** 2;
+      const size = (0.057 + weight * 0.018) * (1 - 0.015 * height);
+      const rate = fast + (slow - fast) * weight;
+      const turn = rand() * 2 * Math.PI;
+      const dx = Math.cos(turn) * size;
+      const dy = Math.sin(turn) * size;
+      const color = packHsl(4 + rand() * 5, 150 + rand() * 32, 170 + rand() * 26);
+      // All vertices drift about one world center. The tile-coordinate attribute
+      // carries offsets in the camera plane for this untextured mesh.
+      const vertex = (u: number, v: number, alpha: number) => {
+        dynamics.push(radius, rate);
+        corners.push(u * dx - v * dy, u * dy + v * dx);
+        return mesh.addVertex(x, y, z, light.x, light.y, phase, color, alpha);
+      };
+      // A glint on the upper bevel, softer on the reverse face, fading to clear
+      // around the perimeter instead of a hard polygon.
+      const core = vertex(-0.09, 0.08, 0.89);
+      for (const [u, v] of DUST_OUTLINE) {
+        vertex(u * 0.54, v * 0.54, v > 0 ? 0.43 : 0.24);
+        vertex(u, v, 0);
+      }
+      for (let s = 0; s < DUST_OUTLINE.length; s++) {
+        const a = core + 1 + s * 2;
+        const b = core + 1 + ((s + 1) % DUST_OUTLINE.length) * 2;
+        mesh.indices.push(core, a, b, a, a + 1, b + 1, a, b + 1, b);
+      }
     }
   }
-
-  const commands: EmbeddedMeshCommand[] = [];
-  for (const [bossIndex, mesh] of groups.entries()) {
-    if (mesh.vIdx() === 0) continue;
-    const center = getLobbyBossCenter(bossIndex);
-    commands.push(
-      mesh.toCommand(`lobby-ambient-motes-${bossIndex}`, 9, {
-        depth: 'read',
-        blend: 'normal',
-        shaderId: 'scene-effects',
-        uniforms: { u_animParams: [1.0, 0.12, center.x, center.y] },
-      }),
-    );
-  }
-
-  return commands;
+  const command = mesh.toCommand('lobby-plaza-dust', 9, {
+    depth: 'read',
+    blend: 'normal',
+    shaderId: 'scene-effects',
+  });
+  return { ...command, uvs: new Float32Array(dynamics), tileCoords: new Float32Array(corners) };
 }
 
 export function buildAmbientHaze(baseZ: number): EmbeddedMeshCommand {
@@ -170,159 +109,5 @@ export function buildAmbientHaze(baseZ: number): EmbeddedMeshCommand {
     blend: 'normal',
     shaderId: 'scene-effects',
     uniforms: { u_animParams: [2.0, 0.1, 0.2, 0.0] },
-  });
-}
-
-export function buildVortexSwirl(baseZ: number): EmbeddedMeshCommand {
-  const mesh = createLobbyMeshBuilder();
-  const z = baseZ + 0.06;
-  const coreColor = packHsl(0, 200, 30);
-
-  for (let arm = 0; arm < 8; arm++) {
-    const armOffset = (arm / 8) * Math.PI * 2 + Math.PI / 4;
-    for (let s = 0; s < 16; s++) {
-      const rNormIn = s / 16;
-      const rNormOut = (s + 1) / 16;
-      const rIn = rNormIn * 0.8;
-      const rOut = rNormOut * 0.8;
-      const t0 = armOffset + rNormIn * 2.0;
-      const t1 = armOffset + rNormOut * 2.0;
-      const wIn = 0.3 * (1.0 - rNormIn * 0.5) + 0.05;
-      const wOut = 0.3 * (1.0 - rNormOut * 0.5) + 0.05;
-      const aIn = 0.6 * (1.0 - rNormIn * 0.5);
-      const aOut = 0.6 * (1.0 - rNormOut * 0.5);
-      addFlatQuad(
-        mesh,
-        {
-          x: ARENA_CENTER_X + Math.cos(t0 - wIn) * rIn,
-          y: ARENA_CENTER_Y + Math.sin(t0 - wIn) * rIn,
-          z,
-          c: coreColor,
-          a: aIn,
-        },
-        {
-          x: ARENA_CENTER_X + Math.cos(t0 + wIn) * rIn,
-          y: ARENA_CENTER_Y + Math.sin(t0 + wIn) * rIn,
-          z,
-          c: coreColor,
-          a: aIn,
-        },
-        {
-          x: ARENA_CENTER_X + Math.cos(t1 + wOut) * rOut,
-          y: ARENA_CENTER_Y + Math.sin(t1 + wOut) * rOut,
-          z,
-          c: coreColor,
-          a: aOut,
-        },
-        {
-          x: ARENA_CENTER_X + Math.cos(t1 - wOut) * rOut,
-          y: ARENA_CENTER_Y + Math.sin(t1 - wOut) * rOut,
-          z,
-          c: coreColor,
-          a: aOut,
-        },
-      );
-    }
-  }
-
-  for (let arm = 0; arm < 8; arm++) {
-    const armOffset = (arm / 8) * Math.PI * 2 + Math.PI / 4;
-    for (let s = 0; s < 20; s++) {
-      const rNormIn = s / 20;
-      const rNormOut = (s + 1) / 20;
-      const rIn = 0.8 + rNormIn * 1.2;
-      const rOut = 0.8 + rNormOut * 1.2;
-      const t0 = armOffset + rNormIn * 2.5;
-      const t1 = armOffset + rNormOut * 2.5;
-      const wIn = 0.2 * (1.0 - rNormIn) + 0.05;
-      const wOut = 0.2 * (1.0 - rNormOut) + 0.05;
-      const aIn = 0.4 * (1.0 - rNormIn);
-      const aOut = 0.4 * (1.0 - rNormOut);
-      addFlatQuad(
-        mesh,
-        {
-          x: ARENA_CENTER_X + Math.cos(t0 - wIn) * rIn,
-          y: ARENA_CENTER_Y + Math.sin(t0 - wIn) * rIn,
-          z: z + 0.001,
-          c: COLOR_MAGIC_VIOLET,
-          a: aIn,
-        },
-        {
-          x: ARENA_CENTER_X + Math.cos(t0 + wIn) * rIn,
-          y: ARENA_CENTER_Y + Math.sin(t0 + wIn) * rIn,
-          z: z + 0.001,
-          c: COLOR_MAGIC_VIOLET,
-          a: aIn,
-        },
-        {
-          x: ARENA_CENTER_X + Math.cos(t1 + wOut) * rOut,
-          y: ARENA_CENTER_Y + Math.sin(t1 + wOut) * rOut,
-          z: z + 0.001,
-          c: COLOR_MAGIC_VIOLET,
-          a: aOut,
-        },
-        {
-          x: ARENA_CENTER_X + Math.cos(t1 - wOut) * rOut,
-          y: ARENA_CENTER_Y + Math.sin(t1 - wOut) * rOut,
-          z: z + 0.001,
-          c: COLOR_MAGIC_VIOLET,
-          a: aOut,
-        },
-      );
-    }
-  }
-
-  for (let arm = 0; arm < 8; arm++) {
-    const armOffset = (arm / 8) * Math.PI * 2 + Math.PI / 4;
-    for (let s = 0; s < 16; s++) {
-      const rNormIn = s / 16;
-      const rNormOut = (s + 1) / 16;
-      const rIn = 2.0 + rNormIn * 1.0;
-      const rOut = 2.0 + rNormOut * 1.0;
-      const t0 = armOffset + rNormIn * 3.0;
-      const t1 = armOffset + rNormOut * 3.0;
-      const wIn = 0.15 * (1.0 - rNormIn) + 0.02;
-      const wOut = 0.15 * (1.0 - rNormOut) + 0.02;
-      const aIn = 0.2 * (1.0 - rNormIn);
-      const aOut = 0.2 * (1.0 - rNormOut);
-      addFlatQuad(
-        mesh,
-        {
-          x: ARENA_CENTER_X + Math.cos(t0 - wIn) * rIn,
-          y: ARENA_CENTER_Y + Math.sin(t0 - wIn) * rIn,
-          z: z + 0.002,
-          c: COLOR_MAGIC_TEAL,
-          a: aIn,
-        },
-        {
-          x: ARENA_CENTER_X + Math.cos(t0 + wIn) * rIn,
-          y: ARENA_CENTER_Y + Math.sin(t0 + wIn) * rIn,
-          z: z + 0.002,
-          c: COLOR_MAGIC_TEAL,
-          a: aIn,
-        },
-        {
-          x: ARENA_CENTER_X + Math.cos(t1 + wOut) * rOut,
-          y: ARENA_CENTER_Y + Math.sin(t1 + wOut) * rOut,
-          z: z + 0.002,
-          c: COLOR_MAGIC_TEAL,
-          a: aOut,
-        },
-        {
-          x: ARENA_CENTER_X + Math.cos(t1 - wOut) * rOut,
-          y: ARENA_CENTER_Y + Math.sin(t1 - wOut) * rOut,
-          z: z + 0.002,
-          c: COLOR_MAGIC_TEAL,
-          a: aOut,
-        },
-      );
-    }
-  }
-
-  return mesh.toCommand('lobby-vortex-swirl', 6, {
-    depth: 'read',
-    blend: 'normal',
-    shaderId: 'scene-effects',
-    uniforms: { u_animParams: [9.0, 0.25, ARENA_CENTER_X, ARENA_CENTER_Y] },
   });
 }

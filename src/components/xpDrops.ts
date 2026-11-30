@@ -78,8 +78,9 @@ export class XpDropProjection {
   private indexThrough(snapshot: DisplayTimelineSnapshot, options: XpDropOptions): void {
     const additions: Spawn[] = [];
     const end = Math.min(snapshot.frameIndex + 1, snapshot.history.length);
-    for (let frameIndex = this.indexedFrames; frameIndex < end; frameIndex++) {
-      const frame = snapshot.history[frameIndex];
+    const opening = this.indexedFrames === 0 ? (snapshot.history[0]?.effectContext ?? []) : [];
+    for (let frameIndex = this.indexedFrames - opening.length; frameIndex < end; frameIndex++) {
+      const frame = frameIndex < 0 ? opening[frameIndex + opening.length] : snapshot.history[frameIndex];
       for (const event of frame.events) {
         if (!isCoreEvent(event, 'xp_drop') || this.eventIds.has(event.eventId)) continue;
         this.eventIds.add(event.eventId);
@@ -99,8 +100,10 @@ export class XpDropProjection {
           });
         }
       }
-      this.indexedFrames = frameIndex + 1;
-      this.indexedTail = frame;
+      if (frameIndex >= 0) {
+        this.indexedFrames = frameIndex + 1;
+        this.indexedTail = snapshot.history[frameIndex];
+      }
     }
     if (additions.length === 0) return;
     let earliestMs = Number.POSITIVE_INFINITY;

@@ -459,6 +459,53 @@ describe('isNpcMovementSuppressed', () => {
       active: true,
       pickup: false,
       npcTargetsPlayer: true,
+      suppressed: false,
+    },
+    {
+      name: 'attacking the NPC from under it while it targets the player',
+      position: [11, 11],
+      attackTarget: 'mover',
+      active: true,
+      pickup: false,
+      npcTargetsPlayer: true,
+      suppressed: true,
+    },
+    {
+      name: 'a pending Take, the attack cleared first as the UI does',
+      position: [11, 11],
+      attackTarget: null,
+      active: false,
+      pickup: true,
+      npcTargetsPlayer: true,
+      suppressed: true,
+    },
+    {
+      name: 'a pending Take queued after attacking a different NPC',
+      position: [11, 11],
+      attackTarget: 'other',
+      active: true,
+      pickup: true,
+      npcTargetsPlayer: true,
+      suppressed: true,
+    },
+    {
+      name: 'talking to a different NPC',
+      position: [11, 11],
+      attackTarget: null,
+      active: false,
+      pickup: false,
+      talkTo: 'other',
+      npcTargetsPlayer: true,
+      suppressed: false,
+    },
+    {
+      name: 'talking to the NPC from under it',
+      position: [11, 11],
+      attackTarget: null,
+      active: false,
+      pickup: false,
+      talkTo: 'mover',
+      npcTargetsPlayer: true,
       suppressed: true,
     },
     {
@@ -512,13 +559,17 @@ describe('isNpcMovementSuppressed', () => {
     attackTarget: string | null;
     active: boolean;
     pickup: boolean;
+    /** A pending talk-to (`pendingNpcInteraction`), which the engine never pairs with an attack. */
+    talkTo?: string;
     npcTargetsPlayer: boolean;
     suppressed: boolean;
-  }[])('red-X hold: $name', ({ position, attackTarget, active, pickup, npcTargetsPlayer, suppressed }) => {
+  }[])('red-X hold: $name', (testCase) => {
+    const { position, attackTarget, active, pickup, npcTargetsPlayer, suppressed } = testCase;
     const actor = makeNpc([10, 10], 3);
     const player = makePlayer(position);
     actor.combat.targetId = npcTargetsPlayer ? player.id : 'someone-else';
     player.attackTarget = attackTarget;
+    if (testCase.talkTo !== undefined) player.pendingNpcInteraction = testCase.talkTo;
     player.attackInteractionActive = active;
     player.pendingItemPickup = pickup ? { groundItemId: 'item' } : null;
 

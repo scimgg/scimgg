@@ -1579,10 +1579,13 @@ describe('Grid', () => {
         expect(document.querySelector('.replay-bar--compact')).not.toBeNull();
       });
 
-      it('bounds the bar to the available dock, and takes clicks only on the bar', () => {
+      it('bounds the bar and clip editor to the available dock, and takes clicks only on the bar', () => {
         const css = readFileSync(join(__dirname, '..', 'components', 'ReplayControls.css'), 'utf8').replace(
           /\s+/g,
           ' ',
+        );
+        expect(css).toMatch(
+          /\.replay-bar--trimming \{[^}]*width: min\(520px, calc\(\(100vw - 16px\) \/ var\(--overlay-scale, 1\)\), var\(--transport-room, 520px\)\);/,
         );
         expect(css).toMatch(
           /\.replay-bar \{[^}]*max-width: min\(calc\(96vw \/ var\(--overlay-scale, 1\)\), calc\(var\(--transport-room, 100vw\) - 2px\)\);/,

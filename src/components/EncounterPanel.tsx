@@ -9,8 +9,14 @@ import { type EncounterSetupNoteRule, resolveSetupNotes } from '../core/encounte
 import type { EncounterVariant, MechanicsToggleInfo } from '../core/encounters/types';
 import { resolveEncounterPresetsKey } from '../core/encounters/variantTypes';
 import { exportInventorySetup } from '../data/inventorySetupIO';
-import { encounterSetupControlsForKind } from '../encounters/practiceChrome';
+import { EQUIPMENT_PRESETS } from '../data/playerPresets';
+import {
+  encounterModifierPresentation,
+  encounterSetupControlsForKind,
+  ownedModifierSelection,
+} from '../encounters/practiceChrome';
 import { encounterPresentationModuleForKind } from '../encounters/presentationModules';
+import { setupDefaultPreset } from '../hooks/useEncounterEquipment';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useIsMobileDevice } from '../hooks/useIsMobileDevice';
@@ -27,6 +33,7 @@ import type { PlayerConfig } from '../types/player';
 import type { PlayerStats } from '../types/playerState';
 import type { SetupContextControls } from '../types/setupContext';
 import { BossPortrait } from './BossPortrait';
+import { ReportIssues } from './CommunityLinks';
 import { EncounterCredits } from './EncounterCredits';
 import { EncounterLoadoutSection } from './EncounterLoadoutSection';
 import { selectPlayerToggles, selectSetupToggles } from './EncounterPanel.helpers';
@@ -189,19 +196,32 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   const encounterWikiUrl = encounterPresentation?.wikiUrl;
   const encounterWikiSubject = encounterPresentation?.title ?? displayName;
 
+  // The encounter's own setup control, drawn as a rail section of its own before Preparation. The
+  // keys it owns leave every generic list here, so no choice is offered twice on the card.
+  const setupControls = encounterSetupControlsForKind(encounterKind);
+  // The set as this setup presents it: named for the setup where its default follows it (a Colosseum
+  // start wave), and, where the setup owns none (a wave-1 start), why, in place of the saved set; the
+  // notes and the summary read what the run will own.
+  const modifierPresentation = useMemo(
+    () => encounterModifierPresentation(encounterKind, mechanicsConfig, modifierSelection ?? {}),
+    [encounterKind, mechanicsConfig, modifierSelection],
+  );
+  const ownedSelection = useMemo(() => ownedModifierSelection(modifierPresentation), [modifierPresentation]);
+  const notOwnedReason = modifierPresentation.set.owned ? undefined : modifierPresentation.set.reason;
+  // The preset section of the setup's default set leads the picker (a Colosseum start's own sets).
+  const defaultPreset = setupDefaultPreset(encounterKind, mechanicsConfig);
+  const defaultPresetSection =
+    defaultPreset === undefined ? undefined : EQUIPMENT_PRESETS[presetsKey]?.[defaultPreset]?.section;
+
   const activeSetupNotes = useMemo(
     () =>
       resolveSetupNotes(setupNotes, {
         equipment: encounterEquipment,
         inventory,
-        modifiers: modifierSelection ?? {},
+        modifiers: ownedSelection,
       }),
-    [setupNotes, encounterEquipment, inventory, modifierSelection],
+    [setupNotes, encounterEquipment, inventory, ownedSelection],
   );
-
-  // The encounter's own setup control, drawn as a rail section of its own before Preparation. The
-  // keys it owns leave every generic list here, so no choice is offered twice on the card.
-  const setupControls = encounterSetupControlsForKind(encounterKind);
   const panelToggles = useMemo(
     () =>
       setupControls ? mechanicsToggles.filter((toggle) => !setupControls.keys.includes(toggle.key)) : mechanicsToggles,
@@ -252,17 +272,16 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   const headerContext = [encounterPresentation?.setupContext, isContractActive ? activeVariant.name : undefined]
     .filter(Boolean)
     .join(' · ');
-  const modifierCount = Object.keys(modifierSelection ?? {}).length;
-  // An encounter whose default modifiers follow its setup (a Colosseum start wave) names them for it.
-  const modifierLabels = setupControls?.modifierLabels;
-  const modifierHeading = modifierLabels?.heading(mechanicsConfig) ?? 'Modifiers';
+  const modifierCount = Object.keys(ownedSelection).length;
+  const modifierHeading = modifierPresentation.heading;
   // A reset, not an edit back to the default: only it lets the set follow the setup again.
-  const modifierReset = onModifierSelectionReset
-    ? { label: modifierLabels?.resetLabel(mechanicsConfig) ?? 'Reset to default', reset: onModifierSelectionReset }
-    : undefined;
+  const modifierReset =
+    onModifierSelectionReset && modifierPresentation.set.owned
+      ? { label: modifierPresentation.resetLabel, reset: onModifierSelectionReset }
+      : undefined;
   // Modifiers that follow the setup (a start wave) come after the control that sets it, as their
   // heading names it; otherwise the encounter's selection leads the rail.
-  const modifiersFollowSetup = modifierLabels !== undefined;
+  const modifiersFollowSetup = modifierPresentation.followsSetup;
   const setupSelection = (
     <EncounterSetupSelection
       key={baseEncounterKind ?? encounterKind}
@@ -274,6 +293,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
       value={modifierSelection ?? {}}
       onEdit={onModifierSelectionChange ? () => setView('modifiers') : undefined}
       heading={modifierHeading}
+      notOwned={notOwnedReason}
     />
   );
   /**
@@ -285,7 +305,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
    * confirmed nothing.
    */
   const startHeadline =
-    setupControls?.summary?.(mechanicsConfig, modifierSelection ?? {}) ||
+    setupControls?.summary?.(mechanicsConfig, ownedSelection) ||
     (modifiers !== undefined && modifiers.length > 0 && modifierCount > 0
       ? `${modifierCount} modifier${modifierCount === 1 ? '' : 's'} selected`
       : undefined) ||
@@ -346,6 +366,11 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               <EncounterCredits key={baseEncounterKind ?? encounterKind} credits={credits} frameRef={cardRef} />
             )}
             <p className="encounter-description">{description}</p>
+            {isWorkInProgress && (
+              <p className="encounter-beta-note">
+                <ReportIssues />
+              </p>
+            )}
           </div>
           <CloseButton {...sheet.close} onClick={onClose} aria-label="Close" />
         </header>
@@ -362,11 +387,15 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               {modifierReset && <ModifierDefaultsReset {...modifierReset} />}
             </div>
             <div className="configurer-modifier-editor" {...sheet.body}>
-              <ModifierGrid
-                modifiers={modifiers}
-                value={modifierSelection ?? {}}
-                onChange={onModifierSelectionChange}
-              />
+              {modifierPresentation.set.owned ? (
+                <ModifierGrid
+                  modifiers={modifiers}
+                  value={modifierPresentation.set.selection}
+                  onChange={onModifierSelectionChange}
+                />
+              ) : (
+                <p className="configurer-modifier-empty">{modifierPresentation.set.reason}</p>
+              )}
             </div>
           </>
         )}
@@ -381,6 +410,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
             <EncounterLoadoutSection
               encounterKind={encounterKind}
               presetsKey={presetsKey}
+              defaultPresetSection={defaultPresetSection}
               appearance={playerConfig.appearance}
               stats={playerConfig.stats}
               encounterEquipment={encounterEquipment}

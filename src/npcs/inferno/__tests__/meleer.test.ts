@@ -151,6 +151,33 @@ describe('Jal-ImKot dig', () => {
     expect(world.getNpc('bat')?.position).toEqual([58, 58]);
   });
 
+  // P t2858, t5128 and t8809: it resurfaces onto a player standing still and shooting a different
+  // NPC, and steps off at up+3 (north each time; the escape direction is random). Red-X holds it only
+  // while the player attacks the meleer itself.
+  it.each([
+    { attacking: 'ranger', meleer: [56, 57] },
+    { attacking: 'meleer', meleer: [57, 57] },
+  ])('resurfaced onto a player attacking the $attacking, is on $meleer at up+3', ({ attacking, meleer: end }) => {
+    const meleer = createMeleer({ id: 'meleer', position: [0, 0], spawnTick: 0, targetId: 'player' });
+    const ranger = createInfernoActor('ranger', 'ranger', [40, 61]);
+    const { advanceTo, engine, player } = createWaveEngine([meleer, ranger], { startPos: FAR_PLAYER });
+    // Out of reach: hold the player on its tile so it only ever stands under the meleer.
+    const stand = (): Coordinate => {
+      player.position = [...FAR_PLAYER];
+      return [...FAR_PLAYER];
+    };
+    advanceTo(53, stand);
+    expect(clipTicks(engine.getLastTickEvents(), 'meleer', 'dig_up')).toEqual([53]);
+    expect(meleer.position).toEqual([57, 57]);
+    engine.setAttackTarget(attacking);
+
+    advanceTo(55, stand);
+    expect(meleer.position).toEqual([57, 57]);
+    // The fixture's 0.5 draw picks the west escape.
+    advanceTo(56, stand);
+    expect(meleer.position).toEqual(end);
+  });
+
   it('falls back to the footprint with the player on its SW corner when the NE-corner one is off the floor', () => {
     const meleer = createMeleer({ id: 'meleer', position: [18, 18], spawnTick: 0, targetId: 'player' });
     const { world } = createWaveEngine([meleer], { startPos: [30, 32] });

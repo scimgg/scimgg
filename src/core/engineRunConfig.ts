@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { encounterReplayVersion } from '../encounters/catalog';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
 import type { CombatSupplies } from '../types/encounterLoadout';
 import type { Inventory } from '../types/inventory';
@@ -26,6 +27,12 @@ export interface EngineRunBootstrap {
    * without takeover rather than reconstructing a fight that never happened.
    */
   readonly version: number;
+  /**
+   * The recorded encounter's `replayVersion` (`encounters/catalog.ts`), the same guard for a change
+   * to that one fight. Absent before version 17, and for a kind outside the catalog; either way the
+   * recording cannot be taken over.
+   */
+  readonly encounterVersion?: number;
   /** The tile the run actually started on. Encounters randomize this and it is not in `seeds`. */
   readonly startPosition: Coordinate;
   /**
@@ -56,10 +63,13 @@ export interface EngineRunBootstrap {
 // Version 15 floors prayer-boosted levels and sums magic damage in whole steps, so 100 × 1.15 is
 // 115 rather than 114 and a recorded max hit can now come out one higher; 14 plays back only.
 // Version 16: poison, venom and both immunities share one counter (`core/poison.ts`); 15 plays back only.
-// Version 17 adds the Fortis Colosseum waves and replays Sol Heredit's fight differently (the Quartet
-// warbander leaves at its death sequence + 3 and explodes with Volatility, molten pools, a tick-zero
-// start-wave edit rebuilding the opening and its default modifiers); 16 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 17;
+// Version 17: each encounter's own replay epoch (`encounterVersion`) joins this one; recoil rings (#9)
+// changed shared combat under 16, so 16 plays back only.
+// Version 18: recoil lands the tick after the hit, as a queued player hit, and a tail slam recoils; 17
+// plays back only.
+// Version 19: a Red-X interaction on another NPC no longer holds the NPC the player stands under,
+// so an NPC over a player attacking another one now steps off; 18 plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 19;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;
@@ -85,6 +95,7 @@ export interface EngineRunConfig {
  */
 const engineRunBootstrapSchema = z.object({
   version: z.number().int(),
+  encounterVersion: z.number().int().positive().optional(),
   startPosition: z.tuple([z.number().finite(), z.number().finite()]),
   baseStats: z.object({}).passthrough(),
   startHp: z.number().finite().optional(),
@@ -100,11 +111,13 @@ const engineRunBootstrapSchema = z.object({
 });
 
 /**
- * Returns the bootstrap only when it is present, parseable, and written by this engine version.
- * Every other case is the same outcome for the caller — no takeover — so they are not
- * distinguished here.
+ * The bootstrap with the encounter epoch it was recorded under, when it is present, parseable, and
+ * written under this engine's epoch. Nothing is defaulted: without an `encounterVersion` there is no
+ * epoch to compare.
  */
-export function parseEngineRunBootstrap(raw: unknown): EngineRunBootstrap | null {
+function parseCurrentEngineBootstrap(
+  raw: unknown,
+): { readonly bootstrap: EngineRunBootstrap; readonly encounterVersion: number } | null {
   try {
     assertReplayTakeoverBootstrap(raw);
   } catch (error) {
@@ -113,8 +126,18 @@ export function parseEngineRunBootstrap(raw: unknown): EngineRunBootstrap | null
   }
   const parsed = engineRunBootstrapSchema.safeParse(raw);
   if (!parsed.success) return null;
-  if (parsed.data.version !== ENGINE_RUN_BOOTSTRAP_VERSION) return null;
-  return parsed.data as unknown as EngineRunBootstrap;
+  const { version, encounterVersion } = parsed.data;
+  if (version !== ENGINE_RUN_BOOTSTRAP_VERSION || encounterVersion === undefined) return null;
+  return { bootstrap: parsed.data as unknown as EngineRunBootstrap, encounterVersion };
+}
+
+/**
+ * Returns the bootstrap only when it is present, parseable, and written under this engine's epoch.
+ * It does not know the encounter, so {@link resolveRunBootstrap} is what a takeover asks. Every
+ * other case is the same outcome for the caller — no takeover — so they are not distinguished here.
+ */
+export function parseEngineRunBootstrap(raw: unknown): EngineRunBootstrap | null {
+  return parseCurrentEngineBootstrap(raw)?.bootstrap ?? null;
 }
 
 export function assertReplayTakeoverBootstrap(raw: unknown): void {
@@ -132,8 +155,16 @@ export function assertReplayTakeoverBootstrap(raw: unknown): void {
   }
 }
 
-/** Null when the recording has no bootstrap or carries one this engine cannot use. */
+/**
+ * Null when the recording has no bootstrap or carries one this engine cannot use: written under
+ * another engine epoch, or under another epoch of its encounter, or for a retired or unknown kind.
+ */
 export function resolveRunBootstrap(runConfig: EngineRunConfig | null): EngineRunBootstrap | null {
   if (!runConfig) return null;
-  return parseEngineRunBootstrap(runConfig.bootstrap);
+  const parsed = parseCurrentEngineBootstrap(runConfig.bootstrap);
+  if (!parsed) return null;
+  // Untrusted input: a hand-edited recording can drop the encounter the type promises.
+  const kind: unknown = runConfig.encounter?.kind;
+  if (typeof kind !== 'string' || parsed.encounterVersion !== encounterReplayVersion(kind)) return null;
+  return parsed.bootstrap;
 }

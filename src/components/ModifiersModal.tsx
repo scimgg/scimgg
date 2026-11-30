@@ -4,8 +4,10 @@ import {
   type EncounterModifierDefinition,
   type EncounterModifierSelection,
   filterModifierSelection,
+  modifierSelectionsEqual,
 } from '../core/encounters/encounterFactory';
 import type { SimulationEngine } from '../core/SimulationEngine';
+import type { EncounterModifierPresentation } from '../encounters/practiceChrome';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { ModifierGrid } from './ModifierSelector';
 import { useBackdropDismiss } from './ui/backdropDismiss';
@@ -35,10 +37,18 @@ export function runModifierSelection(
 interface ModifiersModalProps {
   readonly encounterName: string;
   readonly modifiers: readonly EncounterModifierDefinition[];
-  /** The running fight's selection: the picker opens on it. Read once, when the modal mounts. */
-  readonly initialSelection: EncounterModifierSelection;
-  /** Starts a new fight of the same encounter with `selection`, everything else unchanged. */
-  readonly onRestart: (selection: EncounterModifierSelection) => void;
+  /**
+   * The running fight's selection as the setup a restart starts presents it
+   * (`encounterModifierPresentation`): the picker opens on it, or shows why that setup owns no
+   * modifiers (a Colosseum wave-1 start), with nothing to restart with. Read once, when it mounts.
+   */
+  readonly presentation: EncounterModifierPresentation;
+  /**
+   * Starts a new fight of the same encounter, everything else unchanged: with `edited` where the
+   * player changed the set, else (undefined) with the setup's own set, which an unedited restart
+   * leaves as it is, following the setup if it did.
+   */
+  readonly onRestart: (edited: EncounterModifierSelection | undefined) => void;
   readonly onClose: () => void;
 }
 
@@ -55,11 +65,13 @@ const keepFocusOffButtons = (event: React.MouseEvent) => {
 export const ModifiersModal: React.FC<ModifiersModalProps> = ({
   encounterName,
   modifiers,
-  initialSelection,
+  presentation,
   onRestart,
   onClose,
 }) => {
-  const [draft, setDraft] = useState<EncounterModifierSelection>(initialSelection);
+  const [initial] = useState(presentation);
+  const shown = initial.set.owned ? initial.set.selection : null;
+  const [draft, setDraft] = useState<EncounterModifierSelection>(shown ?? {});
   const cardRef = useRef<HTMLElement>(null);
   useCenteredModalSnap(cardRef);
   const backdropDismiss = useBackdropDismiss(cardRef, onClose);
@@ -86,12 +98,20 @@ export const ModifiersModal: React.FC<ModifiersModalProps> = ({
         </header>
 
         <div className="modifiers-modal-body" {...sheet.body}>
-          <ModifierGrid modifiers={modifiers} value={draft} onChange={setDraft} />
+          {initial.set.owned ? (
+            <ModifierGrid modifiers={modifiers} value={draft} onChange={setDraft} />
+          ) : (
+            <p className="modifiers-modal-note">{initial.set.reason}</p>
+          )}
         </div>
 
         <footer className="modifiers-modal-footer" {...sheet.foot}>
           <OsrsButton onClick={onClose}>Cancel</OsrsButton>
-          <OsrsButton variant="primary" onClick={() => onRestart(draft)}>
+          <OsrsButton
+            variant="primary"
+            disabled={shown === null}
+            onClick={() => onRestart(shown === null || modifierSelectionsEqual(draft, shown) ? undefined : draft)}
+          >
             Restart fight
           </OsrsButton>
         </footer>

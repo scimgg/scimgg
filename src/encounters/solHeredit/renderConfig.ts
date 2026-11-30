@@ -45,7 +45,7 @@ const WAVE_SPECIES: readonly EncounterNpcTypeRenderConfig[] = [
     idleSeqId: 808,
     walkSeqId: 819,
     spawnSeqId: JAGUAR_WARRIOR_SEQS.spawn,
-    attackClips: { attack: JAGUAR_WARRIOR_SEQS.attack },
+    attackClips: { attack: JAGUAR_WARRIOR_SEQS.attack, defend: JAGUAR_WARRIOR_SEQS.defend },
     deathSeqId: JAGUAR_WARRIOR_SEQS.death,
     holdDeathUntilRemoved: true,
   },

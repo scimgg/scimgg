@@ -8,6 +8,7 @@ import type { EncounterSetupNoteRule } from '../../core/encounters/setupNotes';
 import { exportInventorySetup } from '../../data/inventorySetupIO';
 import { EQUIPMENT_PRESETS } from '../../data/playerPresets';
 import { buildInfernoControls } from '../../encounters/inferno/controls';
+import { COLOSSEUM_START_WAVE_KEY } from '../../encounters/solHeredit/controls';
 import { SOL_HEREDIT_MODIFIERS } from '../../encounters/solHeredit/modifiers';
 import { YAMA_CONTRACTS } from '../../encounters/yamaP3/contracts';
 import { buildYamaControls } from '../../encounters/yamaP3/controls';
@@ -267,6 +268,18 @@ describe('EncounterPanel', () => {
 
     // Status belongs to the encounter identity, not the configuration fields.
     expect(screen.getByText('Beta').closest('.encounter-panel-header')).not.toBeNull();
+    // Where to report problems, under the description, before anything is opened.
+    const note = document.querySelector('.encounter-panel-header .encounter-beta-note') as HTMLElement;
+    expect(note.tagName).toBe('P');
+    expect(note).toHaveTextContent('Report issues in #bug-reports on the Scim.GG Discord, or open a GitHub issue.');
+    expect(within(note).getByRole('link', { name: '#bug-reports' })).toHaveAttribute(
+      'href',
+      'https://discord.gg/NDnxuScBsb',
+    );
+    expect(within(note).getByRole('link', { name: 'GitHub issue' })).toHaveAttribute(
+      'href',
+      'https://github.com/scimgg/scimgg/issues/new/choose',
+    );
 
     const startButton = screen.getByRole('button', { name: 'Start Encounter' });
     expect(startButton).toBeEnabled();
@@ -277,6 +290,7 @@ describe('EncounterPanel', () => {
 
     rerender(<EncounterPanel {...panelProps({ onStatsChange: undefined })} />);
     expect(screen.queryByLabelText('Attack')).not.toBeInTheDocument();
+    expect(document.querySelector('.encounter-beta-note')).toBeNull();
   });
 
   it('shows blocked preset requirements and does not apply blocked presets', () => {
@@ -1285,5 +1299,63 @@ describe('EncounterPanel contract details', () => {
     expect((head as HTMLElement).querySelector('.status-badge--compact')).toBeNull();
     // ...and it is a caveat, not an availability claim.
     expect(screen.queryByText('Not yet implemented')).toBeNull();
+  });
+});
+
+describe('EncounterPanel Colosseum preset sections', () => {
+  /** Each section heading's name and whether it is open, in drawn order. */
+  const shelves = () =>
+    Array.from(document.querySelectorAll<HTMLElement>('.loadout-shelf-toggle'), (toggle) => [
+      toggle.textContent?.replace(/\s*\(\d+\)$/, '').trim(),
+      toggle.getAttribute('aria-expanded'),
+    ]);
+  // A loadout matching no shipped set, so only the start wave decides which section is open.
+  const renderAtWave = (wave: string | undefined) =>
+    render(
+      <EncounterPanel
+        {...panelProps({
+          encounterKind: 'sol_heredit',
+          displayName: 'Sol Heredit',
+          encounterEquipment: { weapon: 4151 },
+          mechanicsConfig:
+            wave === undefined
+              ? { infiniteHealth: false }
+              : { infiniteHealth: false, [COLOSSEUM_START_WAVE_KEY]: wave },
+        })}
+      />,
+    );
+
+  it.each(['1', '11'])('opens Waves for a wave %s start', (wave) => {
+    renderAtWave(wave);
+    expect(shelves()).toEqual([
+      ['Sol Heredit', 'false'],
+      ['Waves', 'true'],
+    ]);
+  });
+
+  it.each([['12'], [undefined]])('opens Sol Heredit for a direct Sol start (%s)', (wave) => {
+    renderAtWave(wave);
+    expect(shelves()).toEqual([
+      ['Sol Heredit', 'true'],
+      ['Waves', 'false'],
+    ]);
+  });
+
+  it('follows a start wave changed while the card is open', () => {
+    const { rerender } = renderAtWave('3');
+    rerender(
+      <EncounterPanel
+        {...panelProps({
+          encounterKind: 'sol_heredit',
+          displayName: 'Sol Heredit',
+          encounterEquipment: { weapon: 4151 },
+          mechanicsConfig: { infiniteHealth: false, [COLOSSEUM_START_WAVE_KEY]: '12' },
+        })}
+      />,
+    );
+    expect(shelves()).toEqual([
+      ['Sol Heredit', 'true'],
+      ['Waves', 'false'],
+    ]);
   });
 });

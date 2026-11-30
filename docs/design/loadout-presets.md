@@ -13,11 +13,34 @@ sitting where a player would keep it. Follow every rule below when adding or cha
 - **One preset per distinct, common account type.** A tier earns a preset only when its gear
   differs meaningfully (a different main weapon or armour set). Setups a few items apart do not:
   players can edit those themselves.
-- **Only what the simulator covers.** A preset exists only if it helps in the fight the simulator
-  actually has. For example, the Colosseum simulator only has Sol Heredit, so setups that exist
-  for the earlier waves (twisted-bow-primary, GM-time speed setups) are not separate presets.
+- **Only what the simulator covers.** A preset exists only if it helps in a fight the simulator
+  actually has. For example, the Colosseum's Sol Heredit sets are built for Sol alone; a setup for
+  the waves belongs only because the simulator now runs waves 1-11 too.
 - **Name presets by tier and main weapon**, e.g. `Max (Scythe)`, `Budget (Tentacle)`,
   `Ironman (Zombie Axe)`. Keep the shared `naked` fallback last.
+- **The first preset is the default loadout.** A new player starts in it, so it must suit the
+  encounter's default setup (for the Colosseum, a direct Sol start). An encounter whose default
+  depends on its setup names it instead (`EncounterDescriptor.defaultPreset`): the Colosseum's is
+  `Max (Shadow)` for a wave 1-11 start and `Max (Scythe)` for a direct Sol start
+  (`COLOSSEUM_DEFAULT_PRESETS`). When the player changes the setup so that the default moves (a
+  start-wave pick in the configurer or Practice, or a link such as `/sol-heredit` that enters wave
+  12), a worn unmodified shipped set (any of them) switches to the new default, and an entry starts
+  in it; a custom loadout (edited, imported or one of the player's saved presets) never does. A
+  change that leaves the default in place, such as wave 3 to wave 7, changes nothing, and Reset to
+  defaults and its Undo change no gear. With nothing saved the player wears the setup's default.
+
+### Sections
+
+A preset may name a `section`. The picker lists unsectioned presets first, then folds each section
+under its own heading, in the order the presets declare them. A section is open while it holds
+the worn set or the setup's default set (`EncounterDescriptor.defaultPreset`), and closed otherwise
+until the player opens it.
+
+- **Inferno**: the community replicas sit in `Speedrun`.
+- **Colosseum**: every set is in `Sol Heredit` or `Waves` (`COLOSSEUM_PRESET_SECTIONS`). A start at
+  waves 1-11 opens Waves; a direct Sol start (wave 12) opens Sol Heredit. Sol-only sets go in Sol
+  Heredit and full-run sets in Waves. Each start's default set is in its own section, so with the
+  default worn only that section is open.
 
 ### Community replicas
 
@@ -26,8 +49,14 @@ are cited beside the preset (the Inferno `S65 Ancients` and `First cape: Tbow` s
 A replica is placed after the wiki sets and keeps the screenshot as shown: the worn gear, every
 inventory slot in its row-major order, and the rune pouch. It is therefore exempt from the
 **Inventory layout** rules below. Every other rule still applies. Where a shown item is not
-supported, put the nearest supported equivalent in the same slot and say so in a comment. Check
-the worn items against the screenshot's equipment-bonus totals.
+supported, put the nearest supported equivalent in the same slot and say so in a comment; where
+nothing equivalent exists, leave the slot empty and say so. Check the worn items against the
+screenshot's equipment-bonus totals.
+
+A **maintainer setup** is the same kind of replica, copied from the maintainers' own RuneLite
+Inventory Setups export rather than a screenshot. It is cited as a maintainer setup, without player
+names, and its test pins it to the export through `importInventorySetup`, so the ids need no
+bonus check. The Colosseum's `Max (Shadow)` is one.
 
 ## What goes in a preset
 
@@ -103,7 +132,11 @@ that checks:
 - the main weapon is worn;
 - each threat in the fight has an answer in the inventory;
 - the layout rules above, such as utilities in the bottom-right (for wiki sets; community replicas
-  are pinned to their screenshot instead).
+  are pinned to their screenshot, and maintainer setups to their export, instead).
+
+The Colosseum's section split and its start-wave default are covered in
+`src/components/__tests__/EncounterPanel.test.tsx` and `LoadoutPicker.test.tsx`; its start-wave
+default loadout in `src/hooks/__tests__/useEncounterEquipment.test.ts` and `src/__tests__/App.test.tsx`.
 
 `src/types/__tests__/playerPresets.test.ts` counts the real presets across all encounters; update
 it when presets are added or removed.

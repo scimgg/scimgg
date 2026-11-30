@@ -220,6 +220,10 @@ export const COLOSSEUM_SPOTANIMS = {
   warbandFireblast: 130, // no-sol t1461: FIREBLAST_TRAVEL, the seer's projectile
   totemProjectile: 2687, // A:946: VFX_COLOSSEUM_TOTEM_PROJECTILE_01
   totemImpact: 2688, // A:947: VFX_COLOSSEUM_TOTEM_IMPACT_01, on the healed NPC as the heal lands
+  totemSpawn: 86, // A:850: SMOKEPUFF, a map_anim on a new totem's tile (55/55 wave totems)
+  beeJarTravel: 2708, // B:2361: VFX_COLOSSEUM_BEE_JAR_TRAVEL, the jar thrown five ticks before a swarm
+  beeJarImpact: 2707, // B:2361: VFX_COLOSSEUM_BEE_JAR_IMPACT_01, a map_anim on the swarm's tile
+  doomImpact: 2712, // C:1542: VFX_DOOM_SCORPION_ATTACK_IMPACT_01, on the player with each Doom point
   // Waves 1-11. The emitting species and Volatility read these; keep them literal so the cache trim
   // (`scripts/discoverCacheUsage.ts`) finds them, as it finds nothing in tables that only reference them.
   javelinSpearhead: 2673, // NPC_COLOSSI_JAVELIN_01_SPEARHEAD, the ranged projectile
@@ -232,6 +236,10 @@ export const COLOSSEUM_SPOTANIMS = {
   manticoreMagicOrb: 2681, // VFX_MANTICORE_01_PROJECTILE_MAGIC_01, held and thrown
   manticoreRangedOrb: 2683, // VFX_MANTICORE_01_PROJECTILE_RANGED_01
   manticoreMeleeOrb: 2685, // VFX_MANTICORE_01_PROJECTILE_MELEE_01
+  // VFX_MANTICORE_01_PROJECTILE_IMPACT_*_01, on the player as an unprotected orb lands (A:1703, C:2018, B:3179)
+  manticoreMagicImpact: 2682,
+  manticoreRangedImpact: 2684,
+  manticoreMeleeImpact: 2686,
   shamanCasting: 1458, // WATERSURGE_CASTING
   shamanTravel: 1459, // WATERSURGE_TRAVEL
   shamanImpact: 1460, // WATERSURGE_IMPACT

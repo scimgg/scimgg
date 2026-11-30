@@ -29,14 +29,23 @@ function createCacheManagerMock(): CacheManager {
 
 function createProps(overrides: Partial<UseEncounterManagerParams> = {}): UseEncounterManagerParams {
   const emptyInventory = createEmptyInventory();
+  const getEncounterEquipment = overrides.getEncounterEquipment ?? (() => ({}));
+  const getEncounterInventory = overrides.getEncounterInventory ?? (() => emptyInventory);
+  const getEncounterSupplies = overrides.getEncounterSupplies ?? (() => createEmptyCombatSupplies());
 
   return {
+    // The saved loadout, which no setup change here moves.
+    commitSetupLoadout: (kind) => ({
+      equipment: getEncounterEquipment(kind),
+      inventory: getEncounterInventory(kind),
+      supplies: getEncounterSupplies(kind),
+    }),
     attackStylePerCategory: {},
     bindingsRef: { current: null },
     cacheManagerRef: { current: createCacheManagerMock() },
-    getEncounterEquipment: () => ({}),
-    getEncounterInventory: () => emptyInventory,
-    getEncounterSupplies: () => createEmptyCombatSupplies(),
+    getEncounterEquipment,
+    getEncounterInventory,
+    getEncounterSupplies,
     isFullyLoaded: false,
     mechanicsConfigPerEncounter: {},
     modifiersPerEncounter: {},
@@ -199,11 +208,10 @@ describe('useEncounterManager', () => {
 
   it('uses descriptor modifiers for direct Enter without a selection', () => {
     const engine = enterAndCaptureEngine('sol_heredit');
-    // Marked as the default, so a tick-zero start-wave edit takes the new wave's default with it.
-    expect(engine.getRunConfig().bootstrap?.encounterConfig).toEqual({
-      modifiers: { blasphemy: 3 },
-      modifiersFollowSetup: true,
-    });
+    // Recorded as the default's source, not a set: the encounter resolves it from its own start wave,
+    // so a tick-zero start-wave edit and a reconstruction take the same set.
+    expect(engine.getRunConfig().bootstrap?.encounterConfig).toEqual({ modifiersFollowSetup: true });
+    expect(engine.getConfiguredModifiers()).toEqual({ blasphemy: 3 });
   });
 
   it('keeps an explicit all-off selection instead of applying descriptor defaults', () => {

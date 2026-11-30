@@ -1,7 +1,10 @@
+import type { EncounterModifierSelection } from '../../core/encounters/encounterFactory';
 import type { EncounterControls, MechanicsToggleContext, MechanicsToggleInfo } from '../../core/encounters/types';
 import { getMonsterHp } from '../../data/monsterData';
 import { SOL_NPC_ID } from '../../npcs/colosseum/constants';
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
+import { colosseumDefaultModifiers, colosseumStartOwnsConfiguredSet } from '../colosseum/modifiers/defaults';
+import { COLOSSEUM_MODIFIER_IDS, validateColosseumModifierSet } from '../colosseum/modifiers/definitions';
 import {
   COLOSSEUM_WAVE_START_TILE,
   type ColosseumSpawnLayout,
@@ -31,6 +34,110 @@ export const COLOSSEUM_SPAWN_LAYOUT_KEY = 'colosseumSpawnLayout';
 /** Where a wave start opens (`serializeColosseumStartTile`, `"x,y"`), '' for the default. Waves 1-11 only. */
 export const COLOSSEUM_START_TILE_KEY = 'colosseumStartTile';
 
+/**
+ * The run a Retry started (`SolHereditEncounter.planPracticeRestart`): a run override, never saved,
+ * as the Inferno's `infernoPinnedWave`, and kept by reconstruction (`runStartMechanicsKeys`). Its value
+ * is the set owned before the retried wave's choice (`serializeColosseumRetry`), which the run opens on
+ * in place of the configured set. Absent for every other run.
+ */
+export const COLOSSEUM_RETRY_KEY = 'colosseumRetry';
+
+/** `"<id>:<tier>,..."` in catalog order, e.g. `"blasphemy:3,bees:1"`; `"none"` for an empty set. */
+export function serializeColosseumRetry(modifiers: EncounterModifierSelection): string {
+  const set = COLOSSEUM_MODIFIER_IDS.flatMap((id) => {
+    const tier = modifiers[id];
+    return tier ? [`${id}:${tier}`] : [];
+  });
+  return set.length > 0 ? set.join(',') : 'none';
+}
+
+const RETRY_PATTERN = /^[A-Za-z]+:\d(?:,[A-Za-z]+:\d)*$/;
+
+/** A stored `colosseumRetry` set; null for none, and for anything unreadable or not a valid set. */
+export function parseColosseumRetry(value: unknown): EncounterModifierSelection | null {
+  if (value === 'none') return {};
+  if (typeof value !== 'string' || !RETRY_PATTERN.test(value)) return null;
+  const modifiers: Record<string, number> = {};
+  for (const entry of value.split(',')) {
+    const [id, tier] = entry.split(':') as [string, string];
+    if (id in modifiers) return null;
+    modifiers[id] = Number(tier);
+  }
+  try {
+    return validateColosseumModifierSet(modifiers as EncounterModifierSelection);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where a run's configured modifier set comes from, as the encounter is built with it (`sol_heredit`'s
+ * `modifiersFollowSetup` option): the start wave's default, resolved afresh for every opening, or the
+ * player's own set, `{}` included, which no start wave changes (fortis-colosseum-policy.md, Configured set).
+ */
+export type ColosseumSetSource =
+  | { readonly followsSetup: true }
+  | { readonly followsSetup: false; readonly set: EncounterModifierSelection };
+
+/** The start wave's default set (`colosseumDefaultModifiers`), whatever the start wave becomes. */
+export const COLOSSEUM_SET_FOLLOWS_SETUP: ColosseumSetSource = Object.freeze({ followsSetup: true });
+
+/**
+ * Policy (maintainer's choice): a start on waves 1-11 faces east, from its start tile on the west side
+ * of the arena by default (`COLOSSEUM_WAVE_START_TILE`; docs/encounters/fortis-colosseum-policy.md).
+ */
+const WAVE_START_FACING = 1536;
+
+const NO_MODIFIERS: EncounterModifierSelection = Object.freeze({});
+
+/** What a fresh run of a setup opens on (`planColosseumOpening`). */
+export interface ColosseumOpening {
+  /**
+   * `sol`: Sol's own stage at C = 0, a direct wave-12 start. `choice`: the modifier choice going into
+   * `wave`, for a start on waves 1-11 and for any Retry, wave 12's included, which reaches Sol through
+   * the hand-off.
+   */
+  readonly stage: 'sol' | 'choice';
+  readonly wave: number;
+  /** The configured set for this start wave: the one the in-fight Modifiers picker opens on. */
+  readonly configured: EncounterModifierSelection;
+  /**
+   * The set owned going in: a Retry's own (`colosseumRetry`), else the configured set, except on a
+   * wave-1 start, which owns none (`colosseumStartOwnsConfiguredSet`).
+   */
+  readonly owned: EncounterModifierSelection;
+  /** The player's opening tile. */
+  readonly start: Coordinate;
+  /** The player's opening facing; undefined keeps the engine's own (north), Sol's. */
+  readonly facing: number | undefined;
+}
+
+/**
+ * The one reading of what a run of `mechanics` opens on: its stage, wave, sets and pose. Pure, so the
+ * encounter's opening, its start position and facing, the fight-start countdown and the restarts can
+ * never disagree about which kind of start it is. The set source only decides the two sets; a reader
+ * that needs only the stage or pose may pass {@link COLOSSEUM_SET_FOLLOWS_SETUP}.
+ */
+export function planColosseumOpening(
+  mechanics: Readonly<Partial<MechanicsConfig>>,
+  source: ColosseumSetSource,
+): ColosseumOpening {
+  const wave = resolveColosseumStartWave(mechanics);
+  const retry = parseColosseumRetry(mechanics[COLOSSEUM_RETRY_KEY]);
+  const configured = source.followsSetup ? colosseumDefaultModifiers(wave) : source.set;
+  if (wave === DIRECT_SOL_WAVE && retry === null) {
+    return { stage: 'sol', wave, configured, owned: configured, start: [...SOL_PLAYER_START], facing: undefined };
+  }
+  return {
+    stage: 'choice',
+    wave,
+    configured,
+    owned: retry ?? (colosseumStartOwnsConfiguredSet(wave) ? configured : NO_MODIFIERS),
+    start: resolveColosseumStartTile(mechanics[COLOSSEUM_START_TILE_KEY]),
+    facing: WAVE_START_FACING,
+  };
+}
+
 /** A missing or unreadable stored value (a hand edit, an older save) is a direct Sol start. */
 export function resolveColosseumStartWave(mechanics: Readonly<Partial<MechanicsConfig>>): number {
   const raw = mechanics[COLOSSEUM_START_WAVE_KEY];
@@ -46,11 +153,12 @@ export function resolveColosseumSpawnLayout(
   return layout?.wave === resolveColosseumStartWave(mechanics) ? layout : null;
 }
 
-/** Where a fresh run opens: Sol's start for a direct start, else the stored or default wave start tile. */
+/**
+ * Where a fresh run opens (`planColosseumOpening`): Sol's start for a direct start, else the stored
+ * or default wave start tile.
+ */
 export function resolveColosseumPlayerStart(mechanics: Readonly<Partial<MechanicsConfig>>): Coordinate {
-  return resolveColosseumStartWave(mechanics) === DIRECT_SOL_WAVE
-    ? [...SOL_PLAYER_START]
-    : resolveColosseumStartTile(mechanics[COLOSSEUM_START_TILE_KEY]);
+  return planColosseumOpening(mechanics, COLOSSEUM_SET_FOLLOWS_SETUP).start;
 }
 
 /** A run's practice setup, resolved: what the setup control saves and a restart applies. */
@@ -159,7 +267,7 @@ export function buildSolHereditControls(): EncounterControls {
           value: String(index + 1),
           label: index + 1 === DIRECT_SOL_WAVE ? `${DIRECT_SOL_WAVE} · Sol Heredit` : String(index + 1),
         })),
-        info: 'The wave the run starts on. Each cleared wave offers a modifier and continues into the next, through Sol Heredit on wave 12. Your chosen modifiers are in force from the start wave. Applies from your next attempt.',
+        info: 'The wave the run starts on. Each cleared wave offers a modifier and continues into the next, through Sol Heredit on wave 12. Your chosen modifiers are in force from the start wave; a wave 1 start owns none. Applies from your next attempt.',
       },
       ...(
         [

@@ -1,0 +1,92 @@
+/**
+ * Reviewed behavior digests for `replayCompatibility.test.ts`, keyed by scenario and then by the
+ * replay epoch pair `engine=<ENGINE_RUN_BOOTSTRAP_VERSION>,<base encounter kind>=<replayVersion>`.
+ *
+ * Each entry records what one pinned run did under that pair, so a recording made under the pair
+ * reconstructs to that behavior. Add an entry only after reviewing the behavior change it records.
+ * Never edit or delete an existing entry: when recorded behavior changes, bump the epoch that owns
+ * the change and add the new pair beside the old one.
+ */
+export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  'lobby/walk-pray-and-drink': {
+    'engine=17,lobby=1': '5cf5d845',
+    'engine=17,lobby=2': '5cf5d845',
+    'engine=18,lobby=2': '5cf5d845',
+    'engine=19,lobby=2': '5cf5d845',
+  },
+  'inferno/wave1': {
+    'engine=17,inferno=1': '9208b313',
+    'engine=18,inferno=1': '9208b313',
+    'engine=19,inferno=1': '9208b313',
+  },
+  'inferno/wave61': {
+    'engine=17,inferno=1': 'ba546cf1',
+    'engine=18,inferno=1': 'ba546cf1',
+    'engine=19,inferno=1': 'dd45e38f',
+  },
+  'inferno/wave67-jad': {
+    'engine=17,inferno=1': '09f83926',
+    'engine=18,inferno=1': '09f83926',
+    'engine=19,inferno=1': '09f83926',
+  },
+  'inferno/wave69': {
+    'engine=17,inferno=1': 'af6f9eca',
+    'engine=18,inferno=1': 'af6f9eca',
+    'engine=19,inferno=1': 'af6f9eca',
+  },
+  'yama_p3/no-contract': {
+    'engine=17,yama_p3=1': '51f528fe',
+    'engine=18,yama_p3=1': '51f528fe',
+    'engine=19,yama_p3=1': '51f528fe',
+  },
+  'yama_p3/divine-severance': {
+    'engine=17,yama_p3=1': '34ad0f2f',
+    'engine=18,yama_p3=1': '34ad0f2f',
+    'engine=19,yama_p3=1': '34ad0f2f',
+  },
+  'yama_p3/forfeit-breath': {
+    'engine=17,yama_p3=1': '704eb408',
+    'engine=18,yama_p3=1': '704eb408',
+    'engine=19,yama_p3=1': '704eb408',
+  },
+  'yama_p3/sensory-clouding': {
+    'engine=17,yama_p3=1': 'ab83b27c',
+    'engine=18,yama_p3=1': 'ab83b27c',
+    'engine=19,yama_p3=1': 'ab83b27c',
+  },
+  'yama_p3/bloodied-blows': {
+    'engine=17,yama_p3=1': 'd3aa8b58',
+    'engine=18,yama_p3=1': 'd3aa8b58',
+    'engine=19,yama_p3=1': 'd3aa8b58',
+  },
+  'yama_p3/glyphic-attenuation': {
+    'engine=17,yama_p3=1': '2072ed75',
+    'engine=18,yama_p3=1': '2072ed75',
+    'engine=19,yama_p3=1': '2072ed75',
+  },
+  'sol_heredit/no-modifiers': {
+    'engine=17,sol_heredit=1': 'b891d3f8',
+    'engine=18,sol_heredit=1': 'b891d3f8',
+    'engine=19,sol_heredit=2': 'eac86462',
+  },
+  'sol_heredit/colosseum-modifiers': {
+    'engine=17,sol_heredit=1': '6bf76cc7',
+    'engine=18,sol_heredit=1': '6bf76cc7',
+    'engine=19,sol_heredit=2': '1e444d01',
+  },
+  'duke/feed-and-opening': {
+    'engine=17,duke=1': '8b346f41',
+    'engine=18,duke=1': '8b346f41',
+    'engine=19,duke=1': '8b346f41',
+  },
+  'zulrah/rotation4-recoil-and-anti-venom': {
+    'engine=17,zulrah=1': '2ec7f8fb',
+    'engine=18,zulrah=1': '8c44e94f',
+    'engine=19,zulrah=1': '8c44e94f',
+  },
+  'zulrah/rotation1-suffering-and-venom': {
+    'engine=17,zulrah=1': '2906dc52',
+    'engine=18,zulrah=1': 'fe2788ca',
+    'engine=19,zulrah=1': 'fe2788ca',
+  },
+};

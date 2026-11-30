@@ -41,7 +41,10 @@ export interface SolHereditPublicState {
   readonly crystalCount: number;
   /** The Fortis Colosseum run around the fight; see `colosseumRunState`. */
   readonly run?: ColosseumRunPublicState;
-  /** A wave run's practice setup; absent for a direct Sol start and in older recordings. */
+  /**
+   * A wave run's practice setup: present for every run that came through the waves (a start on waves
+   * 1-11, or any Retry, wave 12's included); absent for a direct Sol start and in older recordings.
+   */
   readonly runSetup?: ColosseumRunSetupState;
 }
 

@@ -174,6 +174,12 @@ export const ACKNOWLEDGED_SUBJECTS: Readonly<Record<string, Acknowledgement>> = 
       'Not a license: the statement that Jagex owns the game content a build made after setup contains, ' +
       'and that this project neither licenses it nor claims permission for it.',
   },
+  'Discord mark': {
+    license: 'Trademark of Discord Inc.; not licensed by this project',
+    reason:
+      "Not a license: the statement that Discord Inc. owns the logo the community link's pixel mark is reduced from, " +
+      'used only to link to the community server, with no permission claimed beyond that.',
+  },
   'Mulberry32, by Tommy Ettinger, in the JavaScript form of bryc/code PRNGs.md': {
     license: 'Public domain',
     reason:

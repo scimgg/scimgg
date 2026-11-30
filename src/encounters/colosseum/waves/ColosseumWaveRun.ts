@@ -16,6 +16,7 @@ import { javelinColossusDefinition, landJavelinArtillery } from '../../../npcs/c
 import { manticoreDefinition, releaseManticoreKillTurn } from '../../../npcs/colosseum/manticore';
 import { createWarbander } from '../../../npcs/colosseum/warband';
 import type { Coordinate } from '../../../types/simulation';
+import { colosseumStartOwnsConfiguredSet } from '../modifiers/defaults';
 import { COLOSSEUM_MODIFIER_IDS, type ColosseumModifierId } from '../modifiers/definitions';
 import type { ColosseumMoltenPools, MoltenPoolPlacement } from '../modifiers/moltenPools';
 import {
@@ -57,7 +58,6 @@ import {
   COLOSSEUM_REINFORCEMENT_DELAY_TICKS,
   COLOSSEUM_WAVE_START_DELAY_TICKS,
   FIRST_COLOSSEUM_WAVE,
-  LAST_COLOSSEUM_WAVE,
   SOL_WAVE,
   SOL_WAVE_SCHEDULE,
 } from './waveTable';
@@ -89,11 +89,12 @@ interface Fighter {
 
 export interface ColosseumWaveRunInput {
   readonly encounterSeed: number;
-  /** 1-11. */
+  /** 1-11, or 12 for a Retry of wave 12, which opens on the choice going into Sol. */
   readonly startWave: number;
   /**
    * The run's configured modifier set, owned going into the start wave and in force from its T0;
-   * validated by the run's owner (`validateColosseumModifierSet`).
+   * validated by the run's owner (`validateColosseumModifierSet`). Empty for a start on wave 1's
+   * choice, before which nothing is owned (`colosseumStartOwnsConfiguredSet`).
    */
   readonly configured: EncounterModifierSelection;
   /** The run's live modifiers, empty until the start wave's T0; this run takes the set and every pick into it. */
@@ -156,12 +157,10 @@ export class ColosseumWaveRun {
   private readonly effects: ColosseumWaveModifiers;
 
   constructor(input: ColosseumWaveRunInput) {
-    if (
-      !Number.isInteger(input.startWave) ||
-      input.startWave < FIRST_COLOSSEUM_WAVE ||
-      input.startWave > LAST_COLOSSEUM_WAVE
-    )
-      throw new RangeError(`A wave run starts on waves 1-11, not ${input.startWave}`);
+    if (!Number.isInteger(input.startWave) || input.startWave < FIRST_COLOSSEUM_WAVE || input.startWave > SOL_WAVE)
+      throw new RangeError(`A wave run starts on waves 1-12, not ${input.startWave}`);
+    if (!colosseumStartOwnsConfiguredSet(input.startWave) && Object.keys(input.configured).length > 0)
+      throw new RangeError("A run opening on wave 1's choice owns no modifiers");
     this.seed = input.encounterSeed;
     this.startWave = input.startWave;
     this.modifierState = input.modifierState;
@@ -184,8 +183,23 @@ export class ColosseumWaveRun {
     this.openIntermission(SIMULATION_START_TICK);
   }
 
-  get atSolControl(): boolean {
-    return this.solStarted;
+  /**
+   * What a Retry starts again: the wave being fought, or the one this intermission leads into (`wave`,
+   * 12 from Sol's jump on), and the set owned before that wave's choice: the configured set and every
+   * pick made going into an earlier wave, never the one made going into `wave` (`colosseumRetry`).
+   */
+  retryTarget(): { readonly wave: number; readonly modifiers: EncounterModifierSelection } {
+    const owned = new Map<ColosseumModifierId, number>();
+    for (const pick of this.picks) {
+      if (pick.origin === 'live' && pick.wave >= this.wave) continue;
+      owned.set(pick.id, Math.max(owned.get(pick.id) ?? 0, pick.tier));
+    }
+    const modifiers: Partial<Record<ColosseumModifierId, number>> = {};
+    for (const id of COLOSSEUM_MODIFIER_IDS) {
+      const tier = owned.get(id);
+      if (tier) modifiers[id] = tier;
+    }
+    return { wave: this.wave, modifiers: modifiers as EncounterModifierSelection };
   }
 
   getPublicState(): ColosseumRunPublicState {
@@ -204,11 +218,6 @@ export class ColosseumWaveRun {
       },
       picks: this.picks.map((pick) => ({ ...pick })),
     };
-  }
-
-  /** The tick Sol appears, once wave 12 has started; null before. */
-  get controlTick(): number | null {
-    return this.solControlTick;
   }
 
   damageLabel(sourceId: string | undefined): string | undefined {

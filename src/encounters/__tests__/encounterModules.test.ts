@@ -57,7 +57,7 @@ const YAMA_VARIANT_KINDS = [
 ] as const;
 
 /** Every kind that owns a descriptor, i.e. is selectable in the picker in its own right. */
-const BASE_KINDS = ['yama_p3', 'lobby', 'sol_heredit', 'inferno', 'duke'] as const;
+const BASE_KINDS = ['yama_p3', 'lobby', 'sol_heredit', 'inferno', 'duke', 'zulrah'] as const;
 const BETA_ENCOUNTERS = [{ kind: 'sol_heredit', displayName: 'Fortis Colosseum', actorId: 'lobby-npc-2' }] as const;
 
 describe('encounter registration invariants', () => {
@@ -538,6 +538,7 @@ describe('encounter catalog invariants', () => {
         ['colosseum', 'sol_heredit'],
         ['inferno', 'inferno'],
         ['awakened-duke', 'duke'],
+        ['zulrah', 'zulrah'],
       ]),
     );
   });
@@ -666,7 +667,7 @@ describe('encounter catalog invariants', () => {
       expect(pitch, module.kind).toBeLessThanOrEqual(0);
       expect(span, module.kind).toBeGreaterThan(0);
     }
-    expect(portrayed.sort()).toEqual(['inferno', 'sol_heredit', 'yama_p3']);
+    expect(portrayed.sort()).toEqual(['duke', 'inferno', 'sol_heredit', 'yama_p3', 'zulrah']);
   });
 
   it('collects every npc clip a render config declares', () => {

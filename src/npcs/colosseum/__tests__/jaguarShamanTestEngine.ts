@@ -102,10 +102,16 @@ export function startWaveNpcEngine(
     readonly removals?: ReadonlyMap<string, number>;
     /** The cached wave arena; by default an open floor with the four pillars. */
     readonly arena?: ArenaConfig;
+    /** The engine's combat stream, which also draws default movement's overlap escape. */
+    readonly combatRandom?: () => number;
   },
 ) {
   const encounter = new WaveNpcTestEncounter(npcs, options.removals ?? new Map());
-  const engine = new SimulationEngine({ encounter, startPos: [...options.playerStart] });
+  const engine = new SimulationEngine({
+    encounter,
+    startPos: [...options.playerStart],
+    ...(options.combatRandom && { combatRandom: options.combatRandom }),
+  });
   engine.setMechanicsConfig({ infiniteHealth: true });
   // After the engine's own setup, which installs the lobby's arena.
   if (options.arena) setArenaConfig(options.arena);

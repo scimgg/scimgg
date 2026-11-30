@@ -189,7 +189,7 @@ describe("a tick-zero start-wave edit of a run's modifier set", () => {
   };
 
   it("takes the new start wave's default for a set that follows it, as a fresh entry would", () => {
-    const engine = newSetRun('12', { modifiers: { blasphemy: 3 }, modifiersFollowSetup: true });
+    const engine = newSetRun('12', { modifiersFollowSetup: true });
     expect(state(engine).modifiers).toEqual({ blasphemy: 3 });
     engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [COLOSSEUM_START_WAVE_KEY]: '1' });
     expect(state(engine).modifiers).toEqual({});
@@ -201,9 +201,44 @@ describe("a tick-zero start-wave edit of a run's modifier set", () => {
     expect(state(engine).modifiers).toEqual({ blasphemy: 3 });
   });
 
+  // Wave 2, not 1: wave 1 owns no set whatever the source, which would hide the tier.
+  it('rebuilds a set that follows the setup from the recorded bootstrap after a tick-zero 12 -> 2 edit', () => {
+    const engine = newSetRun('12', { modifiersFollowSetup: true });
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [COLOSSEUM_START_WAVE_KEY]: '2' });
+    const config = engine.getRunConfig();
+    // The source is recorded, not the set the run was entered with.
+    expect(config.bootstrap?.encounterConfig).toEqual({ modifiersFollowSetup: true });
+    const { engine: rebuilt } = reference(config);
+    const owned = (run: SimulationEngine) => colosseumRunState(state(run)).picks.map(({ id, tier }) => [id, tier]);
+    expect(owned(engine)).toEqual([['blasphemy', 1]]);
+    expect(owned(rebuilt)).toEqual(owned(engine));
+    expect(rebuilt.getConfiguredModifiers()).toEqual({ blasphemy: 1 });
+    expect(diffResumableState(rebuilt.getState(), engine.getState())).toEqual([]);
+    // A reset of the live run opens the same set again.
+    engine.reset(undefined, config);
+    expect(owned(engine)).toEqual([['blasphemy', 1]]);
+  });
+
+  it('refuses a set given with modifiersFollowSetup, which resolves its own', () => {
+    expect(() => newSetRun('12', { modifiers: { blasphemy: 3 }, modifiersFollowSetup: true })).toThrow();
+  });
+
   it.each([{}, { blasphemy: 3 }, { doom: 2 }])('keeps an explicit set (%o) unchanged', (set) => {
     const engine = newSetRun('12', Object.keys(set).length > 0 ? { modifiers: set } : {});
-    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [COLOSSEUM_START_WAVE_KEY]: '1' });
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [COLOSSEUM_START_WAVE_KEY]: '4' });
     expect(colosseumRunState(state(engine)).picks.map(({ id, tier }) => [id, tier])).toEqual(Object.entries(set));
+  });
+
+  it('owns nothing on wave 1 whatever the set, and owns the set again on the next start wave', () => {
+    const engine = newSetRun('5', { modifiers: { bees: 2, doom: 1 } });
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [COLOSSEUM_START_WAVE_KEY]: '1' });
+    expect(colosseumRunState(state(engine))).toMatchObject({ picks: [], offer: { options: COLOSSEUM_FIRST_OFFERS } });
+    const entered = newSetRun('1', { modifiers: { bees: 2, doom: 1 } });
+    expect(colosseumRunState(state(entered))).toMatchObject({ picks: [], offer: { options: COLOSSEUM_FIRST_OFFERS } });
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [COLOSSEUM_START_WAVE_KEY]: '5' });
+    expect(colosseumRunState(state(engine)).picks.map(({ id, tier }) => [id, tier])).toEqual([
+      ['bees', 2],
+      ['doom', 1],
+    ]);
   });
 });

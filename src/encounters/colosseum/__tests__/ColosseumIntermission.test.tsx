@@ -41,6 +41,10 @@ const RUN: ColosseumRunPublicState = {
   ],
 };
 
+const snapshot = (run: ColosseumRunPublicState | undefined) =>
+  ({ kind: 'sol_heredit', state: { modifiers: {}, run }, visuals: {} }) as unknown as EncounterSnapshot;
+
+/** The prompt as the app mounts it (`EncounterRunPrompt`), one instance per offer of one attempt. */
 function renderPanel(
   run: ColosseumRunPublicState = RUN,
   execute = vi.fn<(command: EncounterCommand) => boolean>(() => true),
@@ -48,8 +52,8 @@ function renderPanel(
 ) {
   const playSound = vi.fn<PlayInterfaceSound>();
   const view = render(
-    <ColosseumIntermission
-      run={run}
+    <EncounterRunPrompt
+      snapshot={snapshot(run)}
       attempt={0}
       currentTick={0}
       execute={execute}
@@ -63,31 +67,91 @@ function renderPanel(
 const option = (name: RegExp) =>
   within(screen.getByRole('group', { name: 'Modifiers on offer' })).getByRole('button', { name });
 const continueButton = () => screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+/** The detail line's shown text (not the hidden copies that size it). */
+const detail = () => document.querySelector('.colosseum-intermission__detail-text[aria-live]')?.textContent ?? '';
+/** The owned set: information only, never a control. */
+const ownedEntries = () => within(screen.getByRole('list', { name: 'Owned modifiers' })).getAllByRole('listitem');
+const showButton = (wave: number) => screen.getByRole('button', { name: new RegExp(`^Wave ${wave}`) });
 
 describe('ColosseumIntermission', () => {
   afterEach(cleanup);
 
-  it('shows the three offers at the tier each would become, with their tier text', () => {
+  it('shows the three offers as tiles at the tier each would become', () => {
     renderPanel();
     const offers = within(screen.getByRole('group', { name: 'Modifiers on offer' })).getAllByRole('button');
-    expect(offers).toHaveLength(3);
-    // Doom is owned at I, so it is offered at II with tier II's text, and says what it raises.
-    expect(offers[0].textContent).toBe('Doom II from IDoom kills at 10 stacks.');
-    expect(offers[1].textContent).toBe('Bees! I1 bee swarm');
-    // A single-tier modifier carries no numeral.
-    expect(offers[2].textContent).toContain('Quartet');
-    expect(offers[2].textContent).not.toContain('Quartet I');
+    // Doom is owned at I, so it is offered at II. A single-tier modifier carries no numeral.
+    expect(offers.map((offer) => offer.textContent)).toEqual(['Doom II', 'Bees! I', 'Quartet']);
     for (const offer of offers) expect(offer.getAttribute('aria-pressed')).toBe('false');
+    expect(detail()).toBe('Point at a modifier to read it; click to choose.');
+  });
+
+  it('describes the option a mouse is on, else the chosen one, and what an upgrade raises', () => {
+    const { playSound } = renderPanel();
+    fireEvent.pointerOver(option(/^Doom II/), { pointerType: 'mouse' });
+    expect(detail()).toBe('Doom II Doom kills at 10 stacks. Up from Doom I.');
+    fireEvent.pointerOut(option(/^Doom II/), { pointerType: 'mouse' });
+    fireEvent.click(option(/^Bees! I/));
+    expect(detail()).toBe('Bees! I 1 bee swarm');
+    // A touch never points: the line keeps following the choice.
+    fireEvent.pointerOver(option(/^Quartet/), { pointerType: 'touch' });
+    expect(detail()).toBe('Bees! I 1 bee swarm');
+    expect(playSound.mock.calls).toEqual([['colosseumOptionHover'], ['select']]);
+  });
+
+  it('describes an owned modifier while the mouse is on it, as information only', () => {
+    const { execute, playSound } = renderPanel();
+    fireEvent.click(option(/^Bees! I/));
+    playSound.mockClear();
+    const totemic = ownedEntries()[1];
+    // Not a control: no button, no pressed state, no sound and no pointer cursor (CSS, below).
+    expect(within(screen.getByRole('list', { name: 'Owned modifiers' })).queryAllByRole('button')).toEqual([]);
+    expect(totemic.hasAttribute('aria-pressed')).toBe(false);
+    fireEvent.pointerOver(totemic, { pointerType: 'mouse' });
+    expect(detail()).toBe(
+      `Totemic At half HP a totem appears beside the enemy and heals it every 6 ticks while it is hurt. A destroyed totem returns 2 minutes later. From setup.`,
+    );
+    expect(totemic.classList.contains('is-described')).toBe(true);
+    fireEvent.click(totemic);
+    fireEvent.pointerOut(totemic, { pointerType: 'mouse' });
+    // Leaving it shows the choice again; the click changed nothing.
+    expect(detail()).toBe('Bees! I 1 bee swarm');
+    expect(totemic.classList.contains('is-described')).toBe(false);
+    expect(option(/^Bees! I/).getAttribute('aria-pressed')).toBe('true');
+    expect(playSound).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('keeps the detail line as tall as its longest description, so pointing never moves Continue', () => {
+    renderPanel();
+    const sizers = [...document.querySelectorAll('.colosseum-intermission__detail-text.is-sizer')];
+    expect(sizers.map((sizer) => sizer.textContent)).toEqual([
+      'Doom II Doom kills at 10 stacks. Up from Doom I.',
+      'Bees! I 1 bee swarm',
+      `Quartet ${'One berserker, archer or seer, chosen at random, sticks beside you and attacks every 6 ticks.'}`,
+      // What is owned can be described there too.
+      'Doom I Every damaging enemy hit adds a stack of Doom; 15 stacks kill you. From setup.',
+      'Totemic At half HP a totem appears beside the enemy and heals it every 6 ticks while it is hurt. A destroyed totem returns 2 minutes later. From setup.',
+      'Myopia I Attack range is reduced by 2 tiles; manually cast spells are unaffected. From setup.',
+    ]);
+    for (const sizer of sizers) expect(sizer.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('names the wave it leads into and lists what is owned, with where each tier came from', () => {
     renderPanel();
-    expect(screen.getByRole('heading', { name: 'Before wave 4' })).toBeTruthy();
-    expect(screen.getByText('Choose a modifier for wave 4.')).toBeTruthy();
-    const owned = within(screen.getByRole('list', { name: 'Owned modifiers' }))
-      .getAllByRole('listitem')
-      .map((item) => item.textContent);
-    expect(owned).toEqual(['Doom ISetup', 'TotemicSetup', 'Myopia ISetup']);
+    expect(screen.getByRole('region', { name: 'Choose a modifier for wave 4' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Wave 4' })).toBeTruthy();
+    expect(screen.getByText('Choose a modifier')).toBeTruthy();
+    const owned = ownedEntries().map((entry) => entry.getAttribute('aria-label'));
+    expect(owned).toEqual(['Doom I, from setup', 'Totemic, from setup', 'Myopia I, from setup']);
+  });
+
+  it('says which wave was completed on a later intermission, and that Sol Heredit is next on wave 12', () => {
+    renderPanel({ ...RUN, startWave: 1, wave: 5, offer: { ...RUN.offer!, wave: 5 } });
+    expect(screen.getByText('Wave 4 complete')).toBeTruthy();
+    cleanup();
+    renderPanel({ ...RUN, startWave: 1, wave: 12, offer: { ...RUN.offer!, wave: 12 } });
+    expect(screen.getByRole('heading', { name: 'Wave 12' })).toBeTruthy();
+    expect(screen.getByText('Wave 11 complete · Sol Heredit is next')).toBeTruthy();
   });
 
   it('heads a later intermission with the wave just completed, and the owned tier is the highest picked', () => {
@@ -101,10 +165,10 @@ describe('ColosseumIntermission', () => {
         { origin: 'live', wave: 2, id: 'doom', tier: 2, tick: 140 },
       ],
     });
-    expect(screen.getByRole('heading', { name: 'Wave 2 complete' })).toBeTruthy();
-    const owned = within(screen.getByRole('list', { name: 'Owned modifiers' })).getAllByRole('listitem');
+    expect(screen.getByRole('heading', { name: 'Wave 3' })).toBeTruthy();
+    expect(screen.getByText('Wave 2 complete')).toBeTruthy();
     // The source is the pick that gave the tier now held.
-    expect(owned.map((item) => item.textContent)).toEqual(['Doom IIWave 2']);
+    expect(ownedEntries().map((entry) => entry.getAttribute('aria-label'))).toEqual(['Doom II, picked for wave 2']);
   });
 
   it('keeps Continue disabled until an option is selected, and selecting only highlights it', () => {
@@ -160,18 +224,33 @@ describe('ColosseumIntermission', () => {
 
   it('hides and reopens without sending anything or drawing new offers, keeping the selection', () => {
     const { execute } = renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the modifier choice' }));
+    // Nothing chosen yet: the bar asks for a choice and offers no Continue.
+    expect(screen.queryByRole('group', { name: 'Modifiers on offer' })).toBeNull();
+    expect(showButton(4).textContent).toBe('Wave 4Choose a modifier');
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    fireEvent.click(showButton(4));
     fireEvent.click(option(/^Bees! I/));
     fireEvent.click(screen.getByRole('button', { name: 'Hide the modifier choice' }));
-    expect(screen.queryByRole('group', { name: 'Modifiers on offer' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Wave 4: choose a modifier' }));
+    expect(showButton(4).textContent).toBe('Wave 4Bees! I');
+    fireEvent.click(showButton(4));
     const offers = within(screen.getByRole('group', { name: 'Modifiers on offer' })).getAllByRole('button');
-    expect(offers.map((offer) => offer.querySelector('.colosseum-option__name')?.textContent)).toEqual([
-      'Doom II from I',
-      'Bees! I',
-      'Quartet',
-    ]);
+    expect(offers.map((offer) => offer.textContent)).toEqual(['Doom II', 'Bees! I', 'Quartet']);
     expect(option(/^Bees! I/).getAttribute('aria-pressed')).toBe('true');
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("sends the choice from the hidden bar's Continue, once", () => {
+    const { execute } = renderPanel();
+    fireEvent.click(option(/^Doom II/));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the modifier choice' }));
+    expect(screen.getByRole('group', { name: 'Choose a modifier for wave 4' })).toBeTruthy();
+    fireEvent.click(continueButton());
+    fireEvent.click(continueButton());
+    expect(execute.mock.calls.map(([command]) => command)).toEqual([
+      { encounter: 'sol_heredit', type: 'confirm-modifier', wave: 4, modifierId: 'doom' },
+    ]);
+    expect(continueButton().disabled).toBe(true);
   });
 
   it('hides on Escape and sends nothing', () => {
@@ -179,7 +258,7 @@ describe('ColosseumIntermission', () => {
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
-    expect(screen.getByRole('button', { name: 'Wave 4: choose a modifier' })).toBeTruthy();
+    expect(showButton(4)).toBeTruthy();
     expect(execute).not.toHaveBeenCalled();
   });
 
@@ -193,17 +272,21 @@ describe('ColosseumIntermission', () => {
 
   it('offers Continue again once a tick passes with the offer still open (the run refused it)', () => {
     const execute = vi.fn<(command: EncounterCommand) => boolean>(() => true);
-    const { rerender } = render(<ColosseumIntermission run={RUN} attempt={0} currentTick={10} execute={execute} />);
+    const { rerender } = render(
+      <EncounterRunPrompt snapshot={snapshot(RUN)} attempt={0} currentTick={10} execute={execute} />,
+    );
     fireEvent.click(option(/^Doom II/));
     fireEvent.click(continueButton());
     expect(continueButton().disabled).toBe(true);
-    rerender(<ColosseumIntermission run={RUN} attempt={0} currentTick={11} execute={execute} />);
+    rerender(<EncounterRunPrompt snapshot={snapshot(RUN)} attempt={0} currentTick={11} execute={execute} />);
     expect(continueButton().disabled).toBe(false);
   });
 
   it('starts the next offer unselected and open', () => {
     const execute = vi.fn<(command: EncounterCommand) => boolean>(() => true);
-    const { rerender } = render(<ColosseumIntermission run={RUN} attempt={0} currentTick={0} execute={execute} />);
+    const { rerender } = render(
+      <EncounterRunPrompt snapshot={snapshot(RUN)} attempt={0} currentTick={0} execute={execute} />,
+    );
     fireEvent.click(option(/^Doom II/));
     fireEvent.click(screen.getByRole('button', { name: 'Hide the modifier choice' }));
     const next: ColosseumRunPublicState = {
@@ -224,8 +307,8 @@ describe('ColosseumIntermission', () => {
       },
       picks: [...RUN.picks, { origin: 'live', wave: 4, id: 'doom', tier: 2, tick: 1 }],
     };
-    rerender(<ColosseumIntermission run={next} attempt={0} currentTick={300} execute={execute} />);
-    expect(screen.getByRole('heading', { name: 'Wave 4 complete' })).toBeTruthy();
+    rerender(<EncounterRunPrompt snapshot={snapshot(next)} attempt={0} currentTick={300} execute={execute} />);
+    expect(screen.getByText('Wave 4 complete')).toBeTruthy();
     expect(continueButton().disabled).toBe(true);
     for (const offer of within(screen.getByRole('group', { name: 'Modifiers on offer' })).getAllByRole('button')) {
       expect(offer.getAttribute('aria-pressed')).toBe('false');
@@ -252,9 +335,13 @@ describe('ColosseumIntermission', () => {
     };
 
     function renderAttempt(execute = vi.fn<(command: EncounterCommand) => boolean>(() => true)) {
-      const view = render(<ColosseumIntermission run={RUN} attempt={1} currentTick={0} execute={execute} />);
+      const view = render(
+        <EncounterRunPrompt snapshot={snapshot(RUN)} attempt={1} currentTick={0} execute={execute} />,
+      );
       const restart = (run: ColosseumRunPublicState, attempt = 2) =>
-        view.rerender(<ColosseumIntermission run={run} attempt={attempt} currentTick={0} execute={execute} />);
+        view.rerender(
+          <EncounterRunPrompt snapshot={snapshot(run)} attempt={attempt} currentTick={0} execute={execute} />,
+        );
       return { ...view, execute, restart };
     }
 
@@ -303,13 +390,14 @@ describe('ColosseumIntermission', () => {
     it('drops what Mobile was inspecting', () => {
       const execute = vi.fn<(command: EncounterCommand) => boolean>(() => true);
       const { rerender } = render(
-        <ColosseumIntermission run={RUN} attempt={1} currentTick={0} execute={execute} mobileLayout />,
+        <EncounterRunPrompt snapshot={snapshot(RUN)} attempt={1} currentTick={0} execute={execute} mobileLayout />,
       );
-      const chips = within(screen.getByRole('list', { name: 'Owned modifiers' })).getAllByRole('button');
-      fireEvent.click(chips[0]);
-      expect(screen.getByText('Doom I, from setup.')).toBeTruthy();
-      rerender(<ColosseumIntermission run={RUN} attempt={2} currentTick={0} execute={execute} mobileLayout />);
-      expect(screen.getByText('Tap a modifier to see what it does.')).toBeTruthy();
+      fireEvent.pointerOver(ownedEntries()[0], { pointerType: 'touch' });
+      expect(detail()).toBe('Doom I Every damaging enemy hit adds a stack of Doom; 15 stacks kill you. From setup.');
+      rerender(
+        <EncounterRunPrompt snapshot={snapshot(RUN)} attempt={2} currentTick={0} execute={execute} mobileLayout />,
+      );
+      expect(detail()).toBe('Tap a modifier to see what it does.');
     });
   });
 
@@ -329,7 +417,7 @@ describe('ColosseumIntermission', () => {
       },
       picks: [...RUN.picks, { origin: 'set', wave: null, id: 'blasphemy', tier: 1, tick: null }],
     };
-    const toggle = () => screen.getByRole('button', { name: /^Choose another/ });
+    const toggle = () => screen.getByRole('button', { name: 'Choose another modifier' });
     const other = (name: RegExp) =>
       within(screen.getByRole('group', { name: 'Other modifiers' })).getByRole('button', { name });
 
@@ -338,15 +426,37 @@ describe('ColosseumIntermission', () => {
       expect(screen.queryByRole('button', { name: /^Choose another/ })).toBeNull();
     });
 
+    it("offers no way past wave 1's fixed three, on either layout", () => {
+      const first = [
+        { id: 'blasphemy', tier: 1 },
+        { id: 'relentless', tier: 1 },
+        { id: 'frailty', tier: 1 },
+      ] as const;
+      const wave1: ColosseumRunPublicState = {
+        ...RUN,
+        startWave: 1,
+        wave: 1,
+        offer: { wave: 1, options: [...first], eligible: [...first] },
+        picks: [],
+      };
+      for (const mobile of [false, true]) {
+        renderPanel(wave1, undefined, mobile);
+        expect(screen.queryByRole('button', { name: /^Choose another/ })).toBeNull();
+        cleanup();
+      }
+    });
+
     it('opens the eligible picks the offer left out, in display order and at their tier', () => {
       renderPanel(WIDE);
-      expect(toggle().textContent).toBe('Choose another2 more');
+      expect(toggle().textContent).toBe('+2more');
       expect(toggle().getAttribute('aria-expanded')).toBe('false');
       expect(screen.queryByRole('group', { name: 'Other modifiers' })).toBeNull();
       fireEvent.click(toggle());
       expect(toggle().getAttribute('aria-expanded')).toBe('true');
       const others = within(screen.getByRole('group', { name: 'Other modifiers' })).getAllByRole('button');
-      expect(others.map((button) => button.textContent)).toEqual(['Solarflare I', 'Blasphemy II']);
+      expect(others.map((button) => button.getAttribute('aria-label'))).toEqual(['Solarflare I', 'Blasphemy II']);
+      // Icons and tiers only: the detail line names the one pointed at.
+      expect(others.map((button) => button.textContent)).toEqual(['I', 'II']);
       // The three stay where they were, still the first choice on the panel.
       expect(within(screen.getByRole('group', { name: 'Modifiers on offer' })).getAllByRole('button')).toHaveLength(3);
     });
@@ -361,7 +471,9 @@ describe('ColosseumIntermission', () => {
       expect(playSound.mock.calls).toEqual([['colosseumOptionHover'], ['select']]);
       expect(other(/^Blasphemy II/).getAttribute('aria-pressed')).toBe('true');
       expect(option(/^Bees! I/).getAttribute('aria-pressed')).toBe('false');
-      expect(screen.getByText(/Up from Blasphemy I\./)).toBeTruthy();
+      expect(detail()).toBe(
+        'Blasphemy II Drain 2 prayer points per full 5 damage taken, excluding Solarflare, Volatility and Bees!. Up from Blasphemy I.',
+      );
       fireEvent.click(continueButton());
       expect(execute.mock.calls.map(([command]) => command)).toEqual([
         { encounter: 'sol_heredit', type: 'confirm-modifier', wave: 4, modifierId: 'blasphemy' },
@@ -389,16 +501,18 @@ describe('ColosseumIntermission', () => {
 
     it('keeps the choice to one attempt and one offer, and to what that offer accepts', () => {
       const execute = vi.fn<(command: EncounterCommand) => boolean>(() => true);
-      const { rerender } = render(<ColosseumIntermission run={WIDE} attempt={1} currentTick={0} execute={execute} />);
+      const { rerender } = render(
+        <EncounterRunPrompt snapshot={snapshot(WIDE)} attempt={1} currentTick={0} execute={execute} />,
+      );
       fireEvent.click(toggle());
       fireEvent.click(other(/^Solarflare I/));
       // The same attempt's offer no longer accepting it: no choice, and nothing sent.
       rerender(
-        <ColosseumIntermission
-          run={{
+        <EncounterRunPrompt
+          snapshot={snapshot({
             ...WIDE,
             offer: { ...WIDE.offer!, eligible: WIDE.offer!.eligible.filter(({ id }) => id !== 'solarflare') },
-          }}
+          })}
           attempt={1}
           currentTick={0}
           execute={execute}
@@ -407,7 +521,7 @@ describe('ColosseumIntermission', () => {
       expect(continueButton().disabled).toBe(true);
       fireEvent.click(continueButton());
       // A restart drawing the same offer starts closed and unselected.
-      rerender(<ColosseumIntermission run={WIDE} attempt={2} currentTick={0} execute={execute} />);
+      rerender(<EncounterRunPrompt snapshot={snapshot(WIDE)} attempt={2} currentTick={0} execute={execute} />);
       expect(toggle().getAttribute('aria-expanded')).toBe('false');
       expect(continueButton().disabled).toBe(true);
       expect(execute).not.toHaveBeenCalled();
@@ -415,14 +529,13 @@ describe('ColosseumIntermission', () => {
 
     it('works the same in the Mobile sheet: a +N tile, icon chips and a named detail line', () => {
       const { execute } = renderPanel(WIDE, undefined, true);
-      const more = screen.getByRole('button', { name: 'Choose another modifier' });
+      const more = toggle();
       expect(more.textContent).toBe('+2more');
       fireEvent.click(more);
       expect(more.getAttribute('aria-expanded')).toBe('true');
       fireEvent.click(other(/^Blasphemy II$/));
-      const detail = document.querySelector('.colosseum-intermission__detail')?.textContent ?? '';
-      expect(detail.startsWith('Blasphemy II Drain 2 prayer points')).toBe(true);
-      expect(detail.endsWith(' Up from Blasphemy I.')).toBe(true);
+      expect(detail().startsWith('Blasphemy II Drain 2 prayer points')).toBe(true);
+      expect(detail().endsWith(' Up from Blasphemy I.')).toBe(true);
       fireEvent.click(continueButton());
       expect(execute).toHaveBeenCalledWith({
         encounter: 'sol_heredit',
@@ -433,27 +546,31 @@ describe('ColosseumIntermission', () => {
     });
   });
 
-  it('centers a desktop panel and its bar on the scene it is given', () => {
-    const scenePlacement = { top: 4, bottom: 338, left: 4, right: 516, panelLeft: 60, panelWidth: 400 };
+  it('places a desktop panel, and the bar it rolls up to, where the scene placement puts it', () => {
+    const scenePlacement = { top: 4, bottom: 338, panelLeft: 168, panelWidth: 340 };
     render(
-      <ColosseumIntermission run={RUN} attempt={0} currentTick={0} execute={vi.fn()} scenePlacement={scenePlacement} />,
+      <ColosseumIntermission
+        run={RUN}
+        offer={RUN.offer!}
+        currentTick={0}
+        execute={vi.fn()}
+        scenePlacement={scenePlacement}
+      />,
     );
     const panel = screen.getByRole('region', { name: 'Choose a modifier for wave 4' });
     expect(panel.classList.contains('colosseum-intermission--in-scene')).toBe(true);
-    expect(panel.style.getPropertyValue('--panel-left')).toBe('60px');
-    expect(panel.style.getPropertyValue('--panel-width')).toBe('400px');
+    expect(panel.style.getPropertyValue('--panel-left')).toBe('168px');
+    expect(panel.style.getPropertyValue('--panel-width')).toBe('340px');
     fireEvent.click(screen.getByRole('button', { name: 'Hide the modifier choice' }));
-    const bar = screen.getByRole('button', { name: 'Wave 4: choose a modifier' });
+    const bar = screen.getByRole('group', { name: 'Choose a modifier for wave 4' });
     expect(bar.classList.contains('colosseum-intermission--in-scene')).toBe(true);
-    expect(bar.style.getPropertyValue('--scene-right')).toBe('516px');
+    expect(bar.style.getPropertyValue('--panel-left')).toBe('168px');
+    expect(bar.style.getPropertyValue('--panel-width')).toBe('340px');
   });
 });
 
 describe('EncounterRunPrompt', () => {
   afterEach(cleanup);
-
-  const snapshot = (run: ColosseumRunPublicState | undefined) =>
-    ({ kind: 'sol_heredit', state: { modifiers: {}, run }, visuals: {} }) as unknown as EncounterSnapshot;
 
   it('draws the choice only while an offer is open', () => {
     const execute = vi.fn();
@@ -479,6 +596,24 @@ describe('EncounterRunPrompt', () => {
     expect(container.innerHTML).toBe('');
     expect(execute).not.toHaveBeenCalled();
   });
+
+  it('keeps one prompt while ticks pass and it hides, and resets the selection on a restart at the same wave', () => {
+    const execute = vi.fn<(command: EncounterCommand) => boolean>(() => true);
+    const prompt = (attempt: number, currentTick: number) => (
+      <EncounterRunPrompt snapshot={snapshot(RUN)} attempt={attempt} currentTick={currentTick} execute={execute} />
+    );
+    const { rerender } = render(prompt(1, 0));
+    fireEvent.click(option(/^Doom II/));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the modifier choice' }));
+    rerender(prompt(1, 5));
+    fireEvent.click(showButton(4));
+    expect(option(/^Doom II/).getAttribute('aria-pressed')).toBe('true');
+    // The restart's snapshot is the same wave-4 offer; only the attempt differs.
+    rerender(prompt(2, 0));
+    expect(option(/^Doom II/).getAttribute('aria-pressed')).toBe('false');
+    expect(continueButton().disabled).toBe(true);
+    expect(execute).not.toHaveBeenCalled();
+  });
 });
 
 describe('ColosseumIntermission on Mobile', () => {
@@ -487,31 +622,33 @@ describe('ColosseumIntermission on Mobile', () => {
   const tile = (name: string) =>
     within(screen.getByRole('group', { name: 'Modifiers on offer' })).getByRole('button', { name });
 
-  it('draws three tiles, the chosen one in the detail line, and the owned set as chips by source', () => {
+  it('draws three tiles, the chosen one in the detail line, and a touched owned entry described', () => {
     const { execute } = renderPanel(
       { ...RUN, picks: [...RUN.picks.slice(0, 2), { origin: 'live', wave: 3, id: 'myopia', tier: 1, tick: 9 }] },
       undefined,
       true,
     );
-    expect(screen.getByRole('heading', { name: 'Before wave 4 · choose a modifier' })).toBeTruthy();
-    expect(screen.getByText('Tap a modifier to see what it does.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Wave 4' })).toBeTruthy();
+    expect(detail()).toBe('Tap a modifier to see what it does.');
     fireEvent.click(tile('Doom II'));
-    expect(screen.getByText(/Doom kills at 10 stacks\./).textContent).toBe('Doom kills at 10 stacks. Up from Doom I.');
-    const chips = within(screen.getByRole('list', { name: 'Owned modifiers' })).getAllByRole('button');
-    expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+    expect(detail()).toBe('Doom II Doom kills at 10 stacks. Up from Doom I.');
+    const owned = ownedEntries();
+    expect(owned.map((entry) => entry.getAttribute('aria-label'))).toEqual([
       'Doom I, from setup',
       'Totemic, from setup',
       'Myopia I, picked for wave 3',
     ]);
-    expect(chips.map((chip) => chip.classList.contains('colosseum-chip--set'))).toEqual([true, true, false]);
-    // A chip names itself in the detail line; choosing an option shows the option again.
-    fireEvent.click(chips[2]);
-    expect(screen.getByText('Myopia I, picked for wave 3.')).toBeTruthy();
-    fireEvent.click(tile('Doom II'));
-    fireEvent.click(tile('Doom II'));
-    expect(document.querySelector('.colosseum-intermission__detail')?.textContent).toBe(
-      'Doom kills at 10 stacks. Up from Doom I.',
+    // A touch describes an entry, and it stays described after the finger lifts (the pointer
+    // leaves); tapping a tile shows the choice again. The choice itself is untouched.
+    fireEvent.pointerOver(owned[2], { pointerType: 'touch' });
+    fireEvent.pointerOut(owned[2], { pointerType: 'touch' });
+    expect(detail()).toBe(
+      'Myopia I Attack range is reduced by 2 tiles; manually cast spells are unaffected. Picked for wave 3.',
     );
+    expect(tile('Doom II').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(tile('Doom II'));
+    fireEvent.click(tile('Doom II'));
+    expect(detail()).toBe('Doom II Doom kills at 10 stacks. Up from Doom I.');
     fireEvent.click(continueButton());
     expect(execute).toHaveBeenCalledWith({
       encounter: 'sol_heredit',
@@ -584,7 +721,7 @@ describe('ColosseumIntermission on Mobile', () => {
       expect(within(screen.getByRole('group', { name: 'Other modifiers' })).getAllByRole('button')).toHaveLength(9);
       tap(chip('Red Flag'));
       expect(chip('Red Flag').getAttribute('aria-pressed')).toBe('true');
-      expect(document.querySelector('.colosseum-intermission__detail-name')?.textContent).toBe('Red Flag ');
+      expect(detail()).toBe('Red Flag Minotaurs path around obstacles to reach you.');
       tap(chip('Red Flag'));
       expect(chip('Red Flag').getAttribute('aria-pressed')).toBe('false');
       expect(continueButton().disabled).toBe(true);
@@ -595,7 +732,7 @@ describe('ColosseumIntermission on Mobile', () => {
       expect(tile('Doom I').getAttribute('aria-pressed')).toBe('false');
       // Hiding and showing the sheet keeps the list open and the choice.
       tap(screen.getByRole('button', { name: 'Hide the modifier choice' }));
-      tap(screen.getByRole('button', { name: 'Wave 7: choose a modifier' }));
+      tap(showButton(7));
       expect(more().getAttribute('aria-expanded')).toBe('true');
       expect(chip('Dynamic Duo').getAttribute('aria-pressed')).toBe('true');
       tap(continueButton());
@@ -638,6 +775,9 @@ describe('ColosseumIntermission on Mobile', () => {
         '.colosseum-intermission__foot',
       ])
         expect(rule(pinned)).toMatch(/flex: none;/);
+      // An owned entry is information: no pointer cursor, and no hover rule of its own.
+      expect(rule('.colosseum-owned')).toMatch(/cursor: default;/);
+      expect(css).not.toMatch(/\.colosseum-owned[^,{]*:hover/);
       // A tap leaves :hover on the tapped control; every hover rule for a choice sits behind (hover: hover).
       const top = css.replace(/@media \(hover: hover\) \{(?:[^{}]*\{[^}]*\})*\s*\}/g, '');
       expect(top).not.toMatch(
@@ -650,6 +790,6 @@ describe('ColosseumIntermission on Mobile', () => {
     renderPanel({ ...RUN, picks: [] }, undefined, true);
     expect(screen.getByText('No modifiers yet')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Hide the modifier choice' }));
-    expect(screen.getByRole('button', { name: 'Wave 4: choose a modifier' })).toBeTruthy();
+    expect(showButton(4).textContent).toBe('Wave 4Choose a modifier');
   });
 });

@@ -77,20 +77,29 @@ encounter whose sets name no section draws no section heading. Names are data, n
   an absent entry the descriptor's `defaultModifiers` for the run's setup (a Fortis Colosseum start
   wave's suggestion). A present entry is always the player's, even one equal to today's default, so
   it never starts following the setup again; only a reset (the modifier editor's own, or Reset to
-  defaults) removes it, and the editor offers its reset whenever there is an entry. The Modifiers
-  picker's restart saves its selection too. Unknown modifiers and tiers are dropped on read
+  defaults) removes it, and the editor offers its reset whenever there is an entry. The in-fight
+  Modifiers picker's restart saves its selection only where the player changed the set it showed;
+  an unchanged restart plays the saved setup's own set, so a default goes on following the setup.
+  The configurer and the picker present the set through one resolution
+  (`encounterModifierPresentation`): its heading, its reset label, and the set or why the setup
+  owns none (a Colosseum wave-1 start). Unknown modifiers and tiers are dropped on read
   (`filterModifierSelection`). The field rides the settings blob, through `normalizeSettings`,
   which migrates it once to `MODIFIER_SETTINGS_VERSION` (version 1 clears Sol Heredit's saved
   Blasphemy III, which older builds saved for an untouched selection).
-- **Restart** resolves the modifiers exactly as an entry would. Where they differ from what the
-  running engine was built with, the run restarts on a fresh engine
+- **Restart** resolves the modifiers exactly as an entry would. A run records the set's source
+  (`bootstrap.encounterConfig`): a saved set as the selection, a default as `modifiersFollowSetup`
+  alone, which the encounter resolves from its own setup at every opening, so a tick-zero setup
+  edit, a restart and a reconstruction agree. Where the source differs from what the running engine
+  was built with (a set saved, edited or reset since), the run restarts on a fresh engine
   (`useEncounterManager.createRestartEngine`), with the restart's loadout, countdown and one
-  recording; otherwise the running engine is reset.
+  recording; otherwise, a changed start wave included, the running engine is reset.
 - **Reset to defaults** (`SetupContextControls.onReset`) clears the shown variant's mechanics,
   modifiers and starting hitpoints entries, and nothing else: not gear, named presets, account
-  unlocks or sibling variants. `isDefault` says whether there is anything to reset (account unlocks
-  are not compared). It returns an undo that writes those three entries back over whatever else has
-  been saved since. Replays and tutorials offer no reset.
+  unlocks or sibling variants. A worn set follows only a deliberate setup change
+  ([Loadout presets](../design/loadout-presets.md)), never a reset or its undo. `isDefault` says
+  whether there is anything to reset (account unlocks are not compared). It returns an undo that
+  writes those three entries back over whatever else has been saved since. Replays and tutorials
+  offer no reset.
 - **Where the reset is drawn** (`ResetToDefaults.tsx`, one hook and control for every surface): at
   the far end of the configurer's setup-column heading row ("Fight setup", or the encounter's
   `railSection`), so the kit column beside it is visibly outside it; as the last row of desktop
@@ -208,7 +217,11 @@ encounter or downloading a cache; it does not verify the full app's cache-to-com
 The per-boss crop is judged at desktop, phone and short-landscape container proportions, through
 the idle cycle: Yama keeps horn clearance while bringing the face forward from his wings; Sol keeps
 his tall crest but centers the face and shoulders; the Inferno portrays TzKal-Zuk, who sits higher above
-the fade with room for his idle's upward movement. These choices live in each presentation's framing metadata, not
+the fade with room for his idle's upward movement; Duke Sucellus's model carries the ice alcove
+over his head, so his face sits low in the pose and the crop centers his mouth under the alcove's
+lip, with room for the breathing jaw above the fade; Zulrah's model reaches more than five tiles
+below the surface it rises from, so its head is near the top of the pose and the crop is tight,
+with the wing roots as shoulders and the neck running into the fade. These choices live in each presentation's framing metadata, not
 viewport-specific transforms or a second generic positioning system.
 
 Practice placement and maximum dimensions are owned by `topChromeLayout` and

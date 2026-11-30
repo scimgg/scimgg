@@ -15,7 +15,10 @@ import type {
   EncounterEngineRules,
   EncounterInput,
   EncounterNpcDefeat,
+  EncounterPlayerAttackContext,
+  EncounterPlayerAttackInfo,
   EncounterPracticeRestart,
+  EncounterRestartContext,
   EncounterRunStartContext,
   EncounterTickResult,
   EnvironmentalDamage,
@@ -29,10 +32,10 @@ import { crystalDefinition } from '../../npcs/colosseum/crystal';
 import { manticoreDefinition, manticoreHeldOrbs } from '../../npcs/colosseum/manticore';
 import { solDefinition } from '../../npcs/colosseum/sol';
 import { isInsideArena } from '../../npcs/colosseum/solAttacks';
+import { COLOSSEUM_NPC_HIT_EVENT, emitColosseumNpcSound } from '../../npcs/colosseum/soundEvents';
 import { warbanderDefinition } from '../../npcs/colosseum/warband';
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import { beesDefinition } from '../colosseum/modifiers/bees';
-import { colosseumDefaultModifiers } from '../colosseum/modifiers/defaults';
 import { validateColosseumModifierSet } from '../colosseum/modifiers/definitions';
 import { ColosseumMoltenPools } from '../colosseum/modifiers/moltenPools';
 import { ColosseumModifierState } from '../colosseum/modifiers/rules';
@@ -46,6 +49,7 @@ import {
   volatilityGibDefinition,
 } from '../colosseum/waves/gibs';
 import { type ColosseumRunPublicState, DIRECT_SOL_RUN_STATE } from '../colosseum/waves/snapshot';
+import { isColosseumStartTileOpen } from '../colosseum/waves/spawnLayout';
 import { colosseumWaveSpeciesRegistrations } from '../colosseum/waves/species';
 import { COLOSSEUM_MODIFIER_CONFIRMED_EVENT, FIRST_COLOSSEUM_WAVE, SOL_WAVE } from '../colosseum/waves/waveTable';
 import { composeSolStageArena, SOL_BOUNDARY_WARRIORS } from './arenaBoundary';
@@ -53,12 +57,16 @@ import type { SolBeamRounds } from './beams';
 import { SOL_ARENA, SOL_PLAYER_START, SOL_QUARTET_ACTOR_ID, SOL_SOLARFLARE_ACTOR_PREFIX } from './constants';
 import {
   buildSolHereditControls,
+  COLOSSEUM_RETRY_KEY,
+  COLOSSEUM_SET_FOLLOWS_SETUP,
   COLOSSEUM_SPAWN_LAYOUT_KEY,
   COLOSSEUM_START_TILE_KEY,
   COLOSSEUM_START_WAVE_KEY,
-  resolveColosseumPlayerStart,
+  type ColosseumOpening,
+  type ColosseumSetSource,
+  planColosseumOpening,
   resolveColosseumSpawnLayout,
-  resolveColosseumStartWave,
+  serializeColosseumRetry,
 } from './controls';
 import { isSolStageCommand, SOL_ENTRY_MESSAGE, type SolStagePublicState, SolWaveDirector } from './SolWaveDirector';
 
@@ -66,12 +74,6 @@ const seedsSchema = z.object({ encounterSeed: z.number().int().min(0).max(0xffff
 type SpawnContext = Pick<EncounterContext, 'tick' | 'world' | 'spawnNpc' | 'despawnNpc'> & {
   tickEvents?: EncounterContext['tickEvents'];
 };
-
-/**
- * Policy (maintainer's choice): a start on waves 1-11 faces east, from its start tile on the west side
- * of the arena by default (`COLOSSEUM_WAVE_START_TILE`; docs/encounters/fortis-colosseum-policy.md).
- */
-const WAVE_START_FACING = 1536;
 
 /** Sol's stage before he arrives: nothing of his fight is on the floor. */
 const NO_SOL_STAGE: SolStagePublicState = {
@@ -99,19 +101,20 @@ export class SolHereditEncounter implements Encounter {
     COLOSSEUM_START_WAVE_KEY,
     COLOSSEUM_SPAWN_LAYOUT_KEY,
     COLOSSEUM_START_TILE_KEY,
+    COLOSSEUM_RETRY_KEY,
   ] as const;
-  /** The configured set this encounter was built with, which every fresh run (`reset`) starts from. */
-  private readonly builtModifiers: EncounterModifierSelection;
   /**
-   * Whether the configured set is the start wave's default rather than the player's own: a tick-zero
-   * start-wave edit then takes the new wave's default (fortis-colosseum-policy.md, Configured set).
+   * Where the configured set comes from, as built: the player's own set, which every opening plays
+   * as given, or the start wave's default, which every opening resolves from its own start wave, a
+   * tick-zero edit's and a reconstruction's alike (fortis-colosseum-policy.md, Configured set).
    */
-  private readonly modifiersFollowStartWave: boolean;
+  private readonly setSource: ColosseumSetSource;
   /**
-   * The run's configured modifier set, one for every start wave: in force from tick 0 for a direct
-   * start, and from the start wave's T0 for a wave run, which adds its live picks to it.
+   * The opening in force (`planColosseumOpening`): Sol at C = 0 with its owned set, or a wave run's
+   * first choice. Its configured set is the one the in-fight Modifiers picker opens on, a Retry's run
+   * included, whose owned set replaced it.
    */
-  private configured: EncounterModifierSelection;
+  private opening: ColosseumOpening;
   private encounterSeed: number;
   /** Sol's seeded stream. Wave runs draw everything else from their own per-wave streams. */
   private random: () => number;
@@ -125,34 +128,43 @@ export class SolHereditEncounter implements Encounter {
     volatilityGibDefinition.register(undefined),
     ...colosseumWaveSpeciesRegistrations(),
   ]);
-  private modifierState: ColosseumModifierState;
+  private modifierState = new ColosseumModifierState();
   /** The run's modifier sand (Volatility III, Reentry), from its first wave through Sol's fight. */
   private pools = new ColosseumMoltenPools();
-  private startWave = SOL_WAVE;
   private run: ColosseumWaveRun | null = null;
   private director: SolWaveDirector | null = null;
   /** Set once `createNpcs` has put the opening in the world; a start-wave change after it is an edit. */
   private openingInstalled = false;
+  /** The tick `hitSoundTargets` belongs to: NPCs whose first splat this tick already chose the hit sound. */
+  private hitSoundTick = -1;
+  private readonly hitSoundTargets = new Set<string>();
   /** The arena the engine installed, before Sol's fence; wave 12 encloses it at C. */
   private arenaBase: ArenaConfig | null = null;
 
+  /**
+   * `modifiers` is the player's own set; `modifiersFollowSetup` builds a run on the start wave's
+   * default instead, which carries no set of its own (`ColosseumSetSource`).
+   */
   constructor(
     encounterSeed = Math.floor(Math.random() * 0x100000000),
     modifiers: EncounterModifierSelection = {},
-    options: { readonly modifiersFollowStartWave?: boolean } = {},
+    options: { readonly modifiersFollowSetup?: boolean } = {},
   ) {
     this.encounterSeed = seedsSchema.parse({ encounterSeed }).encounterSeed;
     this.random = mulberry32(this.encounterSeed);
-    this.builtModifiers = validateColosseumModifierSet(modifiers);
-    this.modifiersFollowStartWave = options.modifiersFollowStartWave === true;
-    this.configured = this.builtModifiers;
-    this.modifierState = new ColosseumModifierState(this.configured);
-    this.director = this.createDirector(0);
+    const set = validateColosseumModifierSet(modifiers);
+    if (options.modifiersFollowSetup === true && Object.keys(set).length > 0) {
+      throw new TypeError('A set that follows the setup is resolved from its start wave, so it is given none');
+    }
+    this.setSource = options.modifiersFollowSetup === true ? COLOSSEUM_SET_FOLLOWS_SETUP : { followsSetup: false, set };
+    // A direct Sol start until the run setup says otherwise (`configureRunStart`).
+    this.opening = planColosseumOpening({}, this.setSource);
+    this.openRun(this.opening);
   }
 
-  /** The run's configured modifier set (see `configured`), which the in-fight Modifiers picker opens on. */
+  /** The run's configured modifier set (see `opening`), which the in-fight Modifiers picker opens on. */
   getConfiguredModifiers(): EncounterModifierSelection {
-    return this.configured;
+    return this.opening.configured;
   }
 
   /** Sol's beam rounds, for tests that stage a round; only while his stage runs. */
@@ -166,7 +178,8 @@ export class SolHereditEncounter implements Encounter {
   }
 
   /**
-   * The run setup, from tick 0. Before `createNpcs` it only selects the opening stage, whose actors
+   * The run setup, from tick 0. Before `createNpcs` it only selects the opening (a Retry's
+   * `colosseumRetry` included, a run override the engine keeps until the next reset), whose actors
    * `createNpcs` then supplies; the run keeps the tile it was given (a replay bootstrap's included).
    * A changed start wave once the opening is installed (a tick-zero edit) rebuilds it as a fresh
    * start of the new wave would open: every actor of the old opening goes (Sol, his crystals from a
@@ -176,37 +189,33 @@ export class SolHereditEncounter implements Encounter {
    * as in the Inferno: it applies from the next fresh start. The spawn layout is the run's from here.
    */
   configureRunStart(mechanics: Readonly<Partial<MechanicsConfig>>, ctx?: EncounterRunStartContext): void {
-    const startWave = resolveColosseumStartWave(mechanics);
-    if (startWave !== this.startWave) {
-      const previousWave = this.startWave;
-      const edit = this.openingInstalled ? ctx : undefined;
+    const opening = planColosseumOpening(mechanics, this.setSource);
+    if (!this.openingInstalled) {
+      this.openRun(opening);
+    } else if (opening.wave !== this.opening.wave) {
+      const crossed = opening.stage !== this.opening.stage;
       // At tick 0 every NPC in the world is the opening's.
-      if (edit) for (const npc of edit.world.getNpcs()) edit.despawnNpc(npc.id);
-      this.startWave = startWave;
-      if (edit) {
-        this.random = mulberry32(this.encounterSeed);
-        if (this.modifiersFollowStartWave) this.configured = colosseumDefaultModifiers(startWave);
-      }
-      this.openRun();
-      if (edit) {
-        for (const actor of this.createNpcs()) edit.spawnNpc(actor);
-        edit.world.occupancy.reconcile(edit.world.actors.values());
-        if ((startWave === SOL_WAVE) !== (previousWave === SOL_WAVE))
-          edit.placePlayer(this.getDefaultPlayerStart(mechanics));
+      if (ctx) for (const npc of ctx.world.getNpcs()) ctx.despawnNpc(npc.id);
+      this.random = mulberry32(this.encounterSeed);
+      this.openRun(opening);
+      if (ctx) {
+        for (const actor of this.createNpcs()) ctx.spawnNpc(actor);
+        ctx.world.occupancy.reconcile(ctx.world.actors.values());
+        if (crossed) ctx.placePlayer(opening.start);
       }
     }
-    this.run?.configureSetup(resolveColosseumSpawnLayout(mechanics), resolveColosseumPlayerStart(mechanics));
+    this.run?.configureSetup(resolveColosseumSpawnLayout(mechanics), opening.start);
     this.director?.configureRunStart(mechanics);
     this.modifierState.configureRunStart(mechanics);
   }
 
   /** Sol's start for a direct start; a wave start's chosen tile (`colosseumStartTile`) or its default. */
   getDefaultPlayerStart(mechanics: Readonly<Partial<MechanicsConfig>>): Coordinate {
-    return resolveColosseumPlayerStart(mechanics);
+    return planColosseumOpening(mechanics, this.setSource).start;
   }
-  /** A wave start faces east; a direct Sol start keeps the engine's north. */
+  /** A start on a choice (a Retry of wave 12 included) faces east; a direct Sol start keeps the engine's north. */
   getDefaultPlayerFacing(mechanics: Readonly<Partial<MechanicsConfig>>): number | undefined {
-    return resolveColosseumStartWave(mechanics) === SOL_WAVE ? undefined : WAVE_START_FACING;
+    return planColosseumOpening(mechanics, this.setSource).facing;
   }
   getIntroConfig(): null {
     return null;
@@ -228,15 +237,18 @@ export class SolHereditEncounter implements Encounter {
     ).encounterSeed;
     this.random = mulberry32(this.encounterSeed);
     this.openingInstalled = false;
-    this.configured = this.builtModifiers;
-    this.openRun();
+    this.hitSoundTick = -1;
+    this.hitSoundTargets.clear();
+    // The same start wave without its Retry until the run setup is configured again.
+    this.openRun(planColosseumOpening({ [COLOSSEUM_START_WAVE_KEY]: String(this.opening.wave) }, this.setSource));
   }
 
-  /** The run the current start wave opens: Sol at C = 0 with the set, or a wave run's first choice. */
-  private openRun(): void {
+  /** Puts `opening` in place: Sol at C = 0 with its owned set, or a wave run's first choice. No world. */
+  private openRun(opening: ColosseumOpening): void {
+    this.opening = opening;
     this.pools = new ColosseumMoltenPools();
-    if (this.startWave === SOL_WAVE) {
-      this.modifierState = new ColosseumModifierState(this.configured);
+    if (opening.stage === 'sol') {
+      this.modifierState = new ColosseumModifierState(opening.owned);
       this.run = null;
       this.director = this.createDirector(0);
       return;
@@ -245,8 +257,8 @@ export class SolHereditEncounter implements Encounter {
     this.director = null;
     this.run = new ColosseumWaveRun({
       encounterSeed: this.encounterSeed,
-      startWave: this.startWave,
-      configured: this.configured,
+      startWave: opening.wave,
+      configured: opening.owned,
       modifierState: this.modifierState,
       definitions: this.definitions,
       pools: this.pools,
@@ -358,6 +370,23 @@ export class SolHereditEncounter implements Encounter {
     this.director?.onNpcDefeated(defeat, ctx, ownership);
   }
 
+  /**
+   * The hit sound's cue, once per NPC per tick, decided by the tick's first splat on it: one that deals
+   * damage sounds (1,199/1,206 NPC-ticks over A/B/C, the Scythe's three splats sharing one sound), and
+   * a tick that opens on a 0 is left silent (only 119/315 of those sound; A:869 opens 0, 16, 2 and is
+   * silent). Which sound, if any, is the audio rules' choice by NPC type.
+   */
+  onPlayerAttackResolved(info: EncounterPlayerAttackInfo, { world, tickEvents }: EncounterPlayerAttackContext): void {
+    if (this.hitSoundTick !== info.tick) {
+      this.hitSoundTick = info.tick;
+      this.hitSoundTargets.clear();
+    }
+    if (this.hitSoundTargets.has(info.targetId)) return;
+    this.hitSoundTargets.add(info.targetId);
+    const npc = world.getNpcs().find((candidate) => candidate.id === info.targetId);
+    if (npc && info.effectiveDamage > 0) emitColosseumNpcSound(tickEvents, COLOSSEUM_NPC_HIT_EVENT, npc);
+  }
+
   getSnapshot(ctx: EncounterSnapshotContext): SolHereditSnapshot {
     const tiles = (npcs: readonly NpcActor[]) => npcs.map((npc) => [...npc.position] as Coordinate);
     const sol = this.director?.getSnapshotState(ctx) ?? {
@@ -408,20 +437,65 @@ export class SolHereditEncounter implements Encounter {
     return this.director.executeCommand(command, ctx, mechanics);
   }
   /**
+   * The practice restarts (docs/encounters/fortis-colosseum-policy.md, Retry and restarts).
+   *
    * The layout tool's Start (`go-to-wave`): a fresh run of the saved setup from the wave it names, on
    * the setup's own start tile. As the Inferno's Go, the wave being fought again keeps the run's seed,
    * so an edited layout is tried against the same wave (its warband, reinforcements, offer and the rest
-   * of a partial layout); another wave is a new attempt with new seeds. A plain restart (Restart fight,
-   * Ctrl+R) always draws new seeds, so a saved layout repeats and random spawns stay random.
+   * of a partial layout); another wave is a new attempt with new seeds.
+   *
+   * Retry (`retry-wave`, also Ctrl+R): the wave being fought, or the one the intermission leads into,
+   * again for this run only, opening on its choice with the set owned before it (`colosseumRetry`),
+   * where the player stands, as a start on that wave opens. Wave 12 too: its choice, then the hand-off
+   * to Sol. It draws new seeds, as Restart fight does, so random spawns and offers stay random and a
+   * saved layout for that wave repeats. A direct Sol start, which has no waves, retries as itself.
    */
-  planPracticeRestart(command: EncounterCommand): EncounterPracticeRestart | undefined {
-    if (command.encounter !== 'sol_heredit' || command.type !== 'go-to-wave') return undefined;
+  planPracticeRestart(
+    command: EncounterCommand,
+    mechanics: Readonly<Partial<MechanicsConfig>>,
+    ctx: EncounterRestartContext,
+  ): EncounterPracticeRestart | undefined {
+    if (command.encounter !== 'sol_heredit') return undefined;
+    if (command.type === 'retry-wave') {
+      if (!this.run) return { runMechanics: { [COLOSSEUM_START_WAVE_KEY]: String(SOL_WAVE) } };
+      const target = this.run.retryTarget();
+      const runMechanics = {
+        [COLOSSEUM_START_WAVE_KEY]: String(target.wave),
+        [COLOSSEUM_RETRY_KEY]: serializeColosseumRetry(target.modifiers),
+      };
+      const startPosition = this.restartStart({ ...mechanics, ...runMechanics }, ctx.playerPos);
+      return { runMechanics, ...(startPosition ? { startPosition } : {}) };
+    }
+    if (command.type !== 'go-to-wave') return undefined;
     const wave = Math.min(SOL_WAVE, Math.max(FIRST_COLOSSEUM_WAVE, Math.round(command.wave)));
     const current = this.run?.getPublicState().wave ?? SOL_WAVE;
     return {
       ...(wave === current ? { encounterSeeds: { encounterSeed: this.encounterSeed } } : {}),
       runMechanics: { [COLOSSEUM_START_WAVE_KEY]: String(wave) },
     };
+  }
+  /**
+   * Restart fight: the player's own start wave and set, opened where they stand, as Retry is, except
+   * from Sol's stage (wave 12's jump on, a direct start included), which opens on the destination's
+   * default: the jump moved the player there.
+   */
+  planRestartStart(
+    mechanics: Readonly<Partial<MechanicsConfig>>,
+    ctx: EncounterRestartContext,
+  ): Coordinate | undefined {
+    return this.runState().stage === 'sol' ? undefined : this.restartStart(mechanics, ctx.playerPos);
+  }
+  /**
+   * Where a restart into `mechanics` opens: the tile the player stands on, for a run that opens on a
+   * choice (waves 1-11, or a Retry of wave 12). A direct Sol start opens on his own tile, and a tile
+   * off the waves floor on the default. Undefined: the default.
+   */
+  private restartStart(mechanics: Readonly<Partial<MechanicsConfig>>, at: Coordinate): Coordinate | undefined {
+    const opening = planColosseumOpening(mechanics, this.setSource);
+    if (opening.stage === 'sol') return undefined;
+    const [defaultX, defaultY] = opening.start;
+    if ((at[0] === defaultX && at[1] === defaultY) || !isColosseumStartTileOpen(at)) return undefined;
+    return [at[0], at[1]];
   }
   syncBossHp(hp: number, ctx: Pick<EncounterContext, 'world'>): void {
     this.director?.syncBossHp(hp, ctx);

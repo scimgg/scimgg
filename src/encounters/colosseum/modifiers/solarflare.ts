@@ -44,7 +44,13 @@ export function createSolarflare(input: {
 }) {
   const route = new ColosseumRouteRunner(input.corners, SOLARFLARE_TIMING[input.tier]);
   return solarflareDefinition.createActor(
-    { ...createColosseumActor('solarflare', input.id, route.positionAt(-1)), spawnTick: input.spawnTick },
+    {
+      ...createColosseumActor('solarflare', input.id, route.positionAt(-1)),
+      spawnTick: input.spawnTick,
+      // Not an enemy in any fight: no attack, area secondary or ricochet hop may pick it (they select
+      // by targetability before rolling, so a refusal alone would still spend a slot and a draw).
+      untargetable: true,
+    },
     { route, firstStepTick: input.firstStepTick, ...(input.tier < 3 ? { movementSpeed: 'crawl' as const } : {}) },
   );
 }

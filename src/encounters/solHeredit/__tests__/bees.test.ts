@@ -38,6 +38,30 @@ function setup(tier: 1 | 2 | 3 = 1, withDoom = false) {
 }
 
 describe('Sol Bees! integration', () => {
+  it('throws each swarm a jar onto its tile five ticks before it, at control+3 (A:4979 -> 4984)', () => {
+    const { engine, bees, advance } = setup(2);
+    const jars: { tick: number; projectiles: number[]; tiles: unknown[] }[] = [];
+    while (engine.getState().currentTick < SOL_BEES_SPAWN_TICK) {
+      advance();
+      for (const event of engine.getLastTickEvents().filter(isEncounterVisualEvent)) {
+        const projectiles = event.projectiles.filter((cue) => cue.spotAnimId === 2708);
+        if (projectiles.length === 0) continue;
+        jars.push({
+          tick: event.tick,
+          projectiles: projectiles.map((cue) => cue.endDelayCycles),
+          tiles: projectiles.map((cue) => cue.target),
+        });
+      }
+    }
+    expect(jars).toEqual([
+      {
+        tick: SOL_BEES_SPAWN_TICK - 5,
+        projectiles: [120, 120],
+        tiles: bees().map((bee) => ({ kind: 'tile', position: bee.position })),
+      },
+    ]);
+  });
+
   it('uses A:4976 -> A:4984 = control+8, not the wave-message +5 anchor', () => {
     const { solAdded, beesAdded } = SOL_BEES_CAPTURE_TICKS;
     expect(solAdded).toBe(4976);

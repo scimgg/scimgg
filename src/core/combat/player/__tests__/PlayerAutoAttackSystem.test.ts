@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RUNE } from '../../../../data/spellRunes';
+import { createSolarflare } from '../../../../encounters/colosseum/modifiers/solarflare';
 import { volatilityGibForNpcType } from '../../../../encounters/colosseum/modifiers/volatility';
 import { createVolatilityGib, VOLATILITY_GIB_ACTOR_PREFIX } from '../../../../encounters/colosseum/waves/gibs';
 import { getDefaultLoadout } from '../../../../hooks/encounterLoadoutStorage';
@@ -430,18 +431,40 @@ describe('processPlayerAutoAttack — first-party ordinary attack route', () => 
     expect(buried.blocksNpcMovement).toBeUndefined();
   });
 
-  it('leaves a Volatility gib out of a Barrage: no target slot and no draw', () => {
-    const barrage = (withGib: boolean) => {
+  // Each is on a tile the Barrage's 3x3 around the primary covers, like the enemy beside it.
+  it.each([
+    {
+      label: 'a Volatility gib',
+      create: () =>
+        createVolatilityGib({
+          id: `${VOLATILITY_GIB_ACTOR_PREFIX}_0`,
+          gib: volatilityGibForNpcType(12816)!,
+          position: [31, 29],
+          tick: 10,
+        }),
+    },
+    {
+      // The same factory serves the waves and a direct Sol fight, whose own rule only forces a miss.
+      label: 'a Solarflare orb',
+      create: () =>
+        createSolarflare({
+          id: 'solarflare_0',
+          corners: [
+            [31, 29],
+            [31, 33],
+            [35, 33],
+            [35, 29],
+          ],
+          tier: 1,
+          spawnTick: 10,
+          firstStepTick: 11,
+        }),
+    },
+  ])('leaves $label out of a Barrage: no target slot and no draw', ({ create }) => {
+    const barrage = (withBystander: boolean) => {
       const primary = makeNpc({ id: 'primary', position: [30, 30], previousPosition: [30, 30], size: 3 });
       const neighbour = makeNpc({ id: 'neighbour', position: [29, 29], previousPosition: [29, 29] });
-      // On a tile the Barrage's 3x3 around the primary covers, like the enemy beside it.
-      const gib = createVolatilityGib({
-        id: `${VOLATILITY_GIB_ACTOR_PREFIX}_0`,
-        gib: volatilityGibForNpcType(12816)!,
-        position: [31, 29],
-        tick: 10,
-      });
-      const world = makeMultiNpcWorld(10, withGib ? [primary, gib, neighbour] : [primary, neighbour]);
+      const world = makeMultiNpcWorld(10, withBystander ? [primary, create(), neighbour] : [primary, neighbour]);
       const player = getRequiredPlayer(world);
       player.equipment.weapon = SCYTHE_OF_VITUR;
       player.manualCastSpell = 'Ice Barrage';
@@ -461,9 +484,9 @@ describe('processPlayerAutoAttack — first-party ordinary attack route', () => 
       return { targets: onDamageApplied.mock.calls.map(([info]) => info.targetId), draws: random.mock.calls.length };
     };
 
-    const withGib = barrage(true);
-    expect(withGib.targets).toEqual(['primary', 'neighbour']);
-    expect(withGib.draws).toBe(barrage(false).draws);
+    const withBystander = barrage(true);
+    expect(withBystander.targets).toEqual(['primary', 'neighbour']);
+    expect(withBystander.draws).toBe(barrage(false).draws);
   });
 
   it.each([

@@ -196,6 +196,24 @@ describe('serpent shaman capture replay', () => {
     expect(attackStarts(first, shaman.id)).toEqual([]);
     expect(attackStarts(step([27, 40]), shaman.id)).toHaveLength(1);
   });
+
+  // B:2101 the player runs onto the shaman at (27,40); B:2102 it sends `opnpc2` on the javelin
+  // colossus at (25,37) and the shaman steps west to (26,40). A Red-X attack holds only its target.
+  it.each([
+    { attacking: 'javelin', shaman: [26, 40] },
+    { attacking: 'shaman', shaman: [27, 40] },
+  ])('with the player under it attacking the $attacking, ends on $shaman (B:2102)', ({ attacking, shaman: end }) => {
+    const shaman = createSerpentShaman({ id: 'shaman', position: [27, 40], spawnTick: -50 });
+    shaman.combat.nextActionTick = 5;
+    const javelin = standInOccupant('javelin', 12817, [25, 37], 3);
+    // A 0.5 draw picks the west escape the capture shows.
+    const { engine, step } = startWaveNpcEngine([javelin, shaman], { playerStart: [27, 40], combatRandom: () => 0.5 });
+    engine.setAttackTarget(attacking);
+
+    step([27, 40]);
+
+    expect(shaman.position).toEqual(end);
+  });
 });
 
 describe('serpent shaman on the cached wave arena', () => {

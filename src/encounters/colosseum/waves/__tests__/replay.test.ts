@@ -284,7 +284,7 @@ describe('recording a wave run', () => {
     const rebuilt = reconstructReplayPrefix(config, recorder.exportData().frames, 0, null)!;
     expect(run(rebuilt)).toMatchObject({ startWave: 5, picks: [] });
     // The recorded opening and its rebuild stand on the wave start's tile, facing east.
-    const opening = { playerPosition: [23, 38], playerFacingAngle: 1536 };
+    const opening = { playerPosition: [23, 36], playerFacingAngle: 1536 };
     expect(recorder.getFrame(0)?.state).toMatchObject(opening);
     expect(rebuilt.getState()).toMatchObject(opening);
   });

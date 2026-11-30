@@ -133,6 +133,15 @@
   border-top: 1px solid var(--color-border);
 }
 
+/* In place of the grid where the setup owns no modifiers; as the configurer's empty set line. */
+.modifiers-modal-note {
+  margin: 0;
+  color: var(--color-text-body);
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+}
+
 .modifiers-modal-body .modifier-name {
   font-size: 16px;
   line-height: 20px;

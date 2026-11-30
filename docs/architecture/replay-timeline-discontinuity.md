@@ -155,6 +155,16 @@ usable geometry), retrying without latching; a 2D view never
 waits. While it waits the cue player holds nothing and the frame sounds sync silently; corpses and an
 encounter's own timelines, which need no cue assets, are still posed.
 
+**Clip openings.** A clip ([replay recording](./replay-recording.md#clips)) starts mid-fight, so what
+was already in flight at its first frame lives in that frame's `effectContext`. `ReplayEffectIndex`
+appends those context frames first, at negative frame indexes, so they keep their absolute cue times
+and the clip's own frames still start at index 0. A context frame standing for several stationary
+ticks gives `ReplayActorHistory` its `throughTick`, and an encounter reader takes its NPC primaries
+from `npcPrimaries`, since the context keeps no encounter snapshot. A death from before the cut keeps
+its `deathAnimationTick` and `deathCause`, so it falls when, and as, it did in the whole recording. The chat log and XP drop
+projections read the same context once, before frame 0, so the clip opens with the lines and drops
+already showing.
+
 **Limits.** These are canonical tick-origin reconstructions, not recordings of the render loop:
 original RAF arrival offsets, free-running idle/movement phase, full player locomotion backlog and
 display-rate homing are not recorded, so exact original phase and bit-identical 30/60/144 Hz

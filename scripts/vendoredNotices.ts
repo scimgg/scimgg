@@ -527,6 +527,25 @@ worldwide. This software is distributed without any warranty.
 See <http://creativecommons.org/publicdomain/zero/1.0/>.`,
   },
   {
+    component: 'Simple Icons: the GitHub mark',
+    source: 'https://github.com/simple-icons/simple-icons/tree/801eaab5b70f4933137069397ebbd2ce5f9ad56e',
+    license: 'CC0-1.0',
+    applies: ['src/components/launcher/launcherIcons.tsx — the GitHub mark reduced to a monochrome pixel grid'],
+    // CC0 asks for nothing, so its canonical URI is the whole notice. The trademark it leaves alone is
+    // stated in THIRD_PARTY_NOTICES.md.
+    text: 'https://creativecommons.org/publicdomain/zero/1.0/',
+  },
+  {
+    component: 'Discord mark',
+    source: 'https://discord.com/branding',
+    license: 'Trademark of Discord Inc.; not licensed by this project',
+    applies: ['src/components/launcher/launcherIcons.tsx — the Discord logo reduced to a monochrome pixel grid'],
+    text: `The Discord logo is a trademark of Discord Inc. The pixel mark in this build is reduced
+from it and used only to link to the Scim.GG community server. It is not covered by
+this project's license, and its use implies no affiliation with or endorsement by
+Discord Inc.`,
+  },
+  {
     component: 'bzip2 / libbzip2',
     source: 'https://sourceware.org/bzip2/',
     license: 'bzip2-1.0.6',

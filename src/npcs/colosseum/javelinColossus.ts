@@ -19,7 +19,7 @@ import {
   scheduleColossusAttack,
 } from './colossusReach';
 import { COLOSSEUM_SPOTANIMS, type ColosseumRelentlessRank } from './constants';
-import { withRelentlessDefence, withRelentlessPlan } from './relentless';
+import { applyRelentless } from './relentless';
 
 /**
  * Fortis Colosseum Javelin Colossus. Capture facts and labels: `docs/encounters/fortis-colosseum-facts-spec.md`
@@ -232,11 +232,9 @@ export const javelinColossusDefinition = createNpcDefinition<JavelinColossusStat
           height: 0,
         });
       } else {
-        const { relentless } = actor.state;
         const attack = resolveAttackRequest({
           attacker: actor,
-          target: relentless === 0 ? player : withRelentlessDefence(player, relentless),
-          plan: relentless === 0 ? RANGED_PLAN : withRelentlessPlan(RANGED_PLAN, relentless),
+          ...applyRelentless(player, RANGED_PLAN, actor.state.relentless),
           random: context.random,
         });
         if (attack === null) throw new TypeError(`Missing formula stats for ${actor.id}`);

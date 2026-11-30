@@ -17,6 +17,7 @@ import {
   advanceHealingTotem,
   createHealingTotem,
   healingTotemSpawnTile,
+  spawnHealingTotem,
   TOTEM_FIRST_LAUNCH_TICKS,
   TOTEM_HEAL_FLIGHT_TICKS,
   TOTEM_LAUNCH_INTERVAL_TICKS,
@@ -130,6 +131,23 @@ describe('healing totem', () => {
         },
       ],
     });
+  });
+
+  it('appears in a puff of smoke on its own tile (map_anim 86 on the add tick, 55/55 from A:850)', () => {
+    const world = new WorldState();
+    const target = createColosseumActor('bees', 'wounded', [10, 10]);
+    const events = new TickEvents();
+    events.setTick(4);
+    const input = { id: 'totem', position: [9, 9] as Coordinate, target, healAmount: 60, tick: 4 };
+    spawnHealingTotem({ spawnNpc: (npc) => world.actors.set(npc.id, npc), tickEvents: events }, input);
+    expect(world.getNpc('totem')).toMatchObject({ npcTypeId: HEALING_TOTEM_NPC_ID, position: [9, 9], spawnTick: 4 });
+    expect(events.flush().filter(isEncounterVisualEvent)).toMatchObject([
+      {
+        animations: [],
+        projectiles: [],
+        graphics: [{ spotAnimId: 86, target: { kind: 'tile', position: [9, 9] }, delayCycles: 0, height: 0 }],
+      },
+    ]);
   });
 
   it('waits at full HP and launches on the first tick its target is hurt again (A:934+37 -> +39)', () => {

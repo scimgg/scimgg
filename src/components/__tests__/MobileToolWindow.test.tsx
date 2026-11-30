@@ -483,6 +483,72 @@ describe('left-slot tools', () => {
 });
 
 describe('replay mode', () => {
+  it('keeps clip cancel, preview and export wired through the compact clip presentation', () => {
+    const trim = {
+      range: { startFrame: 1, endFrame: 8 },
+      onStart: vi.fn(),
+      onCancel: vi.fn(),
+      onChange: vi.fn(),
+      onPreview: vi.fn(),
+    };
+    const onExport = vi.fn();
+    render(
+      <Harness
+        replay={replayControls({ isReplaying: true, trim, exportAction: { onExport, label: 'Export clip' } })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Play selection' }));
+    expect(trim.onPreview).toHaveBeenCalledWith(trim.range);
+    fireEvent.click(screen.getByRole('button', { name: 'Export clip' }));
+    expect(onExport).toHaveBeenCalledWith(trim.range);
+    fireEvent.click(screen.getByRole('button', { name: 'Clip options' }));
+    expect(document.querySelector('.replay-tick-current')).toHaveTextContent('Clip options');
+    expect(screen.getByRole('button', { name: 'Export clip' })).toHaveTextContent('Export');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel clip' }));
+    expect(trim.onCancel).toHaveBeenCalledOnce();
+  });
+  it("names the host's export action with its own label and icon on the Mobile clip page", () => {
+    const trim = {
+      range: { startFrame: 1, endFrame: 8 },
+      onStart: vi.fn(),
+      onCancel: vi.fn(),
+      onChange: vi.fn(),
+      onPreview: vi.fn(),
+    };
+    const exportAction = {
+      onExport: vi.fn(),
+      label: 'Send clip',
+      Icon: () => <svg data-testid="host-export-icon" />,
+      entry: { label: 'Send', hint: 'Choose a part to send' },
+    };
+    render(<Harness replay={replayControls({ isReplaying: true, trim, exportAction })} />);
+    const send = screen.getByRole('button', { name: 'Send clip' });
+    expect(send).toHaveTextContent('Send');
+    expect(send).not.toHaveTextContent('Send clip');
+    expect(send.querySelector('[data-testid="host-export-icon"]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /Export/ })).toBeNull();
+  });
+  it('starts a clip at the timeline instead of retaining the More page scroll offset', () => {
+    const replay = replayControls({ isReplaying: true });
+    const rendered = render(<Harness replay={replay} />);
+    const transport = document.querySelector('.osm-tools__transport')!;
+    transport.scrollTop = 160;
+    rendered.rerender(
+      <Harness
+        replay={{
+          ...replay,
+          trim: {
+            range: { startFrame: 0, endFrame: 10 },
+            onStart: vi.fn(),
+            onCancel: vi.fn(),
+            onChange: vi.fn(),
+            onPreview: vi.fn(),
+          },
+        }}
+      />,
+    );
+    expect(transport.scrollTop).toBe(0);
+  });
   it('starts playback in the same native slot without changing position or size', () => {
     const replay = replayControls();
     render(<Harness replay={replay} live />);

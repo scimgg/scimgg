@@ -31,6 +31,7 @@ import {
 import { publishLiveReplayMenuState } from '../../input/replayMenuState';
 import { freshReplayCapture } from '../../replay/format/capture';
 import { ReplayPresentationStateSchema } from '../../replay/format/presentationFormat';
+import { clipReplayData } from '../../replay/replayClip';
 import { diffResumableState } from '../../replay/resumableState';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
 import { yamaSnapshot } from '../../test/helpers/encounterSnapshot';
@@ -507,6 +508,7 @@ describe('useReplay cursor bounds snapshots', () => {
     now.mockReturnValue(1500);
     act(() => result.current.controlProps.onEnterReplay());
     expect(result.current.cursorTrack.clicks).toMatchObject([{ x: 50, y: 60, type: 'yellow' }]);
+    expect(result.current.controlProps.fullDurationMs).toBeGreaterThanOrEqual(400);
     now.mockRestore();
   });
 });
@@ -716,6 +718,20 @@ describe('useReplay core playback', () => {
       // Playback re-renders the hook every tick; the chapters must not be derived again.
       act(() => result.current.controlProps.onSeek(6));
       expect(result.current.controlProps.chapters).toBe(chapters);
+    });
+
+    it('indexes a mid-fight clip from its own first frame', () => {
+      const { result } = createHook();
+      recordInfernoRun(result);
+      const source = result.current.exportReplayData();
+
+      act(() => result.current.loadExternalReplay(clipReplayData(source, { startFrame: 3, endFrame: 7 })));
+
+      expect(result.current.controlProps.chapters?.chapters).toEqual([
+        expect.objectContaining({ label: 'Wave 1', startFrame: 0, endFrame: 2, cleared: true }),
+        expect.objectContaining({ label: 'Wave 2', startFrame: 2, engageFrame: 4, endFrame: 5 }),
+      ]);
+      expect(result.current.controlProps.chapters?.chapters[0]).not.toHaveProperty('engageFrame');
     });
 
     it('names none for an encounter without chapters', () => {
@@ -1305,6 +1321,58 @@ describe('useReplay core playback', () => {
         expect(result.current.replayPractice.startFrameIndex).toBeNull();
       });
 
+      it.each([
+        false,
+        true,
+      ])('leaves inline trim editing intact under every practice command, fixed start=%s', async (fixedStart) => {
+        const run = recordRealRun({ ticks: 20 });
+        if (fixedStart) await establishPracticeAttempt(run, 4);
+        const { result, engineRef, onTakeOver, onRetryFight } = run;
+        const range = { startFrame: 6, endFrame: 14 };
+        act(() => result.current.beginTrim(range));
+        const recording = result.current.exportReplayData();
+        const engine = engineRef.current;
+        act(() => {
+          result.current.replayPractice.onRetry();
+          void result.current.replayPractice.onStartPractice();
+          result.current.replayPractice.onClearStart();
+          result.current.replayPractice.onChangeStart();
+        });
+        await act(async () => {
+          await result.current.controlProps.onTakeOver();
+        });
+        await finishRestore(result);
+        expect(result.current.controlProps.trim.range).toEqual(range);
+        expect(result.current.replayMode).toBe(true);
+        expect(result.current.replayPractice.startTick).toBe(fixedStart ? 4 : null);
+        expect(engineRef.current).toBe(engine);
+        expect(result.current.exportReplayData()).toEqual(recording);
+        expect(onTakeOver).not.toHaveBeenCalled();
+        expect(onRetryFight).not.toHaveBeenCalled();
+        expect(result.current.replayPractice.retryUnavailableReason).toContain('clip');
+        expect(result.current.replayPractice.message).toContain('clip');
+        expect(result.current.replayPractice.error).toBeNull();
+      });
+
+      it('does not enter trim or a clip preview while restoration owns navigation', async () => {
+        const { result } = recordRealRun({ ticks: 20 });
+        act(() => result.current.controlProps.onSeek(4));
+        let pending: Promise<void> | undefined;
+        act(() => {
+          pending = result.current.controlProps.onTakeOver();
+          result.current.beginTrim({ startFrame: 1, endFrame: 8 });
+          result.current.previewClip({ startFrame: 2, endFrame: 10 });
+          result.current.controlProps.trim.onChange({ startFrame: 3, endFrame: 12 });
+        });
+        expect(result.current.controlProps.trim.range).toBeNull();
+        expect(result.current.clipPreview).toBeNull();
+        expect(result.current.controlProps.isPlaying).toBe(false);
+        await act(async () => {
+          await pending;
+        });
+        expect(result.current.controlProps.trim.range).toBeNull();
+      });
+
       it('validates the recorded boundary before adopting the latest viewer mechanics after yielding', async () => {
         const options = { ticks: 20, viewerMechanics: { infiniteHealth: true } as MechanicsConfig };
         const { result, engineRef, onTakeOver, rerender } = recordRealRun(options);
@@ -1594,6 +1662,51 @@ describe('useReplay core playback', () => {
       });
     });
 
+    it('refuses Take Over for a mid-fight clip before attempting reconstruction', async () => {
+      const { result, onTakeOver } = recordRealRun({ ticks: 12 });
+      const source = result.current.exportReplayData();
+      const reconstruct = vi.spyOn(engineFactory, 'reconstructReplayPrefix');
+      act(() => result.current.loadExternalReplay(clipReplayData(source, { startFrame: 2, endFrame: 8 })));
+      expect(result.current.controlProps.takeOverUnavailableReason).toBe('mid-run-clip');
+      expect(result.current.replayPractice.practiceUnavailableReason).toBe(TAKE_OVER_UNAVAILABLE_TEXT['mid-run-clip']);
+      await act(async () => await result.current.controlProps.onTakeOver());
+      expect(reconstruct).not.toHaveBeenCalled();
+      expect(onTakeOver).not.toHaveBeenCalled();
+      expect(result.current.replayMode).toBe(true);
+    });
+
+    it('still takes over an end-only clip and removes its old playback cap', async () => {
+      const { result, onTakeOver } = recordRealRun({ ticks: 12 });
+      const source = result.current.exportReplayData();
+      act(() => result.current.loadExternalReplay(clipReplayData(source, { startFrame: 0, endFrame: 8 })));
+      act(() => result.current.controlProps.onSeek(4));
+      expect(result.current.controlProps.takeOverUnavailableReason).toBeNull();
+      await act(async () => await result.current.controlProps.onTakeOver());
+      expect(onTakeOver).toHaveBeenCalledOnce();
+      expect(result.current.exportReplayData().clip).toBeUndefined();
+    });
+
+    it("takes a loaded clip's length from the clip, not from its tracks", () => {
+      const { result } = recordRealRun({ ticks: 12 });
+      const clip = clipReplayData(result.current.exportReplayData(), { startFrame: 2, endFrame: 8 });
+      expect(clip.clip?.durationMs).toBe(3600);
+      act(() => result.current.loadExternalReplay({ ...clip, clip: { sourceStartFrame: 2, durationMs: 2500 } }));
+      expect(result.current.controlProps.fullDurationMs).toBe(2500);
+    });
+
+    it('edits a range without replacing the recording and returns to normal playback on cancel', () => {
+      const { result } = recordRealRun({ ticks: 8 });
+      act(() => result.current.controlProps.onSeek(3));
+      act(() => result.current.beginTrim());
+      expect(result.current.controlProps.replayFrameIndex).toBe(3);
+      expect(result.current.controlProps.trim.range).toEqual({ startFrame: 0, endFrame: 8 });
+      act(() => result.current.controlProps.trim.onChange({ startFrame: 2, endFrame: 5 }));
+      expect(result.current.exportReplayData().frames).toHaveLength(9);
+      act(() => result.current.controlProps.trim.onCancel());
+      expect(result.current.controlProps.trim.range).toBeNull();
+      expect(result.current.replayMode).toBe(true);
+    });
+
     it('reconstructs without exporting a clone and releases its limits before live continuation', async () => {
       const { result, engineRef, onTakeOver } = recordRealRun({ ticks: 1 });
       const exportData = vi.spyOn(ReplayRecorder.prototype, 'exportData').mockImplementation(() => {
@@ -1612,6 +1725,17 @@ describe('useReplay core playback', () => {
       engineRef.current.advanceTick(engineRef.current.getState().playerPosition);
       // Restored tick 0, so the first live tick is the selected tick 1.
       expect(engineRef.current.currentTick).toBe(1);
+    });
+
+    it('clears a clip preview when Take Over resumes the run', async () => {
+      const { result, onTakeOver } = recordRealRun({ ticks: 2 });
+      act(() => result.current.previewClip({ startFrame: 2, endFrame: 2 }));
+      expect(result.current.clipPreview).toEqual({ startFrame: 2, endFrame: 2 });
+
+      await act(async () => await result.current.controlProps.onTakeOver());
+
+      expect(onTakeOver).toHaveBeenCalledOnce();
+      expect(result.current.clipPreview).toBeNull();
     });
 
     it('does not take over when the completed preflight preview publishes a render failure', async () => {
@@ -3687,6 +3811,8 @@ describe('useReplay core playback', () => {
 
         expect(result.current.controlProps.lateTicks).toEqual([{ frameIndex: 1, lateByMs: 100 }]);
         expect(result.current.displayHistory.map((frame) => frame.startMs)).toEqual(starts);
+        expect(result.current.controlProps.frameTimeline.map((frame) => frame.startMs)).toEqual(starts);
+        expect(result.current.controlProps.fullDurationMs).toBe(1300);
         act(() => result.current.controlProps.onSeek(1));
         expect(result.current.replayPlayheadMs).toBe(700);
         act(() => result.current.controlProps.onSeek(0));
@@ -3907,13 +4033,22 @@ describe('useReplay core playback', () => {
         expect(onResume).not.toHaveBeenCalled();
       });
 
-      it('defers play and audio when started while focus-suspended', () => {
+      it.each(['play', 'clip'] as const)('defers %s and audio when started while focus-suspended', (control) => {
         const { result, rerender, onResume } = startPlayback();
         act(() => result.current.controlProps.onPlayPause());
         rerender({ playbackHeld: true });
         onResume.mockClear();
 
-        act(() => result.current.controlProps.onPlayPause());
+        act(() => {
+          switch (control) {
+            case 'play':
+              result.current.controlProps.onPlayPause();
+              break;
+            case 'clip':
+              result.current.previewClip({ startFrame: 0, endFrame: 2 });
+              break;
+          }
+        });
         const queued = nextFrame;
         nowMs = 10000;
         act(() => queued?.(nowMs));
@@ -3925,6 +4060,180 @@ describe('useReplay core playback', () => {
         advanceFrame(10300);
         expect(result.current.replayFrameStore.getSnapshot().playheadMs).toBe(300);
         expect(onResume).toHaveBeenCalledOnce();
+      });
+
+      describe('clip preview', () => {
+        function enterWithFrames(frameCount = 5) {
+          const hook = createHook();
+          seedRecording(
+            hook.result,
+            Array.from({ length: frameCount - 1 }, (_, index) => ({
+              tick: index + 1,
+              input: [31, 37] satisfies Coordinate,
+              state: makeState(index + 1),
+              events: [makeEvent(index + 1, index + 1, 'recorded_tick')],
+            })),
+          );
+          act(() => hook.result.current.controlProps.onEnterReplay());
+          return hook;
+        }
+
+        it('plays the bounded range and stops exactly on its inclusive end frame', () => {
+          const { result, onPause, onPlaybackEnd, onSeek } = enterWithFrames();
+
+          act(() => result.current.previewClip({ startFrame: 1, endFrame: 3 }));
+
+          expect(result.current.clipPreview).toEqual({ startFrame: 1, endFrame: 3 });
+          expect(result.current.controlProps.isPlaying).toBe(true);
+          expect(result.current.controlProps.replayFrameIndex).toBe(1);
+          expect(onSeek).toHaveBeenCalledWith(1);
+
+          advanceFrame(600);
+          expect(result.current.controlProps.replayFrameIndex).toBe(2);
+          expect(result.current.controlProps.isPlaying).toBe(true);
+
+          advanceFrame(1200);
+
+          expect(result.current.controlProps.isPlaying).toBe(false);
+          expect(result.current.clipPreview).toBeNull();
+          expect(result.current.controlProps.replayFrameIndex).toBe(3);
+          expect(result.current.replayPlayheadMs).toBe(1800);
+          expect(result.current.replayFrameStore.getSnapshot().playheadMs).toBe(1800);
+          // A bounded end is a pause back into the editor, never the recording's completion.
+          expect(onPlaybackEnd).not.toHaveBeenCalled();
+          expect(onPause).toHaveBeenCalledOnce();
+        });
+
+        it('renders a one-frame clip and stops on it without advancing', () => {
+          const { result, onPause } = enterWithFrames();
+
+          act(() => result.current.previewClip({ startFrame: 2, endFrame: 2 }));
+          expect(result.current.controlProps.replayFrameIndex).toBe(2);
+
+          advanceFrame(600);
+
+          expect(result.current.controlProps.isPlaying).toBe(false);
+          expect(result.current.clipPreview).toBeNull();
+          expect(result.current.replayPlayheadMs).toBe(1200);
+          expect(onPause).toHaveBeenCalledOnce();
+        });
+
+        it('keeps the bound across a pause so playback resumes inside the clip', () => {
+          const { result } = enterWithFrames();
+          act(() => result.current.previewClip({ startFrame: 0, endFrame: 2 }));
+          advanceFrame(600);
+
+          act(() => result.current.controlProps.onPlayPause());
+          expect(result.current.clipPreview).toEqual({ startFrame: 0, endFrame: 2 });
+
+          act(() => result.current.controlProps.onPlayPause());
+          advanceFrame(1200);
+
+          expect(result.current.controlProps.isPlaying).toBe(false);
+          expect(result.current.controlProps.replayFrameIndex).toBe(2);
+          expect(result.current.clipPreview).toBeNull();
+        });
+
+        it('releases the preview when the viewer scrubs away', () => {
+          const { result } = enterWithFrames();
+          act(() => result.current.previewClip({ startFrame: 1, endFrame: 3 }));
+          advanceFrame(600);
+
+          act(() => result.current.controlProps.onSeek(0));
+
+          expect(result.current.clipPreview).toBeNull();
+          expect(result.current.controlProps.isPlaying).toBe(false);
+          expect(result.current.controlProps.replayFrameIndex).toBe(0);
+        });
+
+        it('stops on demand and pauses at the exact sub-tick position', () => {
+          const { result, onPause } = enterWithFrames();
+          act(() => result.current.previewClip({ startFrame: 0, endFrame: 4 }));
+          advanceFrame(300);
+
+          act(() => result.current.stopClipPreview());
+
+          expect(result.current.clipPreview).toBeNull();
+          expect(result.current.controlProps.isPlaying).toBe(false);
+          expect(result.current.replayPlayheadMs).toBe(300);
+          expect(onPause).toHaveBeenCalledOnce();
+        });
+
+        it('ignores a stop with no preview active', () => {
+          const { result, onPause } = enterWithFrames();
+
+          act(() => result.current.stopClipPreview());
+
+          expect(result.current.clipPreview).toBeNull();
+          expect(onPause).not.toHaveBeenCalled();
+        });
+
+        it('releases the preview when the replay is exited', () => {
+          const { result } = enterWithFrames();
+          act(() => result.current.previewClip({ startFrame: 1, endFrame: 3 }));
+
+          act(() => result.current.controlProps.onExitReplay());
+
+          expect(result.current.clipPreview).toBeNull();
+          expect(result.current.controlProps.isPlaying).toBe(false);
+        });
+
+        it('releases the preview when the replay is reset', () => {
+          const { result } = enterWithFrames();
+          act(() => result.current.previewClip({ startFrame: 1, endFrame: 3 }));
+
+          act(() => result.current.resetReplay());
+
+          expect(result.current.clipPreview).toBeNull();
+          expect(result.current.controlProps.isPlaying).toBe(false);
+        });
+
+        it('releases the preview when an external replay loads over it', () => {
+          const { result } = enterWithFrames();
+          const recording = result.current.exportReplayData();
+          act(() => result.current.previewClip({ startFrame: 1, endFrame: 3 }));
+
+          act(() => result.current.loadExternalReplay(recording));
+
+          expect(result.current.clipPreview).toBeNull();
+          expect(result.current.controlProps.isPlaying).toBe(false);
+        });
+
+        it('releases the preview when playback latches a render failure', () => {
+          const { result } = enterWithFrames();
+          const store = result.current.replayFrameStore;
+          act(() => result.current.previewClip({ startFrame: 1, endFrame: 3 }));
+
+          act(() =>
+            store.failRender(store.getRenderEpoch(), {
+              error: new Error('Replay rendering failed'),
+              frameIndex: 2,
+              playheadMs: 1200,
+            }),
+          );
+
+          expect(result.current.clipPreview).toBeNull();
+          expect(result.current.controlProps.isPlaying).toBe(false);
+          expect(result.current.controlProps.playbackError).not.toBeNull();
+        });
+
+        it('clamps an out-of-bounds range and orders a reversed one', () => {
+          const { result } = enterWithFrames();
+
+          act(() => result.current.previewClip({ startFrame: 9, endFrame: -2 }));
+
+          expect(result.current.clipPreview).toEqual({ startFrame: 0, endFrame: 4 });
+        });
+
+        it('refuses to preview outside replay mode', () => {
+          const hook = createHook();
+          act(() => hook.result.current.startRun(makeRunConfig(), makeState(0)));
+
+          act(() => hook.result.current.previewClip({ startFrame: 0, endFrame: 0 }));
+
+          expect(hook.result.current.clipPreview).toBeNull();
+          expect(hook.result.current.controlProps.isPlaying).toBe(false);
+        });
       });
     });
 

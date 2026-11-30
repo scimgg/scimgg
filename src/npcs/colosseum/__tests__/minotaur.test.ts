@@ -55,6 +55,7 @@ function ally(id: string, npcTypeId: number, size: number, position: Coordinate,
 }
 
 const javelin = (position: Coordinate, hp: number, id = 'javelin') => ally(id, 12817, 3, position, hp, 220);
+const shaman = (position: Coordinate, hp: number, id = 'shaman') => ally(id, 12811, 1, position, hp, 125);
 
 function fixture(input: { position?: Coordinate; player?: Coordinate; relentless?: ColosseumRelentlessRank } = {}) {
   const world = new SimulationEngine({ encounter: new LobbyEncounter() })['worldState'];
@@ -362,6 +363,14 @@ describe('Minotaur heal scan', () => {
     expect(selectMinotaurHealTarget(minotaur, [javelin([23, 30], hp)]) !== null).toBe(healed);
   });
 
+  // Recordings: a shaman at 93/125 (74.4%) is never healed (22 ready ticks, 3 lives) and 92 is.
+  it.each([
+    { hp: 92, healed: true },
+    { hp: 93, healed: false },
+  ])('cuts off at floor(3/4 of max): a shaman at $hp/125 healed $healed', ({ hp, healed }) => {
+    expect(selectMinotaurHealTarget(minotaur, [shaman([27, 31], hp)]) !== null).toBe(healed);
+  });
+
   it.each([
     { centeredistance: 7, position: [23, 30] as Coordinate, healed: true },
     { centeredistance: 8, position: [22, 30] as Coordinate, healed: false },
@@ -375,6 +384,16 @@ describe('Minotaur heal scan', () => {
     expect(selectMinotaurHealTarget(minotaur, [javelin([24, 30], 3)])).toBeNull();
     setArenaConfig(OPEN_ARENA, true);
     expect(selectMinotaurHealTarget(minotaur, [javelin([24, 30], 3)])?.id).toBe('javelin');
+  });
+
+  // Recordings, the west pillar (24-26, 41-43): with its center on (31, 44) the ray from the javelin's
+  // center (24, 39) is clear and its own ray is blocked, and it does not heal for 20 ready ticks; one
+  // tile on, center (31, 45) to (25, 39), only its own ray is clear, and it heals at once.
+  it('traces the line of sight from its own center to the target center', () => {
+    pillar([24, 25, 26].flatMap((x) => [41, 42, 43].map((y): Coordinate => [x, y])));
+    const at = (position: Coordinate) => createMinotaur({ id: 'minotaur', position, spawnTick: 0 });
+    expect(selectMinotaurHealTarget(at([30, 43]), [javelin([23, 38], 25)])).toBeNull();
+    expect(selectMinotaurHealTarget(at([30, 44]), [javelin([24, 38], 25)])?.id).toBe('javelin');
   });
 
   it('skips other minotaurs, either variant, and the dying', () => {
@@ -394,6 +413,72 @@ describe('Minotaur heal scan', () => {
     world.registerNpc(first);
     world.registerNpc(second);
     expect(selectMinotaurHealTarget(minotaur, [second, first])?.id).toBe('first');
+  });
+});
+
+/**
+ * When the heal may go off: third-party encounter recordings (facts spec 6.5). A player tile within
+ * Chebyshev 1 of its start-of-turn body suppresses the heal without spending the action.
+ */
+describe('Minotaur heal suppression', () => {
+  const WEST_PILLAR = [24, 25, 26].flatMap((x) => [41, 42, 43].map((y): Coordinate => [x, y]));
+
+  it.each([
+    { tile: [23, 43] as Coordinate, where: 'diagonal to its south-west corner', healed: false },
+    { tile: [23, 42] as Coordinate, where: 'one south of that', healed: true },
+    { tile: [22, 43] as Coordinate, where: 'one west of that', healed: true },
+    { tile: [22, 44] as Coordinate, where: 'west of the shaman', healed: true },
+  ])('beside the west pillar, a player $where ($tile) lets it heal: $healed', ({ tile, healed }) => {
+    // North of the pillar, the shaman on its west side; the minotaur cannot reach any of these tiles.
+    const { world, minotaur, context } = fixture({ position: [24, 44], player: tile });
+    pillar(WEST_PILLAR);
+    world.registerNpc(shaman([23, 44], 40));
+    expect(actions(minotaur, context, SPAWN_TICK, SPAWN_TICK + 6)).toEqual(healed ? [[13, 'heal']] : []);
+  });
+
+  it.each([
+    { where: 'off its south-west corner', tile: [29, 29] as Coordinate },
+    { where: 'off its south-east corner', tile: [33, 29] as Coordinate },
+    { where: 'off its north-west corner', tile: [29, 33] as Coordinate },
+    { where: 'off its north-east corner', tile: [33, 33] as Coordinate },
+    { where: 'underneath it', tile: [31, 31] as Coordinate },
+  ])('does not heal on open floor while the player stands $where', ({ tile }) => {
+    const { world, minotaur, context } = fixture({ position: [30, 30], player: tile });
+    world.registerNpc(javelin([25, 30], 10));
+    minotaur.combat.startedTurnOverlappingTarget = tile[0] === 31;
+    expect(actions(minotaur, context, SPAWN_TICK, SPAWN_TICK + 12)).toEqual([]);
+    expect(minotaur.combat.nextActionTick).toBe(SPAWN_TICK + 3);
+  });
+
+  it('swings on the tick a diagonal player steps cardinal: the suppressed ticks spent nothing', () => {
+    const { world, minotaur, player, context } = fixture({ position: [30, 30], player: [29, 29] });
+    world.registerNpc(javelin([25, 30], 10));
+    expect(actions(minotaur, context, SPAWN_TICK, SPAWN_TICK + 5)).toEqual([]);
+    player.position = [30, 29];
+    expect(actions(minotaur, context, SPAWN_TICK + 6, SPAWN_TICK + 6)).toEqual([[16, 'melee']]);
+  });
+
+  it('heals on the tick a diagonal player steps two tiles off', () => {
+    const { world, minotaur, player, context } = fixture({ position: [30, 30], player: [29, 29] });
+    world.registerNpc(javelin([25, 30], 10));
+    expect(actions(minotaur, context, SPAWN_TICK, SPAWN_TICK + 5)).toEqual([]);
+    player.position = [28, 29];
+    expect(actions(minotaur, context, SPAWN_TICK + 6, SPAWN_TICK + 6)).toEqual([[16, 'heal']]);
+  });
+
+  it('decides the heal from its start-of-turn tile, so a heal takes the place of the swing its move allowed', () => {
+    const { world, minotaur, context } = fixture({ position: [30, 30], player: [31, 29] });
+    world.registerNpc(javelin([24, 30], 10));
+    // It stepped south this turn: cardinal to the player now, two tiles off when the turn began.
+    minotaur.previousPosition = [30, 31];
+    expect(actions(minotaur, context, SPAWN_TICK + 3, SPAWN_TICK + 3)).toEqual([[13, 'heal']]);
+  });
+
+  it('does not heal when the turn began beside the player, though its move took it two tiles off', () => {
+    const { world, minotaur, context } = fixture({ position: [30, 31], player: [29, 29] });
+    world.registerNpc(javelin([24, 30], 10));
+    minotaur.previousPosition = [30, 30];
+    expect(actions(minotaur, context, SPAWN_TICK + 3, SPAWN_TICK + 3)).toEqual([]);
   });
 });
 

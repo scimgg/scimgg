@@ -101,6 +101,29 @@ export function createHealingTotem(input: {
 }
 
 /**
+ * Adds a totem with the puff of smoke it appears in: SMOKEPUFF 86 as a map_anim on its tile, no delay or
+ * height, on its add tick (55/55 wave totems, e.g. A:850; none on removal).
+ */
+export function spawnHealingTotem(
+  ctx: Pick<EncounterContext, 'spawnNpc' | 'tickEvents'>,
+  input: Parameters<typeof createHealingTotem>[0],
+): void {
+  ctx.spawnNpc(createHealingTotem(input));
+  emitEncounterVisual(ctx.tickEvents, {
+    animations: [],
+    projectiles: [],
+    graphics: [
+      {
+        spotAnimId: COLOSSEUM_SPOTANIMS.totemSpawn,
+        target: { kind: 'tile', position: [input.position[0], input.position[1]] },
+        delayCycles: 0,
+        height: 0,
+      },
+    ],
+  });
+}
+
+/**
  * Lands heals due this tick, then launches the next one. A heal needs the totem alive when it lands
  * (none of the 33 launches whose totem was gone by then healed) and is capped at the target's missing HP
  * (A:2283+19 heals 54, A:934+37 heals 27). Launches only while the target is missing HP: A:2283's

@@ -72,7 +72,10 @@ export function createVolatilityGib(input: {
   return volatilityGibDefinition.createActor(actor, { removeAt: input.tick + VOLATILITY_GIB_LIFETIME_TICKS });
 }
 
-/** A gib leaves on its own clock, in its own turn, whichever stage added it. True once it is gone. */
+/**
+ * A gib leaves on its own clock, in its own turn, whichever stage added it. True when `actor` is a gib
+ * (due or not), so the caller's turn for it is done; false for any other actor.
+ */
 export function removeVolatilityGibIfDue(actor: NpcActor, ctx: Pick<EncounterContext, 'tick' | 'despawnNpc'>): boolean {
   const gib = volatilityGibDefinition.getState(actor);
   if (!gib) return false;

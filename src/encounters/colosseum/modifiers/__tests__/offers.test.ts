@@ -290,17 +290,21 @@ describe('eligible picks (the offer rules, and a specific pick)', () => {
     }
   });
 
-  it("hold wave 1's fixed offer, under the same gates as any wave", () => {
-    const eligible = eligibleColosseumModifierPicks({
-      nextWave: 1,
-      owned: new Map(),
-      supported: SUPPORTED_WAVE_MODIFIERS,
-    });
-    for (const offer of COLOSSEUM_FIRST_OFFERS) expect(eligible).toContainEqual(offer);
-    const ids = eligible.map(({ id }) => id);
-    expect(ids).toContain('bees');
-    expect(ids).not.toContain('dynamicDuo');
-    expect(ids).not.toContain('redFlag');
+  it("are only wave 1's fixed offer going into wave 1, whatever else a configured set owns", () => {
+    const eligible = (owned: Record<string, number>, supported = SUPPORTED_WAVE_MODIFIERS) =>
+      eligibleColosseumModifierPicks({
+        nextWave: 1,
+        owned: new Map(Object.entries(owned) as [ColosseumModifierId, number][]),
+        supported,
+      });
+    expect(eligible({})).toEqual(COLOSSEUM_FIRST_OFFERS);
+    expect(eligible({}, ALL)).toEqual(COLOSSEUM_FIRST_OFFERS);
+    expect(eligible({ blasphemy: 2, doom: 1, bees: 3 })).toEqual([
+      { id: 'blasphemy', tier: 3 },
+      { id: 'relentless', tier: 1 },
+      { id: 'frailty', tier: 1 },
+    ]);
+    expect(eligible({ blasphemy: 3, relentless: 3, frailty: 3 })).toEqual([]);
   });
 
   it('leave out maxed, wave-gated and unsupported modifiers', () => {

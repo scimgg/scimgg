@@ -280,6 +280,14 @@ carries a walk target into the next tick drops it: the live loop, a manual step,
 fast-forward and a replay takeover's resume target. A fresh click on the next tick walks again.
 Timers, prayers and pending hits run on. The Inferno's wave-69 intro uses both.
 
+`EncounterEngineRules.playerStunned` is the narrower stun: the player cannot walk or attack (attack
+and pick-up inputs are dropped, the attack target is cleared and the tick's walk target is discarded,
+so `didLastTickDiscardWalkTarget()` is true), but prayer, food, potion and gear inputs go through,
+which an action lock would drop. It is read at the start of the tick and again just before the player
+moves, after the hazards, NPC band, player hit queue and timers, so a stun an NPC applies in its turn
+blocks that same tick's walk and attack; the inputs already run that tick stand. It is not read while
+an action lock holds. Zulrah's tail uses it.
+
 ## Practice controls
 
 Raw HP edits synchronize phase state without spawning actors. Named phase presets rebuild their

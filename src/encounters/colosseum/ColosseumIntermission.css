@@ -3,10 +3,13 @@
    A Scim-owned surface that takes presses, so it is opaque on --color-bg-solid with a hairline and
    no outer shadow, like the launcher panes (DESIGN.md, the Opacity and Shadow Sibling rules): its
    text keeps LCD antialiasing. It is fixed to the window on its own, with no wrapper (Veto 3 in the
-   subpixel-aa skill), placed within the visible viewport (App's --ui-inset-*). A desktop draws it in
-   the middle of the visible scene, where the game draws its own; Mobile draws a compact sheet along
-   the top. No transforms: the panel is placed by its insets and margins, so its text stays on
-   whole pixels. Native 16px type throughout; pointer and touch only, so no focus styles. */
+   subpixel-aa skill), placed within the visible viewport (App's --ui-inset-*).
+
+   It hangs from the top of the scene, never over its middle where the player stands (DESIGN.md,
+   Layout): a desktop's panel below the launcher row, clear of its column; Mobile's sheet clear of
+   the native chrome. Hidden, it keeps its top-left corner as a one-line bar. No transforms and no
+   centering margins: every edge is a whole pixel, so the text stays on the pixel grid. Native 16px
+   type throughout; pointer and touch only, so no focus styles. */
 
 .colosseum-intermission {
   /* Clear of the launcher row at the top, and of the window's bottom edge. */
@@ -18,7 +21,7 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  margin: 0 auto;
+  margin: 0;
   background: var(--color-bg-solid);
   border: 1px solid var(--color-border);
   border-radius: 2px;
@@ -29,76 +32,146 @@
   text-align: left;
 }
 
-/* ---- Desktop: centered over the game view ------------------------------------------------------ */
+/* ---- Placement ---------------------------------------------------------------------------------- */
 
-/* Four insets and auto margins center a fit-content box both ways without a transform. */
+/* Without a measured scene: the window's top, centered by its own insets. */
 .colosseum-intermission--center {
-  inset: var(--intermission-top) var(--ui-inset-right, 0px) var(--intermission-bottom) var(--ui-inset-left, 0px);
-  margin: auto;
-  width: min(400px, calc(100% - var(--ui-inset-left, 0px) - var(--ui-inset-right, 0px) - 16px));
-  height: fit-content;
-  max-height: calc(100% - var(--intermission-top) - var(--intermission-bottom));
-}
-
-/* On the visible scene Grid reports (intermissionScenePlacement), which in the Fixed client is not
-   the window's middle. The panel's left and width are placed whole; it still centers vertically
-   between the scene's edges, below the launcher row. */
-.colosseum-intermission--center.colosseum-intermission--in-scene {
-  inset: max(var(--intermission-top), var(--scene-top)) auto
-    max(var(--intermission-bottom), calc(100% - var(--scene-bottom))) var(--panel-left);
-  margin: auto 0;
-  width: var(--panel-width);
-  max-height: calc(
-    100% -
-    max(var(--intermission-top), var(--scene-top)) -
-    max(var(--intermission-bottom), calc(100% - var(--scene-bottom)))
-  );
-}
-
-/* ---- Hidden: one line at the top, out of the play area's middle -------------------------------- */
-
-/* Fitted to its words: `auto` on a fixed box with both insets would stretch it across them. */
-.colosseum-intermission--bar {
   top: var(--intermission-top);
   left: var(--ui-inset-left, 0px);
   right: var(--ui-inset-right, 0px);
-  width: fit-content;
-  max-width: calc(100% - var(--ui-inset-left, 0px) - var(--ui-inset-right, 0px) - 16px);
-  min-height: 28px;
-  padding: 3px 12px;
-  justify-content: center;
-  color: var(--color-accent-text);
-  font:
-    16px / 20px "RuneScape Bold 12",
-    sans-serif;
+  margin: 0 auto;
+  width: min(340px, calc(100% - var(--ui-inset-left, 0px) - var(--ui-inset-right, 0px) - 16px));
+  max-height: calc(100% - var(--intermission-top) - var(--intermission-bottom));
+}
+
+/* On the visible scene Grid reports (intermissionScenePlacement): below the launcher row, inside
+   the scene's top, at the whole-pixel left and width placement gave it. */
+.colosseum-intermission--center.colosseum-intermission--in-scene {
+  top: max(var(--intermission-top), calc(var(--scene-top) + 8px));
+  left: var(--panel-left);
+  right: auto;
+  margin: 0;
+  width: var(--panel-width);
+  max-height: calc(var(--scene-bottom) - max(var(--intermission-top), calc(var(--scene-top) + 8px)) - 8px);
+}
+
+.colosseum-intermission--mobile {
+  top: max(6px, var(--safe-top, 0px));
+  left: var(--ui-inset-left, 0px);
+  right: var(--ui-inset-right, 0px);
+  margin: 0 auto;
+  width: min(380px, calc(100% - var(--ui-inset-left, 0px) - var(--ui-inset-right, 0px) - 16px));
+  max-height: calc(100% - max(6px, var(--safe-top, 0px)) - var(--intermission-bottom));
+}
+
+/* Clear of the native chrome: beside the minimap in landscape, below it in portrait, and above the
+   chrome in the frame's middle (intermissionSheetPlacement). */
+.colosseum-intermission--mobile.colosseum-intermission--placed {
+  top: var(--sheet-top);
+  left: var(--sheet-left);
+  right: auto;
+  margin: 0;
+  width: var(--sheet-width);
+  max-height: var(--sheet-max-height);
+}
+
+/* The app's 10px chevron stroke (DisclosureChevron's), for Hide and for showing it again. */
+.colosseum-intermission__chevron {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+
+/* ---- Hidden: the panel rolled up to its header ------------------------------------------------- */
+
+/* The panel's own place and width, one strip tall: it reads as the header it was, the chevron where
+   Hide was, and showing it again unrolls the panel in place. */
+.colosseum-intermission--bar {
+  flex-direction: row;
+  align-items: stretch;
+  overflow: hidden;
+  background: var(--color-bg-elevated);
+}
+
+.colosseum-intermission__show {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 13px 0 12px;
+  background: var(--color-bg-elevated);
+  border: 0;
+  color: var(--color-secondary);
+  font: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.colosseum-intermission--bar-mobile {
-  top: max(6px, var(--safe-top, 0px));
+.colosseum-intermission__show .colosseum-intermission__chevron {
+  margin-left: auto;
 }
 
-.colosseum-intermission--bar.colosseum-intermission--in-scene {
-  top: max(var(--intermission-top), var(--scene-top));
-  left: var(--scene-left);
-  right: calc(100% - var(--scene-right));
-  max-width: calc(var(--scene-right) - var(--scene-left) - 16px);
+.colosseum-intermission__bar-wave {
+  color: var(--color-heading);
+  font-family: "RuneScape Bold 12", sans-serif;
 }
 
-.colosseum-intermission--bar:hover {
-  background: var(--color-surface-hover);
-  border-color: var(--color-primary-structure);
-  color: var(--color-primary-hover);
+/* The call to act, in the accent: the one thing left to do before the wave. */
+.colosseum-intermission__bar-prompt {
+  color: var(--color-accent-text);
+  font-family: "RuneScape Bold 12", sans-serif;
 }
 
-/* ---- Header ---------------------------------------------------------------------------------- */
+.colosseum-intermission__bar-choice {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-secondary);
+  font-family: "RuneScape Bold 12", sans-serif;
+}
+
+.colosseum-intermission__bar-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  contain: paint;
+}
+
+@media (hover: hover) {
+  .colosseum-intermission__show:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .colosseum-intermission__show:hover .colosseum-intermission__bar-prompt {
+    color: var(--color-primary-hover);
+  }
+}
+
+/* Continue keeps its own frame, inset 2px on the strip's fill so the two read as one strip. */
+.colosseum-intermission--bar .colosseum-intermission__continue {
+  flex: none;
+  min-height: 0;
+  margin: 2px 2px 2px 0;
+  padding: 0 14px;
+}
+
+/* ---- Header: the wave, what came before it, and Hide -------------------------------------------- */
 
 .colosseum-intermission__head {
   flex: none;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
-  padding: 8px 8px 8px 12px;
+  min-height: 36px;
+  padding: 4px 4px 4px 12px;
+  box-sizing: border-box;
   background: var(--color-bg-elevated);
   border-bottom: 1px solid var(--color-border);
 }
@@ -106,24 +179,24 @@
 .colosseum-intermission__heading {
   flex: 1 1 auto;
   min-width: 0;
+  margin: 0;
+  color: var(--color-text-muted);
+  font:
+    16px / 20px "RuneScape Plain 11",
+    sans-serif;
 }
 
 .colosseum-intermission__head h2 {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
+  display: inline;
+  margin: 0 4px 0 0;
   color: var(--color-heading);
   font:
     16px / 20px "RuneScape Bold 12",
     sans-serif;
 }
 
-.colosseum-intermission__heading p {
-  margin: 0;
+.colosseum-intermission__context {
   color: var(--color-text-muted);
-  font:
-    16px / 18px "RuneScape Plain 11",
-    sans-serif;
 }
 
 .colosseum-intermission__hide {
@@ -133,25 +206,19 @@
   width: 28px;
   height: 28px;
   padding: 0;
-  background: transparent;
+  background: var(--color-bg-elevated);
   border: 1px solid transparent;
   border-radius: 2px;
   color: var(--color-secondary);
   cursor: pointer;
 }
 
-.colosseum-intermission__hide svg {
-  width: 10px;
-  height: 10px;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  fill: none;
-}
-
-.colosseum-intermission__hide:hover {
-  background: var(--color-surface-hover);
-  border-color: var(--color-primary-structure);
-  color: var(--color-accent-text);
+@media (hover: hover) {
+  .colosseum-intermission__hide:hover {
+    background: var(--color-surface-hover);
+    border-color: var(--color-primary-structure);
+    color: var(--color-accent-text);
+  }
 }
 
 .colosseum-modifier-tier {
@@ -159,32 +226,46 @@
   font-family: "RuneScape Bold 12", sans-serif;
 }
 
-/* ---- Desktop: the three options as full-width rows ------------------------------------------- */
+/* ---- The three, and "Choose another" ------------------------------------------------------------ */
 
-/* The options and the owned list: the one region that scrolls when the scene is short (the Fixed
-   client's is 334px), so it paints its own opaque fill (Veto 2). The header and Continue stay put.
-   A visible thumb, not the overlay one, shows there is more below. */
-.colosseum-intermission__body {
+/* The tiles and the other picks: the one part of the panel that gives up height, scrolling on its
+   own opaque fill (Veto 2) while the header, the detail line and Continue stay put. At least the
+   tile row stays in view. Its scroll never chains into the page behind. */
+.colosseum-intermission__scroll {
   flex: 0 1 auto;
-  min-height: 0;
+  min-height: 70px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--color-bg-solid);
   scrollbar-width: thin;
   scrollbar-color: var(--color-primary-structure) var(--color-bg-solid);
 }
 
-.colosseum-intermission__options {
-  display: flex;
-  flex-direction: column;
+/* The three tiles and, where the run accepts more, a narrow "+N" tile closing the row: the other
+   picks cost the panel no height until they are opened. */
+.colosseum-intermission__offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
-  padding: 8px;
+  padding: 6px 6px 0;
+}
+
+/* 36px leaves each of the three 86px of name: "Blasphemy III" on one line at the desktop width. */
+.colosseum-intermission__offer.has-others {
+  grid-template-columns: minmax(0, 1fr) 36px;
+}
+
+.colosseum-intermission__tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
 }
 
 /* The configurer's single-choice recipe: resting surface and hairline, structure edge on hover,
    the accent well and edge once chosen (DESIGN.md, Interaction rhythm). */
-.colosseum-option,
-.colosseum-other,
-.colosseum-tile {
+.colosseum-tile,
+.colosseum-chip {
   box-sizing: border-box;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -198,73 +279,24 @@
     background-color 0.15s ease;
 }
 
-.colosseum-option {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  align-items: start;
-  column-gap: 10px;
-  row-gap: 2px;
-  width: 100%;
-  min-height: 56px;
-  padding: 7px 8px;
-  text-align: left;
+.colosseum-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 1px 5px;
+  text-align: center;
 }
 
-/* Hover only where a pointer can hover: a tap leaves Chrome's :hover on the tapped control, which
-   would keep a cleared option looking pressed. */
-@media (hover: hover) {
-  .colosseum-option:hover:not(:disabled),
-  .colosseum-other:hover:not(:disabled),
-  .colosseum-tile:hover:not(:disabled) {
-    background: var(--color-surface-hover);
-    border-color: var(--color-primary-structure);
-  }
-}
-
-/* Selected survives hover (the Sticky Active Rule). */
-.colosseum-option.is-selected,
-.colosseum-option.is-selected:hover:not(:disabled),
-.colosseum-other.is-selected,
-.colosseum-other.is-selected:hover:not(:disabled),
-.colosseum-tile.is-selected,
-.colosseum-tile.is-selected:hover:not(:disabled) {
-  background: var(--primary-dim);
-  border-color: var(--color-primary);
-}
-
-.colosseum-option:disabled,
-.colosseum-other:disabled,
-.colosseum-tile:disabled {
-  cursor: default;
-}
-
-/* 40x40 outer = 1px border around a 38x38 box, so each icon renders 1:1 (ModifierSelector.css). */
-.colosseum-option__slot {
-  grid-row: 1 / span 2;
-  box-sizing: border-box;
-  width: 40px;
-  height: 40px;
+.colosseum-tile__icon {
   display: grid;
   place-items: center;
-  background: var(--color-surface-inset);
-  border: 1px solid var(--color-border);
-  border-radius: 2px;
-  /* Keeps the canvas's painting inside its slot, so the text beside it keeps LCD AA. */
+  width: 38px;
+  height: 38px;
+  /* Keeps the canvas's painting inside its box, so the name under it keeps LCD AA. */
   contain: paint;
-}
-
-.colosseum-option.is-selected .colosseum-option__slot {
-  border-color: var(--color-primary-structure);
-}
-
-.colosseum-option__name {
-  min-width: 0;
-  color: var(--color-secondary);
-  font:
-    16px / 20px "RuneScape Bold 12",
-    sans-serif;
-  overflow-wrap: anywhere;
 }
 
 .colosseum-tile__name {
@@ -276,275 +308,41 @@
   overflow-wrap: anywhere;
 }
 
+/* Hover only where a pointer can hover: a tap leaves Chrome's :hover on the tapped control, which
+   would keep a cleared option looking pressed. */
 @media (hover: hover) {
-  .colosseum-option:hover:not(:disabled) .colosseum-option__name,
+  .colosseum-tile:hover:not(:disabled),
+  .colosseum-chip:hover:not(:disabled) {
+    background: var(--color-surface-hover);
+    border-color: var(--color-primary-structure);
+  }
+
   .colosseum-tile:hover:not(:disabled) .colosseum-tile__name {
     color: var(--color-text-body);
   }
 }
 
-.colosseum-option.is-selected .colosseum-option__name,
+/* Selected survives hover (the Sticky Active Rule). */
+.colosseum-tile.is-selected,
+.colosseum-tile.is-selected:hover:not(:disabled),
+.colosseum-chip.is-selected,
+.colosseum-chip.is-selected:hover:not(:disabled) {
+  background: var(--primary-dim);
+  border-color: var(--color-primary);
+}
+
 .colosseum-tile.is-selected .colosseum-tile__name {
   color: var(--color-heading);
 }
 
-/* "from I": the owned tier the pick would raise, quieter than the tier it gives. */
-.colosseum-option__from,
-.colosseum-intermission__from {
-  color: var(--color-text-muted);
-  font:
-    16px / 18px "RuneScape Plain 11",
-    sans-serif;
-}
-
-.colosseum-option__effect {
-  grid-column: 2;
-  min-width: 0;
-  color: var(--color-text-muted);
-  font:
-    16px / 18px "RuneScape Plain 11",
-    sans-serif;
-  overflow-wrap: anywhere;
-}
-
-.colosseum-option.is-selected .colosseum-option__effect {
-  color: var(--color-text-body);
-}
-
-/* ---- Desktop: "Choose another", the rest of the eligible picks -------------------------------- */
-
-/* Secondary to the three: a quiet disclosure line, the picks as compact name rows in two columns,
-   and the chosen one's effect under them. All inside the scrolling body, on its opaque fill. */
-.colosseum-intermission__more {
-  padding: 0 8px 8px;
-}
-
-.colosseum-others-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 4px;
-  background: transparent;
-  border: 0;
-  color: var(--color-secondary);
-  font:
-    16px / 20px "RuneScape Bold 12",
-    sans-serif;
-  cursor: pointer;
-}
-
-.colosseum-others-toggle[aria-expanded="true"] {
-  color: var(--color-accent-text);
-}
-
-@media (hover: hover) {
-  .colosseum-others-toggle:hover:not(:disabled) {
-    color: var(--color-accent-text);
-  }
-}
-
-.colosseum-others-toggle:disabled {
+.colosseum-tile:disabled,
+.colosseum-chip:disabled {
   cursor: default;
 }
 
-.colosseum-others-toggle__count {
-  color: var(--color-text-muted);
-  font:
-    16px / 18px "RuneScape Plain 11",
-    sans-serif;
-}
-
-.colosseum-intermission__others {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  padding-top: 4px;
-}
-
-.colosseum-other {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  align-items: center;
-  column-gap: 6px;
-  min-height: 30px;
-  padding: 4px 6px;
-  text-align: left;
-}
-
-.colosseum-other__icon {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  contain: paint;
-}
-
-.colosseum-other__name {
-  min-width: 0;
-  color: var(--color-secondary);
-  font:
-    16px / 18px "RuneScape Bold 12",
-    sans-serif;
-  overflow-wrap: anywhere;
-}
-
-@media (hover: hover) {
-  .colosseum-other:hover:not(:disabled) .colosseum-other__name {
-    color: var(--color-text-body);
-  }
-}
-
-.colosseum-other.is-selected .colosseum-other__name {
-  color: var(--color-heading);
-}
-
-/* Two lines reserved, so choosing one never moves the owned list below. */
-.colosseum-intermission__other-effect {
-  min-height: 36px;
-  margin: 4px 4px 0;
-  color: var(--color-text-body);
-  font:
-    16px / 18px "RuneScape Plain 11",
-    sans-serif;
-}
-
-/* ---- Desktop: what is owned, and where each tier came from ---------------------------------- */
-
-.colosseum-intermission__owned {
-  padding: 6px 12px 8px;
-  border-top: 1px solid var(--color-border);
-}
-
-.colosseum-intermission__owned h3 {
-  margin: 0 0 2px;
-  color: var(--color-text-muted);
-  font:
-    16px / 18px "RuneScape Plain 11",
-    sans-serif;
-}
-
-.colosseum-intermission__owned ul {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.colosseum-intermission__owned li {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 22px;
-  color: var(--color-secondary);
-}
-
-.colosseum-owned__icon,
-.colosseum-chip__icon {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  contain: paint;
-}
-
-.colosseum-owned__source {
-  color: var(--color-text-muted);
-  font:
-    16px / 18px "RuneScape Plain 11",
-    sans-serif;
-}
-
-/* ---- Footer ---------------------------------------------------------------------------------- */
-
-.colosseum-intermission__foot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px;
-  background: var(--color-bg-elevated);
-  border-top: 1px solid var(--color-border);
-}
-
-.colosseum-intermission--center .colosseum-intermission__continue {
-  flex: 1 1 auto;
-}
-
-/* ---- Mobile: a compact sheet along the top ---------------------------------------------------- */
-
-.colosseum-intermission--mobile {
-  top: max(6px, var(--safe-top, 0px));
-  left: var(--ui-inset-left, 0px);
-  right: var(--ui-inset-right, 0px);
-  width: min(380px, calc(100% - var(--ui-inset-left, 0px) - var(--ui-inset-right, 0px) - 16px));
-  max-height: calc(100% - max(6px, var(--safe-top, 0px)) - var(--intermission-bottom));
-}
-
-/* Clear of the native chrome: beside the minimap in landscape, below it in portrait. The bar keeps
-   its fitted width, centered on the sheet's place. */
-.colosseum-intermission--placed {
-  top: var(--sheet-top);
-  left: var(--sheet-left);
-  right: auto;
-}
-.colosseum-intermission--mobile.colosseum-intermission--placed {
-  width: var(--sheet-width);
-  max-height: calc(100% - var(--sheet-top) - var(--intermission-bottom));
-}
-.colosseum-intermission--bar.colosseum-intermission--placed {
-  left: var(--sheet-left);
-  right: calc(100% - var(--sheet-left) - var(--sheet-width));
-  max-width: var(--sheet-width);
-}
-
-.colosseum-intermission--mobile .colosseum-intermission__head {
-  align-items: center;
-  padding: 0 0 0 8px;
-}
-
-.colosseum-intermission--mobile .colosseum-intermission__hide {
-  width: 44px;
-  height: 44px;
-}
-
-/* The tiles and the other picks: the one part of the sheet that gives up height, scrolling on its
-   own opaque fill (Veto 2) while the header, the detail line and Continue stay put. At least the
-   tile row stays in view. Its scroll never chains into the page behind. */
-.colosseum-intermission__scroll {
-  flex: 0 1 auto;
-  min-height: 70px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: var(--color-bg-solid);
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-primary-structure) var(--color-bg-solid);
-}
-
-/* The three tiles and, where the run accepts more, a narrow "+N more" tile closing the row: the
-   other picks cost the sheet no height until they are opened. */
-.colosseum-intermission__offer {
-  flex: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  padding: 6px 6px 0;
-}
-
-.colosseum-intermission__offer.has-others {
-  grid-template-columns: minmax(0, 1fr) 48px;
-}
-
-.colosseum-intermission__tiles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  min-width: 0;
-}
-
+/* Secondary to the three: a narrow dashed tile in quiet ink. */
 .colosseum-tile.colosseum-tile--others {
+  justify-content: center;
   gap: 0;
   padding: 4px 0;
   border-style: dashed;
@@ -572,26 +370,58 @@
     sans-serif;
 }
 
-/* The other picks as icon chips, the owned chips' size; the detail line names the one tapped. */
-.colosseum-intermission--mobile .colosseum-intermission__others {
-  flex: none;
+/* The other picks as icon chips; the detail line names the one pointed at or chosen. */
+.colosseum-intermission__others {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   padding: 4px 6px 0;
 }
 
-.colosseum-tile.colosseum-other-chip {
-  flex-direction: row;
+/* An icon and its tier: the other picks the run accepts. */
+.colosseum-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 2px;
-  min-width: 44px;
-  min-height: 44px;
-  height: 44px;
-  padding: 0 6px;
+  height: 28px;
+  min-width: 32px;
+  padding: 0 5px;
   color: var(--color-accent-text);
   font:
     16px / 16px "RuneScape Bold 12",
     sans-serif;
+}
+
+.colosseum-chip__icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  contain: paint;
+}
+
+/* ---- The detail line ---------------------------------------------------------------------------- */
+
+/* Every description it can show shares one grid cell, so it is as tall as the longest and pointing
+   from one pick to another never moves Continue; only the live one is visible. */
+.colosseum-intermission__detail {
+  flex: none;
+  display: grid;
+  margin: 6px 12px;
+}
+
+.colosseum-intermission__detail-text {
+  grid-area: 1 / 1;
+  margin: 0;
+  color: var(--color-text-body);
+  font:
+    16px / 18px "RuneScape Plain 11",
+    sans-serif;
+}
+
+.colosseum-intermission__detail-text.is-sizer {
+  visibility: hidden;
 }
 
 .colosseum-intermission__detail-name {
@@ -599,53 +429,79 @@
   font-family: "RuneScape Bold 12", sans-serif;
 }
 
-.colosseum-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-  min-height: 64px;
-  padding: 4px 2px;
-  text-align: center;
+/* "Up from I": the owned tier the pick would raise, quieter than what it does. */
+.colosseum-intermission__from,
+.colosseum-intermission__prompt {
+  color: var(--color-text-muted);
 }
 
-.colosseum-tile__icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  contain: paint;
-}
+/* ---- Footer: what is owned, and Continue -------------------------------------------------------- */
 
-.colosseum-intermission__detail {
+.colosseum-intermission__foot {
   flex: none;
-  min-height: 36px;
-  margin: 4px 8px;
-  color: var(--color-text-body);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  background: var(--color-bg-elevated);
+  border-top: 1px solid var(--color-border);
+}
+
+/* What the run owns: reference, not a control. A muted label, then each icon and tier unframed on
+   the footer's raised surface, so nothing reads like the framed choices above it. No pointer cursor
+   and no hover or pressed style of its own; only the entry the detail line is describing takes a
+   quiet fill, never the accent. */
+.colosseum-intermission__owned {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+
+.colosseum-intermission__owned-label {
+  flex: none;
+  color: var(--color-text-muted);
   font:
     16px / 18px "RuneScape Plain 11",
     sans-serif;
 }
 
-.colosseum-intermission__prompt {
-  color: var(--color-text-muted);
-}
-
-.colosseum-intermission--mobile .colosseum-intermission__foot {
-  padding: 6px;
-}
-
-.colosseum-intermission__chips {
-  flex: 1 1 auto;
+.colosseum-intermission__owned ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.colosseum-owned {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 3px;
+  border-radius: 2px;
+  color: var(--color-text-body);
+  font:
+    16px / 16px "RuneScape Bold 12",
+    sans-serif;
+  cursor: default;
+}
+
+.colosseum-owned.is-described {
+  background: var(--color-surface-hover);
+}
+
+.colosseum-owned__icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  contain: paint;
 }
 
 .colosseum-intermission__none {
@@ -655,65 +511,98 @@
     sans-serif;
 }
 
-/* An owned modifier: its icon and tier; tapping it names it and its source in the detail line.
-   Dashed is the configured set, solid a pick made in this run. */
-.colosseum-chip {
+.colosseum-intermission__foot .colosseum-intermission__continue {
+  flex: none;
+  min-height: 32px;
+  padding: 5px 16px;
+}
+
+/* ---- Mobile: touch-sized, one text line of header ------------------------------------------------ */
+
+.colosseum-intermission--mobile .colosseum-intermission__head {
+  min-height: 30px;
+  padding: 5px 10px;
+}
+
+.colosseum-intermission--mobile .colosseum-intermission__offer.has-others {
+  grid-template-columns: minmax(0, 1fr) 48px;
+}
+
+.colosseum-intermission--mobile .colosseum-tile {
+  padding: 4px 2px;
+}
+
+.colosseum-intermission--mobile .colosseum-tile__icon {
+  width: 32px;
+  height: 32px;
+}
+
+.colosseum-intermission--mobile .colosseum-intermission__detail {
+  margin: 4px 10px;
+}
+
+.colosseum-intermission--mobile .colosseum-intermission__foot {
+  gap: 6px;
+  padding: 6px;
+}
+
+/* At the foot's start on Mobile: a framed, labeled control rather than a lone glyph. */
+.colosseum-intermission--mobile .colosseum-intermission__hide {
   display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 44px;
-  min-width: 44px;
-  padding: 0 6px;
+  gap: 6px;
+  width: auto;
+  padding: 0 10px;
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 2px;
-  color: var(--color-accent-text);
+  border-color: var(--color-border);
   font:
     16px / 16px "RuneScape Bold 12",
     sans-serif;
-  cursor: pointer;
 }
 
-.colosseum-chip--set {
-  border-style: dashed;
-  border-color: var(--color-primary-structure);
-}
+/* ---- Touch: every target at 44px ----------------------------------------------------------------- */
 
-.colosseum-chip.is-inspected {
-  background: var(--color-surface-hover);
-  border-color: var(--color-primary);
+.colosseum-intermission--mobile :is(.colosseum-chip, .colosseum-intermission__hide),
+.colosseum-intermission--mobile.colosseum-intermission--bar .colosseum-intermission__show {
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
 }
 
 .colosseum-intermission--mobile .colosseum-intermission__continue {
-  flex: none;
   min-height: 44px;
-  padding-inline: 16px;
 }
 
-/* ---- Touch: every target at 44px -------------------------------------------------------------- */
+.colosseum-intermission--mobile .colosseum-owned {
+  min-width: 32px;
+  height: 44px;
+  justify-content: center;
+}
+
+.colosseum-intermission--mobile.colosseum-intermission--bar .colosseum-intermission__continue {
+  margin: 0;
+}
 
 @media (pointer: coarse) {
-  .colosseum-intermission__hide {
-    width: 44px;
+  .colosseum-intermission :is(.colosseum-chip, .colosseum-intermission__hide, .colosseum-intermission__show) {
+    min-width: 44px;
     height: 44px;
-  }
-
-  .colosseum-intermission__continue,
-  .colosseum-intermission--bar,
-  .colosseum-others-toggle,
-  .colosseum-other {
     min-height: 44px;
   }
-}
 
-:root[data-mobile-ui] :is(.colosseum-intermission__continue, .colosseum-intermission--bar) {
-  min-height: 44px;
+  .colosseum-intermission .colosseum-intermission__continue {
+    min-height: 44px;
+  }
+
+  .colosseum-intermission .colosseum-owned {
+    min-width: 32px;
+    height: 44px;
+    justify-content: center;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .colosseum-option,
-  .colosseum-other,
-  .colosseum-tile {
+  .colosseum-tile,
+  .colosseum-chip {
     transition: none;
   }
 }

@@ -43,6 +43,35 @@ describe('jaguar warrior', () => {
     expect(jaguar.deathPolicy).toBe('queued');
   });
 
+  it('plays its defend (10848, A/B/C 137) on a hit it survives, but not on the killing one', () => {
+    const { jaguar, context } = fixture([20, 21]);
+    const hit = (hpAfter: number, tick: number) => {
+      const tickContext = context(tick);
+      registration.notifyDamageResolved(
+        jaguar,
+        {
+          tick,
+          sourceId: 'player',
+          targetId: jaguar.id,
+          attackType: 'melee',
+          baseDamage: 125 - hpAfter,
+          effectiveDamage: 125 - hpAfter,
+          activePrayer: null,
+          prayedCorrectly: null,
+          hpBefore: 125,
+          hpAfter,
+        },
+        tickContext,
+      );
+      return tickContext.tickEvents
+        .flush()
+        .filter(isEncounterVisualEvent)
+        .flatMap((event) => event.animations);
+    };
+    expect(hit(100, 12)).toEqual([{ actorId: jaguar.id, clipId: 'defend', delayCycles: 0 }]);
+    expect(hit(0, 13)).toEqual([]);
+  });
+
   it('claws three times in one attack, each with its own accuracy and damage roll, all landing at once', () => {
     const { jaguar, player, context } = fixture([20, 21]);
     // Accuracy then damage per hit: hit at the maximum, miss, hit for 0.

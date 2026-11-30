@@ -12,11 +12,14 @@ import {
   advanceBeeRespawn,
   BEE_DEATH_TELEPORT_TICKS,
   BEE_DESTINATION_RADIUS,
+  BEE_JAR_LEAD_TICKS,
   BEE_RESPAWN_PAUSE_TICKS,
   BEE_WINDOW_TICKS,
+  beeJarVisual,
   beesDefinition,
   COLOSSEUM_BEE_SPAWN_TILES,
   createBeeSwarms,
+  drawBeeSpawnTiles,
 } from '../bees';
 import { BEES_CAPTURE_A, BEES_CAPTURE_B, beeWindows, readBeeFrames } from './beesCapture';
 import { BEE_CAPTURE_B_LIFECYCLE, BEE_CAPTURE_B_SPAWNS, BEE_CAPTURE_B_WAVE_MESSAGE_TICKS } from './fixtures/beeCapture';
@@ -31,7 +34,7 @@ function fixture(count: 1 | 2 | 3 = 1, random: () => number = () => 0.5) {
   const world = engine['worldState'];
   const player = world.getPlayer()!;
   player.poisonState.poisonVarp = -20;
-  const bees = createBeeSwarms({ tier: count, tick: 0, idPrefix: 'bee', random: () => 0 });
+  const bees = createBeeSwarms({ tiles: drawBeeSpawnTiles(count, () => 0), tick: 0, idPrefix: 'bee' });
   for (const bee of bees) world.actors.set(bee.id, bee);
   const rules = beesDefinition.register(undefined);
   const events = new TickEvents();
@@ -140,7 +143,7 @@ describe('generic Bees!', () => {
     expect(rolls).toBe(1);
   });
   it.each([1, 2, 3] as const)('creates %i distinct swarms with immutable per-swarm home tiles', (tier) => {
-    const bees = createBeeSwarms({ tier, tick: 8, idPrefix: 'bee', random: () => 0.5 });
+    const bees = createBeeSwarms({ tiles: drawBeeSpawnTiles(tier, () => 0.5), tick: 8, idPrefix: 'bee' });
     expect(bees).toHaveLength(tier);
     expect(new Set(bees.map((bee) => String(bee.position))).size).toBe(tier);
     for (const bee of bees) {
@@ -156,6 +159,27 @@ describe('generic Bees!', () => {
       });
       expect(bee.state.nextStepTick).toBe(9);
     }
+  });
+
+  it("throws each swarm's jar from five tiles north onto its south-west tile (B:2361 -> (1818,3102) = (26,30))", () => {
+    expect(BEE_CAPTURE_B_SPAWNS[0]).toEqual({ tick: 2361 + BEE_JAR_LEAD_TICKS, position: [26, 30] });
+    expect(beeJarVisual([[26, 30]])).toEqual({
+      animations: [],
+      projectiles: [
+        {
+          spotAnimId: 2708,
+          startDelayCycles: 0,
+          endDelayCycles: 120,
+          slope: 20,
+          startOffset: 1,
+          startHeight: 400,
+          endHeight: 0,
+          sourcePosition: [26.5, 35.5],
+          target: { kind: 'tile', position: [26, 30] },
+        },
+      ],
+      graphics: [{ spotAnimId: 2707, target: { kind: 'tile', position: [26, 30] }, delayCycles: 120, height: 1 }],
+    });
   });
 
   it('steps at spawn+1 on the two-tick grid and holds at the fixed destination until the next window', () => {
@@ -196,6 +220,17 @@ describe('generic Bees!', () => {
     for (const tick of [3106, 3107, 3108]) expect(step(tick, [21, 42])).toHaveLength(1);
     expect(step(3109, [21, 42], [19, 42])).toHaveLength(1);
     expect(step(3110, [19, 42])).toEqual([]);
+  });
+
+  it('names no recoil target on a sting, so a recoil ring reflects nothing (bees are immune to recoil)', () => {
+    const {
+      bees: [bee],
+      step,
+    } = fixture();
+    bee!.position = [21, 42];
+    const [sting] = step(1, [21, 42]);
+    expect(sting).toBeDefined();
+    expect(sting).not.toHaveProperty('recoilTargetId');
   });
 
   it('matches B:3125–3133: moved coverage waits a tick, then only the 2x2 footprint stings', () => {
@@ -294,7 +329,7 @@ describe('bee capture footprint conformance', () => {
       for (const id of frame.killed) killTicks.set(String(id), frame.tick);
       player.position = [...frame.playerStart];
       return frame.bees.flatMap((record) => {
-        const bee = createBeeSwarms({ tier: 1, tick: 0, idPrefix: String(record.id), random: () => 0 })[0]!;
+        const bee = createBeeSwarms({ tiles: drawBeeSpawnTiles(1, () => 0), tick: 0, idPrefix: String(record.id) })[0]!;
         bee.previousPosition = [...record.position];
         bee.position = [...(frame.moves.find((move) => move.id === record.id)?.to ?? record.position)];
         bee.alive = record.alive && !frame.killed.includes(record.id);

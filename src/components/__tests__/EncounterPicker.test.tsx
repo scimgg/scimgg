@@ -9,9 +9,9 @@ import { EncounterPicker } from '../EncounterPicker';
 // Use fixture presentation data so this test verifies the picker's RENDERING
 // behavior independent of which encounters have actually shipped.
 vi.mock('../encounterPickerMeta', () => {
-  const presentation: Record<string, { title: string; tagline: string; blurb: string }> = {
+  const presentation: Record<string, { title: string; tagline: string; blurb: string; entryName?: string }> = {
     yama_p3: { title: 'Yama', tagline: 'Phase 3', blurb: 'Face Yama in the final phase.' },
-    beta_boss: { title: 'Beta Boss', tagline: 'In progress', blurb: 'Test the next encounter.' },
+    beta_boss: { title: 'Beta Boss', tagline: 'In progress', blurb: 'Test the next encounter.', entryName: 'Awakened' },
   };
   return {
     VARIANT_REWARD_ICON: {},
@@ -205,7 +205,27 @@ describe('EncounterPicker', () => {
     expect(betaBoss.querySelector('.picker-boss-heading .picker-boss-name')).toHaveTextContent('Beta Boss');
 
     fireEvent.click(betaBoss);
-    expect(within(detail()).getByText('Test the next encounter.')).toBeInTheDocument();
+    // The blurb and where to report problems share one paragraph.
+    const blurb = within(detail()).getByText(/^Test the next encounter\./);
+    expect(blurb.tagName).toBe('P');
+    expect(blurb).toHaveTextContent(
+      'Test the next encounter. Report issues in #bug-reports on the Scim.GG Discord, or open a GitHub issue.',
+    );
+    expect(within(blurb).getByRole('link', { name: '#bug-reports' })).toHaveAttribute(
+      'href',
+      'https://discord.gg/NDnxuScBsb',
+    );
+    expect(within(blurb).getByRole('link', { name: 'GitHub issue' })).toHaveAttribute(
+      'href',
+      'https://github.com/scimgg/scimgg/issues/new/choose',
+    );
+    for (const link of within(blurb).getAllByRole('link')) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      // Pointer only: no Tab stop, and no focus ring left behind by a press.
+      expect(link).toHaveAttribute('tabindex', '-1');
+      expect(fireEvent.mouseDown(link)).toBe(false);
+    }
     fireEvent.click(within(detail()).getByRole('button', { name: 'Enter' }));
 
     expect(props.onEnter).toHaveBeenCalledWith('beta_boss');
@@ -218,6 +238,14 @@ describe('EncounterPicker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
     expect(props.onConfigure).toHaveBeenCalledWith('zulrah', 'Standard Fight', 'Serpentine boss encounter');
     expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("names a no-variant boss's row by its presentation when it has one", () => {
+    const props = renderPicker();
+    fireEvent.click(within(rail()).getByText('Beta Boss').closest('.picker-boss') as HTMLElement);
+    expect(within(detail()).queryByText('Standard Fight')).toBeNull();
+    fireEvent.click(within(contractRow('Awakened')).getByRole('button', { name: 'Configure' }));
+    expect(props.onConfigure).toHaveBeenCalledWith('beta_boss', 'Awakened', 'A work-in-progress boss encounter');
   });
 
   it('configures the keyboard-selected available contract on Enter', () => {

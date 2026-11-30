@@ -19,7 +19,9 @@ import { solHereditAudioRules } from '../audio/solHereditAudioRules';
 import { yamaAudioRules } from '../audio/yamaAudioRules';
 import { zukAudioRules } from '../audio/zukAudioRules';
 import { SOL_NPC_ID } from '../npcs/colosseum/constants';
+import { DUKE_NPC_ID } from '../npcs/duke/duke';
 import { ZUK_NPC_ID, ZUK_SEQS } from '../npcs/inferno/constants';
+import { ZULRAH_RANGED_NPC_ID, ZULRAH_SEQS } from '../npcs/zulrah/constants';
 import type { BossPortraitConfig } from '../render/preview/bossPortraitFraming';
 import { OSRS_DEFAULT_PITCH } from '../render/projections/Projection3D';
 import { createDukeSceneBuilder, DUKE_ASLEEP_MENU_TYPE } from '../render/scene/dukeSceneBuilder';
@@ -33,6 +35,7 @@ import { YAMA_NPC_ID } from '../rs/model/NpcModelLoader';
 import type { Coordinate, MechanicsConfig } from '../types/simulation';
 import { DUKE_KIND } from './catalog';
 import { FIRST_COLOSSEUM_WAVE, LAST_COLOSSEUM_WAVE } from './colosseum/waves/waveTable';
+import { DUKE_SEQS } from './duke/constants';
 import { FIRST_INFERNO_WAVE, INFERNO_PRACTICE_START_TILE, WAVE_67_JAD_TILE, ZUK_WAVE } from './inferno/constants';
 import { INFERNO_START_WAVE_KEY } from './inferno/controls';
 import { ENCOUNTER_CORE_MODULES, encounterKindsOf } from './modules';
@@ -65,6 +68,8 @@ export interface EncounterPresentation {
   readonly tagline?: string;
   /** Short phase/wave identity retained when setup hides the descriptive copy. */
   readonly setupContext?: string;
+  /** The picker's name for the one row of an encounter without contracts. Defaults to "Standard Fight". */
+  readonly entryName?: string;
   /** One short sentence in the detail hero. */
   readonly blurb?: string;
   /** Wiki page for the fight, offered from the encounter panel. Prefer the strategy guide. */
@@ -249,9 +254,44 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     audioRules: dukeAudioRules,
     defaultCamera: { yaw: 0, pitch: -57, zoom: 235 },
     presentation: {
+      title: 'Duke Sucellus',
       tagline: 'Duke Sucellus · Awakened',
+      // Awakened is the only mode the simulator plays, so it names the picker's one row and the
+      // configurer's context, where the other modes would be offered beside it.
+      setupContext: 'Awakened',
+      entryName: 'Awakened',
       blurb: 'Start at full health or jump straight to vents, bile, orbs, or enrage.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Duke_Sucellus/Strategies#Awakened_mode',
+      // The awake form, with the stand clip its render config loads. Its model carries the ice
+      // alcove over its head, so the face sits low in the pose: the crop centers the mouth with
+      // the alcove's lip as headroom, wide enough that the breathing jaw clears the fade.
+      portrait: {
+        npcTypeId: DUKE_NPC_ID,
+        idleSeqId: DUKE_SEQS.awake,
+        framing: { yaw: -30, pitch: -12, focusHeight: 0.38, span: 0.78 },
+      },
+    },
+  },
+  {
+    // The common scene: the cues are `encounter_visual`, and the render config (`encounters/renderConfigs.ts`)
+    // brings the forms' clips and the cloud locs.
+    kind: 'zulrah',
+    // Facing north from the island's base, toward Zulrah's middle spot. Simulator policy.
+    defaultCamera: { yaw: 0, pitch: -40, zoom: 200 },
+    presentation: {
+      title: 'Zulrah',
+      tagline: "Zul-Andra · Zulrah's Shrine",
+      setupContext: 'Rotations 1–4',
+      blurb: 'Zulrah at Zul-Andra: all four rotations, with its ranged, magic, jad and tail phases.',
+      wikiUrl: 'https://oldschool.runescape.wiki/w/Zulrah/Strategies',
+      portrait: {
+        npcTypeId: ZULRAH_RANGED_NPC_ID,
+        idleSeqId: ZULRAH_SEQS.idle,
+        // The model reaches five tiles below the water it surfaces from, more than half its
+        // height, so the head is near the top of the pose: aim just under it, with the wings'
+        // roots as shoulders and the neck running into the fade.
+        framing: { yaw: -30, pitch: -12, focusHeight: 0.88, span: 0.36 },
+      },
     },
   },
 ];

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { SoundEffectCache } from '../audio/cacheSoundBuffers';
 import { useRafDrag } from '../hooks/useRafDrag';
 import type { AnimationSystem } from '../render/core/animation';
 import { SpotAnimPreview3D } from '../render/preview/SpotAnimPreview3D';
@@ -12,6 +13,7 @@ import type { ModelLoader } from '../rs/model/ModelLoader';
 import { YAMA_NPC_ID } from '../rs/model/NpcModelLoader';
 import type { SpotAnimModelLoader } from '../rs/model/SpotAnimModelLoader';
 import type { TextureLoader } from '../rs/texture/TextureLoader';
+import { SoundPreview } from './cacheExplorerSoundPreview';
 import { ModelPreview } from './ModelPreview';
 import { HoverHintButton } from './ui/HoverHintControl';
 import './CacheExplorer.css';
@@ -30,6 +32,10 @@ interface CacheExplorerProps {
   modelLoader: ModelLoader | null;
   animationSystem: AnimationSystem | null;
   textureLoader: TextureLoader | null;
+  /** Where the Sounds tab renders its auditions from; `CacheManager` provides it. */
+  soundEffectCache?: Pick<SoundEffectCache, 'getSoundEffectIndex'>;
+  /** The game's master volume (0 to 1), which scales every audition. */
+  masterVolume: number;
 }
 
 interface CacheEntry {
@@ -195,6 +201,8 @@ export function CacheExplorer({
   modelLoader,
   animationSystem,
   textureLoader,
+  soundEffectCache,
+  masterVolume,
 }: CacheExplorerProps) {
   const [dataType, setDataType] = useState<CacheDataType>('spotanim');
   const [searchQuery, setSearchQuery] = useState('');
@@ -253,6 +261,51 @@ export function CacheExplorer({
     const name = `skeletal=${isSkeletal ? 'yes' : 'no'} frames=${frameCount} len=${totalLen}`;
     return { id, name, data: seq };
   }, []);
+
+  const previewRef = useRef<SoundPreview | null>(null);
+  const [playingSoundId, setPlayingSoundId] = useState<number | null>(null);
+  const [soundVolume, setSoundVolume] = useState(0.5);
+
+  const stopSound = useCallback(() => {
+    previewRef.current?.stop();
+    setPlayingSoundId(null);
+  }, []);
+
+  const playSound = useCallback(
+    (id: number) => {
+      if (playingSoundId === id) {
+        stopSound();
+        return;
+      }
+      previewRef.current ??= new SoundPreview();
+      previewRef.current.setLevel(soundVolume);
+      previewRef.current.setMasterVolume(masterVolume);
+      const started = previewRef.current.play(soundEffectCache?.getSoundEffectIndex() ?? null, id, () =>
+        setPlayingSoundId((current) => (current === id ? null : current)),
+      );
+      setPlayingSoundId(started ? id : null);
+    },
+    [playingSoundId, soundVolume, masterVolume, soundEffectCache, stopSound],
+  );
+
+  useEffect(() => {
+    previewRef.current?.setLevel(soundVolume);
+  }, [soundVolume]);
+
+  useEffect(() => {
+    previewRef.current?.setMasterVolume(masterVolume);
+  }, [masterVolume]);
+
+  // The explorer stays mounted while closed, so closing it (or unmounting) ends an audition and
+  // releases its audio context. The next Play, a user gesture, opens a new one.
+  useEffect(() => {
+    if (!isOpen) return;
+    return () => {
+      previewRef.current?.dispose();
+      previewRef.current = null;
+      setPlayingSoundId(null);
+    };
+  }, [isOpen]);
 
   const buildSoundEntry = useCallback((id: number): CacheEntry => {
     const name = SOUND_NAMES[id] || `Sound ${id}`;
@@ -415,7 +468,8 @@ export function CacheExplorer({
     setLoadedRange(null);
     setSelectedEntry(null);
     setSearchResults(null);
-  }, [dataType]);
+    stopSound();
+  }, [dataType, stopSound]);
 
   useEffect(() => {
     if (dataType !== 'seq' || pendingSeqJump === null) return;
@@ -697,6 +751,10 @@ export function CacheExplorer({
         <div className="detail-key">Name</div>
         <div className="detail-val">{SOUND_NAMES[soundId] || 'Unknown'}</div>
       </div>
+      <div className="detail-row">
+        <div className="detail-key">Source</div>
+        <div className="detail-val">Cache index 4, group {soundId} (synth patch)</div>
+      </div>
     </div>
   );
 
@@ -837,6 +895,36 @@ export function CacheExplorer({
                 <div className="sound-detail-header">
                   <h3>{selectedEntry.name}</h3>
                   <span className="preview-subtitle">#{selectedEntry.id}</span>
+                </div>
+                <div className="sound-player-section">
+                  <HoverHintButton
+                    type="button"
+                    className={`action-btn sound-play-btn ${playingSoundId === selectedEntry.id ? 'playing' : ''}`}
+                    aria-label={playingSoundId === selectedEntry.id ? 'Stop sound' : 'Play sound'}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => playSound(selectedEntry.id)}
+                  >
+                    {playingSoundId === selectedEntry.id ? '\u23f9' : '\u25b6'}
+                  </HoverHintButton>
+                  <div className="sound-player-info">
+                    <div className="sound-player-name">{selectedEntry.name}</div>
+                    <div className="sound-player-file">Cache index 4 · group {selectedEntry.id}</div>
+                  </div>
+                  <div className="sound-volume-control">
+                    <span className="sound-volume-icon">
+                      {soundVolume === 0 ? '\ud83d\udd07' : soundVolume < 0.5 ? '\ud83d\udd09' : '\ud83d\udd0a'}
+                    </span>
+                    <input
+                      type="range"
+                      className="anim-slider sound-volume-slider"
+                      aria-label="Preview volume"
+                      min="0"
+                      max="1"
+                      step="0.01"
+                      value={soundVolume}
+                      onChange={(e) => setSoundVolume(parseFloat(e.target.value))}
+                    />
+                  </div>
                 </div>
                 <div className="details-section" style={{ flex: 1 }}>
                   <div className="details-header">Properties</div>

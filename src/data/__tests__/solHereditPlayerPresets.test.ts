@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { findEquipmentCatalogItem } from '../equipmentCatalog';
+import { passesWeaponCapabilityChecks } from '../equipmentSupport';
 import { findInventoryItem } from '../inventoryItemCatalog';
-import { EQUIPMENT_PRESETS } from '../playerPresets';
+import { importInventorySetup } from '../inventorySetupIO';
+import { COLOSSEUM_DEFAULT_PRESETS, COLOSSEUM_PRESET_SECTIONS, EQUIPMENT_PRESETS } from '../playerPresets';
+import { COMBINATION_RUNE, RUNE } from '../spellRunes';
 
 const SOL_KEYS = ['max', 'mid', 'budget', 'ironman'] as const;
+const COLOSSEUM_KEYS = [...SOL_KEYS, 'waves_max'] as const;
 
 function inventoryName(key: (typeof SOL_KEYS)[number], slot: number): string | undefined {
   const item = EQUIPMENT_PRESETS.sol_heredit[key].inventory[slot];
@@ -11,12 +15,34 @@ function inventoryName(key: (typeof SOL_KEYS)[number], slot: number): string | u
 }
 
 describe('Sol Heredit loadouts', () => {
-  it('offers only four real presets and the automatic fallback', () => {
-    expect(Object.keys(EQUIPMENT_PRESETS.sol_heredit)).toEqual(['max', 'mid', 'budget', 'ironman', 'naked']);
+  it('offers four Sol sets, one waves set, and the automatic fallback, Max (Scythe) first', () => {
+    expect(Object.keys(EQUIPMENT_PRESETS.sol_heredit)).toEqual([
+      'max',
+      'mid',
+      'budget',
+      'ironman',
+      'waves_max',
+      'naked',
+    ]);
     expect(EQUIPMENT_PRESETS.sol_heredit.naked.isFallback).toBe(true);
   });
 
-  it.each(SOL_KEYS)('%s has cataloged gear and inventory, fits in 28 slots, and is usable at 99', (key) => {
+  it('lists the Sol sets under Sol Heredit and the full-run set under Waves', () => {
+    for (const key of SOL_KEYS) expect(EQUIPMENT_PRESETS.sol_heredit[key].section).toBe(COLOSSEUM_PRESET_SECTIONS.sol);
+    expect(EQUIPMENT_PRESETS.sol_heredit.waves_max.section).toBe(COLOSSEUM_PRESET_SECTIONS.waves);
+    expect(EQUIPMENT_PRESETS.sol_heredit.naked.section).toBeUndefined();
+  });
+
+  it("names each start's default from its own section, the Sol default being the first preset", () => {
+    for (const start of ['waves', 'sol'] as const) {
+      expect(EQUIPMENT_PRESETS.sol_heredit[COLOSSEUM_DEFAULT_PRESETS[start]]?.section).toBe(
+        COLOSSEUM_PRESET_SECTIONS[start],
+      );
+    }
+    expect(Object.keys(EQUIPMENT_PRESETS.sol_heredit)[0]).toBe(COLOSSEUM_DEFAULT_PRESETS.sol);
+  });
+
+  it.each(COLOSSEUM_KEYS)('%s has cataloged gear and inventory, fits in 28 slots, and is usable at 99', (key) => {
     const preset = EQUIPMENT_PRESETS.sol_heredit[key];
     expect(preset.inventory).toHaveLength(28);
     expect(preset.inventory.filter(Boolean).length).toBeLessThanOrEqual(28);
@@ -159,5 +185,108 @@ describe('Sol Heredit loadouts', () => {
       expect(preset.supplies?.spellbook).toBe('arceuus');
       expect(preset.supplies?.runePouch?.kind).toBe(key === 'ironman' ? 'standard' : 'divine');
     }
+  });
+});
+
+/** The maintainers' original RuneLite Inventory Setups export for the Waves set. */
+const MAINTAINER_COLOSSEUM_EXPORT = JSON.stringify({
+  setup: {
+    inv: [
+      { id: 22324 },
+      { id: 28307 },
+      { id: 30779 },
+      { id: 21295 },
+      { id: 29804 },
+      { id: 22981 },
+      { id: 30781 },
+      { id: 28254 },
+      { id: 27610 },
+      { id: 26235 },
+      { id: 24780 },
+      { id: 25736 },
+      { id: 33639 },
+      { id: 27235 },
+      { id: 13652 },
+      { id: 20997 },
+      { id: 6685 },
+      { id: 25818 },
+      { id: 27641 },
+      { id: 13441 },
+      { id: 13441 },
+      { id: 10925 },
+      { id: 30875 },
+      { id: 23733 },
+      { id: 21003 },
+      { id: 23685 },
+      { id: 12695 },
+      { id: 27281 },
+    ],
+    eq: [
+      { id: 21018 },
+      { id: 28955 },
+      { id: 12002 },
+      { id: 27275 },
+      { id: 27238 },
+      null,
+      null,
+      { id: 27241 },
+      null,
+      { id: 31106 },
+      { id: 31097 },
+      null,
+      { id: 28310 },
+      { id: 33595, q: 100000 },
+    ],
+    rp: [
+      { id: 560, q: 100000 },
+      { id: 554, q: 100000 },
+      { id: 565, q: 100000 },
+      { id: 30843, q: 100000 },
+    ],
+    name: 'Max',
+    hc: '#FFFF0000',
+    sb: 3,
+  },
+  layout: [],
+});
+
+describe('Colosseum waves loadout (maintainer setup)', () => {
+  const preset = EQUIPMENT_PRESETS.sol_heredit.waves_max;
+
+  it('is the export slot for slot apart from the requested Sanfew swaps', () => {
+    const imported = importInventorySetup(MAINTAINER_COLOSSEUM_EXPORT);
+    if (imported.kind !== 'success') throw new Error(imported.message);
+    expect(imported.verificationIssues).toEqual([]);
+    expect(imported.unsupportedEquipmentIds).toEqual([]);
+
+    expect(preset.equipment).toEqual(imported.loadout.equipment);
+    // The maintainer requested Sanfew serum(4) in place of the heart and both anglerfish (slots 19–21).
+    expect(preset.inventory).toEqual(
+      imported.loadout.inventory.map((item, index) => (index >= 18 && index <= 20 ? { id: 10925 } : item)),
+    );
+    expect(preset.supplies).toEqual(imported.loadout.supplies);
+  });
+
+  it('wears Tumeken’s shadow with no shield, arrows in the ammo slot, an empty quiver, and the Arceuus pouch', () => {
+    expect(preset.name).toBe('Max (Shadow)');
+    expect(preset.equipment).toMatchObject({ weapon: 27275, cape: 28955 });
+    expect(preset.equipment.shield).toBeUndefined();
+    expect(preset.supplies?.equippedAmmo).toEqual({ id: 33595 });
+    expect(preset.supplies?.quiverAmmo).toBeNull();
+    expect(preset.supplies?.spellbook).toBe('arceuus');
+    expect(preset.supplies?.runePouch).toEqual({
+      kind: 'divine',
+      slots: [{ id: RUNE.death }, { id: RUNE.fire }, { id: RUNE.blood }, { id: COMBINATION_RUNE.aether }],
+    });
+    expect(preset.inventory[27]?.id).toBe(27281); // Divine rune pouch
+  });
+
+  it('carries only weapons that attack in the simulator', () => {
+    // Tumeken's shadow (worn); Ghrazi rapier, Venator bow, Holy Scythe of Vitur, Dragon claws,
+    // Twisted bow and Elder maul (carried).
+    const weapons = [27275, 22324, 27610, 25736, 13652, 20997, 21003];
+    const carried = preset.inventory.map((item) => item?.id);
+    for (const id of weapons.slice(1)) expect(carried).toContain(id);
+    for (const id of weapons) expect(passesWeaponCapabilityChecks(id), `weapon ${id}`).toBe(true);
   });
 });

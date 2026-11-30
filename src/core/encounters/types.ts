@@ -16,6 +16,7 @@ import type {
 } from '../combat/CombatSystem';
 import type { DamageValue } from '../combat/damageCalculation';
 import type { EffectiveCombatParams } from '../combat/weaponCombatData';
+import type { EncounterVisualBatch } from '../events/encounterVisual';
 import type { EmittableGameEvent, TickEvents } from '../events/TickEvents';
 import type { AttackKind, HitsplatType, OverheadTextSegment } from '../events/types';
 import type { NpcDefinitionCollection } from '../npcs';
@@ -76,6 +77,8 @@ export interface EncounterHookEffect {
   playerHitsplats?: readonly { amount: number; hitsplatType: HitsplatType }[];
   /** A game chat line emitted with the hook. */
   gameMessage?: readonly OverheadTextSegment[];
+  /** Visual cues emitted with the hook, as one `encounter_visual` batch (a graphic on the hit player, say). */
+  visual?: EncounterVisualBatch;
 }
 
 export type HookResult = FailCondition | EncounterHookEffect | null;
@@ -172,6 +175,19 @@ export interface EncounterEngineRules {
    * (not gated by infiniteHealth — contract failures are independent of HP immortality).
    */
   onPlayerDamageTaken?(info: EncounterPlayerDamageInfo, ctx: EncounterPlayerLockContext): HookResult;
+  /**
+   * While true for a tick, the player is stunned: it cannot move or attack (that tick's attack and
+   * pick-up inputs are dropped, the attack target is cleared and it does not walk), but prayer, food,
+   * potion and gear inputs still go through. The wiki's stun status: stuns "disable a player's ability
+   * to perform several game actions such as attacking and moving"
+   * (https://oldschool.runescape.wiki/w/Stun_(status)). Read at the start of each tick, and again after
+   * the hazards, NPC band, player hit queue and timers, just before the player moves and attacks: a stun
+   * applied by any of those (an NPC's hit) blocks that same tick's walk and attack, while the inputs
+   * already run that tick stand. A stunned tick drops the walk target
+   * (`SimulationEngine.didLastTickDiscardWalkTarget`). Not read while an action lock
+   * (`EncounterContext.lockPlayerActionsUntil`) holds, which already drops every input.
+   */
+  playerStunned?: EncounterDynamic<boolean>;
 }
 
 /** The worn ammunition slot and a worn Dizana's quiver, both stored in supplies rather than PlayerEquipment. */
@@ -434,6 +450,13 @@ export interface EnvironmentalDamage {
    * prayer dropping on the hit tick, with the lockout length set per attack.
    */
   disablesProtectionPrayersForTicks?: number;
+  /**
+   * The NPC a recoil ring reflects this damage onto, as for any NPC hit (`CombatSystem.queueRecoil`):
+   * set it only where the damage recoils (Zulrah's tail slam). It controls recoil, not attribution, so
+   * damage from a recoil-immune NPC leaves it unset (Bee Swarm stings). Absent, or naming an id that
+   * is not a registered, living NPC, nothing is reflected.
+   */
+  recoilTargetId?: ActorId;
 }
 
 export interface EncounterTickResult {

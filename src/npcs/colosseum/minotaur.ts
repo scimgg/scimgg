@@ -1,4 +1,5 @@
 import type { NpcActor } from '../../core/actors/NpcActor';
+import { chebyshevDistanceToRect } from '../../core/combat/chebyshevDistance';
 import { hasLineOfSight } from '../../core/combat/distance';
 import { isNpcActionReady, scheduleNpcAction } from '../../core/combat/npcActionClock';
 import { type AttackPlan, canNpcAttack, resolveAttackRequest } from '../../core/combat/npcAttackRequest';
@@ -14,7 +15,7 @@ import { createNpcDefinition, type DefinedNpcActor, type NpcDefinitionContext } 
 import { getMonsterFormulaStats, getMonsterHp } from '../../data/monsterData';
 import type { Coordinate } from '../../types/simulation';
 import { COLOSSEUM_SPOTANIMS, type ColosseumRelentlessRank } from './constants';
-import { withRelentlessDefence, withRelentlessPlan } from './relentless';
+import { applyRelentless } from './relentless';
 
 /**
  * Fortis Colosseum Minotaur, a wave 7-11 reinforcement. Stats are the Wiki infobox
@@ -71,9 +72,18 @@ export const MINOTAUR_MAX_HIT = 74;
  * (to full, Wiki). Both radii are Chebyshev from the center here (MODEL), so the 7 binds and the 10 adds
  * nothing. The Strategies page says 6; no capture separates 6/7/8, but 10 alone would heal at A:2714 and
  * A:3317, and dropping line of sight would heal at C:2710, C:2932 and A:2735, none of which happen.
+ * Third-party encounter recordings (facts spec 6.5) settle the rest: reach 7 (6 misses heals at exactly
+ * 7, 8 heals where none happen), the ray minotaur center -> target center, "melee range" as Chebyshev 1
+ * from its body (diagonal and underneath included), and the `floor(3 * max / 4)` cut-off.
  */
 export const MINOTAUR_HEAL_REACH_TILES = 7;
-export const MINOTAUR_HEAL_HP_FRACTION = 0.75;
+/** A player tile this close to its start-of-turn body (Chebyshev, 0 = underneath) suppresses the heal. */
+export const MINOTAUR_HEAL_SUPPRESS_RANGE_TILES = 1;
+
+/** The scan's HP cut-off, an integer: 93 of 125 is not healed and 92 is (recordings, 3 lives). */
+export function minotaurHealHpLimit(maxHp: number): number {
+  return Math.floor((maxHp * 3) / 4);
+}
 
 /**
  * DERIVED (11/11 lives close at exactly 0 HP, 340/340 headbars match; `minotaurCapture.test.ts`):
@@ -117,10 +127,11 @@ function centerOf(npc: Pick<NpcActor, 'position' | 'size'>): Coordinate {
 }
 
 /**
- * The scan's choice among the living NPCs, or null. Candidates are taken in NPC processing order and
- * the first eligible one wins (simulator tie policy; the scan's own order is unknown). The line of
- * sight is traced target center -> minotaur center, the engine's NPC convention; the reverse ray fits
- * every capture equally.
+ * The scan's choice among the living NPCs, or null, measured from the body passed in (its start-of-turn
+ * tile in play). Candidates are taken in NPC processing order and the first eligible one wins (simulator
+ * tie policy; the scan's own order is unknown). The line of sight is traced minotaur center -> target
+ * center: the recordings separate the two rays (the reverse one would heal on 80 ticks in 4 lives where
+ * none happens, and misses 2 heals), which the captures do not.
  */
 export function selectMinotaurHealTarget(
   minotaur: Pick<NpcActor, 'id' | 'position' | 'size'>,
@@ -131,12 +142,27 @@ export function selectMinotaurHealTarget(
     .filter((npc) => npc.id !== minotaur.id && !MINOTAUR_NPC_IDS.has(npc.npcTypeId) && canReceiveHealing(npc))
     .sort((left, right) => (left.processingOrder ?? 0) - (right.processingOrder ?? 0));
   for (const npc of candidates) {
-    if (npc.vitals.hp >= npc.vitals.maxHp * MINOTAUR_HEAL_HP_FRACTION) continue;
+    if (npc.vitals.hp >= minotaurHealHpLimit(npc.vitals.maxHp)) continue;
     const [tx, ty] = centerOf(npc);
     if (Math.max(Math.abs(tx - mx), Math.abs(ty - my)) > MINOTAUR_HEAL_REACH_TILES) continue;
-    if (hasLineOfSight(tx, ty, mx, my)) return npc;
+    if (hasLineOfSight(mx, my, tx, ty)) return npc;
   }
   return null;
+}
+
+/**
+ * Whether the heal is suppressed: the player's start-of-tick tile is within Chebyshev 1 of the body,
+ * cardinal, diagonal or underneath (recordings: 0 heals in 1,351 diagonal and 3 underneath ready ticks
+ * with a qualifying ally, 143/143 from 2+ tiles). It only skips the heal; the action stays ready.
+ */
+export function isMinotaurHealSuppressed(
+  minotaur: Pick<NpcActor, 'position' | 'size'>,
+  playerTile: Readonly<Coordinate>,
+): boolean {
+  const [x, y] = minotaur.position;
+  return (
+    chebyshevDistanceToRect(playerTile[0], playerTile[1], x, y, minotaur.size) <= MINOTAUR_HEAL_SUPPRESS_RANGE_TILES
+  );
 }
 
 /** One +5 pulse when due; at full HP the pulse is spent without effect, like the generic clock. */
@@ -187,6 +213,11 @@ export const minotaurDefinition = createNpcDefinition<MinotaurState, undefined>(
    * After its own movement and before the player's, so `actor.position` is its post-move tile and the
    * player's is the start-of-tick tile the captures gate on. Other NPCs earlier in processing order
    * have already taken this tick's hits, which is why C:2478's javelin takes its 7 before the heal.
+   *
+   * The heal is decided first and from its start-of-turn tile (`previousPosition`, recorded by the engine
+   * before the move), so a heal takes the place of a swing the move would have allowed (recordings: one
+   * add+3 heal whose post-move tile was cardinal to the player, and 4 ticks in 3 lives that only the
+   * start-of-turn tile gets right). A suppressed heal leaves the action ready for the swing below.
    */
   tick: ({ actor, context }) => {
     const none = { environmentalDamages: [] };
@@ -195,14 +226,29 @@ export const minotaurDefinition = createNpcDefinition<MinotaurState, undefined>(
     advanceMinotaurRegen(actor, tick);
     const player = context.world.getPlayer();
     if (!isNpcActionReady(actor.combat, tick) || !player?.alive) return none;
-    // VERIFIED (66/66): it swings when ready and cardinally adjacent after its move, never diagonally.
+    const startOfTurn = { id: actor.id, size: actor.size, position: actor.previousPosition };
+    // A dying minotaur's kept turn does not heal (UNVERIFIED: never captured either way).
+    const target =
+      isNpcLiving(actor) && !isMinotaurHealSuppressed(startOfTurn, player.position)
+        ? selectMinotaurHealTarget(startOfTurn, context.world.getNpcs())
+        : null;
+    if (target !== null) {
+      applyNpcHealing(target, target.vitals.maxHp - target.vitals.hp, context.tickEvents);
+      scheduleNpcAction(actor.combat, tick, MINOTAUR_HEAL_COOLDOWN_TICKS);
+      emitEncounterVisual(context.tickEvents, {
+        animations: [{ actorId: actor.id, clipId: 'heal', delayCycles: 0 }],
+        projectiles: [],
+        graphics: [{ ...MINOTAUR_HEAL_SPOTANIM, target: { kind: 'attached', actorId: target.id }, delayCycles: 0 }],
+      });
+      return none;
+    }
+    // VERIFIED (66/66 captured, 3,053/3,053 recorded): it swings when ready and cardinally adjacent after
+    // its move, never diagonally.
     if (canNpcAttack(actor, player, MELEE_PLAN)) {
       // Relentless as for the warband (UNVERIFIED here: no unprayed minotaur hit was captured).
-      const { relentless } = actor.state;
       const attack = resolveAttackRequest({
         attacker: actor,
-        target: relentless === 0 ? player : withRelentlessDefence(player, relentless),
-        plan: relentless === 0 ? MELEE_PLAN : withRelentlessPlan(MELEE_PLAN, relentless),
+        ...applyRelentless(player, MELEE_PLAN, actor.state.relentless),
         random: context.random,
       });
       if (attack === null) throw new TypeError(`Missing formula stats for ${actor.id}`);
@@ -214,17 +260,6 @@ export const minotaurDefinition = createNpcDefinition<MinotaurState, undefined>(
       });
       return { environmentalDamages: [], npcAttacks: [attack] };
     }
-    // A dying minotaur's kept turn does not heal (UNVERIFIED: never captured either way).
-    if (!isNpcLiving(actor)) return none;
-    const target = selectMinotaurHealTarget(actor, context.world.getNpcs());
-    if (target === null) return none;
-    applyNpcHealing(target, target.vitals.maxHp - target.vitals.hp, context.tickEvents);
-    scheduleNpcAction(actor.combat, tick, MINOTAUR_HEAL_COOLDOWN_TICKS);
-    emitEncounterVisual(context.tickEvents, {
-      animations: [{ actorId: actor.id, clipId: 'heal', delayCycles: 0 }],
-      projectiles: [],
-      graphics: [{ ...MINOTAUR_HEAL_SPOTANIM, target: { kind: 'attached', actorId: target.id }, delayCycles: 0 }],
-    });
     return none;
   },
   onDamageResolved: ({ actor, damage, context }) => {

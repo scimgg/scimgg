@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CacheManager } from '../../../cache/CacheManager';
 import { EncounterPanel } from '../../../components/EncounterPanel';
 import { runModifierSelection } from '../../../components/ModifiersModal';
-import type { EncounterModifierSelection } from '../../../core/encounters/encounterFactory';
+import { type EncounterModifierSelection, modifierSelectionsEqual } from '../../../core/encounters/encounterFactory';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { type EncounterManagerBindings, useEncounterManager } from '../../../hooks/useEncounterManager';
 import { PERSISTED_SETTINGS_KEY, usePersistedSettings } from '../../../hooks/usePersistedSettings';
@@ -51,6 +51,11 @@ function useSavedSetup(bindings: EncounterManagerBindings | null = null) {
     getEncounterEquipment: () => ({}),
     getEncounterInventory: () => createEmptyInventory(),
     getEncounterSupplies: () => createEmptyCombatSupplies(),
+    commitSetupLoadout: () => ({
+      equipment: {},
+      inventory: createEmptyInventory(),
+      supplies: createEmptyCombatSupplies(),
+    }),
     isFullyLoaded: false,
     mechanicsConfigPerEncounter: settings.mechanicsConfigPerEncounter,
     modifiersPerEncounter: settings.modifiersPerEncounter,
@@ -86,14 +91,20 @@ function renderSetup() {
     view = renderHook(() => useSavedSetup(bindings));
   };
   const enter = () => act(() => current().manager.enterEncounter(KIND));
-  /** The in-fight Modifiers picker's Restart, opened on the running fight's set as App opens it. */
+  /**
+   * The in-fight Modifiers picker's Restart, opened on the running fight's set as App opens it: a set
+   * that differs from the one shown is an edit, which it submits; otherwise it submits none.
+   */
   const pickerRestart = (edit?: (shown: EncounterModifierSelection) => EncounterModifierSelection) =>
     act(() => {
       const shown = runModifierSelection(bindings.engineRef.current, SOL_HEREDIT_MODIFIERS);
-      current().manager.enterEncounter(KIND, undefined, { modifiers: edit ? edit(shown) : shown });
+      const draft = edit ? edit(shown) : shown;
+      const edited = modifierSelectionsEqual(draft, shown) ? undefined : draft;
+      current().manager.enterEncounter(KIND, undefined, edited === undefined ? undefined : { modifiers: edited });
     });
+  const engine = () => bindings.engineRef.current;
   const runModifiers = () => bindings.engineRef.current.getRunConfig().bootstrap?.encounterConfig;
-  return { current, setWave, edit, reset, modifiers, saved, reload, enter, pickerRestart, runModifiers };
+  return { current, setWave, edit, reset, modifiers, saved, reload, enter, pickerRestart, runModifiers, engine };
 }
 
 describe('the Colosseum modifier set across start waves', () => {
@@ -165,12 +176,12 @@ describe('the Colosseum modifier set across start waves', () => {
     const { current, setWave, modifiers, saved, enter, pickerRestart, runModifiers } = renderSetup();
     setWave(4);
     enter();
-    // The run carries the default, marked as following the setup (a tick-zero start-wave edit).
-    expect(runModifiers()).toEqual({ modifiers: { blasphemy: 2 }, modifiersFollowSetup: true });
+    // The run carries the default's source, which it resolves from its start wave.
+    expect(runModifiers()).toEqual({ modifiersFollowSetup: true });
     pickerRestart();
     expect(saved()).toBe(false);
     expect(current().modifiersPerEncounter).not.toHaveProperty(KIND);
-    expect(runModifiers()).toEqual({ modifiers: { blasphemy: 2 }, modifiersFollowSetup: true });
+    expect(runModifiers()).toEqual({ modifiersFollowSetup: true });
     setWave(1);
     expect(modifiers()).toEqual({});
     enter();
@@ -182,6 +193,21 @@ describe('the Colosseum modifier set across start waves', () => {
     pickerRestart((shown) => ({ ...shown, doom: 1 }));
     expect(saved()).toBe(true);
     expect(current().modifiersPerEncounter[KIND]).toEqual({ blasphemy: 3, doom: 1 });
+  });
+
+  it("lets an unedited picker Restart follow the next start wave's default, saving nothing", () => {
+    const { current, setWave, saved, enter, pickerRestart, engine } = renderSetup();
+    setWave(2);
+    enter();
+    engine().advanceTick(engine().getState().playerPosition);
+    expect(engine().getConfiguredModifiers()).toEqual({ blasphemy: 1 });
+    // The next start is edited while the wave-2 run goes on; the picker still shows its Blasphemy I.
+    setWave(8);
+    pickerRestart();
+    expect(engine().getState().currentTick).toBe(0);
+    expect(engine().getConfiguredModifiers()).toEqual({ blasphemy: 3 });
+    expect(saved()).toBe(false);
+    expect(current().modifiersPerEncounter).not.toHaveProperty(KIND);
   });
 
   it("keeps a saved set saved through the Modifiers picker's Restart, unchanged or equal to the default", () => {
@@ -300,6 +326,25 @@ describe('the configurer reset action', () => {
     expect(order).toEqual(['Wave & modifiers', 'start wave', 'modifiers', 'Preparation', 'Sol Heredit']);
     // Deferred until the run reaches him, as TzKal-Zuk's controls say "From wave 69".
     expect(screen.getByText('From wave 12')).toBeTruthy();
+  });
+
+  it('shows that a wave 1 start owns no modifiers, with no set to edit, and the saved set again on wave 5', () => {
+    const hint = 'A wave 1 start owns no modifiers: you choose one before wave 1.';
+    renderPanel({ bees: 2, doom: 1 }, '1', { saved: true });
+    expect(screen.getByRole('heading', { name: 'Modifiers going into wave 1' })).toBeTruthy();
+    expect(screen.getByText(hint)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Details & edit' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Selected modifiers' })).toBeNull();
+    expect(document.querySelector('.configurer-start-summary strong')?.textContent).toBe('Waves 1–12 · No modifiers');
+    cleanup();
+
+    renderPanel({ bees: 2, doom: 1 }, '5', { saved: true });
+    expect(screen.queryByText(hint)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Modifiers going into wave 5 (2)' })).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Selected modifiers' }).children).toHaveLength(2);
+    expect(document.querySelector('.configurer-start-summary strong')?.textContent).toBe('Waves 5–12 · 2 modifiers');
+    fireEvent.click(screen.getByRole('button', { name: 'Details & edit' }));
+    expect(screen.getByRole('button', { name: 'Bees! tier II' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('keeps a direct Sol start the same fight, with no deferral note', () => {

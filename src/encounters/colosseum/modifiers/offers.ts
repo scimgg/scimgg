@@ -36,6 +36,8 @@ export const COLOSSEUM_FIRST_OFFERS: readonly ColosseumModifierOffer[] = [
   { id: 'frailty', tier: 1 },
 ];
 
+const FIRST_OFFER_IDS: ReadonlySet<ColosseumModifierId> = new Set(COLOSSEUM_FIRST_OFFERS.map(({ id }) => id));
+
 export const COLOSSEUM_OFFER_COUNT = 3;
 
 /** Simulator policy, not a recovered server probability (the Wiki only says "a preference"). */
@@ -76,8 +78,9 @@ function nextTier(id: ColosseumModifierId, owned: ReadonlyMap<ColosseumModifierI
  * one, in cache key order: the one owner of the offer rules, which the draw's candidates and a
  * specific pick (the practice option of choosing off the offer, `ColosseumWaveRun.confirm`) both
  * read. Maxed tiers (including owned single-tier modifiers) are excluded, as the A/B/C captures never
- * re-offer either (30 intermissions); so are unsupported modifiers and the wave gates below. Wave 1's fixed offer is a subset (`COLOSSEUM_FIRST_OFFERS`); the gates apply to it
- * as to any other wave, so a specific pick there may be any ungated modifier (policy).
+ * re-offer either (30 intermissions); so are unsupported modifiers and the wave gates below. Going
+ * into wave 1 only the three of its fixed offer (`COLOSSEUM_FIRST_OFFERS`) are eligible, as the game
+ * never offers anything else there, so a specific pick adds nothing to that offer.
  */
 export function eligibleColosseumModifierPicks(
   input: Omit<ColosseumModifierOfferInput, 'random'>,
@@ -89,6 +92,7 @@ export function eligibleColosseumModifierPicks(
   return COLOSSEUM_MODIFIER_IDS.flatMap((id): ColosseumModifierOffer[] => {
     const tier = nextTier(id, owned);
     if (tier === null || !supported.has(id)) return [];
+    if (nextWave === 1 && !FIRST_OFFER_IDS.has(id)) return [];
     if (LATE_WAVE_MODIFIERS.has(id) && (nextWave < 7 || nextWave > 11)) return [];
     if (NOT_BEFORE_SOL.has(id) && nextWave === 12) return [];
     return [{ id, tier }];
@@ -113,8 +117,8 @@ export function colosseumModifierOfferCandidates(
 
 /**
  * The intermission's choices going into `nextWave`. Wave 1: `COLOSSEUM_FIRST_OFFERS`, in that order
- * and without drawing, each at the tier above the owned one (policy, for a start with a configured
- * set) and left out once maxed. Otherwise three distinct candidates drawn by weight without
+ * and without drawing, each at the tier above the owned one and left out once maxed (a run always
+ * opens wave 1's choice owning nothing, so there they are all tier I). Otherwise three distinct candidates drawn by weight without
  * replacement, one `random()` per pick, returned in draw order (the game's buttons are unsorted too,
  * e.g. C:1482 keys 12, 0, 8). With fewer than three candidates every candidate is returned, so the
  * list can be shorter, or empty when nothing is left to offer; with the supported set and tier caps

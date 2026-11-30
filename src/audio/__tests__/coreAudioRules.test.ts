@@ -9,12 +9,11 @@ import { EventAudioPlayer } from '../EventAudioPlayer';
 import { ALL_SOUND_IDS } from '../soundNames';
 
 describe('coreAudioRules', () => {
-  let mockAudioEngine: { play: ReturnType<typeof vi.fn>; preloadSounds: ReturnType<typeof vi.fn> };
+  let mockAudioEngine: { play: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     mockAudioEngine = {
       play: vi.fn(),
-      preloadSounds: vi.fn().mockResolvedValue(undefined),
     };
   });
 

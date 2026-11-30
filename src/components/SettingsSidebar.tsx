@@ -6,6 +6,7 @@ import { setMobileLayoutEditing } from '../layout/mobileLayoutEdit';
 import { hasTouchscreen } from '../util/mobileDetection';
 import { type PerfFlagKey, perfFlags } from '../util/PerfFlags';
 import { CollapsibleSection } from './CollapsibleSection';
+import { COMMUNITY_LINKS, CommunityLink } from './CommunityLinks';
 import {
   DisplayControls,
   type DisplayControlsProps,
@@ -154,6 +155,12 @@ function SettingsSidebarContent({
           </div>
           <div className="panel-header-icons">
             <SidebarSearchToggle search={search} fieldId={fieldId} />
+            {/* The Mobile layout carries them in its Menu instead: here their 44px targets would
+                crowd the device badge out of the narrow drawer's header. */}
+            {!isMobile &&
+              COMMUNITY_LINKS.map((link) => (
+                <CommunityLink key={link.id} link={link} className="panel-header-action" />
+              ))}
             {/* Keyboard shortcuts mean nothing without a keyboard. */}
             {!isTouchOnly && (
               <HoverHintButton

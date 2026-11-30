@@ -6,6 +6,7 @@ import type {
   EncounterEngineRules,
   EncounterPlayerDamageInfo,
 } from '../../../../core/encounters/types';
+import { isEncounterVisualEvent } from '../../../../core/events/encounterVisual';
 import { SimulationEngine } from '../../../../core/SimulationEngine';
 import { JAVELIN_ARTILLERY_SOURCE } from '../../../../npcs/colosseum/javelinColossus';
 import { createUnusedPlayerControlOps } from '../../../../test/helpers/playerControlStubs';
@@ -82,6 +83,22 @@ describe('Doom', () => {
     ]);
     encounter.reset();
     expect(encounter.modifiers.doomStacks).toBe(0);
+  });
+
+  it('stings the player with 2712 (delay 1, height 60) for each point, and only with Doom (C:1542, A:3259)', () => {
+    const stings = (selection: EncounterModifierSelection) => {
+      const { hit, engine } = setup(selection);
+      hit(0);
+      hit(3);
+      return engine['tickEvents']
+        .flush()
+        .filter(isEncounterVisualEvent)
+        .flatMap((event) => event.graphics);
+    };
+    expect(stings({ doom: 1 })).toEqual([
+      { spotAnimId: 2712, target: { kind: 'attached', actorId: 'player' }, delayCycles: 1, height: 60 },
+    ]);
+    expect(stings({ blasphemy: 3 })).toEqual([]);
   });
 
   it.each([

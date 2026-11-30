@@ -59,11 +59,13 @@ describe('event audio for legacy encounter recordings', () => {
     ]);
   });
 
-  it('plays one sound pair per Sol sand burst and one area sound per beam impact, without its graphic delay', () => {
+  it('plays one sound pair per Sol sand burst, the seer cast and one area sound per beam impact, without its graphic delay', () => {
     // The impacts' graphics wait 9 cycles; their sounds do not. The player stands on [20, 20].
     expect(sounds('sol_heredit', legacySolRecording().frames)).toEqual([
       [1, 8053, { volume: 1, channel: 'sfx', delayMs: 600 }],
       [1, 10046, { volume: 1, channel: 'sfx', delayMs: 1800 }],
+      // The seer's Fire Blast projectile carries its unpositioned cast synth.
+      [2, 7961, { volume: 1, channel: 'sfx' }],
       // Range 20 at each impact tile, [24, 23] and [25, 23]: Manhattan distance 7 and 8, less one.
       [3, 8230, { volume: 0.7, channel: 'area' }],
       [3, 8230, { volume: 0.65, channel: 'area' }],

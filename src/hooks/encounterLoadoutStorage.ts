@@ -60,9 +60,15 @@ export function cloneEncounterLoadout(loadout: EncounterLoadout): EncounterLoado
   };
 }
 
-export function getDefaultLoadout(encounterKind: string): EncounterLoadout {
+/**
+ * The loadout `encounterKind` starts in with nothing saved: `presetKey`'s set where the setup names
+ * one (`EncounterDescriptor.defaultPreset`), else the first preset.
+ */
+export function getDefaultLoadout(encounterKind: string, presetKey?: string): EncounterLoadout {
   const encounterPresets = EQUIPMENT_PRESETS[canonicalEncounterKind(encounterKind)];
-  const fallbackPreset = encounterPresets ? Object.values(encounterPresets)[0] : undefined;
+  const fallbackPreset = encounterPresets
+    ? ((presetKey === undefined ? undefined : encounterPresets[presetKey]) ?? Object.values(encounterPresets)[0])
+    : undefined;
   return {
     equipment: cloneEquipment(fallbackPreset?.equipment ?? {}),
     inventory: fallbackPreset ? cloneInventory(fallbackPreset.inventory) : createEmptyInventory(),

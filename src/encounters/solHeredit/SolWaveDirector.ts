@@ -153,10 +153,6 @@ export class SolWaveDirector {
     return this.enrageSandTick;
   }
 
-  get sol(): SolActor | null {
-    return this.boss;
-  }
-
   configureRunStart(mechanics: Readonly<Partial<MechanicsConfig>>): void {
     // A run that starts with his attacks off has nothing to cancel on its first tick.
     this.attacksWereEnabled = mechanics.solHereditAttacks !== false;
@@ -605,13 +601,18 @@ export class SolWaveDirector {
   }
 }
 
-/** The run owner's commands: the intermission's Continue and the practice restart. */
-type SolRunCommand = Extract<SolHereditEncounterCommand, { type: 'confirm-modifier' | 'go-to-wave' }>;
+/** The run owner's commands: the intermission's Continue and the practice restarts. */
+type SolRunCommand = Extract<SolHereditEncounterCommand, { type: 'confirm-modifier' | 'go-to-wave' | 'retry-wave' }>;
 export type SolStageCommand = Exclude<SolHereditEncounterCommand, SolRunCommand>;
 
 /** Sol's own commands, so the run owner can route the rest. */
 export function isSolStageCommand(command: EncounterCommand): command is SolStageCommand {
-  return command.encounter === 'sol_heredit' && command.type !== 'confirm-modifier' && command.type !== 'go-to-wave';
+  return (
+    command.encounter === 'sol_heredit' &&
+    command.type !== 'confirm-modifier' &&
+    command.type !== 'go-to-wave' &&
+    command.type !== 'retry-wave'
+  );
 }
 
 function assertNever(value: never): never {

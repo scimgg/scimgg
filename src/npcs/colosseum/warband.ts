@@ -26,7 +26,7 @@ import {
   WARBAND_SEER_IMPACT_HEIGHT,
   WARBAND_SEER_NPC_ID,
 } from './constants';
-import { withRelentlessDefence, withRelentlessPlan } from './relentless';
+import { applyRelentless } from './relentless';
 
 /**
  * Fortis Colosseum Fremennik warband. Capture facts and their status labels live in
@@ -230,11 +230,9 @@ export const warbanderDefinition = createNpcDefinition<WarbanderState, undefined
     if (!isWarbanderAttackPosition(launch, player.position, actor.state.slotOffset, actor.state.fallbackOffsets))
       return none;
     const profile = WARBANDER_PROFILES[actor.state.role];
-    const { relentless } = actor.state;
     const attack = resolveAttackRequest({
       attacker: actor,
-      target: relentless === 0 ? player : withRelentlessDefence(player, relentless),
-      plan: relentless === 0 ? profile.plan : withRelentlessPlan(profile.plan, relentless),
+      ...applyRelentless(player, profile.plan, actor.state.relentless),
       random: context.random,
     });
     if (attack === null) throw new TypeError(`Missing formula stats for ${actor.id}`);

@@ -11,9 +11,14 @@ import { canNpcTakeStep } from './npcMovementCollision';
 import { createNpcStepOccupancyPredicate, npcFootprintsOverlap } from './npcOccupancy';
 import type { NpcDefinitionContext } from './npcs/types';
 
-// An attack canceled by eating/equipping/drinking is no longer active; a walk click clears both.
-function hasActiveRedXInteraction(player: PlayerActor): boolean {
-  return (player.attackTarget !== null && player.attackInteractionActive) || player.pendingItemPickup !== null;
+// Whether the player's current red-X interaction holds `npc`: any one does unless it targets another
+// NPC. A pending Take is the newest interaction (an attack or talk click clears it, and the UI drops
+// the attack before queueing it); talking and attacking clear each other. An attack canceled by
+// eating/equipping/drinking is no longer active; a walk click clears them all.
+function redXInteractionHolds(player: PlayerActor, npc: NpcActor): boolean {
+  if (player.pendingItemPickup !== null) return true;
+  if (player.pendingNpcInteraction !== undefined) return player.pendingNpcInteraction === npc.id;
+  return player.attackTarget === npc.id && player.attackInteractionActive;
 }
 
 // Red-X hold: docs/architecture/npc-combat-movement.md.
@@ -24,7 +29,7 @@ export function isNpcMovementSuppressed(npc: NpcActor, player: PlayerActor | nul
       npc.movesWithAttackerUnder !== true &&
       isUnderNpc(player.position, npc.position, npc.size) &&
       npc.combat.targetId === player.id &&
-      hasActiveRedXInteraction(player))
+      redXInteractionHolds(player, npc))
   );
 }
 

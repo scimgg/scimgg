@@ -9,7 +9,7 @@ import { createNpcDefinition, type DefinedNpcActor } from '../../core/npcs';
 import { getMonsterFormulaStats, getMonsterHp } from '../../data/monsterData';
 import type { Coordinate } from '../../types/simulation';
 import type { ColosseumRelentlessRank } from './constants';
-import { withRelentlessDefence, withRelentlessPlan } from './relentless';
+import { applyRelentless } from './relentless';
 
 /**
  * Fortis Colosseum jaguar warrior, a wave 1-6 reinforcement. Stats are the Wiki infobox
@@ -22,8 +22,11 @@ import { withRelentlessDefence, withRelentlessPlan } from './relentless';
 export const JAGUAR_WARRIOR_NPC_ID = 12810;
 export const JAGUAR_WARRIOR_SIZE = 2;
 
-/** RuneLite gameval `NPC_JAGUAR_RANGER_CLAWS_ATTACK`, `NPC_JAGUAR_HUMAN_DEATH`, `NPC_HUMAN_READY_SPAWN`. */
-export const JAGUAR_WARRIOR_SEQS = { spawn: 10862, attack: 10847, death: 10849 } as const;
+/**
+ * RuneLite gameval `NPC_JAGUAR_RANGER_CLAWS_ATTACK`, `NPC_JAGUAR_HUMAN_UNARMED_DEF`, `NPC_JAGUAR_HUMAN_DEATH`,
+ * `NPC_HUMAN_READY_SPAWN`. The defend plays on the player's hits (A 57, B 39, C 41; e.g. C:1610).
+ */
+export const JAGUAR_WARRIOR_SEQS = { spawn: 10862, attack: 10847, defend: 10848, death: 10849 } as const;
 
 /** Wiki infobox and cache param 14: 5. VERIFIED: 57/58 gaps; the other waited out of reach. */
 export const JAGUAR_WARRIOR_ATTACK_SPEED_TICKS = 5;
@@ -82,9 +85,7 @@ export const jaguarWarriorDefinition = createNpcDefinition<JaguarWarriorState, u
     if (!canNpcActThisTurn(actor, tick) || !isNpcActionReady(actor.combat, tick) || !player?.alive) return none;
     if (!canNpcAttack(actor, player, CLAW_PLAN)) return none;
     // Relentless as for the warband (UNVERIFIED for the jaguar).
-    const { relentless } = actor.state;
-    const target = relentless === 0 ? player : withRelentlessDefence(player, relentless);
-    const plan = relentless === 0 ? CLAW_PLAN : withRelentlessPlan(CLAW_PLAN, relentless);
+    const { target, plan } = applyRelentless(player, CLAW_PLAN, actor.state.relentless);
     const attacks: NpcAttackRequest[] = [];
     for (let hit = 0; hit < JAGUAR_WARRIOR_HITS_PER_ATTACK; hit++) {
       const attack = resolveAttackRequest({ attacker: actor, target, plan, random: context.random });
@@ -99,6 +100,16 @@ export const jaguarWarriorDefinition = createNpcDefinition<JaguarWarriorState, u
       graphics: [],
     });
     return { environmentalDamages: [], npcAttacks: attacks };
+  },
+  // As the minotaur and the warband: a flinch on each hit it survives (the convention for every
+  // Colosseum defend; the capture sends it on the player's launch, delayed by the hit's flight).
+  onDamageResolved: ({ actor, damage, context }) => {
+    if (damage.effectiveDamage < 0 || damage.hpAfter <= 0 || damage.hpAfter > damage.hpBefore) return;
+    emitEncounterVisual(context.tickEvents, {
+      animations: [{ actorId: actor.id, clipId: 'defend', delayCycles: 0 }],
+      projectiles: [],
+      graphics: [],
+    });
   },
 });
 

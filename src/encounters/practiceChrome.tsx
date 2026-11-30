@@ -26,8 +26,17 @@ import { ColosseumIntermission } from './colosseum/ColosseumIntermission';
 import { ColosseumLayoutTool } from './colosseum/ColosseumLayoutTool';
 import { COLOSSEUM_SETUP_KEYS, ColosseumSetup, colosseumSetupSummary } from './colosseum/ColosseumSetup';
 import { intermissionScenePlacement, intermissionSheetPlacement } from './colosseum/intermissionPlacement';
-import { colosseumCurrentSetup, colosseumRunStartedWith, colosseumWaveInfobox } from './colosseum/runChrome';
-import { colosseumModifierHeading, colosseumModifierResetLabel } from './colosseum/setupModifiers';
+import {
+  colosseumCurrentSetup,
+  colosseumRunStartedWith,
+  colosseumSession,
+  colosseumWaveInfobox,
+} from './colosseum/runChrome';
+import {
+  colosseumModifierHeading,
+  colosseumModifierResetLabel,
+  colosseumModifiersNotOwned,
+} from './colosseum/setupModifiers';
 import { colosseumRunState } from './colosseum/waves/snapshot';
 import { SOL_WAVE } from './colosseum/waves/waveTable';
 import { INFERNO_KIND, ZUK_WAVE } from './inferno/constants';
@@ -154,8 +163,9 @@ export interface EncounterSetupControls {
   /** What Practice's Options disclosure holds for this run, replacing the generic summary. */
   readonly optionsSummary?: (props: EncounterSetupControlsProps) => string;
   /**
-   * How the configurer names run modifiers whose default follows this setup (a Colosseum start
-   * wave's). The default itself is the descriptor's `defaultModifiers`.
+   * How the setup surfaces name run modifiers whose default follows this setup (a Colosseum start
+   * wave's), read through {@link encounterModifierPresentation}. The default itself is the
+   * descriptor's `defaultModifiers`.
    */
   readonly modifierLabels?: EncounterModifierLabels;
 }
@@ -165,6 +175,11 @@ export interface EncounterModifierLabels {
   readonly heading: (config: MechanicsConfig) => string;
   /** The action that drops the saved set for the setup's default ("Reset to wave 8 default"). */
   readonly resetLabel: (config: MechanicsConfig) => string;
+  /**
+   * Why this setup owns no set at all (a Colosseum wave-1 start), shown in place of the set and its
+   * editors; undefined where the set applies. The saved set is kept for the setups that own it.
+   */
+  readonly notOwned?: (config: MechanicsConfig) => string | undefined;
 }
 
 const SETUP_CONTROLS: Readonly<Record<string, EncounterSetupControls>> = {
@@ -185,13 +200,62 @@ const SETUP_CONTROLS: Readonly<Record<string, EncounterSetupControls>> = {
     render: (props) => <ColosseumSetup {...props} />,
     // Sol's section shows in Practice only once the run reaches him, as Zuk's does at wave 69.
     optionsSummary: ({ run }) => (run?.stage === SOL_WAVE ? 'Sol & aids' : 'Practice aids'),
-    modifierLabels: { heading: colosseumModifierHeading, resetLabel: colosseumModifierResetLabel },
+    modifierLabels: {
+      heading: colosseumModifierHeading,
+      resetLabel: colosseumModifierResetLabel,
+      notOwned: colosseumModifiersNotOwned,
+    },
   },
 };
 
 /** The setup control `kind` draws in place of plain toggle rows, where it has one. */
 export function encounterSetupControlsForKind(kind: string | undefined): EncounterSetupControls | undefined {
   return kind === undefined ? undefined : SETUP_CONTROLS[baseEncounterKind(kind)];
+}
+
+/**
+ * A setup's run modifiers as every surface that shows or edits them presents them: the configurer's
+ * rail, its modifier editor and footer, and the in-fight Modifiers picker.
+ */
+export interface EncounterModifierPresentation {
+  /** "Modifiers", or the encounter's own name for the set ("Modifiers going into wave 8"). */
+  readonly heading: string;
+  /** The action that drops a saved set for the setup's default. */
+  readonly resetLabel: string;
+  /**
+   * The set follows the encounter's setup control (a Colosseum start wave), so it is drawn after
+   * that control; otherwise it leads the rail.
+   */
+  readonly followsSetup: boolean;
+  /**
+   * What the run owns: the selection, which the surfaces edit, or why this setup owns no set at all
+   * (a Colosseum wave-1 start), shown in its place with nothing to edit. A saved set is kept for the
+   * setups that own it.
+   */
+  readonly set:
+    | { readonly owned: true; readonly selection: EncounterModifierSelection }
+    | { readonly owned: false; readonly reason: string };
+}
+
+/** {@link EncounterModifierPresentation} of `selection` for a `kind` run of `config`. */
+export function encounterModifierPresentation(
+  kind: string,
+  config: MechanicsConfig,
+  selection: EncounterModifierSelection,
+): EncounterModifierPresentation {
+  const labels = encounterSetupControlsForKind(kind)?.modifierLabels;
+  const reason = labels?.notOwned?.(config);
+  return {
+    heading: labels?.heading(config) ?? 'Modifiers',
+    resetLabel: labels?.resetLabel(config) ?? 'Reset to default',
+    followsSetup: labels !== undefined,
+    set: reason === undefined ? { owned: true, selection } : { owned: false, reason },
+  };
+}
+
+/** The selection a presented set owns: none where the setup owns no set. */
+export function ownedModifierSelection(presentation: EncounterModifierPresentation): EncounterModifierSelection {
+  return presentation.set.owned ? presentation.set.selection : {};
 }
 
 /**
@@ -222,7 +286,7 @@ export function encounterPracticeSession(
   snapshot: EncounterSnapshot,
   run: (command: EncounterCommand) => void,
 ): PracticeSessionState | null {
-  return infernoSession(snapshot, run);
+  return infernoSession(snapshot, run) ?? colosseumSession(snapshot, run);
 }
 
 /** The run-state tile an encounter publishes to the infobox strip, or null for most of them. */
@@ -263,8 +327,10 @@ export function EncounterRunPrompt({
   if (run.stage !== 'intermission' || run.offer === null) return null;
   return (
     <ColosseumIntermission
+      // One instance per offer of one attempt: a restart on the same wave is a new prompt.
+      key={`${attempt}:${run.offer.wave}`}
       run={run}
-      attempt={attempt}
+      offer={run.offer}
       currentTick={currentTick}
       execute={execute}
       mobileLayout={mobileLayout}

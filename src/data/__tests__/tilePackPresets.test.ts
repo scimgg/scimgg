@@ -1,7 +1,46 @@
 import { describe, expect, it } from 'vitest';
+import { baseEncounterKind, REGISTERED_CATALOG_KINDS } from '../../encounters/catalog';
 import { type RuneLiteGroundMarkerPoint, tileMarkerKey } from '../../types/tileMarkers';
 import { exportRuneLiteMarkers, importRuneLiteMarkers } from '../../util/tilePackIO';
-import { getListedPresetsForEncounter, getPresetsForEncounter } from '../tilePackPresets';
+import { getAllPresets, getListedPresetsForEncounter, getPresetById, getPresetsForEncounter } from '../tilePackPresets';
+
+// The checks every pack must pass; a new pack needs no test of its own to be covered here.
+describe('tile pack catalog', () => {
+  const presets = getAllPresets();
+
+  it('gives every pack a unique id, since saved pack toggles are keyed by it', () => {
+    const ids = presets.map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it.each(presets.map((preset) => [preset.id, preset] as const))('%s is a well-formed pack', (_id, preset) => {
+    expect(preset.name.trim()).not.toBe('');
+    expect(preset.description.trim()).not.toBe('');
+    expect(REGISTERED_CATALOG_KINDS).toContain(baseEncounterKind(preset.encounterKind));
+    if (preset.link !== undefined) expect(preset.link).toMatch(/^https:\/\//);
+
+    expect(preset.markers.length).toBeGreaterThan(0);
+    for (const marker of preset.markers) {
+      expect(Number.isInteger(marker.x) && marker.x >= 0, `x of ${tileMarkerKey(marker.x, marker.y)}`).toBe(true);
+      expect(Number.isInteger(marker.y) && marker.y >= 0, `y of ${tileMarkerKey(marker.x, marker.y)}`).toBe(true);
+      expect(marker.color).toMatch(/^#[0-9A-F]{6}$/);
+      expect(marker.opacity).toBeGreaterThanOrEqual(0);
+      expect(marker.opacity).toBeLessThanOrEqual(1);
+      if (marker.fillOpacity !== undefined) {
+        expect(marker.fillOpacity).toBeGreaterThan(0);
+        expect(marker.fillOpacity).toBeLessThanOrEqual(1);
+      }
+      // A transparent border with no fill draws nothing.
+      expect(
+        marker.opacity > 0 || (marker.fillOpacity ?? 0) > 0,
+        `${tileMarkerKey(marker.x, marker.y)} is invisible`,
+      ).toBe(true);
+    }
+    // One marker per tile, as in RuneLite: a second one would draw over the first.
+    const tiles = preset.markers.map(({ x, y }) => tileMarkerKey(x, y));
+    expect(new Set(tiles).size).toBe(tiles.length);
+  });
+});
 
 describe('Zuk tile-marker preset', () => {
   it('registers the Zuk Inferno markers with the shared semantic colors', () => {
@@ -107,5 +146,68 @@ describe('Colosseum tile-marker preset', () => {
     // are the pack's tiles unchanged.
     expect(new Set(JSON.parse(json).map((point: { regionId: number }) => point.regionId))).toEqual(new Set([7216]));
     expect(importRuneLiteMarkers(json, 'sol_heredit')).toEqual(markers);
+  });
+});
+
+describe('Gnomonofly tile pack', () => {
+  it('lists the solo method with its numbered cycle and orb tiles', () => {
+    const preset = getListedPresetsForEncounter('yama_p3').find(({ id }) => id === 'yama_p3_gnomonofly');
+    expect(preset).toBeDefined();
+    if (!preset) return;
+
+    expect(preset.link).toBe('https://www.youtube.com/watch?v=AyPfaq5Kvnk');
+    expect(preset.markers).toHaveLength(14);
+    expect(preset.markers.filter(({ color }) => color === '#FFAB00').map(({ label }) => label)).toEqual([
+      undefined,
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+    ]);
+    // The guide names the jelly and orb tiles by color, so they keep the export's green and blue.
+    expect(preset.markers).toContainEqual({ x: 37, y: 34, color: '#00FF43', opacity: 1, label: 'jelly' });
+    expect(preset.markers.filter(({ color }) => color === '#00FAFF').map(({ label }) => label)).toEqual([
+      '1',
+      '2',
+      '3 wait and ember here',
+      'After 3rd ember',
+    ]);
+    expect(preset.markers.some(({ fillOpacity }) => fillOpacity !== undefined)).toBe(false);
+  });
+});
+
+describe('Godfly tile pack', () => {
+  it("carries RedEyeJedi's arena tiles with the tutorial link", () => {
+    const preset = getPresetById('yama_p3_godfly');
+    expect(preset).toBeDefined();
+    if (!preset) return;
+
+    expect(preset.encounterKind).toBe('yama_p3');
+    expect(preset.link).toBe('https://www.youtube.com/watch?v=jQhK99clzaA');
+    expect(preset.markers).toHaveLength(30);
+
+    // The two numbered step tiles are the only labeled markers in the pack and
+    // the only thing naming the method's order.
+    expect(preset.markers.filter((m) => m.label)).toEqual([
+      { x: 31, y: 32, color: '#FFFFFF', opacity: 0, fillOpacity: 0.2, label: '1' },
+      { x: 32, y: 34, color: '#FFFFFF', opacity: 0, fillOpacity: 0.2, label: '2' },
+    ]);
+  });
+
+  // This pack keeps its author's colors instead of the shared `C` palette,
+  // whose entries are all opaque: normalizing it erases the border-alpha
+  // hierarchy that is the pack's only distinction between lane and reference.
+  it('keeps the source border alphas rather than the shared palette', () => {
+    const preset = getPresetById('yama_p3_godfly');
+    expect(preset).toBeDefined();
+    if (!preset) return;
+
+    expect(new Set(preset.markers.map((m) => m.color))).toEqual(new Set(['#FFFFFF']));
+    // RuneLite's fill is a client config no export carries, so the pack must state
+    // one itself; without it 24 transparent-bordered tiles render as nothing.
+    expect(preset.markers.every((m) => m.fillOpacity === 0.2)).toBe(true);
+    expect(preset.markers.filter((m) => m.opacity === 0)).toHaveLength(24);
+    expect(preset.markers.filter((m) => m.opacity === 0.1)).toHaveLength(6);
   });
 });

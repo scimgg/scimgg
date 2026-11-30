@@ -14,6 +14,7 @@ import type { ColosseumRelentlessRank } from '../constants';
 import {
   createManticore,
   MANTICORE_ATTACK_RANGE,
+  MANTICORE_ORB_IMPACTS,
   MANTICORE_ORB_SPOTANIMS,
   MANTICORE_SEQS,
   type ManticoreActor,
@@ -101,7 +102,8 @@ describe('Manticore cycle', () => {
     expect(clipTicks('m', 'charge')).toEqual([7, 17, 27]);
     expect(clipTicks('m', 'throw')).toEqual([13, 23]);
     // Orbs are presented from state (`manticoreHeldOrbs`), never as one-shot graphics.
-    expect(visuals.flatMap((event) => event.graphics)).toEqual([]);
+    const orbIds: readonly number[] = Object.values(MANTICORE_ORB_SPOTANIMS);
+    expect(visuals.flatMap((event) => event.graphics).filter((cue) => orbIds.includes(cue.spotAnimId))).toEqual([]);
     expect(attacks.map(({ tick, attack }) => [tick, attack.style, attack.impactDelayTicks])).toEqual([
       [13, 'magic', 1],
       [14, 'range', 1],
@@ -389,6 +391,56 @@ describe('Manticore through the engine', () => {
     advanceTo(FIRST_THROW + 1);
     expect(actor.death?.status).toBe('pending');
     expect(manticoreHeldOrbs(actor, FIRST_THROW + 1)).toEqual([]);
+  });
+
+  const impacts = (events: readonly GameEvent[]) =>
+    events
+      .filter(isEncounterVisualEvent)
+      .flatMap((event) => event.graphics.map((cue) => ({ tick: event.tick - FIRST_THROW, ...cue })));
+
+  it('shows the impact as an orb lands only when it was not protected against at launch (A:1703, C:2018, B:3179)', () => {
+    expect(MANTICORE_PRAYER_CAPTURE.filter((entry) => entry.splats.some(([id]) => id === 16))).toHaveLength(3);
+    // Relentless III skips the accuracy roll; Protect from Missiles stops only the ranged orb.
+    const actor = manticore('m', [10, 10], 'magic', 3);
+    const { player, events, advanceTo } = engineFixture(actor, [10, 18]);
+    player.activePrayer = PRAYERS.missiles;
+    advanceTo(FIRST_THROW + 4);
+    expect(impacts(events)).toEqual([
+      {
+        tick: 1,
+        spotAnimId: MANTICORE_ORB_IMPACTS.magic,
+        target: { kind: 'attached', actorId: 'player' },
+        delayCycles: 0,
+        height: 100,
+      },
+      {
+        tick: 3,
+        spotAnimId: MANTICORE_ORB_IMPACTS.melee,
+        target: { kind: 'attached', actorId: 'player' },
+        delayCycles: 0,
+        height: 100,
+      },
+    ]);
+  });
+
+  it('shows no impact for an orb its death cancels, nor for a missed one', () => {
+    const killed = manticore('m', [10, 10], 'magic', 3);
+    const dying = engineFixture(killed, [10, 18]);
+    kill(dying.engine, killed, FIRST_THROW + 1);
+    dying.advanceTo(FIRST_THROW + 4);
+    expect(impacts(dying.events)).toEqual([]);
+
+    // A roll of 0.99 against no Relentless misses (MODEL: as the shaman's inaccurate casts).
+    const missing = manticore('m', [10, 10], 'magic');
+    const missed = engineFixture(missing, [10, 18], () => 0.99);
+    missed.advanceTo(FIRST_THROW + 4);
+    const orbHits = missed.engine.getDamageHistory().filter((hit) => hit.sourceNpcTypeId === 12818);
+    expect(orbHits.map((hit) => [hit.prayedCorrectly, hit.effectiveDamage])).toEqual([
+      [false, 0],
+      [false, 0],
+      [false, 0],
+    ]);
+    expect(impacts(missed.events)).toEqual([]);
   });
 
   it('starts no throw on its kill tick, ready with reach (A:1218, C:3047, C:3716)', () => {

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { type ComponentProps, useRef, useState } from 'react';
+import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EncounterRegistry } from '../../../core/encounters/encounterFactory';
@@ -22,7 +22,7 @@ import { makeReplayPractice } from '../../__tests__/ReplayPractice.fixtures';
 import { DraggablePanel } from '../../DraggablePanel';
 import { EncounterPicker } from '../../EncounterPicker';
 import { ReplayControls } from '../../ReplayControls';
-import { PanelSnapRegistryProvider } from '../../snap/PanelSnapRegistry';
+import { PanelSnapRegistryProvider, usePanelSnapRegistry } from '../../snap/PanelSnapRegistry';
 import { TooltipProvider } from '../../Tooltip';
 import { TopChrome } from '../TopChrome';
 
@@ -1261,6 +1261,22 @@ describe('Escape, with what else is open', () => {
     expect(onExitReplay).toHaveBeenCalledOnce();
   });
 
+  it('closes Practice before a clip preview stops', () => {
+    const onStopClipPreview = vi.fn();
+    const onExitReplay = vi.fn();
+    renderReplayBar({ onExitReplay, onStopClipPreview, clipPreview: { startFrame: 2, endFrame: 5 } });
+    renderChrome({ replay: REPLAYING });
+    fireEvent.click(launcher('Practice'));
+
+    press();
+    expect(pane()).toBeNull();
+    expect(onStopClipPreview).not.toHaveBeenCalled();
+
+    press();
+    expect(onStopClipPreview).toHaveBeenCalledOnce();
+    expect(onExitReplay).not.toHaveBeenCalled();
+  });
+
   it('closes the menu over a replay without exiting it', () => {
     const onExitReplay = vi.fn();
     renderReplayBar({ onExitReplay });
@@ -1695,6 +1711,76 @@ describe('Plugins and the FPS readout', () => {
     expect(fps).toHaveClass('fps-overlay--backed');
   });
 
+  it('carries GitHub and Discord beside Plugins as one corner group, in new tabs', () => {
+    renderChrome({ plugins: closed() });
+    const corner = pluginsButton().parentElement as HTMLElement;
+    const discord = within(corner).getByRole('link', { name: 'Join the Scim.GG Discord' });
+    const github = within(corner).getByRole('link', { name: 'View the Scim.GG source on GitHub' });
+    for (const link of [github, discord]) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveClass('launcher-btn', 'launcher-btn--icon', 'launcher-btn--link');
+      expect(link).toHaveAttribute('tabindex', '-1');
+      expect(fireEvent.mouseDown(link)).toBe(false);
+    }
+    // Before Plugins, so the group grows leftward from the corner and Plugins keeps its place.
+    expect(corner.firstElementChild).toBe(github);
+    expect(github.nextElementSibling).toBe(discord);
+    expect(discord.nextElementSibling).toBe(pluginsButton());
+    // The measuring probe holds the same group, so placement keeps all of it clear of the corner.
+    const probe = document.querySelector('.launcher-row--probe.top-chrome__corner') as HTMLElement;
+    expect(probe.querySelectorAll('.launcher-btn--icon')).toHaveLength(2);
+  });
+
+  it('offers the whole corner group, links and Plugins, as one snap target while it is shown', () => {
+    const left = 765 - 4 - CORNER_WIDTH;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      if (this.matches('.top-chrome__corner:not(.launcher-row--probe)')) return rect(left, 4, CORNER_WIDTH, 28);
+      if (this.classList.contains('launcher-btn--icon')) return rect(0, 0, 28, 28);
+      if (this.classList.contains('launcher-btn')) return rect(0, 0, 70, 28);
+      return rect(0, 0, 0, 0);
+    });
+    const seen: { registry: ReturnType<typeof usePanelSnapRegistry> } = { registry: null };
+    function Probe() {
+      const registry = usePanelSnapRegistry();
+      seen.registry = registry;
+      useEffect(() => registry?.registerFrameOrigin(() => ({ left: 0, top: 0 })), [registry]);
+      return null;
+    }
+    const engine = solEngine();
+    const chrome = (pluginsInset: number) => (
+      <PanelSnapRegistryProvider>
+        <Probe />
+        <TopChrome
+          frameRef={{ current: frame }}
+          fixed
+          zoom={1}
+          layoutKey="fixed"
+          settings={{ open: false, inset: 0 }}
+          menu={{ items: null, pinned: false }}
+          plugins={{ open: pluginsInset === 0, inset: pluginsInset, onToggle: vi.fn() }}
+          showFps={false}
+          engine={engine}
+          simulationState={engine.getState()}
+          mechanicsConfig={engine.getMechanicsConfig()}
+          onMechanicsConfigChange={vi.fn()}
+          mechanicsToggles={[]}
+          debugActions={[]}
+          onExecuteEncounterCommand={vi.fn()}
+          onSetBossHp={vi.fn()}
+          replay={null}
+        />
+      </PanelSnapRegistryProvider>
+    );
+    const view = render(chrome(320));
+    expect(seen.registry?.getSiblingRects('panel')).toEqual([
+      { id: 'nav-corner', left, top: 4, right: left + CORNER_WIDTH, bottom: 32 },
+    ]);
+    // A drawer over the whole window hides the group, and nothing snaps against it.
+    view.rerender(chrome(0));
+    expect(seen.registry?.getSiblingRects('panel')).toEqual([]);
+  });
+
   it('moves left past its open drawer, pressed, and closes it on a press, the FPS readout following', () => {
     const onToggle = vi.fn();
     renderChrome({ plugins: open(320, onToggle), showFps: true });
@@ -1741,6 +1827,42 @@ describe('Plugins and the FPS readout', () => {
     expect(pluginsButton().parentElement).toHaveAttribute('data-tucked', 'true');
     expect(onPluginsChange).toHaveBeenLastCalledWith(null);
     expect(screen.queryByTestId('fps-overlay')).toBeNull();
+  });
+
+  it('drops the community links first where the whole group would meet the row, keeping Plugins', () => {
+    // The probe: the group 64px wider than Plugins alone (two 28px links, a gap after each).
+    const pluginsWidth = 66;
+    const groupWidth = pluginsWidth + 2 * (28 + 4);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      if (!this.closest('.launcher-row--probe.top-chrome__corner')) return 0;
+      if (this.classList.contains('top-chrome__corner')) return groupWidth;
+      return this.classList.contains('launcher-btn--plugins') ? pluginsWidth : 28;
+    });
+    const onRowChange = vi.fn();
+    const onPluginsChange = vi.fn();
+    vi.stubGlobal('innerWidth', 2000);
+    renderChrome({ settings: { open: true, inset: 320 }, plugins: open(320), onRowChange, onPluginsChange });
+    const links = () => document.querySelectorAll('.top-chrome__corner:not(.launcher-row--probe) a');
+    expect(links()).toHaveLength(2);
+    const rowRight = () => {
+      const row = onRowChange.mock.lastCall?.[0] as { x: number; width: number };
+      return row.x + row.width;
+    };
+    const right = rowRight();
+    // Room for Plugins one gap clear of the row, but not for the links before it.
+    vi.stubGlobal('innerWidth', right + 4 + pluginsWidth + 4 + 320 + 10);
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(rowRight()).toBe(right);
+    expect(links()).toHaveLength(0);
+    expect(pluginsButton().parentElement).not.toHaveAttribute('data-tucked', 'true');
+    expect(onPluginsChange).toHaveBeenLastCalledWith({
+      x: window.innerWidth - 320 - 4 - pluginsWidth,
+      y: 4,
+      width: pluginsWidth,
+      height: 28,
+    });
   });
 
   it('gives way to the row where both drawers leave no room for the two, the FPS readout with it', () => {

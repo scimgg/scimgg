@@ -244,6 +244,10 @@ export function useAppHotkeys({
   useEffect(() => {
     // Swallow browser-default Ctrl/Cmd shortcuts (bookmark, save, print, find,
     // view-source, etc.) so users mid-ctrl-click don't accidentally trigger them.
+    // Close tab/window (Ctrl+W) and new tab/window (Ctrl+T, Ctrl+N) are included,
+    // but an ordinary browser tab keeps those keys for itself and never lets a page
+    // cancel them. They only reach the page once the app runs installed in its own
+    // window (public/manifest.json makes it installable).
     const preventBrowserCtrlShortcuts = (event: KeyboardEvent) => {
       if (!event.ctrlKey && !event.metaKey) return;
       if (event.key === 'Control' || event.key === 'Meta') return;

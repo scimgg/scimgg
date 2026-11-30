@@ -19,6 +19,7 @@
 import { z } from 'zod';
 import type { EncounterDescriptor } from '../core/encounters/encounterFactory';
 import type { Encounter, EncounterControls, MechanicsToggleInfo } from '../core/encounters/types';
+import { COLOSSEUM_DEFAULT_PRESETS } from '../data/playerPresets';
 import type { MechanicsConfig } from '../types/simulation';
 import { DUKE_KIND, LEGACY_DUKE_KIND } from './catalog';
 import { colosseumDefaultModifiers } from './colosseum/modifiers/defaults';
@@ -34,7 +35,13 @@ import { INFERNO_PILLAR_COLLISION_LOCS } from './inferno/pillars';
 import { LobbyEncounter } from './lobby/LobbyEncounter';
 import { LEGACY_SLUG_TO_KIND } from './slugs';
 import { SOL_MAP_SQUARE, SOL_PLAYER_START } from './solHeredit/constants';
-import { buildSolHereditControls, COLOSSEUM_START_WAVE_KEY, resolveColosseumStartWave } from './solHeredit/controls';
+import {
+  buildSolHereditControls,
+  COLOSSEUM_SET_FOLLOWS_SETUP,
+  COLOSSEUM_START_WAVE_KEY,
+  planColosseumOpening,
+  resolveColosseumStartWave,
+} from './solHeredit/controls';
 import { SOL_HEREDIT_MODIFIERS, SOL_HEREDIT_SETUP_NOTES } from './solHeredit/modifiers';
 import { SolHereditEncounter } from './solHeredit/SolHereditEncounter';
 import {
@@ -48,6 +55,9 @@ import { YAMA_CONTRACTS } from './yamaP3/contracts';
 import { buildYamaControls } from './yamaP3/controls';
 import { YamaEncounter } from './yamaP3/YamaEncounter';
 import { ZUK_EXCLUDED_STATIC_LOC_IDS } from './zuk/constants';
+import { ZULRAH_MAP_SQUARE, ZULRAH_MAP_SQUARE_OFFSETS } from './zulrah/constants';
+import { buildZulrahControls } from './zulrah/controls';
+import { ZULRAH_PLAYER_START, ZulrahEncounter } from './zulrah/ZulrahEncounter';
 
 export interface EncounterCoreModule {
   readonly kind: string;
@@ -114,16 +124,23 @@ function createInfernoEncounter(options?: Record<string, unknown>): Encounter {
   return new InfernoEncounter();
 }
 
+function createZulrahEncounter(options?: Record<string, unknown>): Encounter {
+  const unsupported = Object.keys(options ?? {});
+  if (unsupported.length > 0) {
+    throw new TypeError(`Encounter 'zulrah' accepts no constructor options; got: ${unsupported.join(', ')}`);
+  }
+  return new ZulrahEncounter();
+}
+
 /**
- * The configured set is checked by the encounter, for every start wave alike
- * (`validateColosseumModifierSet`). `modifiersFollowSetup` marks a set that is the start wave's
- * default rather than the player's own (`EncounterDescriptor.defaultModifiers`).
+ * The run's set source (`ColosseumSetSource`): `modifiers`, the player's own set, checked by the
+ * encounter for every start wave alike (`validateColosseumModifierSet`; none: every modifier off), or
+ * `modifiersFollowSetup`, the start wave's default (`EncounterDescriptor.defaultModifiers`), which the
+ * encounter resolves for every opening and which therefore carries no set.
  */
 function createSolHereditEncounter(options?: Record<string, unknown>): Encounter {
   const parsed = solOptionsSchema.parse(options ?? {});
-  return new SolHereditEncounter(undefined, parsed.modifiers, {
-    modifiersFollowStartWave: parsed.modifiersFollowSetup === true,
-  });
+  return new SolHereditEncounter(undefined, parsed.modifiers, { modifiersFollowSetup: parsed.modifiersFollowSetup });
 }
 
 const solOptionsSchema = z
@@ -131,7 +148,10 @@ const solOptionsSchema = z
     modifiers: z.record(z.string(), z.union([z.literal(1), z.literal(2), z.literal(3)])).optional(),
     modifiersFollowSetup: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine((options) => options.modifiers === undefined || options.modifiersFollowSetup === undefined, {
+    message: 'A set that follows the setup carries no modifiers',
+  });
 
 export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
   {
@@ -202,6 +222,10 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
       setupNotes: SOL_HEREDIT_SETUP_NOTES,
       // The start wave's suggestion; a direct Sol start (wave 12) keeps Blasphemy III.
       defaultModifiers: (mechanics) => colosseumDefaultModifiers(resolveColosseumStartWave(mechanics)),
+      defaultPreset: (mechanics) =>
+        resolveColosseumStartWave(mechanics) === SOL_WAVE
+          ? COLOSSEUM_DEFAULT_PRESETS.sol
+          : COLOSSEUM_DEFAULT_PRESETS.waves,
       loadsMapLocs: true,
       isWorkInProgress: true,
       // The open waves arena; Sol's shield warriors close it from his control tick
@@ -216,9 +240,10 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     },
     controls: buildSolHereditControls(),
     legacySlugEntries: { 'sol-heredit': { [COLOSSEUM_START_WAVE_KEY]: String(SOL_WAVE) } },
-    // A wave start (1-11) opens on its modifier choice, and the player's Continue starts the wave
-    // five ticks later; a direct Sol start opens on the fight itself, so it alone counts down.
-    fightStartCountdown: (mechanics) => resolveColosseumStartWave(mechanics) === SOL_WAVE,
+    // A wave start (1-11, or a Retry of any wave, 12 included) opens on its modifier choice, and the
+    // player's Continue starts the wave five ticks later; a direct Sol start opens on the fight itself,
+    // so it alone counts down. The set has no say in the stage.
+    fightStartCountdown: (mechanics) => planColosseumOpening(mechanics, COLOSSEUM_SET_FOLLOWS_SETUP).stage === 'sol',
   },
   {
     kind: 'inferno',
@@ -264,8 +289,8 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     factory: () => new DukeEncounter(),
     descriptor: {
       kind: DUKE_KIND,
-      displayName: 'Awakened Duke Sucellus',
-      description: 'Face Awakened Duke Sucellus from the opening or start at a later phase.',
+      displayName: 'Duke Sucellus',
+      description: 'Face Duke Sucellus in Awakened mode from the opening or start at a later phase.',
       mapSquare: DUKE_MAP_SQUARE,
       playerStart: [...DUKE_START],
       loadsMapLocs: true,
@@ -281,6 +306,29 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     },
     controls: DUKE_CONTROLS,
     retiredEntries: { [LEGACY_DUKE_KIND]: {} },
+  },
+  {
+    kind: 'zulrah',
+    factory: createZulrahEncounter,
+    descriptor: {
+      kind: 'zulrah',
+      displayName: 'Zulrah',
+      description: 'Zulrah at Zul-Andra: all four rotations, with its ranged, magic, jad and tail phases.',
+      mapSquare: ZULRAH_MAP_SQUARE,
+      mapSquareOffsets: ZULRAH_MAP_SQUARE_OFFSETS,
+      playerStart: [...ZULRAH_PLAYER_START],
+      loadsMapLocs: true,
+      isWorkInProgress: true,
+      collision: { mode: 'auto', seed: [...ZULRAH_PLAYER_START] },
+      credits: { authors: [{ name: 'Fweshie', github: 'fweshcodr' }] },
+      victory: {
+        eyebrow: 'Triumphant',
+        title: 'VICTORY',
+        narrative: 'ZULRAH DEFEATED',
+        accent: 'gold',
+      },
+    },
+    controls: buildZulrahControls(),
   },
 ];
 

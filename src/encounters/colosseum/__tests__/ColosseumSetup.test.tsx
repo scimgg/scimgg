@@ -73,7 +73,7 @@ const run = (overrides: Partial<ColosseumRunPublicState>): ColosseumRunPublicSta
 const snapshot = (state: object) => ({ kind: 'sol_heredit', state, visuals: {} }) as unknown as EncounterSnapshot;
 const setupState = (overrides: Partial<ColosseumRunSetupState>): ColosseumRunSetupState => ({
   startSpawnLayout: '',
-  startPlayerTile: '23,38',
+  startPlayerTile: '23,36',
   waveSpawnLayout: '',
   waveStartPlayerTile: null,
   ...overrides,
@@ -116,6 +116,13 @@ describe('Colosseum start wave', () => {
     expect(colosseumSetupSummary(mechanics('1'), {})).toBe('Waves 1–12 · No modifiers');
   });
 
+  it('says a wave 1 start owns no modifiers, whatever the saved set', () => {
+    renderSetup('1');
+    expect(screen.getByText('Offers a modifier before each wave, through to Sol Heredit at wave 12.')).toBeTruthy();
+    expect(screen.queryByText(/Starts with the modifiers below/)).toBeNull();
+    expect(colosseumSetupSummary(mechanics('1'), { bees: 2, doom: 1 })).toBe('Waves 1–12 · No modifiers');
+  });
+
   it('in Practice, says a changed start waits for a restart', () => {
     renderSetup('3', 'practice', '4');
     expect(screen.getByRole('status').textContent).toBe('Setup saved. Restart the fight to start wave 3 with it.');
@@ -147,7 +154,7 @@ describe('Colosseum start wave', () => {
     expect(pending(layout, '4')).toBe(message);
     expect(pending(tile, '4')).toBe(message);
     // The default tile named outright is the default.
-    expect(pending({ [COLOSSEUM_START_TILE_KEY]: '23,38' }, '4')).toBeNull();
+    expect(pending({ [COLOSSEUM_START_TILE_KEY]: '23,36' }, '4')).toBeNull();
     // A run started on that layout and tile: only a change from them is pending.
     const started = encounterSetupStartedWith(
       snapshot({
@@ -255,7 +262,7 @@ describe('Colosseum spawn layout editor', () => {
   it('moves the start on a floor tap, never onto a pillar, and Reset start puts it back', () => {
     const { changes } = renderEditor({ [COLOSSEUM_START_WAVE_KEY]: '3' });
     open();
-    expect(screen.getByRole('img', { name: /^Your start: 23, 38/ })).toBeTruthy();
+    expect(screen.getByRole('img', { name: /^Your start: 23, 36/ })).toBeTruthy();
     floor([33, 31]);
     expect(changes.at(-1)?.[COLOSSEUM_START_TILE_KEY]).toBe('33,31');
     expect(screen.getByRole('img', { name: /^Your start: 33, 31/ })).toBeTruthy();
@@ -268,7 +275,7 @@ describe('Colosseum spawn layout editor', () => {
   });
 
   it('warns beside the map, and marks the points, when the game could not spawn there from the start', () => {
-    // West, inner (25,34) is 4 from the default start (23,38): the game never draws it.
+    // West, inner (25,34) is 2 from the default start (23,36): the game never draws it.
     renderEditor({ [COLOSSEUM_START_WAVE_KEY]: '2', [COLOSSEUM_SPAWN_LAYOUT_KEY]: '2:----------j-' });
     expect(summary().textContent).toBe('Edit layoutCustom, rest random · Not possible in game');
     open();
@@ -297,7 +304,7 @@ describe('Colosseum spawn layout editor', () => {
             wave: 3,
             points: [null, null, null, null, null, null, null, null, null, null, 'javelinColossus', 'serpentShaman'],
           },
-          [23, 38],
+          [23, 36],
         ),
       ),
     ).toBe(
@@ -342,7 +349,7 @@ describe('Colosseum run chrome', () => {
     // Spawned from the default tile, the copy keeps the default unset.
     expect(
       encounterCurrentSetup(
-        snapshot({ modifiers: {}, run: run({}), runSetup: { ...spawned, waveStartPlayerTile: [23, 38] } }),
+        snapshot({ modifiers: {}, run: run({}), runSetup: { ...spawned, waveStartPlayerTile: [23, 36] } }),
       ),
     ).toMatchObject({ [COLOSSEUM_START_TILE_KEY]: '' });
     // Through an intermission there is nothing to copy, nor for a direct Sol start.
@@ -359,7 +366,9 @@ describe('Colosseum run chrome', () => {
       { origin: 'live', wave: 5, id: 'quartet', tier: 1, tick: 300 },
       { origin: 'live', wave: 6, id: 'doom', tier: 2, tick: 600 },
     ] as const;
-    const tile = encounterInfobox(snapshot({ modifiers: { doom: 1, quartet: 1 }, run: run({ picks }) }));
+    const tile = encounterInfobox(
+      snapshot({ modifiers: { doom: 1, quartet: 1 }, run: run({ picks }), runSetup: setupState({}) }),
+    );
     expect(tile).toMatchObject({ id: 'colosseum-wave', text: '6', tooltipTitle: 'Fortis Colosseum' });
     // Doom II was chosen but only takes effect at its wave's start.
     expect(tile?.tooltipDetail).toBe('Wave 6 of 12. Modifiers: Doom I, Quartet.');
@@ -461,7 +470,7 @@ describe('Colosseum layout tool', () => {
     const view = host({ [COLOSSEUM_START_WAVE_KEY]: '2' }, toolRun);
     const caption = 'Pick a monster above, then tap its spots.';
     expect(screen.getByText(caption)).toBeTruthy();
-    // West, inner (25,34) is 4 from the default start (23,38).
+    // West, inner (25,34) is 2 from the default start (23,36).
     fireEvent.click(chip('Javelin'));
     fireEvent.click(spot('West, inner'));
     expect(view.config()[COLOSSEUM_SPAWN_LAYOUT_KEY]).toBe('2:----------j-');

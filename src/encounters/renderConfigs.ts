@@ -11,6 +11,7 @@ import { INFERNO_RENDER_CONFIG } from './inferno/renderConfig';
 import { LOBBY_BOSS_NPCS } from './lobby/metadata';
 import { SOL_HEREDIT_RENDER_CONFIG } from './solHeredit/renderConfig';
 import { YAMA_ENCOUNTER_RENDER_CONFIG } from './yamaP3/renderConfig';
+import { ZULRAH_RENDER_CONFIG } from './zulrah/renderConfig';
 
 /**
  * Each encounter's authored render config, keyed by base encounter kind (a variant reads its
@@ -23,6 +24,7 @@ export const ENCOUNTER_RENDER_CONFIGS: ReadonlyMap<string, AuthoredEncounterRend
   ['sol_heredit', SOL_HEREDIT_RENDER_CONFIG],
   ['inferno', INFERNO_RENDER_CONFIG],
   [DUKE_KIND, DUKE_RENDER_CONFIG],
+  ['zulrah', ZULRAH_RENDER_CONFIG],
 ]);
 
 /**

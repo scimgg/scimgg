@@ -3,6 +3,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EncounterSnapshot } from '../../core/encounters/snapshot';
+import { type ColosseumRunPublicState, DIRECT_SOL_RUN_STATE } from '../../encounters/colosseum/waves/snapshot';
+import { SOL_WAVE } from '../../encounters/colosseum/waves/waveTable';
 import {
   encounterCurrentSetup,
   encounterInfobox,
@@ -193,6 +195,111 @@ describe('encounter practice session', () => {
       tooltipTitle: 'Inferno',
       tooltipDetail: 'Wave 47 of 69',
     });
+  });
+});
+
+/** A run started before wave 12, or any Retry, came through the waves: it publishes its wave setup. */
+function colosseumSnapshot(
+  run: Partial<ColosseumRunPublicState>,
+  throughWaves = (run.startWave ?? SOL_WAVE) < SOL_WAVE,
+): EncounterSnapshot {
+  return {
+    kind: 'sol_heredit',
+    state: {
+      modifiers: {},
+      doomStacks: 0,
+      solarflareTiles: [],
+      beeTiles: [],
+      phase: 0,
+      dangerTiles: [],
+      beamTiles: [],
+      beamFiredTiles: [],
+      sandTiles: [],
+      sandDespawning: false,
+      grapple: null,
+      tripleHitTicks: [],
+      crystalCount: 0,
+      run: { ...DIRECT_SOL_RUN_STATE, ...run },
+      ...(throughWaves
+        ? {
+            runSetup: {
+              startSpawnLayout: '',
+              startPlayerTile: '23,36',
+              waveSpawnLayout: '',
+              waveStartPlayerTile: null,
+            },
+          }
+        : {}),
+    },
+    visuals: { solControlTick: null },
+  };
+}
+
+describe('Fortis Colosseum practice session', () => {
+  const RESTART = ' Restart fight goes back to your start wave.';
+
+  it('retries the wave being fought from its choice, where the player stands', () => {
+    const run = vi.fn();
+    const state = encounterPracticeSession(
+      colosseumSnapshot({ startWave: 3, wave: 7, stage: 'wave', waveStartTick: 120, solControlTick: null }),
+      run,
+    );
+    expect(state?.title).toBe('Wave 7');
+    expect(state?.primary.label).toBe('Retry wave 7');
+    expect(state?.primary.hint).toBe(
+      `Start wave 7 again from its choice, where you stand, with the modifiers you had before it. Ctrl+R does the same.${RESTART}`,
+    );
+    expect(state?.secondary).toBeUndefined();
+    state?.primary.onClick();
+    expect(run).toHaveBeenCalledExactlyOnceWith({ encounter: 'sol_heredit', type: 'retry-wave' });
+  });
+
+  it('names the wave an intermission leads into, before and after its pick', () => {
+    for (const waveStartTick of [null, 205]) {
+      const snapshot = colosseumSnapshot({
+        startWave: 3,
+        wave: 8,
+        stage: 'intermission',
+        waveStartTick,
+        solControlTick: null,
+      });
+      expect(encounterPracticeSession(snapshot, vi.fn())?.primary).toMatchObject({
+        label: 'Retry wave 8',
+        hint: `Start wave 8 again from its choice, where you stand, with the modifiers you had before it. Ctrl+R does the same.${RESTART}`,
+      });
+    }
+  });
+
+  it('retries Sol from the choice before him on a run through the waves and its retries, but not on a direct start', () => {
+    const sol = `Go back to the choice before wave 12, where you stand, with the modifiers you had before it. Sol Heredit follows as usual. Ctrl+R does the same.${RESTART}`;
+    for (const snapshot of [
+      colosseumSnapshot({ startWave: 9, wave: 12, stage: 'sol', solControlTick: 400 }),
+      // A Retry of wave 12: its start wave reads as 12, on the choice before Sol.
+      colosseumSnapshot({ startWave: 12, wave: 12, stage: 'intermission', solControlTick: null }, true),
+    ]) {
+      expect(encounterPracticeSession(snapshot, vi.fn())).toMatchObject({
+        title: 'Wave 12',
+        primary: { label: 'Retry wave 12', hint: sol },
+      });
+    }
+    // Retry would be Restart fight again, so the plain restart keeps Ctrl+R.
+    expect(encounterPracticeSession(colosseumSnapshot({}), vi.fn())).toBeNull();
+  });
+
+  it('leads the outcome dialog with Retry and keeps Restart fight beside it', () => {
+    const run = vi.fn();
+    const onRestart = vi.fn();
+    const state = encounterPracticeSession(
+      colosseumSnapshot({ startWave: 3, wave: 7, stage: 'wave', waveStartTick: 120, solControlTick: null }),
+      run,
+    );
+    render(<OutcomePracticeActions encounterSession={state} onRestart={onRestart} />);
+    const primary = screen.getByRole('button', { name: /Retry wave 7/ });
+    expect(primary).toHaveTextContent('Ctrl+R');
+    fireEvent.click(primary);
+    expect(run).toHaveBeenCalledExactlyOnceWith({ encounter: 'sol_heredit', type: 'retry-wave' });
+    fireEvent.click(screen.getByRole('button', { name: 'Restart fight' }));
+    expect(onRestart).toHaveBeenCalledOnce();
   });
 });
 

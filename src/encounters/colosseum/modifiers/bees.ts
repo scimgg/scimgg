@@ -1,11 +1,16 @@
 import type { EncounterModifierTier } from '../../../core/encounters/encounterFactory';
 import type { EnvironmentalDamage } from '../../../core/encounters/types';
-import { emitEncounterVisual } from '../../../core/events/encounterVisual';
+import {
+  type EncounterVisualBatch,
+  emitEncounterVisual,
+  type NpcProjectileCue,
+} from '../../../core/events/encounterVisual';
 import { reviveNpc } from '../../../core/npcDeath';
 import { isArenaFootprintWalkable } from '../../../core/npcMovementCollision';
 import { findNpcTileRoute, isCoordinateInsideFootprint } from '../../../core/npcRouteFinding';
 import { createNpcDefinition, type DefinedNpcActor } from '../../../core/npcs';
 import { createColosseumActor } from '../../../npcs/colosseum/actors';
+import { COLOSSEUM_SPOTANIMS } from '../../../npcs/colosseum/constants';
 import type { Coordinate } from '../../../types/simulation';
 
 export const BEES_DAMAGE_SOURCE = 'Bees';
@@ -124,6 +129,7 @@ export const beesDefinition = createNpcDefinition<BeeState, undefined>({
       attackType: 'typeless',
       source: BEES_DAMAGE_SOURCE,
       playerPosition: [...player.position],
+      // No `recoilTargetId`: bees are immune to recoil (/w/Category:Monsters_immune_to_recoil, read 2026-11-27).
       // Existing ordinary-poison scale: ceil(severity/5); severity 5 starts at one damage.
       ...(!protectedByAntipoison ? { applyPoison: 5 } : {}),
     };
@@ -156,15 +162,56 @@ export function advanceBeeRespawn(actor: BeeActor, tick: number): void {
   }
 }
 
+/** One distinct spawn tile per swarm, drawn when the jars are thrown (`BEE_JAR_LEAD_TICKS` before the swarms). */
+export function drawBeeSpawnTiles(tier: EncounterModifierTier, random: () => number): Coordinate[] {
+  const available = COLOSSEUM_BEE_SPAWN_TILES.map((tile): Coordinate => [...tile]);
+  return Array.from({ length: tier }, () => available.splice(Math.floor(random() * available.length), 1)[0]!);
+}
+
+/**
+ * VERIFIED (9/9 jars: A:4979; B:2361, 2630 x2, 2975 x2, 3347 x3): each swarm arrives in a jar thrown five ticks
+ * before it is added (A:4979 -> 4984, B:2361 -> 2366), flying from five tiles north of its south-west tile onto
+ * that tile, where the jar's impact plays as it lands.
+ */
+export const BEE_JAR_LEAD_TICKS = 5;
+const BEE_JAR_THROW_DISTANCE_TILES = 5;
+const BEE_JAR_PROJECTILE = {
+  spotAnimId: COLOSSEUM_SPOTANIMS.beeJarTravel,
+  startDelayCycles: 0,
+  endDelayCycles: 120,
+  slope: 20,
+  startOffset: 1,
+  startHeight: 400,
+  endHeight: 0,
+} as const satisfies Omit<NpcProjectileCue, 'sourcePosition' | 'target'>;
+/** The impact map_anim: `delay=120` (the flight's end), `height=1`, on the swarm's south-west tile (9/9). */
+const BEE_JAR_IMPACT_HEIGHT = 1;
+
+/** The jars for swarms that will be added on `tiles` `BEE_JAR_LEAD_TICKS` from now. */
+export function beeJarVisual(tiles: readonly Readonly<Coordinate>[]): EncounterVisualBatch {
+  return {
+    animations: [],
+    projectiles: tiles.map(([x, y]) => ({
+      ...BEE_JAR_PROJECTILE,
+      sourcePosition: [x + 0.5, y + BEE_JAR_THROW_DISTANCE_TILES + 0.5],
+      target: { kind: 'tile', position: [x, y] },
+    })),
+    graphics: tiles.map(([x, y]) => ({
+      spotAnimId: COLOSSEUM_SPOTANIMS.beeJarImpact,
+      target: { kind: 'tile', position: [x, y] },
+      delayCycles: BEE_JAR_PROJECTILE.endDelayCycles,
+      height: BEE_JAR_IMPACT_HEIGHT,
+    })),
+  };
+}
+
 export function createBeeSwarms(input: {
-  readonly tier: EncounterModifierTier;
+  readonly tiles: readonly Readonly<Coordinate>[];
   readonly tick: number;
   readonly idPrefix: string;
-  readonly random: () => number;
 }): BeeActor[] {
-  const available = COLOSSEUM_BEE_SPAWN_TILES.map((tile): Coordinate => [...tile]);
-  return Array.from({ length: input.tier }, (_, index) => {
-    const position = available.splice(Math.floor(input.random() * available.length), 1)[0]!;
+  return input.tiles.map((tile, index) => {
+    const position: Coordinate = [tile[0], tile[1]];
     return beesDefinition.createActor(
       { ...createColosseumActor('bees', `${input.idPrefix}_${index}`, position), spawnTick: input.tick },
       {

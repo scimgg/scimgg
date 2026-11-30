@@ -476,6 +476,12 @@
   gap: 8px;
 }
 
+/* No unsectioned sets: the listbox stays, because it owns the section and saved groups, but out
+   of flow, so it spends no flex gap and the first section toggle takes the heading's place. */
+.loadout-list--empty {
+  position: absolute;
+}
+
 .loadout-grid-tiles {
   display: grid;
   /* Keep empty tracks so a single saved set stays tile-sized, not full-width. */

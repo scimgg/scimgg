@@ -40,6 +40,7 @@ import {
 } from './player/specialAttacks/postHitEffects';
 import type { OnKillEffect, SpecialAttackEffect } from './player/specialAttacks/types';
 import { scalePlayerHitDamage } from './playerHitApplication';
+import { RECOIL_DELAY_TICKS, recoilDamage, wearsRecoilRing } from './recoil';
 import { notifyNpcOfPlayerAttack } from './retaliation';
 
 /** No encounter multipliers in force. See {@link PendingHitDamageMultipliers}. */
@@ -759,6 +760,7 @@ export class CombatSystem {
       }
 
       this.removeQueuedHit(world, pendingHit);
+      if (pendingHit.recoil === true && !target.alive) continue;
       if (!this.canReceiveAcceptedHit(target)) continue;
       if (pendingHit.sourceDeathPolicy === 'cancel-before-impact' && !runtime.source.alive) continue;
 
@@ -789,6 +791,8 @@ export class CombatSystem {
         { ...bridge, ...(pendingHit.launchDamageMultipliers ?? IDENTITY_DAMAGE_MULTIPLIERS) },
         pendingHit.judgedProtectionPrayer,
         pendingHit.damageCapAtCalculation,
+        'standard',
+        runtime.sourceLife,
       );
       if (npc === null) continue;
       if (killedThisPass) servicedAfterKill = true;
@@ -803,6 +807,8 @@ export class CombatSystem {
   private hasAcceptedHitQueuedFor(world: WorldState, target: NpcActor): boolean {
     return world.pendingHits.some((pendingHit) => {
       if (pendingHit.targetId !== target.id || !this.isStillDeliverable(world, pendingHit)) return false;
+      // A recoil lands nothing on a dead attacker, so it cannot bring the death forward.
+      if (pendingHit.recoil === true) return false;
       const runtime = this.requirePendingHitRuntime(pendingHit);
       return pendingHit.sourceDeathPolicy === 'persist' || runtime.source.alive;
     });
@@ -877,6 +883,55 @@ export class CombatSystem {
   private removeQueuedHit(world: WorldState, pendingHit: PendingHit): void {
     const index = world.pendingHits.indexOf(pendingHit);
     if (index !== -1) world.pendingHits.splice(index, 1);
+  }
+
+  /**
+   * A recoil ring on the player reflects part of a damaging hit from an NPC back at it
+   * (/w/Ring_of_recoil): a typeless player hit queued for the next tick ({@link RECOIL_DELAY_TICKS}),
+   * marked {@link PendingHit.recoil}. Like every hit on an NPC it deals at most the NPC's remaining HP
+   * (`applyDamage`), so a 1-HP snakeling dies the tick after it hits. An attacker dead by then takes
+   * nothing, and one removed or revived is never reached (`isStillDeliverable`). Also called by the
+   * engine for environmental damage that names its recoil target (`EnvironmentalDamage.recoilTargetId`).
+   * Nothing is reflected onto an attacker in a later life than `attackerLife`, the one that dealt the
+   * hit: a projectile that outlives its source still lands, but a revival (the practice HP control) does
+   * not make the new life pay for the old one's hit. Recoil-immune NPCs
+   * (/w/Category:Monsters_immune_to_recoil) need no check: the only one spawned, the Bee Swarm, deals
+   * environmental damage that names no recoil target.
+   *
+   * It lands as a standard player hit, so the encounter's target-hit rule
+   * (`EncounterEngineRules.resolveTargetHitDamage`) and the target's hit cap apply to it as to any
+   * other. No `launchDamageMultipliers` are recorded, so it lands at identity: the encounter's
+   * outgoing and special-attack multipliers scale the player's attacks, and a recoil is a fixed share
+   * of the damage taken, not an attack.
+   */
+  queueRecoil(
+    world: WorldState,
+    attacker: ActorBase,
+    victim: ActorBase,
+    damage: number,
+    attackerLife: number = lifeGenerationOf(attacker),
+  ): void {
+    if (!this.isNpcActor(attacker) || !this.isPlayerActor(victim) || !attacker.alive) return;
+    if (lifeGenerationOf(attacker) !== attackerLife) return;
+    if (!wearsRecoilRing(victim)) return;
+    const reflected = recoilDamage(damage);
+    if (reflected <= 0) return;
+    this.queuePendingHit(
+      world,
+      {
+        sourceId: victim.id,
+        targetId: attacker.id,
+        style: 'typeless',
+        attackKind: 'typeless',
+        launchTick: world.tick,
+        impactTick: world.tick + RECOIL_DELAY_TICKS,
+        rolledDamage: reflected,
+        accuracySucceeded: true,
+        sourceDeathPolicy: 'persist',
+        recoil: true,
+      },
+      { source: victim, target: attacker },
+    );
   }
 
   /**
@@ -1035,6 +1090,12 @@ export class CombatSystem {
     activePrayerOverride?: PrayerType | null,
     damageCapAtCalculation?: number,
     damageMode: 'standard' | 'fixed' = 'standard',
+    /**
+     * The life of `source` that made this hit: its life when the hit was queued, else its current one.
+     * Only recoil reads it, so a hit that outlives its source still lands, but reflects nothing onto a
+     * later life of the same actor.
+     */
+    sourceLife: number = lifeGenerationOf(source),
   ): void {
     if (!target.alive) {
       this.applyZeroImpact(world, source, target, attack, bridge);
@@ -1125,6 +1186,8 @@ export class CombatSystem {
     bridge.events.emit(hitsplatEvent);
 
     bridge.onDamageApplied?.(damageApplied);
+
+    this.queueRecoil(world, source, target, damageApplied.effectiveDamage, sourceLife);
 
     if (attack.postHitEffects && this.isPlayerActor(source) && this.isNpcActor(target)) {
       // A hit that CONNECTED is not the same as one that dealt damage: the player's minimum-1 rule
@@ -1380,11 +1443,16 @@ export class CombatSystem {
       target.equipment.shield === ELYSIAN_SPIRIT_SHIELD_ID
         ? applyElysianDamageMitigation(cappedDamage, this.random())
         : cappedDamage;
+    const hitCap = this.isNpcActor(target) ? target.incomingHitCap : undefined;
+    const capReplacedDamage =
+      hitCap !== undefined && mitigatedDamage > hitCap.above
+        ? hitCap.min + Math.floor(this.random() * (hitCap.max - hitCap.min + 1))
+        : mitigatedDamage;
     // A hit on an NPC deals and shows at most its remaining HP: Colosseum captures, every player
     // hit on a 1-HP Bee swarm splats 1 (17/17), and no Fremennik warbander's splats exceed its HP (30/30).
     const effectiveDamage = this.isNpcActor(target)
-      ? Math.min(mitigatedDamage, Math.max(0, hpBefore))
-      : mitigatedDamage;
+      ? Math.min(capReplacedDamage, Math.max(0, hpBefore))
+      : capReplacedDamage;
 
     const isProtected = bridge.infiniteHealth && target.kind === 'player';
     if (!isProtected && this.isPlayerActor(target)) {

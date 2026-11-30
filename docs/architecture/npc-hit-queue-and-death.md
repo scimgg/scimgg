@@ -130,6 +130,7 @@ t104→t108, endtime 140).
   Inferno's per-species delays (`waveNpcs.ts`), Jad's +6, and Zuk's sets and healers at +2
   (`ZukWaveDirector.ts`).
 - Scripted revival resets the death state and starts a new life generation. Pending hits from the earlier life must not cross it.
+- A queued recoil (`PendingHit.recoil`, from `CombatSystem.queueRecoil`) is not an attack: it lands nothing, not even a 0, on a victim already at 0 HP, and is not a pending accepted hit for promotion to K.
 
 ### Phantom barrage (kill-tick spells)
 The player band of K runs after the victim's lethal queue pass and before its death processing (K+1), so for

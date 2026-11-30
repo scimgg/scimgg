@@ -19,6 +19,7 @@ export function EncounterSetupSelection({
   value,
   onEdit,
   heading = 'Modifiers',
+  notOwned,
 }: {
   variants?: readonly EncounterVariant[];
   selectedKind: string;
@@ -29,12 +30,14 @@ export function EncounterSetupSelection({
   onEdit?: () => void;
   /** The modifier section's name, where an encounter qualifies it ("Modifiers going into wave 8"). */
   heading?: string;
+  /** Why the setup owns no set (a Colosseum wave-1 start): shown in place of the set, with no edit. */
+  notOwned?: string;
 }) {
   const [contractsOpen, setContractsOpen] = useState(false);
   const contractsId = useId();
   const [termsOpen, setTermsOpen] = useState(() => baseKind !== undefined && selectedKind !== baseKind);
   const selected = variants?.find((v) => v.encounterKind === selectedKind);
-  const shown = modifiers?.filter((m) => value[m.id] !== undefined) ?? [];
+  const shown = notOwned ? [] : (modifiers?.filter((m) => value[m.id] !== undefined) ?? []);
   return (
     <>
       {variants && variants.length > 1 && onVariantChange && (
@@ -127,9 +130,11 @@ export function EncounterSetupSelection({
             </h3>
             {/* A resting frame, not a ghost: touch has no hover to reveal one with, and this
                 is the only way into the full modifier list. */}
-            <OsrsButton onClick={onEdit}>Details &amp; edit</OsrsButton>
+            {!notOwned && <OsrsButton onClick={onEdit}>Details &amp; edit</OsrsButton>}
           </div>
-          {shown.length ? (
+          {notOwned ? (
+            <p className="configurer-modifier-empty">{notOwned}</p>
+          ) : shown.length ? (
             <ul className="configurer-modifier-overview" aria-label="Selected modifiers">
               {shown.map((modifier) => (
                 <li key={modifier.id}>

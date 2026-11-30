@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NpcActor } from '../../core/actors/NpcActor';
 import { npcDeathPolicy } from '../../core/npcDeath';
-import { createBeeSwarms } from '../../encounters/colosseum/modifiers/bees';
+import { createBeeSwarms, drawBeeSpawnTiles } from '../../encounters/colosseum/modifiers/bees';
 import { createSolarflare } from '../../encounters/colosseum/modifiers/solarflare';
 import { createHealingTotem } from '../../encounters/colosseum/modifiers/totemic';
 import { createCrystal } from '../colosseum/crystal';
@@ -67,7 +67,7 @@ const ACTORS: Readonly<Record<string, () => NpcActor>> = {
       spawnTick: 0,
       firstStepTick: 1,
     }),
-  Bees: () => createBeeSwarms({ tier: 1, tick: 0, idPrefix: 'bees', random: () => 0 })[0]!,
+  Bees: () => createBeeSwarms({ tiles: drawBeeSpawnTiles(1, () => 0), tick: 0, idPrefix: 'bees' })[0]!,
   'healing totem': () =>
     createHealingTotem({ id: 'totem', position: [10, 10], target: { id: 'sol' }, healAmount: 1, tick: 0 }),
 };

@@ -11,14 +11,21 @@ import {
   warbanderDefinition,
 } from '../../npcs/colosseum/warband';
 import type { Coordinate } from '../../types/simulation';
-import { advanceBeeRespawn, beesDefinition, createBeeSwarms } from '../colosseum/modifiers/bees';
+import {
+  advanceBeeRespawn,
+  BEE_JAR_LEAD_TICKS,
+  beeJarVisual,
+  beesDefinition,
+  createBeeSwarms,
+  drawBeeSpawnTiles,
+} from '../colosseum/modifiers/bees';
 import type { ColosseumMoltenPools, MoltenPoolPlacement } from '../colosseum/modifiers/moltenPools';
 import { createSolarflare, SolarflareDamageState, solarflareDefinition } from '../colosseum/modifiers/solarflare';
 import {
   advanceHealingTotem,
-  createHealingTotem,
   healingTotemDefinition,
   healingTotemSpawnTile,
+  spawnHealingTotem,
   TOTEMIC_HP_THRESHOLD,
 } from '../colosseum/modifiers/totemic';
 import {
@@ -57,6 +64,8 @@ const SOL_QUARTET_GIB_ID = `${VOLATILITY_GIB_ACTOR_PREFIX}_${SOL_QUARTET_ACTOR_I
 export class SolModifierEffects {
   private spawned = false;
   private beesSpawned = false;
+  /** The swarms' tiles, drawn as their jars are thrown. */
+  private beeTiles: Coordinate[] | null = null;
   private quartetSpawned = false;
   private readonly beeRules = beesDefinition.register(undefined);
   private readonly solarflareDamage = new SolarflareDamageState();
@@ -81,18 +90,6 @@ export class SolModifierEffects {
       readonly isCoveredElsewhere: NonNullable<MoltenPoolPlacement['isCoveredElsewhere']>;
     },
   ) {}
-
-  reset(): void {
-    this.spawned = false;
-    this.beesSpawned = false;
-    this.quartetSpawned = false;
-    this.solarflareDamage.reset();
-    this.removeOrbsAt = null;
-    this.explosion = null;
-    this.quartetExplosionDamages = [];
-    this.totemDue = 'half-hp';
-    this.totemCount = 0;
-  }
 
   orbs(world: EncounterContext['world']) {
     return world.getNpcs().filter(solarflareDefinition.isActor);
@@ -130,15 +127,14 @@ export class SolModifierEffects {
       // Other NPCs do not block the tile (A:1592); with no free tile it retries next tick.
       const tile = healingTotemSpawnTile(boss, (candidate) => isArenaFootprintWalkable(candidate, 1));
       if (tile) {
-        ctx.spawnNpc(
-          createHealingTotem({
-            id: `${SOL_TOTEMIC_ACTOR_PREFIX}_${this.totemCount++}`,
-            position: tile,
-            target: boss,
-            healAmount: SOL_TOTEMIC_HEAL_AMOUNT,
-            tick: ctx.tick,
-          }),
-        );
+        // The wave totems' puff (A:850, 55/55); no Sol totem is captured.
+        spawnHealingTotem(ctx, {
+          id: `${SOL_TOTEMIC_ACTOR_PREFIX}_${this.totemCount++}`,
+          position: tile,
+          target: boss,
+          healAmount: SOL_TOTEMIC_HEAL_AMOUNT,
+          tick: ctx.tick,
+        });
         this.totemDue = null;
       }
     }
@@ -229,12 +225,9 @@ export class SolModifierEffects {
     if (tier) damages.push(...this.solarflareDamage.resolveTick(ctx, movements, tier));
     if (bossAlive && this.selection.bees && !this.beesSpawned && ctx.tick >= this.controlTick + SOL_BEES_SPAWN_TICK) {
       this.beesSpawned = true;
-      for (const bee of createBeeSwarms({
-        tier: this.selection.bees,
-        tick: ctx.tick,
-        idPrefix: SOL_BEES_ACTOR_PREFIX,
-        random,
-      })) {
+      // Their jars drew the tiles (below, five ticks earlier); if no jar flew, they are drawn now.
+      const tiles = this.beeTiles ?? drawBeeSpawnTiles(this.selection.bees, random);
+      for (const bee of createBeeSwarms({ tiles, tick: ctx.tick, idPrefix: SOL_BEES_ACTOR_PREFIX })) {
         ctx.spawnNpc(bee);
         emitEncounterVisual(ctx.tickEvents, {
           animations: [{ actorId: bee.id, clipId: 'spawn', delayCycles: 0 }],
@@ -266,6 +259,17 @@ export class SolModifierEffects {
           relentless: this.selection.relentless ?? 0,
         }),
       );
+    }
+    // The swarms' jars, `BEE_JAR_LEAD_TICKS` before them: C+3 (A:4979, Sol added A:4976).
+    if (
+      bossAlive &&
+      this.selection.bees &&
+      this.beeTiles === null &&
+      !this.beesSpawned &&
+      ctx.tick >= this.controlTick + SOL_BEES_SPAWN_TICK - BEE_JAR_LEAD_TICKS
+    ) {
+      this.beeTiles = drawBeeSpawnTiles(this.selection.bees, random);
+      emitEncounterVisual(ctx.tickEvents, beeJarVisual(this.beeTiles));
     }
     if (bossAlive) {
       for (const bee of this.bees(ctx.world)) {

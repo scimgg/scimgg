@@ -35,7 +35,7 @@ The base `SceneCompositor.build()` hands the displayed frame's events not yet pl
 while replay is paused.
 [`useAudioManager`](../../src/hooks/useAudioManager.ts) builds the player with every encounter's rules
 (`encounterAudioRules()`, each a row's optional `audioRules` in [`presentationModules.ts`](../../src/encounters/presentationModules.ts))
-and the core rules last, so preloading covers every sound. Only the displayed encounter's rules and
+and the core rules last, so warming covers every sound. Only the displayed encounter's rules and
 core's dispatch: `useEventAudioScope` resolves the displayed kind's presentation module (a variant
 resolves to its parent's) and hands the player those rules, then core's (`setDispatchRules`).
 Replacing the displayed scene, including reloading the same kind, discards queued replay cues and

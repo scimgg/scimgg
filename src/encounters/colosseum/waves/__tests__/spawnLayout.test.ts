@@ -94,16 +94,16 @@ describe('the colosseumSpawnLayout mechanics value', () => {
 
 describe('the colosseumStartTile mechanics value', () => {
   it('opens on a chosen floor tile, else the default', () => {
-    expect(COLOSSEUM_WAVE_START_TILE).toEqual([23, 38]);
+    expect(COLOSSEUM_WAVE_START_TILE).toEqual([23, 36]);
     expect(serializeColosseumStartTile([30, 40])).toBe('30,40');
     expect(parseColosseumStartTile('30,40')).toEqual([30, 40]);
     expect(resolveColosseumStartTile('30,40')).toEqual([30, 40]);
     for (const value of [undefined, '', '30', '30,40,1', '-1,4', 'x,y', '30, 40'])
-      expect(resolveColosseumStartTile(value), String(value)).toEqual([23, 38]);
+      expect(resolveColosseumStartTile(value), String(value)).toEqual([23, 36]);
     // A pillar (SW 39,26, 3x3) and past the wall are not floor.
     expect(isColosseumStartTileOpen([40, 27])).toBe(false);
-    expect(resolveColosseumStartTile('40,27')).toEqual([23, 38]);
-    expect(resolveColosseumStartTile('5,5')).toEqual([23, 38]);
+    expect(resolveColosseumStartTile('40,27')).toEqual([23, 36]);
+    expect(resolveColosseumStartTile('5,5')).toEqual([23, 36]);
     expect(isColosseumStartTileOpen([16, 31])).toBe(true);
     expect(isColosseumStartTileOpen([16, 30])).toBe(false);
   });
@@ -111,13 +111,15 @@ describe('the colosseumStartTile mechanics value', () => {
 
 describe('colosseumSpawnLayoutWarnings', () => {
   it('flags only chosen points the game leaves out from the start tile, with the distance', () => {
-    // From the default start (23,38), (25,34) and (19,37) are within 4; (19,32) is 6 away.
-    const west = layout(4, { 9: 'serpentShaman', 11: 'manticore' });
+    // From the default start (23,36), all three west points are within 4.
+    const west = layout(5, { 9: 'serpentShaman', 10: 'javelinColossus', 11: 'manticore' });
     expect(colosseumSpawnLayoutWarnings(west, COLOSSEUM_WAVE_START_TILE)).toEqual([
+      { kind: 'spawn-too-close', point: 9, position: [19, 32], species: 'serpentShaman', distance: 4 },
+      { kind: 'spawn-too-close', point: 10, position: [25, 34], species: 'javelinColossus', distance: 2 },
       { kind: 'spawn-too-close', point: 11, position: [19, 37], species: 'manticore', distance: 4 },
     ]);
-    // Five away is clear.
-    expect(colosseumSpawnLayoutWarnings(west, [24, 38])).toEqual([]);
+    // At least five away is clear.
+    expect(colosseumSpawnLayoutWarnings(west, [24, 39])).toEqual([]);
     expect(colosseumSpawnLayoutWarnings(layout(4, { 0: 'manticore' }), COLOSSEUM_WAVE_START_TILE)).toEqual([]);
   });
 

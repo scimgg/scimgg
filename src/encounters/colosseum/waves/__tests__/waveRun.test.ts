@@ -28,9 +28,13 @@ import {
 } from '../../../solHeredit/controls';
 import { SOL_HEREDIT_RENDER_CONFIG } from '../../../solHeredit/renderConfig';
 import { SolHereditEncounter } from '../../../solHeredit/SolHereditEncounter';
-import { createBeeSwarms } from '../../modifiers/bees';
+import { createBeeSwarms, drawBeeSpawnTiles } from '../../modifiers/bees';
 import { colosseumDefaultModifiers } from '../../modifiers/defaults';
-import type { ColosseumModifierId } from '../../modifiers/definitions';
+import {
+  type ColosseumModifierId,
+  colosseumModifierTierCount,
+  SIMULATED_COLOSSEUM_MODIFIER_IDS,
+} from '../../modifiers/definitions';
 import { COLOSSEUM_MOLTEN_POOL_SOURCE, type ColosseumMoltenPools } from '../../modifiers/moltenPools';
 import {
   COLOSSEUM_FIRST_OFFERS,
@@ -93,7 +97,7 @@ describe('opening a wave run', () => {
     expect(snapshotState(run).modifiers).toEqual({});
     expect(run.world.getNpcs()).toEqual([]);
     // Policy: the west-side start tile, facing east.
-    expect(run.engine.getState()).toMatchObject({ playerPosition: [23, 38], playerFacingAngle: 1536 });
+    expect(run.engine.getState()).toMatchObject({ playerPosition: [23, 36], playerFacingAngle: 1536 });
     expect(run.engine.getEncounterSnapshot().visuals).toEqual({ solControlTick: null });
   });
 
@@ -152,20 +156,26 @@ describe('opening a wave run', () => {
     expect(waveFighters(run).filter((npc) => npc.id.includes('_quartet_'))).toHaveLength(1);
   });
 
-  it('opens wave 1 on the first choice above a custom set, without the tiers it has maxed', () => {
-    const run = startRun(1, 3, {}, { blasphemy: 3, frailty: 1 });
-    expect(runState(run).offer?.options).toEqual([
-      { id: 'relentless', tier: 1 },
-      { id: 'frailty', tier: 2 },
-    ]);
+  it('opens wave 1 owning nothing whatever the saved set, on its fixed choice at tier I', () => {
+    const run = startRun(1, 3, {}, { blasphemy: 3, frailty: 1, bees: 2 });
+    expect(runState(run)).toMatchObject({ picks: [], offer: { wave: 1, options: COLOSSEUM_FIRST_OFFERS } });
+    expect(runState(run).offer?.options.map(({ tier }) => tier)).toEqual([1, 1, 1]);
+    // The saved set stays the player's, for the picker and every other start wave.
+    expect(run.encounter.getConfiguredModifiers()).toEqual({ blasphemy: 3, frailty: 1, bees: 2 });
+    confirmAndStart(run, 'relentless');
+    expect(snapshotState(run).modifiers).toEqual({ relentless: 1 });
+    expect(runState(run).picks.map(({ origin, id, tier }) => [origin, id, tier])).toEqual([['live', 'relentless', 1]]);
   });
 
   it('starts the wave on its own when the set leaves nothing to offer', () => {
-    const run = startRun(1, 3, {}, { blasphemy: 3, relentless: 3, frailty: 3 });
+    const set = Object.fromEntries(
+      SIMULATED_COLOSSEUM_MODIFIER_IDS.map((id) => [id, colosseumModifierTierCount(id)]),
+    ) as EncounterModifierSelection;
+    const run = startRun(2, 3, {}, set);
     expect(runState(run)).toMatchObject({ offer: null, waveStartTick: 5, stage: 'intermission' });
     advanceTo(run, 5);
     expect(runState(run)).toMatchObject({ stage: 'wave', waveStartTick: 5 });
-    expect(snapshotState(run).modifiers).toEqual({ blasphemy: 3, relentless: 3, frailty: 3 });
+    expect(snapshotState(run).modifiers).toEqual(set);
   });
 
   it.each([3, 12])('rejects a set with an unsimulated modifier or an impossible tier on wave %i', (wave) => {
@@ -224,8 +234,8 @@ describe('opening a wave run', () => {
       expect(opening(run)).toEqual({ tile: fresh(to), facing: facing(to), recorded: fresh(to) });
     }
     expect([fresh(12), facing(12)]).toEqual([[...SOL_PLAYER_START], 1024]);
-    expect([fresh(1), facing(1)]).toEqual([[23, 38], 1536]);
-    expect([fresh(11), facing(11)]).toEqual([[23, 38], 1536]);
+    expect([fresh(1), facing(1)]).toEqual([[23, 36], 1536]);
+    expect([fresh(11), facing(11)]).toEqual([[23, 36], 1536]);
   });
 
   it("keeps the tile a run is given when its setup opens another stage, a bootstrap's included", () => {
@@ -299,7 +309,10 @@ describe('the confirm-modifier command', () => {
 
   it('rejects stale, duplicate, wrong-stage and ineligible choices when they execute', () => {
     const run = startRun(1);
+    // Wave 1's choice is only its fixed offer: no specific pick beyond it, even an ungated one.
+    expect(runState(run).offer!.eligible).toEqual(runState(run).offer!.options);
     confirm(run, 'redFlag');
+    confirm(run, 'bees');
     confirm(run, 'blasphemy', 2);
     step(run);
     expect(runState(run).offer).not.toBeNull();
@@ -397,7 +410,7 @@ describe('a practice wave start', () => {
     expect(recorded?.startPosition).toEqual([30, 40]);
     expect(recorded?.mechanicsConfig[COLOSSEUM_START_TILE_KEY]).toBe('30,40');
     // Off the floor (a pillar): the default.
-    expect(startRun(3, 7, { [COLOSSEUM_START_TILE_KEY]: '40,27' }).engine.getState().playerPosition).toEqual([23, 38]);
+    expect(startRun(3, 7, { [COLOSSEUM_START_TILE_KEY]: '40,27' }).engine.getState().playerPosition).toEqual([23, 36]);
     expect(startRun(12, 7, tile).engine.getState().playerPosition).toEqual([...SOL_PLAYER_START]);
     expect(new SolHereditEncounter(1).runStartMechanicsKeys).toEqual(
       expect.arrayContaining([COLOSSEUM_START_WAVE_KEY, COLOSSEUM_SPAWN_LAYOUT_KEY, COLOSSEUM_START_TILE_KEY]),
@@ -467,10 +480,10 @@ describe('a practice wave start', () => {
 
     // A random wave publishes the points it drew, from the tile they were drawn clear of.
     const random = startRun(4, 9);
-    expect(snapshotState(random).runSetup).toMatchObject({ startSpawnLayout: '', startPlayerTile: '23,38' });
+    expect(snapshotState(random).runSetup).toMatchObject({ startSpawnLayout: '', startPlayerTile: '23,36' });
     confirmAndStart(random);
     const spawned = snapshotState(random).runSetup!;
-    expect(spawned.waveStartPlayerTile).toEqual([23, 38]);
+    expect(spawned.waveStartPlayerTile).toEqual([23, 36]);
     // Taken as a layout, it spawns that wave alike under any other seed.
     const repeated = startRun(4, 1234, { [COLOSSEUM_SPAWN_LAYOUT_KEY]: spawned.waveSpawnLayout });
     confirmAndStart(repeated);
@@ -536,7 +549,7 @@ describe('wave completion and the intermission', () => {
     const run = startRun(1);
     const t0 = confirmAndStart(run);
     bindFighters(run);
-    const [bee] = createBeeSwarms({ tier: 1, tick: t0, idPrefix: 'test_bees', random: () => 0 });
+    const [bee] = createBeeSwarms({ tiles: drawBeeSpawnTiles(1, () => 0), tick: t0, idPrefix: 'test_bees' });
     Reflect.get(run.engine, 'spawnEncounterNpc').call(run.engine, bee);
     for (const npc of waveFighters(run)) kill(run, npc);
     step(run);
@@ -621,9 +634,9 @@ describe('wave completion and the intermission', () => {
       expect(runState(run).reinforcementTick).toBeNull();
       return { tile, jaguar: run.world.getNpcs().find(isJaguar)?.position };
     };
-    // Standing on the opening tile (23,38), nearer the north gate: the captured row, 48.
+    // The opening tile (23,36) is 12 from the north gate and 16 from the south: use row 48.
     const north = jaguarFor();
-    expect(north.tile).toEqual([23, 38]);
+    expect(north.tile).toEqual([23, 36]);
     expect(north.jaguar?.[1]).toBe(48);
     expect([31, 32, 33]).toContain(north.jaguar?.[0]);
     // Walking south on T0+66 itself is too late to change the gate.
@@ -688,10 +701,19 @@ describe('wave-stage modifier effects', () => {
     const run = owning({ bees: 2 });
     const t0 = confirmAndStart(run, unrelatedPick(run, ['bees']));
     const bees = () => run.world.getNpcs().filter((npc) => npc.id.startsWith(`colosseum_w2_bees`));
-    advanceTo(run, t0 + 4);
+    // Their jars fly at T0 onto the tiles they will take (B:2361 -> 2366).
+    const jarTargets = (events: readonly GameEvent[] | undefined) =>
+      (events ?? [])
+        .filter(isEncounterVisualEvent)
+        .flatMap((event) => event.projectiles.filter((cue) => cue.spotAnimId === 2708).map((cue) => cue.target));
+    const atT0 = jarTargets(run.engine.getLastTickEvents());
+    expect(atT0).toHaveLength(2);
+    const later = advanceTo(run, t0 + 4);
+    expect([...later.values()].flatMap(jarTargets)).toEqual([]);
     expect(bees()).toEqual([]);
     step(run);
     expect(bees().map((bee) => bee.spawnTick)).toEqual([t0 + 5, t0 + 5]);
+    expect(atT0).toEqual(bees().map((bee) => ({ kind: 'tile', position: bee.position })));
     expect(snapshotState(run).beeTiles).toHaveLength(2);
     const tc = clearWave(run);
     expect(run.engine.currentTick).toBe(tc);
@@ -991,12 +1013,14 @@ describe('Solarflare and Totemic in the waves', () => {
     expect(orb!.position).not.toEqual([...CAPTURED_WAVE_SOLARFLARE.spawns[0]!]);
   });
 
-  it("leaves direct Sol's orbs as they were: refused by his rule, not flagged", () => {
+  it("flags Sol's orbs untargetable too, so no secondary or hop spends a slot on one", () => {
+    // createSolarflare flags every orb: Sol's validateAttack refusal alone would only force the hit
+    // to miss after an area secondary had already picked the orb (a slot and an RNG draw).
     const run = startRun(12, 7, {}, { solarflare: 1 });
     while (orbs(run).length === 0) step(run);
     const validate = run.encounter.getEngineRules().validateAttack!;
     for (const orb of orbs(run)) {
-      expect(orb.untargetable).toBeUndefined();
+      expect(orb.untargetable).toBe(true);
       expect(
         validate('range_arrow', orb.id, { tick: run.engine.currentTick, world: run.world, player: player(run) }),
       ).toBe(false);

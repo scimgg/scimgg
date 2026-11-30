@@ -9,8 +9,11 @@ import type { InfoBoxData } from '../../components/InfoBox/infoboxTypes';
 import type { EncounterSnapshot } from '../../core/encounters/snapshot';
 import { isSolHereditSnapshot } from '../../core/encounters/snapshot';
 import { getItemSpriteUrl } from '../../services/ItemSpriteService';
+import type { PracticeSessionState } from '../../types/practiceSession';
 import type { MechanicsConfig } from '../../types/simulation';
+import type { SolHereditEncounterCommand } from '../solHeredit/commands';
 import { colosseumRunSetupKey, colosseumSetupMechanics } from '../solHeredit/controls';
+import type { SolHereditPublicState } from '../solHeredit/snapshot';
 import {
   COLOSSEUM_MODIFIERS,
   type ColosseumModifierDefinition,
@@ -111,6 +114,15 @@ export function colosseumWaveText(wave: number): string {
 }
 
 /**
+ * Whether the run came through the waves: a start on waves 1-11, or any Retry, a Retry of wave 12
+ * included, whose start wave reads as a direct Sol start's. Only such a run has a wave setup
+ * (`runSetup`); a direct Sol start and older recordings have none.
+ */
+export function colosseumCameThroughWaves(state: Pick<SolHereditPublicState, 'runSetup'>): boolean {
+  return state.runSetup !== undefined;
+}
+
+/**
  * The setup this run was started with, as the key the setup control compares its saved choice against
  * (`colosseumRunSetupKey`). Read from the run, as the Inferno's `infernoRunStartedWith`, so closing and
  * reopening Practice cannot lose a change not yet applied. '' outside a Colosseum run.
@@ -141,14 +153,42 @@ export function colosseumCurrentSetup(snapshot: EncounterSnapshot): Partial<Mech
 }
 
 /**
+ * The session controls for the wave in progress, as the Inferno's (`infernoSession`): Retry (also
+ * Ctrl+R) goes back to the choice before the wave being fought, or the one the intermission leads into,
+ * where the player stands, with the modifiers owned before it; wave 12's leads on into Sol. Restart
+ * fight, beside it in Practice and the outcome dialogs, goes back to the setup's start wave. Offered by
+ * every run that came through the waves (a Retry of wave 12 starts on 12); a direct Sol start has
+ * nothing to retry that Restart fight does not.
+ * The encounter's `planPracticeRestart` owns what Retry does; this only words it.
+ */
+export function colosseumSession(
+  snapshot: EncounterSnapshot,
+  run: (command: SolHereditEncounterCommand) => void,
+): PracticeSessionState | null {
+  if (!isSolHereditSnapshot(snapshot) || !colosseumCameThroughWaves(snapshot.state)) return null;
+  const { wave } = colosseumRunState(snapshot.state);
+  const hint =
+    wave >= SOL_WAVE
+      ? `Go back to the choice before wave ${SOL_WAVE}, where you stand, with the modifiers you had before it. Sol Heredit follows as usual. Ctrl+R does the same.`
+      : `Start wave ${wave} again from its choice, where you stand, with the modifiers you had before it. Ctrl+R does the same.`;
+  return {
+    title: `Wave ${wave}`,
+    primary: {
+      label: `Retry wave ${wave}`,
+      hint: `${hint} Restart fight goes back to your start wave.`,
+      onClick: () => run({ encounter: 'sol_heredit', type: 'retry-wave' }),
+    },
+  };
+}
+
+/**
  * The run's wave as an infobox tile, for runs started before Sol: the one readout up in both
  * layouts without opening anything, and where the modifiers a later start picked are listed. A
  * direct Sol start publishes none, as before the waves existed.
  */
 export function colosseumWaveInfobox(snapshot: EncounterSnapshot): InfoBoxData | null {
-  if (!isSolHereditSnapshot(snapshot)) return null;
+  if (!isSolHereditSnapshot(snapshot) || !colosseumCameThroughWaves(snapshot.state)) return null;
   const run = colosseumRunState(snapshot.state);
-  if (run.startWave >= SOL_WAVE) return null;
   // The tiers in force (`state.modifiers`), which a choice joins only at its wave's start, in the
   // order they were picked.
   const inForce = snapshot.state.modifiers;

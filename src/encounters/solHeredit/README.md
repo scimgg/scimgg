@@ -101,7 +101,16 @@ both are `runStartMechanicsKeys`, so a recording keeps them. The run publishes t
 snapshot's `runSetup` (what it started with, and what the wave being fought spawned on), which
 Practice compares the saved setup against and the top chrome's Edit layout tool
 (`../colosseum/ColosseumLayoutTool.tsx`) copies; that tool's Start is the `go-to-wave` practice
-restart (`planPracticeRestart`). Their evidence and rules:
+restart (`planPracticeRestart`). The session's Retry (Ctrl+R; `colosseumSession` in
+`../colosseum/runChrome.ts`) is the `retry-wave` one: the current wave's modifier choice again where
+the player stands, owning the set owned before it, carried as the `colosseumRetry` run override (also a
+run-start key). A Retry of wave 12 is a wave run started on 12's choice that hands off to Sol as usual. One pure
+planner, `planColosseumOpening` in `controls.ts`, reads what a setup opens on (Sol's own stage or a
+choice, the wave, the configured and owned sets, the opening tile and facing), so the encounter's
+opening, its start position and facing, the fight-start countdown and the restarts agree. The
+configured set's source is the encounter's (`modifiersFollowSetup`, recorded with the run): the
+player's own set, or the start wave's default, resolved again at every opening. Restart fight keeps
+the tile too (`planRestartStart`). Their evidence and rules:
 
 - [Facts spec](../../../docs/encounters/fortis-colosseum-facts-spec.md): wave structure, spawns,
   NPCs and modifiers as captured, with sample counts and status.

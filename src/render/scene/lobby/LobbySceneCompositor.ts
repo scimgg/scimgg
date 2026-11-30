@@ -65,7 +65,7 @@ export class LobbySceneCompositor extends SceneCompositor {
 
     this.arenaRenderer.setTerrainHeights(this.npcInstanceManager.getTerrainHeights());
     this.arenaRenderer.setEffectFlags(ctx.options.encounterDebugFlags || {});
-    this.arenaRenderer.renderTo(queue);
+    this.arenaRenderer.renderTo(queue, viewport);
 
     queue.commands = queue.commands.filter((command) => {
       if (command.kind !== 'mesh3d') return true;

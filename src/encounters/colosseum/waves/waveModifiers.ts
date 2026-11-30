@@ -3,14 +3,21 @@ import type { EncounterContext, EnvironmentalDamage } from '../../../core/encoun
 import { emitEncounterVisual } from '../../../core/events/encounterVisual';
 import { isArenaFootprintWalkable } from '../../../core/npcMovementCollision';
 import type { Coordinate } from '../../../types/simulation';
-import { advanceBeeRespawn, beesDefinition, createBeeSwarms } from '../modifiers/bees';
+import {
+  advanceBeeRespawn,
+  BEE_JAR_LEAD_TICKS,
+  beeJarVisual,
+  beesDefinition,
+  createBeeSwarms,
+  drawBeeSpawnTiles,
+} from '../modifiers/bees';
 import type { ColosseumModifierState } from '../modifiers/rules';
 import { createSolarflare, SolarflareDamageState, solarflareDefinition } from '../modifiers/solarflare';
 import {
   advanceHealingTotem,
-  createHealingTotem,
   healingTotemDefinition,
   healingTotemSpawnTile,
+  spawnHealingTotem,
   TOTEMIC_HP_THRESHOLD,
 } from '../modifiers/totemic';
 import { isColosseumModifierActor } from '../modifiers/waveCleanup';
@@ -67,6 +74,8 @@ export class ColosseumWaveModifiers {
   private readonly beeRules = beesDefinition.register(undefined);
   private readonly solarflareDamage = new SolarflareDamageState();
   private beesDueTick: number | null = null;
+  /** The swarms' tiles, drawn as their jars are thrown at T0. */
+  private beeTiles: Coordinate[] | null = null;
   /** Fighters given their totem; a target never receives a second one (Run A, 54/54). */
   private readonly totemTargets = new Set<string>();
   private totemCount = 0;
@@ -82,16 +91,15 @@ export class ColosseumWaveModifiers {
     const tier = selection.solarflare;
     if (!tier) return;
     for (const [index, corners] of WAVE_SOLARFLARE_ROUTES.entries()) {
-      const orb = createSolarflare({
-        id: `colosseum_w${wave}_solarflare_${index}`,
-        corners,
-        tier,
-        spawnTick: ctx.tick,
-        firstStepTick: ctx.tick + WAVE_SOLARFLARE_FIRST_STEP_TICKS,
-      });
-      // Not an enemy: neither an attack nor a ricochet may pick it.
-      orb.untargetable = true;
-      ctx.spawnNpc(orb);
+      ctx.spawnNpc(
+        createSolarflare({
+          id: `colosseum_w${wave}_solarflare_${index}`,
+          corners,
+          tier,
+          spawnTick: ctx.tick,
+          firstStepTick: ctx.tick + WAVE_SOLARFLARE_FIRST_STEP_TICKS,
+        }),
+      );
     }
   }
 
@@ -136,28 +144,33 @@ export class ColosseumWaveModifiers {
         const tile = healingTotemSpawnTile(fighter, (candidate) => isArenaFootprintWalkable(candidate, 1));
         if (!tile) continue;
         this.totemTargets.add(fighter.id);
-        ctx.spawnNpc(
-          createHealingTotem({
-            id: `colosseum_w${this.wave}_totem_${this.totemCount++}`,
-            position: tile,
-            target: fighter,
-            healAmount: Math.floor(fighter.vitals.maxHp * WAVE_TOTEM_HEAL_FRACTION),
-            tick: ctx.tick,
-          }),
-        );
+        spawnHealingTotem(ctx, {
+          id: `colosseum_w${this.wave}_totem_${this.totemCount++}`,
+          position: tile,
+          target: fighter,
+          healAmount: Math.floor(fighter.vitals.maxHp * WAVE_TOTEM_HEAL_FRACTION),
+          tick: ctx.tick,
+        });
       }
     }
     for (const totem of ctx.world.getNpcs().filter(healingTotemDefinition.isActor)) advanceHealingTotem(totem, ctx);
     return damages;
   }
 
-  /** Post-tick: the wave's swarms, five ticks in. */
+  /** Post-tick: the swarms' jars at T0 (their tiles drawn then), and the swarms five ticks in. */
   processPostTick(ctx: EncounterContext, random: () => number): void {
-    if (this.beesDueTick === null || ctx.tick < this.beesDueTick) return;
-    this.beesDueTick = null;
+    if (this.beesDueTick === null) return;
     const tier = this.modifierState.selection.bees;
     if (!tier) return;
-    for (const bee of createBeeSwarms({ tier, tick: ctx.tick, idPrefix: `colosseum_w${this.wave}_bees`, random })) {
+    if (this.beeTiles === null && ctx.tick >= this.beesDueTick - BEE_JAR_LEAD_TICKS) {
+      this.beeTiles = drawBeeSpawnTiles(tier, random);
+      emitEncounterVisual(ctx.tickEvents, beeJarVisual(this.beeTiles));
+    }
+    if (ctx.tick < this.beesDueTick || this.beeTiles === null) return;
+    const tiles = this.beeTiles;
+    this.beesDueTick = null;
+    this.beeTiles = null;
+    for (const bee of createBeeSwarms({ tiles, tick: ctx.tick, idPrefix: `colosseum_w${this.wave}_bees` })) {
       ctx.spawnNpc(bee);
       emitEncounterVisual(ctx.tickEvents, {
         animations: [{ actorId: bee.id, clipId: 'spawn', delayCycles: 0 }],
@@ -175,5 +188,6 @@ export class ColosseumWaveModifiers {
     for (const npc of ctx.world.getNpcs().filter(isColosseumModifierActor)) ctx.despawnNpc(npc.id);
     this.solarflareDamage.reset();
     this.beesDueTick = null;
+    this.beeTiles = null;
   }
 }

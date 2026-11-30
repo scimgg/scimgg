@@ -7,7 +7,11 @@ import {
   setArenaConfig,
 } from '../../core/constants';
 import { zukWaveState } from '../../core/encounters/snapshot';
-import { ENGINE_RUN_BOOTSTRAP_VERSION, type EngineRunConfig } from '../../core/engineRunConfig';
+import {
+  ENGINE_RUN_BOOTSTRAP_VERSION,
+  type EngineRunBootstrap,
+  type EngineRunConfig,
+} from '../../core/engineRunConfig';
 import { ReplayRecorder } from '../../core/ReplayRecorder';
 import { ReplaySafetyError } from '../../core/replaySafety';
 import { ReplayTakeoverWork } from '../../core/replayTakeover';
@@ -21,6 +25,7 @@ import { createEmptyInventory } from '../../types/inventory';
 import { createDefaultStats } from '../../types/playerState';
 import { PrayerType } from '../../types/simulation';
 import { readActualZukSetCountdown } from '../../types/zukSetTimer';
+import { encounterReplayVersion } from '../catalog';
 import { encounterControlsForKind } from '../modules';
 import { encounterReplayChapters } from '../practiceChrome';
 import { encounterRegistry } from '../registry';
@@ -41,6 +46,16 @@ afterEach(() => {
   setArenaConfig(arenaConfig, allowUnboundedFallback);
   vi.restoreAllMocks();
 });
+
+/**
+ * `runConfig` re-labelled as a recording of `kind`, stamped with that kind's own epoch so the
+ * rebuild reaches the check under test rather than stopping at an epoch mismatch.
+ */
+function recordedAs(runConfig: EngineRunConfig, kind: string, seeds: Record<string, unknown>): EngineRunConfig {
+  const encounterVersion = encounterReplayVersion(kind);
+  if (!runConfig.bootstrap || encounterVersion === null) throw new TypeError(`Cannot record as ${kind}`);
+  return { ...runConfig, encounter: { kind, seeds }, bootstrap: { ...runConfig.bootstrap, encounterVersion } };
+}
 
 /** TzKal-Zuk is the Inferno's wave 69: a run practicing him starts there. */
 const ZUK_START = { infernoStartWave: '69' } as const;
@@ -239,10 +254,7 @@ describe('unified encounter setup', () => {
       collisionMap,
     };
     setArenaConfig(activeArena);
-    const recorded: EngineRunConfig = {
-      ...originalRunConfig,
-      encounter: { kind: 'inferno', seeds },
-    };
+    const recorded = recordedAs(originalRunConfig, 'inferno', seeds);
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const rebuilt = createSimulationEngineFromRunConfig(recorded, null);
@@ -261,14 +273,29 @@ describe('unified encounter setup', () => {
     expect(isWalkableTile(29, 36)).toBe(false);
   });
 
+  it.each([
+    {},
+    { encounterSeed: 'x' },
+    { encounterSeed: -1 },
+    { encounterSeed: 7, extra: 1 },
+  ])('cannot rebuild a recorded Zulrah run whose seed record is malformed %j', (seeds) => {
+    const recorded = newRun({
+      encounterConfig: { kind: 'zulrah', mechanics: { infiniteHealth: true } },
+    }).getRunConfig();
+    expect(recorded.encounter.seeds).toEqual({ encounterSeed: expect.any(Number) });
+    expect(createSimulationEngineFromRunConfig(recorded, null)?.getRunConfig().encounter.seeds).toEqual(
+      recorded.encounter.seeds,
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(createSimulationEngineFromRunConfig({ ...recorded, encounter: { kind: 'zulrah', seeds } }, null)).toBeNull();
+  });
+
   it('refuses a recorded Zuk run whose bootstrap carries unsupported constructor options', () => {
     const source = newRun().getRunConfig();
     if (!source.bootstrap) throw new TypeError('Expected a recorded bootstrap');
-    const recorded: EngineRunConfig = {
-      ...source,
-      encounter: { kind: 'inferno', seeds: { runSeed: 7 } },
-      bootstrap: { ...source.bootstrap, encounterConfig: { shieldDirection: 'west' } },
-    };
+    const withOptions = { ...source, bootstrap: { ...source.bootstrap, encounterConfig: { shieldDirection: 'west' } } };
+    const recorded = recordedAs(withOptions, 'inferno', { runSeed: 7 });
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     expect(createSimulationEngineFromRunConfig(recorded, null)).toBeNull();
@@ -439,11 +466,10 @@ describe('createSimulationEngineFromRunConfig', () => {
     expect(work.getStats()).toEqual({ actions: 1, ticks: 1, npcTicks: 2, spawns: 2 });
   });
 
-  // 15: before the one poison counter; 16: before the Fortis Colosseum waves.
-  it.each([15, 16])('keeps a version-%i recording playable but refuses its takeover', (version) => {
+  it('keeps a version-15 recording (before the one poison counter) playable but refuses its takeover', () => {
     const original = newRun();
     const config = original.getRunConfig();
-    expect(config.bootstrap?.version).toBe(17);
+    expect(config.bootstrap?.version).toBe(ENGINE_RUN_BOOTSTRAP_VERSION);
     const recorder = new ReplayRecorder();
     const position = original.getState().playerPosition;
     recorder.startRun(config);
@@ -456,12 +482,96 @@ describe('createSimulationEngineFromRunConfig', () => {
     expect(reconstructReplayPrefix(config, frames, 6, null)).not.toBeNull();
     if (!config.bootstrap) throw new Error('Missing bootstrap');
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const recorded: EngineRunConfig = { ...config, bootstrap: { ...config.bootstrap, version } };
+    const { encounterVersion: _encounterVersion, ...opening } = config.bootstrap;
+    const recorded15: EngineRunConfig = { ...config, bootstrap: { ...opening, version: 15 } };
 
     // Playback needs only the frames, which are untouched; takeover is refused.
     expect(frames).toHaveLength(7);
-    expect(createSimulationEngineFromRunConfig(recorded, null)).toBeNull();
-    expect(reconstructReplayPrefix(recorded, frames, 6, null)).toBeNull();
+    expect(createSimulationEngineFromRunConfig(recorded15, null)).toBeNull();
+    expect(reconstructReplayPrefix(recorded15, frames, 6, null)).toBeNull();
+  });
+
+  describe('replay epochs', () => {
+    /** Records `ticks` idle ticks of `original` under `runConfig`, then exports and reloads them. */
+    function reloadedRecording(original: ReturnType<typeof newRun>, runConfig: EngineRunConfig, ticks: number) {
+      const recorder = new ReplayRecorder();
+      const position = original.getState().playerPosition;
+      recorder.startRun(runConfig);
+      recorder.recordFrame(0, position, original.getState(), []);
+      for (let tick = 1; tick <= ticks; tick++) {
+        original.advanceTick(position);
+        recorder.recordFrame(tick, position, original.getState(), original.getLastTickEvents());
+      }
+      const reloaded = new ReplayRecorder();
+      reloaded.load(structuredClone(recorder.exportData()));
+      const reloadedConfig = reloaded.getRunConfig();
+      if (!reloadedConfig) throw new Error('Expected a reloaded run config');
+      return { reloaded, runConfig: reloadedConfig };
+    }
+
+    function version16(runConfig: EngineRunConfig): EngineRunConfig {
+      if (!runConfig.bootstrap) throw new Error('Missing bootstrap');
+      // Literally what a version-16 engine wrote: the shared version and no encounter epoch.
+      const { encounterVersion: _encounterVersion, ...opening } = runConfig.bootstrap;
+      return { ...runConfig, bootstrap: { ...opening, version: 16 } };
+    }
+
+    it.each([
+      'yama_p3',
+      'yama_p3_divine',
+    ])('plays a version-16 %s recording back without takeover and exports it unchanged', (kind) => {
+      // Version 16 spans the recoil ring change (#9), which shipped without a bump, so the same
+      // number covers recordings from before and after it: none can be taken over.
+      const original = newRun({ encounterConfig: { kind, mechanics: { infiniteHealth: true } } });
+      const recorded16 = version16(original.getRunConfig());
+
+      const { reloaded, runConfig } = reloadedRecording(original, recorded16, 6);
+
+      expect(reloaded.getReconstructionFrames()).toHaveLength(7);
+      expect(createSimulationEngineFromRunConfig(runConfig, null)).toBeNull();
+      expect(reconstructReplayPrefix(runConfig, reloaded.getReconstructionFrames(), 6, null)).toBeNull();
+      // Loading never restamps a recording as current: it is exported with the pair it was made under.
+      expect(reloaded.exportData().runConfig?.bootstrap).toEqual(recorded16.bootstrap);
+      expect(reloaded.exportData().runConfig?.bootstrap).not.toHaveProperty('encounterVersion');
+    });
+
+    it("keeps a current recording's engine and encounter epochs through export and reload", () => {
+      const original = newRun();
+      const recorded = original.getRunConfig();
+
+      const { reloaded, runConfig } = reloadedRecording(original, recorded, 3);
+
+      expect(runConfig.bootstrap?.version).toBe(ENGINE_RUN_BOOTSTRAP_VERSION);
+      expect(runConfig.bootstrap?.encounterVersion).toBe(recorded.bootstrap?.encounterVersion);
+      expect(reconstructReplayPrefix(runConfig, reloaded.getReconstructionFrames(), 3, null)).not.toBeNull();
+    });
+
+    it.each<[string, (bootstrap: EngineRunBootstrap) => EngineRunBootstrap]>([
+      [
+        'another encounter epoch',
+        (bootstrap) => {
+          if (bootstrap.encounterVersion === undefined) throw new Error('Missing encounter epoch');
+          return { ...bootstrap, encounterVersion: bootstrap.encounterVersion + 1 };
+        },
+      ],
+      ['another engine epoch', (bootstrap) => ({ ...bootstrap, version: ENGINE_RUN_BOOTSTRAP_VERSION + 1 })],
+      [
+        'no encounter epoch on the current engine epoch',
+        ({ encounterVersion: _encounterVersion, ...bootstrap }) => bootstrap,
+      ],
+    ])('keeps a recording under %s playable but refuses its takeover', (_label, change) => {
+      const original = newRun();
+      const config = original.getRunConfig();
+      if (!config.bootstrap) throw new Error('Missing bootstrap');
+      const recorded: EngineRunConfig = { ...config, bootstrap: change(config.bootstrap) };
+
+      const { reloaded, runConfig } = reloadedRecording(original, recorded, 3);
+
+      // Playback needs only the frames; the epochs gate takeover alone.
+      expect(reloaded.getReconstructionFrames()).toHaveLength(4);
+      expect(createSimulationEngineFromRunConfig(runConfig, null)).toBeNull();
+      expect(reconstructReplayPrefix(runConfig, reloaded.getReconstructionFrames(), 3, null)).toBeNull();
+    });
   });
 
   it('lands a live encounter command on the same tick when the replay rebuilds it', () => {

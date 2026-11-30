@@ -234,6 +234,36 @@ describe('Venator bow ricochet', () => {
     ]);
   });
 
+  it("judges a kill at launch by the target's hit cap, so a capped arrow does not count as lethal", () => {
+    const weakness = { formulaStats: { ...STATS, alwaysMaximumPlayerHitStyles: ['range' as const] } };
+    const { shooter } = fixture([]);
+    const maximum = projectFirstPartyPlayerAttack({
+      player: shooter,
+      target: npc('probe', [10, 10], weakness),
+      formulaStyle: 'ranged',
+      resources: { kind: 'ammo', source: 'equipped', ammoId: DRAGON_ARROW },
+      attackSpeedTicks: 4,
+      delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 2 },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      manualCast: false,
+      isSpecialAttack: false,
+      standardAccuracyMode: 'single_roll',
+      lookupItemStats: () => ARROW_STATS,
+    })?.maxHit;
+    if (maximum === undefined || maximum <= 10) throw new Error('Expected a planned max hit over 10');
+    const { fire: fireCapped } = fixture([
+      // Uncapped, the max-hit arrow would kill it; Zulrah's style cap turns any hit over 10 into 5-10.
+      npc('primary', [10, 10], {
+        ...weakness,
+        vitals: { hp: maximum, maxHp: maximum },
+        incomingHitCap: { above: 10, min: 5, max: 10 },
+      }),
+      npc('second', [11, 10]),
+    ]);
+
+    expect(fireCapped()).toMatchObject({ ricochets: [{ targetId: 'second' }, { targetId: 'primary' }] });
+  });
+
   it('never bounces to an NPC the encounter refuses to let the player attack', () => {
     const { deps, fire } = fixture([npc('primary', [10, 10]), npc('crystal', [11, 10]), npc('second', [10, 11])]);
     deps.encounterRules = { validateAttack: (_kind, targetId) => (targetId === 'crystal' ? false : null) };

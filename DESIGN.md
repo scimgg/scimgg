@@ -463,6 +463,15 @@ Selected modifiers read as compact two-column identities: the modifier artwork l
 
 The selected contract is a full-width warm choice row, with its name prominent and Change at the trailing edge. Its catalog uses the framed choices when revealed; canonical terms remain plain text beneath it. Short-landscape item pickers separate held-item context from search and results across two columns, using the same opaque material and restrained controls as the portrait picker.
 
+### Colosseum modifier choice
+
+The between-waves choice is in-fight chrome, not a modal: a compact panel hanging from the top of the scene, clear of the player in the middle and of the launcher column, on the opaque pane material with a raised header and footer. The header reads as one line: the wave in heading ink, then what came before it in muted ink, with a quiet chevron that hides it.
+
+- **Three tiles, one line of detail.** The offered modifiers are equal tiles in one row, the artwork above the name with its tier numeral in accent ink, using the configurer's single-choice recipe (structure edge on hover, the accent edge and quiet brass well once chosen). As in the game's own interface, one detail line below names and describes whichever tile the mouse is on, else the chosen one, with "Up from" in muted ink for an upgrade. The line keeps the height of its longest candidate, so moving between tiles never moves Continue. Touch follows the tapped choice instead.
+- **"Choose another" is secondary.** A narrow dashed tile closing the row shows how many more the run accepts; opened, they appear as small icon-and-numeral chips under the tiles, named through the same detail line. Wave 1 has no such tile.
+- **Owned modifiers are reference, not controls.** They sit in the footer before Continue, after a muted "Owned" label, as unframed icons with their tier numerals in body ink on the raised footer surface, with no pointer cursor and no pressed or selected look, so they never read as part of the choice above. The one the detail line is describing (under the mouse, or last touched) takes a quiet fill, never the accent.
+- **Hidden, it rolls up in place** to a strip the panel's width and one header tall: the wave, then the chosen modifier's icon and name, or the accent prompt to choose one, a down chevron, and Continue once there is a choice. Mobile uses the same structure at touch size, with Hide as a labeled control at the footer's start so the header stays one text line.
+
 ### Modal family
 
 Ordinary dialogs are compact framed windows with native title-size headings, not display banners. Boss identities retain the display face. Dark navigation areas contrast with warm reading areas; raised headers establish the frame without overpowering the task. Training uses a narrow course column beside curriculum and lesson content. Its selected rows use restrained structural edges and inset fills, with small framed metadata beside the lesson. Encounter contracts place their actions beside the terms. Rewards remain canvas sprites, not decorative badges.

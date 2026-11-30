@@ -19,6 +19,12 @@ export type SolHereditEncounterCommand =
    * the save has not reached the engine by the time the restart is planned.
    */
   | { readonly encounter: 'sol_heredit'; readonly type: 'go-to-wave'; readonly wave: number }
+  /**
+   * The session's Retry (also Ctrl+R), a practice restart like `go-to-wave`: the wave being fought,
+   * or the one the intermission leads into, again, with the modifiers owned going into it, where the
+   * player stands; Sol from his own start.
+   */
+  | { readonly encounter: 'sol_heredit'; readonly type: 'retry-wave' }
   | { readonly encounter: 'sol_heredit'; readonly type: 'spawn-crystal' }
   | { readonly encounter: 'sol_heredit'; readonly type: 'trigger-grapple' }
   | { readonly encounter: 'sol_heredit'; readonly type: 'trigger-triple' }

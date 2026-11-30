@@ -177,6 +177,37 @@ The registry test checks every descriptor's credits: at least one person across 
 names trimmed and not empty, valid GitHub usernames, and no GitHub account listed twice. Display
 names may repeat, since two people can share one.
 
+## Adding a tile pack
+
+Tile packs are the RuneLite ground-marker layouts a player can switch on from the Tile Markers
+plugin. They all live in [`src/data/tilePackPresets.ts`](./src/data/tilePackPresets.ts):
+
+1. Declare a `TilePackPreset` constant and add it to its encounter's list (`YAMA_P3_PRESETS`,
+   `ZUK_PRESETS`), or pass it to `registerPresets` for an encounter that has none yet.
+2. Fill in its fields:
+   - `id`: unique and permanent. Saved pack toggles are keyed by it, so never rename one.
+   - `name` and `description`: what the player sees in the pack list. American spelling, no
+     em-dashes.
+   - `encounterKind`: the encounter it belongs to. A contract variant shows its parent's packs.
+   - `markers`: one `rl(x, y, '#AARRGGBB', label?, fillOpacity?)` per tile, taking RuneLite's
+     alpha-first color as exported. For an arena inside one map square, `x` and `y` are RuneLite's
+     `regionX` and `regionY`; [`tilePackIO.ts`](./src/util/tilePackIO.ts) explains arenas that span
+     several. Recolor onto the shared `C` palette or keep the author's colors.
+   - `link` (optional): where a player can see the method, such as a video or guide.
+   - `defaultActive` (optional) turns the pack on for players who have never toggled it; `hidden`
+     keeps a tutorial-owned pack out of the list.
+3. Attribute it in a comment above the constant: the pack's name, its author as the source credits
+   them, and the source URL (the video, paste or export, or a repository pinned to a commit). Packs
+   copied from a licensed repository also follow the [source rules](#source-rules), and Wiki packs
+   are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+
+The "tile pack catalog" tests in
+[`src/data/__tests__/tilePackPresets.test.ts`](./src/data/__tests__/tilePackPresets.test.ts) check
+every pack without any change: a unique id, a registered encounter, valid colors and opacities, and
+one marker per tile. [`copyStyle.test.ts`](./src/__tests__/copyStyle.test.ts) checks its name and
+description. Add a test of your own only for something the pack relies on, such as a fill or a
+label order.
+
 ## Pull requests
 
 - For a new or changed mechanic, or any copied third-party code, open an issue with your evidence
@@ -184,6 +215,8 @@ names may repeat, since two people can share one.
 - Keep each pull request to one change, and say where its numbers came from. The evidence standard
   above applies to every mechanic.
 - Update the encounter's facts, open questions and policy notes in the same pull request.
+- If the change can alter what a recording's inputs reconstruct, bump its replay version as
+  [Replay compatibility](./docs/agent-reference.md#replay-compatibility) describes.
 - Run the checks listed under [Building an encounter](#building-an-encounter) and say which you ran.
 - To review or try someone else's pull request, run it in the [sandbox](./docs/sandbox.md)
   (`./dev-sandbox --pr N`, `./dev-sandbox test --pr N`) rather than checking it out and running it

@@ -51,7 +51,8 @@ generic damage sound.) Only player-owned hitsplats emit these, one sound per spl
 |---|---|---|
 | `DAMAGE_ME` (16), value > 0 | one of **518 / 519 / 520 / 521** | uniform random |
 | `BLOCK_ME` (12), value 0 | **511** | see below |
-| `DAMAGE_MAX_ME_CYAN` (44), `POISON` (65), `DOOM` (73), `BURN` (74) | none | silent in every capture |
+| `DAMAGE_MAX_ME_CYAN` (44), `POISON` (65), `BURN` (74) | none | silent in every capture |
+| `DOOM` (73) | **8025** | the Colosseum's Doom modifier, §7 |
 | any hitsplat on an NPC | none | — |
 
 **The damage set is the body type**: the recording player (16 captures, body type A) always emits
@@ -331,16 +332,67 @@ only within ~13 tiles in the captures (nibbler deaths at 13–17 tiles are silen
 them without a distance cutoff. Nibbler zero hits carried 597 on few of their 10 captured ticks; the rule
 still plays it, as for every Inferno hit.
 
-## 7. Deliberately silent
+## 7. Fortis Colosseum
+
+Live in [`solHereditAudioRules.ts`](../../src/audio/solHereditAudioRules.ts), which plays for waves 1–11
+and Sol. All seven Colosseum captures, same two-sided method: **A** =
+`colosseum-waves-1-12-damage-trials-solarflare3-volatility3-bees1-totemic-doom1-death-packet-data.txt`,
+**B** = `colosseum-waves-bees-death(no-sol)-packet-data-1.txt`, **C** = `colosseum-no-sol-packet-data.txt`,
+**K**, **M**, **N**, **L** = `colosseum-sol-heredit-packet-data.txt`, `-2`, `-long-fight-packet-data-3`
+and `-solar-flare-doom-volatility-packet-data.txt`. "Positional" is `sound_area`, the rest bare
+`synth_sound`s, heard anywhere in the arena. The wave enemies' cache frame sounds carry only 4–7 tiles
+(5 for the colossi and Manticore), so their server sounds are what the player hears from afar.
+
+| Owner | Sound | Shape | Evidence |
+|---|---|---|---|
+| Javelin colossus throw | 8348 `delay` = the spear's `endtime` (90) | | C:1562; 261/370 throws, nothing tells the silent ones apart, so every throw plays |
+| Javelin artillery warning / blast | 8356 on T+3 / 8352 | blast positional, range 15, at the blast tile | C:1560 / C:1563; 73/73, 72/72 |
+| Shockwave colossus | 5774 `delay` = the projectile's `endtime` | | C:2414; 63/63 |
+| Manticore throw | **8382**, no delay, on the throw tick only | | A:1178; 191/191 throws, none for orbs 2 and 3, at box distance 1–10 |
+| Manticore orb landing unprotected | **8370**, with the orb's impact graphic on the player | | A:1703, C:2018, B:3179; 3/3, never on a prayed orb |
+| Manticore death | **599** on the death sequence's tick | | A:1218; 26/26; no other species has a death synth |
+| Serpent shaman Water Surge | **8339** `delay` = the projectile's `endtime` (= the impact graphic's) | | C:1459; 185/185 accurate casts, 0/56 inaccurate |
+| Warband seer Fire Blast | **7961** with the projectile | | C:1645; 27/27, four of them sent without the cast sequence |
+| Hit on a shaman, jaguar or warbander / Manticore / javelin colossus | **513** / **600** / **8353** | positional, range 10, at the footprint centre (SW + 1 for 3×3) | one per NPC per tick, when that tick's first splat on it deals damage: 1,199/1,206 NPC-ticks; a tick that opens on a 0 sounds only 119/315, so it stays silent (A:869 opens 0, 16, 2: silent) |
+| Hit on Sol, a minotaur or the shockwave colossus | `sound_area id=-1` | | nothing to play |
+| Volatility explosion | **7970** tier I, **7992** tiers II–III | positional, range 8, at the explosion graphic | 36/36 (A:2662 tier I, A:3575 tier II; Sol: M:7790 7970, N:5842 and L:8521 7992) |
+| Bees! jars | **8016**, **7974** `delay=123`, **7983** `delay=143` | positional, range 15, at the arena centre (world 1824, 3104) | 5/5 wave starts with Bees (B:2361), once however many jars fly |
+| Doom point | **8025** per Doom splat on the player | | A:3259; 56/56 (A, C, K, M) |
+| Intermission Continue accepted | 8010 | | A:832; 32/32 |
+| Sol: molten sand, beam fire, beam warning | 8053 + 10046; 8230 positional range 20; 8253 + 8213 | | the rules' comments (K:4023, K:4077, K:4029) |
+| Reward chest | 7971 `delay=10`, 7998 `delay=45` | positional, range 15, at the chest | 4/4 chest adds (K:4230) |
+
+The hit and death sounds come from `colosseum_npc_hit` (`SolHereditEncounter.onPlayerAttackResolved`)
+and `colosseum_npc_death` (the Manticore's `onDeathAnimation`), both in
+[`soundEvents.ts`](../../src/npcs/colosseum/soundEvents.ts); the rules pick the id by NPC type. The
+other cues are the visuals the mechanic already emits. The bee jar set waits on the jar projectile
+(2708), which the waves do not yet throw. The hit range is 10 in A and B and 9 in C, the oldest
+capture; the newer 10 is used. The `size` field some `sound_area`s carry (6 for Volatility, 15 for
+the jars, 20 for the beams) is not modelled; attenuation reads `range` only.
+
+**Not wired:** the reward chest's pair. The sim adds no chest, and its add follows Sol's removal by 0
+ticks in K and 2 in M, N and L.
+
+**Frame sounds** for every captured Colosseum clip and graphic are in `extracted-frame-sounds.json`
+except four the sim does not draw yet: the jaguar's defend (seq 10848, 513 range 8), Sol's arena jump
+and landing (10876, 10877) and the Doom death graphic on the player (spotanim 2711, seq 10819).
+Declaring one and re-running `scripts/extract-frame-sounds.ts` is all they need. No captured loc
+animation (fences 10872, chest 10825, 10816, hot sand 10814) has frame sounds and no captured loc has
+an ambient sound. No wave start, wave end or fence sound is sent.
+
+## 8. Deliberately silent
 
 Every remaining id in the 255-id inventory belongs to something outside the simulation: the Arceuus
 thrall's cast/impact (211/212) and resurrect (5063/5054), fire walls and the stepping-stone approach
 (10215, 2461), the Inferno captures' remaining player-spell ids (104–106, 170/171), Vardorvis
-(7139, 7078, 7145, 7109), the Leviathan (7028–7051) and
-Colosseum waves (8348 javelin, 8382 manticore, 5774 shockwave, 8339 serpent mager). When one of
-those is added, its ids are here.
+(7139, 7078, 7145, 7109) and the Leviathan (7028–7051). When one of those is added, its ids are
+here. The Colosseum captures add only player-side ids outside its rules: weapon, prayer, equip,
+potion and hitsplat sounds (§1–§3), the gear block sets 2841–2845, potion-timer warnings (4195
+divine expiring, 3120 venom resistance expiring, 1792 and 3424 timers ending, 2607 a potion effect ending),
+the combat-style switch 3284 with 2241/2244, the gravestone (2237) and a drop (2739), plus the Civitas
+gladiators' 2500/2548/2562 (`sound_area` range 5) seen in the lobby after the player's death (A:5309).
 
-## 8. Uncaptured lookups
+## 9. Uncaptured lookups
 
 For sounds no capture covers, consult
 [`SoundEffectID.java`](https://github.com/runelite/runelite/blob/ced4c4aba7a3cb7cace42e1f0c25a5f79b7faef2/runelite-api/src/main/java/net/runelite/api/SoundEffectID.java)

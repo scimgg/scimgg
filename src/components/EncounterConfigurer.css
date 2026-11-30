@@ -1235,7 +1235,9 @@
   .encounter-panel-header-badges {
     display: flex;
   }
-  .encounter-panel-header .encounter-description {
+  /* The compact header keeps to the encounter's name. The picker's blurb, a step before, carries
+     the beta note on a phone. */
+  .encounter-panel-header :is(.encounter-description, .encounter-beta-note) {
     display: none;
   }
 

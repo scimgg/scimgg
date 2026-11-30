@@ -1,8 +1,10 @@
 import { getFormulaStyle } from '../../../core/combat/weaponCombatData';
 import type { EncounterModifierSelection, EncounterModifierTier } from '../../../core/encounters/encounterFactory';
 import type { EncounterEngineRules, EncounterHookEffect } from '../../../core/encounters/types';
+import type { EncounterVisualBatch } from '../../../core/events/encounterVisual';
 import { CHAT_HIGHLIGHT_COLORS } from '../../../core/events/gameMessages';
 import type { OverheadTextSegment } from '../../../core/events/types';
+import { COLOSSEUM_SPOTANIMS } from '../../../npcs/colosseum/constants';
 import { JAVELIN_ARTILLERY_SOURCE } from '../../../npcs/colosseum/javelinColossus';
 import { findWeaponCategoryKey, resolveActiveSpell } from '../../../types/attackStyles';
 import type { MechanicsConfig } from '../../../types/simulation';
@@ -23,6 +25,27 @@ function doomMessage(stacks: number, lethalStacks: number): readonly OverheadTex
     { text: ' of ' },
     { text: 'doom!', color: CHAT_HIGHLIGHT_COLORS.red },
   ];
+}
+
+/**
+ * The scorpion's sting on the player with each Doom point: spotanim 2712, `delay=1`, height 60, on the point's
+ * tick: 52 of the 55 Doom-splat ticks in A, C, K and N (A 30, C 20, K 1, N 4; N is
+ * colosseum-sol-heredit-packet-data-2.txt); the other three (A:5148, C:1816,
+ * C:1969) show the player's own bow launch 2289 in its slot instead, and C:1652's two points show one.
+ */
+function doomImpact(playerId: string): EncounterVisualBatch {
+  return {
+    animations: [],
+    projectiles: [],
+    graphics: [
+      {
+        spotAnimId: COLOSSEUM_SPOTANIMS.doomImpact,
+        target: { kind: 'attached', actorId: playerId },
+        delayCycles: 1,
+        height: 60,
+      },
+    ],
+  };
 }
 
 /**
@@ -141,7 +164,7 @@ export class ColosseumModifierState {
         : {}),
       ...(doom || blasphemy
         ? ({
-            onPlayerDamageTaken: (info) => {
+            onPlayerDamageTaken: (info, ctx) => {
               // Simulator policy, capture UNVERIFIED: poison/venom pulses neither add Doom nor drain prayer.
               if (info.effectiveDamage <= 0 || info.damageOverTime) return null;
               const effect: EncounterHookEffect = {};
@@ -156,6 +179,7 @@ export class ColosseumModifierState {
                 const lethalStacks = [15, 10, 5][doom - 1]!;
                 effect.playerHitsplats = [{ amount: this.doomStacks, hitsplatType: 'doom' }];
                 effect.gameMessage = doomMessage(this.doomStacks, lethalStacks);
+                effect.visual = doomImpact(ctx.player.id);
                 if (this.doomStacks >= lethalStacks && !this.mechanics.infiniteHealth) effect.fail = 'Doom';
               }
               // A:4985/5005/5030: full five-damage groups, then multiply by tier (36->21, 33->18, 44->24).

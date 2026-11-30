@@ -367,6 +367,8 @@ interface EncounterLoadoutSectionProps {
   onEditingChange?: (editing: boolean) => void;
   encounterKind: string;
   presetsKey: string;
+  /** The preset section the encounter's setup opens by default (`LoadoutPicker.defaultOpenSection`). */
+  defaultPresetSection?: string;
   appearance: PlayerAppearance;
   stats: PlayerStats;
   encounterEquipment: PlayerEquipment;
@@ -396,6 +398,7 @@ interface EncounterLoadoutSectionProps {
 
 export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = ({
   presetsKey,
+  defaultPresetSection,
   appearance,
   stats,
   encounterEquipment,
@@ -1288,6 +1291,7 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
       <LoadoutPicker
         label="Loadout"
         presetsExpanded={presetsOpen}
+        defaultOpenSection={defaultPresetSection}
         selectedKey={displayedSelectedPresetKey}
         selectedLabel={selectedLabel}
         labelActions={

@@ -10,13 +10,15 @@ import {
 import { CLIENT_TICK_MS } from '../npc/animationTypes';
 import { EncounterCueIndex } from './encounterCueIndex';
 import { ReplayActorHistory } from './replayActorHistory';
+import type { ReplayEffectContextFrame } from './replayEffectContext';
 import { describePlayerPrimaries, type PlayerPrimaryClip, type PlayerPrimaryCue } from './replayPrimaryCues';
 import { type PrimaryCue, ReplayPrimaryIndex } from './replayPrimaryIndex';
 
 export type ReplayEffectDestination = { readonly cycle: number; readonly throughFrameIndex: number };
 /** An encounter's own reading of a history, fed each frame once, in order, by the index's append pass. */
 export interface ReplayFrameReader {
-  append(frame: ReplayDisplayFrame, frameIndex: number): void;
+  /** A negative `frameIndex` is a clip's opening context frame (`ReplayDisplayFrame.effectContext`). */
+  append(frame: ReplayDisplayFrame | ReplayEffectContextFrame, frameIndex: number): void;
 }
 type Entry<Value> = {
   readonly frameIndex: number;
@@ -79,16 +81,22 @@ export class ReplayEffectIndex {
     readonly frames: readonly ReplayDisplayFrame[],
     readonly encounter?: ReplayFrameReader,
   ) {
+    // A clip's hidden opening context precedes visible frame 0 at negative indexes, sharing its
+    // absolute cue times.
+    const openingContext = frames[0]?.effectContext?.length ?? 0;
+    this.indexedLength = openingContext === 0 ? 0 : -openingContext;
     this.extend();
   }
 
   extend(): void {
+    const context = this.frames[0]?.effectContext ?? [];
     for (; this.indexedLength < this.frames.length; this.indexedLength++) {
-      const source = this.frames[this.indexedLength];
+      const source =
+        this.indexedLength < 0 ? context[this.indexedLength + context.length] : this.frames[this.indexedLength];
       // Each frame's events are read once, however many indexes consume them.
       const frame = { state: source.state, events: source.events };
       this.cues.append(frame, this.indexedLength);
-      this.actors.append(frame, this.indexedLength);
+      this.actors.append(frame, this.indexedLength, 'throughTick' in source ? source.throughTick : undefined);
       this.encounter?.append(source, this.indexedLength);
       const presentActorIds = new Set<string>();
       for (const npc of frame.state.npcs) {

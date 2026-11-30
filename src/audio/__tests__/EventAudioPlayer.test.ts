@@ -6,12 +6,15 @@ import type { SoundRules } from '../EventAudioPlayer';
 import { EventAudioPlayer, pass, play, silent } from '../EventAudioPlayer';
 
 describe('EventAudioPlayer', () => {
-  let mockAudioEngine: { play: ReturnType<typeof vi.fn>; preloadSounds: ReturnType<typeof vi.fn> };
+  let mockAudioEngine: {
+    play: ReturnType<typeof vi.fn>;
+    warmSounds: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(() => {
     mockAudioEngine = {
       play: vi.fn(),
-      preloadSounds: vi.fn().mockResolvedValue(undefined),
+      warmSounds: vi.fn(),
     };
   });
 
@@ -411,19 +414,17 @@ describe('EventAudioPlayer', () => {
     });
   });
 
-  describe('preload', () => {
-    it('preloads all sound IDs from rules', async () => {
-      const player = createPlayer({
-        actor_died: { resolve: 157 },
-        attack_started: { resolve: () => pass, preloadIds: [2727] },
-      });
+  describe('warm', () => {
+    it('warms the dispatching rules first, then every rule set, then the extra ids, without waiting', () => {
+      const scene: SoundRules = { attack_started: { resolve: () => pass, preloadIds: [2727] } };
+      const other: SoundRules = { actor_died: { resolve: 157 } };
+      const player = createPlayer(other, scene);
+      player.setDispatchRules([scene]);
 
-      await player.preload();
-
-      expect(mockAudioEngine.preloadSounds).toHaveBeenCalledTimes(1);
-      const preloadedIds = mockAudioEngine.preloadSounds.mock.calls[0][0] as number[];
-      expect(preloadedIds).toContain(157);
-      expect(preloadedIds).toContain(2727);
+      expect(player.getDispatchSoundIds()).toEqual([2727]);
+      expect(player.warm([9000])).toBeUndefined();
+      expect(mockAudioEngine.warmSounds).toHaveBeenCalledTimes(1);
+      expect(mockAudioEngine.warmSounds.mock.calls[0][0]).toEqual([2727, 157, 2727, 9000]);
     });
   });
 
