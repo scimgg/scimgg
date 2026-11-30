@@ -37,11 +37,16 @@ export function cacheSoundBufferLoader(cache: SoundEffectCache): SoundBufferLoad
       missingIndexWarned = true;
       return null;
     }
-    return renderBuffer(index, soundId);
+    return renderCacheSound(index, soundId);
   };
 }
 
-function renderBuffer(index: CacheIndex, soundId: number): AudioBuffer | null {
+/**
+ * Renders one sound from the sound-effect index (group = sound id, the synth patch in file 0) into
+ * a mono `AudioBuffer` at the synth's rate, which any context can play. A missing group or a
+ * malformed or silent patch returns `null`, with a warning.
+ */
+export function renderCacheSound(index: CacheIndex, soundId: number): AudioBuffer | null {
   try {
     const file = index.archiveExists(soundId) ? index.getFile(soundId, 0) : undefined;
     if (!file) {

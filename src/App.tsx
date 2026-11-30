@@ -2780,6 +2780,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
           modelLoader={modelLoader}
           animationSystem={animationSystem}
           textureLoader={textureLoader}
+          soundEffectCache={cacheManagerRef.current}
+          masterVolume={masterVolume}
         />
 
         <QuickSearch
