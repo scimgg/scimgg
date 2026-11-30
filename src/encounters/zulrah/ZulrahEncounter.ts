@@ -473,7 +473,8 @@ export class ZulrahEncounter implements Encounter {
     const zulrah = ctx.world.getNpc(this.phase.actorId);
     if (zulrah) {
       zulrah.hidden = true;
-      submergeNpc(zulrah, ctx.tick + ZULRAH_UNDERWATER_TICKS + ZULRAH_EMERGE_TICKS + 1);
+      // Until it surfaces; `surfaceNextForm` lifts this and the attack lock covers the emerge.
+      submergeNpc(zulrah, ctx.tick + ZULRAH_UNDERWATER_TICKS);
     }
     this.phase.stage = 'submerged';
     this.phase.stageEndTick = ctx.tick + ZULRAH_UNDERWATER_TICKS;

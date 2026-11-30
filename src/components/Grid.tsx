@@ -269,11 +269,10 @@ export function getSceneBuilderLifecycleKey(encounterKind: string, sceneLoadId =
  * a locked NPC stays clickable.
  */
 function primaryNpcForFallbackPick(
-  npcs: readonly NpcSnapshot[],
+  npc: NpcSnapshot | undefined,
   tick: number,
   plugins: NpcHidingPlugins,
 ): NpcSnapshot | null {
-  const npc = npcs.find((candidate) => candidate.role === 'boss') ?? npcs[0];
   if (!npc || npc.hidden || !isNpcStandingAt(npc, tick * 30) || !isNpcTargetable(npc, tick)) return null;
   return isNpcModelHidden(npc, plugins, PLAYER_ACTOR_ID) ? null : npc;
 }
@@ -2074,14 +2073,11 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     minimapRef.current?.setCameraYaw(0);
   }, []);
 
-  const primaryNpcActorId = simulationState.npcs.find((n) => n.role === 'boss')?.id ?? simulationState.npcs[0]?.id;
+  const primaryNpc = simulationState.npcs.find((n) => n.role === 'boss') ?? simulationState.npcs[0];
+  const primaryNpcActorId = primaryNpc?.id;
   const npcHidingPlugins = useMemo(() => ({ entityHider, tzhaarHpTracker }), [entityHider, tzhaarHpTracker]);
   // The one primary-NPC verdict both model-less fallbacks share: the coarse ray box and the no-ray menu.
-  const fallbackPrimaryNpc = primaryNpcForFallbackPick(
-    simulationState.npcs,
-    simulationState.currentTick,
-    npcHidingPlugins,
-  );
+  const fallbackPrimaryNpc = primaryNpcForFallbackPick(primaryNpc, simulationState.currentTick, npcHidingPlugins);
 
   const resolveNpcActor = useCallback(
     (rawActorId: string): { actorId: string; npcTypeId: number; position: Coordinate } | null => {
