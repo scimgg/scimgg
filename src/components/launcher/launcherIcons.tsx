@@ -190,8 +190,8 @@ export const LAUNCHER_GLYPHS = {
       '.###############.',
     ],
   },
-  // 12x12: the client's own close X (window_close_button's brown and red X): a heavy three-pixel
-  // diagonal pair, tapered to two at the tips.
+  // 12x12: a redraw of the client's close X (window_close_button's brown and red X, sprites 539 and
+  // 541 at 24x23): a heavy three-pixel diagonal pair, tapered to two at the tips.
   close: {
     origin: [2, 2],
     rows: [
