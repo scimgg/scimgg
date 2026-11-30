@@ -173,7 +173,7 @@ describe('resolveRunBootstrap', () => {
     ),
   )('records %s under the epoch of its base encounter %s', (kind, _base, replayVersion) => {
     expect(encounterReplayVersion(kind)).toBe(replayVersion);
-    const runConfig = { ...validRunConfig(), encounter: { kind, seeds: {} } };
+    const runConfig = recordedAs(kind);
     expect(resolveRunBootstrap(runConfig)).not.toBeNull();
     // Any other epoch of the same fight is a different fight.
     const bumped = { ...runConfig, bootstrap: { ...currentBootstrap(runConfig), encounterVersion: replayVersion + 1 } };
@@ -184,8 +184,9 @@ describe('resolveRunBootstrap', () => {
     // Given: the same run written before its encounter's epoch was bumped (or after, by a newer build).
     const runConfig = validRunConfig();
     const current = currentBootstrap(runConfig);
+    const other = { ...current, encounterVersion: currentEncounterVersion(current) + 1 };
 
-    expect(resolveRunBootstrap({ ...runConfig, bootstrap: { ...current, encounterVersion: 2 } })).toBeNull();
+    expect(resolveRunBootstrap({ ...runConfig, bootstrap: other })).toBeNull();
     expect(resolveRunBootstrap(runConfig)).toEqual(runConfig.bootstrap);
   });
 
@@ -216,19 +217,20 @@ describe('resolveRunBootstrap', () => {
   });
 
   it('refuses only the bumped encounter, its variants with it, when one encounter epoch moves on', () => {
-    // Given: recordings made at Yama's and the lobby's epoch 1; then Yama's epoch is bumped.
-    const yama = validRunConfig();
-    const contract = { ...validRunConfig(), encounter: { kind: 'yama_p3_divine', seeds: {} } };
-    const lobby = { ...validRunConfig(), encounter: { kind: 'lobby', seeds: {} } };
+    // Given: recordings made at Yama's and the lobby's current epochs; then Yama's epoch is bumped.
+    const yama = recordedAs('yama_p3');
+    const contract = recordedAs('yama_p3_divine');
+    const lobby = recordedAs('lobby');
+    const yamaEpoch = currentEncounterVersion(currentBootstrap(yama));
     bumpedEpoch.kind = 'yama_p3';
 
     // Then: Yama's and its contracts' recordings lose takeover, the lobby's keep it, and new Yama
-    // recordings are written at epoch 2.
+    // recordings are written at the next epoch.
     expect(resolveRunBootstrap(yama)).toBeNull();
     expect(resolveRunBootstrap(contract)).toBeNull();
     expect(resolveRunBootstrap(lobby)).not.toBeNull();
     const rerecorded = validRunConfig();
-    expect(rerecorded.bootstrap?.encounterVersion).toBe(2);
+    expect(rerecorded.bootstrap?.encounterVersion).toBe(yamaEpoch + 1);
     expect(resolveRunBootstrap(rerecorded)).not.toBeNull();
   });
 });
@@ -236,4 +238,24 @@ describe('resolveRunBootstrap', () => {
 function currentBootstrap(runConfig: EngineRunConfig): EngineRunBootstrap {
   if (!runConfig.bootstrap) throw new TypeError('Expected a bootstrap');
   return runConfig.bootstrap;
+}
+
+function currentEncounterVersion(bootstrap: EngineRunBootstrap): number {
+  if (bootstrap.encounterVersion === undefined) throw new TypeError('Expected an encounter epoch');
+  return bootstrap.encounterVersion;
+}
+
+/**
+ * A current recording of `kind`, stamped with that kind's own epoch: the opening is Yama's, but
+ * nothing here may assume another encounter shares Yama's epoch.
+ */
+function recordedAs(kind: string): EngineRunConfig {
+  const encounterVersion = encounterReplayVersion(kind);
+  if (encounterVersion === null) throw new TypeError(`${kind} has no replay epoch`);
+  const runConfig = validRunConfig();
+  return {
+    ...runConfig,
+    encounter: { kind, seeds: {} },
+    bootstrap: { ...currentBootstrap(runConfig), encounterVersion },
+  };
 }

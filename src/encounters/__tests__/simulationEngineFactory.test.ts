@@ -25,6 +25,7 @@ import { createEmptyInventory } from '../../types/inventory';
 import { createDefaultStats } from '../../types/playerState';
 import { PrayerType } from '../../types/simulation';
 import { readActualZukSetCountdown } from '../../types/zukSetTimer';
+import { encounterReplayVersion } from '../catalog';
 import { encounterControlsForKind } from '../modules';
 import { encounterReplayChapters } from '../practiceChrome';
 import { encounterRegistry } from '../registry';
@@ -45,6 +46,16 @@ afterEach(() => {
   setArenaConfig(arenaConfig, allowUnboundedFallback);
   vi.restoreAllMocks();
 });
+
+/**
+ * `runConfig` re-labelled as a recording of `kind`, stamped with that kind's own epoch so the
+ * rebuild reaches the check under test rather than stopping at an epoch mismatch.
+ */
+function recordedAs(runConfig: EngineRunConfig, kind: string, seeds: Record<string, unknown>): EngineRunConfig {
+  const encounterVersion = encounterReplayVersion(kind);
+  if (!runConfig.bootstrap || encounterVersion === null) throw new TypeError(`Cannot record as ${kind}`);
+  return { ...runConfig, encounter: { kind, seeds }, bootstrap: { ...runConfig.bootstrap, encounterVersion } };
+}
 
 /** TzKal-Zuk is the Inferno's wave 69: a run practicing him starts there. */
 const ZUK_START = { infernoStartWave: '69' } as const;
@@ -243,10 +254,7 @@ describe('unified encounter setup', () => {
       collisionMap,
     };
     setArenaConfig(activeArena);
-    const recorded: EngineRunConfig = {
-      ...originalRunConfig,
-      encounter: { kind: 'inferno', seeds },
-    };
+    const recorded = recordedAs(originalRunConfig, 'inferno', seeds);
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const rebuilt = createSimulationEngineFromRunConfig(recorded, null);
@@ -286,11 +294,8 @@ describe('unified encounter setup', () => {
   it('refuses a recorded Zuk run whose bootstrap carries unsupported constructor options', () => {
     const source = newRun().getRunConfig();
     if (!source.bootstrap) throw new TypeError('Expected a recorded bootstrap');
-    const recorded: EngineRunConfig = {
-      ...source,
-      encounter: { kind: 'inferno', seeds: { runSeed: 7 } },
-      bootstrap: { ...source.bootstrap, encounterConfig: { shieldDirection: 'west' } },
-    };
+    const withOptions = { ...source, bootstrap: { ...source.bootstrap, encounterConfig: { shieldDirection: 'west' } } };
+    const recorded = recordedAs(withOptions, 'inferno', { runSeed: 7 });
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     expect(createSimulationEngineFromRunConfig(recorded, null)).toBeNull();
@@ -542,7 +547,13 @@ describe('createSimulationEngineFromRunConfig', () => {
     });
 
     it.each<[string, (bootstrap: EngineRunBootstrap) => EngineRunBootstrap]>([
-      ['another encounter epoch', (bootstrap) => ({ ...bootstrap, encounterVersion: 2 })],
+      [
+        'another encounter epoch',
+        (bootstrap) => {
+          if (bootstrap.encounterVersion === undefined) throw new Error('Missing encounter epoch');
+          return { ...bootstrap, encounterVersion: bootstrap.encounterVersion + 1 };
+        },
+      ],
       ['another engine epoch', (bootstrap) => ({ ...bootstrap, version: ENGINE_RUN_BOOTSTRAP_VERSION + 1 })],
       [
         'no encounter epoch on the current engine epoch',
