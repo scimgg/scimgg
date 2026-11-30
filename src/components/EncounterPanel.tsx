@@ -27,6 +27,7 @@ import type { PlayerConfig } from '../types/player';
 import type { PlayerStats } from '../types/playerState';
 import type { SetupContextControls } from '../types/setupContext';
 import { BossPortrait } from './BossPortrait';
+import { ReportIssues } from './CommunityLinks';
 import { EncounterCredits } from './EncounterCredits';
 import { EncounterLoadoutSection } from './EncounterLoadoutSection';
 import { selectPlayerToggles, selectSetupToggles } from './EncounterPanel.helpers';
@@ -314,6 +315,11 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               <EncounterCredits key={baseEncounterKind ?? encounterKind} credits={credits} frameRef={cardRef} />
             )}
             <p className="encounter-description">{description}</p>
+            {isWorkInProgress && (
+              <p className="encounter-beta-note">
+                <ReportIssues />
+              </p>
+            )}
           </div>
           <CloseButton {...sheet.close} onClick={onClose} aria-label="Close" />
         </header>

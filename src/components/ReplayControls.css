@@ -77,6 +77,15 @@
   min-width: min(320px, calc(96vw / var(--overlay-scale, 1) - 2px), calc(var(--transport-room, 322px) - 2px));
 }
 
+.replay-bar--trimming {
+  box-sizing: border-box;
+  width: min(520px, calc((100vw - 16px) / var(--overlay-scale, 1)), var(--transport-room, 520px));
+  min-width: 0;
+  padding: 0;
+  animation: none;
+  color: var(--color-text-body);
+}
+
 .replay-seek-row {
   padding: 6px var(--replay-inset) 0;
 }
@@ -562,6 +571,12 @@
   border-left: var(--unscaled-px, 1px) solid var(--color-border);
 }
 
+.replay-bar--trimming .replay-utilities {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .replay-bar--compact .replay-actions {
   /* Tighter than the row's 5px group gap. At 6px the actions spread wider than the gap that is
      supposed to separate them from the tick readout, so four controls read as four islands
@@ -631,6 +646,13 @@
 
 .replay-takeover-wrap > button:disabled {
   pointer-events: none;
+}
+
+/* A mid-fight clip can never be resumed, so the control is struck through rather than only
+   dimmed: the viewer reads "not available" at a glance, without having to hover. */
+.replay-action--takeover-struck {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
 }
 
 .replay-cursor-toggle {
@@ -780,6 +802,44 @@
   text-shadow: 1px 1px 0 #000;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.replay-watch-only {
+  font-family: "RuneScape Plain 12", sans-serif;
+  color: var(--color-secondary);
+  line-height: 20px;
+  text-shadow: none;
+}
+
+.replay-action:is(.replay-action--clip, .replay-action--export) {
+  gap: 4px;
+}
+
+.replay-action--export {
+  background: var(--primary-dim);
+  color: var(--color-accent-text);
+  border: var(--unscaled-px, 1px) solid var(--color-secondary);
+}
+
+.replay-action--export:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  color: var(--color-primary-hover);
+  border-color: var(--color-primary);
+}
+
+.replay-bar--trimming .replay-controls-row {
+  border-top: var(--unscaled-px, 1px) solid var(--color-border);
+  padding: calc(6px + var(--border-give, 0px)) 10px 6px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+@media (pointer: coarse) {
+  .replay-bar--trimming .replay-btn,
+  .replay-bar--trimming .replay-action,
+  .replay-bar--trimming .replay-cursor-toggle {
+    min-height: 44px;
+  }
 }
 
 .replay-more-toggle {

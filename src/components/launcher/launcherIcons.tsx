@@ -3,7 +3,7 @@ import type React from 'react';
 /**
  * The launcher icons ("Glyph 12"): three bars (Menu), a bullseye (Practice), a bolt (Actions),
  * horizontal sliders (Modifiers) and a rewind (Replay), plus the sidebar headers' magnifier (Search), keyboard and close X,
- * drawn from bitmaps (`#` is ink). The row shows them together in its icon form;
+ * and the Discord and GitHub marks of the community links, drawn from bitmaps (`#` is ink). The row shows them together in its icon form;
  * in its labeled form every launcher is its label.
  *
  * Monochrome, like the labels they stand in for: crisp rects in the button's current color over
@@ -190,8 +190,8 @@ export const LAUNCHER_GLYPHS = {
       '.###############.',
     ],
   },
-  // 12x12: the client's own close X (window_close_button's brown and red X): a heavy three-pixel
-  // diagonal pair, tapered to two at the tips.
+  // 12x12: a redraw of the client's close X (window_close_button's brown and red X, sprites 539 and
+  // 541 at 24x23): a heavy three-pixel diagonal pair, tapered to two at the tips.
   close: {
     origin: [2, 2],
     rows: [
@@ -207,6 +207,50 @@ export const LAUNCHER_GLYPHS = {
       '.###....###.',
       '###......###',
       '##........##',
+    ],
+  },
+  // The community links' marks (CommunityLinks.tsx), beside Plugins and in the sidebar and Mobile
+  // headers. They match the set by weight rather than by style: solid ink weighs more than an
+  // outline of the same box, so the solid Discord mark is drawn smaller than the line icons.
+
+  // 15x11: the Discord mark, thresholded from the official logo's coverage at this size: ear tips
+  // over a shallow dip, a head that widens to the cheeks, 2x2 eyes with a 3px bridge between them
+  // (set wider, the face stops reading as Discord's), and the two feet below the jaw with the open
+  // curve between them. Odd wide: one pixel more on the right and below. Discord's trademark, used
+  // only for the link; see THIRD_PARTY_NOTICES.md.
+  discord: {
+    origin: [0, 2],
+    rows: [
+      '...###...###...',
+      '..###########..',
+      '.#############.',
+      '.#############.',
+      '.#############.',
+      '####..###..####',
+      '####..###..####',
+      '###############',
+      '###############',
+      '.###.......###.',
+      '..##.......##..',
+    ],
+  },
+  // 13x13, thresholded from Simple Icons' CC0 GitHub mark; see scripts/vendoredNotices.ts.
+  github: {
+    origin: [1, 1],
+    rows: [
+      '.....###.....',
+      '...#######...',
+      '..#########..',
+      '.##.......##.',
+      '###.......###',
+      '###.......###',
+      '##.........##',
+      '###.......###',
+      '###.......###',
+      '.#.##...####.',
+      '.##.....####.',
+      '..###...###..',
+      '....#...#....',
     ],
   },
 } as const satisfies Record<string, LauncherGlyphData>;

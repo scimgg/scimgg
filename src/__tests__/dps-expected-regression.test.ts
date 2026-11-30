@@ -11,6 +11,13 @@ import type { CacheInfo } from '../rs/cache/CacheInfo';
 import { ObjType } from '../rs/config/objtype/ObjType';
 import { DummyTypeLoader } from '../rs/config/TypeLoader';
 import { createEmptyCombatSupplies } from '../types/encounterLoadout';
+import {
+  PARAM_ATTACK_CRUSH,
+  PARAM_ATTACK_SLASH,
+  PARAM_ATTACK_SPEED,
+  PARAM_ATTACK_STAB,
+  PARAM_MELEE_STRENGTH,
+} from '../types/equipmentStats';
 import type { Coordinate } from '../types/simulation';
 
 const PLAYER_POS: Coordinate = [31, 33];
@@ -24,6 +31,30 @@ const TEST_CACHE_INFO: CacheInfo = {
   size: 0,
 };
 
+const INQUISITORS_MACE = 24417;
+
+/** The dummy loader's items carry no params, so the mace takes its combat stats from here. */
+class MaceObjTypeLoader extends DummyTypeLoader<ObjType> {
+  constructor() {
+    super(TEST_CACHE_INFO, ObjType);
+  }
+
+  override load(id: number): ObjType {
+    const obj = super.load(id);
+    if (id === INQUISITORS_MACE) {
+      // The Inquisitor's mace's bonuses in the pinned cache (2772).
+      obj.params = new Map([
+        [PARAM_ATTACK_STAB, 52],
+        [PARAM_ATTACK_SLASH, -4],
+        [PARAM_ATTACK_CRUSH, 102],
+        [PARAM_MELEE_STRENGTH, 96],
+        [PARAM_ATTACK_SPEED, 4],
+      ]);
+    }
+    return obj;
+  }
+}
+
 class FinalWaveFormulaEncounter extends YamaEncounter {
   override createNpcs(playerStart: Coordinate) {
     const npcs = super.createNpcs(playerStart);
@@ -36,7 +67,7 @@ function createEngine(weaponId: number, contract?: YamaContractConfig): Simulati
   const engine = new SimulationEngine({
     encounter: contract === undefined ? new YamaEncounter() : new YamaEncounter(contract),
     startPos: PLAYER_POS,
-    objTypeLoader: new DummyTypeLoader(TEST_CACHE_INFO, ObjType),
+    objTypeLoader: new MaceObjTypeLoader(),
   });
 
   engine.setMechanicsConfig({
@@ -90,7 +121,11 @@ function getPlayerHits(engine: SimulationEngine) {
 
 describe('expected DPS regression', () => {
   it('expectedHit is non-zero for melee weapon attacks', () => {
-    const engine = createEngine(24417);
+    const engine = createEngine(INQUISITORS_MACE);
+    // Strength 99 on Pummel (Aggressive, +3): effective strength 99 + 3 + 8 = 110, and a max hit
+    // of floor((110 × (96 + 64) + 320) / 640) = 28 (OSRS Wiki, Damage per second/Melee). A mace
+    // with no strength bonus would hit 11 at most.
+    expect(engine.getAdjustedTheoreticalDps()?.maxHit).toBeGreaterThanOrEqual(28);
     advanceTicks(engine, 20);
 
     const hits = getPlayerHits(engine);
@@ -292,7 +327,7 @@ describe('expected DPS regression', () => {
 
   it.each([
     { style: 'magic', weaponId: 29594 },
-    { style: 'melee', weaponId: 24417 },
+    { style: 'melee', weaponId: INQUISITORS_MACE },
   ])('projects full $style accuracy on a void flare, in every contract', ({ weaponId }) => {
     const projectAccuracy = (contract?: YamaContractConfig) => {
       const engine = createEngine(weaponId, contract);

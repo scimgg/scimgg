@@ -13,7 +13,6 @@ describe('yamaAudioRules', () => {
   beforeEach(() => {
     mockAudioEngine = Object.assign(new AudioEngine(), {
       play: vi.fn(),
-      preloadSounds: vi.fn().mockResolvedValue(undefined),
     });
   });
 

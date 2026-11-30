@@ -25,7 +25,6 @@ const C = {
   DANGER: '#CCFF6B35', // Hot orange — danger zones, no-fly areas
   SAFE: '#CC00BFA5', // Teal — safe tiles, landing spots
   CYCLE: '#CCFFAB00', // Warm gold — primary numbered cycle tiles
-  SPECIAL: '#CCFF4081', // Hot pink — special mechanic tiles (orb handling, transition tiles)
   WAVE: '#CC9B59B6', // Soft purple — wave dodge, early wave positions
   REFERENCE: '#9990A4AE', // Muted gray — faint reference/reset markers
 } as const;
@@ -102,8 +101,13 @@ const YAMA_DONOFLY: TilePackPreset = {
 };
 
 /**
- * "Gnomonofly" — Extended Monofly for solo, by Gnomonkey & Monoatomix, recolored onto `C`.
+ * "Gnomonofly" — Extended Monofly for solo, by Gnomonkey & Monoatomix.
  * Source: https://pastebin.com/MynMZqR9, demonstrated in the `link` video.
+ *
+ * Recolored onto `C`, except the jelly and orb tiles: the guide names those by
+ * color ("green jelly tile", "blue tiles"), so they keep the export's green and
+ * blue. The export's three tiles in the map square to the west (region 5789,
+ * plane 2) lie outside the arena and are left out.
  */
 const YAMA_GNOMONOFLY: TilePackPreset = {
   id: 'yama_p3_gnomonofly',
@@ -120,15 +124,15 @@ const YAMA_GNOMONOFLY: TilePackPreset = {
     rl(29, 33, C.CYCLE, '4'),
     rl(25, 31, C.CYCLE, '5'),
     // Jelly tile: transition between orb and cycle
-    rl(37, 34, C.SPECIAL, 'jelly'),
+    rl(37, 34, '#FF00FF43', 'jelly'),
     // Early wave tiles
     rl(30, 35, C.WAVE),
     rl(32, 35, C.WAVE),
     // Orb handling tiles
-    rl(32, 36, C.SPECIAL, '1'),
-    rl(32, 37, C.SPECIAL, '2'),
-    rl(30, 33, C.SPECIAL, '3 wait and ember here'),
-    rl(26, 28, C.SPECIAL, 'After 3rd ember'),
+    rl(32, 36, '#FF00FAFF', '1'),
+    rl(32, 37, '#FF00FAFF', '2'),
+    rl(30, 33, '#FF00FAFF', '3 wait and ember here'),
+    rl(26, 28, '#FF00FAFF', 'After 3rd ember'),
     rl(30, 37, C.REFERENCE), // Return tile
   ],
 };
@@ -137,9 +141,12 @@ const YAMA_GNOMONOFLY: TilePackPreset = {
 const GODFLY_FILL = 0.2;
 
 /**
- * "Godfly" — RedEyeJedi's Phase 3 method. Source: the `link` video.
+ * "Godfly" — RedEyeJedi's Phase 3 method.
+ * Source: https://pastebin.com/AXCGF6EW, linked from the `link` video's description.
+ * The pack carries all 30 of the export's tiles in the arena's map square (region
+ * 6045); the export's five tiles in the square to the west (region 5789) are left out.
  *
- * The one pack kept in its author's own colors rather than remapped onto `C`.
+ * Kept wholly in its author's colors rather than remapped onto `C`.
  * Godfly is entirely white and encodes its hierarchy in RuneLite border alpha
  * instead of hue — a transparent `#00FFFFFF` for the lane it walks, a faint
  * `#19FFFFFF` for the reference tiles. Every entry in `C` is opaque, so
@@ -180,7 +187,7 @@ const YAMA_GODFLY: TilePackPreset = {
     rl(30, 39, '#00FFFFFF', undefined, GODFLY_FILL),
     rl(30, 40, '#00FFFFFF', undefined, GODFLY_FILL),
     // This tile and the last two, (2, 47) and (2, 48), come from the author's export and lie
-    // outside the fight arena. They are kept so the pack reproduces the export.
+    // outside the fight arena. They are kept so the pack reproduces the export's arena square.
     rl(57, 46, '#00FFFFFF', undefined, GODFLY_FILL),
 
     rl(30, 33, '#19FFFFFF', undefined, GODFLY_FILL),

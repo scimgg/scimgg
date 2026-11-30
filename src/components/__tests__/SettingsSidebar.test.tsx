@@ -165,7 +165,40 @@ describe('SettingsSidebar title and credits', () => {
     const actions = Array.from(header?.querySelectorAll('.panel-header-icons > :is(a, button)') ?? [], (el) =>
       el.getAttribute('aria-label'),
     );
-    expect(actions).toEqual(['Search settings and plugins', 'Keyboard shortcuts', 'Close Settings']);
+    expect(actions).toEqual([
+      'Search settings and plugins',
+      'Join the Scim.GG Discord',
+      'View the Scim.GG source on GitHub',
+      'Keyboard shortcuts',
+      'Close Settings',
+    ]);
+  });
+
+  it('links Discord and GitHub after Search, in new tabs and without taking game-key focus', () => {
+    renderSidebar();
+    const discord = screen.getByRole('link', { name: 'Join the Scim.GG Discord' });
+    const github = screen.getByRole('link', { name: 'View the Scim.GG source on GitHub' });
+    expect(github.previousElementSibling).toBe(discord);
+    expect(discord).toHaveAttribute('href', 'https://discord.gg/ScjNrusYeD');
+    expect(github).toHaveAttribute('href', 'https://github.com/scimgg/scimgg');
+    for (const link of [discord, github]) {
+      expect(link).toHaveClass('panel-header-action');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveAttribute('tabindex', '-1');
+      expect(link.querySelector('svg')).not.toBeNull();
+      expect(fireEvent.mouseDown(link)).toBe(false);
+    }
+  });
+
+  it.each([
+    ['Join the Scim.GG Discord', 'Discord'],
+    ['View the Scim.GG source on GitHub', 'GitHub'],
+  ])('instantly names the header link %s on pointer hover', async (name, hint) => {
+    renderSidebar();
+    const control = screen.getByRole('link', { name });
+    fireEvent.pointerEnter(control, { pointerType: 'mouse' });
+    expect(await waitFor(() => screen.getByRole('tooltip'))).toHaveTextContent(hint);
   });
 });
 
@@ -287,6 +320,8 @@ describe('SettingsSidebar header on a phone', () => {
     // On the title's own row, so the header stays one row on a phone held sideways.
     expect(container.querySelector('.panel-title-row')?.contains(badge)).toBe(true);
     expect(screen.getByRole('button', { name: 'About Mobile preferences' })).toBeTruthy();
+    // The community links are in the Mobile Menu instead, leaving the narrow header room for the badge.
+    expect(container.querySelector('.panel-header a')).toBeNull();
   });
 
   it('says why Keybinds cannot open there, in place, instead of navigating', () => {

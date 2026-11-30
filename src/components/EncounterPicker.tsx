@@ -9,6 +9,7 @@ import type {
 import type { EncounterVariant } from '../core/encounters/types';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { hasTutorialsForEncounter } from '../tutorial/content';
+import { ReportIssues } from './CommunityLinks';
 import { EncounterCredits } from './EncounterCredits';
 import {
   type EncounterPresentation,
@@ -397,7 +398,18 @@ export function EncounterPicker({
                   </div>
                   <EncounterCredits key={selectedBoss.kind} credits={selectedBoss.credits} frameRef={detailRef} />
                   {presentation.tagline && <span className="picker-hero-tag">{presentation.tagline}</span>}
-                  {presentation.blurb && <p>{presentation.blurb}</p>}
+                  {(presentation.blurb || selectedBoss.isWorkInProgress) && (
+                    /* One paragraph, so the note adds no gap to the hero column. */
+                    <p>
+                      {presentation.blurb}
+                      {selectedBoss.isWorkInProgress && (
+                        <>
+                          {presentation.blurb && ' '}
+                          <ReportIssues />
+                        </>
+                      )}
+                    </p>
+                  )}
                   {showTrain && (
                     /* One action, not a block. The callout that lived here ran 94px
                        tall inside a 190px hero column — half the hero — and its

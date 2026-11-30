@@ -26,7 +26,7 @@ export interface ProjectedClick {
   readonly y: number;
   /**
    * A finger made this click (see `ReplayClickMarker.touch`). Absent for a mouse, and wherever
-   * the recording does not carry it.
+   * the recording does not carry it, such as a clip's opening clicks.
    */
   readonly touch?: true;
 }
@@ -77,6 +77,19 @@ export function projectActiveClicks(track: ReplayCursorTrack, playheadMs: number
   const clicks = track.clicks;
 
   const active: ProjectedClick[] = [];
+  // A clip's clicks from before its start, still animating at its first instant.
+  for (const [index, click] of (track.openingClicks ?? []).entries()) {
+    const elapsedMs = click.elapsedMs + playheadMs;
+    const durationMs = getReplayClickDurationMs(click.type);
+    if (elapsedMs < 0 || elapsedMs >= durationMs) continue;
+    active.push({
+      ...click,
+      key: `opening-click:${index}`,
+      occurrence: -index - 1,
+      elapsedMs,
+      progress: elapsedMs / durationMs,
+    });
+  }
   for (
     let occurrence = firstAtOrAfter(clicks, playheadMs - MAX_CLICK_DURATION_MS);
     occurrence < clicks.length;

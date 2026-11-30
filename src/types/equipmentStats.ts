@@ -89,11 +89,6 @@ export function createEmptyStats(): EquipmentStats {
 }
 
 const EQUIPMENT_STAT_OVERRIDES: Readonly<Record<number, Partial<EquipmentStats>>> = {
-  24417: { attackCrush: 102, meleeStrength: 96 },
-  // Blade of Saeldor and its (c), whose colors inherit through the family base: +100 slash and
-  // +93 strength since the 22 July 2026 rebalance (/w/Blade_of_Saeldor); the cache has 94/89.
-  23995: { attackSlash: 100, meleeStrength: 93 },
-  24551: { attackSlash: 100, meleeStrength: 93 },
   27679: { attackSpeed: 5 },
   28951: { attackRanged: 18, rangedStrength: 3 },
   29031: {

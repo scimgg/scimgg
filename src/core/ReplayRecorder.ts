@@ -1,5 +1,6 @@
 import type { GamePanelTab } from '../hooks/keybindStore';
 import type { ReplayClickType } from '../input/replayClickFeedback';
+import type { ReplayEffectContextFrame } from '../render/core/replayEffectContext';
 import { freshReplayCapture, type ReplayCapture, type ReplayCaptureLimits } from '../replay/format/capture';
 import { MAX_REPLAY_FRAME_TIMING_MS } from '../replay/format/limits';
 import { type Coordinate, type DamageHistoryEntry, OSRS_TICK_MS, type SimulationState } from '../types/simulation';
@@ -122,7 +123,7 @@ interface LiveClockAnchor {
 }
 
 export type ReplayDisplayFrame = Readonly<
-  Pick<ReplayFrame, 'state' | 'events' | 'dpsProjection' | 'startMs' | 'timing'>
+  Pick<ReplayFrame, 'state' | 'events' | 'dpsProjection' | 'effectContext' | 'startMs' | 'timing'>
 >;
 
 /** Where an unadvanced fresh run actually starts; see {@link ReplayRecorder.finalizeUnadvancedStart}. */
@@ -134,6 +135,11 @@ export interface ReplayOpeningPosition {
 }
 
 export interface ReplayFrame {
+  /**
+   * A clip's first frame only: the effect-relevant history before the cut (see
+   * `ReplayEffectContextFrame`), so projectiles, graphics and actors already in flight there play on.
+   */
+  readonly effectContext?: readonly ReplayEffectContextFrame[];
   tick: number;
   input: Coordinate;
   state: SimulationState;
@@ -193,6 +199,28 @@ export interface ReplayCursorTrack {
   readonly samples: readonly ReplayCursorSample[];
   readonly clicks: readonly ReplayClickMarker[];
   readonly presentationSamples?: readonly ReplayPresentationSample[];
+  /** A clip's clicks from before its start, still animating at its first instant. */
+  readonly openingClicks?: ReplayClip['openingClicks'];
+}
+
+/** A click made before a clip's start, `elapsedMs` into its animation at the clip's first instant. */
+export interface ReplayOpeningClick {
+  readonly type: ReplayClickType;
+  readonly x: number;
+  readonly y: number;
+  readonly elapsedMs: number;
+}
+
+/**
+ * A recording cut from a longer one. Its frames, tracks and capture are already rebased to the
+ * cut; this records what the cut itself changed.
+ */
+export interface ReplayClip {
+  /** Index of the first frame in the original recording, cumulative across re-clips. Only 0 keeps the run's start, so only 0 can be taken over. */
+  readonly sourceStartFrame: number;
+  /** Playback ends at the final included frame boundary; click tails do not extend it. */
+  readonly durationMs: number;
+  readonly openingClicks?: readonly ReplayOpeningClick[];
 }
 
 export interface ReplayViewportSample {
@@ -218,6 +246,8 @@ export interface ReplayRecorderData {
   /** Absent when the run started without a marker snapshot, or the snapshot exceeded the capture budget. */
   readonly overlays?: ReplayOverlays;
   readonly capture: ReplayCapture;
+  /** Present when the recording is a clip of a longer one. */
+  readonly clip?: ReplayClip;
 }
 
 export interface ReplayRecorderOptions {
@@ -316,6 +346,7 @@ export class ReplayRecorder {
   private overlays: ReplayOverlays | null = null;
   /** Frame 0 is still the untouched opening of a run started here; see {@link finalizeUnadvancedStart}. */
   private openingFinalizable = false;
+  private clip: ReplayClip | null = null;
 
   /**
    * `overlays` is taken HERE rather than left to the change-driven presentation
@@ -323,6 +354,7 @@ export class ReplayRecorder {
    * would otherwise never produce one.
    */
   startRun(runConfig: EngineRunConfig, overlays?: ReplayOverlays): void {
+    this.clip = null;
     this.frames = [];
     this.pendingActions = [];
     this.cursorSamples = [];
@@ -426,12 +458,16 @@ export class ReplayRecorder {
    * clock the resumed run is about to advance on. Rebasing to zero instead would put the branch
    * behind its own retained prefix and break the ascending-`tMs` invariant the replay schema
    * enforces.
+   *
+   * A mid-run clip ({@link isMidRunClip}) has no run start to resume from, so it refuses, as an
+   * out-of-range frame does; a clip that keeps its run start forks back into a whole run.
    */
   forkAt(frameIndex: number, nowMs = performance.now()): void {
-    if (frameIndex < 0 || frameIndex >= this.frames.length) return;
+    if (frameIndex < 0 || frameIndex >= this.frames.length || this.isMidRunClip()) return;
     this.openingFinalizable = false;
     const boundaryMs = frameStartMs(this.frames, frameIndex);
     const retained = this.frames[frameIndex];
+    this.clip = null;
 
     this.frames = this.frames.slice(0, frameIndex + 1);
     this.cursorSamples = this.cursorSamples.filter((sample) => sample.tMs <= boundaryMs);
@@ -873,6 +909,7 @@ export class ReplayRecorder {
         samples: this.cursorSamples,
         clicks: this.cursorClicks,
         presentationSamples: this.presentationSamples,
+        ...(this.clip?.openingClicks ? { openingClicks: this.clip.openingClicks } : {}),
       };
     }
     return this.cursorTrackCache;
@@ -1028,6 +1065,15 @@ export class ReplayRecorder {
     return this.engineRunConfig;
   }
 
+  getClip(): ReplayClip | null {
+    return this.clip;
+  }
+
+  /** Whether this is a clip cut after its run's start: watch-only, as it cannot be resumed or forked. */
+  isMidRunClip(): boolean {
+    return (this.clip?.sourceStartFrame ?? 0) > 0;
+  }
+
   exportData(): ReplayRecorderData {
     return structuredClone({
       frames: this.frames,
@@ -1040,22 +1086,24 @@ export class ReplayRecorder {
       damageHistory: this.cumulativeDamageHistory,
       runConfig: this.engineRunConfig,
       capture: this.getCapture(),
+      ...(this.clip === null ? {} : { clip: this.clip }),
       ...(this.overlays === null ? {} : { overlays: this.overlays }),
     });
   }
 
   /**
-   * Installs a recording. Events in the encounter wire shapes of older builds, and states with the
-   * single offensive prayer slot, are converted to today's as they are read
-   * (`decodeLegacyReplayFrames`, `decodeLegacyPrayerState`), so an export after a load writes the
-   * current shapes; the caller's data is never modified. Throws, installing nothing, when a recognized
-   * old event is malformed.
+   * Installs a recording. Events in the encounter wire shapes of older builds (a clip's opening
+   * context included), and states with the single offensive prayer slot, are converted to today's as
+   * they are read (`decodeLegacyReplayFrames`, `decodeLegacyPrayerState`), so an export after a load
+   * writes the current shapes; the caller's data is never modified. Throws, installing nothing, when
+   * a recognized old event is malformed.
    */
   load(data: ReplayRecorderData): void {
     const copy = structuredClone({
       ...data,
       frames: decodeLegacyReplayFrames(data.frames).map((frame) => ({
         ...frame,
+        ...(frame.effectContext === undefined ? {} : { effectContext: decodeLegacyReplayFrames(frame.effectContext) }),
         state: { ...decodeLegacyPrayerState(frame.state), damageHistory: [] },
       })),
     });
@@ -1073,6 +1121,7 @@ export class ReplayRecorder {
     this.menuEntriesReference = null;
     this.cumulativeDamageHistory = [...copy.damageHistory];
     this.engineRunConfig = copy.runConfig;
+    this.clip = copy.clip ?? null;
     this.overlays = copy.overlays ?? null;
     this.pendingActions = [];
     this.cursorFrameRect = null;
@@ -1088,6 +1137,7 @@ export class ReplayRecorder {
   }
 
   clear(): void {
+    this.clip = null;
     this.frames = [];
     this.pendingActions = [];
     this.cursorSamples = [];

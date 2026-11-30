@@ -259,6 +259,17 @@ export function createHarnessControls(
     practice: () => pressLauncher('practice', 'practice'),
     actions: () => pressLauncher('actions', 'actions'),
     replay: (_, signal) => openReplay(signal),
+    clip: async (_, signal) => {
+      await openReplay(signal);
+      if (stopped(signal) || HARNESS_SURFACES.clip.find()) return;
+      await waitFor(
+        () => document.querySelector('.replay-action--clip') !== null,
+        "the replay bar's Clip",
+        5000,
+        signal,
+      );
+      if (!stopped(signal)) press('.replay-action--clip', "replay bar's Clip");
+    },
     'encounter-picker': () => ui().openEncounterPicker(),
     'encounter-panel': (arg) => {
       const current = read(sourceRef).encounterKind;

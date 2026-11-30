@@ -784,14 +784,13 @@
   height: 36px;
   font-size: 14px;
   border-color: var(--color-primary-structure);
-  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-bg));
   color: var(--color-accent-text);
 }
 
 .main-play-btn:hover:not(:disabled) {
   background: var(--color-primary);
   color: var(--color-surface-inset);
-  box-shadow: 0 0 15px color-mix(in srgb, var(--color-primary) 30%, transparent);
 }
 
 .frame-info {
@@ -960,6 +959,72 @@
   text-shadow: 1px 1px 2px #000;
 }
 
+.sound-player-section {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 24px 20px;
+  background: radial-gradient(circle at center, var(--color-surface) 0%, var(--color-surface-inset) 100%);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sound-player-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sound-player-name {
+  color: #ffffff;
+  font-family: "RuneScape Bold 12", sans-serif;
+  font-size: 16px;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.sound-player-file {
+  color: var(--color-text-muted);
+  font-family: Consolas, monospace;
+  font-size: 11px;
+}
+
+/* An `.action-btn`, square and in the primary structure color. */
+.sound-play-btn {
+  width: 52px;
+  height: 52px;
+  font-size: 20px;
+  justify-content: center;
+  flex-shrink: 0;
+  border-color: var(--color-primary-structure);
+}
+
+.sound-play-btn.playing {
+  background: color-mix(in srgb, var(--color-primary) 15%, var(--color-bg));
+  color: var(--color-accent-text);
+}
+
+.sound-play-btn:hover {
+  background: var(--color-primary);
+  color: var(--color-surface-inset);
+}
+
+.sound-volume-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.sound-volume-icon {
+  font-size: 16px;
+  width: 20px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.sound-volume-slider {
+  width: 100px;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -976,7 +1041,7 @@
   background: var(--color-surface-hover);
 }
 
-/* The cache explorer is desktop-heavy (1200×900 modal with a 300px sidebar).
+/* The cache explorer is built for desktop (1200×900 modal with a 300px sidebar).
    On small screens we collapse it to a full-viewport sheet with a stacked
    sidebar/detail layout so both remain usable without horizontal scroll. */
 @media (max-width: 720px) {
@@ -1057,5 +1122,15 @@
   .seq-row {
     grid-template-columns: 1fr 1fr;
     gap: 4px;
+  }
+
+  .sound-player-section {
+    flex-wrap: wrap;
+    padding: 16px 14px;
+    gap: 12px;
+  }
+
+  .sound-volume-control {
+    margin-left: 0;
   }
 }

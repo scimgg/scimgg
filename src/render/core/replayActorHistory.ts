@@ -9,6 +9,7 @@ import type { ReplayEffectDestination } from './replayEffectIndex';
 type ActorFrame = {
   readonly frameIndex: number;
   readonly tick: number;
+  readonly throughTick: number;
   readonly npc: NpcSnapshot;
 };
 type StateFrame = { readonly frameIndex: number; readonly state: ReplayEffectSourceFrame['state'] };
@@ -20,10 +21,10 @@ export class ReplayActorHistory {
   private readonly actors = new Map<string, ActorFrame[]>();
   private readonly snapshotActors = new Map<string, ActorFrame[]>();
 
-  append(frame: ReplayEffectSourceFrame, frameIndex: number): void {
+  append(frame: ReplayEffectSourceFrame, frameIndex: number, throughTick = frame.state.currentTick): void {
     this.states.push({ frameIndex, state: frame.state });
     for (const npc of frame.state.npcs) {
-      const entry = { frameIndex, tick: frame.state.currentTick, npc };
+      const entry = { frameIndex, tick: frame.state.currentTick, throughTick, npc };
       let snapshots = this.snapshotActors.get(npc.id);
       if (!snapshots) {
         snapshots = [];
@@ -64,7 +65,9 @@ export class ReplayActorHistory {
         const actor = this.latest(actors.get(actorId) ?? [], (entry) => eligible(entry.frameIndex, entry.tick));
         if (
           !actor ||
-          (presence === 'snapshot' ? actor.frameIndex !== stateEntry?.frameIndex : (actor.tick + 1) * 30 <= sinceCycle)
+          (presence === 'snapshot'
+            ? actor.frameIndex !== stateEntry?.frameIndex
+            : (actor.throughTick + 1) * 30 <= sinceCycle)
         )
           return null;
         const fraction = Math.max(0, Math.min(1, cycle / 30 - actor.tick));

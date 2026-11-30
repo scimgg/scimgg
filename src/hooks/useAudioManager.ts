@@ -33,6 +33,7 @@ export function eventAudioRulesFor(encounterKind: string): readonly SoundRules[]
  *
  * Replacing the scene silences the old one: its queued replay sounds and every voice the engine already
  * owns, including delayed live sounds and ones still loading. A pause stays with whoever owns it.
+ * The scene's own sounds move to the front of the engine's warm-up queue.
  *
  * Separate from {@link useAudioManager} because the player must exist before the cache bootstrap, which
  * comes before the encounter state that names the displayed scene.
@@ -47,6 +48,8 @@ export function useEventAudioScope(
   useLayoutEffect(() => {
     const player = eventAudioPlayerRef.current;
     player.setDispatchRules(eventAudioRulesFor(displayedEncounterKind));
+    // The new scene's sounds go to the front of the idle-time warm-up.
+    audioEngine.warmSounds(player.getDispatchSoundIds());
     return () => {
       player.reset();
       audioEngine.discardSounds();

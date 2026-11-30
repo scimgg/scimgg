@@ -132,6 +132,11 @@
   padding: 0;
 }
 
+/* The community links beside Plugins: launchers in look, links in behavior (opening a new tab). */
+.launcher-btn--link {
+  text-decoration: none;
+}
+
 /* The launcher icons (launcherIcons.tsx): a fixed 16px cell, which the 28px button's flex centering
    puts at (6,6) from its outer edge whatever the border's width; each glyph's origin centers its ink
    in the cell. The shadow may run a pixel past the cell. */

@@ -5,7 +5,6 @@ import type { NpcSnapshot, NpcState } from '../../../types/simulation';
 import type { AnimationSystem } from '../../core/animation';
 import type { RenderQueue } from '../../core/commands';
 import { PRIMARY_NPC_ACTOR_ID } from '../../npc/NpcInstanceManager';
-import { LOBBY_EFFECT_METADATA } from '../lobbyEffectConfig';
 import type { RenderContext } from '../types';
 import type { EmbeddedMeshCommand } from './lobbyShared';
 import { LOBBY_DISPLAY_SIZE } from './lobbyShared';
@@ -36,7 +35,7 @@ export const LOBBY_BOSS_SNAPSHOTS: NpcState[] = LOBBY_BOSS_NPCS.map((boss) => ({
   position: boss.position,
   previousPosition: boss.position,
   facingAngle: boss.facingAngle,
-  size: boss.displaySize ?? LOBBY_DISPLAY_SIZE,
+  size: LOBBY_DISPLAY_SIZE,
   hp: 1,
   maxHp: 1,
   history: new Map(),
@@ -108,6 +107,11 @@ export function pushAnimatedLobbyEffect(
   options: LobbyAnimatedEffectOptions,
 ): void {
   if (!cmd || options.disabledEffects.has(key)) return;
+  const alpha = options.effectAlphas.get(key);
+  if (alpha === undefined) {
+    queue.commands.push(cmd);
+    return;
+  }
 
   let nativeMax = options.nativeMaxAlphas.get(cmd.meshId);
   if (nativeMax === undefined) {
@@ -121,19 +125,6 @@ export function pushAnimatedLobbyEffect(
       }
     }
     options.nativeMaxAlphas.set(cmd.meshId, nativeMax);
-  }
-
-  const userAlpha = options.effectAlphas.get(key);
-  const metadata = LOBBY_EFFECT_METADATA[key];
-  let alpha: number;
-
-  if (userAlpha !== undefined) {
-    alpha = userAlpha;
-  } else if (metadata?.animatedAlpha) {
-    alpha = metadata.animatedAlpha();
-  } else {
-    queue.commands.push(cmd);
-    return;
   }
 
   if (Math.abs(alpha - nativeMax) < 0.005) {
@@ -159,16 +150,4 @@ export function pushAnimatedLobbyEffect(
   cloned.blend = 'normal';
   cloned.meshId = `${cmd.meshId}-a${Math.round(alpha * 100)}`;
   queue.commands.push(cloned);
-}
-
-export function pushAnimatedLobbyEffects(
-  queue: RenderQueue,
-  key: string,
-  commands: EmbeddedMeshCommand[],
-  options: LobbyAnimatedEffectOptions,
-): void {
-  if (options.disabledEffects.has(key)) return;
-  for (const command of commands) {
-    pushAnimatedLobbyEffect(queue, key, command, options);
-  }
 }

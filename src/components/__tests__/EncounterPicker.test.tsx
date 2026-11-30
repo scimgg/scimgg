@@ -205,7 +205,27 @@ describe('EncounterPicker', () => {
     expect(betaBoss.querySelector('.picker-boss-heading .picker-boss-name')).toHaveTextContent('Beta Boss');
 
     fireEvent.click(betaBoss);
-    expect(within(detail()).getByText('Test the next encounter.')).toBeInTheDocument();
+    // The blurb and where to report problems share one paragraph.
+    const blurb = within(detail()).getByText(/^Test the next encounter\./);
+    expect(blurb.tagName).toBe('P');
+    expect(blurb).toHaveTextContent(
+      'Test the next encounter. Report issues in #bug-reports on the Scim.GG Discord, or open a GitHub issue.',
+    );
+    expect(within(blurb).getByRole('link', { name: '#bug-reports' })).toHaveAttribute(
+      'href',
+      'https://discord.gg/NDnxuScBsb',
+    );
+    expect(within(blurb).getByRole('link', { name: 'GitHub issue' })).toHaveAttribute(
+      'href',
+      'https://github.com/scimgg/scimgg/issues/new/choose',
+    );
+    for (const link of within(blurb).getAllByRole('link')) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      // Pointer only: no Tab stop, and no focus ring left behind by a press.
+      expect(link).toHaveAttribute('tabindex', '-1');
+      expect(fireEvent.mouseDown(link)).toBe(false);
+    }
     fireEvent.click(within(detail()).getByRole('button', { name: 'Enter' }));
 
     expect(props.onEnter).toHaveBeenCalledWith('beta_boss');
