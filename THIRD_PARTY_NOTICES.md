@@ -134,8 +134,9 @@ RuneLite's `SpotanimID.java`.
 
 Both tile packs were checked tile for tile against the upstream file at the pinned revision, and
 each license was read at that revision. The remaining packs in `tilePackPresets.ts` are the two
-Wiki packs [above](#osrs-wiki-derived-data), a tutorial lane of this project's own, and community
-packs credited beside each pack to the video, paste or export they were published in.
+Wiki packs [above](#osrs-wiki-derived-data), a tutorial lane of this project's own, community
+packs credited beside each pack to the video and paste they were published in, and the Duke pack, a
+user-supplied RuneLite export with no public source.
 
 ## Committed binaries
 

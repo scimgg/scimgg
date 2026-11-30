@@ -30,6 +30,11 @@ describe('tile pack catalog', () => {
         expect(marker.fillOpacity).toBeGreaterThan(0);
         expect(marker.fillOpacity).toBeLessThanOrEqual(1);
       }
+      // A transparent border with no fill draws nothing.
+      expect(
+        marker.opacity > 0 || (marker.fillOpacity ?? 0) > 0,
+        `${tileMarkerKey(marker.x, marker.y)} is invisible`,
+      ).toBe(true);
     }
     // One marker per tile, as in RuneLite: a second one would draw over the first.
     const tiles = preset.markers.map(({ x, y }) => tileMarkerKey(x, y));
@@ -104,7 +109,14 @@ describe('Gnomonofly tile pack', () => {
       '4',
       '5',
     ]);
-    expect(preset.markers).toContainEqual({ x: 37, y: 34, color: '#FF4081', opacity: 0.8, label: 'jelly' });
+    // The guide names the jelly and orb tiles by color, so they keep the export's green and blue.
+    expect(preset.markers).toContainEqual({ x: 37, y: 34, color: '#00FF43', opacity: 1, label: 'jelly' });
+    expect(preset.markers.filter(({ color }) => color === '#00FAFF').map(({ label }) => label)).toEqual([
+      '1',
+      '2',
+      '3 wait and ember here',
+      'After 3rd ember',
+    ]);
     expect(preset.markers.some(({ fillOpacity }) => fillOpacity !== undefined)).toBe(false);
   });
 });
@@ -127,7 +139,7 @@ describe('Godfly tile pack', () => {
     ]);
   });
 
-  // This pack alone keeps its author's colors instead of the shared `C` palette,
+  // This pack keeps its author's colors instead of the shared `C` palette,
   // whose entries are all opaque: normalizing it erases the border-alpha
   // hierarchy that is the pack's only distinction between lane and reference.
   it('keeps the source border alphas rather than the shared palette', () => {
