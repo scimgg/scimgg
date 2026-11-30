@@ -112,19 +112,19 @@ const YAMA_GNOMONOFLY: TilePackPreset = {
   encounterKind: 'yama_p3',
   link: 'https://www.youtube.com/watch?v=AyPfaq5Kvnk',
   markers: [
-    // Main cycle tiles (black)
+    // Main cycle tiles
     rl(30, 39, C.CYCLE), // Start/return position
     rl(32, 33, C.CYCLE, '1'),
     rl(33, 36, C.CYCLE, '2'),
     rl(38, 31, C.CYCLE, '3'),
     rl(29, 33, C.CYCLE, '4'),
     rl(25, 31, C.CYCLE, '5'),
-    // Jelly tile (green) — transition tile between orb and cycle
+    // Jelly tile: transition between orb and cycle
     rl(37, 34, C.SPECIAL, 'jelly'),
-    // Early wave tiles (dark purple)
+    // Early wave tiles
     rl(30, 35, C.WAVE),
     rl(32, 35, C.WAVE),
-    // Orb handling tiles (cyan)
+    // Orb handling tiles
     rl(32, 36, C.SPECIAL, '1'),
     rl(32, 37, C.SPECIAL, '2'),
     rl(30, 33, C.SPECIAL, '3 wait and ember here'),
@@ -179,6 +179,8 @@ const YAMA_GODFLY: TilePackPreset = {
     rl(31, 38, '#00FFFFFF', undefined, GODFLY_FILL),
     rl(30, 39, '#00FFFFFF', undefined, GODFLY_FILL),
     rl(30, 40, '#00FFFFFF', undefined, GODFLY_FILL),
+    // This tile and the last two, (2, 47) and (2, 48), come from the author's export and lie
+    // outside the fight arena. They are kept so the pack reproduces the export.
     rl(57, 46, '#00FFFFFF', undefined, GODFLY_FILL),
 
     rl(30, 33, '#19FFFFFF', undefined, GODFLY_FILL),
