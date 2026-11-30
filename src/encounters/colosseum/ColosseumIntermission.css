@@ -442,18 +442,28 @@
 
 .colosseum-intermission__foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 6px;
   background: var(--color-bg-elevated);
   border-top: 1px solid var(--color-border);
 }
 
-/* Continue stays in view where the panel has the room (PINNED_FOOTER_MIN_HEIGHT): when the
-   scroller overflows (a long description, the other picks open), the footer stays at its foot,
-   opaque, and the rest scrolls under it. A short phone's band cannot spare it, so there it scrolls
-   with the rest and the tiles come first. */
-.colosseum-intermission--pin-foot .colosseum-intermission__foot {
+.colosseum-intermission__actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* A desktop keeps Continue in view: when the scroller overflows (a long description, the other
+   picks open on the Fixed scene), the footer stays at its foot, opaque, and the rest scrolls under
+   it. Mobile never pins it: a phone's band (122px at 375x667) can be shorter than a footer whose
+   owned row wraps, and a pinned footer would then cover the choices at every scroll position, so
+   there it scrolls with the rest and the tiles come first. */
+.colosseum-intermission--center .colosseum-intermission__foot {
   position: sticky;
   bottom: 0;
 }
@@ -462,8 +472,10 @@
    the footer's raised surface, so nothing reads like the framed choices above it. No pointer cursor
    and no hover or pressed style of its own; only the entry the detail line is describing takes a
    quiet fill, never the accent. */
+/* Its whole row's width decides its line: beside the actions while it fits, else alone on the line
+   above them, wrapping within it. */
 .colosseum-intermission__owned {
-  flex: 1 1 auto;
+  flex: 1 1 max-content;
   display: flex;
   align-items: center;
   gap: 6px;

@@ -1315,6 +1315,9 @@ export class NpcInstanceManager {
     this.resetAttackTriggerState();
     for (const instance of this.instanceRegistry.values()) {
       instance.animController?.reset();
+      // A held route from before the jump would make the destination depend on what was drawn first.
+      instance.heldRoute = undefined;
+      instance.heldPosition = undefined;
     }
     this.spawnClipSettled = new WeakSet();
     this.facingController.reset();
@@ -1395,11 +1398,13 @@ export class NpcInstanceManager {
   }
 
   /**
-   * Where a spawn clip's movement hold draws a live NPC this frame, or null while it is drawn on the
-   * server's route. Overlays that place themselves from the snapshot use it to stay on the model.
+   * Where a spawn clip's movement hold draws an NPC this frame, or null while it is drawn on the
+   * server's route. A corpse keeps the position it was last drawn at. Overlays that place themselves
+   * from the snapshot use it to stay on the model.
    */
   getHeldPosition(actorId: string): [number, number] | null {
-    const position = this.instanceRegistry.get(actorId)?.heldPosition;
+    const instance = this.instanceRegistry.get(actorId) ?? this.dyingInstances.get(actorId)?.instance;
+    const position = instance?.heldPosition;
     return position ? [position[0], position[1]] : null;
   }
 

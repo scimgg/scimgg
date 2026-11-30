@@ -95,15 +95,52 @@ function isWalk(move: NpcMove): boolean {
   return true;
 }
 
+/** One tile of the server route: where it runs, and when the server walks it and queues it. */
+interface RouteStep {
+  readonly from: Coordinate;
+  readonly to: Coordinate;
+  /** The start of the tick that moved it, when the client has it queued. */
+  readonly queuedCycle: number;
+  /** When the server route walks it: a tick's steps share the tick equally, as {@link interpolateNpcPosition}. */
+  readonly startCycle: number;
+  readonly cycles: number;
+}
+
+function routeSteps(route: ReadonlyMap<number, NpcMove>, firstTick: number, lastTick: number): RouteStep[] {
+  const steps: RouteStep[] = [];
+  for (let tick = firstTick; tick <= lastTick; tick++) {
+    const move = route.get(tick);
+    if (!move || !isMoving(move)) continue;
+    const tiles = move.movementPath ?? [move.position];
+    const cycles = CYCLES_PER_TICK / tiles.length;
+    const queuedCycle = tick * CYCLES_PER_TICK;
+    let from = move.previousPosition;
+    tiles.forEach((to, index) => {
+      steps.push({ from, to, queuedCycle, startCycle: queuedCycle + index * cycles, cycles });
+      from = to;
+    });
+  }
+  return steps;
+}
+
+/** Steps the server route has walked by `cycle`, fractional within the current one. */
+function serverProgress(steps: readonly RouteStep[], cycle: number): number {
+  let progress = 0;
+  for (const step of steps) progress += Math.max(0, Math.min(1, (cycle - step.startCycle) / step.cycles));
+  return progress;
+}
+
 /**
  * Where an NPC under a movement hold is drawn at `cycle`, or null when the hold does not change it
  * (the NPC has not moved yet, has caught up, or its route since the spawn tick is not fully known).
  *
- * The drawn NPC replays the server route on its own clock: the clock stops where the route first
- * moves until the hold ends, then runs {@link CATCH_UP_ROUTE_RATE} times as fast until it meets the
- * server's, after which the NPC is drawn exactly where an unheld one is. `route` holds each tick's
- * movement from `hold.spawnTick` through `currentTick`; a gap, a discontinuity or a non-walking
- * relocation leaves the NPC on the server's route.
+ * While the hold lasts the NPC stays where the route first moves. From its end the NPC works through
+ * the steps queued so far {@link CATCH_UP_ROUTE_RATE} times as fast as the server walked them, then
+ * waits for the next; idle ticks queue nothing, so they cost no time. Once it is no longer behind the
+ * server's route it is drawn exactly where an unheld NPC is, and stays so: queued steps are always
+ * walked at least as fast as the server walks them. `route` holds each tick's movement from
+ * `hold.spawnTick` through `currentTick`; a gap, a discontinuity or a non-walking relocation leaves
+ * the NPC on the server's route.
  */
 export function heldNpcPosition(
   hold: NpcMovementHold,
@@ -122,18 +159,42 @@ export function heldNpcPosition(
     previous = move;
   }
   if (firstMoveTick === undefined) return null;
+  if (cycle < Math.min(hold.endCycle, firstMoveTick * CYCLES_PER_TICK)) return null;
 
-  const stopped = Math.min(hold.endCycle, firstMoveTick * CYCLES_PER_TICK);
-  if (cycle < stopped) return null;
-  const catchingUp = cycle >= hold.endCycle;
-  const routeCycle = catchingUp ? stopped + (cycle - hold.endCycle) * CATCH_UP_ROUTE_RATE : stopped;
-  if (catchingUp && routeCycle >= cycle) return null;
-  const routeTick = Math.min(currentTick, Math.floor(routeCycle / CYCLES_PER_TICK));
-  const move = route.get(routeTick);
-  if (!move) return null;
-  const fraction = Math.min(1, routeCycle / CYCLES_PER_TICK - routeTick);
+  const steps = routeSteps(route, firstMoveTick, currentTick);
+  const first = steps[0];
+  if (!first) return null;
+  if (cycle < hold.endCycle) return { position: [first.from[0], first.from[1]], moving: false };
+
+  // Work through the queued steps at catch-up speed from the hold's end.
+  let clock = hold.endCycle;
+  let progress = 0;
+  let walking = false;
+  for (const step of steps) {
+    const start = Math.max(clock, step.queuedCycle);
+    if (start >= cycle) {
+      // Setting off on a queued step now, or waiting for the next to be queued.
+      walking = start === cycle;
+      break;
+    }
+    const cycles = step.cycles / CATCH_UP_ROUTE_RATE;
+    if (start + cycles > cycle) {
+      progress += (cycle - start) / cycles;
+      walking = true;
+      break;
+    }
+    clock = start + cycles;
+    progress++;
+  }
+  if (progress >= serverProgress(steps, cycle)) return null;
+  const step = steps[Math.floor(progress)];
+  if (!step) return null;
+  const fraction = progress - Math.floor(progress);
   return {
-    position: interpolateNpcPosition(move, fraction, routeTick),
-    moving: catchingUp && isMoving(move),
+    position: [
+      step.from[0] + (step.to[0] - step.from[0]) * fraction,
+      step.from[1] + (step.to[1] - step.from[1]) * fraction,
+    ],
+    moving: walking,
   };
 }

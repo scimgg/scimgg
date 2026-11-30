@@ -150,6 +150,19 @@ describe('heldNpcPosition', () => {
     expect(heldNpcPosition(hold, route, 3140, 104)).toBeNull();
   });
 
+  it('spends no catch-up time on ticks the NPC stood still', () => {
+    // One step on 101, standing 102-105, the next step on 106 (queued at cycle 3180).
+    const route = new Map<number, NpcMove>([
+      [spawnTick, npc([10, 10], [10, 10])],
+      [101, npc([10, 10], [11, 10])],
+    ]);
+    for (let tick = 102; tick <= 105; tick++) route.set(tick, npc([11, 10], [11, 10]));
+    route.set(106, npc([11, 10], [12, 10]));
+    expect(heldNpcPosition(hold, route, 3158, 105)).toEqual({ position: [10.5, 10], moving: true });
+    expect(heldNpcPosition(hold, route, 3166, 105)).toBeNull();
+    expect(heldNpcPosition(hold, route, 3195, 106)).toBeNull();
+  });
+
   it('follows a run through its corner tile', () => {
     const route = new Map<number, NpcMove>([
       [spawnTick, npc([10, 10], [10, 10])],

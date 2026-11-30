@@ -766,28 +766,39 @@ describe('ColosseumIntermission on Mobile', () => {
       }
     });
 
-    it('pins the footer on a desktop and on a tall enough sheet, and scrolls it on a short one', () => {
-      const sheet = (maxHeight: number | null, mobileLayout: boolean) => {
+    it('never pins the Mobile footer, whatever the band, so a wrapping owned row cannot cover the choices', () => {
+      // Late in a run the owned row wraps: wave 7 with every modifier owned at tier I gave a 241px
+      // footer in 390x844's 169px scroller, which a pinned footer laid over all three choices.
+      const owned = MANY.offer!.eligible.map(({ id }, index) => ({
+        origin: 'live' as const,
+        wave: index + 1,
+        id,
+        tier: 1,
+        tick: index,
+      }));
+      const lateRun: ColosseumRunPublicState = {
+        ...MANY,
+        picks: owned,
+        offer: { ...MANY.offer!, options: MANY.offer!.options.map(({ id }) => ({ id, tier: 2 })), eligible: [] },
+      };
+      for (const maxHeight of [122, 202, 378]) {
         render(
           <ColosseumIntermission
-            run={MANY}
-            offer={MANY.offer!}
+            run={lateRun}
+            offer={lateRun.offer!}
             currentTick={0}
             execute={vi.fn()}
-            mobileLayout={mobileLayout}
-            sheetPlacement={maxHeight === null ? undefined : { top: 160, left: 6, width: 363, maxHeight }}
+            mobileLayout
+            sheetPlacement={{ top: 160, left: 6, width: 363, maxHeight }}
           />,
         );
-        const pinned = screen.getByRole('region').classList.contains('colosseum-intermission--pin-foot');
+        const sheet = screen.getByRole('region');
+        expect(within(screen.getByRole('list', { name: 'Owned modifiers' })).getAllByRole('listitem')).toHaveLength(12);
+        // The desktop class is the only thing the sticky rule (CSS test below) applies to.
+        expect(sheet.classList.contains('colosseum-intermission--center')).toBe(false);
+        expect(sheet.querySelector('.colosseum-intermission__scroll')!.contains(continueButton())).toBe(true);
         cleanup();
-        return pinned;
-      };
-      // 375x667 portrait gives 122px; 390x844 gives 202px.
-      expect(sheet(122, true)).toBe(false);
-      expect(sheet(181, true)).toBe(false);
-      expect(sheet(182, true)).toBe(true);
-      expect(sheet(202, true)).toBe(true);
-      expect(sheet(null, false)).toBe(true);
+      }
     });
 
     it('lets the scroller shrink to nothing on its own fill, clips the panel, and hovers only where a pointer can hover (CSS)', () => {
@@ -810,8 +821,8 @@ describe('ColosseumIntermission on Mobile', () => {
       expect(rule('.colosseum-intermission__head')).toMatch(/flex: none;/);
       // The panel never paints past its box, even where the header alone would not fit.
       expect(rule('.colosseum-intermission')).toMatch(/overflow: hidden;/);
-      // The footer is pinned to the scroller's foot only where the panel is tall enough for it.
-      expect(rule('.colosseum-intermission--pin-foot .colosseum-intermission__foot')).toMatch(/position: sticky;/);
+      // Only a desktop pins the footer to the scroller's foot; Mobile scrolls it with the choices.
+      expect(rule('.colosseum-intermission--center .colosseum-intermission__foot')).toMatch(/position: sticky;/);
       expect(css.match(/position: sticky/g)).toHaveLength(1);
       // An owned entry is information: no pointer cursor, and no hover rule of its own.
       expect(rule('.colosseum-owned')).toMatch(/cursor: default;/);

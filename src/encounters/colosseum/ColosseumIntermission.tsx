@@ -25,12 +25,6 @@ const MOBILE_TILE_ICON_BOX = { maxWidth: 32, maxHeight: 32 } as const;
 const CHIP_ICON_BOX = { maxWidth: 18, maxHeight: 18 } as const;
 /** Under the Practice and Actions panes (SIDE_PANEL), which close first, and over a replay. */
 const ESC_INTERMISSION = ESC_PRIORITY.SIDE_PANEL - 5;
-/**
- * The least sheet height that keeps the footer pinned under the scroller with the tile row and a
- * line of detail still in view: the header (30), the tiles (68), one line (26) and the footer (57),
- * with the borders. A shorter sheet (a 375x667 phone's 122px band) scrolls the footer with the rest.
- */
-const PINNED_FOOTER_MIN_HEIGHT = 182;
 
 /**
  * Mount one instance per offer of one attempt, keyed by the attempt and the offer's wave as
@@ -210,8 +204,6 @@ export const ColosseumIntermission: React.FC<ColosseumIntermissionProps> = ({
         } as React.CSSProperties)
       : undefined;
   const layout = mobileLayout ? 'colosseum-intermission--mobile' : 'colosseum-intermission--center';
-  // A desktop scene always has the room; Mobile's sheet only where its band is tall enough.
-  const pinFooter = !sheetPlaced || sheetPlacement.maxHeight >= PINNED_FOOTER_MIN_HEIGHT;
 
   const confirm = () => {
     if (selected === null || pending) return;
@@ -353,7 +345,7 @@ export const ColosseumIntermission: React.FC<ColosseumIntermissionProps> = ({
 
   return (
     <section
-      className={`colosseum-intermission ${layout}${placed}${pinFooter ? ' colosseum-intermission--pin-foot' : ''}`}
+      className={`colosseum-intermission ${layout}${placed}`}
       style={placement}
       aria-label={label}
       onMouseDown={keepFocusOff}
@@ -368,8 +360,9 @@ export const ColosseumIntermission: React.FC<ColosseumIntermissionProps> = ({
       {/* Everything under the header is one scroller, so the panel never outgrows the height it is
           given (the Fixed client's short scene, the band between a short phone's minimap and its
           chrome): nothing below it has a minimum the box cannot hold. Where it fits, nothing scrolls.
-          Where there is room the footer stays pinned to the scroller's foot; a short phone's sheet
-          scrolls it with the rest, so the tiles are never squeezed out by it. */}
+          A desktop pins the footer to the scroller's foot. Mobile scrolls it with the rest: its band
+          can be shorter than the footer once the owned row wraps, and a pinned footer would then
+          cover the choices at every scroll position. */}
       <div className="colosseum-intermission__scroll">
         <div className={`colosseum-intermission__offer${others.length > 0 ? ' has-others' : ''}`}>
           {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would restyle the row; the group only names the options. */}
@@ -463,8 +456,9 @@ export const ColosseumIntermission: React.FC<ColosseumIntermissionProps> = ({
           ))}
         </div>
 
+        {/* What is owned on the left, the actions on the right. A long owned list takes a line of its
+            own above them rather than stretching the row around Continue. */}
         <footer className="colosseum-intermission__foot">
-          {mobileLayout && hideButton}
           {owned.length > 0 ? (
             <div className="colosseum-intermission__owned">
               <span className="colosseum-intermission__owned-label" aria-hidden="true">
@@ -493,7 +487,10 @@ export const ColosseumIntermission: React.FC<ColosseumIntermissionProps> = ({
           ) : (
             <p className="colosseum-intermission__owned colosseum-intermission__none">No modifiers yet</p>
           )}
-          {continueButton}
+          <div className="colosseum-intermission__actions">
+            {mobileLayout && hideButton}
+            {continueButton}
+          </div>
         </footer>
       </div>
     </section>

@@ -587,11 +587,15 @@ describe('NpcInstanceManager spawn clip movement hold', () => {
   }
 
   /** Drives the manager every client cycle from the add tick, as live play does. */
-  function drawnPerCycle(manager: NpcInstanceManager, throughCycle: number): Map<number, [number, number]> {
+  function drawnPerCycle(
+    manager: NpcInstanceManager,
+    throughCycle: number,
+    snapshot: (tick: number) => NpcSnapshot = snapshotAt,
+  ): Map<number, [number, number]> {
     const drawn = new Map<number, [number, number]>();
     for (let cycle = spawnTick * 30; cycle <= throughCycle; cycle++) {
       const tick = Math.floor(cycle / 30);
-      manager.syncInstances([snapshotAt(tick)], (cycle - tick * 30) / 30, cycle, tick);
+      manager.syncInstances([snapshot(tick)], (cycle - tick * 30) / 30, cycle, tick);
       drawn.set(cycle, manager.getVisualPosition(actorId)!);
     }
     return drawn;
@@ -655,6 +659,64 @@ describe('NpcInstanceManager spawn clip movement hold', () => {
     manager.syncInstances([snapshotAt(100)], 0);
     manager.syncInstances([snapshotAt(102)], 0.5);
     expect(manager.getVisualPosition(actorId)).toEqual([11.5, 10]);
+  });
+
+  it('catches up on queued steps only, not on ticks the NPC stood still', () => {
+    // One step on 101, standing 102-105, the next step on 106.
+    const walkWaitWalk = (tick: number): NpcSnapshot => {
+      const at = (t: number) => (t <= spawnTick ? 10 : t < 106 ? 11 : 12);
+      return {
+        ...makeSnapshot({ id: actorId, npcTypeId, position: [at(tick), 10], size: 3 }),
+        previousPosition: [at(tick - 1), 10],
+        spawnTick,
+      };
+    };
+    const serverX = (cycle: number) => {
+      const tick = Math.floor(cycle / 30);
+      const fraction = cycle / 30 - tick;
+      return tick === 101 ? 10 + fraction : tick === 106 ? 11 + fraction : tick < 101 ? 10 : tick < 106 ? 11 : 12;
+    };
+    const manager = managerWithSpawnClip(150, 0);
+    const moving = new Map<number, boolean | undefined>();
+    const drawn = new Map<number, [number, number]>();
+    for (let cycle = spawnTick * 30; cycle <= 3240; cycle++) {
+      const tick = Math.floor(cycle / 30);
+      manager.syncInstances([walkWaitWalk(tick)], (cycle - tick * 30) / 30, cycle, tick);
+      drawn.set(cycle, manager.getVisualPosition(actorId)!);
+      moving.set(cycle, manager['movementByActorId'].get(actorId));
+    }
+    for (let cycle = 3000; cycle <= 3150; cycle++) expect(drawn.get(cycle), `cycle ${cycle}`).toEqual([10, 10]);
+    expect(drawn.get(3158)).toEqual([10.5, 10]);
+    // Caught up on 3166; the step queued on 106 (cycle 3180) is the server's to draw.
+    for (let cycle = 3166; cycle <= 3240; cycle++) {
+      expect(drawn.get(cycle)![0], `cycle ${cycle}`).toBeCloseTo(serverX(cycle), 9);
+    }
+    expect(drawn.get(3195)).toEqual([11.5, 10]);
+    expect(moving.get(3195)).toBe(true);
+  });
+
+  it('draws the same after a timeline reset as a manager that never saw the spawn', () => {
+    const warm = managerWithSpawnClip(150, 0);
+    drawnPerCycle(warm, 3100);
+    expect(warm.getVisualPosition(actorId)).toEqual([10, 10]);
+    warm.resetTransientState();
+    warm.syncInstances([snapshotAt(103)], 0.5, 3105, 103);
+
+    const cold = managerWithSpawnClip(150, 0);
+    cold.syncInstances([snapshotAt(103)], 0.5, 3105, 103);
+
+    expect(cold.getVisualPosition(actorId)).toEqual([12.5, 10]);
+    expect(warm.getVisualPosition(actorId)).toEqual(cold.getVisualPosition(actorId));
+    expect(warm.getHeldPosition(actorId)).toEqual(cold.getHeldPosition(actorId));
+  });
+
+  it('keeps reporting the held position for a corpse killed mid-hold, where its model stays', () => {
+    const manager = managerWithSpawnClip(150, 0);
+    drawnPerCycle(manager, 3100);
+    manager.syncInstances([{ ...snapshotAt(103), alive: false }], 0.5, 3105, 103);
+    expect(manager.getDyingActorIds()).toEqual(new Set([actorId]));
+    expect(manager['dyingInstances'].get(actorId)?.instance.lastRenderPosition).toEqual([10, 10]);
+    expect(manager.getHeldPosition(actorId)).toEqual([10, 10]);
   });
 });
 
