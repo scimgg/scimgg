@@ -187,6 +187,12 @@ export type PlayerAttackProfile =
       readonly branches: NonEmptyReadonlyArray<AccuracyBranchProfile>;
       /** Whole-swing outcomes, so a miss can spread damage across splats (Slice and Dice's 1-1-0-0). */
       readonly allMiss: NonEmptyReadonlyArray<AllMissOutcomeProfile>;
+      /**
+       * Each hitsplat's {@link HitRollProfile.impactDelayOffsetTicks}, by position, whatever the
+       * branch: Slice and Dice's last two splats land a tick after its first two. Absent means
+       * every splat lands with the delivery.
+       */
+      readonly impactDelayOffsetTicksBySplat?: NonEmptyReadonlyArray<number>;
     }
   | {
       readonly kind: 'unsupported';

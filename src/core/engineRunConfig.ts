@@ -69,7 +69,9 @@ export interface EngineRunBootstrap {
 // plays back only.
 // Version 19: a Red-X interaction on another NPC no longer holds the NPC the player stands under,
 // so an NPC over a player attacking another one now steps off; 18 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 19;
+// Version 20: the elder maul's special lands two ticks after the swing, and the dragon claws' last two
+// special hits a tick after the first two, landed hits first; 19 plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 20;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;

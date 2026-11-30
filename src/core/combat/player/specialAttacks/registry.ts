@@ -3,12 +3,17 @@ import { getEquipmentCombatBaseId } from '../../../../data/equipmentCombatFamili
 import { SpotAnimID } from '../../../../rs/config/spotanimtype/SpotAnimID';
 import type { SpecialAttackDef, SpecialAttackEffect, SpecialAttackRegistry } from './types';
 
+// Pulverize lands two ticks after the swing, a tick after the maul's ordinary attack: "The special
+// attack animation has a 1-tick delay over a regular attack" (/w/Elder_maul, oldid 15240979). In the
+// captures, all 16 clean specials splat at swing+2 and all 4 ordinary swings at swing+1. The drain
+// rides the delayed hit. docs/research/melee-special-hit-delays.md.
 const ELDER_MAUL_SPECIAL_ATTACK = {
   energyCost: 50,
   defenceStyle: 'melee_crush',
   profile: 'elderMaul',
   animationId: 11124,
   graphicId: 2804,
+  hitDelayTicks: 2,
   postHitEffects: [{ effect: 'drain_defence', percent: 35 }],
 } satisfies SpecialAttackDef;
 
@@ -299,6 +304,9 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // capture burning-claws-special-attack-packet-data.txt:48,56-58: 35% energy,
   // animation 11140, spotanim 2814.
   // One burn chance is rolled per hitsplat. Its first pulse stays one full period after impact.
+  // All three splats land a tick after the swing. Unlike Slice and Dice's later pair, that is not
+  // settled: the capture's first two splats land at swing+1 (:58,78-79) and kill the target, so no
+  // third shows.
   29577: {
     energyCost: 35,
     // Burning barrage uses the weapon's ordinary max hit and accuracy, including demonbane.

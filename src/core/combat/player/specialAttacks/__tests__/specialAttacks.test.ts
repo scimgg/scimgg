@@ -280,6 +280,9 @@ describe('Elder maul (21003) — Pulverize', () => {
   it('has no styleOverride', () => {
     expect(def.styleOverride).toBeUndefined();
   });
+  // /w/Elder_maul: "a 1-tick delay over a regular attack"; the captures are in
+  // `meleeSpecialHitDelayCapture.test.ts`.
+  it('lands two ticks after the swing', () => expect(def.hitDelayTicks).toBe(2));
   it('shares Pulverize with the ornamented variant', () => {
     expect(getSpecialAttackDef(ELDER_MAUL_OR)).toEqual(def);
   });

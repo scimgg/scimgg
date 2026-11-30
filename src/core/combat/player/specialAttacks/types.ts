@@ -193,11 +193,12 @@ export interface SpecialAttackDef {
   readonly profile?: SpecialAttackProfileKey;
 
   /**
-   * Ticks from the swing to the hitsplat, replacing the WEAPON's projectile timing — a spell's
-   * still wins, because a manual cast is not this weapon's attack. Set it only where a capture
-   * shows the projectile timing cannot produce the observed landing at ANY parameters, which is
-   * what this exists for: Scorching shackles lands a tick after the same bow's ordinary arrow
-   * does from the same tile, off a longer projectile flight.
+   * Ticks from the swing to the hitsplat, replacing the weapon's own timing: its projectile's, or a
+   * melee weapon's next-tick hit. A spell's timing still wins, because a manual cast is not this
+   * weapon's attack. Set it only where a capture shows the weapon's timing cannot produce the
+   * observed landing at any parameters. Scorching shackles lands a tick after the same bow's
+   * ordinary arrow does from the same tile, off a longer projectile flight. The elder maul's
+   * Pulverize lands a tick after the maul's ordinary swing.
    */
   hitDelayTicks?: number;
 

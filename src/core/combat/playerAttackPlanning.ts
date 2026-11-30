@@ -253,6 +253,12 @@ function compileHits(
       if (profile.allMiss.some((outcome) => outcome.damages.length !== splatCount)) {
         throw new RangeError('Every all-miss outcome must cover the same number of hitsplats as each accuracy branch');
       }
+      if (
+        profile.impactDelayOffsetTicksBySplat !== undefined &&
+        profile.impactDelayOffsetTicksBySplat.length !== splatCount
+      ) {
+        throw new RangeError('Impact-delay offsets must cover the same number of hitsplats as each accuracy branch');
+      }
       return [
         compileSplitHit(profile, 0, context),
         ...firstBranch.shares.slice(1).map((_, index) => compileSplitHit(profile, index + 1, context)),
@@ -281,7 +287,7 @@ function compileSplitHit(
   };
   const [firstMiss, ...remainingMisses] = profile.allMiss;
   return {
-    ...context.delivery,
+    ...compileDelivery(context.delivery, profile.impactDelayOffsetTicksBySplat?.[splatIndex]),
     gate: { kind: 'always' },
     accuracy: { kind: 'whenDamagePositive' },
     damage: {

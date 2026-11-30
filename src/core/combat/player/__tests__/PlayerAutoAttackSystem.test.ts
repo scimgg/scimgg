@@ -2156,14 +2156,18 @@ describe('processPlayerAutoAttack — spec drain timing', () => {
     player.specialAttack = { energy: 100, regenTickCounter: 50, lightbearerEquipped: false };
     const deps = makeDeps(world, combatSystem);
     processPlayerAutoAttack(player, deps);
-    combatSystem.processPendingHits(world, {
-      events: deps.tickEvents,
-      infiniteHealth: deps.infiniteHealth,
-      onDamageApplied: deps.onDamageApplied,
-    });
-
-    const hitsplats = deps.tickEvents.flush().filter((event) => isCoreEvent(event, 'hitsplat_spawned'));
-    expect(hitsplats).toHaveLength(4);
+    // The last two land a tick after the first two, whatever the delivery's delay.
+    const hitsplatsLanded = () => {
+      combatSystem.processPendingHits(world, {
+        events: deps.tickEvents,
+        infiniteHealth: deps.infiniteHealth,
+        onDamageApplied: deps.onDamageApplied,
+      });
+      return deps.tickEvents.flush().filter((event) => isCoreEvent(event, 'hitsplat_spawned')).length;
+    };
+    expect(hitsplatsLanded()).toBe(2);
+    world.tick += 1;
+    expect(hitsplatsLanded()).toBe(2);
     expect(player.specialAttack.energy).toBe(50);
   });
 

@@ -491,13 +491,29 @@ describe('dragon claws Slice and Dice', () => {
     ]);
   });
 
+  // The wiki lists a branch's missed splats first; they land last.
   it.each([
     { misses: 0, total: 35, expected: [35, 17, 8, 9] },
-    { misses: 1, total: 30, expected: [0, 30, 15, 16] },
-    { misses: 2, total: 22, expected: [0, 0, 22, 23] },
-    { misses: 3, total: 46, expected: [0, 0, 0, 46] },
-  ])('reproduces the wiki example $expected', ({ misses, total, expected }) => {
+    { misses: 1, total: 30, expected: [30, 15, 16, 0] },
+    { misses: 2, total: 22, expected: [22, 23, 0, 0] },
+    { misses: 3, total: 46, expected: [46, 0, 0, 0] },
+  ])('reproduces the wiki example in landing order, $expected', ({ misses, total, expected }) => {
     expect(splats(misses, total)).toEqual(expected);
+  });
+
+  it('lands the first two splats with the delivery and the last two a tick later', () => {
+    expect(plan.hits.map((hit) => hit.impactDelayTicks)).toEqual([3, 3, 4, 4]);
+  });
+
+  it('rejects impact-delay offsets that do not cover every hitsplat', () => {
+    if (profile.kind !== 'accuracyBranchedSplit') throw new TypeError('Expected a split profile');
+    expect(() => readyPlan({ ...profile, impactDelayOffsetTicksBySplat: [0, 0, 1] })).toThrow(RangeError);
+  });
+
+  it('keeps every Burning barrage splat on the delivery tick', () => {
+    const burning = selectPlayerAttackProfile({ weaponId: 29577, targetSize: 1, isSpecialAttack: true });
+    if (burning === null) throw new TypeError('Expected a Burning barrage profile');
+    expect(readyPlan(burning).hits.map((hit) => hit.impactDelayTicks)).toEqual([3, 3, 3]);
   });
 
   it('lands an all-miss swing as 0-0-0-0 a third of the time and two single points otherwise', () => {

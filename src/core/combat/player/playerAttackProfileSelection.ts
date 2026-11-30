@@ -284,6 +284,13 @@ const BURNING_BARRAGE_ALL_MISS: NonEmptyReadonlyArray<AllMissOutcomeProfile> = [
  * to land rolls X, and the splats are X, X/2, X/4, X/4+1 ("4-2-1-1"), then 0, X, X/2, X/2+1,
  * 0, 0, X, X+1 and 0, 0, 0, X. Each branch's total is X, so every later splat is a floored share
  * of it; floor(X/4) equals the wiki's "half of the second" because nested floors agree.
+ *
+ * The splats are in the order they land, which puts a branch's missed splats last rather than
+ * first as the wiki lists them. The first two land a tick after the swing and the last two a tick
+ * later ({@link SLICE_AND_DICE_IMPACT_DELAY_OFFSETS}). In the captures, a special whose first
+ * attempt missed shows X and X/2 on the first tick and X/2+1 and the 0 on the second (7 of 7), and
+ * the one whose first three missed shows X and a 0, then two 0s. No capture shows the third
+ * branch; its order follows the same rule and is unverified. docs/research/melee-special-hit-delays.md.
  */
 const SLICE_AND_DICE_BRANCHES: NonEmptyReadonlyArray<AccuracyBranchProfile> = [
   {
@@ -301,35 +308,46 @@ const SLICE_AND_DICE_BRANCHES: NonEmptyReadonlyArray<AccuracyBranchProfile> = [
     totalMinimum: { ratio: { numerator: 3, denominator: 8 }, rounding: 'floor' },
     totalMaximum: { ratio: { numerator: 7, denominator: 8 }, rounding: 'floor' },
     shares: [
-      { fraction: NONE, offset: 0 },
       { fraction: WHOLE, offset: 0 },
       { fraction: HALF, offset: 0 },
       { fraction: HALF, offset: 1 },
+      { fraction: NONE, offset: 0 },
     ],
   },
   {
     totalMinimum: { ratio: QUARTER, rounding: 'floor' },
     totalMaximum: { ratio: { numerator: 3, denominator: 4 }, rounding: 'floor' },
     shares: [
-      { fraction: NONE, offset: 0 },
-      { fraction: NONE, offset: 0 },
       { fraction: WHOLE, offset: 0 },
       { fraction: WHOLE, offset: 1 },
+      { fraction: NONE, offset: 0 },
+      { fraction: NONE, offset: 0 },
     ],
   },
   {
     totalMinimum: { ratio: QUARTER, rounding: 'floor' },
     totalMaximum: { ratio: { numerator: 5, denominator: 4 }, rounding: 'floor' },
     shares: [
-      { fraction: NONE, offset: 0 },
-      { fraction: NONE, offset: 0 },
-      { fraction: NONE, offset: 0 },
       { fraction: WHOLE, offset: 0 },
+      { fraction: NONE, offset: 0 },
+      { fraction: NONE, offset: 0 },
+      { fraction: NONE, offset: 0 },
     ],
   },
 ];
 
-/** "a ~2/3 chance of dealing 2 damage (1-1-0-0, 0-0-1-1, 1-0-1-0, or 0-1-0-1) and a ~1/3 chance of 0-0-0-0" */
+/**
+ * "Most attacks deal damage exactly when the hit delay ends, with few exceptions such as the dragon
+ * claws special attack" (/w/Hit_delay, oldid 15406093). In the captures the first two splats land a
+ * tick after the swing and the last two a tick after that in 34 of 35 specials; the other killed
+ * its target with the first two.
+ */
+const SLICE_AND_DICE_IMPACT_DELAY_OFFSETS: NonEmptyReadonlyArray<number> = [0, 0, 1, 1];
+
+/**
+ * "a ~2/3 chance of dealing 2 damage (1-1-0-0, 0-0-1-1, 1-0-1-0, or 0-1-0-1) and a ~1/3 chance of
+ * 0-0-0-0". Kept in the wiki's order, which no capture shows as landed.
+ */
 const SLICE_AND_DICE_ALL_MISS: NonEmptyReadonlyArray<AllMissOutcomeProfile> = [
   { weight: 2, damages: [0, 0, 0, 0] },
   { weight: 1, damages: [1, 1, 0, 0] },
@@ -554,7 +572,12 @@ function selectSpecialAttackProfile(input: PlayerAttackProfileSelectionInput): P
       return clawSpecialProfile(input, BURNING_BARRAGE_BRANCHES, BURNING_BARRAGE_ALL_MISS);
     // Slice and Dice: "Each of the four attacks has the same accuracy as an ordinary attack".
     case 'sliceAndDice':
-      return clawSpecialProfile(input, SLICE_AND_DICE_BRANCHES, SLICE_AND_DICE_ALL_MISS);
+      return clawSpecialProfile(
+        input,
+        SLICE_AND_DICE_BRANCHES,
+        SLICE_AND_DICE_ALL_MISS,
+        SLICE_AND_DICE_IMPACT_DELAY_OFFSETS,
+      );
     case 'penance':
       return penanceProfile(input.playerMissingPrayerPoints ?? 0);
     case 'behead':
@@ -969,6 +992,7 @@ function clawSpecialProfile(
   input: PlayerAttackProfileSelectionInput,
   branches: NonEmptyReadonlyArray<AccuracyBranchProfile>,
   allMiss: NonEmptyReadonlyArray<AllMissOutcomeProfile>,
+  impactDelayOffsetTicksBySplat?: NonEmptyReadonlyArray<number>,
 ): PlayerAttackProfile {
   const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
   return {
@@ -977,6 +1001,7 @@ function clawSpecialProfile(
     accuracy: toAccuracyProfile(stages.attackRollStages),
     branches,
     allMiss,
+    ...(impactDelayOffsetTicksBySplat === undefined ? {} : { impactDelayOffsetTicksBySplat }),
   };
 }
 
