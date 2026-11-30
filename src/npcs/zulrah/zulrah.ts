@@ -150,7 +150,8 @@ export const zulrahDefinition = createNpcDefinition<ZulrahActorState, ZulrahDefi
     const damages = landTail(actor, state, config, context);
     if (state.pendingTail || state.actions.length === 0) return { environmentalDamages: damages };
     if (!canNpcActThisTurn(actor, context.tick) || !actor.alive) return { environmentalDamages: damages };
-    // Its first turn after a form change (emerge + 3) comes before it can be targeted (emerge + 4).
+    // Its first turn after a form change (emerge + 3) comes before the player can start an attack on
+    // it (emerge + 4).
     if (actor.hidden || !isNpcActionReady(actor.combat, context.tick)) return { environmentalDamages: damages };
     if (!player || !canReceiveNewAttack(player)) return { environmentalDamages: damages };
 

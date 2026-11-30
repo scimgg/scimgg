@@ -2189,7 +2189,7 @@ describe('Zulrah clickable while it surfaces and sinks, without an attack (simul
     expect([...stages].sort()).toEqual(['active', 'diving', 'emerging', 'submerged']);
   });
 
-  it('drops one early click, never acting on it, and takes a fresh click on E+4', () => {
+  it('drops one early click, never acting on it, and takes a fresh click once the lock has expired', () => {
     const { run, zulrah, player } = armedRun();
     runToPhase(run, 1);
     const emerged = zulrah.spawnTick ?? 0;
@@ -2207,11 +2207,12 @@ describe('Zulrah clickable while it surfaces and sinks, without an attack (simul
     expect(player.position).toEqual(start);
 
     clickAttack(run, zulrah);
+    expect(run.world.tick - emerged).toBe(7);
     expect(playerAttacked(run, player)).toBe(true);
     expect(player.attackTarget).toBe(zulrah.id);
   });
 
-  it('drops the attack and a fresh click at the sink, and does not resume on the next form', () => {
+  it('stops an attack under way at the sink, drops a click while it sinks, and does not resume on the next form', () => {
     const { run, zulrah, player } = armedRun();
     runToPhase(run, 1);
     while (stateOf(run).stage !== 'active') run.tick();
@@ -2222,7 +2223,13 @@ describe('Zulrah clickable while it surfaces and sinks, without an attack (simul
     // Still attacking on S itself: the lock starts with the tick after it.
     expect(player.attackTarget).toBe(zulrah.id);
 
-    clickAttack(run, zulrah); // Handled on S+1.
+    // S+1 with no input: the lock alone cancels the attack under way.
+    run.tick();
+    expect(player).toMatchObject({ attackTarget: null, attackInteractionActive: false, manualCastSpell: null });
+    expect(playerAttacked(run, player)).toBe(false);
+    expect(stateOf(run).stage).toBe('diving');
+
+    clickAttack(run, zulrah); // Handled on S+2, while it is still drawn sinking.
     expect(player.attackTarget).toBeNull();
     expect(playerAttacked(run, player)).toBe(false);
     runToPhase(run, 2);
