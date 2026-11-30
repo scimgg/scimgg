@@ -23,7 +23,7 @@ export interface LobbyNpcInstanceManagerLike {
 
 export type LobbyCelShadedCache = Map<string, { colors: Float32Array; alphas: Float32Array }>;
 
-/** Per-actor plinth placement is measured once per scene; remeasuring idle animation frames makes the statue slide. */
+/** Ground contact is measured once per scene; remeasuring idle animation frames makes the statue slide. */
 export type LobbyFootprintCache = Map<string, PosedFootprint>;
 
 export function forceTransparentPlayerMeshToOpaque(command: Mesh3DCommand): Mesh3DCommand {
@@ -55,7 +55,7 @@ interface PosedFootprint {
 
 /**
  * Measure one posed frame because rest-pose bounds omit animation and NpcType resize.
- * Use a thin ground-slab mean instead of the full silhouette so limbs do not shift the plinth anchor.
+ * Use a thin ground-slab mean instead of the full silhouette so limbs do not shift the base.
  * Geometry deeper than `hiddenBelowY` (see `LobbyBossNpcDefinition`) is left out of both.
  */
 function measurePosedFootprint(
@@ -116,7 +116,7 @@ export function applyLobbyBossTransforms(
       if (footprint) footprintCache.set(actorId, footprint);
     }
 
-    // The renderer pins authored pivots at tile centers; lobby plinths center the rotated ground-contact base instead.
+    // The renderer pins authored pivots at tile centers; lobby statues center the rotated ground-contact base instead.
     const modelLift = (footprint?.bottomY ?? 0) * scale;
     const centerOffsetX = scale * (cos * (footprint?.centerX ?? 0) + sin * (footprint?.centerZ ?? 0));
     const centerOffsetY = scale * (-sin * (footprint?.centerX ?? 0) + cos * (footprint?.centerZ ?? 0));

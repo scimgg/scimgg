@@ -121,7 +121,7 @@ function buildLobbyArenaConfig(): ArenaConfig {
     blockCircle(bx, by, 0.7);
   }
 
-  // Boss pedestals — each boss occupies a 3x3 area, pedestal outer radius 2.25
+  // Boss statues: each occupies a 3x3 footprint and blocks a circle around it.
   for (const boss of LOBBY_BOSS_NPCS) {
     const cx = boss.position[0] + 1.5;
     const cy = boss.position[1] + 1.5;

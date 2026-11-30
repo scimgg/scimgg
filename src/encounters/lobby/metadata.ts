@@ -15,10 +15,13 @@ export interface LobbyBossNpcDefinition {
   position: [number, number];
   facingAngle: number;
   available?: boolean;
+  /** Scales the drawn statue only; its tile footprint and center stay fixed. */
   displaySize?: number;
+  /** Optional optical focus of the light, in tiles forward from the footprint; does not move the NPC. */
+  beamFocusForward?: number;
   /**
    * Model-space depth, in OSRS units below the model origin (model space is `+Y` down), past which
-   * the NPC's geometry is hidden in game. The statue stands on its plinth by its lowest geometry
+   * the NPC's geometry is hidden in game. The statue stands on the floor by its lowest geometry
    * above this depth instead of its lowest geometry overall.
    */
   hiddenBelowModelY?: number;
@@ -32,7 +35,7 @@ export interface LobbyEncounterCard {
 
 // The statues form a flat arc over the north 144° of the lobby, about 35° apart around its
 // center (31.5, 25.5) so the default camera shows all five. West to east: Duke, Zuk, Yama,
-// Sol, Zulrah. Neighbouring statue centers are 7.2-7.3 tiles apart; each faces the center.
+// Sol, Zulrah. Neighboring statue centers are 7.2-7.3 tiles apart; each faces the center.
 export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = [
   {
     actorId: 'lobby-npc-0',
@@ -40,6 +43,7 @@ export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = [
     // North-northwest, facing south-southeast.
     position: [23, 34],
     facingAngle: 1849,
+    displaySize: 3.4,
     available: true,
   },
   {
@@ -64,6 +68,7 @@ export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = [
     // East-northeast, the east end of the arc, mirroring Duke, facing west-southwest.
     position: [41, 28],
     facingAngle: 398,
+    displaySize: 2.7,
     available: true,
     // Zulrah rises from water at its model origin. In its idle (seq 5070, pinned cache), its body
     // reaches about 180 units below that, and a small near-black piece the water hides sits apart
@@ -76,6 +81,10 @@ export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = [
     // West-northwest, the west end of the arc, mirroring Zulrah, facing east-southeast.
     position: [19, 28],
     facingAngle: 1650,
+    displaySize: 2.15,
+    // Idle 10175 includes the ice alcove: the exposed face is about 185 model units
+    // in front of the ground-slab center, or 0.44 tile at this statue's scale.
+    beamFocusForward: 0.44,
     available: true,
   },
 ];

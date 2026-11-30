@@ -11,11 +11,11 @@ function actorIdOf(boss: (typeof LOBBY_BOSS_NPCS)[number]): string {
   return boss.npcTypeId === YAMA_NPC_ID ? PRIMARY_NPC_ACTOR_ID : boss.actorId;
 }
 
-function pedestalScale(boss: (typeof LOBBY_BOSS_NPCS)[number], naturalSize: number): number {
+function statueScale(boss: (typeof LOBBY_BOSS_NPCS)[number], naturalSize: number): number {
   return (1 / 128) * ((boss.displaySize ?? LOBBY_DISPLAY_SIZE) / naturalSize);
 }
 
-function pedestalCenter(boss: (typeof LOBBY_BOSS_NPCS)[number]): { x: number; y: number } {
+function footprintCenter(boss: (typeof LOBBY_BOSS_NPCS)[number]): { x: number; y: number } {
   return { x: boss.position[0] + LOBBY_DISPLAY_SIZE / 2, y: boss.position[1] + LOBBY_DISPLAY_SIZE / 2 };
 }
 
@@ -77,19 +77,19 @@ function toWorld(matrix: Float32Array, x: number, y: number, z: number): { x: nu
 }
 
 describe('applyLobbyBossTransforms', () => {
-  it('falls back to pivot placement on the pedestal when an instance has no geometry yet', () => {
+  it('falls back to pivot placement on the floor when an instance has no geometry yet', () => {
     const { manager, matrices } = makeManager({});
     applyLobbyBossTransforms(manager, new Map(), new Map());
 
     for (const boss of LOBBY_BOSS_NPCS) {
       const matrix = matrixFor(matrices, boss);
-      expect(matrix[12]).toBeCloseTo(pedestalCenter(boss).x, 4);
-      expect(matrix[13]).toBeCloseTo(pedestalCenter(boss).y, 4);
+      expect(matrix[12]).toBeCloseTo(footprintCenter(boss).x, 4);
+      expect(matrix[13]).toBeCloseTo(footprintCenter(boss).y, 4);
       expect(matrix[14]).toBe(0);
     }
   });
 
-  it('lifts geometry that hangs below the origin plane so it stands on the pedestal', () => {
+  it('lifts geometry that hangs below the origin plane so it stands on the floor', () => {
     const zuk = LOBBY_BOSS_NPCS[0];
     const bottomY = 155;
     const { manager, matrices } = makeManager(
@@ -100,7 +100,7 @@ describe('applyLobbyBossTransforms', () => {
 
     const matrix = matrixFor(matrices, zuk);
     expect(toWorld(matrix, 0, bottomY, 0).z).toBeCloseTo(0, 6);
-    expect(matrix[14]).toBeCloseTo(bottomY * pedestalScale(zuk, 7), 6);
+    expect(matrix[14]).toBeCloseTo(bottomY * statueScale(zuk, 7), 6);
   });
 
   it('stands Zulrah on its visible body, not on the hidden piece deep below its waterline', () => {
@@ -119,8 +119,8 @@ describe('applyLobbyBossTransforms', () => {
     expect(Math.min(...hiddenPiece.filter((_, i) => i % 3 === 1))).toBeGreaterThan(zulrah.hiddenBelowModelY);
     const matrix = matrixFor(matrices, zulrah);
     expect(toWorld(matrix, 10, bodyBottomY, 20)).toMatchObject({
-      x: expect.closeTo(pedestalCenter(zulrah).x, 4),
-      y: expect.closeTo(pedestalCenter(zulrah).y, 4),
+      x: expect.closeTo(footprintCenter(zulrah).x, 4),
+      y: expect.closeTo(footprintCenter(zulrah).y, 4),
       z: expect.closeTo(0, 6),
     });
   });
@@ -134,8 +134,8 @@ describe('applyLobbyBossTransforms', () => {
     applyLobbyBossTransforms(manager, new Map(), new Map());
 
     const matrix = matrixFor(matrices, zuk);
-    expect(matrix[12]).toBeCloseTo(pedestalCenter(zuk).x, 4);
-    expect(matrix[13]).toBeCloseTo(pedestalCenter(zuk).y, 4);
+    expect(matrix[12]).toBeCloseTo(footprintCenter(zuk).x, 4);
+    expect(matrix[13]).toBeCloseTo(footprintCenter(zuk).y, 4);
   });
 
   it('centers each boss by its base, rotated through its own facing and scale', () => {
@@ -158,14 +158,14 @@ describe('applyLobbyBossTransforms', () => {
 
     LOBBY_BOSS_NPCS.forEach((boss, i) => {
       const world = toWorld(matrixFor(matrices, boss), bases[i].baseX, 0, bases[i].baseZ);
-      expect(world.x).toBeCloseTo(pedestalCenter(boss).x, 4);
-      expect(world.y).toBeCloseTo(pedestalCenter(boss).y, 4);
+      expect(world.x).toBeCloseTo(footprintCenter(boss).x, 4);
+      expect(world.y).toBeCloseTo(footprintCenter(boss).y, 4);
     });
 
     const zuk = LOBBY_BOSS_NPCS[0];
     const zukMatrix = matrixFor(matrices, zuk);
-    expect(zukMatrix[12]).not.toBeCloseTo(pedestalCenter(zuk).x, 2);
-    expect(zukMatrix[13]).not.toBeCloseTo(pedestalCenter(zuk).y, 2);
+    expect(zukMatrix[12]).not.toBeCloseTo(footprintCenter(zuk).x, 2);
+    expect(zukMatrix[13]).not.toBeCloseTo(footprintCenter(zuk).y, 2);
   });
 
   it('anchors on the first measurement so an idle animation cannot slide the statue', () => {
