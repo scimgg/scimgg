@@ -1,0 +1,230 @@
+/* The clip editor uses the replay bar's opaque surface and native-size pixel fonts. */
+
+.replay-clip-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  min-width: 0;
+  padding: 8px 10px 4px;
+  border: 0;
+}
+
+.clip-duration {
+  margin: 0;
+  margin-left: auto;
+  font-family: "RuneScape Bold 12", sans-serif;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--color-text-body);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.clip-times {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.clip-time {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.clip-time__label {
+  flex-shrink: 0;
+  font-family: "RuneScape Plain 11", sans-serif;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--color-secondary);
+}
+
+.clip-time__input {
+  width: 76px;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--color-surface-inset);
+  border: 1px solid var(--color-border);
+  border-radius: 2px;
+  padding: 1px 6px;
+  font-family: "RuneScape Bold 12", sans-serif;
+  font-size: 16px;
+  line-height: 20px;
+  color: var(--color-text-body);
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+  -webkit-user-select: text;
+  caret-color: var(--color-primary);
+  transition: border-color 0.15s ease;
+}
+
+.clip-time__input:hover:not(:disabled) {
+  border-color: var(--color-primary-structure);
+}
+
+.clip-time__input:focus {
+  border-color: var(--color-primary);
+}
+
+.clip-time__input:disabled {
+  color: var(--color-text-dim);
+  cursor: not-allowed;
+}
+
+.clip-track {
+  position: relative;
+  height: 20px;
+  margin: 0 6px;
+}
+
+.clip-track__rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 6px;
+  box-sizing: border-box;
+  height: 8px;
+  background: var(--color-surface-inset);
+  border: 1px solid var(--color-border);
+  border-radius: 2px;
+}
+
+/* The selected range is the commitment on this surface, so the band fills with the
+   system's quiet gold "on" surface; the handles carry the bright edges. */
+.clip-track__band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--color-secondary);
+}
+
+.clip-track__playhead {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-text-body);
+  pointer-events: none;
+}
+
+.clip-handle {
+  position: absolute;
+  top: -4px;
+  width: 24px;
+  height: 28px;
+  transform: translateX(-50%);
+  background: transparent;
+  border-radius: 1px;
+  cursor: ew-resize;
+  /* The drag follows the pointer, so the browser must not turn it into a scroll. */
+  touch-action: none;
+  transition: background 0.15s ease;
+}
+
+.clip-handle::before {
+  content: "";
+  position: absolute;
+  inset: 6px 8px;
+  background: var(--color-secondary);
+  border-radius: 1px;
+}
+
+.clip-handle:hover::before,
+.clip-handle:active::before {
+  background: var(--color-primary);
+}
+
+.clip-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.clip-actions .osrs-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  font-family: "RuneScape Plain 11", sans-serif;
+  font-size: 16px;
+  line-height: 20px;
+  padding: 1px 6px;
+  text-shadow: 1px 1px 0 var(--color-surface-inset);
+}
+
+.clip-takeover-note {
+  margin-left: auto;
+  font:
+    16px / 20px "RuneScape Plain 11",
+    sans-serif;
+  color: var(--hud-label);
+  text-shadow: 1px 1px 0 var(--color-surface-inset);
+  white-space: nowrap;
+}
+
+.clip-takeover-note--unavailable {
+  color: var(--hud-accent);
+}
+
+.clip-time__label,
+.clip-duration {
+  text-shadow: 1px 1px 0 var(--color-surface-inset);
+}
+
+.clip-actions .osrs-btn:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border);
+}
+
+.clip-actions .osrs-btn:disabled {
+  opacity: 1;
+  color: var(--color-text-body);
+  border-bottom-color: var(--color-secondary);
+  cursor: default;
+}
+
+.replay-clip-selector--disabled .clip-actions .osrs-btn {
+  color: var(--color-text-dim);
+  border-bottom-color: transparent;
+}
+
+.replay-clip-selector--disabled .clip-handle {
+  cursor: not-allowed;
+}
+
+.replay-clip-selector--disabled .clip-handle::before {
+  background: var(--color-text-dim);
+}
+
+@media (pointer: coarse) {
+  .clip-time__input,
+  .clip-actions .osrs-btn {
+    min-height: 44px;
+  }
+  .clip-track {
+    height: 28px;
+  }
+
+  .clip-track__rail {
+    top: 10px;
+  }
+
+  .clip-track__playhead {
+    top: 4px;
+    bottom: 4px;
+  }
+
+  .clip-handle {
+    top: -8px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .clip-handle::before {
+    inset: 10px 17px;
+  }
+}

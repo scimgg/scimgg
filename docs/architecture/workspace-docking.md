@@ -34,7 +34,7 @@ Keep combat controls one press away while covering as little of the fight as pos
 | --- | --- | --- |
 | Launcher row: Menu · Practice · Actions · Modifiers · Replay | `components/launcher/TopChrome.tsx` | Top-left corner, past the open Settings drawer |
 | Menu, Practice and Actions panes, one at a time | `TopChrome.tsx`, `launcher/PracticePane.tsx` | Under the row, or the right-side column |
-| Plugins and the FPS readout | `TopChrome.tsx` | The window's top-right corner |
+| Plugins with the community links beside it, and the FPS readout | `TopChrome.tsx`, `CommunityLinks.tsx` | The window's top-right corner |
 | Boss bar default slot | `BossHealthBarOverlay.tsx` (`defaultSlot`) | Scene's top inset |
 | Chatbox infoboxes | `InfoBox/InfoBoxPanel.tsx` (`chatboxAnchor`) | A band above the chatbox, as wide as it |
 | Debug and coordinate readouts | `Grid.tsx` | On the Chatbox infoboxes, or above the chat |
@@ -141,7 +141,8 @@ feeds back into the row's form.
 1. The row's line at the scene's top inset: centered, moved to 8px after the row, and kept one gap
    short of the scene's right inset (in Fixed, the minimap column's edge) and of the chrome that sits
    over the scene in Modern and Classic: the minimap with its orbs (or the Compact Orbs block) and
-   Plugins, where they are now (Grid measures the minimap; TopChrome reports Plugins).
+   Plugins, where they are now (Grid measures the minimap; TopChrome reports Plugins' corner group,
+   the community links included).
 2. Else the next line, one gap under the row, normal form, by the same rule from the row's left
    (Modern 765: 263,36).
 3. Else the compact form there at the row's left, as wide as the room to the scene's inset and the
@@ -191,11 +192,18 @@ and Clear to a second line when the row is too narrow.
   wheel never reaches the camera).
 
 **Plugins** is a narrower labeled stone button in the window's top-right corner, one gap in, in
-every layout (`pluginsPosition`): 695,4 in Fixed 1×, 1200,4 in Modern 1270. It is chrome drawn on top,
-so where the minimap or Fixed's stone column holds that corner it covers a little of it rather than moving
-off. Its open drawer moves the button left past the drawer, on the drawer's slide, and the button
-stays pressed and usable to close it. A full-window drawer hides the row and Plugins; where both
-drawers leave too little room, Plugins gives way to the row and hides (`pluginsClearOfRow`).
+every layout (`pluginsPosition`): 695,4 in Fixed 1×, 1200,4 in Modern 1270. The community links
+(GitHub, then Discord: 28px icon launchers, `CommunityLinks.tsx`) sit to its left, one gap apart, and
+with it form one corner group that is measured, placed, reported and snapped against as one rect
+(snap id `nav-corner`): it starts 64px further left, at 631,4 in Fixed 1× and 1136,4 in Modern 1270,
+while Plugins keeps its place. The group is chrome drawn on top, so where the minimap or Fixed's
+stone column holds that corner it covers a little of it, the links a little more than Plugins alone,
+rather than moving off. Plugins' open drawer moves the group left past the drawer, on the drawer's
+slide, and the button stays pressed and usable to close it. A full-window drawer hides the row and
+the group. Where both drawers bring the group within a gap of the row, the links give way first and
+Plugins stands alone in the corner; where even Plugins would meet the row, it gives way and hides
+(`pluginsClearOfRow`). With both 320px drawers open in Modern and the labeled row ending at 606, the
+links give way below a 1064px window and Plugins below 1000px.
 The FPS readout sits one gap under Plugins, flush with its right edge, whenever Plugins shows
 (right 4, top 36 in Fixed 1×), so it has one place and is never under the button, and follows it past
 its open drawer. Without a Plugins button
@@ -351,8 +359,9 @@ the visible controls and advises increasing interface scaling or enlarging the v
 disabled so playback cannot start with a hidden transport; Tools still closes normally. Panes
 stay mounted and restore their selected group when sufficient room returns. The footer's minimum
 height is zero so its icon content cannot force it above the native dock in these extreme slots.
-Menu starts with Settings, Plugins and Browse. Browse replaces those rows with the other
-destinations; tutorial targets select the needed page without changing the user's choice.
+Menu starts with Settings, Plugins and Browse, then a full-width row of the community links
+(Discord, GitHub); following one closes the window, as a menu choice does. Browse replaces those
+rows, the links included, with the other destinations; tutorial targets select the needed page without changing the user's choice.
 
 Replay follows `syncReplay`: selecting its tab enters playback and leaving exits it. Its
 transport and More actions remain inside the same scrollable slot. The ordinary
@@ -377,7 +386,7 @@ user's open state. Mobile Tools does not affect desktop launcher geometry or app
 - Auto-pausing, moving the camera, or dismissing panes on scene clicks.
 - Infoboxes that scroll, hide tiles, or move when a pane opens.
 - Plugins in the menu, or moved beside the minimap or shrunk to an icon to keep off its ring: it
-  stays one labeled button in the window's top-right corner.
+  stays one labeled button in the window's top-right corner, the community links beside it.
 - Lifting the replay transport above the chatbox (the chat would push the control around), or docking
   it to the chatbox's width (it would leave the window's center): it centers in the window and draws over
   the chat.

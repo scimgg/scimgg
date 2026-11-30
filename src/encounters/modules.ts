@@ -251,8 +251,8 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     factory: () => new DukeEncounter(),
     descriptor: {
       kind: DUKE_KIND,
-      displayName: 'Awakened Duke Sucellus',
-      description: 'Face Awakened Duke Sucellus from the opening or start at a later phase.',
+      displayName: 'Duke Sucellus',
+      description: 'Face Duke Sucellus in Awakened mode from the opening or start at a later phase.',
       mapSquare: DUKE_MAP_SQUARE,
       playerStart: [...DUKE_START],
       loadsMapLocs: true,

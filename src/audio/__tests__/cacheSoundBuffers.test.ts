@@ -143,21 +143,17 @@ describe('cacheSoundBufferLoader', () => {
     await expect(retried).resolves.toBeInstanceOf(FakeAudioBuffer);
   });
 
-  it('yields to the event loop between long render slices', async () => {
-    const groups: Record<number, Uint8Array> = {};
-    const long = encodeSoundPatch(patchOf(tone({ durationMs: 3000 })));
-    for (let id = 0; id < 20; id++) groups[id] = long;
-    const load = cacheSoundBufferLoader(fakeCache('LOADED', fakeIndex(groups)));
-    let timerTurns = 0;
-    let done = false;
-    const all = Promise.all(Object.keys(groups).map((id) => load(Number(id)))).then(() => {
-      done = true;
+  it('renders in the turn it is asked, on a loaded cache, with no timer of its own', async () => {
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    const load = cacheSoundBufferLoader(fakeCache('LOADED', fakeIndex({ 1: SOUND, 2: SOUND })));
+    let rendered = 0;
+    const both = Promise.all([load(1), load(2)]).then((buffers) => {
+      rendered = buffers.filter(Boolean).length;
     });
-    while (!done) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      timerTurns++;
-    }
-    await all;
-    expect(timerTurns).toBeGreaterThan(1);
+    // Only microtasks: a render deferred to a timer or an idle callback would still be pending.
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+    expect(rendered).toBe(2);
+    await both;
+    expect(setTimeoutSpy).not.toHaveBeenCalled();
   });
 });

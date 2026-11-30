@@ -68,7 +68,7 @@ export const LEGACY_DUKE_KIND = 'duke_practice';
 
 export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   { kind: 'yama_p3', variantKinds: YAMA_VARIANT_KINDS, slug: 'yama', registered: true, replayVersion: 1 },
-  { kind: 'lobby', variantKinds: [], slug: null, registered: true, replayVersion: 1 },
+  { kind: 'lobby', variantKinds: [], slug: null, registered: true, replayVersion: 2 },
   { kind: 'sol_heredit', variantKinds: [], slug: 'sol-heredit', registered: true, replayVersion: 1 },
   {
     kind: 'inferno',

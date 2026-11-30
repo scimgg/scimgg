@@ -431,7 +431,10 @@
   padding: 0;
 }
 
-.encounter-description {
+/* The beta note (ReportIssues) under the description reads as more of it: body text, not muted,
+   because the player must read it before entering. */
+.encounter-description,
+.encounter-beta-note {
   margin: 0;
   color: var(--color-text-body);
   font:

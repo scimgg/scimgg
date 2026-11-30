@@ -44,10 +44,6 @@ export function getLobbyBossCenter(index: number): { x: number; y: number } {
   };
 }
 
-export function isLobbyBossAvailable(boss: { available?: boolean }): boolean {
-  return boss.available === true;
-}
-
 export function faceLuminanceShift(nx: number, ny: number, nz: number): number {
   const dot = nx * LIGHT_DIR_X + ny * LIGHT_DIR_Y + nz * LIGHT_DIR_Z;
   return Math.round(-dot * 7);

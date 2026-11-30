@@ -66,6 +66,8 @@ export interface EncounterPresentation {
   readonly tagline?: string;
   /** Short phase/wave identity retained when setup hides the descriptive copy. */
   readonly setupContext?: string;
+  /** The picker's name for the one row of an encounter without contracts. Defaults to "Standard Fight". */
+  readonly entryName?: string;
   /** One short sentence in the detail hero. */
   readonly blurb?: string;
   /** Wiki page for the fight, offered from the encounter panel. Prefer the strategy guide. */
@@ -238,7 +240,12 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     audioRules: dukeAudioRules,
     defaultCamera: { yaw: 0, pitch: -57, zoom: 235 },
     presentation: {
+      title: 'Duke Sucellus',
       tagline: 'Duke Sucellus · Awakened',
+      // Awakened is the only mode the simulator plays, so it names the picker's one row and the
+      // configurer's context, where the other modes would be offered beside it.
+      setupContext: 'Awakened',
+      entryName: 'Awakened',
       blurb: 'Start at full health or jump straight to vents, bile, orbs, or enrage.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Duke_Sucellus/Strategies#Awakened_mode',
       // The awake form, with the stand clip its render config loads. Its model carries the ice

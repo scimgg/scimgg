@@ -249,10 +249,40 @@ void main() {
             float shimmer = 1.0 + 0.15 * sin(u_currentTick * 0.5 + h * 10.0);
             
             animAlpha = a_alpha * envelope * shimmer * isActive;
+        } else if (animType < 11.5) {
+            vec4 eye = inverse(u_viewProjMatrix)[2];
+            vec3 view = normalize(eye.xyz - eye.w * pos);
+            // Grazing sightlines fade at the side of a shaft and when seen end-on.
+            float chord = dot(normalize(a_normal), view);
+            animAlpha *= chord * chord;
+        } else if (animType < 12.5) {
+            // Two overlapping lateral drifts. Only the light cycles; a mote never
+            // snaps back to its starting position when its glow has faded.
+            float seed = a_normal.z;
+            vec2 phase = fract(seed * vec2(29.7, 11.1)) * 6.2831853;
+            float seconds = u_currentTick * animSpeed;
+            float rate = a_texCoord.y;
+            float drift = seconds * rate * 1.25;
+            pos.xy += vec2(1.1, 0.91) * sin(drift * vec2(0.105, 0.13) + phase)
+                    + vec2(0.42, 0.38) * sin(drift * vec2(0.185, 0.205) + phase.yx);
+            float lift = mix(0.025, 0.23, smoothstep(0.65, 1.45, rate));
+            pos.z += lift * sin(drift * 0.27 + phase.x + phase.y);
+            float radius = a_texCoord.x;
+            float light = 1.0 - smoothstep(0.67, 1.06, distance(pos.xy, a_normal.xy) / radius);
+            float glint = smoothstep(0.35, 0.98, sin(seconds * mix(1.25, 1.9, seed) + phase.x));
+            animAlpha *= mix(0.06, mix(0.43, 1.0, glint), light);
         }
     }
 
     gl_Position = u_viewProjMatrix * vec4(pos, 1.0);
+    if (animType > 11.5 && animType < 12.5) {
+        // Expand after projection so the bevel stays legible at oblique angles.
+        // Keep the feather wide enough to sample at distance, but not a blob up close.
+        vec2 viewport = max(u_animParams.zw, vec2(1.0));
+        float focalY = length(vec3(u_viewProjMatrix[0].y, u_viewProjMatrix[1].y, u_viewProjMatrix[2].y));
+        float pixelsPerTile = viewport.y * 0.5 * focalY / max(gl_Position.w, 0.001);
+        gl_Position.xy += gl_Position.w * 2.0 * a_tileCoord * clamp(pixelsPerTile, 30.0, 41.0) / viewport;
+    }
     gl_Position.z += u_zBias * gl_Position.w;
     gl_Position.z += a_priority * u_priorityStepNdc * gl_Position.w;
 
