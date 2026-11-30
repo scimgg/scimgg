@@ -55,7 +55,11 @@ export interface EngineRunBootstrap {
 // plays back as recorded, without takeover.
 // Version 15 floors prayer-boosted levels and sums magic damage in whole steps, so 100 × 1.15 is
 // 115 rather than 114 and a recorded max hit can now come out one higher; 14 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 15;
+// Version 16: poison, venom and both immunities share one counter (`core/poison.ts`); 15 plays back only.
+// Version 17 adds the Fortis Colosseum waves and replays Sol Heredit's fight differently (the Quartet
+// warbander leaves at its death sequence + 3 and explodes with Volatility, molten pools, a tick-zero
+// start-wave edit rebuilding the opening and its default modifiers); 16 plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 17;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;

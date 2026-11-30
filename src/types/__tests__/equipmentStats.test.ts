@@ -122,6 +122,9 @@ describe('applyEquipmentStatOverrides', () => {
     ],
     [27624, { magicDamage: 10 }],
     [24417, { attackCrush: 102, meleeStrength: 96 }],
+    [23995, { attackSlash: 100, meleeStrength: 93 }],
+    [24551, { attackSlash: 100, meleeStrength: 93 }],
+    [25870, { attackSlash: 100, meleeStrength: 93 }],
     [27679, { attackSpeed: 5 }],
     [29031, { attackMagic: -15, attackRanged: 31, meleeStrength: 3 }],
     [29035, { attackMagic: -6, attackRanged: 8, meleeStrength: 3 }],
@@ -243,5 +246,101 @@ describe('loadItemStats', () => {
         computeTotalEquipmentStats({ weapon: SOULREAPER_AXE }, loader),
       );
     });
+  });
+});
+
+const DAGGER_MAGIC = { attackMagic: 1, defenceMagic: 1, attackSpeed: 4, attackRange: 1 } as const;
+const DRAGON_DAGGER_BONUSES = { attackStab: 40, attackSlash: 25, attackCrush: -4, meleeStrength: 40, ...DAGGER_MAGIC };
+const BONE_DAGGER_BONUSES = { attackStab: 5, attackSlash: 3, attackCrush: -4, meleeStrength: 4, ...DAGGER_MAGIC };
+
+describe.skipIf(skipWithoutRealCache('pinned'))('wiki bonuses against the pinned cache', () => {
+  let loader: ObjTypeLoader;
+  beforeAll(async () => {
+    loader = (await loadCacheLoaders('pinned')).objTypeLoader;
+  }, 120_000);
+
+  it.each([
+    // /w/Dharok's_greataxe: -4 stab, +103 slash, +95 crush, -4 magic, -1 ranged defence, +105 strength, 7 ticks.
+    [
+      4718,
+      {
+        attackStab: -4,
+        attackSlash: 103,
+        attackCrush: 95,
+        attackMagic: -4,
+        defenceRanged: -1,
+        meleeStrength: 105,
+        attackSpeed: 7,
+        attackRange: 1,
+      },
+    ],
+    // /w/Arkan_blade: +55 stab, +70 slash, +64 strength, +1 prayer, speed 4.
+    [30955, { attackStab: 55, attackSlash: 70, meleeStrength: 64, prayer: 1, attackSpeed: 4, attackRange: 1 }],
+    // /w/Dharok_the_Wretched's_equipment: helm, platebody, platelegs.
+    [
+      4716,
+      { attackMagic: -3, attackRanged: -1, defenceStab: 45, defenceSlash: 48, defenceCrush: 44, defenceRanged: 51 },
+    ],
+    [
+      4720,
+      {
+        attackMagic: -30,
+        attackRanged: -10,
+        defenceStab: 122,
+        defenceSlash: 120,
+        defenceCrush: 107,
+        defenceRanged: 132,
+      },
+    ],
+    [
+      4722,
+      { attackMagic: -21, attackRanged: -11, defenceStab: 85, defenceSlash: 82, defenceCrush: 83, defenceRanged: 92 },
+    ],
+    // /w/Dragon_dagger (rev 15182980), every poison alike: +40 stab, +25 slash, -4 crush, +1 magic and
+    // magic defence, +40 strength, speed 4.
+    ...[1215, 1231, 5680, 5698].map((id) => [id, DRAGON_DAGGER_BONUSES] as const),
+    // /w/Bone_dagger (rev 15320268), every poison alike: +5 stab, +3 slash, -4 crush, +1 magic and
+    // magic defence, +4 strength, speed 4.
+    ...[8872, 8874, 8876, 8878].map((id) => [id, BONE_DAGGER_BONUSES] as const),
+    // /w/Crimson_kisten (rev 15396945): +80 crush, +56 strength, speed 4.
+    [33631, { attackStab: 0, attackSlash: 0, attackCrush: 80, meleeStrength: 56, attackSpeed: 4, attackRange: 1 }],
+    // /w/Sulphur_blades (rev 15192275): +11 stab, +72 slash, +64 strength, speed 4.
+    [29084, { attackStab: 11, attackSlash: 72, attackCrush: 0, meleeStrength: 64, attackSpeed: 4, attackRange: 1 }],
+    // /w/Dawnbringer (rev 15235020): +25 magic, +15 magic defence, speed 4. Its infobox range of 7 is
+    // not the cache's 10, which is what the simulator reads (docs/research/dawnbringer.md).
+    [22516, { attackMagic: 25, defenceMagic: 15, magicDamage: 0, attackSpeed: 4, attackRange: 10 }],
+    // /w/Obligator (rev 15416856).
+    [
+      34715,
+      {
+        attackStab: 22,
+        attackSlash: -8,
+        attackCrush: 120,
+        defenceSlash: 16,
+        defenceMagic: 3,
+        defenceRanged: 8,
+        meleeStrength: 40,
+        prayer: 3,
+        attackSpeed: 5,
+        attackRange: 1,
+      },
+    ],
+    // /w/Ascension_crossbows (rev 15411492) and the bolts' pages: +53 for the plain bolts, +58 the rest.
+    [
+      34681,
+      {
+        attackMagic: 3,
+        attackRanged: 34,
+        defenceStab: -7,
+        defenceSlash: -5,
+        defenceMagic: 10,
+        attackSpeed: 3,
+        attackRange: 6,
+      },
+    ],
+    [34684, { rangedStrength: 53 }],
+    ...[34690, 34696, 34702, 34708].map((id) => [id, { rangedStrength: 58 }] as const),
+  ] as const)('reads item %i as the wiki publishes it', (itemId, expected) => {
+    expect(loadItemStats(itemId, loader)).toMatchObject(expected);
   });
 });

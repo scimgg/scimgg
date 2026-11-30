@@ -118,7 +118,7 @@ describe('Sol composes Colosseum rules', () => {
     expect(engine.getState().failedCondition).toBe('Doom');
     engine.reset();
     expect(engine.getState().encounter).toMatchObject({ state: { doomStacks: 0 } });
-    expect(encounter.modifiers).toEqual({ doom: 3, blasphemy: 3 });
+    expect(encounter.getConfiguredModifiers()).toEqual({ doom: 3, blasphemy: 3 });
   });
 
   it('honors infinite health enabled after the run starts', () => {
@@ -148,7 +148,11 @@ describe('modifier selection and reconstruction', () => {
     { modifiers: { unknown: 1 } },
     { modifiers: { doom: 0 } },
     { modifiers: { myopia: 4 } },
+    // A single-tier modifier above tier I and an unsimulated one, refused as a wave start refuses them.
+    { modifiers: { quartet: 2 } },
+    { modifiers: { mantimayhem: 1 } },
     { modifiers: { blasphemy: '3' } },
+    { modifiersFollowSetup: false },
     { modifiers: [] },
     { modifiers: null },
   ])('rejects invalid module options %j', (options) => {

@@ -3,6 +3,7 @@ import type { AudioEngine } from '../../audio/AudioEngine';
 import { coreAudioRules } from '../../audio/coreAudioRules';
 import { EventAudioPlayer } from '../../audio/EventAudioPlayer';
 import { getMonsterFormulaStats } from '../../data/monsterData';
+import { RUNE } from '../../data/spellRunes';
 import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import { VOID_FLARE_CHARGE_TICKS } from '../../encounters/yamaP3/contractConfig';
 import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
@@ -13,6 +14,7 @@ import { DummyTypeLoader } from '../../rs/config/TypeLoader';
 import { enqueueEnginePendingHit } from '../../test/helpers/pendingHits';
 import { createZukWaveEncounter } from '../../test/helpers/zukWave';
 import { WIKI_TIERED_PRAYER_ROWS } from '../../types/__tests__/fixtures/wikiPrayerTable';
+import { getWeaponCategory } from '../../types/attackStyles';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
 import { createStatsFromBaseLevels, type PlayerStats } from '../../types/playerState';
@@ -934,6 +936,40 @@ describe('SimulationEngine equipment effects', () => {
     expect(first).toEqual(second);
     expect(consumeGuaranteedMax).not.toHaveBeenCalled();
   });
+
+  it("rates the Twinflame staff's swap to the spell its target is weak to, as its attack casts it", () => {
+    const ratedAgainstWeakness = (element: 'fire' | 'water') => {
+      const engine = makeYamaEngine();
+      engine.setEquipment({ weapon: 30634 });
+      engine.setSelectedAttackStyleIndex(
+        getWeaponCategory(30634).styles.findIndex((style) => style.combatStyle === 'Casting'),
+      );
+      engine.setCombatSupplies({
+        ...createEmptyCombatSupplies(),
+        runePouch: { kind: 'standard', slots: [{ id: RUNE.air }, { id: RUNE.blood }, null] },
+      });
+      engine.setSelectedSpell('Water Wave');
+      const boss = engine['worldState'].getNpcs().find((npc) => npc.id === YAMA_TARGET_ID);
+      if (boss?.formulaStats === undefined) throw new Error('Expected the Yama boss actor and its formula stats');
+      boss.formulaStats = { ...boss.formulaStats, elementalWeakness: { element, percent: 50 } };
+      return engine.getAdjustedTheoreticalDps();
+    };
+
+    // Water Wave selected: against fire weakness the staff casts Fire Wave, which the weakness boosts.
+    const swapped = ratedAgainstWeakness('fire');
+    expect(swapped?.maxHit).toBe(ratedAgainstWeakness('water')?.maxHit);
+    expect(swapped?.elementalWeakness).toMatchObject({ element: 'fire', applied: true });
+  });
+
+  it("reports the Sanguinesti staff's leech as its proc, per attack, with its +8 in the max hit", () => {
+    const engine = makeYamaEngine();
+    engine.setEquipment({ weapon: 22323 });
+
+    const rated = engine.getAdjustedTheoreticalDps();
+
+    expect(rated?.hits[0]?.procChance).toBeCloseTo((rated?.accuracy ?? 0) * 0.2, 10);
+    expect(rated?.maxHit).toBe((rated?.profileMaxHit ?? 0) + 8);
+  });
 });
 
 const CUSTOM_STATS: PlayerStats = {
@@ -1060,6 +1096,32 @@ describe('SimulationEngine startHp', () => {
     engine.reset();
 
     expect(engine.getState().playerHP).toBe(10);
+  });
+});
+
+describe('SimulationEngine environmental damage', () => {
+  it('drops the rest of a hazard batch once the first damage kills the player', () => {
+    const combatRandom = vi.fn(() => 0.25);
+    const engine = new SimulationEngine({ encounter: new LobbyEncounter(), combatRandom, startHp: 3 });
+    vi.spyOn(engine['encounter'], 'resolveHazards').mockReturnValueOnce([
+      { baseDamage: 5, attackType: 'typeless', source: 'Fireball' },
+      { baseDamage: 4, attackType: 'typeless', source: 'Poison', accuracy: 0.5 },
+    ]);
+    const rollsBefore = combatRandom.mock.calls.length;
+
+    engine.advanceTick(engine.getState().playerPosition);
+
+    expect(engine.getDamageHistory()).toEqual([
+      expect.objectContaining({ source: 'Fireball', hpBefore: 3, hpAfter: 0 }),
+    ]);
+    expect(engine.getEventLog().filter((event) => event.type === EventType.DEATH)).toEqual([
+      expect.objectContaining({ tick: 1, cause: 'Fireball' }),
+    ]);
+    const tickEvents = engine.getLastTickEvents();
+    expect(tickEvents.filter((event) => event.type === 'actor_died')).toHaveLength(1);
+    expect(tickEvents.filter((event) => event.type === 'hitsplat_spawned')).toHaveLength(1);
+    // The fixed first damage draws no roll; the dropped accuracy check must not draw one either.
+    expect(combatRandom.mock.calls.length).toBe(rollsBefore);
   });
 });
 
@@ -2529,14 +2591,25 @@ type LockPhase = 'tickStart' | 'npcBand' | 'postTick' | 'damage';
 
 /**
  * Yama with no attacks, scripted to teleport the player from its NPC band and to lock the player's
- * actions from each phase that can: tick start, the NPC band, after movement, and a landed hit.
+ * actions or bind their movement from each phase that can: tick start, the NPC band, after movement,
+ * and a landed hit.
  */
 class ScriptedPlayerEncounter extends YamaEncounter {
   readonly teleports = new Map<number, { position: Coordinate; facing: number }>();
   readonly locks: { tick: number; phase: LockPhase; unlockTick: number }[] = [];
+  readonly binds: { tick: number; phase: LockPhase; unbindTick: number }[] = [];
 
-  private lockFrom(phase: LockPhase, tick: number, lock: (unlockTick: number) => void): void {
-    for (const entry of this.locks) if (entry.tick === tick && entry.phase === phase) lock(entry.unlockTick);
+  private controlFrom(
+    phase: LockPhase,
+    tick: number,
+    ctx: Pick<EncounterContext, 'lockPlayerActionsUntil' | 'bindPlayerMovementUntil'>,
+  ): void {
+    for (const entry of this.locks) {
+      if (entry.tick === tick && entry.phase === phase) ctx.lockPlayerActionsUntil(entry.unlockTick);
+    }
+    for (const entry of this.binds) {
+      if (entry.tick === tick && entry.phase === phase) ctx.bindPlayerMovementUntil(entry.unbindTick);
+    }
   }
 
   override getEngineRules(): EncounterEngineRules {
@@ -2544,11 +2617,11 @@ class ScriptedPlayerEncounter extends YamaEncounter {
     return {
       ...base,
       onTickStart: (ctx) => {
-        this.lockFrom('tickStart', ctx.tick, ctx.lockPlayerActionsUntil);
+        this.controlFrom('tickStart', ctx.tick, ctx);
         return base?.onTickStart?.(ctx) ?? null;
       },
       onPlayerDamageTaken: (info, ctx) => {
-        this.lockFrom('damage', ctx.tick, ctx.lockPlayerActionsUntil);
+        this.controlFrom('damage', ctx.tick, ctx);
         return base?.onPlayerDamageTaken?.(info, ctx) ?? null;
       },
     };
@@ -2557,12 +2630,12 @@ class ScriptedPlayerEncounter extends YamaEncounter {
   prepareNpcBand(ctx: EncounterContext): void {
     const teleport = this.teleports.get(ctx.tick);
     if (teleport) ctx.teleportPlayer(teleport.position, teleport.facing);
-    this.lockFrom('npcBand', ctx.tick, ctx.lockPlayerActionsUntil);
+    this.controlFrom('npcBand', ctx.tick, ctx);
   }
 
   override processPostTick(ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): EnvironmentalDamage[] {
     const damage = super.processPostTick(ctx, mechanics);
-    this.lockFrom('postTick', ctx.tick, ctx.lockPlayerActionsUntil);
+    this.controlFrom('postTick', ctx.tick, ctx);
     return damage;
   }
 }
@@ -2572,9 +2645,9 @@ describe('SimulationEngine scripted player control', () => {
   const TARGET: Coordinate = [31, 45];
   const LANDING: Coordinate = [33, 37];
 
-  function makeScriptedEngine(): { engine: SimulationEngine; encounter: ScriptedPlayerEncounter } {
+  function makeScriptedEngine(startPos = START): { engine: SimulationEngine; encounter: ScriptedPlayerEncounter } {
     const encounter = new ScriptedPlayerEncounter();
-    const engine = new SimulationEngine({ encounter, startPos: START });
+    const engine = new SimulationEngine({ encounter, startPos });
     engine.setMechanicsConfig({
       yamaMageRange: false,
       yamaMelee: false,
@@ -2739,5 +2812,193 @@ describe('SimulationEngine scripted player control', () => {
     expect(player(engine).position).toEqual(walking);
     expect(discardingTicks(engine, 5)).toEqual([4]);
     expect(player(engine).position).not.toEqual(walking);
+  });
+
+  describe('movement bind', () => {
+    const ABYSSAL_WHIP = 4151;
+    const playerAttacked = (engine: SimulationEngine): boolean =>
+      engine.getLastTickEvents().some((event) => isCoreEvent(event, 'attack_started') && event.sourceId === 'player');
+
+    it('holds the step every tick before the unbind tick, keeping the tick’s inputs, then walks', () => {
+      const { engine, encounter } = makeScriptedEngine();
+      encounter.binds.push({ tick: 2, phase: 'tickStart', unbindTick: 5 });
+      engine.advanceTick(TARGET);
+      const walking = engine.getState().playerPosition;
+      expect(walking).not.toEqual(START);
+
+      engine.applyAction({ type: 'protectionPrayer', prayer: PrayerType.ProtectMagic });
+      expect(discardingTicks(engine, 4)).toEqual([2, 3, 4]);
+      expect(player(engine).position).toEqual(walking);
+      expect(player(engine).movementPath).toEqual([]);
+      // Only movement is bound: the prayer clicked for the bound tick still applies.
+      expect(player(engine).activePrayer).toBe(PrayerType.ProtectMagic);
+
+      expect(discardingTicks(engine, 5)).toEqual([]);
+      expect(player(engine).position).not.toEqual(walking);
+    });
+
+    it('drops a tile clicked while bound instead of walking to it once the bind ends', () => {
+      const { engine, encounter } = makeScriptedEngine();
+      encounter.binds.push({ tick: 2, phase: 'tickStart', unbindTick: 4 });
+      // As the live loop does: the walk target persists until a tick reports it discarded.
+      let walkTarget: Coordinate | null = null;
+      const step = (): void => {
+        engine.advanceTick(walkTarget ?? engine.getState().playerPosition);
+        if (engine.didLastTickDiscardWalkTarget()) walkTarget = null;
+      };
+      step();
+      walkTarget = TARGET;
+      step();
+      expect(engine.didLastTickDiscardWalkTarget()).toBe(true);
+      expect(walkTarget).toBeNull();
+      while (engine.currentTick < 6) step();
+      expect(player(engine).position).toEqual(START);
+    });
+
+    it('keeps attacking a target in range while bound', () => {
+      const BESIDE_YAMA: Coordinate = [31, 33];
+      const { engine, encounter } = makeScriptedEngine(BESIDE_YAMA);
+      encounter.binds.push({ tick: 1, phase: 'tickStart', unbindTick: 12 });
+      engine.setEquipment({ weapon: ABYSSAL_WHIP });
+      engine.setAttackTarget(YAMA_TARGET_ID);
+      let attacks = 0;
+      while (engine.currentTick < 11) {
+        engine.advanceTick(BESIDE_YAMA);
+        if (playerAttacked(engine)) attacks++;
+      }
+      expect(attacks).toBeGreaterThan(1);
+      expect(player(engine).position).toEqual(BESIDE_YAMA);
+      expect(engine.getAttackTarget()).toBe(YAMA_TARGET_ID);
+    });
+
+    it('keeps the attack intent on a target out of reach, walking to it once the bind ends', () => {
+      const { engine, encounter } = makeScriptedEngine();
+      encounter.binds.push({ tick: 1, phase: 'tickStart', unbindTick: 4 });
+      engine.setEquipment({ weapon: ABYSSAL_WHIP });
+      engine.setAttackTarget(YAMA_TARGET_ID);
+      while (engine.currentTick < 3) {
+        engine.advanceTick(START);
+        expect(playerAttacked(engine)).toBe(false);
+      }
+      expect(player(engine).position).toEqual(START);
+      expect(engine.getAttackTarget()).toBe(YAMA_TARGET_ID);
+
+      engine.advanceTick(START);
+      expect(engine.didLastTickDiscardWalkTarget()).toBe(false);
+      expect(player(engine).position).not.toEqual(START);
+      let attacked = false;
+      while (!attacked && engine.currentTick < 12) {
+        engine.advanceTick(START);
+        attacked = playerAttacked(engine);
+      }
+      expect(attacked).toBe(true);
+    });
+
+    it('rejects an unbind tick that is not a safe integer', () => {
+      for (const unbindTick of [2.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+        const { engine, encounter } = makeScriptedEngine();
+        encounter.binds.push({ tick: 1, phase: 'tickStart', unbindTick });
+        expect(() => engine.advanceTick(START)).toThrow(RangeError);
+      }
+    });
+
+    it('clears a live bind on reset', () => {
+      const { engine, encounter } = makeScriptedEngine();
+      encounter.binds.push({ tick: 1, phase: 'tickStart', unbindTick: 13 });
+      expect(discardingTicks(engine, 2)).toEqual([1, 2]);
+      encounter.binds.length = 0;
+      engine.reset(START);
+      expect(discardingTicks(engine, 2)).toEqual([]);
+    });
+  });
+});
+
+/** Yama with a stub `resolveTargetHitDamage` that records each hit it is asked about and passes it through. */
+class TargetHitEncounter extends YamaEncounter {
+  readonly calls: { targetId: string; tick: number }[] = [];
+
+  override getEngineRules(): EncounterEngineRules {
+    return {
+      ...super.getEngineRules(),
+      resolveTargetHitDamage: (hit, ctx) => {
+        this.calls.push({ targetId: hit.target.id, tick: ctx.tick });
+        return { kind: 'damage', damage: hit.damage };
+      },
+    };
+  }
+}
+
+describe('SimulationEngine target hit resolution', () => {
+  const ABYSSAL_WHIP = 4151;
+  const BLACK_CHINCHOMPA = 11959;
+
+  function makeEngine(weapon: number): { engine: SimulationEngine; encounter: TargetHitEncounter } {
+    const encounter = new TargetHitEncounter();
+    const engine = new SimulationEngine({
+      encounter,
+      startPos: PLAYER_POSITION,
+      objTypeLoader: new DummyTypeLoader(TEST_CACHE_INFO, ObjType),
+    });
+    engine.setMechanicsConfig({
+      yamaMageRange: false,
+      yamaMelee: false,
+      waves: false,
+      fireballs: false,
+      voidFlares: false,
+      infiniteHealth: true,
+    });
+    engine.setEquipment({ weapon });
+    engine.setCombatSupplies({ ...createEmptyCombatSupplies(), equippedAmmo: { id: DRAGON_ARROW } });
+    engine.setAttackTarget(YAMA_TARGET_ID);
+    return { engine, encounter };
+  }
+
+  /** Every hit that landed on an NPC over `ticks` ticks, and the ticks the player launched an attack. */
+  function fight(engine: SimulationEngine, ticks: number) {
+    const landed: { targetId: string; tick: number }[] = [];
+    const launches: number[] = [];
+    for (let tick = 0; tick < ticks; tick++) {
+      engine.advanceTick(engine.getState().playerPosition);
+      for (const event of engine.getLastTickEvents()) {
+        if (isCoreEvent(event, 'hit_applied') && event.targetId !== 'player') {
+          landed.push({ targetId: event.targetId, tick: engine.currentTick });
+        }
+        if (isCoreEvent(event, 'attack_started') && event.sourceId === 'player') launches.push(engine.currentTick);
+      }
+    }
+    return { landed, launches };
+  }
+
+  // Every player hit lands at least a tick after its launch (a melee hit the next tick), so each is
+  // resolved through the engine's bridge as it comes off the target's hit queue.
+  it.each([
+    { delivery: 'melee', weapon: ABYSSAL_WHIP },
+    { delivery: 'ranged', weapon: TWISTED_BOW },
+  ])('resolves each $delivery hit once, as it lands', ({ weapon }) => {
+    const { engine, encounter } = makeEngine(weapon);
+
+    const { landed, launches } = fight(engine, 12);
+
+    expect(landed.length).toBeGreaterThan(1);
+    expect(encounter.calls).toEqual(landed);
+    expect(encounter.calls.filter(({ tick }) => launches.includes(tick))).toEqual([]);
+  });
+
+  it('resolves every extra target’s hit once, as it lands', () => {
+    const { engine, encounter } = makeEngine(BLACK_CHINCHOMPA);
+    const yama = requireYama(engine['worldState']);
+    engine['spawnEncounterNpc']({
+      ...yama,
+      id: 'beside',
+      role: 'minion',
+      combat: { ...yama.combat },
+      vitals: { ...yama.vitals },
+      history: new Map(),
+    });
+
+    const { landed } = fight(engine, 6);
+
+    expect(new Set(landed.map(({ targetId }) => targetId))).toEqual(new Set([YAMA_TARGET_ID, 'beside']));
+    expect(encounter.calls).toEqual(landed);
   });
 });

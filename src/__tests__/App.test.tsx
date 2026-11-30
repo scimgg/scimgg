@@ -679,7 +679,8 @@ describe('App encounter modifier selection', () => {
     openSolPicker();
     fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
     await waitFor(() => expect(source.ref?.current?.sceneKind).toBe('encounter'));
-    expect(runModifiers()).toEqual({ modifiers: { blasphemy: 3 } });
+    // The default, which follows the start wave until the player edits it.
+    expect(runModifiers()).toEqual({ modifiers: { blasphemy: 3 }, modifiersFollowSetup: true });
 
     openSolPicker();
     fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
@@ -726,7 +727,7 @@ describe('App encounter modifier selection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
     await waitFor(() => expect(storedSettings().modifiersPerEncounter).toEqual({}));
     fireEvent.click(screen.getByRole('button', { name: 'Start Encounter' }));
-    await waitFor(() => expect(runModifiers()).toEqual({ modifiers: { blasphemy: 3 } }));
+    await waitFor(() => expect(runModifiers()).toEqual({ modifiers: { blasphemy: 3 }, modifiersFollowSetup: true }));
   }, 30000);
 });
 

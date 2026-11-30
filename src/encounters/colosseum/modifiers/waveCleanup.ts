@@ -16,7 +16,8 @@ import { healingTotemDefinition } from './totemic';
  *
  * Pending Solarflare hits are dropped with the orbs (`SolarflareDamageState.reset`): no capture
  * shows a departure on the tick before completion, so whether such a hit lands is UNVERIFIED.
- * Volatility III's molten pools (not simulated) are also removed at completion (A:4868–4869).
+ * Molten pools (Volatility III, Reentry) are not actors: the run's pool owner clears them at
+ * completion unless Reentry II/III keeps them (`ColosseumMoltenPools.completeWave`; A:4868–4869).
  */
 export function isColosseumModifierActor(npc: NpcActor): boolean {
   return beesDefinition.isActor(npc) || solarflareDefinition.isActor(npc) || healingTotemDefinition.isActor(npc);

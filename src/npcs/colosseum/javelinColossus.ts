@@ -152,17 +152,24 @@ function advanceArtillery(
   }
 }
 
+/** A javelin that landed this tick: its tile (Reentry's pool goes there) and its hit, if any. */
+export interface JavelinArtilleryLanding {
+  readonly tile: Coordinate;
+  readonly damages: EnvironmentalDamage[];
+}
+
 /**
  * A released javelin landing on T+6: the blast on its tile, and the hit when the player's start-of-tick tile
  * is that tile. Called by the wave owner from `resolveHazards` each tick for every registered javelin actor,
- * because the colossus may have died since releasing it and so has no turn of its own.
+ * because the colossus may have died since releasing it and so has no turn of its own. Null on any other
+ * tick, and for an artillery its colossus's death cancelled (no blast, so no Reentry pool either).
  */
 export function landJavelinArtillery(
   actor: JavelinColossusActor,
   context: Pick<NpcDefinitionContext, 'tick' | 'world' | 'tickEvents' | 'random'>,
-): EnvironmentalDamage[] {
+): JavelinArtilleryLanding | null {
   const { artillery } = actor.state;
-  if (artillery?.phase !== 'released' || context.tick < artillery.castTick + ARTILLERY_LANDING_TICKS) return [];
+  if (artillery?.phase !== 'released' || context.tick < artillery.castTick + ARTILLERY_LANDING_TICKS) return null;
   actor.state.artillery = null;
   const { target } = artillery;
   emitEncounterVisual(context.tickEvents, {
@@ -178,15 +185,20 @@ export function landJavelinArtillery(
     ],
   });
   const player = context.world.getPlayer();
-  if (!player?.alive || player.position[0] !== target[0] || player.position[1] !== target[1]) return [];
-  return [
-    {
-      baseDamage: Math.floor(context.random() * (ARTILLERY_MAX_HIT + 1)),
-      attackType: 'typeless',
-      source: JAVELIN_ARTILLERY_SOURCE,
-      playerPosition: [target[0], target[1]],
-    },
-  ];
+  const tile: Coordinate = [target[0], target[1]];
+  if (!player?.alive || player.position[0] !== target[0] || player.position[1] !== target[1])
+    return { tile, damages: [] };
+  return {
+    tile,
+    damages: [
+      {
+        baseDamage: Math.floor(context.random() * (ARTILLERY_MAX_HIT + 1)),
+        attackType: 'typeless',
+        source: JAVELIN_ARTILLERY_SOURCE,
+        playerPosition: [target[0], target[1]],
+      },
+    ],
+  };
 }
 
 export const javelinColossusDefinition = createNpcDefinition<JavelinColossusState, undefined>({

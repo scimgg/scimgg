@@ -25,7 +25,7 @@ record (the module is marked `isWorkInProgress`).
 | `startTile.ts` | The practice start tile for waves 2–68 (`infernoStartTile`, its default and validation) |
 | `spawnLayout.ts` | Custom spawn layouts (`infernoSpawnLayout`) and the setup link's parameters (`INFERNO_SETUP_PARAMS`), Inferno Stats compatible |
 | `setupLink.ts`, `setupLinkNotice.ts` | What a setup link at boot asks for (setup, gear, auto-start) and its one-shot notice; the hooks are `useInfernoSetupLink` and `useInfernoSetupQuery` (`src/hooks`) |
-| `InfernoSetup.tsx`, `InfernoSpawnSetup.tsx`, `SpawnLayoutMap.tsx`, `InfernoLayoutTool.tsx` | The setup card and Practice pane controls, the spawn-layout editor and its arena map |
+| `InfernoSetup.tsx`, `InfernoSpawnSetup.tsx`, `InfernoLayoutTool.tsx` | The setup card and Practice pane controls, and the spawn-layout editor, drawn on the arena map shared with the Colosseum (`src/components/SpawnLayoutMap.tsx`) |
 | `arenaMapImage.ts` | The static terrain image of the arena (`public/assets/encounters/inferno-arena-map.webp`, from `scripts/generate-inferno-arena-map.mts`) and its tile-to-pixel mapping |
 | `waveInfo.ts` | Presentation facts about waves: monster names, compositions, milestones |
 | `pillars.ts` | Rocky supports: proxy (7709) and collapse (7710) definitions, runtime collision |

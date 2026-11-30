@@ -430,6 +430,31 @@ describe('molten sand', () => {
     }
   });
 
+  it("treats a tile under the modifiers' pool as covered, without shifting its rolls", () => {
+    const player: Coordinate = [33, 35];
+    const draws = (sand: MoltenSand) => {
+      let count = 0;
+      const strike = sand.strike(player, 6, 0, () => {
+        count++;
+        return 0.3;
+      });
+      return { strike, count };
+    };
+    const plain = draws(new MoltenSand());
+    const pooled = draws(new MoltenSand(([x, y]) => x === player[0] && y === player[1]));
+    expect(pooled.count).toBe(plain.count);
+    expect(pooled.strike.tiles).toEqual(plain.strike.tiles.filter(([x, y]) => !(x === player[0] && y === player[1])));
+    expect(plain.strike.tiles).toContainEqual(player);
+  });
+
+  it('claims a struck tile from the strike on, for the modifiers’ pools to leave alone', () => {
+    const sand = new MoltenSand();
+    const player: Coordinate = [33, 35];
+    sand.strike(player, 1, 0, rolls(0.5));
+    expect(sand.claims(player)).toBe(true);
+    expect(sand.claims([player[0] + 1, player[1]])).toBe(false);
+  });
+
   it('activates pools after the delay and never returns a duplicate tile', () => {
     const sand = new MoltenSand();
     const player: Coordinate = [33, 35];

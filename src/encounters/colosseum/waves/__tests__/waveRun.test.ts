@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canInitiateAttackOnNpc } from '../../../../core/actors/NpcActor';
+import { canInitiateAttackOnNpc, type NpcActor } from '../../../../core/actors/NpcActor';
 import {
   getArenaAllowUnboundedFallback,
   getArenaConfig,
   isWalkableTile,
   setArenaConfig,
 } from '../../../../core/constants';
+import type { EncounterModifierSelection, EncounterModifierTier } from '../../../../core/encounters/encounterFactory';
 import type { EnvironmentalDamage } from '../../../../core/encounters/types';
 import { isEncounterVisualEvent } from '../../../../core/events/encounterVisual';
 import type { CoreGameEvent, GameEvent } from '../../../../core/events/types';
@@ -17,6 +18,7 @@ import { MINOTAUR_NPC_ID, MINOTAUR_ROUTEFIND_NPC_ID, minotaurDefinition } from '
 import { shockwaveColossusDefinition } from '../../../../npcs/colosseum/shockwaveColossus';
 import { enqueueEnginePendingHit } from '../../../../test/helpers/pendingHits';
 import type { Coordinate } from '../../../../types/simulation';
+import { SOL_BOUNDARY_WARRIORS } from '../../../solHeredit/arenaBoundary';
 import { SOL_PLAYER_START } from '../../../solHeredit/constants';
 import {
   buildSolHereditControls,
@@ -29,13 +31,13 @@ import { SolHereditEncounter } from '../../../solHeredit/SolHereditEncounter';
 import { createBeeSwarms } from '../../modifiers/bees';
 import { colosseumDefaultModifiers } from '../../modifiers/defaults';
 import type { ColosseumModifierId } from '../../modifiers/definitions';
+import { COLOSSEUM_MOLTEN_POOL_SOURCE, type ColosseumMoltenPools } from '../../modifiers/moltenPools';
 import {
   COLOSSEUM_FIRST_OFFERS,
   drawColosseumModifierOffers,
   eligibleColosseumModifierPicks,
   SUPPORTED_WAVE_MODIFIERS,
 } from '../../modifiers/offers';
-import type { ColosseumModifierState } from '../../modifiers/rules';
 import { SolarflareDamageState, solarflareDefinition } from '../../modifiers/solarflare';
 import { healingTotemDefinition, healingTotemSpawnTile } from '../../modifiers/totemic';
 import { waveCompletedMessage } from '../ColosseumWaveRun';
@@ -55,6 +57,7 @@ import {
   snapshotState,
   startRun,
   step,
+  unrelatedPick,
   waveFighters,
 } from './waveRunHarness';
 
@@ -77,26 +80,21 @@ function bindFighters(run: Run): void {
 }
 
 describe('opening a wave run', () => {
-  it('opens wave 1 on its fixed choice, with no modifiers and no fighters, ignoring the direct-Sol preset', () => {
-    const encounter = new SolHereditEncounter(7, { blasphemy: 3 });
+  it('opens wave 1 with no configured set on its fixed choice, with no modifiers and no fighters', () => {
     const run = startRun(1);
-    const preset = startRun(1);
-    expect(encounter.modifiers).toEqual({ blasphemy: 3 });
-    for (const candidate of [run, preset]) {
-      expect(runState(candidate)).toMatchObject({
-        startWave: 1,
-        wave: 1,
-        stage: 'intermission',
-        waveStartTick: null,
-        offer: { wave: 1, options: COLOSSEUM_FIRST_OFFERS },
-        picks: [],
-      });
-      expect(snapshotState(candidate).modifiers).toEqual({});
-      expect(candidate.world.getNpcs()).toEqual([]);
-      // Policy: the west-side start tile, facing east.
-      expect(candidate.engine.getState()).toMatchObject({ playerPosition: [23, 38], playerFacingAngle: 1536 });
-      expect(candidate.engine.getEncounterSnapshot().visuals).toEqual({ solControlTick: null });
-    }
+    expect(runState(run)).toMatchObject({
+      startWave: 1,
+      wave: 1,
+      stage: 'intermission',
+      waveStartTick: null,
+      offer: { wave: 1, options: COLOSSEUM_FIRST_OFFERS },
+      picks: [],
+    });
+    expect(snapshotState(run).modifiers).toEqual({});
+    expect(run.world.getNpcs()).toEqual([]);
+    // Policy: the west-side start tile, facing east.
+    expect(run.engine.getState()).toMatchObject({ playerPosition: [23, 38], playerFacingAngle: 1536 });
+    expect(run.engine.getEncounterSnapshot().visuals).toEqual({ solControlTick: null });
   });
 
   it('keeps a direct start (missing, invalid or 12) exactly Sol at C = 0 with the preset', () => {
@@ -170,10 +168,10 @@ describe('opening a wave run', () => {
     expect(snapshotState(run).modifiers).toEqual({ blasphemy: 3, relentless: 3, frailty: 3 });
   });
 
-  it('rejects a set with an unsimulated modifier or an impossible tier', () => {
-    expect(() => startRun(3, 1, {}, { mantimayhem: 1 })).toThrow(RangeError);
-    expect(() => startRun(3, 1, {}, { quartet: 2 })).toThrow(RangeError);
-    expect(() => startRun(3, 1, {}, { unknown: 1 })).toThrow(RangeError);
+  it.each([3, 12])('rejects a set with an unsimulated modifier or an impossible tier on wave %i', (wave) => {
+    expect(() => startRun(wave, 1, {}, { mantimayhem: 1 })).toThrow(RangeError);
+    expect(() => startRun(wave, 1, {}, { quartet: 2 })).toThrow(RangeError);
+    expect(() => startRun(wave, 1, {}, { unknown: 1 })).toThrow(RangeError);
   });
 
   it('applies Frailty and Relentless from the set at the start wave, from base and without healing', () => {
@@ -348,10 +346,10 @@ describe('the confirm-modifier command', () => {
       expect(runState(run).picks.at(-1)).toMatchObject({ origin: 'live', wave: 4, id: 'doom', tier: 2 });
     });
 
-    it('rejects a maxed, wave-gated, withheld or unsupported pick', () => {
-      const run = startRun(4, seed, {}, { doom: 3, volatility: 2 });
+    it('rejects a maxed, wave-gated or unsupported pick', () => {
+      const run = startRun(4, seed, {}, { doom: 3, volatility: 3 });
       const { offer, picks } = runState(run);
-      // Doom III is maxed, Dynamic Duo waits for wave 7, Volatility III is withheld, Mantimayhem unsimulated.
+      // Doom III and Volatility III are maxed, Dynamic Duo waits for wave 7, Mantimayhem unsimulated.
       for (const id of ['doom', 'dynamicDuo', 'volatility', 'mantimayhem'] as const) {
         expect(offer!.eligible.some((pick) => pick.id === id)).toBe(false);
         confirm(run, id);
@@ -681,20 +679,14 @@ describe('modifiers across waves', () => {
 });
 
 describe('wave-stage modifier effects', () => {
-  /** A wave run owning `forced` before its first wave starts. */
-  function owning(forced: Record<string, number>, startWave = 2) {
-    const run = startRun(startWave, 21);
-    const modifiers = Reflect.get(run.encounter, 'modifierState') as ColosseumModifierState;
-    for (const [id, tier] of Object.entries(forced)) {
-      for (let next = (modifiers.selection[id] ?? 0) + 1; next <= tier; next++)
-        modifiers.acceptModifier(id as ColosseumModifierId, next);
-    }
-    return run;
+  /** A wave run configured with `set`, in force from its start wave's T0. */
+  function owning(set: EncounterModifierSelection, startWave = 2) {
+    return startRun(startWave, 21, {}, set);
   }
 
   it('adds Bees five ticks into the wave and removes them, alive or not, on completion', () => {
     const run = owning({ bees: 2 });
-    const t0 = confirmAndStart(run, runState(run).offer!.options.find((option) => option.id !== 'bees')!.id);
+    const t0 = confirmAndStart(run, unrelatedPick(run, ['bees']));
     const bees = () => run.world.getNpcs().filter((npc) => npc.id.startsWith(`colosseum_w2_bees`));
     advanceTo(run, t0 + 4);
     expect(bees()).toEqual([]);
@@ -708,7 +700,7 @@ describe('wave-stage modifier effects', () => {
 
   it('explodes a Volatility fighter on its removal tick and leaves its gib for three ticks', () => {
     const run = owning({ volatility: 2 });
-    confirmAndStart(run, runState(run).offer!.options.find((option) => option.id !== 'volatility')!.id);
+    confirmAndStart(run, unrelatedPick(run, ['volatility']));
     bindFighters(run);
     const shaman = waveFighters(run).find((npc) => npc.id.includes('serpentShaman'))!;
     const tile: [number, number] = [shaman.position[0] + 1, shaman.position[1]];
@@ -738,16 +730,186 @@ describe('wave-stage modifier effects', () => {
     step(run);
     expect(run.world.getNpc(gib!.id)).toBeFalsy();
   });
+
+  it.each([1, 2])("explodes Quartet's extra warbander like any fighter (Volatility %i)", (tier) => {
+    const run = owning({ quartet: 1, volatility: tier as EncounterModifierTier });
+    confirmAndStart(run, unrelatedPick(run, ['quartet', 'volatility']));
+    bindFighters(run);
+    const extra = waveFighters(run).find((npc) => npc.id.includes('_quartet_'))!;
+    expect(extra).toBeDefined();
+    const tile: [number, number] = [extra.position[0], extra.position[1] + 1];
+    player(run).position = tile;
+    run.world.occupancy.reconcile(run.world.actors.values());
+    kill(run, extra);
+    step(run, tile);
+    const removal = (extra.deathAnimationTick ?? 0) + 3;
+    advanceTo(run, removal - 1);
+    expect(run.world.getNpc(extra.id)).toBe(extra);
+    const events = step(run, tile);
+    expect(run.world.getNpc(extra.id)).toBeFalsy();
+    const gib = run.world.getNpcs().find((npc) => npc.npcTypeId === 12828);
+    expect(gib?.position).toEqual(extra.position);
+    expect(
+      events.some(
+        (event) => isEncounterVisualEvent(event) && event.graphics.some((graphic) => graphic.spotAnimId === 2713),
+      ),
+    ).toBe(true);
+    expect(
+      run.engine
+        .getDamageHistory()
+        .filter((hit) => hit.targetId === 'player' && hit.source === 'Volatility')
+        .map((hit) => hit.tick),
+    ).toEqual([removal]);
+  });
+});
+
+describe('molten pools (Volatility III, Reentry)', () => {
+  /** A run opening on `startWave` configured with `set`, started on a pick that is none of it. */
+  function owningAt(set: EncounterModifierSelection, startWave = 2, seed = 21) {
+    const run = startRun(startWave, seed, {}, set);
+    return { run, t0: confirmAndStart(run, unrelatedPick(run, Object.keys(set))) };
+  }
+  const pools = (run: Run) => snapshotState(run).moltenPoolTiles ?? [];
+  const poolState = (run: Run) => Reflect.get(run.encounter, 'pools') as ColosseumMoltenPools;
+  const poolHits = (run: Run) =>
+    run.engine
+      .getDamageHistory()
+      .filter((hit) => hit.targetId === 'player' && hit.source === COLOSSEUM_MOLTEN_POOL_SOURCE)
+      .map((hit) => hit.tick);
+  /** Kills `npc` and advances to its removal tick, returning that tick and its last tile. */
+  function killToRemoval(run: Run, npc: NpcActor) {
+    kill(run, npc);
+    step(run);
+    const removal = (npc.deathAnimationTick ?? 0) + 3;
+    const tile = [...npc.position] as Coordinate;
+    advanceTo(run, removal - 1);
+    expect(run.world.getNpc(npc.id)).toBe(npc);
+    const before = pools(run);
+    step(run);
+    expect(run.world.getNpc(npc.id)).toBeFalsy();
+    return { removal, tile, before };
+  }
+
+  it("Volatility III leaves a pool on the explosion's centre on the removal tick, gone at Tc", () => {
+    const { run } = owningAt({ volatility: 3 });
+    bindFighters(run);
+    const shaman = waveFighters(run).find((npc) => npc.id.includes('serpentShaman'))!;
+    const javelin = waveFighters(run).find(javelinColossusDefinition.isActor)!;
+    const one = killToRemoval(run, shaman);
+    expect(one.before).toEqual([]);
+    expect(pools(run)).toEqual([one.tile]);
+    // A 3x3 NPC: SW + 1 (capture A:4379, a Manticore (12818), SW (1816,3107) -> pool (1817,3108)).
+    const three = killToRemoval(run, javelin);
+    expect(pools(run)).toEqual([one.tile, [three.tile[0] + 1, three.tile[1] + 1]]);
+    const tc = clearWave(run);
+    expect(run.engine.currentTick).toBe(tc);
+    expect(snapshotState(run).moltenPoolTiles).toBeUndefined();
+  });
+
+  it('Volatility II leaves no pool', () => {
+    const { run } = owningAt({ volatility: 2 });
+    bindFighters(run);
+    killToRemoval(run, waveFighters(run).find((npc) => npc.id.includes('serpentShaman'))!);
+    expect(pools(run)).toEqual([]);
+  });
+
+  it('keeps every pool across the intermission with Reentry II, burning only while a wave is fought', () => {
+    const { run } = owningAt({ volatility: 3, reentry: 2 });
+    bindFighters(run);
+    const shaman = waveFighters(run).find((npc) => npc.id.includes('serpentShaman'))!;
+    const { tile } = killToRemoval(run, shaman);
+    expect(pools(run)).toEqual([tile]);
+    // Standing on it: the first tick it starts on the pool burns, then every other tick.
+    player(run).position = [...tile];
+    const from = run.engine.currentTick;
+    for (let tick = 0; tick < 5; tick++) step(run, tile);
+    expect(poolHits(run)).toEqual([from + 1, from + 3, from + 5]);
+    const tc = clearWave(run);
+    const kept = pools(run);
+    expect(kept).toContainEqual(tile);
+    player(run).position = [...tile];
+    const hits = poolHits(run).length;
+    while (runState(run).stage === 'intermission' && run.engine.currentTick < tc + 20) step(run, tile);
+    expect(poolHits(run)).toHaveLength(hits);
+    expect(pools(run)).toEqual(kept);
+  });
+
+  it.each([
+    [1, [[30, 34]]],
+    [
+      2,
+      [
+        [30, 34],
+        [29, 33],
+      ],
+    ],
+    [
+      3,
+      [
+        [30, 34],
+        [29, 33],
+        [28, 33],
+      ],
+    ],
+  ] as const)('Reentry %i: the javelin tile on its landing, then one extra tile a tick', (tier, expected) => {
+    const { run } = owningAt({ reentry: tier });
+    bindFighters(run);
+    const javelin = waveFighters(run).find(javelinColossusDefinition.isActor)!;
+    const landing = run.engine.currentTick + 1;
+    javelin.state.artillery = { phase: 'released', castTick: landing - 6, target: [30, 34] };
+    const seen: (readonly Coordinate[])[] = [];
+    for (let tick = 0; tick < 3; tick++) {
+      step(run);
+      seen.push(pools(run));
+    }
+    expect(seen).toEqual([0, 1, 2].map((index) => expected.slice(0, Math.min(index + 1, expected.length))));
+    clearWave(run);
+    expect(pools(run)).toEqual(tier >= 2 ? expected : []);
+  });
+
+  it('moves a blocked south-west tile beside the target, from the seeded pool stream', () => {
+    const outcome = (seed: number) => {
+      const { run } = owningAt({ reentry: 2 }, 2, seed);
+      bindFighters(run);
+      const javelin = waveFighters(run).find(javelinColossusDefinition.isActor)!;
+      // (26,28) is a pillar tile.
+      javelin.state.artillery = { phase: 'released', castTick: run.engine.currentTick + 1 - 6, target: [27, 29] };
+      step(run);
+      step(run);
+      return pools(run);
+    };
+    const [target, extra] = outcome(21);
+    expect(target).toEqual([27, 29]);
+    expect(extra).not.toEqual([26, 28]);
+    expect(Math.max(Math.abs(extra![0] - 27), Math.abs(extra![1] - 29))).toBe(1);
+    expect(isWalkableTile(extra![0], extra![1])).toBe(true);
+    expect(outcome(21)).toEqual([target, extra]);
+  });
+
+  it("carries Reentry II's pools into Sol's fight, less those under his fence at C", () => {
+    const run = startRun(11, 5, {}, { volatility: 3, reentry: 2 });
+    confirmAndStart(run, runState(run).offer!.options[0]!.id);
+    poolState(run).add([25, 30]); // a fence warrior's tile
+    clearWave(run);
+    const fence = new Set(SOL_BOUNDARY_WARRIORS.map((warrior) => `${warrior.localX},${warrior.localY}`));
+    const kept = pools(run).filter(([x, y]) => !fence.has(`${x},${y}`));
+    expect(kept.length).toBeGreaterThan(0);
+    expect(pools(run)).toContainEqual([25, 30]);
+    confirmAndStart(run);
+    const control = runState(run).solControlTick!;
+    advanceTo(run, control - 1);
+    expect(pools(run)).toContainEqual([25, 30]);
+    step(run);
+    expect(run.world.getNpc(SOL_ACTOR_ID)).toBeDefined();
+    expect(pools(run)).toEqual(kept);
+  });
 });
 
 describe('Solarflare and Totemic in the waves', () => {
-  /** A run opening on wave 2 (wave 1's skipped pick is never either), owning `forced`. */
-  function owning(forced: Record<string, number>) {
-    const run = startRun(2, 21);
-    const modifiers = Reflect.get(run.encounter, 'modifierState') as ColosseumModifierState;
-    for (const [id, tier] of Object.entries(forced)) modifiers.acceptModifier(id as ColosseumModifierId, tier);
-    const other = runState(run).offer!.options.find((option) => !(option.id in forced))!.id;
-    return { run, t0: confirmAndStart(run, other) };
+  /** A run opening on wave 2 configured with `set`, started on a pick that is none of it. */
+  function owning(set: EncounterModifierSelection) {
+    const run = startRun(2, 21, {}, set);
+    return { run, t0: confirmAndStart(run, unrelatedPick(run, Object.keys(set))) };
   }
   const orbs = (run: Run) => run.world.getNpcs().filter(solarflareDefinition.isActor);
   const totems = (run: Run) => run.world.getNpcs().filter(healingTotemDefinition.isActor);
@@ -867,13 +1029,10 @@ describe('Solarflare and Totemic in the waves', () => {
 });
 
 describe('Dynamic Duo and Red Flag in the waves', () => {
-  /** A run opening on wave 7 (no earlier offer can carry either), owning `forced`. */
+  /** A run opening on wave 7 configured with `forced`, started on a pick that is none of them. */
   function owning(forced: readonly ColosseumModifierId[], seed = 5) {
-    const run = startRun(7, seed);
-    const modifiers = Reflect.get(run.encounter, 'modifierState') as ColosseumModifierState;
-    for (const id of forced) modifiers.acceptModifier(id, 1);
-    const other = runState(run).offer!.options.find((option) => !forced.includes(option.id))!.id;
-    return { run, t0: confirmAndStart(run, other) };
+    const run = startRun(7, seed, {}, Object.fromEntries(forced.map((id) => [id, 1])));
+    return { run, t0: confirmAndStart(run, unrelatedPick(run, forced)) };
   }
   const shockwaves = (run: Run) => run.world.getNpcs().filter(shockwaveColossusDefinition.isActor);
   const minotaurs = (run: Run) => run.world.getNpcs().filter(minotaurDefinition.isActor);

@@ -9,7 +9,7 @@ export function volatilityExplosionCentre(position: Readonly<Coordinate>, size: 
   return [position[0] + offset, position[1] + offset];
 }
 
-/** Wiki Modifiers oldid=15163385: III retains II's radius; the added sand pool is not simulated. */
+/** Wiki Modifiers oldid=15163385: III retains II's radius; its centre pool is `explodeVolatilityDeath`'s. */
 export function volatilityExplosionTiles(
   npcPosition: Readonly<Coordinate>,
   npcSize: number,

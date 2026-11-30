@@ -20,6 +20,8 @@ from this order; do not recreate timing by scanning pending hits or diffing stat
 
 1. Pending encounter commands, `onTickStart` rules, then the input band (client ops in click order).
 2. `resolveHazards`: tile damage against the player's end-of-last-tick position.
+   `ctx.applyNpcImpact` applies already-arriving NPC attacks through shared combat
+   resolution in this phase, before any damage returned by the hook.
 3. NPC band ([NPC hit queue](npc-hit-queue-and-death.md#2-per-npc-interleaved-turns)): due
    retaliation, then `prepareNpcBand`, then one whole turn per NPC in `processingOrder`: its own
    pending hits and any due death processing, its burn, poison and regen, then (if it may still
@@ -298,7 +300,10 @@ spawn command (reset instead); reviving before the defeat is adjudicated is supp
    [`core/encounters/commands.ts`](../../src/core/encounters/commands.ts).
 6. Add an entry to `modules.ts` and register its render config in `ENCOUNTER_RENDER_CONFIGS`. Add a
    `presentationModules.ts` row only for picker art, an opening camera, audio rules or a scene of
-   its own. Then add lobby access and tutorials where applicable.
+   its own. Then add lobby access and tutorials where applicable. The descriptor's optional
+   `credits` (authors, and people thanked) appear below the encounter title in the picker and
+   configurer, with an overlaid roster for larger teams;
+   see [Crediting your work](../../CONTRIBUTING.md#crediting-your-work).
 7. Test source-backed behavior, full-engine tick timing, NPC stage enrollment, reset/seed
    determinism, snapshot cloneability and manifest agreement. Give each new kind, variants included,
    a scenario in `ENCOUNTER_DYNAMIC_COVERAGE` in

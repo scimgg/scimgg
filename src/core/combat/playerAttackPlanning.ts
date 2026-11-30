@@ -24,6 +24,7 @@ import type {
 } from './playerAttackProfiles';
 import type {
   AccuracySpec,
+  BranchSelectionMode,
   BranchSelectionSpec,
   DamageSpec,
   HitGate,
@@ -58,6 +59,8 @@ type PlanningContext = {
   readonly accuracyRolls: AccuracyRolls;
   readonly standardAccuracyMode: StandardAccuracyMode;
   readonly elementalWeaknessPercent: number;
+  /** Entry `k` is the defence roll once `k` earlier hits have drained it; see `defenceDrainBetweenHits`. */
+  readonly defenceRollsAfterDrains?: NonEmptyReadonlyArray<number>;
 };
 
 export function planPlayerAttack(request: PlayerAttackRequest): PlayerAttackPlan {
@@ -67,6 +70,7 @@ export function planPlayerAttack(request: PlayerAttackRequest): PlayerAttackPlan
     case 'singleHit':
     case 'independentMultiHit':
     case 'secondHitIfFirstAccurate':
+    case 'independentHits':
     case 'priorDamageHits':
     case 'accuracyBranchedSplit':
       return compileReadyPlan(request, request.profile);
@@ -103,6 +107,15 @@ function compileReadyPlan(request: PlayerAttackRequest, profile: SupportedPlayer
     accuracyRolls,
     standardAccuracyMode: request.standardAccuracyMode ?? 'single_roll',
     elementalWeaknessPercent,
+    ...(profile.kind === 'independentMultiHit' && profile.defenceDrainBetweenHits !== undefined
+      ? {
+          defenceRollsAfterDrains: defenceRollsAfterDrains(
+            request,
+            profile.maximumFractions.length,
+            profile.defenceDrainBetweenHits.targetMagicLevelRatio,
+          ),
+        }
+      : {}),
   };
 
   return {
@@ -118,9 +131,43 @@ function compileReadyPlan(request: PlayerAttackRequest, profile: SupportedPlayer
     },
     hits: compileHits(profile, context),
     ...(profile.kind === 'accuracyBranchedSplit'
-      ? { branchSelection: compileBranchSelection(profile.branches, profile.allMiss, profile.accuracy, context) }
+      ? {
+          branchSelection: compileBranchSelection(
+            profile.branches,
+            profile.allMiss,
+            profile.accuracy,
+            context,
+            profile.selection,
+          ),
+        }
       : {}),
   };
+}
+
+/**
+ * The defence roll after each number of drains, `0` to `hitCount - 1`. Every drain is the same
+ * size because it reads the target's Magic level, which the drain does not lower. A target's drain
+ * floor holds, as `setNpcDefenceDrain` holds it when the drain lands.
+ */
+function defenceRollsAfterDrains(
+  request: PlayerAttackRequest,
+  hitCount: number,
+  targetMagicLevelRatio: FormulaRatio,
+): NonEmptyReadonlyArray<number> {
+  const { target } = request;
+  const drain = applyRatio(target.levels.magic, targetMagicLevelRatio);
+  const floor = Math.min(target.levels.defence, target.defenceDrainFloor ?? 0);
+  const rollAfter = (drains: number) =>
+    calculatePlayerNpcRollDetails(
+      request.attacker,
+      { ...target, levels: { ...target.levels, defence: Math.max(floor, target.levels.defence - drains * drain) } },
+      request.formulaStyle,
+      request.equipmentStats,
+      request.prayerMultipliers,
+      request.defenceStyle,
+      request.rangedDefenceType,
+    ).defenceRoll;
+  return [rollAfter(0), ...Array.from({ length: hitCount - 1 }, (_, index) => rollAfter(index + 1))];
 }
 
 function compileBranchSelection(
@@ -128,6 +175,7 @@ function compileBranchSelection(
   allMiss: NonEmptyReadonlyArray<AllMissOutcomeProfile>,
   accuracy: FormulaAccuracyProfile,
   context: PlanningContext,
+  selection: BranchSelectionMode | undefined,
 ): BranchSelectionSpec {
   const chance = accuracySpecChance(compileAccuracy(accuracy, context));
   const [firstBranch, ...remainingBranches] = branches;
@@ -143,6 +191,7 @@ function compileBranchSelection(
   return {
     attempts: [toAttempt(firstBranch), ...remainingBranches.map(toAttempt)],
     allMissWeights: [firstMiss.weight, ...remainingMisses.map((outcome) => outcome.weight)],
+    ...(selection === undefined ? {} : { selection }),
   };
 }
 
@@ -167,8 +216,10 @@ function compileHits(
     case 'independentMultiHit': {
       const [firstFraction, ...remainingFractions] = profile.maximumFractions;
       return [
-        compileIndependentHit(firstFraction, profile.accuracy, context),
-        ...remainingFractions.map((fraction) => compileIndependentHit(fraction, profile.accuracy, context)),
+        compileIndependentHit(firstFraction, profile.accuracy, context, 0),
+        ...remainingFractions.map((fraction, index) =>
+          compileIndependentHit(fraction, profile.accuracy, context, index + 1),
+        ),
       ];
     }
     case 'secondHitIfFirstAccurate':
@@ -176,6 +227,13 @@ function compileHits(
         compileHit(profile.first, { kind: 'always' }, context),
         compileHit(profile.second, { kind: 'ifPriorAccurate', priorHitIndex: 0 }, context),
       ];
+    case 'independentHits': {
+      const [firstHit, ...remainingHits] = profile.hits;
+      return [
+        compileHit(firstHit, { kind: 'always' }, context),
+        ...remainingHits.map((hit) => compileHit(hit, { kind: 'always' }, context)),
+      ];
+    }
     case 'priorDamageHits': {
       const [firstFollowUp, ...remainingFollowUps] = profile.followUps;
       return [
@@ -241,24 +299,28 @@ function compileHit(profile: HitRollProfile, gate: HitGate, context: PlanningCon
     accuracy: compileAccuracy(profile.accuracy, context),
     damage: compileDamage(profile.damage, context),
     ...(profile.proc === undefined ? {} : { proc: compileProc(profile.proc, context.maxHit) }),
+    ...(profile.accurateHitBonus === undefined ? {} : { accurateHitBonus: profile.accurateHitBonus }),
   };
 }
 
 function compileProc(profile: HitProcProfile, maxHit: number): HitProcSpec {
+  const guaranteed = profile.guaranteedOnAccurateHit === true ? { guaranteedOnAccurateHit: true as const } : {};
   switch (profile.kind) {
     case 'rubyBolt':
       return {
         kind: 'fixedDamage',
         chance: profile.chancePercent / 100,
-        damage: Math.min(100, Math.floor(profile.targetCurrentHp / 5)),
+        damage: Math.min(profile.damageCap, Math.floor((profile.targetCurrentHp * profile.targetHpPercent) / 100)),
         selfDamageRatio: { numerator: 1, denominator: 10 },
+        ...guaranteed,
       };
     case 'diamondBolt':
       return {
         kind: 'uniformDamage',
         chance: profile.chancePercent / 100,
         minimumInclusive: 0,
-        maximumInclusive: Math.floor((maxHit * 115) / 100),
+        maximumInclusive: Math.floor((maxHit * profile.maxHitPercent) / 100),
+        ...guaranteed,
       };
     default:
       return profile;
@@ -269,11 +331,16 @@ function compileIndependentHit(
   fraction: FormulaRatio,
   accuracy: FormulaAccuracyProfile,
   context: PlanningContext,
+  hitIndex: number,
 ): PlannedHit {
+  const drained = context.defenceRollsAfterDrains;
   return {
     ...context.delivery,
     gate: { kind: 'always' },
-    accuracy: compileAccuracy(accuracy, context),
+    accuracy:
+      drained === undefined || hitIndex === 0
+        ? compileAccuracy(accuracy, context)
+        : compileAccuracyAfterDrains(accuracy, context, drained, hitIndex),
     damage: {
       kind: 'uniform',
       minimumInclusive: 0,
@@ -286,13 +353,15 @@ function compilePriorDamageHit(followUp: PriorDamageFollowUpProfile, context: Pl
   return {
     ...compileDelivery(context.delivery, followUp.impactDelayOffsetTicks),
     gate: { kind: 'ifPriorAccurate', priorHitIndex: followUp.referenceHitIndex },
-    accuracy: { kind: 'guaranteed' },
+    accuracy: followUp.accuracy === 'whenDamagePositive' ? { kind: 'whenDamagePositive' } : { kind: 'guaranteed' },
     damage: {
       kind: 'floorFractionOfPriorHit',
       priorHitIndex: followUp.referenceHitIndex,
       numerator: followUp.fraction.numerator,
       denominator: followUp.fraction.denominator,
     },
+    ...(followUp.grantsExperience === false ? { grantsExperience: false as const } : {}),
+    appliedDamage: true,
   };
 }
 
@@ -331,6 +400,31 @@ function compileAccuracy(profile: FormulaAccuracyProfile, context: PlanningConte
   }
 }
 
+/** Hit `hitIndex` rolls against the Defence the hits before it have already drained. */
+function compileAccuracyAfterDrains(
+  profile: FormulaAccuracyProfile,
+  context: PlanningContext,
+  defenceRollsAfterDrains: NonEmptyReadonlyArray<number>,
+  hitIndex: number,
+): AccuracySpec {
+  const chanceAfter = (drains: number): number => {
+    const defenceRoll = defenceRollsAfterDrains[drains];
+    if (defenceRoll === undefined) throw new RangeError(`Missing defence roll after ${drains} drains`);
+    return accuracySpecChance(
+      compileAccuracy(profile, { ...context, accuracyRolls: { ...context.accuracyRolls, defenceRoll } }),
+    );
+  };
+  if (profile.kind === 'guaranteed') return { kind: 'guaranteed' };
+  const priorHitIndices = Array.from({ length: hitIndex }, (_, index) => index);
+  const [firstPrior, ...remainingPriors] = priorHitIndices;
+  if (firstPrior === undefined) throw new RangeError('A drained roll needs an earlier hit');
+  return {
+    kind: 'rollByDrainingPriorCount',
+    priorHitIndices: [firstPrior, ...remainingPriors],
+    chances: [chanceAfter(0), ...priorHitIndices.map((index) => chanceAfter(index + 1))],
+  };
+}
+
 function standardAccuracyChance(attackRoll: number, defenceRoll: number, mode: StandardAccuracyMode): number {
   const singleRoll = hitChance(attackRoll, defenceRoll);
   switch (mode) {
@@ -365,9 +459,32 @@ function compileDamage(profile: DamageRollProfile, context: PlanningContext): Da
       const trimmed = applyRatio(context.maxHit, profile.trim);
       return { kind: 'uniform', minimumInclusive: trimmed, maximumInclusive: context.maxHit - trimmed };
     }
+    case 'uniformFixed':
+      return {
+        kind: 'uniform',
+        minimumInclusive: profile.minimumInclusive,
+        maximumInclusive: profile.maximumInclusive,
+      };
+    case 'highestOfUniformToMaxHit':
+      return highestOfUniformRolls(context.maxHit, profile.rolls);
     default:
       return profile;
   }
+}
+
+/**
+ * The highest of `rolls` uniform rolls from 0 to `maxHit` is at most `x` with chance
+ * `((x + 1) / (maxHit + 1)) ** rolls`, so exactly `x` weighs `(x + 1) ** rolls - x ** rolls`.
+ */
+function highestOfUniformRolls(maxHit: number, rolls: number): DamageSpec {
+  const top = Math.max(0, maxHit);
+  const outcomes = Array.from({ length: top + 1 }, (_, damage) => ({
+    damage,
+    weight: (damage + 1) ** rolls - damage ** rolls,
+  }));
+  const [first, ...rest] = outcomes;
+  if (first === undefined) throw new RangeError('A damage roll needs at least one outcome');
+  return { kind: 'weighted', outcomes: [first, ...rest] };
 }
 
 function applyMaxHitProfile(baseMaxHit: number, profile: MaxHitProfile): number {

@@ -11,10 +11,13 @@ or unobserved is in [`fortis-colosseum-open-questions.md`](./fortis-colosseum-op
 The captures are private; the facts the tests use are extracted into `__tests__/fixtures/*Capture.ts`
 files next to the tests. All four captures are contiguous over the listed ticks.
 
-One fact comes from outside these sources: the three west spawn points in §3.2 were observed in
-third-party encounter recordings, which are not redistributed and are cited only as such. They are used by
-maintainer decision ([open question A2](./fortis-colosseum-open-questions.md)); nothing else here rests on
-those recordings.
+Some facts come from outside these sources: third-party encounter recordings, which are not
+redistributed and are cited only as such, by source type and counts. They give the three west spawn
+points in §3.2 ([open question A2](./fortis-colosseum-open-questions.md)) and the south-gate
+reinforcement tiles in §2.2 (C3), and the Reentry pools and their lifetime in §5.6 (C8, C21), all
+used by maintainer decision, and corroborate wave 1's reinforcement (§2.1), the fixed first offer
+(§5.3), Frailty III (§5.5) and the Volatility III pools (§5.6). Each such fact is marked
+**OBSERVED (third-party)**; nothing else here rests on those recordings.
 
 | Alias | File | Ticks | Contents | Outcome |
 |---|---|---|---|---|
@@ -32,6 +35,7 @@ K's hand-off after C's run.
 | **W-Strat** | Wiki [Fortis Colosseum/Strategies](https://oldschool.runescape.wiki/w/Fortis_Colosseum/Strategies?oldid=15414089), rev 15414089 |
 | **W-Mod** | Wiki [Fortis Colosseum/Modifiers](https://oldschool.runescape.wiki/w/Fortis_Colosseum/Modifiers?oldid=15163385), rev 15163385 (its source comment names cache enum 5312, structs 891–915) |
 | **W-NPC** | Wiki NPC articles: [Serpent shaman](https://oldschool.runescape.wiki/w/Serpent_shaman?oldid=15200480) 15200480, [Jaguar warrior](https://oldschool.runescape.wiki/w/Jaguar_warrior?oldid=15319602) 15319602, [Javelin Colossus](https://oldschool.runescape.wiki/w/Javelin_Colossus?oldid=15411467) 15411467, [Manticore](https://oldschool.runescape.wiki/w/Manticore?oldid=15200487) 15200487, [Shockwave Colossus](https://oldschool.runescape.wiki/w/Shockwave_Colossus?oldid=15200488) 15200488, [Minotaur (Fortis Colosseum)](https://oldschool.runescape.wiki/w/Minotaur_(Fortis_Colosseum)?oldid=15412054) 15412054, [Minimus](https://oldschool.runescape.wiki/w/Minimus?oldid=15303372) 15303372 |
+| **W-Sand** | Wiki [Molten Sand](https://oldschool.runescape.wiki/w/Molten_Sand?oldid=15329726), rev 15329726 |
 | **W-News** | Wiki update posts: *Undead Pirates, Colosseum Changes & more!* (10 Apr 2024), *Varlamore Tweaks, GameJam V Commences & More!* (24 Apr 2024) |
 | **RL** | RuneLite 1.13.7-SNAPSHOT (BSD-2), `runelite-api/.../gameval/{NpcID,VarbitID,VarPlayerID,InterfaceID,AnimationID,SpotanimID,ObjectID}.java`, for id names |
 | **Cache** | Game cache: NPC, enum, struct and varbit configs; ClientScripts; map square 28_48 locations (OpenRS2 cache 2437 for walkability) |
@@ -42,7 +46,8 @@ are south-west corners. `d` is Chebyshev distance. 30 client cycles = 1 tick.
 **Status labels** follow the [Sol ledger](./sol-heredit-facts-spec.md#timing-verification-ledger):
 **VERIFIED** (agreement in every cited capture sample, not proof of universality),
 **SINGLE-OBSERVATION**, **CAPTURE-FIT** (a model reproducing every cited sample), **DERIVED**,
-**WIKI-ONLY**, **CACHE**, **UNVERIFIED**.
+**WIKI-ONLY**, **CACHE**, **UNVERIFIED**, and **OBSERVED (third-party)** for the recordings in
+[Sources](#sources).
 
 ## 1. Run structure
 
@@ -114,7 +119,7 @@ Quartet adds a fourth member (§3.1).
 
 | Wave | Initial, besides the warband (T0) | Reinforcements (T0+66) | Captures |
 |---|---|---|---|
-| 1 | Serpent shaman | none captured: waves ended at T0+28 (C), T0+51 (B). W-Strat lists a jaguar warrior | B, C |
+| 1 | Serpent shaman | Jaguar warrior: none captured (the waves ended at T0+28 (C), T0+51 (B)); W-Strat lists it, and third-party encounter recordings show it added at T0+66 in slow wave 1s (7 and 46 in two recording sets) | B, C |
 | 2 | shaman, Javelin Colossus | Jaguar warrior | B, C |
 | 3 | shaman, 2× Javelin | Jaguar | A, B, C |
 | 4 | shaman, Manticore | Jaguar + shaman | A, B, C |
@@ -127,7 +132,7 @@ Quartet adds a fourth member (§3.1).
 | 11 | Javelin, 2× Manticore, Shockwave | Minotaur + shaman | A, C |
 
 Identical type multisets in every capture that has the wave, and the same as W-Strat's wave
-breakdown (which adds wave 1's jaguar). **VERIFIED.** Two modifiers change the wave and were never
+breakdown (which adds wave 1's jaguar). **VERIFIED**; wave 1's jaguar **OBSERVED (third-party)**. Two modifiers change the wave and were never
 picked in these captures (**WIKI-ONLY**):
 
 - **Dynamic Duo**: "Shockwave Colossi always spawn in pairs"; "the paired Colossus spawns near the
@@ -145,8 +150,10 @@ picked in these captures (**WIKI-ONLY**):
 | Tiles | y = 48, x ∈ {31, 32, 33} (inside the north gate), `spawnangle=south`; two together take distinct x; no type↔x mapping (jaguar, shaman and minotaur each seen at all three) | 38 adds, e.g. A:1193 shaman (32,48) + jaguar (31,48); A:3627 shaman (33,48) + minotaur (31,48) | VERIFIED (selection rule UNVERIFIED) |
 | First step | T0+67, one tile per tick south / south-west | 35/38 (serpents C:1864 +76, A:4311 and C:3511 +68) | VERIFIED |
 | Gates | no gate or door loc changes at the north entrance around T0+66 | A:898–906 and the other reinforcement ticks | VERIFIED (absence) |
-| South gate | "from either the north or south gates, depending on which one they are closest to" | W-Main; every captured reinforcement entered north | WIKI-ONLY |
-| Player at T0+66 | at the start of T0+66 the player stood north of the arena's middle (y ≥ 40, or C's east side at y 34–38) in all 25 reinforced waves. Only C:1600 (wave 2, player (42,34)) was nearer the south opening (Chebyshev 16 to x 31–34, y 18; 17 to y 51), yet its jaguar came north; by SW tile to the captured (32,48) and its footprint mirror (32,19) it was nearer north (14 against 15), as all the others were. The player stood on (43,36) at the start of T0+64 | fixture `CAPTURED_PLAYER_TILES` (A 3–11, B 2–7, C 2–11) | VERIFIED (positions); the measure is UNVERIFIED |
+| South gate | "from either the north or south gates, depending on which one they are closest to" | W-Main; every captured reinforcement entered north; the third-party encounter recordings have south adds (next row) | WIKI-ONLY in the captures; OBSERVED (third-party) |
+| South-gate tiles | SW y = **20**, x ∈ {31, 32, 33}, whatever the size (shaman, jaguar and minotaur each seen there), two together on distinct x; the north row is likewise y = 48 for every size (1,997 north adds). A 3×3 there covers rows 20–22, on the floor and clear of the south pillars (rows 26–28) | third-party encounter recordings (not redistributed): 14 south adds in 10 waves; none in A, B or C | OBSERVED (third-party); used by maintainer decision |
+| Player at T0+66 | at the start of T0+66 the player stood north of the arena's middle (y ≥ 40, or C's east side at y 34–38) in all 25 reinforced waves. Only C:1600 (wave 2, player (42,34)) was nearer the south opening (Chebyshev 16 to x 31–34, y 18; 17 to y 51), yet its jaguar came north; by SW tile to the middle-column spawn tiles (32,20) and (32,48) it was a tie (14 against 14), and every other capture was nearer north. The player stood on (43,36) at the start of T0+64 | fixture `CAPTURED_PLAYER_TILES` (A 3–11, B 2–7, C 2–11) | VERIFIED (positions); the measure is UNVERIFIED |
+| Gate measure in the recordings | nearer middle-column spawn tile, (32,20) or (32,48), by the player's tile, **north on a tie**, matches the gate of every reinforced wave with a recorded position (1,354/1,354, the 10 south ones included) with the tile from the start of T0+65 or T0+66; 8 waves were ties, all north. Chebyshev, Euclidean and Manhattan distance all fit; ties going south, or measuring to the gate openings, misses 7–8 waves; the tile after T0+66's move misses 3 | third-party encounter recordings (not redistributed), reading a recorded tile as the one after that tick's move | OBSERVED (third-party); metric and decision tick UNVERIFIED |
 | Same-tick clear | reinforcements arriving on the tick the wave is cleared "will be automatically killed" | W-Main, W-Strat; only wave 1 was ever cleared before +66 | WIKI-ONLY |
 | Serpent center spawn | in waves 4–6, 10–11 a shaman reinforcement spawns in the arena center if the player stands next to the jaguar/minotaur spawn point | W-NPC Serpent shaman | WIKI-ONLY |
 
@@ -245,11 +252,12 @@ text and "+param 1903 Glory per wave". Interface 865 components: RL InterfaceID
 |---|---|---|
 | Three distinct modifiers per offer | 30/30 captured offers | VERIFIED |
 | A tier-III modifier, or an owned single-tier one, is never offered again | 0 violations in 30 (e.g. Blasphemy after C w5, Relentless after B w2 / C w7, Doom after C w8, Quartet after B w3, Totemic in A) | VERIFIED |
-| The first offer is Blasphemy / Relentless / Frailty | W-Strat ("will always consist of"); both captured wave-0 offers (B:1854, C:1444) | VERIFIED (n=2) |
+| The first offer is Blasphemy / Relentless / Frailty | W-Strat ("will always consist of"); both captured wave-0 offers (B:1854, C:1444); every wave-1 offer in third-party encounter recordings (355/355 runs) | VERIFIED (n=2); OBSERVED (third-party) |
 | "a preference towards upgrades" | W-Strat; ≥1 upgrade offered in 19/22 offers where one was possible (not C w1, B w6, A w8); two upgrades at once in C w2/w4/w6, A w9/w10 | WIKI-ONLY weight; preference consistent |
 | Red Flag and Dynamic Duo "available before wave 7" | W-Strat; first seen offered after wave 6 (B, C, A) | consistent |
 | Mantimayhem not offered going into wave 12 | W-News 24 Apr 2024 | WIKI-ONLY |
 | Reentry, Red Flag, Dynamic Duo "will not be given as an option after wave 11" | W-Mod only (no news post); none offered after wave 11 in A, C/K | WIKI-ONLY; consistent |
+| Myopia not offered going into wave 12 | No Wiki or cache source. Third-party encounter recordings: 0 of 568 wave-12 offers in which it was eligible, against 190 of 631 going into wave 11; Mantimayhem, Reentry, Dynamic Duo and Red Flag are likewise never offered there, every other modifier at its usual rate. Not offered in A:4871 or C:3723 (C held Myopia I) | OBSERVED (third-party) |
 | Earliest wave seen offered | Mantimayhem, Doom, Quartet, Frailty 1; Reentry, Totemic 3; Bees!, Solarflare 4; Volatility, Myopia 5; Dynamic Duo, Red Flag 6 | VERIFIED as observations, not gates |
 
 ### 5.4 Observed offers and picks
@@ -296,12 +304,28 @@ Totemic going into wave 3 (button 2 at A:829, no stack change, first totem A:850
 | Fact | Value | Evidence | Status |
 |---|---|---|---|
 | Frailty timing | a new tier's maximum HP appears on the next **T0**, five ticks after the confirm, not on the confirm | B:2970→2975, C:3059→3064, K:3987→3992 | VERIFIED |
-| Frailty arithmetic | max HP = base − floor(base × 10/20/40%), always from base, not compounded: 99 → 90 (I) → 80 (II) | 99→90 at B:2975 and C:3064, 90→80 at K:3992; Wiki Strategies (oldid 15354864) gives 90/80/60 | VERIFIED (I, II); III WIKI-ONLY |
+| Frailty arithmetic | max HP = base − floor(base × 10/20/40%), always from base, not compounded: 99 → 90 (I) → 80 (II) | 99→90 at B:2975 and C:3064, 90→80 at K:3992; Wiki Strategies (oldid 15354864) gives 90/80/60; in third-party encounter recordings the player's HP never exceeded 90, 80 and 60 at tiers I, II and III | VERIFIED (I, II); III WIKI-ONLY, OBSERVED (third-party) as a cap |
 | Frailty and current HP | the player was at full HP at every captured change, so whether current HP is clamped or set to the new maximum is not shown | — | UNVERIFIED |
 | Doom | points reset at T0, tier kept; message only when points were held (§1.1) | C:1641, A:4970; C:2863, C:3445 | VERIFIED |
 | Totemic in waves | a totem appears on the tick a fighter is first at or below 50% HP, on the tile diagonal SW of it (else NE), heals floor(30%) of its max HP (jaguar and shaman 37, minotaur 67, javelin 66; 2 of 19 capped at the missing HP), and leaves 0–1 ticks after its target dies; no target received a second totem | Run A waves 3–11, 55 totems (A:850–4832); [Sol facts §Totemic](./sol-heredit-facts-spec.md#totemic) | VERIFIED |
 | Doom from javelin artillery | two stacks per hit (W-NPC Javelin Colossus rev 15411467, a bug note; W-Strat) | no artillery hit the player in A/B/C | WIKI-ONLY |
 | Volatility gib | on the dying NPC's **removal** tick: the explosion around its last footprint, and a gib NPC (12828 human, 12829 manticore, 12830 minotaur, 12831 colossi; seqs 10834–10837, explosion spotanims 2713/2721–2723) added on its south-west tile for 3 ticks | Run A, 33/33 wave gibs; the warband and shaman use 12828. No jaguar (12810) or Red Flag minotaur (12813) gib is captured | VERIFIED; jaguar and 12813 mappings UNVERIFIED |
+
+### 5.6 Molten pools (Volatility III, Reentry)
+
+| Fact | Value | Evidence | Status |
+|---|---|---|---|
+| Damage | "up to 15 damage every other tick", for both the Reentry and the Volatility III sand; Sol's own sand (50746) is 6–8 per tick | W-Sand; W-Strat "up to 15 damage every two ticks". The player never stood on a pool in A | WIKI-ONLY |
+| No damage between waves | "Molten sand no longer deals damage between waves" (17 April 2024) | W-Sand changes | WIKI-ONLY |
+| Volatility III pool | loc 50743 `colosseum_molten_pool_1`, shape 10, rotation 0–3 at random, added on the dying NPC's removal tick on its explosion centre, SW + floor(size/2) | A wave 11, 9/9 (A:4257, 4270, 4282, 4379, 4490, 4602, 4638, 4811, 4868); e.g. a berserker's pool on its own tile at A:4257, a manticore (12818, 3x3) at SW (1816,3107) → (1817,3108) at A:4379 | VERIFIED (one wave) |
+| Volatility III pools in other runs | added as in A in every Volatility III wave | Third-party encounter recordings: 114 pools in waves with Volatility III and no Reentry, 82 more with Reentry I/II | OBSERVED (third-party) |
+| Pool lifetime without Reentry II/III | removed at completion: replaced by `invisible_type8_nonblocking` (29733) over Tc and Tc+1 | A: 4 at A:4868 (Tc), 5 at A:4869; the recordings delete them on the wave's last tick and never list them in the next wave | VERIFIED (A); OBSERVED (third-party) |
+| Reentry pool | on the javelin's artillery tile on its blast tick, T+6 (the player's tile at the start of T+2); none when the colossus dies before releasing it | Recordings: 165 artillery casts left a pool on that tile on T+6 (Reentry I 139, II 26); the 11 that left none had their colossus at 0 HP by T+3 (10 by T+2), before the release | OBSERVED (third-party) |
+| Reentry II extra tile | the tile south-west of the target, "if accessible" (W-Mod); "or a random tile if that tile is blocked/covered" (W-Strat) | Recordings, 26 Reentry II artillery pools: SW one tick after the javelin's pool (T+7) 17/26; the west tile when SW was a pillar 1/26; no extra pool 8/26 with SW open floor (open question C21) | OBSERVED (third-party); WIKI-ONLY rule |
+| Reentry III third tile | "west of the second tile" (W-Strat, twice) vs "west of the targeted tile" (W-Mod) | No Reentry III in the recordings (B7) | WIKI-ONLY |
+| Reentry pool lifetime | I: until the wave ends; II/III: permanent, and they make Volatility III pools permanent too (W-Mod); permanent pools remain into wave 12 (W-Strat, "avoid splattering the centre") | Recordings: Reentry I pools deleted on the wave's last tick; with Reentry II every pool (javelin and Volatility III) re-listed at each next wave start, wave 12 included (32 + 10) | WIKI-ONLY; OBSERVED (third-party) |
+| Pools under Sol's fence | at C the pools on the 48 shield-warrior tiles are removed; no other pool is removed during his fight | Recordings: 4/4 pools on fence tiles removed at wave 12's T0+6 | OBSERVED (third-party) |
+| Sol's sand on a pooled tile | "has no additional effect" (W-Mod) | No Sol strike landed on a modifier pool in the recordings (0/111) | WIKI-ONLY |
 
 ## 6. Wave NPCs
 

@@ -37,8 +37,12 @@ function setup(relentless?: ColosseumRelentlessRank) {
   };
   const land = (tick: number, random?: () => number) => {
     const context = definitionContext(world, tick, random);
-    const damages = landJavelinArtillery(javelin, context);
-    return { damages, visuals: context.tickEvents.flush().filter(isEncounterVisualEvent) };
+    const landing = landJavelinArtillery(javelin, context);
+    return {
+      landing,
+      damages: landing?.damages ?? [],
+      visuals: context.tickEvents.flush().filter(isEncounterVisualEvent),
+    };
   };
   return { world, player, javelin, turn, land };
 }

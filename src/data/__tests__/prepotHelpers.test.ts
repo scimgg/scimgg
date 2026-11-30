@@ -10,8 +10,8 @@ function getItemAction(itemId: number) {
 }
 
 describe('isPrepottable', () => {
-  it('returns true for items with boost, saturated heart, or timed-effect ops', () => {
-    const prepottableIds = [27641, 12695, 23685, 31638, 27629, 10925, 5952];
+  it('returns true for items with boost, saturated heart, overload, or timed-effect ops', () => {
+    const prepottableIds = [27641, 12695, 23685, 20996, 31638, 27629, 10925, 5952];
 
     for (const itemId of prepottableIds) {
       expect(isPrepottable(getItemAction(itemId))).toBe(true);
@@ -71,14 +71,21 @@ describe('getPrepotEffects', () => {
     const effects = getPrepotEffects(getItemAction(10925).effects);
 
     expect(effects).toHaveLength(1);
-    expect(effects[0]).toMatchObject({ op: 'cure_poison', immunityTicks: 600 });
+    expect(effects[0]).toMatchObject({ op: 'cure_poison', immunitySteps: 20 });
   });
 
   it('keeps cure_poison from antidote++', () => {
     const effects = getPrepotEffects(getItemAction(5952).effects);
 
     expect(effects).toHaveLength(1);
-    expect(effects[0]).toMatchObject({ op: 'cure_poison', immunityTicks: 1200 });
+    expect(effects[0]).toMatchObject({ op: 'cure_poison', immunitySteps: 40 });
+  });
+
+  it('keeps overload effect from Overload (+) with selfDamageHits zeroed', () => {
+    const effects = getPrepotEffects(getItemAction(20996).effects);
+
+    expect(effects).toHaveLength(1);
+    expect(effects[0]).toMatchObject({ op: 'overload', selfDamageHits: 0 });
   });
 
   it('returns an empty array for non-prepottable items', () => {

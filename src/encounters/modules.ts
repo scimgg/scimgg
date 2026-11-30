@@ -20,8 +20,13 @@ import { z } from 'zod';
 import type { EncounterDescriptor } from '../core/encounters/encounterFactory';
 import type { Encounter, EncounterControls, MechanicsToggleInfo } from '../core/encounters/types';
 import type { MechanicsConfig } from '../types/simulation';
+import { DUKE_KIND, LEGACY_DUKE_KIND } from './catalog';
 import { colosseumDefaultModifiers } from './colosseum/modifiers/defaults';
 import { SOL_WAVE } from './colosseum/waves/waveTable';
+import { START_TILE as DUKE_START } from './duke/arena';
+import { DUKE_MAP_SQUARE } from './duke/constants';
+import { DUKE_CONTROLS } from './duke/controls';
+import { DukeEncounter } from './duke/DukeEncounter';
 import { INFERNO_LANDING_TILE, INFERNO_MAP_SQUARE, INFERNO_MAP_SQUARE_OFFSETS, ZUK_WAVE } from './inferno/constants';
 import { buildInfernoControls, INFERNO_START_WAVE_KEY, resolveInfernoRunSetup } from './inferno/controls';
 import { InfernoEncounter } from './inferno/InfernoEncounter';
@@ -64,9 +69,9 @@ export interface EncounterCoreModule {
   /** Play the encounter's intro animation when entering it. Defaults to false. */
   readonly enableIntro?: boolean;
   /**
-   * Static control surface the UI renders without instantiating a fight. The Infinite Health and
-   * Infinite Special Attack aids are appended by {@link encounterControlsForKind}; listing either
-   * here again renders it twice.
+   * Static control surface the UI renders without instantiating a fight. The Infinite Health,
+   * Infinite Prayer and Infinite Special Attack aids are appended by
+   * {@link encounterControlsForKind}; listing one here again renders it twice.
    */
   readonly controls: EncounterControls;
   /** Per-variant control surfaces; a variant kind absent here inherits {@link controls}. */
@@ -109,19 +114,22 @@ function createInfernoEncounter(options?: Record<string, unknown>): Encounter {
   return new InfernoEncounter();
 }
 
+/**
+ * The configured set is checked by the encounter, for every start wave alike
+ * (`validateColosseumModifierSet`). `modifiersFollowSetup` marks a set that is the start wave's
+ * default rather than the player's own (`EncounterDescriptor.defaultModifiers`).
+ */
 function createSolHereditEncounter(options?: Record<string, unknown>): Encounter {
   const parsed = solOptionsSchema.parse(options ?? {});
-  return new SolHereditEncounter(undefined, parsed.modifiers);
+  return new SolHereditEncounter(undefined, parsed.modifiers, {
+    modifiersFollowStartWave: parsed.modifiersFollowSetup === true,
+  });
 }
 
 const solOptionsSchema = z
   .object({
-    modifiers: z
-      .record(
-        z.string().refine((id) => SOL_HEREDIT_MODIFIERS.some((modifier) => modifier.id === id)),
-        z.union([z.literal(1), z.literal(2), z.literal(3)]),
-      )
-      .optional(),
+    modifiers: z.record(z.string(), z.union([z.literal(1), z.literal(2), z.literal(3)])).optional(),
+    modifiersFollowSetup: z.literal(true).optional(),
   })
   .strict();
 
@@ -251,6 +259,29 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     // start facing Zuk.
     countdownMovement: (mechanics) => resolveInfernoRunSetup(mechanics).startWave !== ZUK_WAVE,
   },
+  {
+    kind: DUKE_KIND,
+    factory: () => new DukeEncounter(),
+    descriptor: {
+      kind: DUKE_KIND,
+      displayName: 'Awakened Duke Sucellus',
+      description: 'Face Awakened Duke Sucellus from the opening or start at a later phase.',
+      mapSquare: DUKE_MAP_SQUARE,
+      playerStart: [...DUKE_START],
+      loadsMapLocs: true,
+      isWorkInProgress: true,
+      collision: { mode: 'custom' },
+      credits: { authors: [{ name: 'drgardner43', github: 'drgardner43' }] },
+      victory: {
+        eyebrow: 'Triumphant',
+        title: 'VICTORY',
+        narrative: 'DUKE SUCELLUS DEFEATED',
+        accent: 'gold',
+      },
+    },
+    controls: DUKE_CONTROLS,
+    retiredEntries: { [LEGACY_DUKE_KIND]: {} },
+  },
 ];
 
 /** Every kind a module contributes: its base kind followed by its variant kinds. */
@@ -271,9 +302,10 @@ export function encounterModuleForKind(kind: string): EncounterCoreModule | unde
  * Appended to every kind's own list rather than declared beside the other aids in
  * `GLOBAL_MECHANICS_TOGGLES`: in-fight Practice renders the encounter list raw, and only the setup
  * panel splices the globals around it, so a global aid declared only there would vanish
- * mid-fight. Every encounter gets both infinite cheats through this one path.
+ * mid-fight. Every encounter gets the infinite cheats through this one path.
  */
 const INFINITE_HEALTH_TOGGLE: MechanicsToggleInfo = { key: 'infiniteHealth', label: 'Infinite Health', group: 'aid' };
+const INFINITE_PRAYER_TOGGLE: MechanicsToggleInfo = { key: 'infinitePrayer', label: 'Infinite Prayer', group: 'aid' };
 const INFINITE_SPECIAL_ATTACK_TOGGLE: MechanicsToggleInfo = {
   key: 'infiniteSpecialAttack',
   label: 'Infinite Special Attack',
@@ -288,7 +320,12 @@ const CONTROLS_BY_KIND: ReadonlyMap<string, EncounterControls> = new Map(
         kind,
         {
           ...controls,
-          mechanicsToggles: [...controls.mechanicsToggles, INFINITE_HEALTH_TOGGLE, INFINITE_SPECIAL_ATTACK_TOGGLE],
+          mechanicsToggles: [
+            ...controls.mechanicsToggles,
+            INFINITE_HEALTH_TOGGLE,
+            INFINITE_PRAYER_TOGGLE,
+            INFINITE_SPECIAL_ATTACK_TOGGLE,
+          ],
         },
       ] as const;
     }),
@@ -297,7 +334,7 @@ const CONTROLS_BY_KIND: ReadonlyMap<string, EncounterControls> = new Map(
 
 /**
  * The control surface for `kind`: its variant-specific entry, else its base encounter's, with the
- * two infinite aids appended. Precomputed because Practice memoizes on the toggle list's identity.
+ * infinite aids appended. Precomputed because Practice memoizes on the toggle list's identity.
  */
 export function encounterControlsForKind(kind: string): EncounterControls | undefined {
   return CONTROLS_BY_KIND.get(kind);

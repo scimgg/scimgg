@@ -10,6 +10,7 @@ import type { SimulationState } from '../types/simulation';
  * a live engine's is not. Comparing either produces a guaranteed mismatch and would abort every
  * takeover. `crawlMovement` is likewise presentation history (the renderer's crawl interpolation),
  * not authoritative movement.
+ * NPC health bar overrides and visibility affect display only; combat uses the actor's vitals.
  */
 const IGNORED_STATE_KEYS: ReadonlySet<string> = new Set([
   'eventLog',
@@ -17,6 +18,8 @@ const IGNORED_STATE_KEYS: ReadonlySet<string> = new Set([
   'primaryNpcHistory',
   'history',
   'crawlMovement',
+  'healthBarVitals',
+  'alwaysShowHealthBar',
 ]);
 
 function normalize(value: unknown): unknown {

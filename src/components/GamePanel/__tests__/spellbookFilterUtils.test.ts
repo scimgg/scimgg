@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SpellCastContext } from '../../../core/combat/runeAvailability';
+import { getAutocastableSpells } from '../../../data/spellCatalog';
 import { RUNE } from '../../../data/spellRunes';
 import { createEmptyInventory } from '../../../types/inventory';
 import type { SpellCategory, SpellFilterOptions } from '../../../types/panelFilters';
@@ -10,6 +11,10 @@ import {
   calculateSpellbookLayout,
   filterSpellGrid,
   isSpellSimulated,
+  isSpellSlotEnabled,
+  SELECTABLE_SPELLBOOKS,
+  SPELLBOOKS,
+  STANDARD_GRID,
   sortSpellGrid,
 } from '../spellbookFilterUtils';
 
@@ -162,8 +167,13 @@ describe('filterSpellGrid', () => {
       baseMagicLevel: 99,
       runeContext: emptyRunes,
     });
+    const standard = filterSpellGrid(STANDARD_GRID, new Set(), allCategories, options, true, false, {
+      baseMagicLevel: 99,
+      runeContext: emptyRunes,
+    });
     expect(arceuus.map((slot) => slot.icon)).toEqual(['home_teleport', 'minigame_teleport']);
     expect(ancient.map((slot) => slot.icon)).toEqual(['home_teleport', 'minigame_teleport']);
+    expect(standard.map((slot) => slot.icon)).toEqual(['home_teleport', 'minigame_teleport']);
   });
 
   it('leaves the requirements row inert while no spell is gated', () => {
@@ -263,6 +273,131 @@ describe('ANCIENT_GRID', () => {
     if (!minigame || !target) throw new Error('Missing teleport slots');
     expect(isSpellSimulated(minigame)).toBe(false);
     expect(isSpellSimulated(target)).toBe(false);
+  });
+});
+
+describe('STANDARD_GRID', () => {
+  it('matches the live book: level order, ties in interface component order', () => {
+    // https://oldschool.runescape.wiki/w/Standard_spellbook for the levels; RuneLite
+    // gameval/InterfaceID.MagicSpellbook for the order of equal levels.
+    expect(STANDARD_GRID.map((slot) => slot.icon)).toEqual([
+      'home_teleport',
+      'minigame_teleport',
+      'wind_strike',
+      'confuse',
+      'enchant_crossbow_bolt',
+      'water_strike',
+      'enchant_jewellery',
+      'earth_strike',
+      'weaken',
+      'fire_strike',
+      'bones_to_bananas',
+      'wind_bolt',
+      'curse',
+      'bind',
+      'low_level_alchemy',
+      'water_bolt',
+      'varrock_teleport',
+      'earth_bolt',
+      'lumbridge_teleport',
+      'telekinetic_grab',
+      'fire_bolt',
+      'falador_teleport',
+      'crumble_undead',
+      'teleport_to_house',
+      'wind_blast',
+      'monster_inspect',
+      'superheat_item',
+      'camelot_teleport',
+      'water_blast',
+      'teleport_to_kourend',
+      'iban_blast',
+      'snare',
+      'magic_dart',
+      'ardougne_teleport',
+      'earth_blast',
+      'civitas_illa_fortis_teleport',
+      'high_level_alchemy',
+      'charge_water_orb',
+      'teleport_boat_to_me',
+      'watchtower_teleport',
+      'fire_blast',
+      'charge_earth_orb',
+      'bones_to_peaches',
+      'saradomin_strike',
+      'claws_of_guthix',
+      'flames_of_zamorak',
+      'trollheim_teleport',
+      'wind_wave',
+      'charge_fire_orb',
+      'teleport_to_ape_atoll',
+      'water_wave',
+      'charge_air_orb',
+      'vulnerability',
+      'teleport_me_to_boat',
+      'earth_wave',
+      'enfeeble',
+      'teleother_lumbridge',
+      'fire_wave',
+      'entangle',
+      'stun',
+      'charge',
+      'wind_surge',
+      'teleother_falador',
+      'water_surge',
+      'tele_block',
+      'teleport_to_bounty_target',
+      'teleother_camelot',
+      'earth_surge',
+      'fire_surge',
+    ]);
+    const levels = STANDARD_GRID.map((slot) => slot.level);
+    expect(levels).toEqual([...levels].sort((a, b) => a - b));
+  });
+
+  it('draws every standard combat spell the simulator casts, castable from the panel', () => {
+    const autocastable = getAutocastableSpells('standard').map((spell) => spell.name);
+    expect(autocastable.length).toBeGreaterThan(0);
+    for (const name of autocastable) {
+      const slot = STANDARD_GRID.find((candidate) => candidate.label === name);
+      expect(slot, name).toBeDefined();
+      if (!slot) continue;
+      expect(slot.category).toBe('combat');
+      expect(isSpellSimulated(slot)).toBe(true);
+      expect(isSpellSlotEnabled(slot)).toBe(true);
+    }
+  });
+
+  it('draws the rest, curses and Charge included, without simulating them; Home Teleport keeps its action', () => {
+    const simulated = STANDARD_GRID.filter((slot) => isSpellSimulated(slot)).map((slot) => slot.label);
+    expect(simulated.sort()).toEqual(
+      ['Lumbridge Home Teleport', ...getAutocastableSpells('standard').map((s) => s.name)].sort(),
+    );
+    expect(STANDARD_GRID[0]).toMatchObject({ icon: 'home_teleport', supported: true });
+    for (const label of ['Confuse', 'Tele Block', 'Charge']) {
+      expect(STANDARD_GRID.find((slot) => slot.label === label)?.category).toBe('combat');
+    }
+  });
+
+  it.each([
+    'Iban Blast',
+    'Magic Dart',
+    'Saradomin Strike',
+    'Claws of Guthix',
+    'Flames of Zamorak',
+    'Crumble Undead',
+  ])('draws %s disabled and offers it nowhere, since its staff or target rule is not modeled', (label) => {
+    const slot = STANDARD_GRID.find((candidate) => candidate.label === label);
+    expect(slot).toMatchObject({ category: 'combat' });
+    if (!slot) return;
+    expect(isSpellSlotEnabled(slot)).toBe(false);
+    expect(getAutocastableSpells('standard').map((spell) => spell.name)).not.toContain(label);
+  });
+
+  it('is a selectable book, unlike Lunar', () => {
+    expect(SPELLBOOKS.standard.grid).toBe(STANDARD_GRID);
+    expect(SELECTABLE_SPELLBOOKS).toContain('standard');
+    expect(SELECTABLE_SPELLBOOKS).not.toContain('lunar');
   });
 });
 

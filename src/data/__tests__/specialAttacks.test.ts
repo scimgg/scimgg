@@ -24,9 +24,14 @@ const WEAPONS_WITH_SPEC: { id: number; name: string; expectedCost: number }[] = 
   { id: 13652, name: 'Dragon claws', expectedCost: 50 },
   { id: 1215, name: 'Dragon dagger', expectedCost: 25 },
   { id: 27665, name: 'Accursed sceptre', expectedCost: 50 },
+  { id: 5698, name: 'Dragon dagger(p++)', expectedCost: 25 },
+  { id: 8872, name: 'Bone dagger', expectedCost: 75 },
+  { id: 8878, name: 'Bone dagger (p++)', expectedCost: 75 },
+  { id: 33631, name: 'Crimson kisten', expectedCost: 50 },
 ];
 
 const WEAPONS_WITHOUT_SPEC: { id: number; name: string }[] = [
+  { id: 29084, name: 'Sulphur blades' },
   { id: 27275, name: "Tumeken's shadow" },
   { id: 4675, name: 'Ancient staff' },
 ];

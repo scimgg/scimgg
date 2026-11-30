@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../../../core/constants';
+import {
+  getArenaAllowUnboundedFallback,
+  getArenaConfig,
+  isWalkableTile,
+  setArenaConfig,
+} from '../../../../core/constants';
 import type { EncounterModifierSelection } from '../../../../core/encounters/encounterFactory';
 import { isSolHereditSnapshot } from '../../../../core/encounters/snapshot';
 import { ReplayRecorder } from '../../../../core/ReplayRecorder';
@@ -111,6 +116,115 @@ describe('recording a wave run', () => {
       if (!recorded) throw new Error(`No frame ${tick}`);
       expect([tick, diffResumableState(recorded.state, rebuilt.getState())]).toEqual([tick, []]);
     }
+  });
+
+  it("rebuilds Volatility III's pools, kept by Reentry II, across the wave's end and into Sol", () => {
+    const original = newRun('11', { volatility: 3, reentry: 2 });
+    const config = original.getRunConfig();
+    const recorder = new ReplayRecorder();
+    const position = original.getState().playerPosition;
+    recorder.startRun(config);
+    recorder.recordFrame(0, position, original.getState(), []);
+    const pools = (engine: SimulationEngine) => {
+      const snapshot = engine.getEncounterSnapshot();
+      return isSolHereditSnapshot(snapshot) ? (snapshot.state.moltenPoolTiles ?? []) : [];
+    };
+    let firstPool: number | null = null;
+    let control: number | null = null;
+    for (let tick = 1; tick <= 400 && (control === null || tick <= control + 3); tick++) {
+      const state = run(original);
+      if (state.offer) {
+        const command = {
+          encounter: 'sol_heredit',
+          type: 'confirm-modifier',
+          wave: state.offer.wave,
+          modifierId: state.offer.options[0]!.id,
+        } as const;
+        expect(original.queueEncounterCommand(command)).toBe(true);
+        recorder.recordAction({ type: 'encounterCommand', command });
+      }
+      if (state.stage === 'wave') {
+        original.setBossHp(0);
+        recorder.recordAction({ type: 'setBossHp', hp: 0 });
+      }
+      original.advanceTick(position);
+      recorder.recordFrame(tick, position, original.getState(), original.getLastTickEvents());
+      if (pools(original).length > 0) firstPool ??= tick;
+      control ??= run(original).solControlTick;
+    }
+    expect(firstPool).not.toBeNull();
+    expect(control).not.toBeNull();
+    expect(pools(original).length).toBeGreaterThan(0);
+    const frames = recorder.exportData().frames;
+    for (const tick of [firstPool!, control! - 1, control!, frames.length - 1]) {
+      const rebuilt = reconstructReplayPrefix(config, frames, tick, null);
+      if (!rebuilt) throw new Error(`No rebuild at ${tick}`);
+      const recorded = recorder.getFrame(tick)!;
+      expect([tick, diffResumableState(recorded.state, rebuilt.getState())]).toEqual([tick, []]);
+      expect(pools(rebuilt).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('takes over between a Reentry III landing and its extra tiles, drawing the same fallbacks', () => {
+    const original = newRun('2', { reentry: 3 });
+    const config = original.getRunConfig();
+    const recorder = new ReplayRecorder();
+    recorder.startRun(config);
+    recorder.recordFrame(0, original.getState().playerPosition, original.getState(), []);
+    const pools = (engine: SimulationEngine) => {
+      const snapshot = engine.getEncounterSnapshot();
+      return isSolHereditSnapshot(snapshot) ? (snapshot.state.moltenPoolTiles ?? []) : [];
+    };
+    // Standing on (27,29), the javelin's target: its preferred south-west tile (26,28) is a pillar.
+    const stand: Coordinate = [27, 29];
+    let landing: number | null = null;
+    for (let tick = 1; tick <= 200 && (landing === null || tick <= landing + 2); tick++) {
+      const offer = run(original).offer;
+      if (offer) {
+        const command = {
+          encounter: 'sol_heredit',
+          type: 'confirm-modifier',
+          wave: offer.wave,
+          modifierId: offer.options.find((option) => option.id !== 'reentry')!.id,
+        } as const;
+        expect(original.queueEncounterCommand(command)).toBe(true);
+        recorder.recordAction({ type: 'encounterCommand', command });
+      }
+      original.advanceTick(stand);
+      recorder.recordFrame(tick, stand, original.getState(), original.getLastTickEvents());
+      if (pools(original).length > 0) landing ??= tick;
+    }
+    // T+6: the javelin's pool alone; the extra tiles are still due on T+7 and T+8.
+    expect(landing).not.toBeNull();
+    expect(isWalkableTile(26, 28)).toBe(false);
+    const frames = recorder.exportData().frames;
+    expect(frames[landing!]!.state.playerPosition).toEqual(stand);
+    const trail = (engine: SimulationEngine, from: number) => {
+      const seen: (readonly Coordinate[])[] = [];
+      for (let tick = from + 1; tick <= landing! + 2; tick++) {
+        const frame = frames[tick]!;
+        for (const action of frame.actions) engine.applyAction(action);
+        engine.advanceTick(frame.input);
+        seen.push(pools(engine));
+      }
+      return seen;
+    };
+    const rebuilt = reconstructReplayPrefix(config, frames, landing!, null);
+    if (!rebuilt) throw new Error(`No rebuild at ${landing}`);
+    expect(diffResumableState(recorder.getFrame(landing!)!.state, rebuilt.getState())).toEqual([]);
+    expect(pools(rebuilt)).toEqual([stand]);
+    const taken = trail(rebuilt, landing!);
+    const recorded = [1, 2].map((offset) => {
+      const state = recorder.getFrame(landing! + offset)!.state.encounter;
+      return state?.kind === 'sol_heredit' ? (state.state.moltenPoolTiles ?? []) : [];
+    });
+    expect(taken).toEqual(recorded);
+    // The second tile fell back beside the target, one draw from the pool stream; the third followed it.
+    const [, second, third] = taken[1]!;
+    expect(second).not.toEqual([26, 28]);
+    expect(Math.max(Math.abs(second![0] - 27), Math.abs(second![1] - 29))).toBe(1);
+    expect(third).toBeDefined();
+    expect(diffResumableState(recorder.getFrame(landing! + 2)!.state, rebuilt.getState())).toEqual([]);
   });
 
   it('rebuilds where a wave spawns and reinforces from the tiles the player walked', () => {

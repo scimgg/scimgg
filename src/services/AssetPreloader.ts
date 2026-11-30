@@ -5,7 +5,7 @@ import { PRAYER_SLOT_ICON_NAMES } from '../components/GamePanel/prayerFilterUtil
 import { quickPrayerStylesheetSprites } from '../components/GamePanel/QuickPrayerSetup';
 import { SPELLBOOKS } from '../components/GamePanel/SpellbookContent';
 import { STATUS_BAR_PRAYER_ICON } from '../components/GamePanel/StatusBars';
-import { getSpellIconPath } from '../components/GamePanel/spellbookFilterUtils';
+import { getSpellIconPath, isSpellSlotEnabled } from '../components/GamePanel/spellbookFilterUtils';
 import { entryFrameStylesheetSprites } from '../components/MobileEntry';
 import { REPLAY_CLICK_SHEET_URLS } from '../components/replayClickVisuals';
 import { INFOBOX_ITEM_IDS } from '../data/infoboxItemIds';
@@ -133,17 +133,17 @@ export function collectLocalAssetPaths(): string[] {
 
   for (const spellbook of Object.values(SPELLBOOKS)) {
     for (const spell of spellbook.grid) {
-      // Preload all 4 icon variants via getSpellIconPath (respects pack manifest fallback):
-      // small on (24px), small off (24px disabled), large on (40px), large off (40px disabled)
-      paths.push(getSpellIconPath(spellbook.iconDir, spell.icon, 24, true));
-      paths.push(getSpellIconPath(spellbook.iconDir, spell.icon, 24, false));
-      paths.push(getSpellIconPath(spellbook.iconDir, spell.icon, 40, true));
-      paths.push(getSpellIconPath(spellbook.iconDir, spell.icon, 40, false));
+      // Small (24px) and large (40px), disabled always; enabled only for a spell that can ever be
+      // enabled, since an unsimulated spell is never drawn full-color.
+      const states = isSpellSlotEnabled(spell) ? [false, true] : [false];
+      for (const size of [24, 40]) {
+        for (const available of states) paths.push(getSpellIconPath(spellbook.iconDir, spell.icon, size, available));
+      }
     }
   }
 
   // Autocast spells are drawn outside the book grids: small in the combat tab's autocast slot,
-  // large in the autocast picker. The standard book has no grid, so these are its only icons.
+  // large in the autocast picker, so they are covered here even for a book without a grid.
   for (const book of Object.keys(SPELLBOOKS) as SpellbookType[]) {
     const { iconDir } = SPELLBOOKS[book];
     for (const spell of getAutocastableSpells(book)) {

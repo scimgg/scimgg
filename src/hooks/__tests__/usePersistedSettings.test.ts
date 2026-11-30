@@ -518,6 +518,23 @@ describe('usePersistedSettings exhaustive untrusted boundary', () => {
     second.unmount();
   });
 
+  it('persists Infinite Prayer as a boolean aid like Infinite Health', () => {
+    expect(
+      normalizeSettings({
+        mechanicsConfigPerEncounter: {
+          yama_p3: { infiniteHealth: true, infinitePrayer: true },
+          inferno: { infinitePrayer: 'true' },
+        },
+      }).mechanicsConfigPerEncounter,
+    ).toEqual({ yama_p3: { infiniteHealth: true, infinitePrayer: true }, inferno: {} });
+    const first = renderHook(() => usePersistedSettings());
+    act(() => first.result.current[1]('mechanicsConfigPerEncounter', { yama_p3: { infinitePrayer: true } }));
+    first.unmount();
+    const second = renderHook(() => usePersistedSettings());
+    expect(second.result.current[0].mechanicsConfigPerEncounter.yama_p3?.infinitePrayer).toBe(true);
+    second.unmount();
+  });
+
   it('drops string boolean mechanics without dropping encounter choices', () => {
     expect(
       normalizeSettings({
@@ -1108,6 +1125,19 @@ describe('usePersistedSettings Zuk safe region mechanic', () => {
     const { result } = renderHook(() => usePersistedSettings());
 
     expect(result.current[0].mechanicsConfigPerEncounter.inferno?.zukShieldSafeTiles).toBe(true);
+  });
+
+  it('keeps Duke settings after the rename', () => {
+    writeSettings({
+      mechanicsConfigPerEncounter: {
+        duke_practice: { dukePracticeStartPhase: 'enrage', dukePracticeAlwaysBile: true },
+      },
+    });
+
+    const { result } = renderHook(() => usePersistedSettings());
+    const [settings] = result.current;
+
+    expect(settings.mechanicsConfigPerEncounter).toEqual({ duke: { dukeStartPhase: 'enrage', dukeAlwaysBile: true } });
   });
 
   it('moves the retired Zuk kind’s choices onto the Inferno, the Zuk choice winning a shared key', () => {

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { selectSetupToggles } from '../../components/EncounterPanel.helpers';
+import type { EncounterCredits } from '../../core/encounters/encounterFactory';
 import { resolveEncounterMapFootprint } from '../../core/encounters/mapFootprint';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { HEALING_TOTEM_NPC_ID } from '../../npcs/colosseum/constants';
@@ -56,7 +57,7 @@ const YAMA_VARIANT_KINDS = [
 ] as const;
 
 /** Every kind that owns a descriptor, i.e. is selectable in the picker in its own right. */
-const BASE_KINDS = ['yama_p3', 'lobby', 'sol_heredit', 'inferno'] as const;
+const BASE_KINDS = ['yama_p3', 'lobby', 'sol_heredit', 'inferno', 'duke'] as const;
 const BETA_ENCOUNTERS = [{ kind: 'sol_heredit', displayName: 'Fortis Colosseum', actorId: 'lobby-npc-2' }] as const;
 
 describe('encounter registration invariants', () => {
@@ -279,7 +280,7 @@ describe('encounter registration invariants', () => {
     expect([...manifestKinds].sort()).toEqual([...encounterRegistry.getRegisteredKinds()].sort());
   });
 
-  it('gives every manifest kind a render config, except the lobby which needs none', () => {
+  it('gives the cache-backed combat scenes a render config', () => {
     for (const kind of encounterRegistry.getRegisteredKinds()) {
       if (kind === 'lobby') continue;
       expect(getEncounterRenderConfig(kind), `no render config for '${kind}'`).toBeDefined();
@@ -421,7 +422,78 @@ describe('encounter registration invariants', () => {
       expect(variant.reward, `contract '${variant.id}' states terms but no reward`).toBeTruthy();
     }
   });
+
+  it('credits valid, distinct GitHub accounts on every descriptor that has credits', () => {
+    for (const kind of encounterRegistry.getRegisteredKinds()) {
+      const credits = encounterRegistry.getDescriptor(kind)?.credits;
+      if (credits) expect(encounterCreditProblems(credits), `credits on '${kind}'`).toEqual([]);
+    }
+  });
+
+  it('rejects malformed credits', () => {
+    const problems = encounterCreditProblems;
+    expect(
+      problems({
+        authors: [{ name: 'example-author', github: 'example-author' }],
+        thanks: [{ name: 'Example Helper' }],
+      }),
+    ).toEqual([]);
+    // Either list alone is enough; an empty credits block is not.
+    expect(problems({ thanks: [{ name: 'example-helper' }] })).toEqual([]);
+    expect(problems({})).toEqual(['nobody is credited']);
+    expect(problems({ authors: [], thanks: [] })).toEqual(['nobody is credited']);
+    expect(problems({ authors: [{ name: ' padded ' }, { name: '' }] })).toEqual([
+      "name ' padded ' is empty or untrimmed",
+      "name '' is empty or untrimmed",
+    ]);
+    // Two different people may share a display name.
+    expect(problems({ authors: [{ name: 'Alex' }], thanks: [{ name: 'Alex', github: 'example-alex' }] })).toEqual([]);
+    // One GitHub account is one person, whatever the case, within or across the lists.
+    expect(
+      problems({
+        authors: [
+          { name: 'One', github: 'example-author' },
+          { name: 'Two', github: 'Example-Author' },
+        ],
+      }),
+    ).toEqual(["GitHub account 'Example-Author' is credited twice"]);
+    expect(
+      problems({
+        authors: [{ name: 'One', github: 'example-author' }],
+        thanks: [{ name: 'Two', github: 'EXAMPLE-AUTHOR' }],
+      }),
+    ).toEqual(["GitHub account 'EXAMPLE-AUTHOR' is credited twice"]);
+    for (const github of ['@example', '-example', 'example-', 'ex--ample', 'ex_ample', 'a'.repeat(40)]) {
+      expect(problems({ authors: [{ name: 'Example', github }] })).toEqual([`'${github}' is not a GitHub username`]);
+    }
+  });
 });
+
+const GITHUB_USERNAME = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+
+/**
+ * What is wrong with an encounter's credits, if anything: at least one person across the two
+ * lists, trimmed non-empty names, valid GitHub usernames, and no GitHub account listed twice
+ * (ignoring case) within or across the lists. Display names may repeat: two people can both be
+ * called Alex.
+ */
+function encounterCreditProblems(credits: EncounterCredits): string[] {
+  const people = [...(credits.authors ?? []), ...(credits.thanks ?? [])];
+  const problems: string[] = [];
+  if (people.length === 0) problems.push('nobody is credited');
+  const accounts = new Set<string>();
+  for (const person of people) {
+    if (person.name === '' || person.name !== person.name.trim()) {
+      problems.push(`name '${person.name}' is empty or untrimmed`);
+    }
+    if (person.github === undefined) continue;
+    if (!GITHUB_USERNAME.test(person.github)) problems.push(`'${person.github}' is not a GitHub username`);
+    const account = person.github.toLowerCase();
+    if (accounts.has(account)) problems.push(`GitHub account '${person.github}' is credited twice`);
+    accounts.add(account);
+  }
+  return problems;
+}
 
 describe('encounter catalog invariants', () => {
   it('keeps catalog kinds unique across bases and variants', () => {
@@ -465,6 +537,7 @@ describe('encounter catalog invariants', () => {
         ['yama', 'yama_p3'],
         ['colosseum', 'sol_heredit'],
         ['inferno', 'inferno'],
+        ['awakened-duke', 'duke'],
       ]),
     );
   });
@@ -674,21 +747,41 @@ describe('infinite cheat aids', () => {
     }
   });
 
-  it('keeps both infinite cheats out of the pre-fight setup rail', () => {
+  it('lists Infinite Prayer right after Infinite Health for every registered kind', () => {
+    for (const kind of encounterRegistry.getRegisteredKinds()) {
+      const keys = (encounterControlsForKind(kind)?.mechanicsToggles ?? []).map((toggle) => toggle.key);
+      expect(
+        keys.filter((key) => key === 'infinitePrayer'),
+        `'${kind}' HUD toggle list`,
+      ).toHaveLength(1);
+      expect(keys[keys.indexOf('infiniteHealth') + 1], `'${kind}' HUD toggle list`).toBe('infinitePrayer');
+      expect(
+        encounterControlsForKind(kind)?.mechanicsToggles.find((toggle) => toggle.key === 'infinitePrayer'),
+      ).toEqual({
+        key: 'infinitePrayer',
+        label: 'Infinite Prayer',
+        group: 'aid',
+      });
+    }
+  });
+
+  it('keeps the infinite cheats out of the pre-fight setup rail', () => {
     for (const kind of encounterRegistry.getRegisteredKinds()) {
       const toggles = encounterControlsForKind(kind)?.mechanicsToggles ?? [];
       const setupKeys = selectSetupToggles(toggles).map((toggle) => toggle.key);
       expect(setupKeys, `'${kind}' setup rail`).not.toContain('infiniteHealth');
       expect(setupKeys, `'${kind}' setup rail`).not.toContain('infiniteSpecialAttack');
+      expect(setupKeys, `'${kind}' setup rail`).not.toContain('infinitePrayer');
     }
   });
 
-  it('leaves both infinite cheats off by default for every registered kind', () => {
+  it('leaves the infinite cheats off by default for every registered kind', () => {
     for (const kind of encounterRegistry.getRegisteredKinds()) {
       const defaults = encounterControlsForKind(kind)?.defaultMechanicsConfig;
       const merged = mergeMechanicsConfig(defaults);
       expect(merged.infiniteHealth, `'${kind}' starts invulnerable`).toBe(false);
       expect(merged.infiniteSpecialAttack, `'${kind}' starts with infinite special attack`).toBe(false);
+      expect(merged.infinitePrayer, `'${kind}' starts with infinite prayer`).toBe(false);
     }
   });
 

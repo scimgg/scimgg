@@ -12,7 +12,7 @@ import { isNpcTargetable } from '../core/actors/NpcActor';
 import { soulreaperDisplayedStacks } from '../core/combat/player/soulreaper';
 import { getArenaBounds, SIMULATION_START_TICK } from '../core/constants';
 import type { EncounterCommand } from '../core/encounters/commands';
-import type { DebugActionInfo, MechanicsToggleInfo } from '../core/encounters/types';
+import type { AmmoSlot, DebugActionInfo, MechanicsToggleInfo } from '../core/encounters/types';
 import type { GameEvent } from '../core/events/types';
 import type { ReplayClickType, ReplayCursorTrack, ReplayViewportState } from '../core/ReplayRecorder';
 import { resolveReplayMobileChromeScale, resolveReplaySafeAreaInsets } from '../core/replayPresentation';
@@ -164,7 +164,7 @@ import { TopChrome, type TopChromeProps } from './launcher/TopChrome';
 import { Minimap, type MinimapHandle } from './Minimap';
 import { MobileLayoutEditBar } from './MobileLayoutEditBar';
 import { MobileToolWindow } from './MobileToolWindow';
-import { isNpcAttackable, resolveInteractiveNpcPick } from './npcInteraction';
+import { hasNpcClickAction, type NpcClickAction, resolveInteractiveNpcPick } from './npcInteraction';
 import { PixelComposedLayer, tileFill } from './PixelComposedLayer';
 import { PRAYER_FLICK_PANEL_HEIGHT, PrayerFlickOverlay } from './PrayerFlickOverlay';
 import { ReplayControls, type ReplayControlsProps } from './ReplayControls';
@@ -348,7 +348,12 @@ export interface GridProps {
   };
   engine?: SimulationEngine;
   dpsProjection?: ReturnType<SimulationEngine['getAdjustedTheoreticalDps']>;
-  onTileClick: (coord: Coordinate, ctrlKey?: boolean, hoveredNpcActorId?: string | null) => void;
+  onTileClick: (
+    coord: Coordinate,
+    ctrlKey?: boolean,
+    hoveredNpcActorId?: string | null,
+    npcAction?: NpcClickAction,
+  ) => void;
   showCoordinates: boolean;
   /** The Tile Grid plugin's style; `null` when it is off. */
   tileGrid?: TileGridStyle | null;
@@ -417,7 +422,7 @@ export interface GridProps {
   onUnequipSlot?: (slot: string) => void;
   equippedAmmo?: import('../types/encounterLoadout').SupplyItem | null;
   quiverAmmo?: import('../types/encounterLoadout').SupplyItem | null;
-  onUnequipAmmo?: () => void;
+  onUnequipAmmo?: (slot: AmmoSlot) => void;
   onEquipmentSlotClick?: (slot: string) => boolean;
   onEquipFromInventory?: (inventoryIndex: number) => Inventory | null | undefined;
   onUseItem?: (inventoryIndex: number, option?: ItemActionOption) => void;
@@ -688,8 +693,8 @@ export interface GridProps {
 
 const ViewportContextMenuBridge: React.FC<{
   onTileClick: (coord: Coordinate) => void;
-  onNpcAction?: (coord: Coordinate) => void;
-  onNpcAttackByTarget?: (actorId: string, position: Coordinate) => void;
+  onNpcAction?: (coord: Coordinate, action: NpcClickAction) => void;
+  onNpcActionByTarget?: (actorId: string, position: Coordinate, action: NpcClickAction) => void;
   tileMarkers: TileMarker[];
   showTileMarkers: boolean;
   onMarkTile?: (tile: Coordinate) => void;
@@ -725,7 +730,7 @@ const ViewportContextMenuBridge: React.FC<{
 }> = ({
   onTileClick,
   onNpcAction,
-  onNpcAttackByTarget,
+  onNpcActionByTarget,
   tileMarkers,
   showTileMarkers,
   onMarkTile,
@@ -835,7 +840,7 @@ const ViewportContextMenuBridge: React.FC<{
           ray,
           screenPx: canvasScreenPx,
           onNpcAction,
-          onNpcAttackByTarget,
+          onNpcActionByTarget,
           groundItemContext: groundItemCtx,
           customMenuSwaps,
           tileMarkerContext,
@@ -861,7 +866,7 @@ const ViewportContextMenuBridge: React.FC<{
     [
       onTileClick,
       onNpcAction,
-      onNpcAttackByTarget,
+      onNpcActionByTarget,
       showContextMenu,
       entityContext,
       resolveGroundItemMenuItems,
@@ -1016,19 +1021,19 @@ const ViewportEntityBridge: React.FC<{
           applyHoverResult(`npc-no-tooltip:${picked.actorId}`, null, 'yellow', picked.actorId);
           return;
         }
-        if (isNpcAttackable(npcType)) {
+        if (hasNpcClickAction(npcType)) {
           // In the memo key because it is part of the tooltip's content: recoloring a tag
           // while its NPC is hovered would otherwise leave the old color on screen.
           const highlightColor = entityContext.npcMenuColor?.(picked.npcTypeId, picked.actorId);
           applyHoverResult(
-            `npc:${picked.actorId}:${highlightColor ?? ''}`,
+            `npc:${picked.actorId}:${picked.npcTypeId}:${highlightColor ?? ''}`,
             buildNpcTooltip(npcType, highlightColor),
             'red',
             picked.actorId,
           );
           return;
         }
-        // Owns ops but no Attack (e.g. a Talk-to NPC): it still heads the menu, so it
+        // Owns ops but no supported action (e.g. a Talk-to NPC): it still heads the menu, so it
         // is not a red-X target and nothing behind it can be one either.
         applyHoverResult(`npc-no-action:${picked.actorId}`, null, 'yellow', null);
         return;
@@ -2278,15 +2283,15 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   );
 
   const handleNpcAction = useCallback(
-    (coord: Coordinate) => {
-      onTileClick(coord, getModifiers().ctrl, primaryNpcActorId ?? null);
+    (coord: Coordinate, action: NpcClickAction) => {
+      onTileClick(coord, getModifiers().ctrl, primaryNpcActorId ?? null, action);
     },
     [onTileClick, primaryNpcActorId],
   );
 
-  const handleNpcAttackByTarget = useCallback(
-    (actorId: string, position: Coordinate) => {
-      onTileClick(position, getModifiers().ctrl, actorId);
+  const handleNpcActionByTarget = useCallback(
+    (actorId: string, position: Coordinate, action: NpcClickAction) => {
+      onTileClick(position, getModifiers().ctrl, actorId, action);
     },
     [onTileClick],
   );
@@ -2314,8 +2319,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
           entityContext,
           ray,
           screenPx,
-          onNpcAction: (coord) => onTileClick(coord, ctrlKey, primaryNpcActorId ?? null),
-          onNpcAttackByTarget: (actorId, position) => onTileClick(position, ctrlKey, actorId),
+          onNpcAction: (coord, action) => onTileClick(coord, ctrlKey, primaryNpcActorId ?? null, action),
+          onNpcActionByTarget: (actorId, position, action) => onTileClick(position, ctrlKey, actorId, action),
           groundItemContext:
             onTakeGroundItem && groundItems.length > 0
               ? { items: groundItems, objTypeLoader, onTake: onTakeGroundItem }
@@ -2334,13 +2339,12 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
       const resolved = resolveInteractiveNpcPick(pickNpcs(ray, screenPx), npcTypeLoader);
       if (resolved) {
-        if (resolved.npcType && isNpcAttackable(resolved.npcType)) {
+        if (resolved.npcType && hasNpcClickAction(resolved.npcType)) {
           wrappedOnTileClick(resolved.picked.position, ctrlKey, resolved.picked.actorId);
           return true;
         }
-        // The NPC heading the menu offers no attack (or its type failed to load): do
-        // not attack. Clear the hovered actor so the fall-through tile walk does not
-        // route through it, and let the viewport perform an ordinary click.
+        // The NPC has no supported action. Clear the hovered actor so the fall-through
+        // tile walk does not route through it.
         hoveredNpcActorIdRef.current = null;
         return false;
       }
@@ -2725,7 +2729,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
             <ViewportContextMenuBridge
               onTileClick={wrappedOnTileClick}
               onNpcAction={handleNpcAction}
-              onNpcAttackByTarget={handleNpcAttackByTarget}
+              onNpcActionByTarget={handleNpcActionByTarget}
               tileMarkers={tileMarkers}
               showTileMarkers={showTileMarkers}
               onMarkTile={onMarkTile}

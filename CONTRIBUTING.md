@@ -111,6 +111,8 @@ synthesizer is an example of the clean-room approach the policy expects:
   [`scripts/assets/sprite-manifest.json`](./scripts/assets/sprite-manifest.json), and
   [`scripts/setup.ts`](./scripts/setup.ts) builds everything into git-ignored paths.
 - **Personal data** (account names, chat, private links, other people's usernames) never goes in.
+  The one narrow exception is [encounter credits](#crediting-your-work): the display name and
+  optional GitHub profile a person has agreed to publish there.
 - **New Wiki-derived data** must be attributed in
   [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
@@ -140,6 +142,41 @@ synthesizer is an example of the clean-room approach the policy expects:
    your own changes. For someone else's branch, run `./dev-sandbox test <branch>` from a checkout
    of `main` instead, because the sandbox script comes from the checkout it runs in.
 
+### Crediting your work
+
+An encounter can credit the people who built it and the people who helped. Credits go in the
+`credits` field of its descriptor in [`src/encounters/modules.ts`](./src/encounters/modules.ts),
+and appear just below the encounter title in both the picker and the configurer:
+
+```ts
+credits: {
+  authors: [{ name: 'example-author', github: 'example-author' }, { name: 'Another Author' }],
+  thanks: [{ name: 'example-helper', github: 'example-helper' }],
+},
+```
+
+`authors` appear under "By", and `thanks` under "With thanks to". Up to four names appear in full.
+For larger teams, the byline shows the first name and a link to the full roster.
+Either list may be left out. Each list is shown in the order
+written, so add new names to the end. `name` is the display name the person chose; `github` (their
+username, without the `@`) is optional and links the name to their profile.
+
+You may propose an encounter credit in your PR. Use **By** for people who built the encounter or a
+substantial part of it, and **With thanks to** for a specific contribution such as diagnosing a
+bug, testing a mechanic, or making a smaller fix. Say briefly what the person contributed. Not
+every edit needs a credit; maintainers settle placement during review.
+
+List only the public display name and optional GitHub profile each person has agreed to publish
+here. A public commit or issue is not consent. Preserve existing credits unless correcting them
+with the person concerned. Anyone listed may ask a maintainer to update or remove their displayed
+credit.
+
+Encounter credits do not replace source citations or required license notices.
+
+The registry test checks every descriptor's credits: at least one person across the two lists,
+names trimmed and not empty, valid GitHub usernames, and no GitHub account listed twice. Display
+names may repeat, since two people can share one.
+
 ## Pull requests
 
 - For a new or changed mechanic, or any copied third-party code, open an issue with your evidence
@@ -151,7 +188,8 @@ synthesizer is an example of the clean-room approach the policy expects:
 - To review or try someone else's pull request, run it in the [sandbox](./docs/sandbox.md)
   (`./dev-sandbox --pr N`, `./dev-sandbox test --pr N`) rather than checking it out and running it
   directly: its dependencies, tests and dev server would run with your credentials.
-- Never include raw captures, game assets or personal data.
+- Never include raw captures, game assets or personal data. The one exception is
+  [encounter credits](#crediting-your-work) that the people named have agreed to.
 - Contribute only work that is yours to license under MIT and that follows the
   [source rules](#source-rules).
 

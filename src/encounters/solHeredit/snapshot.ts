@@ -29,6 +29,11 @@ export interface SolHereditPublicState {
   readonly sandTiles: readonly Coordinate[];
   /** The pools are playing their despawn: from Sol's death until they are removed at death+2. */
   readonly sandDespawning: boolean;
+  /**
+   * The modifiers' molten pools (Volatility III, Reentry; loc 50743), waves and Sol's fight alike.
+   * Absent while there are none, and in older recordings.
+   */
+  readonly moltenPoolTiles?: readonly Coordinate[];
   /** The equipment slot Sol is currently demanding, and the tick the window closes. */
   readonly grapple: { readonly slot: string; readonly taunt: string; readonly resolveTick: number } | null;
   /** Ticks a triple attack's remaining hits land on. */

@@ -4,8 +4,8 @@ import { COLOSSEUM_MODIFIERS, SIMULATED_COLOSSEUM_MODIFIER_IDS } from '../coloss
 
 /**
  * The modifiers a run's configured set may hold, for every start wave, in selector order: every
- * simulated modifier. Dynamic Duo and Red Flag only act in waves 1-11 (wave 12 has no shockwaves or
- * minotaurs). Shared behavior lives in colosseum/modifiers.
+ * simulated modifier. Dynamic Duo, Red Flag and Reentry only act in waves 1-11 (wave 12 has no
+ * shockwaves, minotaurs or javelins), though Reentry II/III keep the waves' pools into his fight. Shared behavior lives in colosseum/modifiers.
  */
 export const SOL_HEREDIT_MODIFIERS: readonly EncounterModifierDefinition[] = SIMULATED_COLOSSEUM_MODIFIER_IDS.map(
   (id) => COLOSSEUM_MODIFIERS.find((definition) => definition.id === id)!,

@@ -74,6 +74,16 @@ export class ColosseumModifierState {
     this.doomStacks = 0;
   }
 
+  /**
+   * A wave run's configured set, already validated (`validateColosseumModifierSet`), put in force
+   * whole at its start wave's T0, before anything is owned: the run's history before that wave, not
+   * a pick.
+   */
+  installConfiguredSet(selection: EncounterModifierSelection): void {
+    if (Object.keys(this.current).length > 0) throw new Error('The configured set goes in before any modifier');
+    this.current = Object.freeze({ ...selection });
+  }
+
   /** Accepting an intermission offer raises that modifier exactly one tier. */
   acceptModifier(id: ColosseumModifierId, tier: number): void {
     const owned = this.current[id] ?? 0;

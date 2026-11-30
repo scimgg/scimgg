@@ -10,8 +10,11 @@ import { computeAnchoredPosition, distinguishCatalogItems, SlotPickerPopover } f
 const TOXIC_BLOWPIPE = 12926;
 /** Mapped to the `bow` category, so the picker offers it by default. */
 const WEAPONS = getGearCatalog('weapon');
-/** No entry in ITEM_WEAPON_CATEGORY, so the simulator would swing it as unarmed. */
-const BLADE_OF_SAELDOR = 'Blade of Saeldor';
+/**
+ * No entry in ITEM_WEAPON_CATEGORY, so the simulator would swing it as unarmed. A novelty weapon in
+ * three colors, so it stays unverified and a search for it hides more than one match.
+ */
+const DECORATIVE_SWORD = 'Decorative sword';
 
 const BOUNDS = { left: 0, top: 0, right: 1000, bottom: 600 };
 const SIZE = { width: 244, height: 200 };
@@ -137,7 +140,7 @@ describe('SlotPickerPopover', () => {
   it('does not claim hidden gear matches inside a food search', () => {
     renderPopover({ catalog: getInventoryCatalog() });
     fireEvent.click(screen.getByRole('button', { name: 'Food' }));
-    fireEvent.change(search(), { target: { value: BLADE_OF_SAELDOR } });
+    fireEvent.change(search(), { target: { value: DECORATIVE_SWORD } });
     expect(screen.queryAllByRole('option')).toHaveLength(0);
     expect(screen.queryByText(/unverified matches hidden/)).toBeNull();
   });
@@ -518,8 +521,8 @@ describe('SlotPickerPopover scope', () => {
     fireEvent.change(search(), { target: { value: 'blowpipe' } });
     expect(optionNames().some((name) => name.includes('Toxic blowpipe'))).toBe(true);
 
-    fireEvent.change(search(), { target: { value: BLADE_OF_SAELDOR } });
-    expect(optionNames().some((name) => name.includes(BLADE_OF_SAELDOR))).toBe(false);
+    fireEvent.change(search(), { target: { value: DECORATIVE_SWORD } });
+    expect(optionNames().some((name) => name.includes(DECORATIVE_SWORD))).toBe(false);
   });
 
   it('reveals unverified items without adding a standing warning', () => {
@@ -529,8 +532,8 @@ describe('SlotPickerPopover scope', () => {
     fireEvent.click(scopeSwitch());
 
     expect(screen.queryByText(/not fully implemented/)).toBeNull();
-    fireEvent.change(search(), { target: { value: BLADE_OF_SAELDOR } });
-    expect(optionNames().some((name) => name.includes(BLADE_OF_SAELDOR))).toBe(true);
+    fireEvent.change(search(), { target: { value: DECORATIVE_SWORD } });
+    expect(optionNames().some((name) => name.includes(DECORATIVE_SWORD))).toBe(true);
   });
 
   it('explains unverified items on demand before the switch is enabled', async () => {
@@ -547,11 +550,11 @@ describe('SlotPickerPopover scope', () => {
     renderPopover();
     fireEvent.click(scopeSwitch());
 
-    fireEvent.change(search(), { target: { value: BLADE_OF_SAELDOR } });
-    const blade = within(screen.getByRole('listbox'))
+    fireEvent.change(search(), { target: { value: DECORATIVE_SWORD } });
+    const sword = within(screen.getByRole('listbox'))
       .getAllByRole('option')
-      .find((option) => option.textContent?.includes(BLADE_OF_SAELDOR));
-    expect(blade).toHaveTextContent('Unverified');
+      .find((option) => option.textContent?.includes(DECORATIVE_SWORD));
+    expect(sword).toHaveTextContent('Unverified');
 
     fireEvent.change(search(), { target: { value: 'Toxic blowpipe' } });
     const blowpipe = within(screen.getByRole('listbox')).getByRole('option', { name: /^Toxic blowpipe(?! \(empty\))/ });
@@ -623,17 +626,17 @@ describe('SlotPickerPopover scope', () => {
   });
 
   it('answers the dead end instead of claiming the item does not exist', () => {
-    // Derived, not hardcoded: the blade ships in charged and clan variants, and the count
+    // Derived, not hardcoded: the sword ships in several colors, and the count
     // moves whenever the checked-in catalog changes. Counted off the distinguished list for
     // the same reason the note is: promising more matches than turning the switch on can
     // actually show is the one way this note can mislead.
     const hidden = distinguishCatalogItems(WEAPONS, undefined).filter(
-      (item) => !item.verified && item.name.toLowerCase().includes(BLADE_OF_SAELDOR.toLowerCase()),
+      (item) => !item.verified && item.name.toLowerCase().includes(DECORATIVE_SWORD.toLowerCase()),
     ).length;
     expect(hidden).toBeGreaterThan(1);
     renderPopover();
 
-    fireEvent.change(search(), { target: { value: BLADE_OF_SAELDOR } });
+    fireEvent.change(search(), { target: { value: DECORATIVE_SWORD } });
 
     // Without this note the player reads "no such gear" and concludes the sim lacks the item.
     expect(screen.getByText(`${hidden} unverified matches hidden.`)).toBeInTheDocument();
@@ -662,7 +665,7 @@ describe('SlotPickerPopover scope', () => {
       }) as DOMRect;
 
     // Still one row, still no switch movement: the note is the only thing that changed.
-    fireEvent.change(search(), { target: { value: BLADE_OF_SAELDOR } });
+    fireEvent.change(search(), { target: { value: DECORATIVE_SWORD } });
 
     expect(within(screen.getByRole('listbox')).queryAllByRole('option')).toHaveLength(0);
     expect(screen.getByText(/unverified matches hidden\./)).toBeInTheDocument();
@@ -721,15 +724,15 @@ describe('SlotPickerPopover scope', () => {
   });
 
   it('still pins an unverified item the slot already holds', () => {
-    const blade = WEAPONS.find((item) => item.name === BLADE_OF_SAELDOR);
-    if (!blade) {
+    const sword = WEAPONS.find((item) => item.name === DECORATIVE_SWORD);
+    if (!sword) {
       throw new Error('catalog no longer carries the unverified fixture');
     }
     // Filtering the offer must never disown the loadout: the slot says what it holds.
-    renderPopover({ currentItemId: blade.id });
+    renderPopover({ currentItemId: sword.id });
 
     const held = screen.getByRole('group', { name: 'Current item' });
-    expect(held).toHaveTextContent(BLADE_OF_SAELDOR);
+    expect(held).toHaveTextContent(DECORATIVE_SWORD);
     expect(held).toHaveTextContent('Unverified');
   });
 });

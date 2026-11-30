@@ -81,6 +81,18 @@ export function confirm(run: Run, modifierId?: ColosseumModifierId, wave?: numbe
   });
 }
 
+/**
+ * A pick of the open choice that is none of `ids`: an offered option where one qualifies, else any
+ * other modifier the offer rules allow (a practice pick). Throws when there is none.
+ */
+export function unrelatedPick(run: Run, ids: readonly string[]): ColosseumModifierId {
+  const offer = runState(run).offer;
+  if (!offer) throw new Error(`No open offer at tick ${run.engine.currentTick}`);
+  const pick = [...offer.options, ...offer.eligible].find((option) => !ids.includes(option.id));
+  if (!pick) throw new Error(`Every pick of the wave ${offer.wave} choice is one of ${ids.join(', ')}`);
+  return pick.id;
+}
+
 /** The wave's required fighters: its NPCs other than the modifier actors (and the gibs). */
 export function waveFighters(run: Run): NpcActor[] {
   return run.world.getNpcs().filter((npc) => npc.id.startsWith('colosseum_w') && !isColosseumModifierActor(npc));

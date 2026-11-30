@@ -41,9 +41,6 @@ function streamFor(
   };
 }
 
-/** Simulator policy withholds Volatility III, which the game does offer. */
-const POLICY_EXCEPTIONS = [{ capture: 'A', tick: 4184, id: 'volatility' }] as const;
-
 describe('captured intermission offers', () => {
   it('chain within each run: every pick raises the next record by one tier', () => {
     for (const capture of ['A', 'B', 'C'] as const) {
@@ -84,26 +81,21 @@ describe('captured intermission offers', () => {
     const owned = ownedMap(record.owned);
     const input = { nextWave: record.completedWave + 1, owned, supported: ALL };
     const offers = record.offers.map((id) => ({ id, tier: (owned.get(id) ?? 0) + 1 }));
-    const withheld = POLICY_EXCEPTIONS.filter(
-      ({ capture, tick }) => capture === record.capture && tick === record.tick,
-    );
     const candidates = colosseumModifierOfferCandidates(input);
-    for (const offer of offers) {
-      const isWithheld = withheld.some(({ id }) => id === offer.id);
-      expect(candidates.some(({ id, tier }) => id === offer.id && tier === offer.tier)).toBe(!isWithheld);
-    }
-    if (withheld.length > 0) return;
+    for (const offer of offers)
+      expect(candidates.some(({ id, tier }) => id === offer.id && tier === offer.tier)).toBe(true);
     const random = streamFor(offers, input)!;
     expect(drawColosseumModifierOffers({ ...input, random })).toEqual(offers);
   });
 
-  it('withholds Volatility III only, and only it, at A:4184', () => {
+  it('offers Volatility III, now simulated with its pool, at A:4184 as the game did', () => {
     const record = CAPTURED_MODIFIER_OFFERS.find((candidate) => candidate.tick === 4184 && candidate.capture === 'A')!;
-    const ids = colosseumModifierOfferCandidates({ nextWave: 11, owned: ownedMap(record.owned), supported: ALL }).map(
-      ({ id }) => id,
-    );
-    expect(ids).not.toContain('volatility');
-    expect(ids).toEqual(expect.arrayContaining(['doom', 'frailty']));
+    const candidates = colosseumModifierOfferCandidates({
+      nextWave: 11,
+      owned: ownedMap(record.owned),
+      supported: SUPPORTED_WAVE_MODIFIERS,
+    });
+    expect(candidates).toContainEqual({ id: 'volatility', tier: 3, weight: 2 });
   });
 });
 
@@ -120,6 +112,7 @@ describe('offer policy', () => {
       supported: SUPPORTED_WAVE_MODIFIERS,
     });
     expect(candidates).toEqual([
+      { id: 'reentry', tier: 1, weight: 1 },
       { id: 'bees', tier: 3, weight: 2 },
       { id: 'volatility', tier: 1, weight: 1 },
       { id: 'blasphemy', tier: 2, weight: 2 },
@@ -131,7 +124,7 @@ describe('offer policy', () => {
     ]);
   });
 
-  it('gates Dynamic Duo and Red Flag to waves 7–11 and keeps Mantimayhem and Reentry out of wave 12', () => {
+  it('gates Dynamic Duo and Red Flag to waves 7–11 and keeps Mantimayhem, Reentry and Myopia out of wave 12', () => {
     const idsFor = (nextWave: number) =>
       colosseumModifierOfferCandidates({ nextWave, owned: new Map(), supported: ALL }).map(({ id }) => id);
     for (let nextWave = 2; nextWave <= 12; nextWave++) {
@@ -140,6 +133,7 @@ describe('offer policy', () => {
       expect(ids.includes('redFlag')).toBe(nextWave >= 7 && nextWave <= 11);
       expect(ids.includes('mantimayhem')).toBe(nextWave < 12);
       expect(ids.includes('reentry')).toBe(nextWave < 12);
+      expect(ids.includes('myopia')).toBe(nextWave < 12);
     }
   });
 
@@ -194,8 +188,7 @@ describe('offer policy', () => {
         expect(tier).toBe((owned.get(id) ?? 0) + 1);
         expect(tier).toBeLessThanOrEqual(colosseumModifierTierCount(id));
         if (lateOnly.has(id)) expect(nextWave >= 7 && nextWave <= 11).toBe(true);
-        if (id === 'mantimayhem' || id === 'reentry') expect(nextWave).toBeLessThan(12);
-        expect(id === 'volatility' && tier === 3).toBe(false);
+        if (id === 'mantimayhem' || id === 'reentry' || id === 'myopia') expect(nextWave).toBeLessThan(12);
       }
       const replayed = drawColosseumModifierOffers({ nextWave, owned, random: mulberry32(seed * 7919), supported });
       expect(replayed).toEqual(offers);
@@ -227,6 +220,7 @@ describe('offer policy', () => {
       'myopia',
       'quartet',
       'redFlag',
+      'reentry',
       'relentless',
       'solarflare',
       'totemic',
@@ -309,7 +303,7 @@ describe('eligible picks (the offer rules, and a specific pick)', () => {
     expect(ids).not.toContain('redFlag');
   });
 
-  it('leave out maxed, wave-gated, withheld and unsupported modifiers', () => {
+  it('leave out maxed, wave-gated and unsupported modifiers', () => {
     const owned = new Map<ColosseumModifierId, number>([
       ['doom', 3],
       ['volatility', 2],
@@ -317,11 +311,16 @@ describe('eligible picks (the offer rules, and a specific pick)', () => {
     ]);
     const ids = (nextWave: number, supported = SUPPORTED_WAVE_MODIFIERS) =>
       eligibleColosseumModifierPicks({ nextWave, owned, supported }).map(({ id }) => id);
-    for (const id of ['doom', 'volatility', 'quartet', 'dynamicDuo', 'redFlag', 'mantimayhem', 'reentry'])
-      expect(ids(4)).not.toContain(id);
+    for (const id of ['doom', 'quartet', 'dynamicDuo', 'redFlag', 'mantimayhem']) expect(ids(4)).not.toContain(id);
+    expect(eligibleColosseumModifierPicks({ nextWave: 4, owned, supported: SUPPORTED_WAVE_MODIFIERS })).toContainEqual({
+      id: 'volatility',
+      tier: 3,
+    });
+    expect(ids(4)).toContain('reentry');
     expect(ids(7)).toEqual(expect.arrayContaining(['dynamicDuo', 'redFlag']));
     expect(ids(11, ALL)).toEqual(expect.arrayContaining(['mantimayhem', 'reentry']));
     expect(ids(12, ALL)).not.toContain('mantimayhem');
+    expect(ids(12)).not.toContain('reentry');
     for (const nextWave of [0, 13, 1.5]) {
       expect(() => eligibleColosseumModifierPicks({ nextWave, owned, supported: ALL })).toThrow(RangeError);
     }

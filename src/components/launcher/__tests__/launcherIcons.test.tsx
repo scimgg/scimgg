@@ -75,8 +75,8 @@ describe('the launcher icon set', () => {
     expect(margins('search')).toEqual({ left: 7, right: 7, top: 7, bottom: 8 });
     // The wide keyboard bleeds a pixel either side of the cell, odd pixel right and below.
     expect(margins('keyboard')).toEqual({ left: 5, right: 6, top: 8, bottom: 9 });
-    // 13x13, the lens's height: one more right and below.
-    expect(margins('close')).toEqual({ left: 7, right: 8, top: 7, bottom: 8 });
+    // 12x12, the client's own close X: even both ways.
+    expect(margins('close')).toEqual({ left: 8, right: 8, top: 8, bottom: 8 });
     for (const name of NAMES) {
       const m = margins(name);
       expect(Math.abs(m.left - m.right), name).toBeLessThanOrEqual(1);

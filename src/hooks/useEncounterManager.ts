@@ -229,26 +229,41 @@ function selectionsEqual(left: EncounterModifierSelection, right: EncounterModif
   return leftKeys.length === Object.keys(right).length && leftKeys.every((key) => left[key] === right[key]);
 }
 
-/**
- * The encounter constructor options a run with `modifiers` is built with, which its recording keeps
- * as `bootstrap.encounterConfig`: none for an empty set.
- */
-function runOptions(modifiers: EncounterModifierSelection): { options?: { modifiers: EncounterModifierSelection } } {
-  return Object.keys(modifiers).length > 0 ? { options: { modifiers } } : {};
+/** A run's modifiers: the selection, and whether it is the player's saved one or the setup's default. */
+interface RunModifiers {
+  readonly selection: EncounterModifierSelection;
+  readonly saved: boolean;
 }
 
-/** Whether an engine built with `options` was built with exactly {@link runOptions}(`modifiers`). */
+type RunOptions = { readonly modifiers?: EncounterModifierSelection; readonly modifiersFollowSetup?: true };
+
+/**
+ * The encounter constructor options a `kind` run with `modifiers` is built with, which its recording
+ * keeps as `bootstrap.encounterConfig`: the selection unless it is empty, and `modifiersFollowSetup`
+ * where it is the descriptor's default (`EncounterDescriptor.defaultModifiers`); none when neither.
+ */
+function runOptions(kind: string, modifiers: RunModifiers): { options?: RunOptions } {
+  const follows = !modifiers.saved && encounterRegistry.getDescriptorForKind(kind)?.defaultModifiers !== undefined;
+  const options: RunOptions = {
+    ...(Object.keys(modifiers.selection).length > 0 ? { modifiers: modifiers.selection } : {}),
+    ...(follows ? { modifiersFollowSetup: true } : {}),
+  };
+  return Object.keys(options).length > 0 ? { options } : {};
+}
+
+/** Whether an engine built with `options` was built with exactly {@link runOptions}(`kind`, `modifiers`). */
 function builtWithModifiers(
   options: Readonly<Record<string, unknown>> | undefined,
-  modifiers: EncounterModifierSelection,
+  kind: string,
+  modifiers: RunModifiers,
 ): boolean {
-  const expected = runOptions(modifiers).options;
+  const expected = runOptions(kind, modifiers).options;
   if (options === undefined || expected === undefined) return options === expected;
   const keys = Object.keys(options);
   return (
-    keys.length === 1 &&
-    keys[0] === 'modifiers' &&
-    selectionsEqual(options.modifiers as EncounterModifierSelection, expected.modifiers)
+    keys.length === Object.keys(expected).length &&
+    options.modifiersFollowSetup === expected.modifiersFollowSetup &&
+    selectionsEqual((options.modifiers ?? {}) as EncounterModifierSelection, expected.modifiers ?? {})
   );
 }
 
@@ -391,6 +406,19 @@ export function useEncounterManager({
       return filterModifierSelection(descriptor?.modifiers, saved ?? descriptor?.defaultModifiers?.(mechanics));
     },
     [modifiersPerEncounter],
+  );
+
+  /** {@link resolveSetupModifiers}, with whether it is the saved selection (else the default). */
+  const resolveRunModifiers = useCallback(
+    (
+      encounterKind: string,
+      setup: TutorialSetup | null,
+      mechanics: Readonly<Partial<MechanicsConfig>>,
+    ): RunModifiers => ({
+      selection: resolveSetupModifiers(encounterKind, setup, mechanics),
+      saved: !setup && modifiersPerEncounter[encounterKind] !== undefined,
+    }),
+    [modifiersPerEncounter, resolveSetupModifiers],
   );
 
   const getSetupModifiers = useCallback(
@@ -555,7 +583,7 @@ export function useEncounterManager({
         /** The tutorial setup the run starts in; null for the saved setup. */
         tutorial: TutorialSetup | null;
         /** Saved this same handler, so not yet in this render's state. */
-        modifiers?: EncounterModifierSelection;
+        modifiers?: RunModifiers;
         mechanics?: Readonly<Partial<MechanicsConfig>>;
       },
     ) => {
@@ -570,10 +598,10 @@ export function useEncounterManager({
       const startHp = getSetupStartingHp(encounterKind, opts.tutorial);
       const mechanics = { ...getSetupMechanicsOverrides(encounterKind, opts.tutorial), ...opts.mechanics };
       // The default follows the mechanics this run starts with, an entry's own included.
-      const modifiers =
+      const modifiers: RunModifiers =
         opts.modifiers !== undefined
-          ? filterModifierSelection(descriptor?.modifiers, opts.modifiers)
-          : resolveSetupModifiers(
+          ? { ...opts.modifiers, selection: filterModifierSelection(descriptor?.modifiers, opts.modifiers.selection) }
+          : resolveRunModifiers(
               encounterKind,
               opts.tutorial,
               mergeMechanicsConfig(getEncounterDefaultMechanicsConfig(encounterKind), mechanics),
@@ -583,7 +611,7 @@ export function useEncounterManager({
         encounterConfig: {
           kind: encounterKind,
           mechanics,
-          ...runOptions(modifiers),
+          ...runOptions(encounterKind, modifiers),
         },
         objTypeLoader,
         // The landing intro is a scene animation; without a viewport nothing
@@ -602,7 +630,7 @@ export function useEncounterManager({
       bindingsRef,
       getEncounterDefaultMechanicsConfig,
       getSetupMechanicsOverrides,
-      resolveSetupModifiers,
+      resolveRunModifiers,
       getSetupStartingHp,
       objTypeLoader,
       playerStats,
@@ -809,6 +837,9 @@ export function useEncounterManager({
       // A tutorial saves nothing; its run setup is its own.
       const entryMechanics = setup ? {} : { ...entryPoint.mechanics, ...options?.mechanics };
       mergeSavedMechanics(kind, entryMechanics);
+      // A tutorial's given selection is its own; it saves nothing.
+      let runModifiers: RunModifiers | undefined =
+        options?.modifiers !== undefined ? { selection: options.modifiers, saved: true } : undefined;
       if (options?.modifiers !== undefined && !setup) {
         // The picker submits the set it showed, edited or not. Only an edit becomes a saved set: an
         // unchanged automatic one stays automatic, so it goes on following the setup. A saved set
@@ -823,7 +854,9 @@ export function useEncounterManager({
           }),
         );
         const unchanged = selectionsEqual(filterModifierSelection(descriptor?.modifiers, options.modifiers), automatic);
-        if (kind in modifiersPerEncounter || !unchanged) saveEncounterModifiers(kind, options.modifiers);
+        const saved = kind in modifiersPerEncounter || !unchanged;
+        if (saved) saveEncounterModifiers(kind, options.modifiers);
+        runModifiers = { selection: options.modifiers, saved };
       }
 
       const loadout = getSetupLoadout(kind, setup);
@@ -839,7 +872,7 @@ export function useEncounterManager({
       const loadingScene: SceneState = { kind: 'loading', targetEncounter: kind };
       const nextEngine = buildEngineForScene(
         { kind: 'encounter', encounterKind: kind },
-        { tutorial: setup, modifiers: options?.modifiers, mechanics: entryMechanics },
+        { tutorial: setup, modifiers: runModifiers, mechanics: entryMechanics },
       );
       nextEngine.setEquipment(encounterEquipment);
       nextEngine.setInventory(bindings.playerInventoryRef.current);
@@ -875,9 +908,9 @@ export function useEncounterManager({
       const kind = scene.encounterKind;
       const setup = tutorialFor(kind);
       // The same setup a fresh entry resolves, at the mechanics the restarted run starts with.
-      const modifiers = resolveSetupModifiers(kind, setup, { ...getSetupMechanics(kind, setup), ...runMechanics });
+      const modifiers = resolveRunModifiers(kind, setup, { ...getSetupMechanics(kind, setup), ...runMechanics });
       const { bootstrap, completionOwnership } = current.getRunConfig();
-      if (builtWithModifiers(bootstrap?.encounterConfig, modifiers)) return null;
+      if (builtWithModifiers(bootstrap?.encounterConfig, kind, modifiers)) return null;
       const engine = buildEngineForScene(scene, {
         tutorial: setup,
         modifiers,
@@ -886,7 +919,7 @@ export function useEncounterManager({
       engine.setCompletionOwnership(completionOwnership);
       return engine;
     },
-    [buildEngineForScene, getSetupMechanics, resolveSetupModifiers, sceneState, tutorialFor],
+    [buildEngineForScene, getSetupMechanics, resolveRunModifiers, sceneState, tutorialFor],
   );
 
   const handleMechanicsConfigChange = useCallback(

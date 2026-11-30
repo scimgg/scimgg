@@ -74,12 +74,6 @@ const CATALOG: readonly string[] = [
   'Water Surge',
   'Earth Surge',
   'Fire Surge',
-  'Saradomin Strike',
-  'Claws of Guthix',
-  'Flames of Zamorak',
-  'Crumble Undead',
-  'Iban Blast',
-  'Magic Dart',
   'Smoke Rush',
   'Shadow Rush',
   'Blood Rush',
@@ -226,28 +220,18 @@ function field(page: WikiPage, fields: Record<string, string>, key: string): str
  *    highest spell of the same tier the player can cast ("up to 8 at level 13 Magic" for Wind
  *    Strike). The simulator stores the tier's top value, the one every spell of a tier reaches once
  *    the player can cast the tier's last spell; it does not model the lower values.
- *  - `{{*}} 20 <br/>'''Charged & <god> cape worn:'''<br/> {{*}} 30`: a god spell. The first value is
- *    the uncharged maximum; Charge is not modeled.
- *  - Magic Dart's `{{*}} 10% of level + 10 ...`: `maxHit` 0 with `scalesWithMagic`, resolved by
- *    `playerAttackRuntime.ts` as floor(Magic / 10) + 10. Its Slayer's staff (e) on-task line is not
- *    modeled.
  */
-function baseMaxHit(page: WikiPage, damage: string): { maxHit: number; scalesWithMagic?: 'magic_dart' } {
+function baseMaxHit(page: WikiPage, damage: string): { maxHit: number } {
   if (/^\d+$/.test(damage)) return { maxHit: Number(damage) };
   if (/^\d+(?:, \d+)*,? or \d+$/.test(damage)) {
     const values = damage.match(/\d+/g)!.map(Number);
     if (!ELEMENTAL_SPELL.test(page.title)) throw new Error(`${page.title}: level-dependent damage on a non-elemental`);
     return { maxHit: Math.max(...values) };
   }
-  const god = damage.match(/^\{\{\*\}\}\s*(\d+)\s*<br\s*\/?>\s*'''Charged & \w+ cape worn:'''/);
-  if (god) return { maxHit: Number(god[1]) };
-  if (page.title === 'Magic Dart' && /^\{\{\*\}\}\s*10% of level \+ 10\s*<br\s*\/?>/.test(damage)) {
-    return { maxHit: 0, scalesWithMagic: 'magic_dart' };
-  }
   throw new Error(`${page.title}: unrecognized damage value ${JSON.stringify(damage)}`);
 }
 
-/** `value` is undefined when the infobox has no `element` line, as on Crumble Undead or the Grasps. */
+/** `value` is undefined when the infobox has no `element` line, as on the Grasps. */
 function element(page: WikiPage, value: string | undefined): Element | null {
   const lower = (value ?? '').toLowerCase();
   const isElement = (ELEMENTS as readonly string[]).includes(lower);

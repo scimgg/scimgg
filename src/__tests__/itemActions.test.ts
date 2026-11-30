@@ -1076,7 +1076,7 @@ describe('INTEGRATION: New potion registrations', () => {
     expect(def3.consume).toEqual({ type: 'replace', withId: 5956 });
     expect(def2.consume).toEqual({ type: 'replace', withId: 5958 });
     expect(def1.consume).toEqual({ type: 'replace', withId: 229 });
-    expect(def4.effects).toEqual([{ op: 'cure_poison', immunityTicks: 1200 }]);
+    expect(def4.effects).toEqual([{ op: 'cure_poison', immunitySteps: 40 }]);
   });
 
   it('extended stamina (31638) should have correct chain and effects', () => {
@@ -1224,7 +1224,13 @@ describe('INTEGRATION: Weapon category mappings', () => {
     expect(ITEM_WEAPON_CATEGORY[30759]).toBe('spiked');
     expect(ITEM_WEAPON_CATEGORY[29591]).toBe('bow');
     expect(ITEM_WEAPON_CATEGORY[27690]).toBe('slash_sword');
+    expect(ITEM_WEAPON_CATEGORY[23995]).toBe('slash_sword');
+    expect(ITEM_WEAPON_CATEGORY[24551]).toBe('slash_sword');
+    expect(ITEM_WEAPON_CATEGORY[23997]).toBeUndefined();
     expect(ITEM_WEAPON_CATEGORY[28810]).toBe('axe');
+    expect(ITEM_WEAPON_CATEGORY[4718]).toBe('axe');
+    expect(ITEM_WEAPON_CATEGORY[4886]).toBeUndefined();
+    expect(ITEM_WEAPON_CATEGORY[30955]).toBe('slash_sword');
   });
 });
 

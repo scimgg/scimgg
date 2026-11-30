@@ -12,9 +12,11 @@ import {
 import type { AudioEngine, EventAudioPlayer, FrameSoundTracker } from '../audio';
 import type { PrayerFlickInputKind } from '../components/prayerFlick';
 import { prayerFlickTimeline } from '../components/prayerFlickTimeline';
+import type { QueuedEquipmentAction } from '../core/actors/types';
 import { SIMULATION_START_TICK } from '../core/constants';
 import type { EncounterCommand } from '../core/encounters/commands';
 import type {
+  AmmoSlot,
   EncounterCompletionOwnership,
   EncounterPracticeRestart,
   EquipmentClickSlot,
@@ -23,7 +25,7 @@ import type { PendingInputOp } from '../core/inputOps';
 import { type PrayerInputState, type QueuedPrayerAction, resolvePrayerActions } from '../core/prayerInput';
 import type { ReplayUiState, ReplayViewportState } from '../core/ReplayRecorder';
 import type { ReplayOverlays, ReplayPresentationState } from '../core/replayPresentation';
-import { type InventoryEquipmentPreview, SimulationEngine } from '../core/SimulationEngine';
+import { type EquipmentInputState, SimulationEngine } from '../core/SimulationEngine';
 import { resolveEquipmentItemName } from '../data/equipmentCatalog';
 import type { ItemActionOption } from '../data/itemEffects';
 import { formatLoadout } from '../debug/dumpLoadout';
@@ -438,7 +440,7 @@ export interface UseSimulationWiringReturn {
   /** Practice tool: apply a named boss-HP preset as a phase jump. */
   handleApplyBossHpPreset: (hp: number) => void;
   handleUnequipSlot: (slot: string) => void;
-  handleUnequipAmmo: () => void;
+  handleUnequipAmmo: (slot: AmmoSlot) => void;
   handleUseItem: (inventoryIndex: number, option?: ItemActionOption) => void;
   handleDropItem: (inventoryIndex: number) => void;
   isSceneReady: boolean;
@@ -540,7 +542,7 @@ export function useSimulationWiring({
   const [targetTile, setTargetTile] = useState<Coordinate | null>(null);
   const targetTileRef = useRef<Coordinate | null>(null);
   const tickTimingRef = useRef(new TickTimingMonitor());
-  const instantInventoryPreviewRef = useRef<InventoryEquipmentPreview | null>(null);
+  const instantInventoryPreviewRef = useRef<EquipmentInputState | null>(null);
   const [instantInventoryResetToken, setInstantInventoryResetToken] = useState(0);
   const [protectionPrayerPreview, setProtectionPrayerPreview] = useState<PrayerSlotPreview>(NO_PRAYER_SLOT_PREVIEW);
   const [boostPrayerPreview, setBoostPrayerPreview] = useState<PrayerSetPreview>(NO_PRAYER_SET_PREVIEW);
@@ -2165,51 +2167,60 @@ export function useSimulationWiring({
     });
   };
 
+  /**
+   * What Instant Inventory predicts from: the previous prediction (inventory, equipment AND
+   * supplies) until the tick commits, so a second click before the tick predicts from the first
+   * one's result. Reads the engine's committed state only when there is no prediction yet.
+   */
+  const predictionBase = (): EquipmentInputState => {
+    if (instantInventoryPreviewRef.current) return instantInventoryPreviewRef.current;
+    const engine = engineRef.current;
+    const state = engine.getState();
+    return { inventory: state.inventory, equipment: state.playerEquipment, combatSupplies: engine.getCombatSupplies() };
+  };
+
+  /**
+   * Instant Inventory's client prediction of one equipment op from `base`, which is null when
+   * Instant Inventory is off. Null when there is nothing to predict or the op would do nothing.
+   */
+  const predictEquipmentOp = (
+    op: QueuedEquipmentAction,
+    base = instantInventoryEnabled ? predictionBase() : null,
+  ): EquipmentInputState | null => {
+    if (!base) return null;
+    const preview = engineRef.current.previewEquipmentOp(base, op);
+    if (preview) instantInventoryPreviewRef.current = preview;
+    return preview;
+  };
+
   const handleUnequipSlot = (slot: string) => {
     if (replay.replayMode) return;
     const typedSlot = slot as keyof PlayerEquipment;
     // Lag the server-side unequip; the instant-inventory preview below stays
     // immediate (client prediction), so it shows the change now and reverts
     // until the queued action lands a tick or more later, as in-game.
-    dispatchSpecialAttackInput({ type: 'unequip', slot: typedSlot }, () => {
+    const op = { type: 'unequip', slot: typedSlot } as const;
+    dispatchSpecialAttackInput(op, () => {
       replay.recordAction({ type: 'unequip', slot: typedSlot });
       engineRef.current.queueUnequip(typedSlot);
     });
-    if (instantInventoryEnabled) {
-      const state = engineRef.current.getState();
-      const previewBase = instantInventoryPreviewRef.current ?? {
-        inventory: state.inventory,
-        equipment: state.playerEquipment,
-      };
-      const preview = engineRef.current.previewUnequipState(previewBase.inventory, previewBase.equipment, typedSlot);
-      if (preview) {
-        instantInventoryPreviewRef.current = preview;
-      }
-    }
+    predictEquipmentOp(op);
   };
 
-  const handleUnequipAmmo = () => {
+  /** Takes the worn ammunition, or a worn quiver's, into the inventory. */
+  const handleUnequipAmmo = (slot: AmmoSlot) => {
     if (replay.replayMode) return;
-    // Lag the server-side unequip; the instant-inventory preview below stays
-    // immediate (client prediction), as with the other equipment handlers.
-    dispatchSpecialAttackInput({ type: 'unequip_ammo' }, () => {
-      replay.recordAction({ type: 'unequipAmmo' });
-      engineRef.current.queueUnequipAmmo();
-    });
-    if (instantInventoryEnabled) {
-      const state = engineRef.current.getState();
-      const previewBase = instantInventoryPreviewRef.current ?? {
-        inventory: state.inventory,
-        equipment: state.playerEquipment,
-      };
-      const preview = engineRef.current.previewUnequipAmmo(
-        previewBase.inventory,
-        engineRef.current.getCombatSupplies(),
-      );
-      if (preview) {
-        instantInventoryPreviewRef.current = { inventory: preview, equipment: previewBase.equipment };
+    const op = { type: slot === 'ammo' ? 'unequip_ammo' : 'unequip_quiver_ammo' } as const;
+    dispatchSpecialAttackInput(op, () => {
+      if (slot === 'ammo') {
+        replay.recordAction({ type: 'unequipAmmo' });
+        engineRef.current.queueUnequipAmmo();
+      } else {
+        replay.recordAction({ type: 'unequipQuiverAmmo' });
+        engineRef.current.queueUnequipQuiverAmmo();
       }
-    }
+    });
+    predictEquipmentOp(op);
   };
 
   const handleEquipmentSlotClick = (slot: string): boolean => {
@@ -2232,60 +2243,32 @@ export function useSimulationWiring({
   const handleEquipFromInventory = (inventoryIndex: number) => {
     if (replay.replayMode) return null;
     const currentEngine = engineRef.current;
-    const state = currentEngine.getState();
-    const previewBase =
-      instantInventoryEnabled && instantInventoryPreviewRef.current
-        ? instantInventoryPreviewRef.current
-        : {
-            inventory: state.inventory,
-            equipment: state.playerEquipment,
-          };
-    const item = previewBase.inventory[inventoryIndex];
+    // One state read per click: the item lookup and the prediction share the same base.
+    const base = instantInventoryEnabled ? predictionBase() : null;
+    const item = (base?.inventory ?? currentEngine.getState().inventory)[inventoryIndex];
     if (!item) return null;
     const slot = currentEngine.getItemEquipSlot(item.id);
     if (!slot) {
       // Worn ammo (cache wear position 13) is not a keyof PlayerEquipment; it
       // lives in combat supplies, so it is routed to the dedicated ammo-equip
       // queue and previewed (the stack leaves its inventory slot) client-side.
-      if (currentEngine.isAmmoItem(item.id)) {
-        dispatchSpecialAttackInput({ type: 'equip_ammo', inventoryIndex, itemId: item.id }, () => {
-          replay.recordAction({ type: 'equipAmmoFromInventory', inventoryIndex, itemId: item.id });
-          currentEngine.queueEquipAmmoFromInventory(inventoryIndex, item.id);
-        });
-        if (instantInventoryEnabled) {
-          const preview = currentEngine.previewEquipAmmoFromInventory(
-            previewBase.inventory,
-            currentEngine.getCombatSupplies(),
-            inventoryIndex,
-          );
-          if (preview) {
-            instantInventoryPreviewRef.current = { inventory: preview, equipment: previewBase.equipment };
-            return preview;
-          }
-        }
-      }
-      return null;
+      if (!currentEngine.isAmmoItem(item.id)) return null;
+      const op = { type: 'equip_ammo', inventoryIndex, itemId: item.id } as const;
+      dispatchSpecialAttackInput(op, () => {
+        replay.recordAction({ type: 'equipAmmoFromInventory', inventoryIndex, itemId: item.id });
+        currentEngine.queueEquipAmmoFromInventory(inventoryIndex, item.id);
+      });
+      return predictEquipmentOp(op, base)?.inventory ?? null;
     }
     // Lag the server-side equip; the instant-inventory preview below stays
     // immediate (client prediction), so it shows the swap now and reverts until
     // the queued equip lands a tick or more later, as in-game.
-    dispatchSpecialAttackInput({ type: 'equip', inventoryIndex, itemId: item.id, slot }, () => {
+    const op = { type: 'equip', inventoryIndex, itemId: item.id, slot } as const;
+    dispatchSpecialAttackInput(op, () => {
       replay.recordAction({ type: 'equipFromInventory', inventoryIndex, itemId: item.id, slot });
       currentEngine.queueEquipFromInventory(inventoryIndex, item.id, slot);
     });
-    if (instantInventoryEnabled) {
-      const preview = currentEngine.previewEquipFromInventoryState(
-        previewBase.inventory,
-        previewBase.equipment,
-        inventoryIndex,
-        slot,
-      );
-      if (preview) {
-        instantInventoryPreviewRef.current = preview;
-        return preview.inventory;
-      }
-    }
-    return null;
+    return predictEquipmentOp(op, base)?.inventory ?? null;
   };
 
   const handleUseItem = (inventoryIndex: number, option: ItemActionOption = 'default') => {

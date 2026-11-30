@@ -137,14 +137,28 @@ export interface DelayedHealEffectTimer extends EffectTimerBase {
   };
 }
 
+export interface OverloadEffectTimer extends EffectTimerBase {
+  type: 'overload';
+  data: {
+    percent: number;
+    flat: number;
+    pulseIntervalTicks: number;
+    selfDamageHitsRemaining: number;
+    selfDamagePerHit: number;
+    selfDamageIntervalTicks: number;
+    nextSelfDamageTick: number;
+    expiryHeal: number;
+  };
+}
+
 export interface StatusEffectTimer extends EffectTimerBase {
-  type: Exclude<EffectType, 'delayed_heal'>;
+  type: Exclude<EffectType, 'delayed_heal' | 'overload'>;
   /** Stamina extended by the ring of endurance; cleared when ring removal halves the remaining time. */
   ringExtended?: boolean;
   data?: undefined;
 }
 
-export type EffectTimer = DelayedHealEffectTimer | StatusEffectTimer;
+export type EffectTimer = DelayedHealEffectTimer | OverloadEffectTimer | StatusEffectTimer;
 
 /** The skills whose boosts naturally decay, and which decay locks cover. */
 export const COMBAT_SKILLS = ['attack', 'strength', 'defence', 'ranged', 'magic'] as const;

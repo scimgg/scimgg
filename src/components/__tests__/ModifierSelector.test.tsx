@@ -33,6 +33,7 @@ describe('ModifierSelector', () => {
       'Myopia',
       'Quartet',
       'Red Flag',
+      'Reentry',
       'Relentless',
       'Solarflare',
       'Totemic',
@@ -65,7 +66,7 @@ describe('ModifierSelector', () => {
     expect(volatility?.tiers).toEqual([
       'The explosion reaches one tile beyond the enemy footprint.',
       'The explosion reaches two tiles beyond the enemy footprint.',
-      "The explosion reaches two tiles beyond the enemy footprint. The center sand pool isn't simulated yet.",
+      'The explosion reaches two tiles beyond the enemy footprint and leaves molten sand on its center tile until the wave ends.',
     ]);
     for (const modifier of [solarflare, volatility]) {
       expect(modifier).toBeDefined();

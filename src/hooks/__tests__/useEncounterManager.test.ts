@@ -199,7 +199,11 @@ describe('useEncounterManager', () => {
 
   it('uses descriptor modifiers for direct Enter without a selection', () => {
     const engine = enterAndCaptureEngine('sol_heredit');
-    expect(engine.getRunConfig().bootstrap?.encounterConfig).toEqual({ modifiers: { blasphemy: 3 } });
+    // Marked as the default, so a tick-zero start-wave edit takes the new wave's default with it.
+    expect(engine.getRunConfig().bootstrap?.encounterConfig).toEqual({
+      modifiers: { blasphemy: 3 },
+      modifiersFollowSetup: true,
+    });
   });
 
   it('keeps an explicit all-off selection instead of applying descriptor defaults', () => {
@@ -619,14 +623,14 @@ describe('useEncounterManager', () => {
     const definitions = encounterRegistry.getDescriptorForKind('sol_heredit')?.modifiers;
     const running = enterAndCaptureEngine('sol_heredit', {}, entered);
     // The picker opens on the run's own selection...
-    const current = runModifierSelection(running.getRunConfig().bootstrap?.encounterConfig, definitions);
+    const current = runModifierSelection(running, definitions);
     expect(current).toEqual(read);
     // ...and its restart is a fresh Enter of the same kind with the edited selection.
     const chosen = { ...current, frailty: 2 } as const;
     const restarted = enterAndCaptureEngine('sol_heredit', {}, chosen);
     expect(restarted).not.toBe(running);
     expect(restarted.getRunConfig().encounter.kind).toBe('sol_heredit');
-    expect(runModifierSelection(restarted.getRunConfig().bootstrap?.encounterConfig, definitions)).toEqual(chosen);
+    expect(runModifierSelection(restarted, definitions)).toEqual(chosen);
   });
 
   it('resetEncounterMechanicsConfig removes persisted overrides for a base encounter kind', () => {

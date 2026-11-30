@@ -1,6 +1,10 @@
 import type React from 'react';
 import { useMemo, useRef, useState } from 'react';
-import type { EncounterModifierDefinition, EncounterModifierSelection } from '../core/encounters/encounterFactory';
+import type {
+  EncounterCredits as Credits,
+  EncounterModifierDefinition,
+  EncounterModifierSelection,
+} from '../core/encounters/encounterFactory';
 import { type EncounterSetupNoteRule, resolveSetupNotes } from '../core/encounters/setupNotes';
 import type { EncounterVariant, MechanicsToggleInfo } from '../core/encounters/types';
 import { resolveEncounterPresetsKey } from '../core/encounters/variantTypes';
@@ -23,6 +27,7 @@ import type { PlayerConfig } from '../types/player';
 import type { PlayerStats } from '../types/playerState';
 import type { SetupContextControls } from '../types/setupContext';
 import { BossPortrait } from './BossPortrait';
+import { EncounterCredits } from './EncounterCredits';
 import { EncounterLoadoutSection } from './EncounterLoadoutSection';
 import { selectPlayerToggles, selectSetupToggles } from './EncounterPanel.helpers';
 import { EncounterSetupNotes } from './EncounterSetupNotes';
@@ -52,6 +57,7 @@ interface EncounterPanelProps {
   encounterKind: string;
   displayName: string;
   description: string;
+  credits?: Credits;
   isAvailable: boolean;
   isWorkInProgress?: boolean;
   playerConfig: PlayerConfig;
@@ -120,6 +126,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   encounterKind,
   displayName,
   description,
+  credits,
   isAvailable,
   isWorkInProgress = false,
   playerConfig,
@@ -322,7 +329,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
             <div className="encounter-panel-title-row">
               <h2>{encounterPresentation?.title ?? displayName}</h2>
               {/* Which phase or wave, and which contract, beside the name they qualify. It used
-                  to be a phone-only line and a chip only on desktop saying half of it each, which
+                  to be a phone-only line and a chip on desktop only saying half of it each, which
                   left the desktop header naming a boss that has three different fights. */}
               {headerContext && <span className="configurer-compact-context">{headerContext}</span>}
               {/* Status rides the end of the name's own line. On its own row it cost the header
@@ -335,6 +342,9 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               </span>
               {encounterWikiUrl && <WikiLink href={encounterWikiUrl} subject={encounterWikiSubject} />}
             </div>
+            {view === 'setup' && (
+              <EncounterCredits key={baseEncounterKind ?? encounterKind} credits={credits} frameRef={cardRef} />
+            )}
             <p className="encounter-description">{description}</p>
           </div>
           <CloseButton {...sheet.close} onClick={onClose} aria-label="Close" />

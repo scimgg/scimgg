@@ -254,8 +254,8 @@ describe('Zuk preset generated weapon visuals', () => {
     );
 
     expect(supportedBaseIds).toEqual([
-      9185, 11235, 11785, 11905, 11907, 12899, 12926, 20997, 22288, 22292, 22323, 23983, 24123, 25865, 25867, 26374,
-      27275, 27610, 27665, 29000, 29591, 31113,
+      9185, 11235, 11785, 11905, 11907, 12899, 12926, 20997, 21012, 22288, 22292, 22323, 22516, 23983, 24123, 25865,
+      25867, 26374, 27275, 27610, 27665, 28922, 29000, 29591, 31113, 34681,
     ]);
     for (const weaponId of supportedIds) {
       expect(getWeaponCombatVisuals(weaponId, 11212)?.projectileId, String(weaponId)).toBeGreaterThanOrEqual(0);
@@ -317,6 +317,56 @@ describe('Zuk preset generated weapon visuals', () => {
   it('keeps the Dark bow special projectile instead of replacing it with its arrow', () => {
     expect(getWeaponCombatVisuals(11235, 11212, true)?.projectileId).toBe(1101);
     expect(getWeaponCombatVisuals(11235, 11212, false)?.projectileId).toBe(1120);
+  });
+
+  // RuneLite gameval SpotanimID.ACB_SPECIALATTACK = 301 and ZCB_SPECIALATTACK = 1995 (commit 31bc6440).
+  it.each([
+    { weaponId: 11785, ammoId: 21905, projectileId: 301 },
+    { weaponId: 11785, ammoId: 9243, projectileId: 301 },
+    { weaponId: 26374, ammoId: 21944, projectileId: 1995 },
+  ])('fires the special bolt $projectileId from $weaponId with the loaded shot otherwise unchanged', ({
+    weaponId,
+    ammoId,
+    projectileId,
+  }) => {
+    const shot = getWeaponCombatVisuals(weaponId, ammoId);
+    expect(shot).toBeDefined();
+    expect(getWeaponCombatVisuals(weaponId, ammoId, true)).toEqual({ ...shot, projectileId });
+    // Observed in game (community encounter recordings): the special bolt leaves as the shot does and
+    // lands at 75 cycles at every distance, so it hits 3 ticks later.
+    const shotTiming = getProjectileTiming(weaponId);
+    const specialTiming = getProjectileTiming(weaponId, true);
+    expect(specialTiming).toMatchObject({ delay: shotTiming?.delay, progress: shotTiming?.progress });
+    for (const distance of [1, 4, 8]) {
+      expect(specialTiming && calculateProjectileEndTime(specialTiming, distance)).toBe(75);
+    }
+  });
+
+  // Observed in game (community encounter recordings): the Zaryte crossbow's bolt leaves at start offset
+  // 72, the Armadyl crossbow's at the bolt's usual 11; both land at `46 + 5 * distance`.
+  it.each([
+    { weaponId: 11785, progress: 11 },
+    { weaponId: 26374, progress: 72 },
+    { weaponId: 21012, progress: 11 },
+  ])('times crossbow $weaponId ordinary bolts', ({ weaponId, progress }) => {
+    const timing = getProjectileTiming(weaponId);
+    expect(timing).toMatchObject({ delay: 41, progress });
+    expect(timing && calculateProjectileEndTime(timing, 6)).toBe(76);
+  });
+
+  // Observed in game (community encounter recordings): the charged glaive's throw and Division land at
+  // `40 + 2 * distance`, so both hit 2 ticks later at every distance in reach (/w/Hit_delay).
+  it.each([
+    { weaponId: 28922, special: false, delay: 24, progress: 117 },
+    { weaponId: 28922, special: true, delay: 36, progress: 96 },
+  ])('times the Tonalztics of Ralos $weaponId throw (special $special)', ({ weaponId, special, delay, progress }) => {
+    const timing = getProjectileTiming(weaponId, special);
+    expect(timing).toMatchObject({ delay, progress });
+    for (let distance = 1; distance <= 9; distance++) {
+      const end = timing && calculateProjectileEndTime(timing, distance);
+      expect(end).toBe(40 + 2 * distance);
+      expect(end && hitDelayFromEndTime(end)).toBe(2);
+    }
   });
 
   it.each([9185, 20997, 21006])('retains the generated animation entry for item %i', (id) => {

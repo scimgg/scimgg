@@ -157,16 +157,10 @@ export const SPELL_LEVEL_REQUIREMENTS: Readonly<Record<string, number>> = {
   'Water Bolt': 23,
   'Earth Bolt': 29,
   'Fire Bolt': 35,
-  'Crumble Undead': 39,
   'Wind Blast': 41,
   'Water Blast': 47,
-  'Iban Blast': 50,
-  'Magic Dart': 50,
   'Earth Blast': 53,
   'Fire Blast': 59,
-  'Saradomin Strike': 60,
-  'Claws of Guthix': 60,
-  'Flames of Zamorak': 60,
   'Wind Wave': 62,
   'Water Wave': 65,
   'Earth Wave': 70,
@@ -220,8 +214,6 @@ export function getSpellLevelRequirement(spellName: string): number | null {
  * listed; a spell missing from this table cannot be cast (see `checkSpellCast`).
  */
 export const SPELL_RUNE_REQUIREMENTS: Readonly<Record<string, readonly number[]>> = {
-  // God spells additionally require the matching god staff, and Iban Blast / Magic Dart
-  // their signature staves. That is a weapon gate, not a rune gate, so it is not modeled here.
   'Wind Strike': [RUNE.air, RUNE.mind],
   'Water Strike': [RUNE.water, RUNE.air, RUNE.mind],
   'Earth Strike': [RUNE.earth, RUNE.air, RUNE.mind],
@@ -230,16 +222,10 @@ export const SPELL_RUNE_REQUIREMENTS: Readonly<Record<string, readonly number[]>
   'Water Bolt': [RUNE.water, RUNE.air, RUNE.chaos],
   'Earth Bolt': [RUNE.earth, RUNE.air, RUNE.chaos],
   'Fire Bolt': [RUNE.fire, RUNE.air, RUNE.chaos],
-  'Crumble Undead': [RUNE.earth, RUNE.air, RUNE.chaos],
   'Wind Blast': [RUNE.air, RUNE.death],
   'Water Blast': [RUNE.water, RUNE.air, RUNE.death],
-  'Iban Blast': [RUNE.fire, RUNE.death],
-  'Magic Dart': [RUNE.mind, RUNE.death],
   'Earth Blast': [RUNE.earth, RUNE.air, RUNE.death],
   'Fire Blast': [RUNE.fire, RUNE.air, RUNE.death],
-  'Saradomin Strike': [RUNE.fire, RUNE.blood, RUNE.air],
-  'Claws of Guthix': [RUNE.fire, RUNE.blood, RUNE.air],
-  'Flames of Zamorak': [RUNE.fire, RUNE.blood, RUNE.air],
   'Wind Wave': [RUNE.air, RUNE.blood],
   'Water Wave': [RUNE.water, RUNE.air, RUNE.blood],
   'Earth Wave': [RUNE.earth, RUNE.air, RUNE.blood],

@@ -241,6 +241,7 @@ describe('the reinforcements gate', () => {
   it('picks the gate nearer the player, north on a tie', () => {
     expect(colosseumReinforcementGate([32, 32])).toBe('south');
     expect(colosseumReinforcementGate([32, 33])).toBe('south');
+    // 14 from both gate tiles.
     expect(colosseumReinforcementGate([32, 34])).toBe('north');
     expect(colosseumReinforcementGate([44, 22])).toBe('south');
     expect(colosseumReinforcementGate([20, 46])).toBe('north');
@@ -249,27 +250,14 @@ describe('the reinforcements gate', () => {
     expect(colosseumReinforcementGate([17, 33])).toBe('north');
   });
 
-  it('stands on a floor that mirrors north to south', () => {
-    for (const tile of floor) {
-      const [x, y] = tile.split(',').map(Number) as [number, number];
-      expect(floor.has(key([x, 69 - y])), tile).toBe(true);
-    }
-  });
-
-  it('keeps the drawn column and puts each footprint as far inside the south wall as the north one', () => {
+  it('keeps the drawn column on the gate row, 48 north and 20 south for every size, on the floor', () => {
     for (const [species, size] of Object.entries(SIZES) as [keyof typeof SIZES, number][]) {
       for (const [x] of COLOSSEUM_REINFORCEMENT_TILES) {
         const [north] = placeReinforcements([{ species, x }], 'north');
         const [south] = placeReinforcements([{ species, x }], 'south');
         expect(north!.position).toEqual([x, 48]);
-        expect(south!.position[0]).toBe(x);
-        // The floor mirrors across y = 34.5 (row 18 <-> 51; checked below), so rows mirror as y -> 69 - y.
-        const rows = (y: number) => Array.from({ length: size }, (_, dy) => y + dy);
-        expect(rows(south!.position[1]).sort()).toEqual(
-          rows(48)
-            .map((y) => 69 - y)
-            .sort(),
-        );
+        expect(south!.position).toEqual([x, 20]);
+        // The floor excludes the pillars, so this also keeps a 3x3 (rows 20-22) clear of the south ones.
         for (const gate of [north!, south!])
           for (let dx = 0; dx < size; dx++)
             for (let dy = 0; dy < size; dy++)

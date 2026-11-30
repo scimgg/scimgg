@@ -1,5 +1,5 @@
 import type { MonsterStatOverrides } from '../../types/monsterStatOverride';
-import type { CombatSkill } from '../../types/playerState';
+import type { RestorableStat } from '../../types/playerState';
 import type { Coordinate, FailCondition, MechanicsConfig, PrayerType, SimulationEvent } from '../../types/simulation';
 import type { NpcActor } from '../actors/NpcActor';
 import type { PlayerActor } from '../actors/PlayerActor';
@@ -11,6 +11,8 @@ import type {
   PrayerCheckTiming,
   PrayerReduction,
   SourceDeathPolicy,
+  TargetHitParams,
+  TargetHitResolution,
 } from '../combat/CombatSystem';
 import type { DamageValue } from '../combat/damageCalculation';
 import type { EffectiveCombatParams } from '../combat/weaponCombatData';
@@ -19,6 +21,7 @@ import type { AttackKind, HitsplatType, OverheadTextSegment } from '../events/ty
 import type { NpcDefinitionCollection } from '../npcs';
 import type { WorldState } from '../WorldState';
 import type { EncounterCommand } from './commands';
+import type { EncounterModifierSelection } from './encounterFactory';
 import type { EncounterOutcome } from './outcome';
 import type { EncounterSnapshot, EncounterSnapshotContext } from './snapshot';
 
@@ -31,11 +34,12 @@ export interface EncounterEngineContext {
 }
 
 /**
- * The context of the per-tick hooks that may lock the player's actions
+ * The context of the per-tick hooks that may lock the player's actions or bind their movement
  * ({@link EncounterEngineRules.onTickStart}, {@link EncounterEngineRules.onPlayerDamageTaken}).
  * Rule queries and damage calculations get the plain {@link EncounterEngineContext}.
  */
-export type EncounterPlayerLockContext = EncounterEngineContext & Pick<EncounterContext, 'lockPlayerActionsUntil'>;
+export type EncounterPlayerLockContext = EncounterEngineContext &
+  Pick<EncounterContext, 'lockPlayerActionsUntil' | 'bindPlayerMovementUntil'>;
 
 export interface EncounterPrayerDrainParams {
   totalDrainEffect: number;
@@ -66,8 +70,8 @@ export interface EncounterHookEffect {
   /** Delta applied to player run energy (0-10000 scale). Negative = drain. */
   runEnergyDelta?: number;
   prayerPointsDelta?: number;
-  /** Levels drained from the player's current combat stats (floored at 0), e.g. a Jal-MejRah hit. */
-  playerStatDrains?: Readonly<Partial<Record<CombatSkill, number>>>;
+  /** Levels drained from the player's current skill stats (floored at 0). */
+  playerStatDrains?: Readonly<Partial<Record<RestorableStat, number>>>;
   /** Additional splats emitted at the hook's normal timing (after the triggering damage splat). */
   playerHitsplats?: readonly { amount: number; hitsplatType: HitsplatType }[];
   /** A game chat line emitted with the hook. */
@@ -130,6 +134,18 @@ export interface EncounterEngineRules {
   incomingDamageMultiplier?: EncounterDynamic<number>;
   outgoingDamageMultiplier?: EncounterDynamic<number>;
   /**
+   * Resolve each player hit on an NPC as it lands, accurate or not: immediate, delayed and
+   * extra-target hits alike, but not burn or poison pulses, nor a hit on an NPC already at 0 HP.
+   * `damage` is the hit after the outgoing and special-attack multipliers (e.g. for off-style
+   * damage reduction, temporary immunity, or a target that absorbs hits as healing).
+   *
+   * - `damage`: the hit deals this instead (a negative or non-finite value deals 0), and
+   *   `blockStatDrains` drops its stat-drain effects (`isStatDrainEffect`).
+   * - `heal`: the hit is absorbed. The target heals `amount` (a block splat if that heals nothing)
+   *   and the hit does nothing else: no on-hit effects, equipment procs or bolt self-damage.
+   */
+  resolveTargetHitDamage?(hit: TargetHitParams, ctx: EncounterEngineContext): TargetHitResolution;
+  /**
    * Restat NPCs for this encounter, keyed by npc type id. The synchronized monster dataset only
    * models a boss in its ordinary form, so anything that restats one for a single run supplies
    * the delta here rather than
@@ -158,8 +174,11 @@ export interface EncounterEngineRules {
   onPlayerDamageTaken?(info: EncounterPlayerDamageInfo, ctx: EncounterPlayerLockContext): HookResult;
 }
 
+/** The worn ammunition slot and a worn Dizana's quiver, both stored in supplies rather than PlayerEquipment. */
+export type AmmoSlot = 'ammo' | 'quiver-ammo';
+
 /** Clickable equipment-panel slots, including ammunition stored outside PlayerEquipment. */
-export type EquipmentClickSlot = EquipmentSlot | 'ammo' | 'quiver-ammo';
+export type EquipmentClickSlot = EquipmentSlot | AmmoSlot;
 
 export interface EncounterInputState {
   /** Equipment slots the player clicked this tick (e.g. for grapple parry). */
@@ -170,7 +189,10 @@ export interface EncounterInputState {
  * The encounter answers whether it claims an interaction so generic UI does not inspect
  * encounter-specific state or use replay data as a command-routing API.
  */
-export type EncounterInput = { readonly kind: 'equipmentSlotClick'; readonly slot: EquipmentClickSlot };
+export type EncounterNpcInteraction = { readonly kind: 'npcInteraction'; readonly targetId: ActorId };
+export type EncounterInput =
+  | { readonly kind: 'equipmentSlotClick'; readonly slot: EquipmentClickSlot }
+  | EncounterNpcInteraction;
 
 export interface NpcMovementRequest {
   npcId: string;
@@ -235,6 +257,14 @@ export interface EncounterContext {
    * otherwise the next. The attacker must be registered and alive.
    */
   queueNpcHit?: (attack: NpcAttackRequest) => void;
+  /**
+   * Resolve a committed NPC attack that reaches the player during hazard resolution. Uses the
+   * shared combat rules with the current HP and prayer, without starting another attack or
+   * deferring the impact to the player's turn.
+   */
+  applyNpcImpact?: (attack: Omit<NpcAttackRequest, 'impactDelayTicks'>) => void;
+  /** Read the combat stream when the encounter calculates an NPC hit outside its normal turn. */
+  rollCombat?: () => number;
   /** Tick-local player inputs the encounter may react to (parry clicks, etc.). */
   inputs?: EncounterInputState;
   /** NPC movements applied so far this tick: empty in resolveHazards, complete by `completeNpcBand`. */
@@ -281,6 +311,17 @@ export interface EncounterContext {
    * earlier continue; this also ends a walk in progress.
    */
   lockPlayerActionsUntil: (unlockTick: number) => void;
+  /**
+   * Bind the player's movement until `unbindTick`, the first tick the player may step again (a
+   * freeze; /w/Freeze). Validated and extended like {@link lockPlayerActionsUntil}. Each tick before
+   * it whose player step is still to come takes no step and discards its walk target
+   * (`didLastTickDiscardWalkTarget`), so a walk in progress ends and a tile clicked while bound is
+   * dropped rather than walked to once the bind ends. That drop is the simulator's policy: the
+   * Freeze article does not say whether the game keeps the click. Only movement is restricted: the
+   * attack intent stays, so a target in range is still attacked (one out of range is walked to once
+   * the bind ends), and inputs such as prayers and the inventory still apply.
+   */
+  bindPlayerMovementUntil: (unbindTick: number) => void;
 }
 
 /**
@@ -339,6 +380,13 @@ export interface EncounterPlayerAttackStartedInfo {
   readonly targetId: ActorId;
   readonly attackType: DamageType;
   readonly attackKind: AttackKind;
+  /**
+   * Launch-time facts about the primary hit: whether it passed accuracy (false on a miss or splash)
+   * and its rolled damage, before any damage multiplier. Neither reflects what happens at impact
+   * (`resolveTargetHitDamage`), nor launch heals or Blood fury.
+   */
+  readonly accurate: boolean;
+  readonly rolledDamage: number;
 }
 
 export interface NpcAttackRequest {
@@ -374,6 +422,8 @@ export interface EnvironmentalDamage {
   baseDamage: DamageValue;
   attackType: DamageType;
   source: FailCondition;
+  /** Chance for a hit on an eligible tile. Omit for damage that bypasses defence. */
+  accuracy?: number;
   prayerReduction?: PrayerReduction;
   playerPosition?: Coordinate;
   /** Ordinary poison/venom severity, applied through the engine's existing immunity/timer policy. */
@@ -609,6 +659,12 @@ export interface Encounter {
    * (`SimulationEngine.keepRunStartSetup`), so a viewer's own setup cannot reconfigure its start.
    */
   readonly runStartMechanicsKeys?: readonly string[];
+  /**
+   * The run's modifier selection as it stands: the one it was built with (its `modifiers` option),
+   * or what a tick-zero setup edit made it (a Fortis Colosseum start wave's default). Picks a run
+   * takes as it goes are not part of it. Omit where the built selection never changes.
+   */
+  getConfiguredModifiers?(): EncounterModifierSelection;
   getNpcDefinitions?(): NpcDefinitionCollection;
   reset(seeds?: Record<string, unknown>): void;
   getSeeds(): Record<string, unknown>;
@@ -714,7 +770,9 @@ export interface Encounter {
    * routes the accepted input through the engine's normal input-lag + replay-recording path, so
    * that a replay reproduces the click exactly.
    */
-  acceptsInput?(input: EncounterInput): boolean;
+  acceptsInput?(input: EncounterInput, ctx: EncounterEngineContext): boolean;
+  /** Resolve a claimed non-combat interaction once the player is adjacent to its NPC. */
+  onNpcInteraction?(input: EncounterNpcInteraction, ctx: EncounterContext): void;
 
   getSnapshot(ctx: EncounterSnapshotContext): EncounterSnapshot;
   getOutcome(): EncounterOutcome;

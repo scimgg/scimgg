@@ -29,6 +29,7 @@ import { isCoreEvent } from '../core/events/types';
 import { reviveNpc } from '../core/npcDeath';
 import { createNpcStepOccupancyPredicate } from '../core/npcOccupancy';
 import { createNpcDefinition, NpcDefinitionCollection } from '../core/npcs';
+import { VENOM_THRESHOLD } from '../core/poison';
 import { SimulationEngine } from '../core/SimulationEngine';
 import type { WorldState } from '../core/WorldState';
 import { RUNE } from '../data/spellRunes';
@@ -567,6 +568,77 @@ describe('SimulationEngine', () => {
 
       // regenTickCounter 50 -> 49, no 10% regen cycle yet, so energy is unchanged.
       expect(engine.getState().specialAttack.energy).toBe(30);
+    });
+  });
+
+  describe('infinite prayer toggle', () => {
+    const lightPrayers = () => {
+      engine.queueProtectionPrayer(PrayerType.ProtectMagic);
+      engine.queueBoostPrayer(PrayerType.Piety);
+    };
+    const points = () => engine['worldState'].getPlayer()!.prayerState.points;
+
+    it('keeps the points full while prayers stay lit', () => {
+      engine.setMechanicsConfig({ infinitePrayer: true, infiniteHealth: true });
+      lightPrayers();
+      const max = engine['worldState'].getPlayer()!.prayerState.maxPoints;
+      for (let tick = 0; tick < 30; tick++) {
+        engine.advanceTick(PLAYER_START_POS);
+        expect(points()).toBe(max);
+      }
+      const state = engine.getState();
+      expect(state.activePrayer).toBe(PrayerType.ProtectMagic);
+      expect(state.boostPrayers).toContain(PrayerType.Piety);
+    });
+
+    it('tops the points up when switched on mid-fight, as Infinite Special Attack refills the bar', () => {
+      engine.setMechanicsConfig({ infiniteHealth: true });
+      const player = engine['worldState'].getPlayer()!;
+      player.prayerState = { ...player.prayerState, points: 12 };
+      engine.advanceTick(PLAYER_START_POS);
+      engine.setMechanicsConfig({ infinitePrayer: true, infiniteHealth: true });
+      engine.advanceTick(PLAYER_START_POS);
+      expect(engine.getState().prayerState.points).toBe(player.prayerState.maxPoints);
+      expect(engine.getState().stats.prayer.current).toBe(player.prayerState.maxPoints);
+    });
+
+    it('drains as normal when the toggle is off', () => {
+      engine.setMechanicsConfig({ infiniteHealth: true });
+      lightPrayers();
+      const max = engine['worldState'].getPlayer()!.prayerState.maxPoints;
+      // Magic 12 + Piety 24 = 36 against a resistance of at most 60 + 2 × bonus, so 30 ticks cost points.
+      for (let tick = 0; tick < 30; tick++) engine.advanceTick(PLAYER_START_POS);
+      expect(points()).toBeLessThan(max);
+    });
+
+    it('keeps the points through a Redemption proc, which still heals and turns the prayers off', () => {
+      engine.setMechanicsConfig({ infinitePrayer: true, infiniteHealth: true });
+      engine.queueProtectionPrayer(PrayerType.Redemption);
+      engine.advanceTick(PLAYER_START_POS);
+      const player = engine['worldState'].getPlayer()!;
+      expect(player.activePrayer).toBe(PrayerType.Redemption);
+      player.vitals.hp = 1;
+      engine['tryRedemption'](engine.currentTick);
+      expect(player.vitals.hp).toBeGreaterThan(1);
+      expect(player.activePrayer).toBeNull();
+      expect(player.prayerState.points).toBe(player.prayerState.maxPoints);
+      expect(player.stats.prayer.current).toBe(player.prayerState.maxPoints);
+    });
+
+    it.each([
+      [false, 'empties the points and turns the prayers off'],
+      [true, 'is ignored, so the prayers stay lit'],
+    ])('an encounter drain larger than the points with Infinite Prayer=%s %s', (infinitePrayer) => {
+      engine.setMechanicsConfig({ infinitePrayer, infiniteHealth: true });
+      lightPrayers();
+      engine.advanceTick(PLAYER_START_POS);
+      const player = engine['worldState'].getPlayer()!;
+      const max = player.prayerState.maxPoints;
+      // The shape Duke's orb and Colosseum Blasphemy return from `onPlayerDamageTaken`.
+      engine['processHookResult']({ prayerPointsDelta: -(max + 1) });
+      expect(player.prayerState.points).toBe(infinitePrayer ? max : 0);
+      expect(player.activePrayer).toBe(infinitePrayer ? PrayerType.ProtectMagic : null);
+      expect(player.boostPrayers).toEqual(infinitePrayer ? [PrayerType.Piety] : []);
     });
   });
 
@@ -4760,6 +4832,92 @@ describe('SimulationEngine', () => {
 
       expect(player.poisonState.poisonVarp).toBe(30);
       expect(player.poisonState.poisonTickCounter).toBe(POISON_TICK_INTERVAL);
+    });
+
+    it('lets venom through once a drunk cure counts up to the venom cutoff', () => {
+      // Antidote++ sets -40 and anti-venom -41; venom lands from -38. A step is 30 ticks from the
+      // drink, and a hit lands before that tick's timer band, so it takes one tick past the step.
+      function ticksToFirstEnvenom(potionId: number): number {
+        const eng = new SimulationEngine({ encounter: new YamaEncounter(), startPos: safePos });
+        eng.setMechanicsConfig({ yamaMageRange: false, waves: false, fireballs: false, voidFlares: false });
+        eng.setInventory([{ id: potionId }]);
+        const world = getWorldState(eng);
+        const player = world.getPlayer()!;
+        eng.queueItemAction(0);
+        eng.advanceTick(safePos);
+        const drankTick = world.tick;
+        for (let i = 0; i < 4 * POISON_TICK_INTERVAL; i++) {
+          enqueueEnginePendingHit(eng, {
+            sourceId: 'yama',
+            targetId: 'player',
+            style: 'melee',
+            attackKind: 'melee_crush',
+            launchTick: world.tick,
+            impactTick: world.tick + 1,
+            rolledDamage: 0,
+            accuracySucceeded: true,
+            applyPoison: VENOM_THRESHOLD,
+          });
+          eng.advanceTick(safePos);
+          if (player.poisonState.poisonVarp >= VENOM_THRESHOLD) return world.tick - drankTick;
+        }
+        throw new Error(`venom never landed after potion ${potionId}`);
+      }
+
+      expect(ticksToFirstEnvenom(5952)).toBe(2 * POISON_TICK_INTERVAL + 1); // Antidote++
+      expect(ticksToFirstEnvenom(12905)).toBe(3 * POISON_TICK_INTERVAL + 1); // Anti-venom
+    });
+
+    it('keeps the 30-tick step clock through envenoming and drinking, as in the capture', () => {
+      // Private gameplay capture zulrah-packet-data-2.txt: a step on t3172 (-38 to -37); venom at -37
+      // on t3193; its first step on t3202; an extended anti-venom+ sip on t3222 (to -59); the next
+      // step on t3232. Every step stays on the t3172 phase.
+      const EXTENDED_ANTI_VENOM_PLUS_4 = 29824;
+      const eng = new SimulationEngine({ encounter: new YamaEncounter(), startPos: safePos });
+      eng.setMechanicsConfig({ yamaMageRange: false, waves: false, fireballs: false, voidFlares: false });
+      eng.setInventory([{ id: EXTENDED_ANTI_VENOM_PLUS_4 }]);
+      const world = getWorldState(eng);
+      const player = world.getPlayer()!;
+      // A step is due on the next tick, as on t3172.
+      player.poisonState = { poisonVarp: -38, poisonTickCounter: 1, startedTick: null };
+      const stepped = () => player.poisonState.poisonVarp;
+      const advance = (ticks: number) => {
+        for (let i = 0; i < ticks; i++) eng.advanceTick(safePos);
+      };
+      advance(1);
+      expect(stepped()).toBe(-37);
+      const stepTick = world.tick;
+
+      advance(3193 - 3172 - 1);
+      enqueueEnginePendingHit(eng, {
+        sourceId: 'yama',
+        targetId: 'player',
+        style: 'melee',
+        attackKind: 'melee_crush',
+        launchTick: world.tick,
+        impactTick: world.tick + 1,
+        rolledDamage: 0,
+        accuracySucceeded: true,
+        applyPoison: VENOM_THRESHOLD,
+      });
+      advance(1);
+      expect(world.tick - stepTick).toBe(3193 - 3172);
+      expect(stepped()).toBe(VENOM_THRESHOLD);
+
+      advance(3202 - 3193 - 1);
+      expect(stepped()).toBe(VENOM_THRESHOLD);
+      advance(1);
+      expect(stepped()).toBe(VENOM_THRESHOLD + 1);
+
+      advance(3222 - 3202 - 1);
+      eng.queueItemAction(0);
+      advance(1);
+      expect(stepped()).toBe(-59);
+      advance(3232 - 3222 - 1);
+      expect(stepped()).toBe(-59);
+      advance(1);
+      expect(world.tick - stepTick).toBe(3232 - 3172);
+      expect(stepped()).toBe(-58);
     });
 
     it('does not let a delayed heal come due after a lethal hit revive the corpse', () => {

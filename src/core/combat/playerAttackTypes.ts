@@ -24,6 +24,22 @@ export type AccuracySpec =
     }
   | {
       /**
+       * One roll whose chance depends on how many of `priorHitIndices` drained the target first:
+       * `chances[k]` applies when `k` of them did, so `chances` has one more entry than
+       * `priorHitIndices`. A hit drains when it is accurate and still deals damage once the swing's
+       * multipliers apply (`appliedPlayerHitDamage`), which is when `CombatSystem` lands a damaging
+       * post-hit drain. The roll happens at launch, so an encounter's impact-time hit rule
+       * (`resolveTargetHitDamage`, whose `blockStatDrains` also stops a drain) cannot be foreseen:
+       * a target that blocks Defence drains also needs a `defenceDrainFloor` at its Defence, as
+       * Awakened Duke has. For a swing whose earlier hits lower the target's Defence before this one
+       * rolls, which the Tonalztics of Ralos' Division does against an NPC.
+       */
+      readonly kind: 'rollByDrainingPriorCount';
+      readonly priorHitIndices: NonEmptyReadonlyArray<number>;
+      readonly chances: NonEmptyReadonlyArray<number>;
+    }
+  | {
+      /**
        * The hitsplat counts as a hit exactly when it deals damage, because the swing's accuracy
        * was already rolled once by {@link BranchSelectionSpec}. Giving these splats a roll of
        * their own instead re-rolls accuracy the game rolled once, and feeds a share that floors
@@ -109,8 +125,15 @@ export type AttackBranchSpec = {
 };
 
 /**
- * One accuracy roll per attempt, in order, stopping at the first success; that attempt's index
- * picks every `bySelectedBranch` splat's share and its `total` range is rolled once for the whole
+ * How a swing's accuracy attempts pick its branch. `firstAccurate`: the attempts roll in order and
+ * stop at the first success, whose index is the branch (the claws). `accurateCount`: every attempt
+ * rolls, and the number that succeed, less one, is the branch (Brutal Swing's four rolls).
+ */
+export type BranchSelectionMode = 'firstAccurate' | 'accurateCount';
+
+/**
+ * One accuracy roll per attempt, picked by {@link BranchSelectionMode}; the picked branch decides
+ * every `bySelectedBranch` splat's share, and its `total` range is rolled once for the whole
  * swing. Burning barrage is why the total is rolled here rather than on the first hitsplat: its
  * shares are 25%/25%/50% of one roll, and no later splat can recover that roll from an earlier
  * splat's floored share. When every attempt misses, one all-miss outcome is picked by weight for
@@ -120,6 +143,8 @@ export type AttackBranchSpec = {
 export type BranchSelectionSpec = {
   readonly attempts: NonEmptyReadonlyArray<AttackBranchSpec>;
   readonly allMissWeights: NonEmptyReadonlyArray<number>;
+  /** Absent means `firstAccurate`. */
+  readonly selection?: BranchSelectionMode;
 };
 
 export type SelectedBranch =
@@ -148,7 +173,12 @@ export type HitGate =
       readonly priorHitIndex: number;
     };
 
-export type HitProcSpec =
+/**
+ * Rolled before accuracy: an activated proc lands whatever the accuracy roll would have said. With
+ * `guaranteedOnAccurateHit`, a proc that did not activate is still forced by an accurate roll, which
+ * is the Zaryte crossbow's Evoke.
+ */
+export type HitProcSpec = (
   | {
       readonly kind: 'fixedDamage';
       readonly chance: number;
@@ -160,7 +190,12 @@ export type HitProcSpec =
       readonly chance: number;
       readonly minimumInclusive: number;
       readonly maximumInclusive: number;
-    };
+    }
+) & {
+  readonly guaranteedOnAccurateHit?: true;
+  /** An encounter's minimum hit, from the effect's own maximum (`transformPlayerAttackPlan`). */
+  readonly minimumDamage?: number;
+};
 
 export type PlannedHit = {
   readonly style: DamageType;
@@ -171,6 +206,29 @@ export type PlannedHit = {
   readonly accuracy: AccuracySpec;
   readonly damage: DamageSpec;
   readonly proc?: HitProcSpec;
+  readonly accurateHitBonus?: AccurateHitBonus;
+  /** `false` for a hit that grants no combat experience; see `PriorDamageFollowUpProfile`. */
+  readonly grantsExperience?: false;
+  /**
+   * The hit's damage is damage dealt: its spec reads the earlier hits' damage as dealt
+   * (`appliedPlayerHitDamage`), and the swing's multipliers do not apply to it again. Every
+   * prior-damage follow-up is one: the Twinflame staff's second spell is 40% "of the damage dealt".
+   */
+  readonly appliedDamage?: true;
+};
+
+/**
+ * Rolled only once the hit is accurate, after its damage: `chance` to add `damage` to it. The
+ * Sanguinesti staff's leech, whose activation the launch heals from.
+ */
+export type AccurateHitBonus = {
+  readonly chance: number;
+  readonly damage: number;
+  /**
+   * An encounter's minimum hit for each outcome, from that outcome's own maximum
+   * (`transformPlayerAttackPlan`), applied once the bonus is decided (`accurateHitBonusDamage`).
+   */
+  readonly minimumDamage?: { readonly plain: number; readonly boosted: number };
 };
 
 export type PlayerDamageApplication = {
@@ -212,8 +270,11 @@ export type ResolvedHit = {
   readonly accuracySucceeded: boolean;
   /** Damage before application multiplier stages. */
   readonly rolledDamage: number;
+  /** The hit's `proc` or `accurateHitBonus` activated. */
   readonly procActivated?: true;
   readonly procSelfDamageRatio?: FloorRatio;
+  readonly grantsExperience?: false;
+  readonly appliedDamage?: true;
 };
 
 export type ResolvedAttack = {
@@ -232,6 +293,8 @@ export type ProjectedHit = {
   readonly expectedAppliedDamage: number;
   readonly maximumRolledDamage: number;
   readonly maximumAppliedDamage: number;
+  /** The chance per attack that the hit's `proc` or `accurateHitBonus` activates. */
+  readonly procProbability: number;
 };
 
 export type AttackProjection = {

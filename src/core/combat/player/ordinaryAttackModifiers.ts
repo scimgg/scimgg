@@ -34,11 +34,13 @@ const CRYSTAL_BODY_ID = 23975;
 const CRYSTAL_LEGS_ID = 23979;
 
 /**
- * Outside the Chambers of Xeric the scaling input stops at 250, so a 550 Magic-attack boss like
- * TzKal-Zuk scales identically to a 250 one. Raising this to the raid's 350 would overstate every
- * encounter this simulator ships. /w/Twisted_bow § Passive effect
+ * The scaling input stops at 250, so a 550 Magic-attack boss like TzKal-Zuk scales identically to
+ * a 250 one; only a Chambers of Xeric monster, which carries the xerician attribute, raises it to
+ * 350. /w/Twisted_bow § Passive effect; /w/Xerician_(attribute)
  */
 const TWISTED_BOW_MAGIC_CAP = 250;
+const TWISTED_BOW_XERICIAN_MAGIC_CAP = 350;
+const XERICIAN_ATTRIBUTE = 'xerician';
 
 const DEMONBANE_SPELLS: ReadonlySet<string> = new Set(['Inferior Demonbane', 'Superior Demonbane', 'Dark Demonbane']);
 const PURGING_STAFF_IDS: ReadonlySet<number> = new Set([29594, 33184]);
@@ -54,6 +56,24 @@ const DEMONBANE_WEAPON_BONUS_PERCENT: ReadonlyMap<number, number> = new Map([
 ]);
 
 const DEMON_ATTRIBUTE = 'demon';
+const DRAGON_ATTRIBUTE = 'dragon';
+
+/** Base of the (b) and (t) recolours, 25916 and 25918. */
+export const DRAGON_HUNTER_CROSSBOW_ID = 21012;
+
+/**
+ * Dragonbane bonuses against a draconic target: the lance +20% accuracy and damage
+ * (/w/Dragon_hunter_lance), the crossbow +30% accuracy and +25% damage (/w/Dragon_hunter_crossbow).
+ * The crossbow's bonus adds to an imbued Slayer helmet's instead of multiplying it; see
+ * `withSlayerTaskBonus`.
+ */
+const DRAGONBANE_WEAPON_BONUS: ReadonlyMap<
+  number,
+  { readonly accuracyPercent: number; readonly damagePercent: number }
+> = new Map([
+  [22978, { accuracyPercent: 120, damagePercent: 120 }],
+  [DRAGON_HUNTER_CROSSBOW_ID, { accuracyPercent: 130, damagePercent: 125 }],
+]);
 
 function percent(value: number): FormulaRatio {
   return { numerator: value, denominator: 100 };
@@ -76,6 +96,8 @@ export function ordinaryModifierStages(input: OrdinaryModifierInput): OrdinaryMo
   if (twistedBow !== null) return twistedBow;
   const crystalArmour = crystalArmourStages(input);
   if (crystalArmour !== null) return crystalArmour;
+  const dragonbane = input.targetAttributes.includes(DRAGON_ATTRIBUTE) ? dragonbaneWeaponStages(input) : null;
+  if (dragonbane !== null) return dragonbane;
   if (!input.targetAttributes.includes(DEMON_ATTRIBUTE)) return NO_STAGES;
   return demonbaneWeaponStages(input);
 }
@@ -109,13 +131,26 @@ function crystalArmourStages(input: OrdinaryModifierInput): OrdinaryModifierStag
 function twistedBowStages(input: OrdinaryModifierInput): OrdinaryModifierStages | null {
   if (input.weaponId === undefined || !TWISTED_BOW_IDS.has(input.weaponId)) return null;
 
-  const magic = Math.min(Math.max(input.targetMagicLevel, input.targetMagicAttackBonus), TWISTED_BOW_MAGIC_CAP);
+  const magicCap = input.targetAttributes.includes(XERICIAN_ATTRIBUTE)
+    ? TWISTED_BOW_XERICIAN_MAGIC_CAP
+    : TWISTED_BOW_MAGIC_CAP;
+  const magic = Math.min(Math.max(input.targetMagicLevel, input.targetMagicAttackBonus), magicCap);
   const accuracy = twistedBowBonusPercent(magic, true);
   const damage = twistedBowBonusPercent(magic, false);
 
   return {
     attackRollStages: [percent(accuracy)],
     maxHitStages: [percent(damage)],
+  };
+}
+
+function dragonbaneWeaponStages(input: OrdinaryModifierInput): OrdinaryModifierStages | null {
+  if (input.weaponId === undefined) return null;
+  const bonus = DRAGONBANE_WEAPON_BONUS.get(getEquipmentCombatBaseId(input.weaponId));
+  if (bonus === undefined) return null;
+  return {
+    attackRollStages: [percent(bonus.accuracyPercent)],
+    maxHitStages: [percent(bonus.damagePercent)],
   };
 }
 

@@ -89,10 +89,7 @@ function renderSetup() {
   /** The in-fight Modifiers picker's Restart, opened on the running fight's set as App opens it. */
   const pickerRestart = (edit?: (shown: EncounterModifierSelection) => EncounterModifierSelection) =>
     act(() => {
-      const shown = runModifierSelection(
-        bindings.engineRef.current.getRunConfig().bootstrap?.encounterConfig,
-        SOL_HEREDIT_MODIFIERS,
-      );
+      const shown = runModifierSelection(bindings.engineRef.current, SOL_HEREDIT_MODIFIERS);
       current().manager.enterEncounter(KIND, undefined, { modifiers: edit ? edit(shown) : shown });
     });
   const runModifiers = () => bindings.engineRef.current.getRunConfig().bootstrap?.encounterConfig;
@@ -168,15 +165,16 @@ describe('the Colosseum modifier set across start waves', () => {
     const { current, setWave, modifiers, saved, enter, pickerRestart, runModifiers } = renderSetup();
     setWave(4);
     enter();
-    expect(runModifiers()).toEqual({ modifiers: { blasphemy: 2 } });
+    // The run carries the default, marked as following the setup (a tick-zero start-wave edit).
+    expect(runModifiers()).toEqual({ modifiers: { blasphemy: 2 }, modifiersFollowSetup: true });
     pickerRestart();
     expect(saved()).toBe(false);
     expect(current().modifiersPerEncounter).not.toHaveProperty(KIND);
-    expect(runModifiers()).toEqual({ modifiers: { blasphemy: 2 } });
+    expect(runModifiers()).toEqual({ modifiers: { blasphemy: 2 }, modifiersFollowSetup: true });
     setWave(1);
     expect(modifiers()).toEqual({});
     enter();
-    expect(runModifiers()).toBeUndefined();
+    expect(runModifiers()).toEqual({ modifiersFollowSetup: true });
     setWave(9);
     expect(modifiers()).toEqual({ blasphemy: 3 });
     enter();

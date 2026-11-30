@@ -32,16 +32,23 @@ import { isInsideArena } from '../../npcs/colosseum/solAttacks';
 import { warbanderDefinition } from '../../npcs/colosseum/warband';
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import { beesDefinition } from '../colosseum/modifiers/bees';
+import { colosseumDefaultModifiers } from '../colosseum/modifiers/defaults';
+import { validateColosseumModifierSet } from '../colosseum/modifiers/definitions';
+import { ColosseumMoltenPools } from '../colosseum/modifiers/moltenPools';
 import { ColosseumModifierState } from '../colosseum/modifiers/rules';
 import { solarflareDefinition } from '../colosseum/modifiers/solarflare';
 import { healingTotemDefinition } from '../colosseum/modifiers/totemic';
 import { colosseumWaveArenaPlaceholder } from '../colosseum/waves/arena';
 import { ColosseumWaveRun } from '../colosseum/waves/ColosseumWaveRun';
-import { VOLATILITY_GIB_ACTOR_PREFIX, volatilityGibDefinition } from '../colosseum/waves/gibs';
+import {
+  removeVolatilityGibIfDue,
+  VOLATILITY_GIB_ACTOR_PREFIX,
+  volatilityGibDefinition,
+} from '../colosseum/waves/gibs';
 import { type ColosseumRunPublicState, DIRECT_SOL_RUN_STATE } from '../colosseum/waves/snapshot';
 import { colosseumWaveSpeciesRegistrations } from '../colosseum/waves/species';
 import { COLOSSEUM_MODIFIER_CONFIRMED_EVENT, FIRST_COLOSSEUM_WAVE, SOL_WAVE } from '../colosseum/waves/waveTable';
-import { composeSolStageArena } from './arenaBoundary';
+import { composeSolStageArena, SOL_BOUNDARY_WARRIORS } from './arenaBoundary';
 import type { SolBeamRounds } from './beams';
 import { SOL_ARENA, SOL_PLAYER_START, SOL_QUARTET_ACTOR_ID, SOL_SOLARFLARE_ACTOR_PREFIX } from './constants';
 import {
@@ -93,11 +100,18 @@ export class SolHereditEncounter implements Encounter {
     COLOSSEUM_SPAWN_LAYOUT_KEY,
     COLOSSEUM_START_TILE_KEY,
   ] as const;
+  /** The configured set this encounter was built with, which every fresh run (`reset`) starts from. */
+  private readonly builtModifiers: EncounterModifierSelection;
+  /**
+   * Whether the configured set is the start wave's default rather than the player's own: a tick-zero
+   * start-wave edit then takes the new wave's default (fortis-colosseum-policy.md, Configured set).
+   */
+  private readonly modifiersFollowStartWave: boolean;
   /**
    * The run's configured modifier set, one for every start wave: in force from tick 0 for a direct
    * start, and from the start wave's T0 for a wave run, which adds its live picks to it.
    */
-  readonly modifiers: EncounterModifierSelection;
+  private configured: EncounterModifierSelection;
   private encounterSeed: number;
   /** Sol's seeded stream. Wave runs draw everything else from their own per-wave streams. */
   private random: () => number;
@@ -112,6 +126,8 @@ export class SolHereditEncounter implements Encounter {
     ...colosseumWaveSpeciesRegistrations(),
   ]);
   private modifierState: ColosseumModifierState;
+  /** The run's modifier sand (Volatility III, Reentry), from its first wave through Sol's fight. */
+  private pools = new ColosseumMoltenPools();
   private startWave = SOL_WAVE;
   private run: ColosseumWaveRun | null = null;
   private director: SolWaveDirector | null = null;
@@ -120,12 +136,23 @@ export class SolHereditEncounter implements Encounter {
   /** The arena the engine installed, before Sol's fence; wave 12 encloses it at C. */
   private arenaBase: ArenaConfig | null = null;
 
-  constructor(encounterSeed = Math.floor(Math.random() * 0x100000000), modifiers: EncounterModifierSelection = {}) {
+  constructor(
+    encounterSeed = Math.floor(Math.random() * 0x100000000),
+    modifiers: EncounterModifierSelection = {},
+    options: { readonly modifiersFollowStartWave?: boolean } = {},
+  ) {
     this.encounterSeed = seedsSchema.parse({ encounterSeed }).encounterSeed;
     this.random = mulberry32(this.encounterSeed);
-    this.modifierState = new ColosseumModifierState(modifiers);
-    this.modifiers = this.modifierState.selection;
+    this.builtModifiers = validateColosseumModifierSet(modifiers);
+    this.modifiersFollowStartWave = options.modifiersFollowStartWave === true;
+    this.configured = this.builtModifiers;
+    this.modifierState = new ColosseumModifierState(this.configured);
     this.director = this.createDirector(0);
+  }
+
+  /** The run's configured modifier set (see `configured`), which the in-fight Modifiers picker opens on. */
+  getConfiguredModifiers(): EncounterModifierSelection {
+    return this.configured;
   }
 
   /** Sol's beam rounds, for tests that stage a round; only while his stage runs. */
@@ -139,22 +166,34 @@ export class SolHereditEncounter implements Encounter {
   }
 
   /**
-   * A changed start wave (tick 0 only) swaps the opening: Sol for a wave run's first choice, or back.
-   * An edit of an installed opening that crosses between the waves and Sol opens on the new start's
-   * tile, as a fresh start would. The setup applied before `createNpcs` is not an edit: the run keeps
-   * the tile it was given (a replay bootstrap's included). A changed start tile alone moves no one, as
-   * in the Inferno: it applies from the next fresh start. The spawn layout is the run's from here.
+   * The run setup, from tick 0. Before `createNpcs` it only selects the opening stage, whose actors
+   * `createNpcs` then supplies; the run keeps the tile it was given (a replay bootstrap's included).
+   * A changed start wave once the opening is installed (a tick-zero edit) rebuilds it as a fresh
+   * start of the new wave would open: every actor of the old opening goes (Sol, his crystals from a
+   * preset, modifier actors), the new stage brings its own pools, Sol's stream and modifier state,
+   * and a set that follows the start wave takes the new wave's default. An edit that crosses between
+   * the waves and Sol also opens on the new start's tile. A changed start tile alone moves no one,
+   * as in the Inferno: it applies from the next fresh start. The spawn layout is the run's from here.
    */
   configureRunStart(mechanics: Readonly<Partial<MechanicsConfig>>, ctx?: EncounterRunStartContext): void {
     const startWave = resolveColosseumStartWave(mechanics);
     if (startWave !== this.startWave) {
-      const crossesToOrFromSol = (startWave === SOL_WAVE) !== (this.startWave === SOL_WAVE);
-      if (this.director?.sol) ctx?.despawnNpc(this.director.sol.id);
+      const previousWave = this.startWave;
+      const edit = this.openingInstalled ? ctx : undefined;
+      // At tick 0 every NPC in the world is the opening's.
+      if (edit) for (const npc of edit.world.getNpcs()) edit.despawnNpc(npc.id);
       this.startWave = startWave;
+      if (edit) {
+        this.random = mulberry32(this.encounterSeed);
+        if (this.modifiersFollowStartWave) this.configured = colosseumDefaultModifiers(startWave);
+      }
       this.openRun();
-      if (this.director) ctx?.spawnNpc(this.director.createSol());
-      ctx?.world.occupancy.reconcile(ctx.world.actors.values());
-      if (this.openingInstalled && crossesToOrFromSol) ctx?.placePlayer(this.getDefaultPlayerStart(mechanics));
+      if (edit) {
+        for (const actor of this.createNpcs()) edit.spawnNpc(actor);
+        edit.world.occupancy.reconcile(edit.world.actors.values());
+        if ((startWave === SOL_WAVE) !== (previousWave === SOL_WAVE))
+          edit.placePlayer(this.getDefaultPlayerStart(mechanics));
+      }
     }
     this.run?.configureSetup(resolveColosseumSpawnLayout(mechanics), resolveColosseumPlayerStart(mechanics));
     this.director?.configureRunStart(mechanics);
@@ -175,10 +214,10 @@ export class SolHereditEncounter implements Encounter {
   getNpcDefinitions(): NpcDefinitionCollection {
     return this.definitions;
   }
-  /** A start-wave edit that already added Sol (`configureRunStart`) leaves nothing to add. */
+  /** The opening's actors: Sol for a direct start; a wave run opens on its choice with none. */
   createNpcs(): NpcActor[] {
     this.openingInstalled = true;
-    return this.director && !this.director.sol ? [this.director.createSol()] : [];
+    return this.director ? [this.director.createSol()] : [];
   }
   getSeeds(): Record<string, unknown> {
     return { encounterSeed: this.encounterSeed };
@@ -189,13 +228,15 @@ export class SolHereditEncounter implements Encounter {
     ).encounterSeed;
     this.random = mulberry32(this.encounterSeed);
     this.openingInstalled = false;
+    this.configured = this.builtModifiers;
     this.openRun();
   }
 
   /** The run the current start wave opens: Sol at C = 0 with the set, or a wave run's first choice. */
   private openRun(): void {
+    this.pools = new ColosseumMoltenPools();
     if (this.startWave === SOL_WAVE) {
-      this.modifierState = new ColosseumModifierState(this.modifiers);
+      this.modifierState = new ColosseumModifierState(this.configured);
       this.run = null;
       this.director = this.createDirector(0);
       return;
@@ -205,9 +246,10 @@ export class SolHereditEncounter implements Encounter {
     this.run = new ColosseumWaveRun({
       encounterSeed: this.encounterSeed,
       startWave: this.startWave,
-      configured: this.modifiers,
+      configured: this.configured,
       modifierState: this.modifierState,
       definitions: this.definitions,
+      pools: this.pools,
       onSolControl: (ctx, controlTick) => this.startSol(ctx, controlTick),
     });
   }
@@ -220,11 +262,15 @@ export class SolHereditEncounter implements Encounter {
       random: () => this.random(),
       modifiers: this.modifierState.selection,
       definitions: this.definitions,
+      pools: this.pools,
     });
   }
 
   /** Wave 12's control tick: Sol is added with the modifiers now owned, and the fence closes. */
   private startSol(ctx: EncounterContext, controlTick: number): void {
+    // The fence's warriors take the tiles of any permanent pool under them: third-party encounter
+    // recordings (not redistributed, used by maintainer decision) delete exactly those at C, 4/4.
+    this.pools.removeTiles(SOL_BOUNDARY_WARRIORS.map((warrior): Coordinate => [warrior.localX, warrior.localY]));
     this.director = this.createDirector(controlTick);
     ctx.spawnNpc(this.director.createSol());
     setArenaConfig(this.refineArenaConfig(this.arenaBase ?? this.getArenaConfig()), getArenaAllowUnboundedFallback());
@@ -276,8 +322,11 @@ export class SolHereditEncounter implements Encounter {
     this.director?.prepareNpcBand(ctx, mechanics);
     this.run?.prepareNpcBand(ctx, SOL_ENTRY_MESSAGE, SOL_PLAYER_START);
   }
+  /** Each owner removes only its own dead: the run its wave fighters, Sol's stage his Quartet warbander. */
   removeNpcIfDue(actor: NpcActor, ctx: EncounterContext): void {
+    if (removeVolatilityGibIfDue(actor, ctx)) return;
     this.run?.removeNpcIfDue(actor, ctx);
+    this.director?.removeNpcIfDue(actor, ctx);
   }
   moveNpc(actor: NpcActor, ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): NpcMovementRequest[] {
     return this.director?.moveNpc(actor, ctx, mechanics) ?? this.run?.moveNpc(actor, ctx) ?? [];
@@ -320,6 +369,7 @@ export class SolHereditEncounter implements Encounter {
       .getNpcs()
       .filter(manticoreDefinition.isActor)
       .flatMap((manticore) => manticoreHeldOrbs(manticore, ctx.tick));
+    const pools = this.pools.tiles();
     return {
       kind: 'sol_heredit',
       state: {
@@ -327,6 +377,8 @@ export class SolHereditEncounter implements Encounter {
         modifiers: this.modifierState.selection,
         doomStacks: this.modifierState.doomStacks,
         run: this.runState(),
+        // Omitted while no pool is down, so runs without them snapshot as they did.
+        ...(pools.length > 0 ? { moltenPoolTiles: pools } : {}),
         // Omitted for a direct Sol start, so its snapshots stay as they were.
         ...(this.run ? { runSetup: this.run.getSetupState() } : {}),
       },

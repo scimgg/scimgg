@@ -110,13 +110,16 @@ describe('EquipmentContent', () => {
   it.each([
     'weapon',
     'ammo',
+    'quiver-ammo',
   ])('keeps context-menu Remove deliberate for %s even when primary clicks are consumed', (slot) => {
     const onEquipmentSlotClick = vi.fn(() => true);
     const onUnequipSlot = vi.fn();
     const onUnequipAmmo = vi.fn();
     const objTypeLoader = { load: () => ({ name: 'Item' }) } as unknown as ObjTypeLoader;
     renderEquipmentContent({
+      playerEquipment: { weapon: 4151, cape: 28951 },
       equippedAmmo: { id: 28991 },
+      quiverAmmo: { id: 11212 },
       objTypeLoader,
       onEquipmentSlotClick,
       onUnequipSlot,
@@ -127,8 +130,10 @@ describe('EquipmentContent', () => {
     vi.spyOn(remove, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
     fireEvent.mouseDown(remove, { button: 0, clientX: 10, clientY: 10 });
     expect(onEquipmentSlotClick).not.toHaveBeenCalled();
-    if (slot === 'ammo') expect(onUnequipAmmo).toHaveBeenCalledOnce();
-    else expect(onUnequipSlot).toHaveBeenCalledWith('weapon');
+    // Each Remove reaches only its own stack.
+    expect(onUnequipAmmo.mock.calls).toEqual(slot === 'weapon' ? [] : [[slot]]);
+    if (slot === 'weapon') expect(onUnequipSlot).toHaveBeenCalledWith('weapon');
+    else expect(onUnequipSlot).not.toHaveBeenCalled();
   });
 
   it('renders the live equipped ammo icon in the ammo slot', () => {
@@ -142,7 +147,7 @@ describe('EquipmentContent', () => {
 
   it('queues an ammo unequip (not a slot unequip) when the equipped ammo is clicked', () => {
     // Given: ammo is equipped and both ammo + generic unequip handlers are provided.
-    const onUnequipAmmo = vi.fn<() => void>();
+    const onUnequipAmmo = vi.fn();
     const onUnequipSlot = vi.fn<(slot: string) => void>();
     renderEquipmentContent({
       equippedAmmo: { id: 28991 },
@@ -154,7 +159,7 @@ describe('EquipmentContent', () => {
     fireEvent.mouseDown(screen.getByTestId('equipment-slot-ammo'), { button: 0 });
 
     // Then: it routes to the ammo unequip, never treating ammo as a PlayerEquipment slot.
-    expect(onUnequipAmmo).toHaveBeenCalledTimes(1);
+    expect(onUnequipAmmo.mock.calls).toEqual([['ammo']]);
     expect(onUnequipSlot).not.toHaveBeenCalledWith('ammo');
   });
 
@@ -172,7 +177,7 @@ describe('EquipmentContent', () => {
 
   it('does not fire an ammo unequip when the ammo slot is empty', () => {
     // Given: no ammo equipped.
-    const onUnequipAmmo = vi.fn<() => void>();
+    const onUnequipAmmo = vi.fn();
     renderEquipmentContent({ equippedAmmo: null, onUnequipAmmo });
 
     // When: the user clicks the empty ammo slot.
@@ -189,7 +194,7 @@ describe('EquipmentContent', () => {
       quiverAmmo: { id: 28991 },
     });
 
-    // When/Then: the read-only slot is fully opaque, positioned above ammo, and connected to it.
+    // When/Then: the quiver slot is fully opaque, positioned above ammo, and connected to it.
     const quiverAmmoSlot = screen.getByTestId('equipment-slot-quiver-ammo');
     expect(quiverAmmoSlot).toHaveStyle({ left: '136px', top: '9px', opacity: '1' });
     expect(spriteSourcesInSlot('equipment-slot-quiver-ammo').some((src) => src.includes('28991'))).toBe(true);
@@ -199,19 +204,65 @@ describe('EquipmentContent', () => {
     expect(connectors?.getAttribute('data-composed')).toContain('quiver-ammo');
   });
 
-  it('shows item information without a removal action for quiver ammo', () => {
-    // Given: a Dizana's quiver is worn with ammunition in its read-only slot.
-    renderEquipmentContent({
-      playerEquipment: { cape: 28951 },
-      quiverAmmo: { id: 28991 },
-    });
+  it('offers removal of a worn quiver’s ammunition in its tooltip', () => {
+    renderEquipmentContent({ playerEquipment: { cape: 28951 }, quiverAmmo: { id: 28991 } });
 
-    // When: the user hovers the quiver ammo slot.
     fireEvent.mouseEnter(screen.getByTestId('equipment-slot-quiver-ammo'));
 
-    // Then: the tooltip identifies the ammunition without advertising removal.
+    expect(screen.getByText('Remove')).toBeInTheDocument();
     expect(screen.getByText('ammunition')).toBeInTheDocument();
+  });
+
+  it('removes a worn quiver’s ammunition on an unconsumed primary click, after offering it to the encounter', () => {
+    const onEquipmentSlotClick = vi.fn<(slot: string) => boolean>(() => false);
+    const onUnequipAmmo = vi.fn();
+    renderEquipmentContent({
+      playerEquipment: { cape: 28951 },
+      equippedAmmo: { id: 28991 },
+      quiverAmmo: { id: 11212 },
+      onEquipmentSlotClick,
+      onUnequipAmmo,
+    });
+
+    fireEvent.mouseDown(screen.getByTestId('equipment-slot-quiver-ammo'), { button: 0 });
+
+    expect(onEquipmentSlotClick).toHaveBeenCalledWith('quiver-ammo');
+    expect(onUnequipAmmo.mock.calls).toEqual([['quiver-ammo']]);
+  });
+
+  it('does not remove from an empty quiver', () => {
+    const onUnequipAmmo = vi.fn();
+    renderEquipmentContent({ playerEquipment: { cape: 28951 }, quiverAmmo: null, onUnequipAmmo });
+
+    fireEvent.mouseDown(screen.getByTestId('equipment-slot-quiver-ammo'), { button: 0 });
+
+    expect(onUnequipAmmo).not.toHaveBeenCalled();
+  });
+
+  it('keeps a carried quiver’s ammunition display-only: no Remove, no click removal, no menu', () => {
+    const onEquipmentSlotClick = vi.fn<(slot: string) => boolean>(() => false);
+    const onUnequipAmmo = vi.fn();
+    const objTypeLoader = { load: () => ({ name: 'Item' }) } as unknown as ObjTypeLoader;
+    renderEquipmentContent({
+      playerEquipment: {},
+      inventory: [{ id: 28955, quantity: 1 }],
+      quiverAmmo: { id: 28991 },
+      objTypeLoader,
+      onEquipmentSlotClick,
+      onUnequipAmmo,
+    });
+    const slot = screen.getByTestId('equipment-slot-quiver-ammo');
+
+    fireEvent.mouseEnter(slot);
     expect(screen.queryByText('Remove')).not.toBeInTheDocument();
+
+    fireEvent.mouseDown(slot, { button: 0 });
+    // The encounter still sees the click (Sol Heredit's grapple reads it).
+    expect(onEquipmentSlotClick).toHaveBeenCalledWith('quiver-ammo');
+    expect(onUnequipAmmo).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(slot, { button: 2, clientX: 10, clientY: 10 });
+    expect(screen.queryByRole('menuitem', { name: /Remove/ })).not.toBeInTheDocument();
   });
 
   it('renders the ammo placeholder when an equipped Dizana quiver has no quiver ammo', () => {
@@ -278,7 +329,7 @@ describe('EquipmentContent', () => {
     // Given: a Dizana's quiver is worn with ammunition in its extra slot.
     renderEquipmentContent({ playerEquipment: { cape: 28951 }, quiverAmmo: { id: 28991 } });
 
-    // When/Then: the read-only slot reads as stocked, not as empty.
+    // When/Then: the quiver slot reads as stocked, not as empty.
     const quiverAmmoSlot = screen.getByTestId('equipment-slot-quiver-ammo');
     expect(within(quiverAmmoSlot).getByRole('img', { name: 'Unlimited' })).toBeInTheDocument();
   });

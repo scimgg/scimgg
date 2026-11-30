@@ -2410,7 +2410,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
   const openModifiersPicker = useCallback(() => {
     if (!settledEncounterKind) return;
     const definitions = encounterRegistry.getDescriptorForKind(settledEncounterKind)?.modifiers;
-    const selection = runModifierSelection(engineRef.current.getRunConfig().bootstrap?.encounterConfig, definitions);
+    const selection = runModifierSelection(engineRef.current, definitions);
     setModifiersPicker({ kind: settledEncounterKind, selection });
   }, [settledEncounterKind, engineRef]);
   // A picker for a fight that has ended (another encounter, the lobby) or gone under a replay closes.
@@ -2737,6 +2737,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                 encounterKind={selectedLobbyEncounter.encounterKind}
                 displayName={selectedLobbyEncounter.displayName}
                 description={selectedLobbyEncounter.description}
+                credits={desc?.credits}
                 isAvailable={encounterRegistry.hasKind(baseKind) && (activeVariant?.available ?? true)}
                 isWorkInProgress={desc?.isWorkInProgress ?? false}
                 playerConfig={playerConfig}
@@ -2761,11 +2762,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                   isDefault: saved.isDefault,
                   onReset: () => resetSavedSetup(setupKind),
                 }}
-                mechanicsToggles={
-                  encounterControlsForKind(setupKind)?.mechanicsToggles ?? [
-                    { key: 'infiniteHealth', label: 'Infinite Health' },
-                  ]
-                }
+                mechanicsToggles={encounterControlsForKind(setupKind)?.mechanicsToggles ?? []}
                 onStart={() => {
                   // An ordinary Start commits to a fight, leaving Tutorial Mode's setup and safety net.
                   if (tutorialMode) exitTutorialMode();

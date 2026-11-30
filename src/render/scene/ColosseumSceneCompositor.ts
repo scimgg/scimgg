@@ -245,10 +245,13 @@ export class ColosseumSceneCompositor extends SceneCompositor {
   ): void {
     if (!isSolHereditSnapshot(simulationState.encounter)) return;
     if (!is2D && !this.terrainHeights) return;
-    const { sandTiles, beamTiles, beamFiredTiles, dangerTiles } = simulationState.encounter.state;
+    const { sandTiles, beamTiles, beamFiredTiles, dangerTiles, moltenPoolTiles } = simulationState.encounter.state;
     // Painted coldest first so an imminent attack reads over the standing hazards beneath it.
     if (is2D) {
       this.paintTiles(queue, projection, is2D, sandTiles, SAND_FILL, SAND_HSL, 'sol-sand', 0.006);
+      // The modifiers' pools (Volatility III, Reentry) read as the same hazard as Sol's sand.
+      if (moltenPoolTiles)
+        this.paintTiles(queue, projection, is2D, moltenPoolTiles, SAND_FILL, SAND_HSL, 'colosseum-pool', 0.006);
       this.paintTiles(queue, projection, is2D, beamTiles, BEAM_FILL, BEAM_HSL, 'sol-beam', 0.008);
     }
     if (debugFlags?.beamDamageTiles) {

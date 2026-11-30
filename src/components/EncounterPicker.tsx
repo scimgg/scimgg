@@ -1,10 +1,15 @@
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import './EncounterPicker.css';
-import type { EncounterDescriptor, EncounterRegistry } from '../core/encounters/encounterFactory';
+import type {
+  EncounterCredits as Credits,
+  EncounterDescriptor,
+  EncounterRegistry,
+} from '../core/encounters/encounterFactory';
 import type { EncounterVariant } from '../core/encounters/types';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { hasTutorialsForEncounter } from '../tutorial/content';
+import { EncounterCredits } from './EncounterCredits';
 import {
   type EncounterPresentation,
   encounterPresentationModuleForKind,
@@ -60,6 +65,7 @@ interface BossCard {
   /** The detail list's rows: the boss's contracts. */
   variants: EncounterVariant[];
   presentation: EncounterPresentation;
+  credits: Credits | undefined;
 }
 
 const LOBBY_KIND = 'lobby';
@@ -110,6 +116,7 @@ export function EncounterPicker({
   const selectedContractRef = useRef<HTMLDivElement | null>(null);
   const pendingContractScrollRef = useRef<number | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLElement>(null);
   useCenteredModalSnap(cardRef, isOpen);
   const backdropDismiss = useBackdropDismiss(cardRef, onClose);
 
@@ -138,6 +145,7 @@ export function EncounterPicker({
         tutorialKind: hasTutorialsForEncounter(desc.kind) ? desc.kind : null,
         variants,
         presentation,
+        credits: desc.credits,
       });
     }
     return cards;
@@ -373,7 +381,7 @@ export function EncounterPicker({
           </div>
         </aside>
 
-        <section className="picker-detail">
+        <section className="picker-detail" ref={detailRef}>
           {selectedBoss && presentation ? (
             <div className="picker-detail-scroll">
               <div className="picker-hero">
@@ -387,6 +395,7 @@ export function EncounterPicker({
                     <h1>{selectedBoss.title}</h1>
                     {selectedBoss.isWorkInProgress && <BetaBadge />}
                   </div>
+                  <EncounterCredits key={selectedBoss.kind} credits={selectedBoss.credits} frameRef={detailRef} />
                   {presentation.tagline && <span className="picker-hero-tag">{presentation.tagline}</span>}
                   {presentation.blurb && <p>{presentation.blurb}</p>}
                   {showTrain && (

@@ -9,6 +9,11 @@ type SharedSpecialAttackEffect =
       effect: 'drain_defence';
       percent?: number; // e.g., 30 for DWH (30% of current defence)
       flat?: boolean; // true for BGS (drain by damage dealt — handled at resolution time)
+      /**
+       * Refused while the target's Defence is already drained: Backstab "will only try to reduce it
+       * if it's on (or above) its base level" (Mod Ash, cited on /w/Bone_dagger, rev 15320268).
+       */
+      readonly onlyFromBaseLevel?: true;
     }
   | {
       effect: 'drain_magic';
@@ -73,6 +78,15 @@ export type SpecialAttackEffect =
        */
       effect: 'freeze';
       durationTicks: number;
+    }
+  | {
+      /**
+       * Lowers the target's DEFENCE by this fraction of its current MAGIC level, floored, on each
+       * damaging hit (Division). Not a `drain_defence` option: that one reads the Defence level or
+       * the damage, and this reads a different stat and leaves it alone.
+       */
+      effect: 'drain_defence_by_magic';
+      readonly targetMagicLevelRatio: { readonly numerator: number; readonly denominator: number };
     };
 
 /**
@@ -89,6 +103,41 @@ export interface LaunchHeal {
   readonly percentOfDamage: number;
   readonly minimumHeal: number;
 }
+
+/**
+ * A special's hit profile in `playerAttackProfileSelection.ts`. `ordinary` is the weapon's plain
+ * attack without its gear modifiers, `ordinaryWithModifiers` with them; the rest are named for the
+ * special (or the weapon, where several share one).
+ */
+export type SpecialAttackProfileKey =
+  | 'ordinary'
+  | 'ordinaryWithModifiers'
+  | 'condemn'
+  | 'voidwaker'
+  | 'quarterAccuracy'
+  | 'dragonDagger'
+  | 'abyssalDagger'
+  | 'dragonWarhammer'
+  | 'bandosGodsword'
+  | 'armadylGodsword'
+  | 'saradominGodsword'
+  | 'zamorakGodsword'
+  | 'toxicBlowpipe'
+  | 'elderMaul'
+  | 'eyeOfAyak'
+  | 'eviscerate'
+  | 'flamesOfRalos'
+  | 'brutalSwing'
+  | 'burningBarrage'
+  | 'sliceAndDice'
+  | 'penance'
+  | 'behead'
+  | 'armadylEye'
+  | 'evoke'
+  | 'division'
+  | 'backstab'
+  | 'sweep'
+  | 'pulsate';
 
 export interface SpecialAttackDef {
   /** Power of Death is activated by the toggle, not by an attack. */
@@ -111,6 +160,15 @@ export interface SpecialAttackDef {
    */
   targetAttribute?: string;
 
+  /**
+   * The weapon attack the special rides on; melee when absent. Any other attack, such as an
+   * autocast with a melee special armed, and every manual spell, even with a magic special armed,
+   * neither fires nor spends it, and it stays armed for the next attack of its type. Not the damage
+   * type of its hits, which is {@link styleOverride}. Unused by
+   * a {@link poweredSpellWeaponId} special, which casts its own spell in place of any attack.
+   */
+  readonly attackType?: DamageType;
+
   /** Attack speed override in ticks. */
   attackSpeedOverride?: number;
 
@@ -128,9 +186,11 @@ export interface SpecialAttackDef {
 
   attackKindOverride?: AttackKind;
 
-  isMultiHit?: boolean;
-
-  guaranteedHit?: boolean;
+  /**
+   * The hits the special rolls, one of `playerAttackProfileSelection.ts`'s special profiles. Absent
+   * means its damage is not modeled, and the theoretical DPS calls it unsupported.
+   */
+  readonly profile?: SpecialAttackProfileKey;
 
   /**
    * Ticks from the swing to the hitsplat, replacing the WEAPON's projectile timing — a spell's
@@ -158,6 +218,10 @@ export interface SpecialAttackDef {
 
   /** Player spotanim/graphic played with the spec (e.g. dragon claws 1171). undefined/-1 = none. */
   graphicId?: number;
+  /** Height of {@link graphicId} above the player; 0 when omitted. */
+  readonly graphicHeight?: number;
+  /** Client cycles (30 per tick) from the swing to {@link graphicId}; 0 when omitted. */
+  readonly graphicDelayCycles?: number;
 
   /**
    * Graphic played on the TARGET when the spec is fired, as the capture's NPC `spotanim` line gives it:

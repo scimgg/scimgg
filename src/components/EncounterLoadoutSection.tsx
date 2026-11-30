@@ -326,7 +326,7 @@ const SETUP_SPELLBOOK_LABELS = { ...SPELLBOOK_DISPLAY_NAMES, ancient: 'Ancient' 
  * the kit you brought — an Ancients Zuk setup and an Arceuus Yama setup want
  * different books.
  *
- * Rendered as one inline row rather than a tile grid: it is a secondary, two-option
+ * Rendered as one inline row rather than a tile grid: it is a secondary, few-option
  * property of the kit, and the panel body is height-capped and scrolls. Names are
  * self-identifying, so unlike the preset tiles this needs no sprite to be read at a
  * glance — and the 33x36 tab sprites would scale non-integer at row height.

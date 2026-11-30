@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameEvent } from '../../core/events/types';
+import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS } from '../../data/daggers';
 import { EQUIPMENT_COMBAT_FAMILIES } from '../../data/equipmentCombatFamilies';
 import { PrayerType } from '../../types/simulation';
 import type { AudioEngine } from '../AudioEngine';
@@ -579,6 +580,13 @@ describe('coreAudioRules', () => {
     { what: 'Zombie axe Smash', weaponId: 28810, attackKind: 'melee_crush', expected: 2497 }, // 572
     { what: 'Noxious halberd Jab', weaponId: 29796, attackKind: 'melee_stab', expected: 2562 }, // 596
     { what: 'Noxious halberd Swipe', weaponId: 29796, attackKind: 'melee_slash', expected: 2524 }, // 602
+    // Every halberd is assumed to take the Noxious halberd's pair.
+    { what: 'Crystal halberd Swipe', weaponId: 23987, attackKind: 'melee_slash', expected: 2524 },
+    { what: 'Crystal halberd Jab', weaponId: 23987, attackKind: 'melee_stab', expected: 2562 },
+    { what: 'Crystal halberd (new) Swipe', weaponId: 24125, attackKind: 'melee_slash', expected: 2524 },
+    { what: 'Dragon halberd Jab', weaponId: 3204, attackKind: 'melee_stab', expected: 2562 },
+    { what: 'Dragon halberd (cr) Swipe', weaponId: 28049, attackKind: 'melee_slash', expected: 2524 },
+    { what: 'Rune halberd Swipe', weaponId: 3202, attackKind: 'melee_slash', expected: 2524 },
   ] as const)('plays the captured swing sound for $what', ({ weaponId, attackKind, expected }) => {
     const player = createPlayer();
     const event: GameEvent = {
@@ -747,7 +755,9 @@ describe('coreAudioRules', () => {
     );
   });
 
-  it('plays eye of ayak special attack sequence with delayed layers', () => {
+  // The other six special sounds are the cache's frame sounds on seq 12394 and graphic 3364's seq
+  // 12395, which `FrameSoundTracker` plays; the rule must not play them a second time.
+  it('plays only the eye of ayak special attack server sounds, with their delays', () => {
     const player = createPlayer();
     const event: GameEvent = {
       type: 'attack_started',
@@ -763,7 +773,7 @@ describe('coreAudioRules', () => {
 
     player.onEvents([event], [31, 37]);
 
-    expect(mockAudioEngine.play).toHaveBeenCalledTimes(10);
+    expect(mockAudioEngine.play).toHaveBeenCalledTimes(4);
     expect(mockAudioEngine.play).toHaveBeenNthCalledWith(
       1,
       10313,
@@ -847,6 +857,12 @@ describe('coreAudioRules', () => {
     // The weapon sweep capture, by tick.
     { what: 'Armadyl godsword', weaponId: 11802, attackKind: 'melee_slash', expected: [[3869, undefined]] }, // 892
     { what: 'Zamorak godsword', weaponId: 11808, attackKind: 'melee_crush', expected: [[3869, undefined]] }, // 987
+    // Not captured: /w/Bandos_godsword § Sound effects, "Godsword special attack.wav" (id 3869).
+    { what: 'Bandos godsword', weaponId: 11804, attackKind: 'melee_slash', expected: [[3869, undefined]] },
+    { what: 'Bandos godsword (or)', weaponId: 20370, attackKind: 'melee_crush', expected: [[3869, undefined]] },
+    // Observed in game (community encounter recordings) as an area sound on the wielder's tile.
+    { what: 'Saradomin godsword (or)', weaponId: 20372, attackKind: 'melee_slash', expected: [[3869, undefined]] },
+    { what: 'Zamorak godsword (or)', weaponId: 20374, attackKind: 'melee_slash', expected: [[3869, undefined]] },
     { what: 'Abyssal tentacle', weaponId: 26484, attackKind: 'melee_slash', expected: [[2713, undefined]] }, // 678
     {
       what: 'Emberlight',
@@ -859,10 +875,17 @@ describe('coreAudioRules', () => {
       ],
     }, // 497
     { what: 'Armadyl crossbow', weaponId: 11785, attackKind: 'range_arrow', expected: [[3892, 15 * 20]] }, // 1024
+    // Observed in game (community encounter recordings): Evoke plays 5306 in place of the bolt's 2695.
+    { what: 'Zaryte crossbow', weaponId: 26374, attackKind: 'range_arrow', expected: [[5306, 20 * 20]] },
     // The soulreaper/fang/warhammer capture, by tick: Behead (473), Smash (551), and Eviscerate (522),
     // which sends no sound at all rather than the fang's swing.
     { what: 'Soulreaper axe', weaponId: 28338, attackKind: 'melee_slash', expected: [[7019, undefined]] },
     { what: 'Dragon warhammer', weaponId: 13576, attackKind: 'melee_crush', expected: [[2520, undefined]] },
+    // Sweep: observed in game (community encounter recordings) on the crystal halberd.
+    { what: 'Crystal halberd', weaponId: 23987, attackKind: 'melee_slash', expected: [[2533, undefined]] },
+    { what: 'Dragon halberd', weaponId: 3204, attackKind: 'melee_slash', expected: [[2533, undefined]] },
+    { what: 'Crystal halberd (new)', weaponId: 24125, attackKind: 'melee_slash', expected: [[2533, undefined]] },
+    { what: 'Dragon halberd (cr)', weaponId: 28049, attackKind: 'melee_slash', expected: [[2533, undefined]] },
     { what: "Osmumten's fang", weaponId: 26219, attackKind: 'melee_stab', expected: [] },
   ] as const)('plays the $what special attack stack', ({ weaponId, attackKind, expected }) => {
     const player = createPlayer();
@@ -928,6 +951,102 @@ describe('coreAudioRules', () => {
     player.onEvents([event], [10, 11]);
 
     expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(expected);
+  });
+
+  it.each([false, true])('plays the Dawnbringer cast, special %s, then 1460 at the target on arrival', (special) => {
+    // Observed in game (community encounter recordings): 178 on 18/18 casts and 6/6 Pulsates, then
+    // `area_sound 1460, range=10` on the target's tile at the projectile's end cycle, 106 at six tiles.
+    const player = createPlayer();
+    const event: GameEvent = {
+      type: 'attack_started',
+      eventId: 64,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'verzik',
+      style: 'magic',
+      attackKind: 'magic_fire',
+      weaponId: 22516,
+      usingSpecialAttack: special,
+      impactDelayTicks: 4,
+      spellCast: { sourcePosition: [10, 16], targetPosition: [10, 10], targetSize: 1, accurate: true },
+    };
+
+    player.onEvents([event], [10, 16]);
+
+    expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual([
+      [178, undefined],
+      [1460, 106 * 20],
+    ]);
+  });
+
+  it.each([
+    {
+      weaponId: 22323,
+      accurate: true,
+      expected: [
+        [178, undefined],
+        [1460, 106 * 20],
+      ],
+    },
+    {
+      weaponId: 25731,
+      accurate: true,
+      expected: [
+        [178, undefined],
+        [1460, 106 * 20],
+      ],
+    },
+    { weaponId: 22323, accurate: false, expected: [[178, undefined]] },
+  ] as const)('plays the Sanguinesti staff $weaponId cast, and 1460 on arrival when accurate is $accurate', ({
+    weaponId,
+    accurate,
+    expected,
+  }) => {
+    // Observed in game (community encounter recordings): 178 on 104/105 casts, then `area_sound 1460,
+    // range=10` at the target on the projectile's end cycle, 144/144 landed casts.
+    const player = createPlayer();
+    const event: GameEvent = {
+      type: 'attack_started',
+      eventId: 65,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'verzik',
+      style: 'magic',
+      attackKind: 'magic_fire',
+      weaponId,
+      usingSpecialAttack: false,
+      impactDelayTicks: 4,
+      spellCast: { sourcePosition: [10, 16], targetPosition: [10, 10], targetSize: 1, accurate },
+    };
+
+    player.onEvents([event], [10, 16]);
+
+    expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(expected);
+  });
+
+  it.each([
+    { what: 'a Wave', spellId: 'Fire Wave', expected: [160, 160] },
+    { what: 'a Surge', spellId: 'Fire Surge', expected: [160] },
+  ])('plays the Twinflame staff cast sound once per spell for $what', ({ spellId, expected }) => {
+    // Observed in game (community encounter recordings): two cast sounds at delay 0 on 136/136 Waves.
+    const player = createPlayer();
+    const event: GameEvent = {
+      type: 'attack_started',
+      eventId: 66,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'olm',
+      style: 'magic',
+      attackKind: 'magic_fire',
+      weaponId: 30634,
+      spellId,
+      usingSpecialAttack: false,
+      impactDelayTicks: 3,
+    };
+
+    player.onEvents([event], [10, 16]);
+
+    expect(mockAudioEngine.play.mock.calls.map(([id]) => id)).toEqual(expected);
   });
 
   it.each([
@@ -1252,6 +1371,75 @@ describe('coreAudioRules', () => {
     expect(player.getAllSoundIds()).toContain(1352);
   });
 
+  // /w/Tonalztics_of_Ralos § Sound effects: attack 7940; charged only, projectile 2706 and impact 7945.
+  // Observed in game (community encounter recordings): the charged throw and Division play 2706, then
+  // 7945 at the glaive's `40 + 2 * distance` arrival. The charged throw's 7940 is the launch graphic's
+  // frame sound, not a rule's.
+  it.each([
+    {
+      what: 'charged throw',
+      weaponId: 28922,
+      special: false,
+      distance: 3,
+      expected: [
+        [2706, undefined],
+        [7945, 46 * 20],
+      ],
+    },
+    {
+      what: 'charged Division',
+      weaponId: 28922,
+      special: true,
+      distance: 7,
+      expected: [
+        [2706, undefined],
+        [7945, 54 * 20],
+      ],
+    },
+  ])('plays the Tonalztics of Ralos $what', ({ weaponId, special, distance, expected }) => {
+    const player = createPlayer();
+    const event: GameEvent = {
+      type: 'attack_started',
+      eventId: 14,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'yama',
+      style: 'range',
+      attackKind: 'range_arrow',
+      weaponId,
+      impactDelayTicks: 2,
+      usingSpecialAttack: special,
+      spellCast: { sourcePosition: [10, 10 + distance], targetPosition: [10, 10], targetSize: 1, accurate: false },
+    };
+
+    player.onEvents([event], [10, 10 + distance]);
+
+    expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(expected);
+  });
+
+  it('times the charged glaive landing by the hit without a launch snapshot', () => {
+    const player = createPlayer();
+    const event: GameEvent = {
+      type: 'attack_started',
+      eventId: 15,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'yama',
+      style: 'range',
+      attackKind: 'range_arrow',
+      weaponId: 28922,
+      impactDelayTicks: 2,
+      usingSpecialAttack: false,
+    };
+
+    player.onEvents([event], [31, 37]);
+
+    expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual([
+      [2706, undefined],
+      [7945, 2 * 30 * 20],
+    ]);
+  });
+
   it.each([
     { what: 'scythe of vitur', weaponId: 22325, attackKind: 'melee_slash', expected: [2524] },
     { what: 'ghrazi rapier', weaponId: 22324, attackKind: 'melee_stab', expected: [2549] },
@@ -1316,6 +1504,105 @@ describe('coreAudioRules', () => {
     expect(mockAudioEngine.play.mock.calls.map(([id]) => id)).toEqual(expected);
   });
 
+  // Never captured: assumed to share the slash swords' Lunge sound; its slash styles keep the
+  // generic slash sound.
+  it.each([
+    { weaponId: 23995, attackKind: 'melee_stab', expected: [2501] },
+    { weaponId: 23995, attackKind: 'melee_slash', expected: [2500] },
+    { weaponId: 24551, attackKind: 'melee_stab', expected: [2501] },
+    { weaponId: 25870, attackKind: 'melee_stab', expected: [2501] },
+    { weaponId: 25882, attackKind: 'melee_slash', expected: [2500] },
+  ])('sounds the Blade of Saeldor $weaponId $attackKind as a slash sword', ({ weaponId, attackKind, expected }) => {
+    const player = createPlayer();
+    const event = {
+      type: 'attack_started',
+      eventId: 16,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'yama',
+      style: 'melee',
+      attackKind,
+      weaponId,
+      usingSpecialAttack: false,
+    } as unknown as GameEvent;
+
+    player.onEvents([event], [31, 37]);
+
+    expect(mockAudioEngine.play.mock.calls.map(([id]) => id)).toEqual(expected);
+  });
+
+  // Observed in game (community encounter recordings). Dharok's greataxe: dharok_axe_slash 1321 on
+  // Hack and dharok_axe_crush 1316 on Smash (/w/Dharok's_greataxe § Sound effects). Arkan blade: the
+  // slash-sword set, and its special's arkan_blade_special_attack_01 (/w/List_of_sound_IDs/10001–11000).
+  it.each([
+    {
+      what: "Dharok's greataxe Chop/Hack/Block",
+      weaponId: 4718,
+      attackKind: 'melee_slash',
+      spec: false,
+      expected: [1321],
+    },
+    { what: "Dharok's greataxe Smash", weaponId: 4718, attackKind: 'melee_crush', spec: false, expected: [1316] },
+    { what: 'Arkan blade Lunge', weaponId: 30955, attackKind: 'melee_stab', spec: false, expected: [2501] },
+    { what: 'Arkan blade Chop/Slash/Block', weaponId: 30955, attackKind: 'melee_slash', spec: false, expected: [2500] },
+    { what: 'Arkan blade Flames of Ralos', weaponId: 30955, attackKind: 'melee_stab', spec: true, expected: [10601] },
+    // Bone daggers: stabsword_stab on Lunge, the stab swords' stabsword_slash assumed on Slash, and
+    // DTTD_bone_dagger_stab on Backstab. Dragon daggers: generic swings, and puncture on Puncture.
+    // Every poison state of each.
+    ...BONE_DAGGER_IDS.flatMap((weaponId) => [
+      { what: `bone dagger ${weaponId} Lunge`, weaponId, attackKind: 'melee_stab', spec: false, expected: [2549] },
+      { what: `bone dagger ${weaponId} Slash`, weaponId, attackKind: 'melee_slash', spec: false, expected: [2548] },
+      { what: `bone dagger ${weaponId} Backstab`, weaponId, attackKind: 'melee_stab', spec: true, expected: [1084] },
+    ]),
+    ...DRAGON_DAGGER_IDS.flatMap((weaponId) => [
+      { what: `dragon dagger ${weaponId} Lunge`, weaponId, attackKind: 'melee_stab', spec: false, expected: [2517] },
+      { what: `dragon dagger ${weaponId} Slash`, weaponId, attackKind: 'melee_slash', spec: false, expected: [2500] },
+      { what: `dragon dagger ${weaponId} Puncture`, weaponId, attackKind: 'melee_stab', spec: true, expected: [2537] },
+    ]),
+    // Crimson kisten: unarmed_punch on its one observed swing; Brutal Swing's are 14255's frame sounds.
+    { what: 'crimson kisten Pummel', weaponId: 33631, attackKind: 'melee_crush', spec: false, expected: [2566] },
+    { what: 'crimson kisten Brutal Swing', weaponId: 33631, attackKind: 'melee_crush', spec: true, expected: [] },
+    // Sulphur blades: no attributable sound, so the slash-sword set of their category.
+    { what: 'sulphur blades Slash', weaponId: 29084, attackKind: 'melee_slash', spec: false, expected: [2500] },
+    { what: 'sulphur blades Lunge', weaponId: 29084, attackKind: 'melee_stab', spec: false, expected: [2501] },
+  ])('sounds the $what', ({ weaponId, attackKind, spec, expected }) => {
+    const player = createPlayer();
+    const event = {
+      type: 'attack_started',
+      eventId: 16,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'yama',
+      style: 'melee',
+      attackKind,
+      weaponId,
+      usingSpecialAttack: spec,
+    } as unknown as GameEvent;
+
+    player.onEvents([event], [31, 37]);
+
+    expect(mockAudioEngine.play.mock.calls.map(([id]) => id)).toEqual(expected);
+  });
+
+  // Both observed in game (community encounter recordings); Dharok's is also the wiki's equip_baxe
+  // (/w/Dharok's_greataxe § Sound effects). The Arkan blade's is not the weapon kind's 2238.
+  it.each([
+    { what: "Dharok's greataxe", itemId: 4718, expected: 2232 },
+    { what: 'Arkan blade', itemId: 30955, expected: 2248 },
+  ])('wields the $what with its own sound', ({ itemId, expected }) => {
+    const player = createPlayer();
+    player.onEvents(
+      [{ type: 'item_equipped', eventId: 7, tick: 0, slot: 'weapon', itemId, equipSound: 'fun' }],
+      [31, 37],
+    );
+
+    expect(mockAudioEngine.play).toHaveBeenCalledExactlyOnceWith(
+      expected,
+      { channel: 'sfx', volume: 1 },
+      'event:item_equipped',
+    );
+  });
+
   it.each([
     { what: 'trailblazer dragon claws', weaponId: 28039, expected: [4138, 4140, 4141, 4141] },
     { what: 'ornate voidwaker', weaponId: 29607, expected: [5027, 6182] },
@@ -1340,8 +1627,8 @@ describe('coreAudioRules', () => {
   });
 
   it.each([
-    // BGS has no spec-specific stack in the table; the godsword swing is what it plays here.
-    { what: 'bandos godsword', weaponId: 11804, expected: [3847] },
+    // The Ancient godsword has no spec-specific stack in the table; the godsword swing is what it plays here.
+    { what: 'ancient godsword', weaponId: 26233, expected: [3847] },
     { what: 'an unmapped weapon', weaponId: 1, expected: [2500] },
   ])('falls a $what special attack through to the normal swing sound', ({ weaponId, expected }) => {
     const player = createPlayer();
@@ -1465,5 +1752,104 @@ describe('coreAudioRules', () => {
     expect(id).toBe(227);
     expect(options.channel).toBe('area');
     expect(options.volume).toBeCloseTo(volume, 10);
+  });
+
+  // Observed in game (community encounter recordings), the local player's attacks (coreAudioRules.ts).
+  it.each([
+    {
+      what: 'Obligator Thrust',
+      weaponId: 34715,
+      style: 'melee',
+      attackKind: 'melee_crush',
+      weaponMotion: 'thrust',
+      spec: false,
+      expected: [
+        [12657, 220],
+        [12654, 520],
+        [12655, 600],
+      ],
+    },
+    {
+      what: 'Obligator Smash',
+      weaponId: 34715,
+      style: 'melee',
+      attackKind: 'melee_crush',
+      weaponMotion: 'smash',
+      spec: false,
+      expected: [
+        [12652, 120],
+        [12653, 600],
+      ],
+    },
+    {
+      what: 'left ascension crossbow',
+      weaponId: 34681,
+      style: 'range',
+      attackKind: 'range_arrow',
+      weaponMotion: 'left',
+      spec: false,
+      expected: [[12648, undefined]],
+    },
+    {
+      what: 'right ascension crossbow',
+      weaponId: 34681,
+      style: 'range',
+      attackKind: 'range_arrow',
+      weaponMotion: 'right',
+      spec: false,
+      expected: [[12648, undefined]],
+    },
+  ] as const)('sounds the $what', ({ weaponId, style, attackKind, spec, expected, ...rest }) => {
+    const player = createPlayer();
+    const event = {
+      type: 'attack_started',
+      eventId: 20,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'yama',
+      style,
+      attackKind,
+      weaponId,
+      usingSpecialAttack: spec,
+      ...('weaponMotion' in rest ? { weaponMotion: rest.weaponMotion } : {}),
+    } as unknown as GameEvent;
+
+    player.onEvents([event], [31, 37]);
+
+    expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(expected);
+  });
+
+  // A manual spell sounds as the spell, whatever weapon casts it.
+  it.each([
+    { what: 'Obligator', weaponId: 34715, weaponMotion: 'thrust' },
+    { what: 'ascension crossbows', weaponId: 34681, weaponMotion: 'right' },
+    { what: 'charged Tonalztics of Ralos', weaponId: 28922 },
+    { what: 'Trident of the seas', weaponId: 11907 },
+    { what: 'crossbow', weaponId: 9185 },
+  ] as const)('sounds a manual Fire Wave from the $what as the spell alone', ({ weaponId, ...rest }) => {
+    const player = createPlayer();
+    const cast = (weapon: object) =>
+      ({
+        type: 'attack_started',
+        eventId: 21,
+        tick: 0,
+        sourceId: 'player',
+        targetId: 'yama',
+        style: 'magic',
+        attackKind: 'magic_fire',
+        spellId: 'Fire Wave',
+        usingSpecialAttack: false,
+        impactDelayTicks: 3,
+        spellCast: { sourcePosition: [31, 37], targetPosition: [31, 42], targetSize: 1, accurate: true },
+        ...weapon,
+      }) as unknown as GameEvent;
+    player.onEvents([cast({})], [31, 37]);
+    const unarmed = mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs]);
+    mockAudioEngine.play.mockClear();
+
+    player.onEvents([cast({ weaponId, ...rest })], [31, 37]);
+
+    expect(unarmed).toEqual([[160, undefined]]);
+    expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(unarmed);
   });
 });

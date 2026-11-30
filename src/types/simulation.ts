@@ -5,6 +5,7 @@ import type { EncounterOutcome } from '../core/encounters/outcome';
 import type { EncounterSnapshot } from '../core/encounters/snapshot';
 import type { MechanicsToggleInfo } from '../core/encounters/types';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
+import { DUKE_ALWAYS_BILE_KEY } from './duke';
 import type { CombatSupplies } from './encounterLoadout';
 import type { EquipmentStats } from './equipmentStats';
 import type { GroundItem } from './groundItems';
@@ -14,6 +15,7 @@ import type { CombatTimers, CooldownTrackState, PlayerStats, RunEnergyState, Spe
 export interface MechanicsConfig {
   infiniteHealth: boolean;
   infiniteSpecialAttack?: boolean;
+  infinitePrayer?: boolean;
   autoPrepot?: boolean;
   waves?: boolean;
   fireballs?: boolean;
@@ -72,6 +74,7 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'infiniteStamina',
   'infiniteHealth',
   'infiniteSpecialAttack',
+  'infinitePrayer',
   'doubleDeathCharge',
   'upgradedPrayers',
   'zealPrayer',
@@ -89,6 +92,7 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'infernoSouthPillarDestroyed',
   'infernoNorthEastPillarDestroyed',
   'yamaStartGlyphs',
+  DUKE_ALWAYS_BILE_KEY,
 ] as const;
 
 export const BOOLEAN_MECHANICS_KEY_SET: ReadonlySet<string> = new Set(BOOLEAN_MECHANICS_KEYS);
@@ -96,6 +100,7 @@ export const BOOLEAN_MECHANICS_KEY_SET: ReadonlySet<string> = new Set(BOOLEAN_ME
 export const DEFAULT_MECHANICS_CONFIG: MechanicsConfig = {
   infiniteHealth: false,
   infiniteSpecialAttack: false,
+  infinitePrayer: false,
   autoPrepot: true,
   // On by default for the same reason the prayer book treats its unlock scrolls as earned: this
   // simulator has no account-unlock state to model, so an unlock a player would have by the time
@@ -249,6 +254,8 @@ export interface NpcSnapshot {
   despawnTimerLeadTicks?: number;
   /** Health bar stays up while the NPC is targetable, not only after a hit. */
   alwaysShowHealthBar?: boolean;
+  /** Values shown by health bars when they represent encounter progress. */
+  healthBarVitals?: { readonly hp: number; readonly maxHp: number };
   /** Hits show its health bar even while it is untargetable (see `NpcActor`). */
   healthBarWhenUntargetable?: boolean;
   /** `'practice'` when a practice aid spawned it; mechanic toggles do not hide those. */
@@ -308,6 +315,8 @@ export interface SimulationState {
    * axe has no such field and recordings without it still compare equal.
    */
   soulreaperStacks?: number;
+  /** Remaining ticks on an active Overload (+) timer; absent when inactive. */
+  overloadTicksRemaining?: number;
   combatTimers: CombatTimers;
   inventory: Inventory;
   groundItems: readonly GroundItem[];

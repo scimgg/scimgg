@@ -439,6 +439,31 @@ describe('createSimulationEngineFromRunConfig', () => {
     expect(work.getStats()).toEqual({ actions: 1, ticks: 1, npcTicks: 2, spawns: 2 });
   });
 
+  // 15: before the one poison counter; 16: before the Fortis Colosseum waves.
+  it.each([15, 16])('keeps a version-%i recording playable but refuses its takeover', (version) => {
+    const original = newRun();
+    const config = original.getRunConfig();
+    expect(config.bootstrap?.version).toBe(17);
+    const recorder = new ReplayRecorder();
+    const position = original.getState().playerPosition;
+    recorder.startRun(config);
+    recorder.recordFrame(0, position, original.getState(), []);
+    for (let tick = 1; tick <= 6; tick++) {
+      original.advanceTick(position);
+      recorder.recordFrame(tick, position, original.getState(), original.getLastTickEvents());
+    }
+    const { frames } = recorder.exportData();
+    expect(reconstructReplayPrefix(config, frames, 6, null)).not.toBeNull();
+    if (!config.bootstrap) throw new Error('Missing bootstrap');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const recorded: EngineRunConfig = { ...config, bootstrap: { ...config.bootstrap, version } };
+
+    // Playback needs only the frames, which are untouched; takeover is refused.
+    expect(frames).toHaveLength(7);
+    expect(createSimulationEngineFromRunConfig(recorded, null)).toBeNull();
+    expect(reconstructReplayPrefix(recorded, frames, 6, null)).toBeNull();
+  });
+
   it('lands a live encounter command on the same tick when the replay rebuilds it', () => {
     const original = newRun();
     const config = original.getRunConfig();
@@ -740,6 +765,18 @@ describe('createSimulationEngineFromRunConfig', () => {
     expect(() => createSimulationEngineFromRunConfig(corrupt, null)).not.toThrow();
     expect(createSimulationEngineFromRunConfig(corrupt, null)).toBeNull();
     logged.mockRestore();
+  });
+
+  it('refuses a recording whose encounter has no seeds instead of rolling new ones', () => {
+    const runConfig = newRun().getRunConfig();
+    const { seeds: _seeds, ...encounter } = runConfig.encounter;
+    const seedless = { ...runConfig, encounter } as EngineRunConfig;
+    expect('seeds' in seedless.encounter).toBe(false);
+
+    expect(createSimulationEngineFromRunConfig(runConfig, null)).not.toBeNull();
+    expect(createSimulationEngineFromRunConfig(seedless, null)).toBeNull();
+    const { encounter: _encounter, ...encounterless } = runConfig;
+    expect(createSimulationEngineFromRunConfig(encounterless as EngineRunConfig, null)).toBeNull();
   });
 });
 

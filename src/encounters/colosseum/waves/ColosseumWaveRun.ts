@@ -8,7 +8,6 @@ import type {
   NpcAttackRequest,
   NpcMovementRequest,
 } from '../../../core/encounters/types';
-import { emitEncounterVisual } from '../../../core/events/encounterVisual';
 import { CHAT_HIGHLIGHT_COLORS } from '../../../core/events/gameMessages';
 import type { OverheadTextSegment } from '../../../core/events/types';
 import type { NpcDefinitionCollection } from '../../../core/npcs';
@@ -17,19 +16,16 @@ import { javelinColossusDefinition, landJavelinArtillery } from '../../../npcs/c
 import { manticoreDefinition, releaseManticoreKillTurn } from '../../../npcs/colosseum/manticore';
 import { createWarbander } from '../../../npcs/colosseum/warband';
 import type { Coordinate } from '../../../types/simulation';
-import { COLOSSEUM_MODIFIER_IDS, type ColosseumModifierId, colosseumModifierTierCount } from '../modifiers/definitions';
+import { COLOSSEUM_MODIFIER_IDS, type ColosseumModifierId } from '../modifiers/definitions';
+import type { ColosseumMoltenPools, MoltenPoolPlacement } from '../modifiers/moltenPools';
 import {
   drawColosseumModifierOffers,
   eligibleColosseumModifierPicks,
   SUPPORTED_WAVE_MODIFIERS,
 } from '../modifiers/offers';
 import type { ColosseumModifierState } from '../modifiers/rules';
-import {
-  volatilityExplosionDamage,
-  volatilityExplosionGraphics,
-  volatilityGibForNpcType,
-} from '../modifiers/volatility';
-import { createVolatilityGib, VOLATILITY_GIB_ACTOR_PREFIX, volatilityGibDefinition } from './gibs';
+import { volatilityGibForNpcType } from '../modifiers/volatility';
+import { explodeVolatilityDeath, VOLATILITY_GIB_ACTOR_PREFIX } from './gibs';
 import {
   COLOSSEUM_SPAWN_POINTS,
   colosseumReinforcementGate,
@@ -86,23 +82,6 @@ export function waveCompletedMessage(wave: number, ticks: number): readonly Over
   ];
 }
 
-/**
- * A run's configured modifier set, checked once: only modifiers the waves simulate (every
- * `SUPPORTED_WAVE_MODIFIERS` id; Mantimayhem and Reentry are not), each at one of its own tiers.
- * Volatility III is allowed here; the offers withhold it, but a chosen set plays it as implemented
- * (its center pool is not simulated).
- */
-export function validateColosseumRunModifiers(selection: EncounterModifierSelection): EncounterModifierSelection {
-  for (const [id, tier] of Object.entries(selection)) {
-    if (!SUPPORTED_WAVE_MODIFIERS.has(id as ColosseumModifierId))
-      throw new RangeError(`Modifier ${id} is not simulated in Colosseum waves`);
-    const max = colosseumModifierTierCount(id as ColosseumModifierId);
-    if (!Number.isInteger(tier) || tier < 1 || tier > max)
-      throw new RangeError(`${id} has tiers 1-${max}, not ${tier}`);
-  }
-  return selection;
-}
-
 interface Fighter {
   readonly actor: NpcActor;
   readonly removalDelayTicks: number;
@@ -113,13 +92,15 @@ export interface ColosseumWaveRunInput {
   /** 1-11. */
   readonly startWave: number;
   /**
-   * The run's configured modifier set, owned going into the start wave and in force from its T0
-   * (`validateColosseumRunModifiers`).
+   * The run's configured modifier set, owned going into the start wave and in force from its T0;
+   * validated by the run's owner (`validateColosseumModifierSet`).
    */
   readonly configured: EncounterModifierSelection;
   /** The run's live modifiers, empty until the start wave's T0; this run takes the set and every pick into it. */
   readonly modifierState: ColosseumModifierState;
   readonly definitions: NpcDefinitionCollection;
+  /** The run's modifier sand (Volatility III, Reentry), which Sol's stage inherits. */
+  readonly pools: ColosseumMoltenPools;
   /** Wave 12's control tick C: the owner adds Sol and closes his fence. */
   readonly onSolControl: (ctx: EncounterContext, controlTick: number) => void;
 }
@@ -160,12 +141,15 @@ export class ColosseumWaveRun {
   /** Accepted, taking effect at the wave's start. */
   private pendingPick: ColosseumPick | null = null;
   /** The configured set until the start wave's T0 puts it in force; then null. */
-  private pendingSet: readonly ColosseumPick[] | null;
+  private pendingSet: EncounterModifierSelection | null;
   private readonly picks: ColosseumPick[] = [];
   private readonly fighters = new Map<string, Fighter>();
   /** Every fighter's damage label, kept after removal for hits still in flight. */
   private readonly labels = new Map<string, string>();
   private npcRandom: () => number;
+  /** Reentry's fallback tiles for the wave being fought; drawn only when a preferred tile is blocked. */
+  private poolRandom: () => number;
+  private readonly pools: ColosseumMoltenPools;
   private spawnCount = 0;
   private gibCount = 0;
   private pendingDamages: EnvironmentalDamage[] = [];
@@ -186,13 +170,16 @@ export class ColosseumWaveRun {
     this.onSolControl = input.onSolControl;
     this.wave = input.startWave;
     this.npcRandom = colosseumStreams.npcs(this.seed, this.wave);
+    this.poolRandom = colosseumStreams.pools(this.seed, this.wave);
+    this.pools = input.pools;
     // The player's chosen set stands for whatever came before the start wave, in catalog order.
-    const configured = validateColosseumRunModifiers(input.configured);
-    this.pendingSet = COLOSSEUM_MODIFIER_IDS.flatMap((id): ColosseumPick[] => {
-      const tier = configured[id];
-      return tier ? [{ origin: 'set', wave: null, id, tier, tick: null }] : [];
-    });
-    this.picks.push(...this.pendingSet);
+    this.pendingSet = input.configured;
+    this.picks.push(
+      ...COLOSSEUM_MODIFIER_IDS.flatMap((id): ColosseumPick[] => {
+        const tier = input.configured[id];
+        return tier ? [{ origin: 'set', wave: null, id, tier, tick: null }] : [];
+      }),
+    );
     // Wave 1 opens directly on its choice (no entry walk or Minimus).
     this.openIntermission(SIMULATION_START_TICK);
   }
@@ -268,16 +255,25 @@ export class ColosseumWaveRun {
   }
 
   /**
-   * Before player movement: Bees' respawns, then every falling javelin that lands this tick. A javelin
-   * released before its colossus died still lands (A:2124, C:3359), so corpses are included.
+   * Before player movement: Bees' respawns, the molten pools' burn on the start-of-tick tile (only while
+   * a wave is fought), Reentry's extra pools now due, then every falling javelin that lands this tick,
+   * with its Reentry pool. A javelin released before its colossus died still lands (A:2124, C:3359), so
+   * corpses are included. A pool added this tick burns from the next (POLICY).
    */
   resolveHazards(ctx: EncounterContext): EnvironmentalDamage[] {
     this.tickStart = { tick: ctx.tick, tile: [ctx.playerPos[0], ctx.playerPos[1]] };
     this.effects.resolveHazards(ctx);
-    return ctx.world
-      .getNpcs()
-      .filter(javelinColossusDefinition.isActor)
-      .flatMap((javelin) => landJavelinArtillery(javelin, this.npcContext(ctx)));
+    const damages = this.stage === 'wave' ? this.pools.resolve(ctx.playerPos, ctx.tick) : [];
+    const placement: MoltenPoolPlacement = { isFloor: ([x, y]) => isWalkableTile(x, y) };
+    this.pools.advance(ctx.tick, this.poolRandom, placement);
+    const reentry = this.modifierState.selection.reentry ?? 0;
+    for (const javelin of ctx.world.getNpcs().filter(javelinColossusDefinition.isActor)) {
+      const landing = landJavelinArtillery(javelin, this.npcContext(ctx));
+      if (!landing) continue;
+      damages.push(...landing.damages);
+      if (reentry) this.pools.landArtillery(landing.tile, ctx.tick, reentry, placement);
+    }
+    return damages;
   }
 
   prepareNpcBand(ctx: EncounterContext, jumpMessage: readonly OverheadTextSegment[], solStart: Coordinate): void {
@@ -291,13 +287,11 @@ export class ColosseumWaveRun {
     if (ctx.tick === start + SOL_WAVE_SCHEDULE.relocate) ctx.teleportPlayer(solStart, 1024);
   }
 
-  /** A required fighter leaves at its death sequence + its delay, in its own turn; so does a gib. */
+  /**
+   * A required fighter leaves at its death sequence + its delay, in its own turn. Gibs leave on their
+   * own clock (`removeVolatilityGibIfDue`, called by the encounter for every stage).
+   */
   removeNpcIfDue(actor: NpcActor, ctx: EncounterContext): void {
-    const gib = volatilityGibDefinition.getState(actor);
-    if (gib) {
-      if (ctx.tick >= gib.removeAt) ctx.despawnNpc(actor.id);
-      return;
-    }
     const fighter = this.fighters.get(actor.id);
     const death = actor.death;
     if (!fighter || fighter.actor !== actor || death?.status !== 'started') return;
@@ -397,7 +391,7 @@ export class ColosseumWaveRun {
     const owned = new Map<ColosseumModifierId, number>();
     for (const [id, tier] of Object.entries(this.modifierState.selection))
       if (tier) owned.set(id as ColosseumModifierId, tier);
-    for (const pick of this.pendingSet ?? []) owned.set(pick.id, pick.tier);
+    for (const [id, tier] of Object.entries(this.pendingSet ?? {})) owned.set(id as ColosseumModifierId, tier);
     return owned;
   }
 
@@ -408,8 +402,10 @@ export class ColosseumWaveRun {
       kind: 'game',
       segments: waveCompletedMessage(this.wave, ctx.tick - start),
     });
-    // Swarms, orbs and totems go on the completion tick; gibs run out on their own.
+    // Swarms, orbs and totems go on the completion tick, and the pools unless Reentry II/III keeps
+    // them; gibs run out on their own.
     this.effects.completeWave(ctx);
+    this.pools.completeWave(this.modifierState.selection.reentry ?? 0);
     this.stage = 'intermission';
     this.waveCompletedTick = ctx.tick;
     this.waveStartTick = null;
@@ -424,11 +420,9 @@ export class ColosseumWaveRun {
     const pick = this.pendingPick;
     const set = this.pendingSet;
     if (set) {
-      // The configured set takes effect with the start wave's pick, as owned tiers do.
+      // The configured set takes effect whole with the start wave's pick, as owned tiers do.
       this.pendingSet = null;
-      for (const entry of set) {
-        for (let tier = 1; tier <= entry.tier; tier++) this.modifierState.acceptModifier(entry.id, tier);
-      }
+      this.modifierState.installConfiguredSet(set);
     }
     if (pick) {
       this.pendingPick = null;
@@ -438,6 +432,7 @@ export class ColosseumWaveRun {
     if (set || pick) ctx.refreshEngineRules?.();
     this.waveCompletedTick = null;
     this.npcRandom = colosseumStreams.npcs(this.seed, this.wave);
+    this.poolRandom = colosseumStreams.pools(this.seed, this.wave);
     const doomReset = this.modifierState.startWave();
     if (this.wave === SOL_WAVE) {
       // No `Wave: 12` message; Sol follows at C (A:4970-4976, K:3992-3998).
@@ -516,28 +511,21 @@ export class ColosseumWaveRun {
     return (this.modifierState.selection.relentless ?? 0) as ColosseumRelentlessRank;
   }
 
-  /**
-   * Volatility: on the removal tick, the explosion around its last footprint hits the player's
-   * start-of-tick tile, and its gib is added on its south-west tile for three ticks (Run A, 33/33).
-   */
+  /** Volatility on a fighter's removal tick, the Quartet member's included (`explodeVolatilityDeath`). */
   private explode(ctx: EncounterContext, actor: NpcActor, position: Coordinate): void {
     const tier = this.modifierState.selection.volatility as EncounterModifierTier | undefined;
     const gib = volatilityGibForNpcType(actor.npcTypeId);
     if (!tier || !gib) return;
-    this.pendingDamages.push(...volatilityExplosionDamage(position, actor.size, tier, ctx.playerPos));
-    emitEncounterVisual(ctx.tickEvents, {
-      animations: [],
-      projectiles: [],
-      graphics: volatilityExplosionGraphics({
+    const gibId = `${VOLATILITY_GIB_ACTOR_PREFIX}_${this.gibCount++}`;
+    this.pendingDamages.push(
+      ...explodeVolatilityDeath(ctx, {
+        gib,
+        gibId,
         npcPosition: position,
         npcSize: actor.size,
         tier,
-        explosionSpotAnimId: gib.explosionSpotAnimId,
-        isWalkable: ([x, y]) => isWalkableTile(x, y),
+        pools: this.pools,
       }),
-    });
-    ctx.spawnNpc(
-      createVolatilityGib({ id: `${VOLATILITY_GIB_ACTOR_PREFIX}_${this.gibCount++}`, gib, position, tick: ctx.tick }),
     );
   }
 }

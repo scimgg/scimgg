@@ -2,6 +2,8 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { EncounterModifierSelection } from '../../core/encounters/encounterFactory';
+import type { EngineRunConfig } from '../../core/engineRunConfig';
 import { SOL_HEREDIT_MODIFIERS } from '../../encounters/solHeredit/modifiers';
 import { ModifiersModal, runModifierSelection } from '../ModifiersModal';
 
@@ -81,15 +83,32 @@ describe('ModifiersModal', () => {
 });
 
 describe('runModifierSelection', () => {
+  /** An engine built with `encounterConfig` whose encounter keeps `live`, or none. */
+  const engine = (encounterConfig?: Record<string, unknown>, live?: EncounterModifierSelection) => ({
+    getConfiguredModifiers: () => live,
+    getRunConfig: (): EngineRunConfig =>
+      ({
+        completionOwnership: 'encounter-owned',
+        encounter: { kind: 'sol_heredit', seeds: {} },
+        ...(encounterConfig ? { bootstrap: { encounterConfig } } : {}),
+      }) as EngineRunConfig,
+  });
+
   it("reads the run's modifiers, keeping only those the encounter offers at a tier it has", () => {
-    expect(runModifierSelection({ modifiers: { blasphemy: 3, doom: 9, retired: 2 } }, SOL_HEREDIT_MODIFIERS)).toEqual({
-      blasphemy: 3,
-    });
+    expect(
+      runModifierSelection(engine({ modifiers: { blasphemy: 3, doom: 9, retired: 2 } }), SOL_HEREDIT_MODIFIERS),
+    ).toEqual({ blasphemy: 3 });
   });
 
   it('reads a run started with every modifier off, which carries no encounter config, as none', () => {
-    expect(runModifierSelection(undefined, SOL_HEREDIT_MODIFIERS)).toEqual({});
-    expect(runModifierSelection({}, SOL_HEREDIT_MODIFIERS)).toEqual({});
-    expect(runModifierSelection({ modifiers: null }, SOL_HEREDIT_MODIFIERS)).toEqual({});
+    expect(runModifierSelection(engine(), SOL_HEREDIT_MODIFIERS)).toEqual({});
+    expect(runModifierSelection(engine({}), SOL_HEREDIT_MODIFIERS)).toEqual({});
+    expect(runModifierSelection(engine({ modifiers: null }), SOL_HEREDIT_MODIFIERS)).toEqual({});
+  });
+
+  it("prefers the encounter's selection as it stands over the one the run was built with", () => {
+    const built = { modifiers: { blasphemy: 3 }, modifiersFollowSetup: true };
+    expect(runModifierSelection(engine(built, {}), SOL_HEREDIT_MODIFIERS)).toEqual({});
+    expect(runModifierSelection(engine(built, { doom: 2, retired: 1 }), SOL_HEREDIT_MODIFIERS)).toEqual({ doom: 2 });
   });
 });

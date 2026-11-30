@@ -3,8 +3,9 @@
  *
  * Wiki /w/Fortis_Colosseum/Strategies rev 15414089 "Wave breakdown". VERIFIED against the captures
  * (docs/encounters/fortis-colosseum-facts-spec.md): every captured wave 1-11 in A, B and C has these
- * starting species at T0 and these reinforcements at T0+66. Wave 1's jaguar is WIKI-ONLY: both
- * captured wave 1s ended before T0+66 (open question C1); policy reinforces a slow wave 1 too.
+ * starting species at T0 and these reinforcements at T0+66. Wave 1's jaguar is not captured (both
+ * captured wave 1s ended before T0+66), but slow wave 1s in third-party encounter recordings (not
+ * redistributed) get it at T0+66 (open question C1, resolved).
  */
 export type ColosseumWaveSpecies =
   | 'serpentShaman'

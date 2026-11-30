@@ -1,6 +1,6 @@
 import { canCastSpell, hasRune, meetsSpellLevel, type SpellCastContext } from '../../core/combat/runeAvailability';
-import { isAutocastableSpell } from '../../data/spellCatalog';
-import { getSpellRuneRequirement, RUNE } from '../../data/spellRunes';
+import { isAutocastableSpell, spellIconName } from '../../data/spellCatalog';
+import { getSpellLevelRequirement, getSpellRuneRequirement, RUNE } from '../../data/spellRunes';
 import { packSprite } from '../../resourcePack';
 import type { SpellCategory, SpellFilterOptions } from '../../types/panelFilters';
 import type { SpellbookType } from '../../types/spellbook';
@@ -47,7 +47,7 @@ interface SpellbookDefinition {
   type: SpellbookType;
   iconDir: string;
   grid: SpellSlot[];
-  /** False for books whose grid has not been authored yet (standard, lunar). */
+  /** False for books whose grid has not been authored yet (lunar). */
   available: boolean;
 }
 
@@ -198,6 +198,114 @@ export const ANCIENT_GRID: SpellSlot[] = [
   spell('ghorrock_teleport', 'Ghorrock Teleport', 'teleport', 96, [RUNE.water, RUNE.law]),
 ];
 
+/**
+ * A combat spell the simulator casts, drawn from the catalog's own level and rune tables so the
+ * grid cannot disagree with the cast gate. Every catalog spell has both (spellRunes.test.ts).
+ */
+function catalogSpell(label: string): SpellSlot {
+  const level = getSpellLevelRequirement(label);
+  const runeTypes = getSpellRuneRequirement(label);
+  if (level === null || runeTypes === null) throw new Error(`${label} has no level or rune data`);
+  return spell(spellIconName(label), label, 'combat', level, runeTypes);
+}
+
+/**
+ * The live book in level order, ties in the spellbook interface's component order (RuneLite
+ * `gameval/InterfaceID.MagicSpellbook`, BSD-2), which also runs in level order wherever it
+ * covers these spells; levels, runes and categories of the spells it only draws are the tables of
+ * https://oldschool.runescape.wiki/w/Standard_spellbook (curses and Charge are combat spells there).
+ * The seven Lvl-N Enchant spells sit behind the one Jewellery Enchantments slot, which opens them
+ * as a subpage (https://oldschool.runescape.wiki/w/Jewellery_Enchantments); that slot carries the
+ * level and runes of its first spell. `home_teleport` is the shared Home Teleport art, as on the
+ * other books, and carries the simulator's lobby action.
+ */
+export const STANDARD_GRID: SpellSlot[] = [
+  spell('home_teleport', 'Lumbridge Home Teleport', 'teleport', 1, [], true),
+  spell('minigame_teleport', 'Minigame Teleport', 'teleport', 1, []),
+  catalogSpell('Wind Strike'),
+  spell('confuse', 'Confuse', 'combat', 3, [RUNE.body, RUNE.earth, RUNE.water]),
+  spell('enchant_crossbow_bolt', 'Enchant Crossbow Bolt', 'utility', 4, [RUNE.cosmic, RUNE.air]),
+  catalogSpell('Water Strike'),
+  spell('enchant_jewellery', 'Jewellery Enchantments', 'utility', 7, [RUNE.cosmic, RUNE.water]),
+  catalogSpell('Earth Strike'),
+  spell('weaken', 'Weaken', 'combat', 11, [RUNE.body, RUNE.earth, RUNE.water]),
+  catalogSpell('Fire Strike'),
+  spell('bones_to_bananas', 'Bones to Bananas', 'utility', 15, [RUNE.water, RUNE.earth, RUNE.nature]),
+  catalogSpell('Wind Bolt'),
+  spell('curse', 'Curse', 'combat', 19, [RUNE.body, RUNE.earth, RUNE.water]),
+  spell('bind', 'Bind', 'combat', 20, [RUNE.nature, RUNE.earth, RUNE.water]),
+  spell('low_level_alchemy', 'Low Level Alchemy', 'utility', 21, [RUNE.nature, RUNE.fire]),
+  catalogSpell('Water Bolt'),
+  spell('varrock_teleport', 'Varrock Teleport', 'teleport', 25, [RUNE.law, RUNE.air, RUNE.fire]),
+  catalogSpell('Earth Bolt'),
+  spell('lumbridge_teleport', 'Lumbridge Teleport', 'teleport', 31, [RUNE.law, RUNE.air, RUNE.earth]),
+  spell('telekinetic_grab', 'Telekinetic Grab', 'utility', 33, [RUNE.law, RUNE.air]),
+  catalogSpell('Fire Bolt'),
+  spell('falador_teleport', 'Falador Teleport', 'teleport', 37, [RUNE.law, RUNE.air, RUNE.water]),
+  // Crumble Undead hits only undead (/w/Crumble_Undead); no simulated NPC carries that attribute.
+  spell('crumble_undead', 'Crumble Undead', 'combat', 39, [RUNE.air, RUNE.earth, RUNE.chaos]),
+  spell('teleport_to_house', 'Teleport to House', 'teleport', 40, [RUNE.law, RUNE.air, RUNE.earth]),
+  catalogSpell('Wind Blast'),
+  spell('monster_inspect', 'Monster Inspect', 'utility', 42, [RUNE.body, RUNE.mind]),
+  spell('superheat_item', 'Superheat Item', 'utility', 43, [RUNE.fire, RUNE.nature]),
+  spell('camelot_teleport', 'Camelot Teleport', 'teleport', 45, [RUNE.law, RUNE.air]),
+  catalogSpell('Water Blast'),
+  spell('teleport_to_kourend', 'Kourend Castle Teleport', 'teleport', 48, [RUNE.law, RUNE.fire, RUNE.water]),
+  // Staff-gated, so drawn-only until their staffs are verified and `checkSpellCast` enforces the
+  // staff (the same applies to the god spells below). Each must be wielding one of:
+  // Iban Blast: Iban's staff (/w/Iban_Blast). Magic Dart: slayer's staff, slayer's staff (e), staff
+  // of the dead, toxic staff of the dead, staff of light or staff of balance (/w/Magic_Dart).
+  spell('iban_blast', 'Iban Blast', 'combat', 50, [RUNE.fire, RUNE.death]),
+  spell('snare', 'Snare', 'combat', 50, [RUNE.nature, RUNE.earth, RUNE.water]),
+  spell('magic_dart', 'Magic Dart', 'combat', 50, [RUNE.mind, RUNE.death]),
+  spell('ardougne_teleport', 'Ardougne Teleport', 'teleport', 51, [RUNE.law, RUNE.water]),
+  catalogSpell('Earth Blast'),
+  spell('civitas_illa_fortis_teleport', 'Civitas illa Fortis Teleport', 'teleport', 54, [
+    RUNE.law,
+    RUNE.earth,
+    RUNE.fire,
+  ]),
+  spell('high_level_alchemy', 'High Level Alchemy', 'utility', 55, [RUNE.fire, RUNE.nature]),
+  spell('charge_water_orb', 'Charge Water Orb', 'utility', 56, [RUNE.cosmic, RUNE.water]),
+  // Summon Boat; the sprite keeps the interface component's name.
+  spell('teleport_boat_to_me', 'Summon Boat', 'utility', 56, [RUNE.law, RUNE.earth, RUNE.water]),
+  spell('watchtower_teleport', 'Watchtower Teleport', 'teleport', 58, [RUNE.law, RUNE.earth]),
+  catalogSpell('Fire Blast'),
+  spell('charge_earth_orb', 'Charge Earth Orb', 'utility', 60, [RUNE.cosmic, RUNE.earth]),
+  spell('bones_to_peaches', 'Bones to Peaches', 'utility', 60, [RUNE.water, RUNE.earth, RUNE.nature]),
+  // Staff-gated as above. Saradomin Strike: Saradomin staff or staff of light (/w/Saradomin_Strike).
+  // Claws of Guthix: Guthix staff, void knight mace or staff of balance (/w/Claws_of_Guthix). Flames
+  // of Zamorak: Zamorak staff, staff of the dead, toxic staff of the dead, Thammaron's sceptre (a) or
+  // accursed sceptre (a) (/w/Flames_of_Zamorak).
+  spell('saradomin_strike', 'Saradomin Strike', 'combat', 60, [RUNE.blood, RUNE.fire, RUNE.air]),
+  spell('claws_of_guthix', 'Claws of Guthix', 'combat', 60, [RUNE.blood, RUNE.fire, RUNE.air]),
+  spell('flames_of_zamorak', 'Flames of Zamorak', 'combat', 60, [RUNE.blood, RUNE.fire, RUNE.air]),
+  spell('trollheim_teleport', 'Trollheim Teleport', 'teleport', 61, [RUNE.law, RUNE.fire]),
+  catalogSpell('Wind Wave'),
+  spell('charge_fire_orb', 'Charge Fire Orb', 'utility', 63, [RUNE.cosmic, RUNE.fire]),
+  spell('teleport_to_ape_atoll', 'Ape Atoll Teleport', 'teleport', 64, [RUNE.law, RUNE.fire, RUNE.water]),
+  catalogSpell('Water Wave'),
+  spell('charge_air_orb', 'Charge Air Orb', 'utility', 66, [RUNE.cosmic, RUNE.air]),
+  spell('vulnerability', 'Vulnerability', 'combat', 66, [RUNE.water, RUNE.earth, RUNE.soul]),
+  // Teleport to Boat, likewise.
+  spell('teleport_me_to_boat', 'Teleport to Boat', 'teleport', 67, [RUNE.law, RUNE.earth, RUNE.water]),
+  catalogSpell('Earth Wave'),
+  spell('enfeeble', 'Enfeeble', 'combat', 73, [RUNE.earth, RUNE.water, RUNE.soul]),
+  spell('teleother_lumbridge', 'Teleother Lumbridge', 'teleport', 74, [RUNE.law, RUNE.soul, RUNE.earth]),
+  catalogSpell('Fire Wave'),
+  spell('entangle', 'Entangle', 'combat', 79, [RUNE.nature, RUNE.earth, RUNE.water]),
+  spell('stun', 'Stun', 'combat', 80, [RUNE.earth, RUNE.water, RUNE.soul]),
+  spell('charge', 'Charge', 'combat', 80, [RUNE.air, RUNE.fire, RUNE.blood]),
+  catalogSpell('Wind Surge'),
+  spell('teleother_falador', 'Teleother Falador', 'teleport', 82, [RUNE.law, RUNE.soul, RUNE.water]),
+  catalogSpell('Water Surge'),
+  spell('tele_block', 'Tele Block', 'combat', 85, [RUNE.chaos, RUNE.law, RUNE.death]),
+  spell('teleport_to_bounty_target', 'Teleport to Target', 'teleport', 85, [RUNE.law, RUNE.death, RUNE.chaos]),
+  spell('teleother_camelot', 'Teleother Camelot', 'teleport', 90, [RUNE.law, RUNE.soul]),
+  catalogSpell('Earth Surge'),
+  catalogSpell('Fire Surge'),
+];
+
 function spellPackBase(): string {
   return packSprite('spells');
 }
@@ -223,8 +331,8 @@ export const SPELLBOOKS: Record<SpellbookType, SpellbookDefinition> = {
     return {
       type: 'standard' as const,
       iconDir: `${spellPackBase()}/normal_spell`,
-      grid: [] as SpellSlot[],
-      available: false,
+      grid: STANDARD_GRID,
+      available: true,
     };
   },
   get lunar() {

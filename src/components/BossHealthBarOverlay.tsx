@@ -129,8 +129,9 @@ export const BossHealthBarOverlay: React.FC<BossHealthBarOverlayProps> = ({
   const shownHeight = compact ? BOSS_BAR_COMPACT_HEIGHT : PANEL_HEIGHT;
   if (!enabled || !targetNpc) return null;
 
-  const hp = Math.max(0, targetNpc.hp);
-  const maxHp = Math.max(1, targetNpc.maxHp);
+  const values = targetNpc.healthBarVitals ?? targetNpc;
+  const hp = Math.max(0, values.hp);
+  const maxHp = Math.max(1, values.maxHp);
   const ratio = Math.max(0, Math.min(1, hp / maxHp));
   const pct = ratio * 100;
 

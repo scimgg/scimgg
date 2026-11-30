@@ -16,6 +16,7 @@ describe('ITEM_WIELD_REQUIREMENTS', () => {
     expect(ITEM_WIELD_REQUIREMENTS[31106]).toEqual({ hitpoints: 90 }); // Confliction gauntlets
     expect(ITEM_WIELD_REQUIREMENTS[24422]).toEqual({ magic: 72, hitpoints: 50 }); // Nightmare staff (72 since 2022)
     expect(ITEM_WIELD_REQUIREMENTS[24425]).toEqual({ magic: 82, hitpoints: 50 }); // Eldritch: the orb raises it
+    expect(ITEM_WIELD_REQUIREMENTS[22323]).toEqual({ magic: 82 }); // Sanguinesti staff (raised from 75 in May 2022)
   });
 
   it('omits items with no wield requirement (rings, capes, gloves, books)', () => {

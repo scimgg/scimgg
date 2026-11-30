@@ -6663,138 +6663,6 @@
   },
   {
     "ids": [
-      4880
-    ],
-    "name": "Dharok's helm 100",
-    "version": "100",
-    "slot": "head"
-  },
-  {
-    "ids": [
-      4881
-    ],
-    "name": "Dharok's helm 75",
-    "version": "75",
-    "slot": "head"
-  },
-  {
-    "ids": [
-      4882
-    ],
-    "name": "Dharok's helm 50",
-    "version": "50",
-    "slot": "head"
-  },
-  {
-    "ids": [
-      4883
-    ],
-    "name": "Dharok's helm 25",
-    "version": "25",
-    "slot": "head"
-  },
-  {
-    "ids": [
-      4886
-    ],
-    "name": "Dharok's greataxe 100",
-    "version": "100",
-    "slot": "2h",
-    "category": "Axe"
-  },
-  {
-    "ids": [
-      4887
-    ],
-    "name": "Dharok's greataxe 75",
-    "version": "75",
-    "slot": "2h",
-    "category": "Axe"
-  },
-  {
-    "ids": [
-      4888
-    ],
-    "name": "Dharok's greataxe 50",
-    "version": "50",
-    "slot": "2h",
-    "category": "Axe"
-  },
-  {
-    "ids": [
-      4889
-    ],
-    "name": "Dharok's greataxe 25",
-    "version": "25",
-    "slot": "2h",
-    "category": "Axe"
-  },
-  {
-    "ids": [
-      4892
-    ],
-    "name": "Dharok's platebody 100",
-    "version": "100",
-    "slot": "body"
-  },
-  {
-    "ids": [
-      4893
-    ],
-    "name": "Dharok's platebody 75",
-    "version": "75",
-    "slot": "body"
-  },
-  {
-    "ids": [
-      4894
-    ],
-    "name": "Dharok's platebody 50",
-    "version": "50",
-    "slot": "body"
-  },
-  {
-    "ids": [
-      4895
-    ],
-    "name": "Dharok's platebody 25",
-    "version": "25",
-    "slot": "body"
-  },
-  {
-    "ids": [
-      4898
-    ],
-    "name": "Dharok's platelegs 100",
-    "version": "100",
-    "slot": "legs"
-  },
-  {
-    "ids": [
-      4899
-    ],
-    "name": "Dharok's platelegs 75",
-    "version": "75",
-    "slot": "legs"
-  },
-  {
-    "ids": [
-      4900
-    ],
-    "name": "Dharok's platelegs 50",
-    "version": "50",
-    "slot": "legs"
-  },
-  {
-    "ids": [
-      4901
-    ],
-    "name": "Dharok's platelegs 25",
-    "version": "25",
-    "slot": "legs"
-  },
-  {
-    "ids": [
       4904
     ],
     "name": "Guthan's helm 100",
@@ -34930,15 +34798,6 @@
   },
   {
     "ids": [
-      28919
-    ],
-    "name": "Tonalztics of Ralos (uncharged)",
-    "version": "Uncharged",
-    "slot": "weapon",
-    "category": "Thrown"
-  },
-  {
-    "ids": [
       28922
     ],
     "name": "Tonalztics of Ralos",
@@ -39805,5 +39664,66 @@
     ],
     "name": "Elemental amulet",
     "slot": "neck"
+  },
+  {
+    "ids": [
+      34681
+    ],
+    "name": "Ascension crossbows",
+    "slot": "2h",
+    "category": "Crossbow"
+  },
+  {
+    "ids": [
+      34684
+    ],
+    "name": "Ascension bolts",
+    "slot": "ammo"
+  },
+  {
+    "ids": [
+      34690
+    ],
+    "name": "Diamond ascension bolts",
+    "slot": "ammo"
+  },
+  {
+    "ids": [
+      34696
+    ],
+    "name": "Diamond ascension bolts (e)",
+    "slot": "ammo"
+  },
+  {
+    "ids": [
+      34702
+    ],
+    "name": "Onyx ascension bolts",
+    "slot": "ammo"
+  },
+  {
+    "ids": [
+      34708
+    ],
+    "name": "Onyx ascension bolts (e)",
+    "slot": "ammo"
+  },
+  {
+    "ids": [
+      34715
+    ],
+    "name": "Obligator",
+    "version": "Charged",
+    "slot": "2h",
+    "category": "Extending Chain Mace"
+  },
+  {
+    "ids": [
+      34725
+    ],
+    "name": "Zorya's tome",
+    "version": "Charged",
+    "slot": "2h",
+    "category": "Powered Book"
   }
 ]

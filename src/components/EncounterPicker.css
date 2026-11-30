@@ -186,6 +186,7 @@
   display: none;
 }
 .picker-detail {
+  position: relative;
   grid-column: 2;
   grid-row: 1 / span 2;
   display: flex;
@@ -258,6 +259,9 @@
   font:
     16px / 20px "RuneScape Plain 12",
     sans-serif;
+}
+.picker-hero-text:has(.encounter-credits) p {
+  margin-top: 4px;
 }
 .picker-hero-actions {
   margin-top: 12px;

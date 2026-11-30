@@ -70,7 +70,7 @@ encounter whose sets name no section draws no section heading. Names are data, n
   (`mechanicsConfigPerEncounter`), modifiers (`modifiersPerEncounter`) and starting hitpoints
   (`startingHpPerEncounter`), resolved as defaults -> variant's saved entry -> account toggles
   (`__player__`). Opening or closing a surface never resets anything. Practice aids (Infinite
-  Health, Infinite Special Attack, Auto-Prepot) are remembered like any other choice.
+  Health, Infinite Prayer, Infinite Special Attack, Auto-Prepot) are remembered like any other choice.
 - **Edits save at once** from the configurer, desktop and mobile Practice and the Inferno layout
   workbench.
 - **Modifiers** are saved per encounter kind as the whole selection: `{}` is "every modifier off",

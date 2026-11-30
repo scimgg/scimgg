@@ -6,6 +6,7 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AudioEngine, EventAudioPlayer, FrameSoundTracker } from '../../audio';
 import { CacheManager } from '../../cache/CacheManager';
 import { visibleInPractice } from '../../components/MechanicsSettings';
+import { runModifierSelection } from '../../components/ModifiersModal';
 import { prayerFlickTimeline } from '../../components/prayerFlickTimeline';
 import {
   clearResolvedArenaConfigs,
@@ -29,12 +30,15 @@ import { layoutFromPlacements, parseSpawnLayout, serializeSpawnLayout } from '..
 import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import { encounterModuleForKind } from '../../encounters/modules';
 import { encounterSetupStage } from '../../encounters/practiceChrome';
+import { encounterRegistry } from '../../encounters/registry';
 import * as engineFactory from '../../encounters/simulationEngineFactory';
 import { SolHereditEncounter } from '../../encounters/solHeredit/SolHereditEncounter';
 import type { SolHereditPublicState } from '../../encounters/solHeredit/snapshot';
 import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
 import { runSyntheticInput } from '../../input/inputProvenance';
 import { diffResumableState } from '../../replay/resumableState';
+import type { CacheInfo } from '../../rs/cache/CacheInfo';
+import { ObjType } from '../../rs/config/objtype/ObjType';
 import { enqueueEnginePendingHit } from '../../test/helpers/pendingHits';
 import { skipWithoutSetup } from '../../test/helpers/setupAssets';
 import { tickBus } from '../../tutorial/runtime/tickBus';
@@ -774,6 +778,55 @@ describe('useSimulationWiring focus suspension', () => {
 
   const actionTypes = (result: { current: ReturnType<typeof useSimulationWiring> }, tick: number) =>
     result.current.replay.exportReplayData().frames[tick]?.actions.map((action) => action.type);
+
+  it('records a quiver removal as unequipQuiverAmmo on the tick that empties the quiver', () => {
+    const { result, engine } = renderWithYama();
+    engine.setEquipment({ cape: 28951 });
+    engine.setCombatSupplies({ ...createEmptyCombatSupplies(), quiverAmmo: { id: 11212 } });
+    engine.setInventory(createEmptyInventory());
+
+    act(() => result.current.handleUnequipAmmo('quiver-ammo'));
+    advanceFrame(600);
+
+    expect(actionTypes(result, 1)).toEqual(['unequipQuiverAmmo']);
+    expect(engine.getCombatSupplies().quiverAmmo).toBeNull();
+    expect(engine.getState().inventory[0]).toEqual({ id: 11212 });
+  });
+
+  it('predicts a second quiver removal before the tick from the first, so no phantom stack can be equipped', () => {
+    params = { ...params, instantInventoryEnabled: true };
+    const { result, engine } = renderWithYama();
+    // Cape and ammunition wear positions, enough for the equip path to see an ammo item.
+    const wearPos: Record<number, number> = { 28951: 1, 11212: 13 };
+    engine.setObjTypeLoader({
+      load(id: number) {
+        if (wearPos[id] === undefined) throw new Error(`Unknown item ${id}`);
+        const obj = new ObjType(id, { name: 'test', game: 'oldschool', environment: 'test', revision: 1 } as CacheInfo);
+        obj.wearPos1 = wearPos[id];
+        return obj;
+      },
+      getCount: () => 2,
+      clearCache() {},
+    });
+    engine.setEquipment({ cape: 28951 });
+    engine.setCombatSupplies({ ...createEmptyCombatSupplies(), quiverAmmo: { id: 11212 } });
+    engine.setInventory(createEmptyInventory());
+
+    let equipped: ReturnType<typeof result.current.handleEquipFromInventory> | undefined;
+    act(() => {
+      result.current.handleUnequipAmmo('quiver-ammo');
+      // The quiver is already predicted empty, so this predicts nothing into slot 1...
+      result.current.handleUnequipAmmo('quiver-ammo');
+      // ...and slot 1 holds nothing to equip.
+      equipped = result.current.handleEquipFromInventory(1);
+    });
+    expect(equipped).toBeNull();
+    advanceFrame(600);
+
+    expect(actionTypes(result, 1)).toEqual(['unequipQuiverAmmo', 'unequipQuiverAmmo']);
+    expect(engine.getState().inventory.slice(0, 2)).toEqual([{ id: 11212 }, null]);
+    expect(engine.getCombatSupplies()).toMatchObject({ quiverAmmo: null, equippedAmmo: null });
+  });
 
   it('freezes the tick during a tutorial hold and finishes it, with inputs from the resume, afterwards', () => {
     const { result, engine } = renderWithYama();
@@ -5345,7 +5398,7 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
 
   it('restarts an untouched direct Sol start on wave 1 with no modifiers and its fixed first offer', () => {
     const run = renderColosseum(12);
-    expect(run.runModifiers().live).toEqual({ modifiers: { blasphemy: 3 } });
+    expect(run.runModifiers().live).toEqual({ modifiers: { blasphemy: 3 }, modifiersFollowSetup: true });
     const entered = run.current().wiring.engine;
     run.setWave(1);
     nowMs = 1000;
@@ -5353,10 +5406,11 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
     // A fresh engine, as an entry would build it, started and recorded once.
     expect(run.current().wiring.engine).not.toBe(entered);
     expect(run.startRun).toHaveBeenCalledOnce();
+    const followed = { modifiersFollowSetup: true };
     expect(run.runModifiers()).toEqual({
-      live: undefined,
-      recorded: undefined,
-      rebuilt: undefined,
+      live: followed,
+      recorded: followed,
+      rebuilt: followed,
       inForce: {},
       rebuiltInForce: {},
     });
@@ -5375,6 +5429,62 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
     advanceFrame(1600);
     expect(run.current().wiring.engine.currentTick).toBe(1);
     expect(entered.currentTick).toBe(0);
+  });
+
+  it("gives an untouched run the new start wave's default on a tick-zero edit, without a restart, as recorded", () => {
+    const run = renderColosseum(12);
+    const entered = run.current().wiring.engine;
+    expect(snapshotState(entered).modifiers).toEqual({ blasphemy: 3 });
+    run.setWave(1);
+    // The same engine and recording, its opening rebuilt: a fresh wave-1 entry's set and choice.
+    expect(run.current().wiring.engine).toBe(entered);
+    expect(entered.currentTick).toBe(0);
+    expect(snapshotState(entered).modifiers).toEqual({});
+    expect(run.offer()).toMatchObject({
+      wave: 1,
+      options: [
+        { id: 'blasphemy', tier: 1 },
+        { id: 'relentless', tier: 1 },
+        { id: 'frailty', tier: 1 },
+      ],
+    });
+    for (let frame = 1; entered.currentTick < 2 && frame <= 20; frame++) advanceFrame(frame * 600);
+    expect(entered.currentTick).toBe(2);
+    // Take Over re-applies the edit from the recording and plays the same run.
+    const { runConfig, frames } = run.current().wiring.replay.exportReplayData();
+    if (!runConfig) expect.fail('Expected a recorded run');
+    expect(runConfig.bootstrap?.encounterConfig).toEqual({ modifiers: { blasphemy: 3 }, modifiersFollowSetup: true });
+    const rebuilt = engineFactory.reconstructReplayPrefix(runConfig, frames, frames.length - 1, null);
+    if (!rebuilt) expect.fail('Expected the recording to rebuild');
+    expect(rebuilt.currentTick).toBe(entered.currentTick);
+    expect(snapshotState(rebuilt)).toEqual(snapshotState(entered));
+  });
+
+  it("opens the Modifiers picker on a tick-zero edit's set, and its unchanged Restart keeps following the setup", () => {
+    const definitions = encounterRegistry.getDescriptorForKind(KIND)?.modifiers;
+    /** The picker's Restart, opened on the running fight's set as App opens it and submitted as shown. */
+    const pickerRestart = (run: ReturnType<typeof renderColosseum>) => {
+      const shown = runModifierSelection(run.current().wiring.engine, definitions);
+      act(() => run.current().manager.enterEncounter(KIND, undefined, { modifiers: shown }));
+      return shown;
+    };
+    const automatic = renderColosseum(12);
+    automatic.setWave(1);
+    expect(pickerRestart(automatic)).toEqual({});
+    expect(automatic.current().manager.getSavedSetup(KIND).modifiersSaved).toBe(false);
+    expect(automatic.runModifiers()).toMatchObject({ live: { modifiersFollowSetup: true }, inForce: {} });
+    expect(automatic.offer()?.options).toContainEqual({ id: 'blasphemy', tier: 1 });
+    cleanup();
+
+    // A saved set, all off included, is the player's: the edit keeps it, and so does the Restart.
+    for (const saved of [{}, { blasphemy: 3 }] as EncounterModifierSelection[]) {
+      const explicit = renderColosseum(12, saved);
+      explicit.setWave(1);
+      expect(pickerRestart(explicit)).toEqual(saved);
+      expect(explicit.current().manager.getSavedSetup(KIND)).toMatchObject({ modifiers: saved, modifiersSaved: true });
+      expect(explicit.runModifiers().live).toEqual(Object.keys(saved).length > 0 ? { modifiers: saved } : undefined);
+      cleanup();
+    }
   });
 
   it('counts down only a direct Sol start, on entry and on every restart; a wave start opens on its choice', () => {
@@ -5470,14 +5580,15 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
 
   it('restarts an untouched wave 1 start as the direct Sol fight with Blasphemy III', () => {
     const run = renderColosseum(1);
-    expect(run.runModifiers().live).toBeUndefined();
+    expect(run.runModifiers().live).toEqual({ modifiersFollowSetup: true });
     run.setWave(12);
     run.restart();
     expect(run.startRun).toHaveBeenCalledOnce();
+    const followed = { modifiers: { blasphemy: 3 }, modifiersFollowSetup: true };
     expect(run.runModifiers()).toEqual({
-      live: { modifiers: { blasphemy: 3 } },
-      recorded: { modifiers: { blasphemy: 3 } },
-      rebuilt: { modifiers: { blasphemy: 3 } },
+      live: followed,
+      recorded: followed,
+      rebuilt: followed,
       inForce: { blasphemy: 3 },
       rebuiltInForce: { blasphemy: 3 },
     });

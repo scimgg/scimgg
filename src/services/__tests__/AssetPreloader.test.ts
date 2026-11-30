@@ -12,6 +12,7 @@ import { STATUS_BAR_PRAYER_ICON } from '../../components/GamePanel/StatusBars';
 import {
   calculateSpellbookLayout,
   getSpellIconPath,
+  isSpellSlotEnabled,
   SPELLBOOKS,
 } from '../../components/GamePanel/spellbookFilterUtils';
 import { entryFrameStylesheetSprites } from '../../components/MobileEntry';
@@ -130,7 +131,8 @@ describe('collectLocalAssetPaths', () => {
 
   // The spellbook renders at 24px classically and 40px in the resized filtering view; the autocast
   // picker uses the large variant too. Asserting through `getSpellIconPath` — the same resolver the
-  // components call — means a new layout size cannot start rendering icons nobody preloaded.
+  // components call — means a new layout size cannot start rendering icons nobody preloaded. A spell
+  // the simulator does not implement is only ever drawn disabled, so its enabled icon is not needed.
   it('covers every spell icon variant the spellbook can render', () => {
     const paths = new Set(collectLocalAssetPaths());
 
@@ -147,7 +149,7 @@ describe('collectLocalAssetPaths', () => {
     for (const spellbook of Object.values(SPELLBOOKS)) {
       for (const spell of spellbook.grid) {
         for (const size of sizes) {
-          for (const available of [true, false]) {
+          for (const available of isSpellSlotEnabled(spell) ? [true, false] : [false]) {
             const path = getSpellIconPath(spellbook.iconDir, spell.icon, size, available);
             if (!paths.has(path)) missing.push(path);
           }
@@ -160,7 +162,7 @@ describe('collectLocalAssetPaths', () => {
   });
 
   // The combat tab's autocast slot (small) and the autocast picker (large) draw from the spell
-  // catalog, not a book grid. The standard book has no grid at all, so nothing else covers it.
+  // catalog, not a book grid, so a book without a grid is covered here too.
   it('covers every autocast spell icon, in the combat tab and the picker', () => {
     const paths = new Set(collectLocalAssetPaths());
     const missing: string[] = [];

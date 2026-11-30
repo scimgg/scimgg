@@ -3,14 +3,20 @@ import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '
 import type { EncounterModifierSelection } from '../../../core/encounters/encounterFactory';
 import { isSolHereditSnapshot } from '../../../core/encounters/snapshot';
 import type { EngineRunConfig } from '../../../core/engineRunConfig';
+import { ReplayRecorder } from '../../../core/ReplayRecorder';
 import type { SimulationEngine } from '../../../core/SimulationEngine';
-import { SOL_ACTOR_ID } from '../../../npcs/colosseum/constants';
+import { BEAM_CRYSTAL_ACTOR_PREFIX, SOL_ACTOR_ID } from '../../../npcs/colosseum/constants';
 import { diffResumableState } from '../../../replay/resumableState';
 import { createEmptyCombatSupplies } from '../../../types/encounterLoadout';
 import { createEmptyInventory } from '../../../types/inventory';
 import { createDefaultStats } from '../../../types/playerState';
+import { COLOSSEUM_FIRST_OFFERS } from '../../colosseum/modifiers/offers';
 import { colosseumRunState } from '../../colosseum/waves/snapshot';
-import { createSimulationEngineForNewRun, createSimulationEngineFromRunConfig } from '../../simulationEngineFactory';
+import {
+  createSimulationEngineForNewRun,
+  createSimulationEngineFromRunConfig,
+  reconstructReplayPrefix,
+} from '../../simulationEngineFactory';
 import { SOL_PLAYER_START } from '../constants';
 import { COLOSSEUM_START_WAVE_KEY } from '../controls';
 
@@ -108,5 +114,96 @@ describe('a tick-zero reset with a recorded run across the start stages', () => 
     expect(diffResumableState(expected.getState(), engine.getState())).toEqual([]);
     expectSameRun(expected, engine, 12);
     expect(engine.getState().npcs.some((npc) => npc.id === SOL_ACTOR_ID)).toBe(false);
+  });
+});
+
+describe('a tick-zero start-wave edit of an installed opening', () => {
+  const setStartWave = (engine: SimulationEngine, wave: string) =>
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [COLOSSEUM_START_WAVE_KEY]: wave });
+  /** A preset that puts Sol into a phase with crystals (Jump to phase), applied as Practice applies it. */
+  const halfHpPreset = (engine: SimulationEngine) => {
+    const sol = engine.getState().npcs.find((npc) => npc.id === SOL_ACTOR_ID);
+    if (!sol) throw new TypeError('Expected Sol');
+    return { type: 'applyBossHpPreset', hp: Math.floor(sol.maxHp / 2) } as const;
+  };
+
+  it("rebuilds it completely: a preset's crystals leave with Sol, and the recording rebuilds the same run", () => {
+    const engine = newRun('12');
+    const recorder = new ReplayRecorder();
+    recorder.startRun(engine.getRunConfig());
+    recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), []);
+    const preset = halfHpPreset(engine);
+    recorder.recordAction(preset);
+    engine.applyAction(preset);
+    expect(engine.getState().npcs.filter((npc) => npc.id.startsWith(BEAM_CRYSTAL_ACTOR_PREFIX)).length).toBeGreaterThan(
+      0,
+    );
+
+    setStartWave(engine, '1');
+
+    expect(engine.getState().npcs).toEqual([]);
+    // Exactly the opening a fresh wave-1 start of this run opens on.
+    const { engine: fresh } = reference(engine.getRunConfig());
+    expect(diffResumableState(fresh.getState(), engine.getState())).toEqual([]);
+    for (let tick = 1; tick <= 3; tick++) {
+      engine.advanceTick(engine.getState().playerPosition);
+      recorder.recordFrame(tick, engine.getState().playerPosition, engine.getState(), engine.getLastTickEvents());
+    }
+    // Take Over applies frame 1's setup before its preset, which then finds no boss.
+    const { runConfig, frames } = recorder.exportData();
+    if (!runConfig) throw new TypeError('Expected a recorded run');
+    const rebuilt = reconstructReplayPrefix(runConfig, frames, 3, null);
+    if (!rebuilt) throw new TypeError('Expected the recording to rebuild');
+    expect(diffResumableState(engine.getState(), rebuilt.getState())).toEqual([]);
+  });
+
+  it('opens a fresh Sol again after an edit away and back, whatever was done to the first', () => {
+    const engine = newRun('12');
+    engine.applyAction(halfHpPreset(engine));
+    setStartWave(engine, '4');
+    setStartWave(engine, '12');
+    const { engine: fresh } = reference(engine.getRunConfig());
+    expect(diffResumableState(fresh.getState(), engine.getState())).toEqual([]);
+    expect(engine.getState().npcs.map((npc) => npc.id)).toEqual([SOL_ACTOR_ID]);
+    expectSameRun(fresh, engine, 12);
+  });
+});
+
+describe("a tick-zero start-wave edit of a run's modifier set", () => {
+  function newSetRun(startWave: string, options: Record<string, unknown>) {
+    return createSimulationEngineForNewRun({
+      encounterConfig: { kind: 'sol_heredit', mechanics: { [COLOSSEUM_START_WAVE_KEY]: startWave }, options },
+      enableIntro: false,
+      stats: createDefaultStats(),
+      inventory: createEmptyInventory(),
+      equipment: {},
+      combatSupplies: createEmptyCombatSupplies(),
+      attackStylePerCategory: {},
+      combatSeed: 0x5eed,
+    });
+  }
+  const state = (engine: SimulationEngine) => {
+    const snapshot = engine.getEncounterSnapshot();
+    if (!isSolHereditSnapshot(snapshot)) throw new TypeError('Not a Sol Heredit run');
+    return snapshot.state;
+  };
+
+  it("takes the new start wave's default for a set that follows it, as a fresh entry would", () => {
+    const engine = newSetRun('12', { modifiers: { blasphemy: 3 }, modifiersFollowSetup: true });
+    expect(state(engine).modifiers).toEqual({ blasphemy: 3 });
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [COLOSSEUM_START_WAVE_KEY]: '1' });
+    expect(state(engine).modifiers).toEqual({});
+    expect(colosseumRunState(state(engine))).toMatchObject({ picks: [], offer: { options: COLOSSEUM_FIRST_OFFERS } });
+    const entered = newSetRun('1', { modifiersFollowSetup: true });
+    expect(colosseumRunState(state(engine)).offer).toEqual(colosseumRunState(state(entered)).offer);
+    // Back to the direct start: its default again, in force from tick 0.
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [COLOSSEUM_START_WAVE_KEY]: '12' });
+    expect(state(engine).modifiers).toEqual({ blasphemy: 3 });
+  });
+
+  it.each([{}, { blasphemy: 3 }, { doom: 2 }])('keeps an explicit set (%o) unchanged', (set) => {
+    const engine = newSetRun('12', Object.keys(set).length > 0 ? { modifiers: set } : {});
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [COLOSSEUM_START_WAVE_KEY]: '1' });
+    expect(colosseumRunState(state(engine)).picks.map(({ id, tier }) => [id, tier])).toEqual(Object.entries(set));
   });
 });

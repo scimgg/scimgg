@@ -7,7 +7,8 @@ import type {
   SceneObjectSpec,
 } from '../../render/graphics/sceneObjectTypes';
 import { LocModelType } from '../../rs/config/loctype/LocModelType';
-import type { SimulationState } from '../../types/simulation';
+import type { Coordinate, SimulationState } from '../../types/simulation';
+import { COLOSSEUM_MOLTEN_POOL_LOC_ID } from '../colosseum/modifiers/moltenPools';
 import { SOL_BOUNDARY_WARRIORS } from './arenaBoundary';
 
 /**
@@ -20,6 +21,13 @@ export const MOLTEN_SAND_DESPAWN_SEQ_ID = 10814;
 const IDENTITY = () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 /**
+ * The captures turn pools 0-3 at random (Sol's sand, and capture A's 50743 pools). Deriving it from the
+ * tile keeps a pool looking the same every frame and breaks up the tiling without spending encounter
+ * RNG on something purely cosmetic.
+ */
+const poolRotation = ([x, y]: Readonly<Coordinate>) => Math.abs(x * 3 + y * 7) % 4;
+
+/**
  * Draws each molten-sand pool as the game's own `colosseum_holy_fire` LOC.
  *
  * Both captures place a real LOC on every burned tile (a loc placement record for `colosseum_holy_fire`)
@@ -27,9 +35,8 @@ const IDENTITY = () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 
  * them are replaced by an invisible LOC at death+2 (K:4223, 29 pools). That makes the pools persistent scene objects driven by encounter state
  * rather than one-shot effects, which is exactly what this path is for.
  *
- * The capture varies pool rotation between 0 and 3. Deriving it from the tile keeps a given pool
- * looking the same every frame while still breaking up the tiling, without spending encounter RNG
- * on something purely cosmetic.
+ * The Colosseum modifiers' own pools (`colosseum_molten_pool_1`, Volatility III and Reentry) are drawn
+ * the same way from `moltenPoolTiles`, for the waves and Sol's fight alike.
  */
 export class SolHereditSceneObjectController implements SceneObjectController<SimulationState, SceneObjectLocData> {
   private readonly boundary = SOL_BOUNDARY_WARRIORS.map((placement) => {
@@ -85,7 +92,7 @@ export class SolHereditSceneObjectController implements SceneObjectController<Si
           kind: 'loc',
           locId: MOLTEN_SAND_LOC_ID,
           modelType: LocModelType.NORMAL,
-          rotation: Math.abs(x * 3 + y * 7) % 4,
+          rotation: poolRotation([x, y]),
           seqId,
           localX: x,
           localY: y,
@@ -93,6 +100,28 @@ export class SolHereditSceneObjectController implements SceneObjectController<Si
         },
       } satisfies SceneObjectSpec<SceneObjectLocData>;
     });
-    return fenced ? [...this.boundary, ...pools] : pools;
+    // The modifiers' pools (Volatility III, Reentry), in waves and Sol's fight; they have no despawn here.
+    const modifierPools = (snapshot.state.moltenPoolTiles ?? []).map(([x, y]) => {
+      const id = `colosseum-pool-${x}-${y}`;
+      return {
+        id,
+        meshId: id,
+        materialId: 'osrs-npc',
+        modelMatrix: IDENTITY(),
+        lifecycle: { kind: 'sync' },
+        classification: 'groundDecal',
+        style: { depthBias: FLOOR_EFFECT_DEPTH_BIAS },
+        data: {
+          kind: 'loc',
+          locId: COLOSSEUM_MOLTEN_POOL_LOC_ID,
+          modelType: LocModelType.NORMAL,
+          rotation: poolRotation([x, y]),
+          seqId: -1,
+          localX: x,
+          localY: y,
+        },
+      } satisfies SceneObjectSpec<SceneObjectLocData>;
+    });
+    return fenced ? [...this.boundary, ...pools, ...modifierPools] : [...pools, ...modifierPools];
   }
 }

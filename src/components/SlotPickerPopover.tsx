@@ -377,7 +377,7 @@ export const SlotPickerPopover: React.FC<SlotPickerPopoverProps> = ({
 
   /**
    * Counted only when the query came up empty, because the note it feeds answers one question:
-   * the game has a blade of saeldor, so why does this say there is no such thing. A full list
+   * the game has a rune scimitar, so why does this say there is no such thing. A full list
    * has already answered it.
    */
   const hiddenUnverified =

@@ -1,7 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MOLTEN_SAND_DESPAWN_SEQ_ID } from '../../../encounters/solHeredit/SolHereditSceneObjectController';
+import { SimulationEngine } from '../../../core/SimulationEngine';
+import { COLOSSEUM_MOLTEN_POOL_LOC_ID } from '../../../encounters/colosseum/modifiers/moltenPools';
+import { SolHereditEncounter } from '../../../encounters/solHeredit/SolHereditEncounter';
+import {
+  MOLTEN_SAND_DESPAWN_SEQ_ID,
+  SolHereditSceneObjectController,
+} from '../../../encounters/solHeredit/SolHereditSceneObjectController';
 import { MOLTEN_SAND_LOC_ID } from '../../../npcs/colosseum/constants';
 import { sha256File } from '../../../test/helpers/cacheFixtures';
 import { compareWithGolden, type DrawGoldenFile, firstDrawDifference } from '../../../test/helpers/meshDrawStream';
@@ -10,6 +16,7 @@ import {
   REAL_CACHE_TEST_TIMEOUT_MS,
   skipWithoutRealCache,
 } from '../../../test/helpers/real-cache';
+import type { SimulationState } from '../../../types/simulation';
 import type { NpcMesh3DCommand, RenderQueue } from '../../core/commands';
 import { type SceneObjectLocData, type SceneObjectLocModelLoader, SceneObjectRenderer } from '../SceneObjectRenderer';
 import type { SceneObjectSpec } from '../sceneObjectTypes';
@@ -293,6 +300,31 @@ function isExpectedSandPoolDifference(scenario: string, goldenMeshId: string, cu
   );
 }
 const EXPECTED_SAND_POOL_DIFFERENCES = 30;
+
+describe.skipIf(skipWithoutRealCache())("the Colosseum modifiers' molten pool on the real cache", () => {
+  it('draws colosseum_molten_pool_1 (50743) as the controller places it', async () => {
+    const { loader } = await loadFixture();
+    expect(loader.loadLocType?.(COLOSSEUM_MOLTEN_POOL_LOC_ID)).toBeDefined();
+    const initial = new SimulationEngine({ encounter: new SolHereditEncounter(7), combatSeed: 1 }).getState();
+    if (initial.encounter.kind !== 'sol_heredit') throw new Error('Expected a Sol snapshot');
+    const state: SimulationState = {
+      ...initial,
+      encounter: { ...initial.encounter, state: { ...initial.encounter.state, moltenPoolTiles: [[30, 33]] } },
+    };
+    const specs = new SolHereditSceneObjectController()
+      .update({ currentTick: 1, interpolatedTick: 1, state, terrainHeights: null })
+      .filter((spec) => spec.id.startsWith('colosseum-pool-'));
+    expect(specs).toHaveLength(1);
+    const draws = recordDrawStream(
+      new SceneObjectRenderer(loader),
+      { name: 'pool', steps: [{ kind: 'frame', tick: 1, interpolatedTick: 1, specs }] },
+      'own',
+    );
+    expect(draws.length).toBeGreaterThan(0);
+    // The renderer bakes this loc per placement, under the spec's own id.
+    expect(draws.every((draw) => draw.meshId.startsWith('colosseum-pool-30-33-frame-'))).toBe(true);
+  }, 120_000);
+});
 
 describe.skipIf(skipWithoutRealCache())('SceneObjectRenderer matches the pinned draws', () => {
   it(

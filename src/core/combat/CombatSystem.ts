@@ -5,7 +5,7 @@ import { clearBurnStacks, clearNpcPoison, type NpcActor } from '../actors/NpcAct
 import type { PlayerActor } from '../actors/PlayerActor';
 import type { ActorId, DamageType } from '../actors/types';
 import type { TickEvents } from '../events/TickEvents';
-import type { AttackKind, GameEvent, HitsplatType, RicochetFlight } from '../events/types';
+import type { AttackKind, GameEvent, HitsplatType, RicochetFlight, WeaponMotion } from '../events/types';
 import {
   canNpcActThisTurn,
   canReceiveKillTickSpell,
@@ -29,11 +29,17 @@ import {
   resolveDamage,
 } from './damageCalculation';
 import { applyElysianDamageMitigation, ELYSIAN_SPIRIT_SHIELD_ID } from './elysian';
+import { applyNpcHealing } from './npcHealing';
 import { advanceNpcPoison } from './npcPoison';
 import { type EquipmentHitEffectsSnapshot, resolveEquipmentHitEffects } from './player/equipmentHitEffects';
 import { endPowerOfDeathOnDamage, powerOfDeathMeleeMultiplier } from './player/specialAttacks/instantSpecial';
-import { appliesOnAccurateHit, applySpecialAttackEffects } from './player/specialAttacks/postHitEffects';
+import {
+  appliesOnAccurateHit,
+  applySpecialAttackEffects,
+  isStatDrainEffect,
+} from './player/specialAttacks/postHitEffects';
 import type { OnKillEffect, SpecialAttackEffect } from './player/specialAttacks/types';
+import { scalePlayerHitDamage } from './playerHitApplication';
 import { notifyNpcOfPlayerAttack } from './retaliation';
 
 /** No encounter multipliers in force. See {@link PendingHitDamageMultipliers}. */
@@ -144,6 +150,8 @@ export interface AttackResolution {
   damageCap?: 'target-hp' | 'none';
   /** Presentation only: the hops a ricocheting shot flies. Their hits are separate requests. */
   ricochets?: readonly RicochetFlight[];
+  /** Presentation only: which of the weapon's swings this is (`WeaponMotion`). */
+  weaponMotion?: WeaponMotion;
   /**
    * See {@link SourceDeathPolicy}. Production NPC requests always set it (`NpcAttackRequest`
    * requires it). Absent, a player attack persists and an NPC attack cancels, which is how every
@@ -174,6 +182,19 @@ export interface DamageAppliedInfo {
   sourceNpcTypeId?: number;
 }
 
+/** A player hit landing on an NPC, as `EncounterEngineRules.resolveTargetHitDamage` sees it. */
+export interface TargetHitParams {
+  readonly target: Readonly<NpcActor>;
+  readonly style: DamageType;
+  readonly attackKind: AttackKind;
+  readonly damage: number;
+  readonly accurate: boolean;
+}
+
+export type TargetHitResolution =
+  | { readonly kind: 'damage'; readonly damage: number; readonly blockStatDrains?: boolean }
+  | { readonly kind: 'heal'; readonly amount: number };
+
 export interface CombatBridge {
   events: TickEvents;
   infiniteHealth?: boolean;
@@ -181,6 +202,8 @@ export interface CombatBridge {
   incomingDamageMultiplier?: number;
   outgoingDamageMultiplier?: number;
   specDamageMultiplier?: number;
+  /** The encounter's `EncounterEngineRules.resolveTargetHitDamage`, bound to its context. */
+  resolveTargetHitDamage?(hit: TargetHitParams): TargetHitResolution;
   getAttackSpeed?(attacker: ActorBase): number;
   resolveAttack?(world: WorldState, attacker: ActorBase, target: ActorBase): Partial<AttackResolution>;
   onDamageApplied?(info: DamageAppliedInfo): void;
@@ -517,6 +540,7 @@ export class CombatSystem {
         ammoId: attack.ammoId,
         ammoSource: attack.ammoSource,
         ...(attack.ricochets === undefined ? {} : { ricochets: attack.ricochets }),
+        ...(attack.weaponMotion === undefined ? {} : { weaponMotion: attack.weaponMotion }),
       };
       bridge.events.emit(attackStartedEvent);
       bridge.onAttackStarted?.();
@@ -993,6 +1017,7 @@ export class CombatSystem {
       damageBonusPercent: override.damageBonusPercent,
       damageCap: override.damageCap,
       ricochets: override.ricochets,
+      weaponMotion: override.weaponMotion,
       sourceDeathPolicy: override.sourceDeathPolicy,
     };
   }
@@ -1027,16 +1052,33 @@ export class CombatSystem {
     if (attack.damageBonusPercent) {
       baseDamage += Math.floor((baseDamage * attack.damageBonusPercent) / 100);
     }
-    if (damageMode === 'standard' && bridge.outgoingDamageMultiplier !== undefined && source.kind === 'player') {
-      baseDamage = Math.max(0, Math.floor(baseDamage * bridge.outgoingDamageMultiplier));
+    if (damageMode === 'standard' && source.kind === 'player') {
+      baseDamage = scalePlayerHitDamage(baseDamage, {
+        outgoingDamageMultiplier: bridge.outgoingDamageMultiplier ?? 1,
+        specialAttackDamageMultiplier: attack.usingSpecialAttack ? (bridge.specDamageMultiplier ?? 1) : 1,
+      });
     }
+
+    let blockStatDrains = false;
     if (
       damageMode === 'standard' &&
-      bridge.specDamageMultiplier !== undefined &&
-      attack.usingSpecialAttack &&
-      source.kind === 'player'
+      this.isPlayerActor(source) &&
+      this.isNpcActor(target) &&
+      bridge.resolveTargetHitDamage
     ) {
-      baseDamage = Math.max(0, Math.floor(baseDamage * bridge.specDamageMultiplier));
+      const targetHit = bridge.resolveTargetHitDamage({
+        target,
+        style: attack.style,
+        attackKind: attack.attackKind,
+        damage: baseDamage,
+        accurate: attack.accuracySucceeded,
+      });
+      if (targetHit.kind === 'heal') {
+        this.applyHealingImpact(world, source, target, attack, bridge, targetHit.amount);
+        return;
+      }
+      baseDamage = this.normalizeNonNegativeInt(targetHit.damage);
+      blockStatDrains = targetHit.blockStatDrains === true;
     }
     const damageApplied = this.applyDamage(
       source,
@@ -1089,12 +1131,13 @@ export class CombatSystem {
       // runs before `outgoingDamageMultiplier`, so a damping encounter can floor a landed hit to 0.
       // Shadow's drain and Ice's freeze key off the hit landing; everything else, Smoke's poison
       // included, still wants real damage. See {@link appliesOnAccurateHit}.
-      const eligible =
+      const landed =
         damageApplied.effectiveDamage > 0
           ? attack.postHitEffects
           : attack.accuracySucceeded
             ? attack.postHitEffects.filter(appliesOnAccurateHit)
             : [];
+      const eligible = blockStatDrains ? landed.filter((effect) => !isStatDrainEffect(effect)) : landed;
       if (eligible.length > 0) {
         applySpecialAttackEffects(source, target, damageApplied.effectiveDamage, eligible, world.tick);
       }
@@ -1187,6 +1230,54 @@ export class CombatSystem {
       hpAfter: target.vitals.hp,
       expectedHit: attack.expectedHit,
       ...(this.isNpcActor(source) ? { sourceNpcTypeId: source.npcTypeId } : {}),
+    });
+  }
+
+  /**
+   * A player hit the target absorbs as healing (`EncounterEngineRules.resolveTargetHitDamage`): it
+   * heals the target instead of damaging it, showing a block splat when that heals nothing, and is
+   * reported as a 0-damage hit. Like a zero impact it has no further effect.
+   */
+  private applyHealingImpact(
+    world: WorldState,
+    source: PlayerActor,
+    target: NpcActor,
+    attack: AttackResolution,
+    bridge: CombatBridge,
+    amount: number,
+  ): void {
+    const hpBefore = target.vitals.hp;
+    bridge.events.setTick(world.tick);
+    bridge.events.emit({
+      type: 'hit_applied',
+      targetId: target.id,
+      targetPosition: [...target.position] as Coordinate,
+      damage: 0,
+      blocked: true,
+      attackKind: attack.attackKind,
+      prayedCorrectly: null,
+      accurate: attack.accuracySucceeded,
+    } satisfies TickEventPayload<'hit_applied'>);
+    if (applyNpcHealing(target, this.normalizeNonNegativeInt(amount), bridge.events) === 0) {
+      bridge.events.emit({
+        type: 'hitsplat_spawned',
+        targetId: target.id,
+        amount: 0,
+        hitsplatType: 'block',
+      } satisfies TickEventPayload<'hitsplat_spawned'>);
+    }
+    bridge.onDamageApplied?.({
+      tick: world.tick,
+      sourceId: source.id,
+      targetId: target.id,
+      attackType: attack.style,
+      baseDamage: 0,
+      effectiveDamage: 0,
+      activePrayer: null,
+      prayedCorrectly: null,
+      hpBefore,
+      hpAfter: target.vitals.hp,
+      expectedHit: attack.expectedHit,
     });
   }
 
@@ -1305,6 +1396,7 @@ export class CombatSystem {
         target.vitals.hp = 0;
       }
     }
+    if (effectiveDamage > 0 && this.isNpcActor(target)) target.lastDamagedBy = source.id;
 
     const prayedCorrectly = attackType === 'typeless' ? null : this.didPrayCorrectly(attackType, activePrayer);
 

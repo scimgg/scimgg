@@ -79,6 +79,8 @@ export interface EncounterRenderConfig {
    * for them to settle before presenting a 3D replay frame.
    */
   spotAnimIds?: readonly number[];
+  /** Models and sequences loaded directly by the encounter's scene, for cache trimming. */
+  animatedModels?: readonly { readonly modelId: number; readonly sequenceIds: readonly number[] }[];
   /**
    * The origin map square (`map[x]_[y]` in the OSRS cache) the terrain mesh is built around.
    * Copied from the core descriptor by {@link getEncounterRenderConfig} so SceneCompositor stays

@@ -5,6 +5,7 @@ import {
   type EncounterModifierSelection,
   filterModifierSelection,
 } from '../core/encounters/encounterFactory';
+import type { SimulationEngine } from '../core/SimulationEngine';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { ModifierGrid } from './ModifierSelector';
 import { useBackdropDismiss } from './ui/backdropDismiss';
@@ -15,15 +16,18 @@ import { CloseButton } from './ui/CloseButton';
 import { useCenteredModalSnap } from './ui/useCenteredModalSnap';
 
 /**
- * The modifiers the running fight was started with, from its engine's run config
- * (`bootstrap.encounterConfig`): what a restart from the picker would otherwise lose. A run started
- * with every modifier off carries no encounter config at all, which reads as none.
+ * The running fight's modifier selection, what a restart from the picker would otherwise lose: the
+ * encounter's as it stands where it keeps one (a Fortis Colosseum set a tick-zero start-wave edit
+ * replaced), else the one the run was built with (`bootstrap.encounterConfig`). A run started with
+ * every modifier off carries no encounter config at all, which reads as none.
  */
 export function runModifierSelection(
-  encounterConfig: Readonly<Record<string, unknown>> | undefined,
+  engine: Pick<SimulationEngine, 'getConfiguredModifiers' | 'getRunConfig'>,
   definitions: readonly EncounterModifierDefinition[] | undefined,
 ): EncounterModifierSelection {
-  const raw = encounterConfig?.modifiers;
+  const live = engine.getConfiguredModifiers();
+  if (live) return filterModifierSelection(definitions, live);
+  const raw = engine.getRunConfig().bootstrap?.encounterConfig?.modifiers;
   const selection = raw !== null && typeof raw === 'object' ? (raw as EncounterModifierSelection) : {};
   return filterModifierSelection(definitions, selection);
 }

@@ -222,6 +222,7 @@ describe('UiHarnessApp', () => {
         'Myopia III',
         'Quartet I',
         'Red Flag I',
+        'Reentry III',
         'Relentless III',
         'Solarflare III',
         'Totemic I',

@@ -192,6 +192,9 @@ export const EQUIPMENT_COMBAT_FAMILIES: readonly EquipmentCombatFamily[] = [
   // https://oldschool.runescape.wiki/w/Dragon_claws_(or) and /w/Dragon_warhammer_(or)
   { baseId: 13652, variantIds: [26708, 28039] },
   { baseId: 13576, variantIds: [26710, 28035] },
+  // https://oldschool.runescape.wiki/w/Dragon_halberd_(cr) (rev 15191324): "a cosmetic variant of the
+  // dragon halberd with a Bounty hunter ornament kit"; its cache stats equal 3204's.
+  { baseId: 3204, variantIds: [28049] },
   // Cache-only proposed cosmetics: exact pages, not blanket beta-ID inheritance.
   // https://oldschool.runescape.wiki/w/Armadyl_helmet_(or), /w/Bandos_armour_ornament_kit,
   // https://oldschool.runescape.wiki/w/Dagon%27hai_robes_ornament_kit

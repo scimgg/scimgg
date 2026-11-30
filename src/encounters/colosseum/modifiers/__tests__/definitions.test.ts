@@ -17,7 +17,7 @@ it('catalogs all fourteen in-game modifiers in cache key order with their tier c
   expect(single).toEqual(['quartet', 'totemic', 'dynamicDuo', 'redFlag']);
 });
 
-it('offers the run setup its twelve simulated modifiers, without Mantimayhem or Reentry', () => {
+it('offers the run setup its thirteen simulated modifiers, without Mantimayhem', () => {
   expect(SOL_HEREDIT_MODIFIERS.map(({ id }) => id)).toEqual([
     'bees',
     'blasphemy',
@@ -27,6 +27,7 @@ it('offers the run setup its twelve simulated modifiers, without Mantimayhem or 
     'myopia',
     'quartet',
     'redFlag',
+    'reentry',
     'relentless',
     'solarflare',
     'totemic',

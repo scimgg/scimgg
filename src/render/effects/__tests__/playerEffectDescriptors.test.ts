@@ -50,6 +50,84 @@ describe('weapon effect timing', () => {
     expect(projectile).toMatchObject({ weaponId, timing: getProjectileTiming(weaponId, false) });
   });
 
+  // Observed in game (community encounter recordings): the left crossbow's bolt leaves 2 cycles after
+  // the right one's and lands 2 sooner (weaponCombatData.ts).
+  it.each([
+    { weaponMotion: 'right', projectileStartDelay: 30, end: 10 * 30 + 47 },
+    { weaponMotion: 'left', projectileStartDelay: 32, end: 10 * 30 + 45 },
+  ] as const)('flies the $weaponMotion ascension crossbow bolt on its own timing', ({
+    weaponMotion,
+    projectileStartDelay,
+    end,
+  }) => {
+    const frame = shot(34681, false);
+    const event = { ...frame.events[0], ammoId: 34696, weaponMotion };
+    const projectile = describePlayerEffects({ ...frame, events: [event] }).find(
+      (effect) => effect.kind === 'projectile',
+    );
+    expect(projectile).toMatchObject({
+      visuals: { attackAnimation: weaponMotion === 'left' ? 15114 : 15116, projectileId: 4439, projectileStartDelay },
+      timing: getProjectileTiming(34681, false, weaponMotion),
+    });
+    if (projectile?.kind !== 'projectile') return;
+    expect(projectileEndCycle(projectile)).toBe(end);
+  });
+
+  // Gameval-named (weaponCombatVisuals.ts): the player graphic carries the throw's frame sounds.
+  it.each([
+    { weaponId: 28922, special: false, graphic: 2734, projectileId: 2729 },
+    { weaponId: 28922, special: true, graphic: 2725, projectileId: 2727 },
+  ])('throws the Tonalztics of Ralos $weaponId (special $special) with its graphic and glaive', ({
+    weaponId,
+    special,
+    graphic,
+    projectileId,
+  }) => {
+    const effects = describePlayerEffects(shot(weaponId, special));
+    expect(effects.find((effect) => effect.kind === 'projectile')).toMatchObject({
+      visuals: { projectileId },
+      timing: getProjectileTiming(weaponId, special),
+    });
+    const drawn = effects.find((effect) => effect.kind === 'graphic');
+    expect(drawn?.kind === 'graphic' ? drawn.spotAnimId : undefined).toBe(graphic);
+  });
+
+  // Observed in game (community encounter recordings).
+  it.each([
+    { what: 'Puncture', weaponId: 5698, spotAnimId: 252, height: 96, delayCycles: 0 },
+    { what: 'Slice and Dice', weaponId: 13652, spotAnimId: 1171, height: 0, delayCycles: 10 },
+  ])('plays the $what graphic at its observed height and delay', ({ weaponId, spotAnimId, height, delayCycles }) => {
+    expect(describePlayerEffects(shot(weaponId, true))).toContainEqual({
+      kind: 'graphic',
+      key: 'event-1',
+      tick: 10,
+      spotAnimId,
+      height,
+      delayCycles,
+    });
+  });
+
+  it.each([
+    [30434, 3201],
+    [27610, 2007],
+  ])('flies weapon %i ricochets on projectile %i', (weaponId, projectileId) => {
+    const frame = shot(weaponId, false);
+    const [event] = frame.events;
+    if (event?.type !== 'attack_started') throw new Error('expected an attack');
+    const ricochet = {
+      targetId: 'boss',
+      sourcePosition: [3, 0],
+      targetPosition: [5, 0],
+      targetSize: 1,
+      startCycles: 60,
+      endCycles: 75,
+    } as const;
+    const effects = describePlayerEffects({ ...frame, events: [{ ...event, ricochets: [ricochet] }] });
+    expect(effects.find((effect) => effect.kind === 'projectile' && effect.key.includes('ricochet'))).toMatchObject({
+      visuals: { projectileId },
+    });
+  });
+
   it('keeps the verified Trahaearn cast graphic and height', () => {
     expect(describePlayerEffects(shot(25888, false))).toContainEqual({
       kind: 'graphic',
@@ -97,6 +175,43 @@ describe('NPC graphics', () => {
         heightMode: 'actor',
       },
     ]);
+  });
+
+  it('starts a delayed Sanguinesti leech graphic when its projectile lands', () => {
+    const frame = shot(22323, false);
+    const effects = describePlayerEffects({
+      ...frame,
+      state: {
+        ...frame.state,
+        npcs: [
+          {
+            id: 'boss',
+            npcTypeId: 8360,
+            archetypeId: 'verzik',
+            role: 'boss',
+            alive: true,
+            position: [3, 0],
+            previousPosition: [3, 0],
+            facingAngle: 0,
+            size: 3,
+            hp: 1500,
+            maxHp: 1500,
+          },
+        ],
+      },
+      events: [
+        {
+          type: 'npc_graphic_applied',
+          eventId: 2,
+          tick: 10,
+          targetId: 'boss',
+          spotAnimId: 1542,
+          height: 92,
+          delayCycles: 66,
+        },
+      ],
+    });
+    expect(effects).toEqual([expect.objectContaining({ kind: 'impact', tick: 10, startTick: 12.2, spotAnimId: 1542 })]);
   });
 
   it('anchors a Scatter-ashes kill graphic on the npc the killing blow just marked dead', () => {
@@ -225,6 +340,37 @@ describe('scythe sweep', () => {
   });
 });
 
+describe('halberd Sweep graphic', () => {
+  // Observed in game (community encounter recordings), crystal halberd specials at range 2 from NPCs
+  // of size 4 to 6, relative here: the white sweep on the tile in front at the swing's own cycle.
+  it.each([
+    // [weapon, player, boss size, direction's sweep id, tile]
+    [23987, [13, 9], 6, 1233, [13, 10]],
+    [23987, [8, 10], 5, 1234, [9, 10]],
+    [23987, [10, 14], 4, 1232, [10, 13]],
+    [24125, [13, 9], 6, 1233, [13, 10]],
+    // Not observed: the red set of the gameval names.
+    [3204, [13, 9], 6, 506, [13, 10]],
+    [28049, [8, 10], 5, 1172, [9, 10]],
+  ] as const)('sweeps with %i from %j at a size-%i target using spotanim %i on %j', (weaponId, player, size, spotAnimId, tile) => {
+    const special = describePlayerEffects(swing(weaponId, [...player], [10, 10], size, { usingSpecialAttack: true }));
+    expect(special.find((effect) => effect.key === 'event-1-sweep')).toEqual({
+      kind: 'impact',
+      key: 'event-1-sweep',
+      tick: 10,
+      startTick: 10,
+      target: { position: tile, size: 1, npcTypeId: 0, actorId: undefined },
+      spotAnimId,
+      height: 92,
+      heightMode: 'actor',
+    });
+  });
+
+  it('draws none on an ordinary swing', () => {
+    expect(describePlayerEffects(swing(23987, [13, 9], [10, 10], 6))).toEqual([]);
+  });
+});
+
 describe('special attack target graphics', () => {
   it("plays Penance's miasma on the target half a tick into the swing", () => {
     // capture abyssal-bludgeon-special-attack-packet-data.txt:15.
@@ -331,6 +477,51 @@ describe('magic splash', () => {
   it('replaces the impact of a spell without a projectile with the splash', () => {
     expect(describePlayerEffects(cast(0, false, 'Shadow Barrage'))).toContainEqual(
       expect.objectContaining({ kind: 'impact', spotAnimId: 85, height: 124, heightMode: 'actor' }),
+    );
+  });
+
+  // Observed in game (community encounter recordings), 666 Eye of Ayak casts: 3367 leaves at cycle 51
+  // and ends at 46 + 5 x distance; 99 end on cycle 51 itself (distance 1), drawing no flight in game
+  // as here, and the rest fly 5 to 35 cycles.
+  it.each([
+    { distance: 1, flightCycles: 0 },
+    { distance: 3, flightCycles: 10 },
+    { distance: 8, flightCycles: 35 },
+  ])('emits the Eye of Ayak projectile at distance $distance, flying $flightCycles cycles', ({
+    distance,
+    flightCycles,
+  }) => {
+    for (const usingSpecialAttack of [false, true]) {
+      const frame = swing(31113, [10, 10 + distance], [10, 10], 1, {
+        style: 'magic',
+        attackKind: 'magic_fire',
+        usingSpecialAttack,
+        impactDelayTicks: 2,
+        spellCast: { sourcePosition: [10, 10 + distance], targetPosition: [10, 10], targetSize: 1, accurate: true },
+      });
+      const projectile = describePlayerEffects(frame).find((effect) => effect.kind === 'projectile');
+      if (projectile?.kind !== 'projectile') throw new Error('expected the Eye of Ayak projectile');
+      expect(projectile.visuals.projectileId).toBe(3367);
+      expect(projectileEndCycle(projectile) - (10 * 30 + projectile.visuals.projectileStartDelay)).toBe(flightCycles);
+    }
+  });
+
+  // Observed in game (community encounter recordings): the same projectile twice, the second arriving
+  // 30 cycles later and alone showing the impact or splash (122/122 casts).
+  it.each([
+    [true, 157],
+    [false, 85],
+  ])('flies the Twinflame staff second spell 30 cycles behind the first (landed %s)', (accurate, hitSpotanim) => {
+    const projectiles = describePlayerEffects(cast(30634, accurate, 'Fire Wave')).filter(
+      (effect) => effect.kind === 'projectile',
+    );
+    expect(projectiles.map((effect) => effect.visuals.projectileId)).toEqual([156, 156]);
+    expect(projectiles.map((effect) => effect.visuals.hitSpotanim)).toEqual([-1, hitSpotanim]);
+    const [first, second] = projectiles;
+    if (first?.kind !== 'projectile' || second?.kind !== 'projectile') throw new Error('expected two projectiles');
+    expect(projectileEndCycle(second) - projectileEndCycle(first)).toBe(30);
+    expect(describePlayerEffects(cast(30634, true, 'Fire Surge')).filter((e) => e.kind === 'projectile')).toHaveLength(
+      1,
     );
   });
 });

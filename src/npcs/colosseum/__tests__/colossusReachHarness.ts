@@ -88,7 +88,7 @@ export class ColossusEngineEncounter extends LobbyEncounter {
 
   override resolveHazards(ctx: EncounterContext): EnvironmentalDamage[] {
     return javelinColossusDefinition.isActor(this.colossus)
-      ? landJavelinArtillery(this.colossus, { ...ctx, random: this.random })
+      ? (landJavelinArtillery(this.colossus, { ...ctx, random: this.random })?.damages ?? [])
       : [];
   }
 

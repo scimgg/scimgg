@@ -12,6 +12,7 @@ import type {
   SpecialAttackState,
 } from '../../types/playerState';
 import type { Coordinate, PrayerState, PrayerType, TickNumber } from '../../types/simulation';
+import type { AscensionCrossbowSide } from '../combat/player/ascensionCrossbows';
 import type { PendingConflictionAttack } from '../combat/player/confliction';
 import type { SoulreaperState } from '../combat/player/soulreaper';
 import type { XpSkill } from '../events/types';
@@ -54,6 +55,8 @@ export interface PlayerActor extends ActorBase {
   powerOfDeathUntilTick?: number;
   /** Soulreaper axe soul stacks; absent while there are none. */
   soulreaper?: SoulreaperState;
+  /** The side the ascension crossbows last fired from; absent before their first shot. */
+  ascensionCrossbowSide?: AscensionCrossbowSide;
   runEnergy: RunEnergyState;
   ctrlClickOverride: boolean;
   equipment: PlayerEquipment;
@@ -72,6 +75,7 @@ export interface PlayerActor extends ActorBase {
    * walk/attack click.
    */
   pendingItemPickup: PendingItemPickup | null;
+  pendingNpcInteraction?: ActorId;
   activeEffects: EffectTimer[];
   /** Whether the quick-prayer set is engaged (OSRS varbit 4103, `QUICKPRAYER_ACTIVE`). */
   quickPrayersActive: boolean;

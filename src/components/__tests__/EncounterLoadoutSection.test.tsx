@@ -1474,9 +1474,10 @@ describe('EncounterLoadoutSection — the quiver ammunition cell', () => {
     // Restocking the quiver does not reach into the worn slot.
     fireEvent.click(cell(/^Quiver: /));
     expect(screen.getByRole('listbox', { name: 'Quiver ammunition' })).toBeInTheDocument();
-    // The stack it holds is pinned to the top of the list, ahead of the aliased ids that share its name.
-    expect(screen.getAllByRole('option', { name: 'Dragon arrow' })[0]).toHaveAttribute('aria-selected', 'true');
     const search = () => screen.getByRole('combobox', { name: 'Search supported quiver ammunition' });
+    // The stack it holds is pinned to the top of its matches, ahead of the aliased ids that share its name.
+    fireEvent.change(search(), { target: { value: 'dragon arrow' } });
+    expect(screen.getAllByRole('option', { name: 'Dragon arrow' })[0]).toHaveAttribute('aria-selected', 'true');
     // The worn slot takes blessings and atlatl darts; a quiver holds arrows and bolts only.
     fireEvent.change(search(), { target: { value: 'blessing' } });
     expect(screen.queryByRole('option', { name: /blessing/i })).toBeNull();

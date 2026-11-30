@@ -38,6 +38,7 @@ import { createEncounterActorOps } from '../../../test/helpers/encounterActorOps
 import { runEncounterNpcActions } from '../../../test/helpers/encounterNpcBand';
 import { createUnusedPlayerControlOps } from '../../../test/helpers/playerControlStubs';
 import type { SimulationState } from '../../../types/simulation';
+import { COLOSSEUM_MOLTEN_POOL_LOC_ID } from '../../colosseum/modifiers/moltenPools';
 import { volatilityGibForNpcType } from '../../colosseum/modifiers/volatility';
 import { startRun } from '../../colosseum/waves/__tests__/waveRunHarness';
 import { LobbyEncounter } from '../../lobby/LobbyEncounter';
@@ -432,6 +433,38 @@ describe('molten sand pools', () => {
         .filter((spec) => spec.id.startsWith('sol-sand-'))
         .map((spec) => spec.id),
     ).toEqual(first.map((spec) => spec.id));
+  });
+
+  it("renders the modifiers' pools as colosseum_molten_pool_1 in the waves too, turned by tile", () => {
+    const controller = new SolHereditSceneObjectController();
+    const wave = startRun(1).engine.getState();
+    if (wave.encounter.kind !== 'sol_heredit') throw new Error('wrong snapshot');
+    const state: SimulationState = {
+      ...wave,
+      encounter: {
+        ...wave.encounter,
+        state: {
+          ...wave.encounter.state,
+          sandDespawning: true,
+          moltenPoolTiles: [
+            [30, 33],
+            [31, 34],
+          ],
+        },
+      },
+    };
+    const specs = controller
+      .update({ currentTick: 5, interpolatedTick: 5, state, terrainHeights: null })
+      .filter((spec) => spec.id.startsWith('colosseum-pool-'));
+    expect(specs.map((spec) => [spec.id, spec.data?.locId, spec.data?.rotation, spec.data?.seqId])).toEqual([
+      ['colosseum-pool-30-33', COLOSSEUM_MOLTEN_POOL_LOC_ID, (30 * 3 + 33 * 7) % 4, -1],
+      ['colosseum-pool-31-34', COLOSSEUM_MOLTEN_POOL_LOC_ID, (31 * 3 + 34 * 7) % 4, -1],
+    ]);
+    for (const spec of specs) {
+      expect(spec.classification).toBe('groundDecal');
+      expect(spec.style?.depthBias).toBe(FLOOR_EFFECT_DEPTH_BIAS);
+      expect(spec.lifecycle).toEqual({ kind: 'sync' });
+    }
   });
 
   it('plays the despawn on every pool while Sol is dying, keeping their ids (K:4221, M:8512, N:7781, L:5833)', () => {

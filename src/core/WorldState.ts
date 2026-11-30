@@ -321,6 +321,7 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
       ...(npc.untargetable ? { untargetable: true } : {}),
       ...(npc.despawnTimerLeadTicks === undefined ? {} : { despawnTimerLeadTicks: npc.despawnTimerLeadTicks }),
       ...(npc.alwaysShowHealthBar ? { alwaysShowHealthBar: true } : {}),
+      ...(npc.healthBarVitals ? { healthBarVitals: npc.healthBarVitals } : {}),
       ...(npc.healthBarWhenUntargetable ? { healthBarWhenUntargetable: true } : {}),
       ...(npc.spawnOrigin === undefined ? {} : { spawnOrigin: npc.spawnOrigin }),
       ...(npc.deathCause === undefined ? {} : { deathCause: npc.deathCause }),
@@ -374,6 +375,10 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
     stats: player.stats,
     specialAttack: player.specialAttack,
     ...(player.soulreaper === undefined ? {} : { soulreaperStacks: player.soulreaper.stacks }),
+    ...(() => {
+      const overload = player.activeEffects?.find((effect) => effect.type === 'overload');
+      return overload && overload.ticksRemaining > 0 ? { overloadTicksRemaining: overload.ticksRemaining } : {};
+    })(),
     combatTimers: player.combatTimers,
     inventory: player.inventory,
     groundItems: world.groundItems.map((item) => ({ ...item, position: [...item.position] as Coordinate })),

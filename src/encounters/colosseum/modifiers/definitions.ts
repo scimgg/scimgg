@@ -1,4 +1,7 @@
-import type { EncounterModifierDefinition } from '../../../core/encounters/encounterFactory';
+import type {
+  EncounterModifierDefinition,
+  EncounterModifierSelection,
+} from '../../../core/encounters/encounterFactory';
 
 export type ColosseumModifierId =
   | 'solarflare'
@@ -48,8 +51,8 @@ export const COLOSSEUM_MODIFIER_IDS: readonly ColosseumModifierId[] = (
 
 /**
  * The modifiers the simulation implements, in the run setup's alphabetical selector order (the
- * wiki's modifier table's; the game offers random picks and has no fixed order). Mantimayhem and
- * Reentry are deferred. Both the setup's choices (solHeredit/modifiers.ts) and the waves' offers
+ * wiki's modifier table's; the game offers random picks and has no fixed order). Mantimayhem is
+ * deferred. Both the setup's choices (solHeredit/modifiers.ts) and the waves' offers
  * (`SUPPORTED_WAVE_MODIFIERS`, offers.ts, which keeps its own wave gates) come from this list.
  */
 export const SIMULATED_COLOSSEUM_MODIFIER_IDS: readonly ColosseumModifierId[] = [
@@ -61,6 +64,7 @@ export const SIMULATED_COLOSSEUM_MODIFIER_IDS: readonly ColosseumModifierId[] = 
   'myopia',
   'quartet',
   'redFlag',
+  'reentry',
   'relentless',
   'solarflare',
   'totemic',
@@ -100,7 +104,7 @@ export const COLOSSEUM_MODIFIERS: readonly ColosseumModifierDefinition[] = [
     tiers: [
       'The explosion reaches one tile beyond the enemy footprint.',
       'The explosion reaches two tiles beyond the enemy footprint.',
-      "The explosion reaches two tiles beyond the enemy footprint. The center sand pool isn't simulated yet.",
+      'The explosion reaches two tiles beyond the enemy footprint and leaves molten sand on its center tile until the wave ends.',
     ],
   },
   {
@@ -188,7 +192,7 @@ export const COLOSSEUM_MODIFIERS: readonly ColosseumModifierDefinition[] = [
       'Enemies ignore accuracy checks entirely, and their max hit is increased by 6.',
     ],
   },
-  // Not simulated; no icon asset yet. Wiki Modifiers rev 15163385.
+  // Mantimayhem is not simulated. Wiki Modifiers rev 15163385.
   {
     id: 'mantimayhem',
     name: 'Mantimayhem',
@@ -204,11 +208,11 @@ export const COLOSSEUM_MODIFIERS: readonly ColosseumModifierDefinition[] = [
     id: 'reentry',
     name: 'Reentry',
     icon: '/assets/encounters/modifier-reentry.png',
-    summary: 'Javelins leave molten sand where they land.',
+    summary: 'Javelins leave molten sand where they land, dealing up to 15 damage every other tick.',
     tiers: [
-      'Javelins leave a pool of molten sand until the wave ends.',
-      'Javelins leave a bigger, permanent pool of molten sand.',
-      'Javelins leave a very big, permanent pool of molten sand.',
+      'Javelins leave molten sand on their tile until the wave ends.',
+      'The sand also covers the tile south-west of it and stays for the rest of the run, Volatility III sand included.',
+      'The sand also covers the tile west of the second one.',
     ],
   },
   {
@@ -232,4 +236,21 @@ export function colosseumModifierTierCount(id: ColosseumModifierId): number {
   const definition = COLOSSEUM_MODIFIERS.find((candidate) => candidate.id === id);
   if (!definition) throw new RangeError(`Unknown Colosseum modifier ${id}`);
   return definition.tiers.length;
+}
+
+/**
+ * A run's configured modifier set, checked once for every start wave: only simulated modifiers
+ * (`SIMULATED_COLOSSEUM_MODIFIER_IDS`; Mantimayhem is not), each at one of its own tiers. A run is
+ * refused rather than repaired, as a recording of it would replay another fight. Saved picker
+ * preferences are a different contract: `filterModifierSelection` drops what no longer applies.
+ */
+export function validateColosseumModifierSet(selection: EncounterModifierSelection): EncounterModifierSelection {
+  for (const [id, tier] of Object.entries(selection)) {
+    if (!SIMULATED_COLOSSEUM_MODIFIER_IDS.includes(id as ColosseumModifierId))
+      throw new RangeError(`Modifier ${id} is not simulated in the Fortis Colosseum`);
+    const max = colosseumModifierTierCount(id as ColosseumModifierId);
+    if (!Number.isInteger(tier) || tier < 1 || tier > max)
+      throw new RangeError(`${id} has tiers 1-${max}, not ${tier}`);
+  }
+  return Object.freeze({ ...selection });
 }

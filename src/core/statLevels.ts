@@ -48,6 +48,44 @@ export function withStatCurrent(stats: PlayerStats, stat: keyof PlayerStats, cur
   return next;
 }
 
+/**
+ * Applies one Overload stat-boost pulse across all {@link COMBAT_SKILLS}: each skill lifts from its
+ * live level by `floor(base * percent) + flat`, capped at `base + boost`, returning a new
+ * `PlayerStats` without mutating the caller's object. Using {@link boostStat} for both the initial
+ * drink and every 25-tick refresh means a heavily drained skill climbs by one boost dose per pulse
+ * rather than snapping straight to maximum
+ * (https://oldschool.runescape.wiki/w/Temporary_skill_boost?oldid=15344600,
+ * https://oldschool.runescape.wiki/w/Chambers_of_Xeric:_CM_(Solo)_Speed-Runner?oldid=15409907
+ * "sip a Revitalisation (+) afterwards so your overload will take you back to maximum stats",
+ * corroborated by RuneLite BSD-2 `ItemStatChanges.java` / `StatBoost.java`, commit `ba34df51`).
+ */
+export function applyOverloadBoost(stats: PlayerStats, percent: number, flat: number): PlayerStats {
+  let nextStats = stats;
+  for (const skill of COMBAT_SKILLS) {
+    const level = nextStats[skill];
+    const amount = Math.floor(level.max * percent) + flat;
+    nextStats = withStatCurrent(nextStats, skill, boostStat(level.max, level.current, amount));
+  }
+  return nextStats;
+}
+
+/**
+ * Resets any boosted {@link COMBAT_SKILLS} back to their base levels while leaving drained stats
+ * alone, returning a new `PlayerStats` when any skill changes
+ * (https://oldschool.runescape.wiki/w/Overload_(Nightmare_Zone)?oldid=15184317: "at which point the
+ * player is healed for 50 Hitpoints and the boosts wear off", matching divine potion expiry).
+ */
+export function resetBoostedCombatStats(stats: PlayerStats): PlayerStats {
+  let nextStats = stats;
+  for (const skill of COMBAT_SKILLS) {
+    const level = nextStats[skill];
+    if (level.current > level.max) {
+      nextStats = withStatCurrent(nextStats, skill, level.max);
+    }
+  }
+  return nextStats;
+}
+
 export function lockStatDecay(
   locks: StatDecayLocks,
   skills: readonly CombatSkill[],

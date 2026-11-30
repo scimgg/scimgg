@@ -28,6 +28,13 @@ export interface SandStrike {
 
 export class MoltenSand {
   /**
+   * `isCoveredElsewhere`: a tile under the Colosseum modifiers' own sand (Volatility III, Reentry),
+   * which a strike treats as covered: W-Mod rev 15163385, Sol's sand on a pooled tile "has no
+   * additional effect". It is checked after the roll, so it never shifts the seeded stream.
+   */
+  constructor(private readonly isCoveredElsewhere: (tile: Readonly<Coordinate>) => boolean = () => false) {}
+
+  /**
    * Tiles showing a pool LOC. A subset of `burning`: struck tiles burn before the pool appears.
    * Pools never expire while Sol lives: every captured pool lasted until his death, L's first for
    * 1,853 ticks (L:3982 to its removal at L:5835). Keyed to the tick each pool formed.
@@ -61,6 +68,12 @@ export class MoltenSand {
     return this.pools.has(tileKey(tile));
   }
 
+  /** Struck, burning or pooled: a tile this sand has claimed, which the modifiers' pools leave alone. */
+  claims(tile: Readonly<Coordinate>): boolean {
+    const key = tileKey(tile);
+    return this.burning.has(key) || this.pending.some((entry) => entry.key === key);
+  }
+
   /**
    * Rolls one batch of strikes around the player and schedules their pools.
    *
@@ -86,7 +99,8 @@ export class MoltenSand {
       const key = tileKey(tile);
       // Burning includes every pool. A struck tile not yet burning (E+1/E+2) can be chosen again:
       // no permitted source settles that case.
-      if (seen.has(key) || this.burning.has(key) || !isInsideArena(tile, SOL_ARENA)) return;
+      if (seen.has(key) || this.burning.has(key) || !isInsideArena(tile, SOL_ARENA) || this.isCoveredElsewhere(tile))
+        return;
       seen.add(key);
       chosen.push(tile);
     };

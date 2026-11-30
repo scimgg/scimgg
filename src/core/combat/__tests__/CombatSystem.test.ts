@@ -28,6 +28,8 @@ import {
   CombatSystem,
   type DamageAppliedInfo,
   type PrayerReduction,
+  type TargetHitParams,
+  type TargetHitResolution,
 } from '../CombatSystem';
 import { getSpecialAttackDef } from '../player/specialAttacks/registry';
 import type { SpecialAttackEffect } from '../player/specialAttacks/types';
@@ -917,6 +919,38 @@ describe('calculation-time NPC hitpoints cap', () => {
     // Healing in flight raised the ceiling to 30; the splat shows what the NPC actually lost.
     expect(damage).toHaveBeenCalledWith(expect.objectContaining({ baseDamage: 50, effectiveDamage: 30 }));
     expect(npc.alive).toBe(false);
+  });
+});
+
+describe('the last attacker to damage an NPC', () => {
+  // Bone dagger Backstab is guaranteed unless the player was "the last one to damage the target".
+  it('records the source of a damaging hit and ignores a 0', () => {
+    const player = makePlayer();
+    const missingAlly = { ...makePlayer(), id: 'missing-ally' };
+    const ally = { ...makePlayer(), id: 'ally' };
+    const npc = makeNpc();
+    const world = new WorldState();
+    for (const actor of [player, missingAlly, ally, npc]) world.actors.set(actor.id, actor);
+    const system = new CombatSystem({ enablePendingHits: true, random: () => 0.9 });
+    const bridge: CombatBridge = { events: new TickEvents() };
+    const hit = (attacker: PlayerActor, rolledDamage: number) => {
+      const attack: AttackResolution = {
+        style: 'melee',
+        attackKind: 'melee_stab',
+        rolledDamage,
+        accuracySucceeded: rolledDamage > 0,
+        impactDelayTicks: 0,
+      };
+      system.processAttack(world, attacker, npc, { ...bridge, resolveAttack: () => attack });
+    };
+
+    expect(npc.lastDamagedBy).toBeUndefined();
+    hit(player, 5);
+    expect(npc.lastDamagedBy).toBe('player');
+    hit(missingAlly, 0);
+    expect(npc.lastDamagedBy).toBe('player');
+    hit(ally, 3);
+    expect(npc.lastDamagedBy).toBe('ally');
   });
 });
 
@@ -3262,5 +3296,134 @@ describe('CombatSystem — scheduled attack cycle + perfect-dodge speedup', () =
       expect(system.getAppliedAttackSpeedup('player')).toBe(0);
       expect(system.getNextAttackTick('player')).toBeUndefined();
     });
+  });
+});
+
+describe('CombatSystem encounter target hit resolution', () => {
+  const LEVELS = { attack: 100, strength: 100, defence: 100, ranged: 100, magic: 100 };
+
+  /** One accurate 20-damage player hit on Yama, landing now, resolved by a stub returning `resolution`. */
+  function land(resolution: TargetHitResolution, options: { hp?: number; attack?: Partial<AttackResolution> } = {}) {
+    const world = makeWorldState(10);
+    const player = world.getPlayer();
+    const target = world.actors.get('yama') as NpcActor | undefined;
+    if (!player || !target) throw new Error('Expected combat fixtures');
+    target.vitals = { ...target.vitals, hp: options.hp ?? target.vitals.hp };
+    target.formulaStats = {
+      levels: LEVELS,
+      offensive: { atk: 0, str: 0, ranged: 0, rangedStr: 0, magic: 0, magicStr: 0 },
+      defensive: { stab: 0, slash: 0, crush: 0, rangedLight: 0, rangedStandard: 0, rangedHeavy: 0, magic: 0 },
+    };
+    const resolve = vi.fn((_hit: TargetHitParams) => resolution);
+    const reports: DamageAppliedInfo[] = [];
+    const bridge = makeBridge({ resolveTargetHitDamage: resolve, onDamageApplied: (info) => reports.push(info) });
+    new CombatSystem({ random: () => 0 }).processAttackRequest(
+      world,
+      {
+        attacker: player,
+        target,
+        attack: {
+          style: 'melee',
+          attackKind: 'melee_crush',
+          rolledDamage: 20,
+          accuracySucceeded: true,
+          impactDelayTicks: 0,
+          ...options.attack,
+        },
+      },
+      bridge,
+    );
+    const splats = bridge.events
+      .flush()
+      .flatMap((event) =>
+        event.type === 'hitsplat_spawned' ? [`${event.targetId} ${event.amount} ${event.hitsplatType}`] : [],
+      );
+    return { player, target, resolve, reports, splats };
+  }
+
+  it('asks once about the hit as it lands and deals the damage returned', () => {
+    const { target, resolve, splats } = land({ kind: 'damage', damage: 7 });
+
+    expect(resolve).toHaveBeenCalledExactlyOnceWith({
+      target,
+      style: 'melee',
+      attackKind: 'melee_crush',
+      damage: 20,
+      accurate: true,
+    });
+    expect(target.vitals.hp).toBe(993);
+    expect(splats).toEqual(['yama 7 damage']);
+  });
+
+  it.each([-3, 2.9, Number.NaN, Number.POSITIVE_INFINITY])('cleans a returned damage of %s', (damage) => {
+    const { target } = land({ kind: 'damage', damage });
+
+    expect(target.vitals.hp).toBe(damage === 2.9 ? 998 : 1000);
+  });
+
+  it('drops only the stat drains when they are blocked', () => {
+    const effects: SpecialAttackEffect[] = [
+      { effect: 'drain_defence', percent: 30 },
+      { effect: 'drain_attack', percent: 10 },
+      { effect: 'bind', durationTicks: 8 },
+    ];
+    const blocked = land(
+      { kind: 'damage', damage: 20, blockStatDrains: true },
+      { attack: { postHitEffects: effects } },
+    );
+    const allowed = land({ kind: 'damage', damage: 20 }, { attack: { postHitEffects: effects } });
+
+    expect(blocked.target.debuffs?.boundUntilTick).toBeDefined();
+    expect(blocked.target.debuffs?.defenceDrain).toBeUndefined();
+    expect(blocked.target.debuffs?.attackDrain).toBeUndefined();
+    expect(allowed.target.debuffs).toMatchObject({ defenceDrain: 30, attackDrain: 10 });
+  });
+
+  // /w/Tonalztics_of_Ralos § Trivia: Division "requires a specific check for damage to be dealt", so an
+  // accurate hit the target's own reduction takes to 0 drains nothing.
+  it.each([
+    { damage: 20, blockStatDrains: false, drain: 12 },
+    { damage: 0, blockStatDrains: false, drain: undefined },
+    { damage: 20, blockStatDrains: true, drain: undefined },
+  ])('drains Division only off a hit that dealt damage ($damage, blocked $blockStatDrains)', ({
+    damage,
+    blockStatDrains,
+    drain,
+  }) => {
+    const { target } = land(
+      { kind: 'damage', damage, blockStatDrains },
+      { attack: { postHitEffects: getSpecialAttackDef(28922)?.postHitEffects } },
+    );
+
+    expect(target.debuffs?.defenceDrain).toBe(drain);
+  });
+
+  it.each([
+    { reason: 'the healing it can take', hp: 990, splats: ['yama 10 heal'], hpAfter: 1000 },
+    { reason: 'nothing at full health', hp: 1000, splats: ['yama 0 block'], hpAfter: 1000 },
+  ])('heals by $reason, reporting a 0-damage hit', ({ hp, splats, hpAfter }) => {
+    const result = land({ kind: 'heal', amount: 20 }, { hp });
+
+    expect(result.target.vitals.hp).toBe(hpAfter);
+    expect(result.splats).toEqual(splats);
+    expect(result.reports).toEqual([expect.objectContaining({ effectiveDamage: 0, hpBefore: hp, hpAfter })]);
+  });
+
+  it('gives an absorbed hit no on-hit effect, equipment proc or bolt self-damage', () => {
+    const attack: Partial<AttackResolution> = {
+      postHitEffects: [{ effect: 'bind', durationTicks: 8 }],
+      equipmentHitEffects: { eclipseBurn: true },
+      sourceSelfDamageRatio: { numerator: 1, denominator: 10 },
+    };
+    const healed = land({ kind: 'heal', amount: 20 }, { attack });
+    const damaged = land({ kind: 'damage', damage: 20 }, { attack });
+
+    expect(healed.target.debuffs?.boundUntilTick).toBeUndefined();
+    expect(healed.target.burnStacks ?? []).toEqual([]);
+    expect(healed.player.vitals.hp).toBe(99);
+    // The same hit dealing damage triggers all three.
+    expect(damaged.target.debuffs?.boundUntilTick).toBeDefined();
+    expect(damaged.target.burnStacks).toHaveLength(1);
+    expect(damaged.player.vitals.hp).toBeLessThan(99);
   });
 });

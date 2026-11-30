@@ -50,15 +50,12 @@ export const COLOSSEUM_NEW_OFFER_WEIGHT = 1;
 const LATE_WAVE_MODIFIERS: ReadonlySet<ColosseumModifierId> = new Set(['dynamicDuo', 'redFlag']);
 /**
  * Mantimayhem: Wiki "Update:Varlamore Tweaks, GameJam V Commences & More!" (24 Apr 2024), "no longer
- * be offered as an option going into Wave 12". Reentry: Wiki Modifiers rev 15163385 only. Neither
- * appears in the two captured wave-12 offers (A:4871, C:3723).
+ * be offered as an option going into Wave 12". Reentry: Wiki Modifiers rev 15163385 only. Myopia: no
+ * Wiki or cache source, but third-party encounter recordings (not redistributed, used by maintainer
+ * decision) never offer it going into wave 12 (0 of 568 offers where it was eligible, against 190 of
+ * 631 going into wave 11). None of the three appears in the two captured wave-12 offers (A:4871, C:3723).
  */
-const NOT_BEFORE_SOL: ReadonlySet<ColosseumModifierId> = new Set(['mantimayhem', 'reentry']);
-/**
- * Policy: Volatility III adds a molten-sand pool the simulation lacks, so it is withheld in waves
- * even though the game offers it (A:4184). Lift this when the pool is simulated.
- */
-const UNSIMULATED_WAVE_TIERS: Readonly<Partial<Record<ColosseumModifierId, number>>> = { volatility: 3 };
+const NOT_BEFORE_SOL: ReadonlySet<ColosseumModifierId> = new Set(['mantimayhem', 'reentry', 'myopia']);
 
 export interface WeightedColosseumModifierOffer extends ColosseumModifierOffer {
   readonly weight: number;
@@ -79,8 +76,7 @@ function nextTier(id: ColosseumModifierId, owned: ReadonlyMap<ColosseumModifierI
  * one, in cache key order: the one owner of the offer rules, which the draw's candidates and a
  * specific pick (the practice option of choosing off the offer, `ColosseumWaveRun.confirm`) both
  * read. Maxed tiers (including owned single-tier modifiers) are excluded, as the A/B/C captures never
- * re-offer either (30 intermissions); so are unsupported modifiers, the wave gates below and the
- * withheld tiers. Wave 1's fixed offer is a subset (`COLOSSEUM_FIRST_OFFERS`); the gates apply to it
+ * re-offer either (30 intermissions); so are unsupported modifiers and the wave gates below. Wave 1's fixed offer is a subset (`COLOSSEUM_FIRST_OFFERS`); the gates apply to it
  * as to any other wave, so a specific pick there may be any ungated modifier (policy).
  */
 export function eligibleColosseumModifierPicks(
@@ -95,7 +91,6 @@ export function eligibleColosseumModifierPicks(
     if (tier === null || !supported.has(id)) return [];
     if (LATE_WAVE_MODIFIERS.has(id) && (nextWave < 7 || nextWave > 11)) return [];
     if (NOT_BEFORE_SOL.has(id) && nextWave === 12) return [];
-    if (UNSIMULATED_WAVE_TIERS[id] === tier) return [];
     return [{ id, tier }];
   });
 }

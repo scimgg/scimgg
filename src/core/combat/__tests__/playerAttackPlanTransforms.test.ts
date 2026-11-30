@@ -69,6 +69,17 @@ describe('transformPlayerAttackPlan with a branch selection', () => {
     expect(resolved.hits.map((resolvedHit) => resolvedHit.rolledDamage)).toEqual([5, 5]);
   });
 
+  it('lands every counted attempt on a guaranteed swing', () => {
+    // /w/Crimson_kisten: on a guaranteed hit Brutal Swing "will act as if all four rolls were successful".
+    const counted = branchedPlan(0);
+    const transformed = transformPlayerAttackPlan(
+      { ...counted, branchSelection: { ...counted.branchSelection!, selection: 'accurateCount' } },
+      { guaranteedAccuracy: true, guaranteedMaximum: false },
+    );
+
+    expect(transformed.branchSelection?.attempts.map((attempt) => attempt.chance)).toEqual([1, 1]);
+  });
+
   it('leaves the selection rolling when accuracy is not guaranteed', () => {
     const resolved = resolvePlayerAttack(branchedPlan(0), () => 0.99);
 
@@ -247,5 +258,131 @@ describe('scalePlayerAttackMaximum', () => {
         TWO_THIRDS,
       ),
     ).toThrow(RangeError);
+  });
+});
+
+describe('transformPlayerAttackPlan with a guaranteed maximum and a bolt effect', () => {
+  const MAXIMUM = { guaranteedAccuracy: false, guaranteedMaximum: true } as const;
+
+  it("lands Evoke's forced diamond effect at its own maximum on a low draw", () => {
+    const evoke = plan([
+      hit({
+        accuracy: { kind: 'roll', chance: 0.5 },
+        damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 50 },
+        proc: {
+          kind: 'uniformDamage',
+          chance: 0.2,
+          minimumInclusive: 0,
+          maximumInclusive: 63,
+          guaranteedOnAccurateHit: true,
+        },
+      }),
+    ]);
+    const transformed = transformPlayerAttackPlan(evoke, MAXIMUM);
+
+    expect(resolvePlayerAttack(transformed, () => 0.99).hits[0]).toMatchObject({
+      procActivated: true,
+      rolledDamage: 63,
+    });
+    expect(resolvePlayerAttack(transformed, () => 0).hits[0]).toMatchObject({ procActivated: true, rolledDamage: 63 });
+    const projected = projectPlayerAttack(transformed).hits[0];
+    expect(projected).toMatchObject({ accuracyProbability: 1, maximumRolledDamage: 63 });
+    expect(projected.expectedRolledDamage).toBeCloseTo(63);
+  });
+
+  it("keeps a hit without its effect at the hit's own maximum, not the effect's", () => {
+    const ruby = plan([
+      hit({
+        damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 50 },
+        proc: { kind: 'fixedDamage', chance: 0.1, damage: 110, selfDamageRatio: { numerator: 1, denominator: 10 } },
+      }),
+    ]);
+    const transformed = transformPlayerAttackPlan(ruby, MAXIMUM);
+
+    expect(resolvePlayerAttack(transformed, () => 0.5).hits[0]).toMatchObject({ rolledDamage: 50 });
+    expect(resolvePlayerAttack(transformed, () => 0).hits[0]).toMatchObject({
+      procActivated: true,
+      rolledDamage: 110,
+      procSelfDamageRatio: { numerator: 1, denominator: 10 },
+    });
+    expect(projectPlayerAttack(transformed).hits[0].expectedRolledDamage).toBeCloseTo(0.1 * 110 + 0.9 * 50);
+  });
+});
+
+describe('transformPlayerAttackPlan minimum damage with hit effects', () => {
+  // Bloodied Blows' shape: a minimum of 98% of the max hit.
+  const minimumDamage = (maximum: number) => Math.floor(maximum * 0.98);
+  const withMinimum = (planned: PlannedHit) =>
+    transformPlayerAttackPlan(plan([planned]), { guaranteedAccuracy: false, guaranteedMaximum: false, minimumDamage });
+  const sequence = (...values: number[]) => {
+    const random = vi.fn<() => number>();
+    for (const value of values) random.mockReturnValueOnce(value);
+    return random;
+  };
+
+  it("floors an accurate-hit bonus's plain roll from its own max and its boosted roll from the boosted max", () => {
+    // The Sanguinesti staff at 99 Magic: 0-33, +8 on one accurate cast in five.
+    const leech = withMinimum(
+      hit({
+        accuracy: { kind: 'guaranteed' },
+        damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 33 },
+        accurateHitBonus: { chance: 0.2, damage: 8 },
+      }),
+    );
+
+    // Damage roll, then the bonus roll: a plain hit is 32-33, a boosted one 40-41.
+    expect(resolvePlayerAttack(leech, sequence(0, 0.5)).hits[0].rolledDamage).toBe(32);
+    expect(resolvePlayerAttack(leech, sequence(0.999, 0.5)).hits[0].rolledDamage).toBe(33);
+    expect(resolvePlayerAttack(leech, sequence(0, 0)).hits[0].rolledDamage).toBe(40);
+    expect(resolvePlayerAttack(leech, sequence(0.999, 0)).hits[0].rolledDamage).toBe(41);
+
+    const projected = projectPlayerAttack(leech).hits[0];
+    expect(projected.maximumRolledDamage).toBe(41);
+    expect(projected.expectedRolledDamage).toBeCloseTo(0.8 * ((32 * 33 + 33) / 34) + 0.2 * ((40 * 33 + 41) / 34), 10);
+    expect(projected.procProbability).toBeCloseTo(0.2, 10);
+  });
+
+  it('floors an accurate-hit bonus after it is decided, from the unfloored roll', () => {
+    // A 50% minimum: 16 of the plain 33, 20 of the boosted 41.
+    const leech = transformPlayerAttackPlan(
+      plan([
+        hit({
+          accuracy: { kind: 'guaranteed' },
+          damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 33 },
+          accurateHitBonus: { chance: 0.2, damage: 8 },
+        }),
+      ]),
+      { guaranteedAccuracy: false, guaranteedMaximum: false, minimumDamage: (maximum) => Math.floor(maximum / 2) },
+    );
+
+    // A roll of 0 (then the bonus roll): 16 plain, and 0 + 8 floored to 20 boosted, not 16 + 8.
+    expect(resolvePlayerAttack(leech, sequence(0, 0.5)).hits[0].rolledDamage).toBe(16);
+    expect(resolvePlayerAttack(leech, sequence(0, 0)).hits[0].rolledDamage).toBe(20);
+    // A roll of 14: 16 plain, 22 boosted.
+    expect(resolvePlayerAttack(leech, sequence(14.5 / 34, 0)).hits[0].rolledDamage).toBe(22);
+
+    const rolls = Array.from({ length: 34 }, (_, roll) => roll);
+    const expected = rolls.reduce((total, roll) => total + 0.8 * Math.max(16, roll) + 0.2 * Math.max(20, roll + 8), 0);
+    expect(projectPlayerAttack(leech).hits[0].expectedRolledDamage).toBeCloseTo(expected / 34, 10);
+  });
+
+  it("floors a bolt effect's damage from its own max and leaves the plain roll under its own", () => {
+    // A diamond bolt's shape: 0-32, or 0-37 on the effect's 10%, rolled before accuracy.
+    const bolt = withMinimum(
+      hit({
+        accuracy: { kind: 'guaranteed' },
+        damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 32 },
+        proc: { kind: 'uniformDamage', chance: 0.1, minimumInclusive: 0, maximumInclusive: 37 },
+      }),
+    );
+
+    // The effect roll, then the damage roll.
+    expect(resolvePlayerAttack(bolt, sequence(0.5, 0.999)).hits[0].rolledDamage).toBe(32);
+    expect(resolvePlayerAttack(bolt, sequence(0.5, 0)).hits[0].rolledDamage).toBe(31);
+    expect(resolvePlayerAttack(bolt, sequence(0, 0)).hits[0].rolledDamage).toBe(36);
+
+    const projected = projectPlayerAttack(bolt).hits[0];
+    expect(projected.maximumRolledDamage).toBe(37);
+    expect(projected.expectedRolledDamage).toBeCloseTo(0.9 * ((31 * 32 + 32) / 33) + 0.1 * ((36 * 37 + 37) / 38), 10);
   });
 });

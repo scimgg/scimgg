@@ -1,5 +1,6 @@
 import type React from 'react';
 import { useState } from 'react';
+import type { AmmoSlot } from '../../core/encounters/types';
 import { isDizanasQuiver } from '../../data/dizanasQuiver';
 import { EQUIPMENT_BUTTONS, EQUIPMENT_FRAME, EQUIPMENT_SLOTS, IRON_RIVETS } from '../../resourcePack';
 import type { ObjTypeLoader } from '../../rs/config/objtype/ObjTypeLoader';
@@ -33,8 +34,11 @@ interface EquipmentContentProps {
   equippedAmmo?: SupplyItem | null;
   quiverAmmo?: SupplyItem | null;
   inventory?: Inventory;
-  /** Ammo is not a keyof PlayerEquipment, so it has its own handler. */
-  onUnequipAmmo?: () => void;
+  /**
+   * Ammo is not a keyof PlayerEquipment, so it has its own handler, for the worn slot and for a
+   * worn quiver's stack. A carried quiver's slot is display-only.
+   */
+  onUnequipAmmo?: (slot: AmmoSlot) => void;
   objTypeLoader?: ObjTypeLoader;
 }
 
@@ -492,17 +496,21 @@ export const EquipmentContent: React.FC<EquipmentContentProps> = ({
       };
     });
 
-  const bindAmmoMouseDown = () => {
-    const contextMenuProps = equippedAmmo
+  /**
+   * The worn slot and the quiver share one path: the encounter sees every primary click first,
+   * and an unconsumed click on a removable stack removes it, as the context menu's Remove does.
+   */
+  const bindAmmoMouseDown = (slot: AmmoSlot, removableAmmo: SupplyItem | null | undefined) => {
+    const contextMenuProps = removableAmmo
       ? bindContextMenu(() =>
-          buildEquipmentContextMenu(equippedAmmo.id, 'ammo', objTypeLoader, {
-            onUnequipSlot: () => onUnequipAmmo?.(),
+          buildEquipmentContextMenu(removableAmmo.id, slot, objTypeLoader, {
+            onUnequipSlot: () => onUnequipAmmo?.(slot),
           }),
         )
       : null;
     return {
       onMouseDown: (e: React.MouseEvent) => {
-        if (e.button === 0 && !onEquipmentSlotClick?.('ammo') && equippedAmmo) onUnequipAmmo?.();
+        if (e.button === 0 && !onEquipmentSlotClick?.(slot) && removableAmmo) onUnequipAmmo?.(slot);
         contextMenuProps?.onMouseDown(e);
       },
       onContextMenu: contextMenuProps?.onContextMenu,
@@ -610,13 +618,12 @@ export const EquipmentContent: React.FC<EquipmentContentProps> = ({
           spec={spec}
           {...(spec.slotName === 'quiver-ammo'
             ? {
-                ...bindAmmoTooltip(quiverAmmo, false),
-                onMouseDown: (e: React.MouseEvent) => {
-                  if (e.button === 0) onEquipmentSlotClick?.('quiver-ammo');
-                },
+                // Only a worn quiver's stack can be taken out from here.
+                ...bindAmmoMouseDown('quiver-ammo', hasEquippedDizanaQuiver ? quiverAmmo : null),
+                ...bindAmmoTooltip(quiverAmmo, hasEquippedDizanaQuiver),
               }
             : spec.slotName === 'ammo'
-              ? { ...bindAmmoMouseDown(), ...bindAmmoTooltip(equippedAmmo, true) }
+              ? { ...bindAmmoMouseDown('ammo', equippedAmmo), ...bindAmmoTooltip(equippedAmmo, true) }
               : { ...bindSlotMouseDown(spec.slotName), ...bindSlotTooltip(spec.slotName) })}
         />
       ))}

@@ -7,7 +7,13 @@ import {
   ITEM_WEAPON_CATEGORY,
 } from '../../../types/attackStyles';
 import { calculateHitDelay } from '../hitDelay';
-import { getFormulaStyle, getHitDelayModel, getPlayerEffectiveCombatParams } from '../weaponCombatData';
+import {
+  getEffectiveCombatParams,
+  getFormulaStyle,
+  getHitDelayModel,
+  getPlayerEffectiveCombatParams,
+  getSpellCastSpeed,
+} from '../weaponCombatData';
 
 const PURGING_STAFF = 29594;
 const DRAGON_SCIMITAR = 4587;
@@ -128,6 +134,31 @@ describe('Autocast attack speed', () => {
   it('Purging Staff Bash → weapon base speed (4)', () => {
     const params = getPlayerEffectiveCombatParams(makePlayer(PURGING_STAFF, BASH_INDEX));
     expect(params.attackSpeed).toBe(4);
+  });
+
+  // /w/Harmonised_Nightmare_staff: 4 ticks for an autocast standard spell, 5 for anything else.
+  it.each([
+    { spellbook: 'standard', selectedSpell: 'Fire Surge', speed: 4 },
+    { spellbook: 'ancient', selectedSpell: 'Ice Barrage', speed: 5 },
+  ] as const)('Harmonised Nightmare staff autocasting $selectedSpell → $speed', ({
+    spellbook,
+    selectedSpell,
+    speed,
+  }) => {
+    const player = { ...makePlayer(24423, CASTING_INDEX), combatSupplies: { selectedSpell, spellbook } };
+    expect(getPlayerEffectiveCombatParams(player).attackSpeed).toBe(speed);
+    expect(getSpellCastSpeed(24423, spellbook, 'manual')).toBe(5);
+  });
+
+  // /w/Twinflame_staff: "an attack and cast speed of 6".
+  it('Twinflame staff casts every 6 ticks, autocast or manual', () => {
+    const player = {
+      ...makePlayer(30634, CASTING_INDEX),
+      combatSupplies: { selectedSpell: 'Fire Wave', spellbook: 'standard' as const },
+    };
+    expect(getPlayerEffectiveCombatParams(player).attackSpeed).toBe(6);
+    expect(getSpellCastSpeed(30634, 'standard', 'manual')).toBe(6);
+    expect(getSpellCastSpeed(24422, 'standard', 'autocast')).toBe(5);
   });
 });
 
@@ -349,6 +380,12 @@ describe('Default attack style index', () => {
     expect(category.styles[getDefaultAttackStyleIndex(4151)].name).toBe('Flick');
   });
 
+  it("ranks by each style's own attack speed: the Obligator's 3-tick Smash over its 5-tick Thrusts", () => {
+    const category = getWeaponCategory(34715);
+    expect(category.styles[getDefaultAttackStyleIndex(34715, 'standard', 5)].name).toBe('Smash');
+    expect(getEffectiveCombatParams(5, 1, 34715, getDefaultAttackStyleIndex(34715, 'standard', 5)).attackSpeed).toBe(3);
+  });
+
   it('applies the default-style priority to every mapped weapon', () => {
     const expectedByCategory: Readonly<Record<string, number>> = {
       '2h_sword': 1,
@@ -360,6 +397,7 @@ describe('Default attack style index', () => {
       chinchompa: 1, // Medium fuse (Rapid)
       claw: 1,
       crossbow: 1,
+      extending_chain_mace: 2, // Smash: 3 ticks, faster than the Thrusts
       partisan: 1,
       pickaxe: 1,
       polearm: 1,

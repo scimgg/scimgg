@@ -1420,6 +1420,19 @@ describe('UIOverlayRenderer', () => {
       expect(queue.healthBars![0].ratio).toBeCloseTo(35 / 140, 5);
     });
 
+    it('shows the display ratio when a poison hitsplat opens the health bar', () => {
+      const renderer = new UIOverlayRenderer();
+      const npc = createNpcSnapshot({ healthBarVitals: { hp: 125, maxHp: 370 } });
+      renderer.update(1, [
+        { type: 'hitsplat_spawned', eventId: 1, tick: 1, targetId: npc.id, amount: 125, hitsplatType: 'poison' },
+      ]);
+
+      const queue = createQueue();
+      renderer.buildNpcHealthBars(queue, createMockProjection(), [npc], 1, new Set());
+
+      expect(queue.healthBars?.[0].ratio).toBeCloseTo(125 / 370);
+    });
+
     it('should set progress=0 (no fade) for a pinned health bar', () => {
       const renderer = new UIOverlayRenderer();
       renderer.setTerrainHeights(null);

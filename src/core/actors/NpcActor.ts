@@ -1,7 +1,7 @@
 import type { Coordinate, NpcCrawlMovement, NpcRole, TickNumber } from '../../types/simulation';
 import type { NpcDeathPolicy, NpcDeathRecord } from '../npcDeath';
 import type { ActorBase } from './ActorBase';
-import type { ActorId, NpcCombatState, NpcFormulaStats } from './types';
+import type { ActorId, ActorVitals, NpcCombatState, NpcFormulaStats } from './types';
 
 export interface NpcDebuffs {
   /** Mutate through `setNpcDefenceDrain` to respect encounter-owned floors. */
@@ -109,6 +109,8 @@ export interface NpcActor<State extends object = object> extends ActorBase {
   despawnTimerLeadTicks?: number;
   /** Keep the health bar up for the NPC's whole targetable life instead of only after a hit. */
   alwaysShowHealthBar?: boolean;
+  /** Optional values for an NPC's health bar when it represents encounter progress. */
+  healthBarVitals?: Readonly<ActorVitals>;
   /**
    * Show the health bar on hits even while the player cannot target the NPC, for damageable
    * scenery such as Inferno's Rocky supports, which only other NPCs attack. Targetability itself
@@ -128,6 +130,12 @@ export interface NpcActor<State extends object = object> extends ActorBase {
    */
   burnNextPulseTick?: number;
   poison?: NpcPoison;
+  /**
+   * Source of the latest hit that took hitpoints off this NPC, poison and burn pulses included; set by
+   * `CombatSystem`. Backstab reads it (/w/Bone_dagger: it never misses unless you were "the last one
+   * to damage the target"). Absent until something damages it.
+   */
+  lastDamagedBy?: ActorId;
   /** Next natural-regen tick; undefined means no regen. Set through `npcRegeneration.ts`. */
   hitpointRegenNextTick?: number;
   /** Step tiles taken this tick (for render interpolation of a moving NPC). */

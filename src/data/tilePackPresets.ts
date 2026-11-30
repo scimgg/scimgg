@@ -15,7 +15,7 @@ function rl(x: number, y: number, aarrggbb: string, label?: string): TileMarker 
   };
 }
 
-// Consistent across all packs so users learn the color meanings once.
+// Shared colors for packs that use the simulator's palette.
 const C = {
   DANGER: '#CCFF6B35', // Hot orange — danger zones, no-fly areas
   SAFE: '#CC00BFA5', // Teal — safe tiles, landing spots
@@ -24,7 +24,7 @@ const C = {
   REFERENCE: '#9990A4AE', // Muted gray — faint reference/reset markers
 } as const;
 
-// All coordinates are region-local (regionId 6045 → sim coords are identical).
+// The Yama packs use region-local coordinates (6045).
 
 /**
  * "Yama No Fly" — pack id 66 in the RuneLite Tile Packs plugin (BSD-2-Clause, attributed in
@@ -174,6 +174,41 @@ const ZUK_INFERNO: TilePackPreset = {
 };
 
 const ZUK_PRESETS: TilePackPreset[] = [ZUK_INFERNO];
+
+// User-supplied RuneLite export. Region 12132 is Duke's origin square.
+const DUKE_TILES: TilePackPreset = {
+  id: 'duke_tiles',
+  name: 'Duke Tile Pack',
+  description: 'Numbered route tiles and WAIT markers',
+  encounterKind: 'duke',
+  markers: [
+    rl(27, 51, '#FF6D2971'),
+    rl(29, 47, '#FF6D2971'),
+    rl(33, 47, '#FF6D2971'),
+    rl(28, 49, '#9EFFA400', '2'),
+    rl(30, 49, '#9EFFA400', '2'),
+    rl(32, 49, '#9EFFA400', '2'),
+    rl(34, 49, '#9EFFA400', '2'),
+    rl(33, 50, '#9EFFA400', '4'),
+    rl(31, 50, '#9EFFA400', '4'),
+    rl(29, 50, '#9EFFA400', '4'),
+    rl(29, 51, '#FF6D2971'),
+    rl(31, 51, '#FF6D2971'),
+    rl(33, 51, '#FF6D2971'),
+    rl(35, 51, '#FF6D2971'),
+    rl(30, 50, '#C700F1FF', '1'),
+    rl(32, 50, '#C700F1FF', '1'),
+    rl(29, 49, '#FFF1FF00', '3'),
+    rl(31, 49, '#FFF1FF00', '3'),
+    rl(33, 49, '#FFF1FF00', '3'),
+    rl(28, 50, '#C700F1FF', '1'),
+    rl(34, 50, '#C700F1FF', '1'),
+    rl(27, 50, '#FFF1FF00', '3'),
+    rl(35, 50, '#FFF1FF00', '3'),
+    rl(35, 49, '#B51DD362', 'WAIT'),
+    rl(27, 49, '#B51DD362', 'WAIT'),
+  ],
+};
 
 function rlTiles(aarrggbb: string, tiles: readonly (readonly [x: number, y: number])[]): TileMarker[] {
   return tiles.map(([x, y]) => rl(x, y, aarrggbb));
@@ -424,6 +459,7 @@ function registerPresets(presets: TilePackPreset[]): void {
 
 registerPresets(YAMA_P3_PRESETS);
 registerPresets(ZUK_PRESETS);
+registerPresets([DUKE_TILES]);
 registerPresets(COLOSSEUM_PRESETS);
 
 /**

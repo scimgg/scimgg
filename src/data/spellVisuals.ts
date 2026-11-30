@@ -76,43 +76,41 @@ function ancientSpell(
   };
 }
 
+// Standard elemental spells: what is verified, per family. Every row's cast/travel/impact spotanims
+// and cast animation are RuneLite gameval names (SpotanimID/AnimationID, BSD-2; exact lines in
+// docs/research/player-spell-visual-coverage.md#source-index), not per-spell captures. Geometry and
+// timing are the shared `standardSpell` model above, not measured per spell. Sounds are NOT verified:
+// every standard spell plays one generic cast sound (`ATTACK_KIND_SOUNDS`, coreAudioRules.ts) and no
+// spell-specific cast or impact sound.
 export const SPELL_VISUALS = {
+  // Strike: HUMAN_CASTSTRIKE_STAFF (1162) and WINDSTRIKE_CASTING/_TRAVEL/_IMPACT-style names. No capture.
   'Wind Strike': standardSpell(1162, [90, 91, 92]),
   'Water Strike': standardSpell(1162, [93, 94, 95]),
   'Earth Strike': standardSpell(1162, [96, 97, 98]),
   'Fire Strike': standardSpell(1162, [99, 100, 101]),
+  // Bolt: bolt spotanim names; the cast reuses the Strike staff pose (a model choice). Water Bolt's
+  // cast height 92 and geometry are from packet captures (player-spell-visual-coverage.md).
   'Wind Bolt': standardSpell(1162, [117, 118, 119]),
   'Water Bolt': standardSpell(1162, [120, 121, 122]),
   'Earth Bolt': standardSpell(1162, [123, 124, 125]),
   'Fire Bolt': standardSpell(1162, [126, 127, 128]),
+  // Blast: blast spotanim names; the Strike staff pose again. No capture.
   'Wind Blast': standardSpell(1162, [132, 133, 134]),
   'Water Blast': standardSpell(1162, [135, 136, 137]),
   'Earth Blast': standardSpell(1162, [138, 139, 140]),
   'Fire Blast': standardSpell(1162, [129, 130, 131]),
+  // Wave: HUMAN_CASTWAVE_STAFF (1167) and the wave names. Earth and Fire Wave's cast and impact
+  // graphics and projectile geometry were observed in game (community encounter recordings,
+  // docs/research/twinflame-staff.md); those casts animated the walk-merge variant, not 1167.
   'Wind Wave': standardSpell(1167, [158, 159, 160]),
   'Water Wave': standardSpell(1167, [161, 162, 163]),
   'Earth Wave': standardSpell(1167, [164, 165, 166]),
   'Fire Wave': standardSpell(1167, [155, 156, 157]),
+  // Surge: HUMAN_CAST_SURGE (7855) and the surge names. No capture.
   'Wind Surge': standardSpell(7855, [1455, 1456, 1457]),
   'Water Surge': standardSpell(7855, [1458, 1459, 1460]),
   'Earth Surge': standardSpell(7855, [1461, 1462, 1463]),
   'Fire Surge': standardSpell(7855, [1464, 1465, 1466]),
-  // The two non-elemental standard spells carry their own heights. Values from 2004Scape
-  // (MIT, rev 647886c) `magic_combat_spells.dbrow`, converted from that revision's 1/32-tile
-  // units to the modern 1/128 by x4. That table is trustworthy for these fields because its
-  // 16 elemental rows reproduce our captured modern values exactly (43->172, 31->124, and the
-  // delay/length/step/offset quadruple 51/-5/10/64). Heights only: their projectile *timing*
-  // is deliberately left on the generic profile, since Crumble Undead's 2004 timing
-  // (delay 46, step 5) would move when damage lands and has no modern capture behind it.
-  'Crumble Undead': {
-    ...standardSpell(1166, [145, 146, 147]),
-    projectileStartHeight: 124,
-  },
-  'Iban Blast': {
-    ...standardSpell(708, [87, 88, 89]),
-    projectileStartHeight: 144,
-  },
-
   'Smoke Rush': ancientSpell(10091, [384, 385], { height: 124 }),
   'Shadow Rush': ancientSpell(10091, [378, 379]),
   'Blood Rush': ancientSpell(10091, [-1, 373]),

@@ -103,6 +103,10 @@ export function createSimulationEngineFromRunConfig(
   assertReplayTakeoverBootstrap(runConfig.bootstrap);
   const bootstrap: EngineRunBootstrap | null = resolveRunBootstrap(runConfig);
   if (!bootstrap) return null;
+  // Without a seeds object `instantiate` skips `encounter.reset`, so the encounter rolls fresh
+  // seeds; the opening tick can still match the recording, so nothing downstream would notice.
+  const seeds = runConfig.encounter?.seeds;
+  if (typeof seeds !== 'object' || seeds === null || Array.isArray(seeds)) return null;
 
   try {
     return rebuild(runConfig, bootstrap, objTypeLoader, replayTakeoverWork);

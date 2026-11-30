@@ -51,6 +51,7 @@ import { colosseumBeamGraphics } from '../../npcs/colosseum/visualEvents';
 import { warbanderDefinition } from '../../npcs/colosseum/warband';
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import { beesDefinition } from '../colosseum/modifiers/bees';
+import type { ColosseumMoltenPools } from '../colosseum/modifiers/moltenPools';
 import { solarflareDefinition } from '../colosseum/modifiers/solarflare';
 import { SolBeamRounds } from './beams';
 import type { SolHereditEncounterCommand } from './commands';
@@ -103,6 +104,8 @@ export interface SolWaveDirectorInput {
   /** The modifiers in force when Sol arrives; no choice follows wave 12's. */
   readonly modifiers: EncounterModifierSelection;
   readonly definitions: NpcDefinitionCollection;
+  /** The run's modifier sand, with the permanent pools the waves left (Reentry II/III). */
+  readonly pools: ColosseumMoltenPools;
 }
 
 /**
@@ -118,7 +121,8 @@ export class SolWaveDirector {
   private readonly definitions: NpcDefinitionCollection;
   private outcome: EncounterOutcome = { phase: 'active' };
   private boss: SolActor | null = null;
-  private readonly sand = new MoltenSand();
+  private readonly sand: MoltenSand;
+  private readonly pools: ColosseumMoltenPools;
   private phase: SolPhase = 0;
   /** Last tick's Sol Attacks toggle; switching it off cancels his attacks in flight. */
   private attacksWereEnabled = true;
@@ -137,7 +141,12 @@ export class SolWaveDirector {
     this.random = input.random;
     this.modifiers = input.modifiers;
     this.definitions = input.definitions;
-    this.modifierEffects = new SolModifierEffects(this.modifiers, this.controlTick);
+    this.pools = input.pools;
+    this.sand = new MoltenSand((tile) => this.pools.isCovered(tile));
+    this.modifierEffects = new SolModifierEffects(this.modifiers, this.controlTick, {
+      pools: this.pools,
+      isCoveredElsewhere: (tile) => this.sand.claims(tile),
+    });
   }
 
   get nextEnrageSandTick(): number | null {
@@ -196,6 +205,11 @@ export class SolWaveDirector {
     if (mechanics.solHereditBeams === false) this.beams.cancelRound(this.crystals(ctx.world));
   }
 
+  /** In each NPC's own turn: the dead Quartet warbander's removal, and its Volatility explosion. */
+  removeNpcIfDue(actor: NpcActor, ctx: EncounterContext): void {
+    this.modifierEffects.removeQuartetIfDue(actor, ctx);
+  }
+
   /** Sol's stage actors' steps; null for an actor that is not his stage's. */
   moveNpc(actor: NpcActor, ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): NpcMovementRequest[] | null {
     const context = { ...ctx, random: this.random };
@@ -237,9 +251,13 @@ export class SolWaveDirector {
     // Sand checks the tile the player starts the tick on, so it resolves before movement. Switched
     // off, the pools keep forming out of sight and burn again once it is back on.
     this.sand.advance(ctx.tick);
-    if (mechanics.solHereditSand === false || !this.boss?.alive || ctx.world.actors.get(this.boss.id) !== this.boss)
-      return [];
-    return this.sand.resolve(ctx);
+    if (!this.boss?.alive || ctx.world.actors.get(this.boss.id) !== this.boss) return [];
+    const damages = mechanics.solHereditSand === false ? [] : this.sand.resolve(ctx);
+    // The modifiers' pools (Volatility III, Reentry) are not his: the Molten Sand toggle leaves them
+    // burning. A tile holds one kind of sand, so the two never both hit on one tile. They stop with
+    // his death, as the wave's do at completion (POLICY).
+    damages.push(...this.pools.resolve(ctx.playerPos, ctx.tick));
+    return damages;
   }
 
   completeNpcBand(ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): EnvironmentalDamage[] {

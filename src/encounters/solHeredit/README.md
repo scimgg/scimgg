@@ -87,8 +87,8 @@ not wired: the simulation starts with him already in the arena.
 ## Not simulated
 
 Varied crystal spawn tiles (each edge has one fixed spawn, including the first crystal's), the
-Volatility III sand pool, Volatility on the Quartet warbander's death, the grapple's item strip on
-failure, and modifier audio.
+grapple's item strip on failure, and modifier audio. The modifiers' molten pools (Volatility III,
+Reentry) are run state in `colosseum/modifiers/moltenPools.ts`, carried from the waves into his fight.
 
 ## Fortis Colosseum waves 1–11
 

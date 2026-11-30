@@ -3,7 +3,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { EncounterRegistry } from '../../core/encounters/encounterFactory';
+import { type EncounterCredits, EncounterRegistry } from '../../core/encounters/encounterFactory';
 import { EncounterPicker } from '../EncounterPicker';
 
 // Use fixture presentation data so this test verifies the picker's RENDERING
@@ -391,6 +391,102 @@ describe('EncounterPicker', () => {
       fireEvent.click(card);
       fireEvent.click(within(detail()).getByRole('button', { name: 'Enter' }));
       expect(props.onEnter).toHaveBeenCalledWith('inferno');
+    });
+  });
+
+  describe('credits', () => {
+    /** The fixture registry plus one encounter that credits `credits`. Names are fictional. */
+    function renderCredited(credits: EncounterCredits) {
+      const registry = createRegistry();
+      registry.register('credited', () => ({}) as never, {
+        kind: 'credited',
+        displayName: 'Credited Boss',
+        description: 'An encounter with credits',
+        mapSquare: { x: 0, y: 0 },
+        playerStart: [0, 0],
+        credits,
+      });
+      renderPicker({ encounterRegistry: registry, initialSelection: { kind: 'credited' } });
+      return detail().querySelector('.encounter-credits') as HTMLElement;
+    }
+
+    it('shows all four people in the byline with no disclosure', () => {
+      const credits = renderCredited({
+        authors: [{ name: 'example-author', github: 'example-author' }, { name: 'Second Author' }],
+        thanks: [{ name: 'example-helper' }, { name: 'another-helper', github: 'another-helper' }],
+      });
+      expect(credits.previousElementSibling).toHaveClass('picker-hero-title');
+      expect(credits).toHaveTextContent('By example-author and Second Author');
+      expect(credits).toHaveTextContent('With thanks to example-helper and another-helper');
+      expect(within(credits).queryByRole('button')).toBeNull();
+    });
+
+    it('reveals the full ordered roster when a fifth name would be hidden', () => {
+      const credits = renderCredited({
+        authors: [{ name: 'Alex' }, { name: 'Alex', github: 'example-alex' }, { name: 'third' }],
+        thanks: [{ name: 'example-helper' }, { name: 'another-helper' }],
+      });
+      const more = within(credits).getByRole('button', { name: 'View all 5 encounter credits' });
+      expect(credits).toHaveTextContent('By Alex');
+      expect(credits).not.toHaveTextContent('third');
+      expect(credits).not.toHaveTextContent('With thanks to');
+      fireEvent.click(more);
+      const roster = screen.getByRole('region', { name: 'Encounter credits' });
+      expect(more).toHaveAttribute('aria-controls', roster.id);
+      const names = (role: string) =>
+        within(within(roster).getByRole('region', { name: role }))
+          .getAllByRole('listitem')
+          .map((li) => li.textContent);
+      expect(names('By')).toEqual(['Alex', 'Alex', 'third']);
+      expect(names('With thanks to')).toEqual(['example-helper', 'another-helper']);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(roster).not.toBeInTheDocument();
+      expect(more).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(more);
+      fireEvent.click(screen.getByRole('button', { name: 'Close credits' }));
+      expect(more).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('links a name to its GitHub profile in a new tab, and leaves a name without one as text', () => {
+      const credits = renderCredited({
+        authors: [{ name: 'Example Author', github: 'example-author' }, { name: 'no-profile' }],
+      });
+      const link = within(credits).getByRole('link', { name: 'Example Author on GitHub' });
+      expect(link).toHaveAttribute('href', 'https://github.com/example-author');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveAttribute('tabindex', '-1');
+      expect(within(credits).getAllByRole('link')).toHaveLength(1);
+      expect(within(credits).getByText('no-profile').tagName).toBe('SPAN');
+    });
+
+    it('omits the thanks line when nobody is thanked', () => {
+      const credits = renderCredited({ authors: [{ name: 'example-author' }], thanks: [] });
+      expect(credits).toHaveTextContent('By example-author');
+      expect(credits).not.toHaveTextContent('With thanks to');
+      expect(within(credits).queryByRole('button')).toBeNull();
+    });
+
+    it('shows only the thanks line when an encounter thanks people but lists no authors', () => {
+      const credits = renderCredited({ thanks: [{ name: 'example-helper', github: 'example-helper' }] });
+      expect(credits).toHaveTextContent('With thanks to example-helper');
+      expect(within(credits).getByRole('link')).toHaveAttribute('href', 'https://github.com/example-helper');
+    });
+
+    it('does not merge people who share a display name in the byline', () => {
+      const credits = renderCredited({
+        authors: [{ name: 'Alex' }, { name: 'Alex', github: 'example-alex' }, { name: 'Alex' }],
+      });
+      expect(credits).toHaveTextContent('By Alex, Alex and Alex');
+      expect(within(credits).getByRole('link', { name: 'Alex on GitHub' })).toHaveAttribute(
+        'href',
+        'https://github.com/example-alex',
+      );
+    });
+
+    it('shows nothing for an encounter without credits', () => {
+      renderPicker();
+      expect(detail().querySelector('.encounter-credits')).toBeNull();
     });
   });
 });

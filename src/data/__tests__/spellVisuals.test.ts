@@ -25,8 +25,6 @@ describe('spell visual profiles', () => {
     ['Water Surge', 7855, 1458, 1459, 1460],
     ['Earth Surge', 7855, 1461, 1462, 1463],
     ['Fire Surge', 7855, 1464, 1465, 1466],
-    ['Iban Blast', 708, 87, 88, 89],
-    ['Crumble Undead', 1166, 145, 146, 147],
   ] as const)('uses named identities when casting %s', (name, animation, cast, travel, impact) => {
     const profile = getSpellVisuals(name);
 
@@ -147,22 +145,18 @@ describe('spell visual profiles', () => {
 
     const covered = spells.filter((spell) => getSpellVisuals(spell.name) !== undefined);
 
-    expect(spells).toHaveLength(48);
+    expect(spells).toHaveLength(42);
     expect(selectable.map((spell) => spell.name)).toEqual(spells.map((spell) => spell.name));
-    expect(covered).toHaveLength(41);
+    expect(covered).toHaveLength(39);
     expect(Object.keys(SPELL_VISUALS).sort()).toEqual(covered.map((spell) => spell.name).sort());
     expect(spells.filter((spell) => getSpellVisuals(spell.name) === undefined).map((spell) => spell.name)).toEqual([
-      'Saradomin Strike',
-      'Claws of Guthix',
-      'Flames of Zamorak',
-      'Magic Dart',
       'Ghostly Grasp',
       'Skeletal Grasp',
       'Undead Grasp',
     ]);
   });
 
-  it.each(['Magic Dart', 'Not a spell'])('returns undefined when %s has no verified profile', (name) => {
+  it.each(['Ghostly Grasp', 'Not a spell'])('returns undefined when %s has no verified profile', (name) => {
     const profile = getSpellVisuals(name);
 
     expect(profile).toBeUndefined();

@@ -12,6 +12,7 @@ import {
 } from '../../npcs/colosseum/warband';
 import type { Coordinate } from '../../types/simulation';
 import { advanceBeeRespawn, beesDefinition, createBeeSwarms } from '../colosseum/modifiers/bees';
+import type { ColosseumMoltenPools, MoltenPoolPlacement } from '../colosseum/modifiers/moltenPools';
 import { createSolarflare, SolarflareDamageState, solarflareDefinition } from '../colosseum/modifiers/solarflare';
 import {
   advanceHealingTotem,
@@ -24,8 +25,11 @@ import {
   volatilityExplosionCentre,
   volatilityExplosionDamage,
   volatilityExplosionTiles,
+  volatilityGibForNpcType,
   volatilityRingDelay,
 } from '../colosseum/modifiers/volatility';
+import { explodeVolatilityDeath, VOLATILITY_GIB_ACTOR_PREFIX } from '../colosseum/waves/gibs';
+import { WARBAND_REMOVAL_DELAY_TICKS } from '../colosseum/waves/species';
 import {
   SOL_BEES_ACTOR_PREFIX,
   SOL_BEES_SPAWN_TICK,
@@ -43,6 +47,9 @@ import {
   SOL_VOLATILITY_DELAY_TICKS,
 } from './constants';
 
+/** Sol's fight has one Quartet warbander, so at most one gib. */
+const SOL_QUARTET_GIB_ID = `${VOLATILITY_GIB_ACTOR_PREFIX}_${SOL_QUARTET_ACTOR_ID}`;
+
 /**
  * Sol owns modifier spawn/death schedules; shared helpers own hit selection and damage ranges. Spawn
  * deadlines are relative to `controlTick`, the world tick Sol is added (0 for a direct wave-12 start).
@@ -55,6 +62,8 @@ export class SolModifierEffects {
   private readonly solarflareDamage = new SolarflareDamageState();
   private removeOrbsAt: number | null = null;
   private explosion: { readonly tick: number; readonly position: Coordinate; readonly size: number } | null = null;
+  /** The Quartet warbander's Volatility damage, from its removal in its own turn to this tick's band end. */
+  private quartetExplosionDamages: EnvironmentalDamage[] = [];
   /**
    * When the next totem appears: on Sol's first half-HP tick, then a due tick after the live one is
    * destroyed. Null while a totem is up, since he only ever has one.
@@ -65,7 +74,12 @@ export class SolModifierEffects {
 
   constructor(
     private readonly selection: EncounterModifierSelection,
-    private readonly controlTick = 0,
+    private readonly controlTick: number,
+    /** The run's modifier pools, and Sol's sand, which a Volatility III pool leaves alone. */
+    private readonly poolTarget: {
+      readonly pools: ColosseumMoltenPools;
+      readonly isCoveredElsewhere: NonNullable<MoltenPoolPlacement['isCoveredElsewhere']>;
+    },
   ) {}
 
   reset(): void {
@@ -75,6 +89,7 @@ export class SolModifierEffects {
     this.solarflareDamage.reset();
     this.removeOrbsAt = null;
     this.explosion = null;
+    this.quartetExplosionDamages = [];
     this.totemDue = 'half-hp';
     this.totemCount = 0;
   }
@@ -149,9 +164,44 @@ export class SolModifierEffects {
     for (const bee of this.bees(ctx.world)) advanceBeeRespawn(bee, ctx.tick);
   }
 
-  /** Bees and the Quartet warbander leave with the crystals once Sol is dead. */
+  /**
+   * Bees and a living Quartet warbander leave with the crystals once Sol is dead; that departure is
+   * not a death, so it never explodes. A warbander already dying keeps its own removal (and its
+   * Volatility explosion), `removeQuartetIfDue`.
+   */
   cleanupNpcs(ctx: EncounterContext): void {
-    for (const npc of [...this.bees(ctx.world), ...this.warbanders(ctx.world)]) ctx.despawnNpc(npc.id);
+    const living = this.warbanders(ctx.world).filter((warbander) => warbander.death === undefined);
+    for (const npc of [...this.bees(ctx.world), ...living]) ctx.despawnNpc(npc.id);
+  }
+
+  /**
+   * In its own turn, the dead Quartet warbander leaves as a wave warbander does: at its death sequence
+   * + `WARBAND_REMOVAL_DELAY_TICKS` (89/89). With Volatility it explodes on that removal by the waves'
+   * rule (`explodeVolatilityDeath`; Run A, 33/33 including warbanders, e.g. A:2662); its damage
+   * resolves with this tick's band in `processTick`. Wiki Modifiers oldid=15163385: every enemy
+   * explodes on death; no Sol+Quartet capture shows it. Volatility III's pool lands on its tile
+   * unless Sol's sand has claimed it.
+   */
+  removeQuartetIfDue(actor: NpcActor, ctx: EncounterContext): void {
+    const death = actor.death;
+    if (actor.id !== SOL_QUARTET_ACTOR_ID || !warbanderDefinition.isActor(actor) || death?.status !== 'started') return;
+    if (ctx.tick < (actor.deathAnimationTick ?? death.processTick) + WARBAND_REMOVAL_DELAY_TICKS) return;
+    const position: Coordinate = [...actor.position];
+    ctx.despawnNpc(actor.id);
+    const tier = this.selection.volatility;
+    const gib = volatilityGibForNpcType(actor.npcTypeId);
+    if (!tier || !gib) return;
+    this.quartetExplosionDamages.push(
+      ...explodeVolatilityDeath(ctx, {
+        gib,
+        gibId: SOL_QUARTET_GIB_ID,
+        npcPosition: position,
+        npcSize: actor.size,
+        tier,
+        pools: this.poolTarget.pools,
+        poolPlacement: { isCoveredElsewhere: this.poolTarget.isCoveredElsewhere },
+      }),
+    );
   }
 
   shouldMoveOrbs(tick: number): boolean {
@@ -172,7 +222,11 @@ export class SolModifierEffects {
     // Consume actual NPC movement records, not predicted routes, so suppressed moves cannot hit.
     const orbIds = new Set(this.orbs(ctx.world).map((orb) => orb.id));
     const movements = [...(ctx.npcMovements?.values() ?? [])].filter((move) => orbIds.has(move.npcId));
-    const damages = tier ? this.solarflareDamage.resolveTick(ctx, movements, tier) : [];
+    // The Quartet blast queued in this band resolves before a Solarflare hit on the same tick, as a
+    // wave fighter's does (`ColosseumWaveRun.completeNpcBand`), so both roll combat RNG in one order.
+    const damages = this.quartetExplosionDamages;
+    this.quartetExplosionDamages = [];
+    if (tier) damages.push(...this.solarflareDamage.resolveTick(ctx, movements, tier));
     if (bossAlive && this.selection.bees && !this.beesSpawned && ctx.tick >= this.controlTick + SOL_BEES_SPAWN_TICK) {
       this.beesSpawned = true;
       for (const bee of createBeeSwarms({

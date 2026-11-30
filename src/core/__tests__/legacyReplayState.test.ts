@@ -127,7 +127,7 @@ describe('decodeLegacyPrayerState', () => {
     expect(resolveRunBootstrap(recorder.exportData().runConfig)).toBeNull();
     expect(createSimulationEngineFromRunConfig(version14, null)).toBeNull();
     // The same run under this engine's version rebuilds.
-    expect(ENGINE_RUN_BOOTSTRAP_VERSION).toBe(15);
+    expect(ENGINE_RUN_BOOTSTRAP_VERSION).toBe(17);
     expect(createSimulationEngineFromRunConfig(current, null)?.getState().currentTick).toBe(0);
   });
 });

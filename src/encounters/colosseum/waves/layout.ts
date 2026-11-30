@@ -60,7 +60,8 @@ export function isSpawnPointClearOfPlayer(point: Readonly<Coordinate>, player: R
 
 /**
  * Every captured reinforcement entered at the north gate: SW y = 48, x in {31, 32, 33}, two together on
- * distinct x (38/38 adds; no type-to-x mapping). Uniform is policy (A4); the south gate's are below.
+ * distinct x (38/38 adds; no type-to-x mapping). Uniform is policy (A4). The south gate uses the same
+ * columns on SW y = 20 (`SOUTH_GATE_ROW`).
  */
 export const COLOSSEUM_REINFORCEMENT_TILES: readonly Readonly<Coordinate>[] = [
   [31, 48],
@@ -69,6 +70,13 @@ export const COLOSSEUM_REINFORCEMENT_TILES: readonly Readonly<Coordinate>[] = [
 ];
 const REINFORCEMENT_COLUMNS = COLOSSEUM_REINFORCEMENT_TILES.map(([x]) => x);
 const NORTH_GATE_ROW = 48;
+/**
+ * No capture has a south add. Every south add in third-party encounter recordings (14; not
+ * redistributed, used by maintainer decision, open question C3) was on SW y = 20, x in {31, 32, 33},
+ * whatever its size (shaman, jaguar and minotaur), just as the north row is the same for every size.
+ * A 3x3 there covers rows 20-22, on the floor and clear of the south pillars (rows 26-28).
+ */
+const SOUTH_GATE_ROW = 20;
 
 export type ColosseumGate = 'north' | 'south';
 
@@ -77,32 +85,22 @@ export type ColosseumGate = 'north' | 'south';
  * depending on which one they are closest to"; the maintainer confirms it. Every captured add is north
  * (38/38 in 25 waves; fixture `CAPTURED_PLAYER_TILES`), with the player at the start of T0+66 nearer
  * the north gate in all but C:1600, where they stood on (42,34): 16 from the south gate's opening (x
- * 31-34, y 18) and 17 from the north's (y 51), yet the jaguar came north. Either the measure is not to
- * the openings or the tile is from earlier (they stood on (43,36) at the start of T0+64). Measuring to
- * the middle-column 3x3 spawn tile, the captured (32,48) and its footprint's mirror (32,19), puts y 34
- * north (14 against 15) and fits every capture; near the gate columns y >= 34 is north. POLICY: the gate whose
- * middle-column spawn tile is nearer (Chebyshev, SW tile to the player's tile at the start of T0+66),
- * the north one on a tie (open question C3).
+ * 31-34, y 18) and 17 from the north's (y 51), yet the jaguar came north. Measuring to the gates'
+ * middle-column spawn tiles, (32,20) and (32,48), ties it (14 against 14), and every capture fits with
+ * ties going north; near the gate columns y <= 33 is south. The same measure fits every reinforced wave
+ * in the third-party recordings (1,354/1,354, 8 ties all north; C3). POLICY: the gate whose middle-column spawn tile is nearer
+ * (Chebyshev, SW tile to the player's tile at the start of T0+66), the north one on a tie (open
+ * question C3).
  */
 export function colosseumReinforcementGate(player: Readonly<Coordinate>): ColosseumGate {
   const to = ([x, y]: Readonly<Coordinate>) => Math.max(Math.abs(player[0] - x), Math.abs(player[1] - y));
-  return to([32, southGateRow(3)]) < to([32, NORTH_GATE_ROW]) ? 'south' : 'north';
-}
-
-/**
- * POLICY (open question C3; no capture has a south add): the captured north tiles mirrored across the
- * arena's east-west axis. The floor is symmetric there (rows 18 and 51 are walls at x 31-34, rows 19-21
- * mirror 50-48), and a north footprint's top row lies `3 - size` rows inside the north wall, so a south
- * footprint's bottom row lies as far inside the south wall: SW y = 22 - size (19, 20, 21 for sizes 3, 2,
- * 1), clear of the floor's edge and of the south pillars (rows 26-28).
- */
-function southGateRow(size: number): number {
-  return 22 - size;
+  return to([32, SOUTH_GATE_ROW]) < to([32, NORTH_GATE_ROW]) ? 'south' : 'north';
 }
 
 const LAYOUT_STREAM = 0x434c4159;
 const OFFER_STREAM = 0x434f4646;
 const NPC_STREAM = 0x434e5043;
+const POOL_STREAM = 0x43504f4c;
 
 function streamSeed(seed: number, wave: number, stream: number): number {
   return fmix32((seed ^ Math.imul(wave, 0x9e3779b1) ^ stream) >>> 0);
@@ -110,12 +108,14 @@ function streamSeed(seed: number, wave: number, stream: number): number {
 
 /**
  * The run's per-wave streams, each from `(encounterSeed, wave)` alone, so none of them shifts Sol's
- * stream or another's: the layout, the offers going into `wave`, and the wave's NPC rolls.
+ * stream or another's: the layout, the offers going into `wave`, the wave's NPC rolls, and Reentry's
+ * fallback pool tiles (drawn only when a preferred tile is blocked).
  */
 export const colosseumStreams = {
   layout: (seed: number, wave: number) => mulberry32(streamSeed(seed, wave, LAYOUT_STREAM)),
   offers: (seed: number, wave: number) => mulberry32(streamSeed(seed, wave, OFFER_STREAM)),
   npcs: (seed: number, wave: number) => mulberry32(streamSeed(seed, wave, NPC_STREAM)),
+  pools: (seed: number, wave: number) => mulberry32(streamSeed(seed, wave, POOL_STREAM)),
 } as const;
 
 export interface WarbandSpawn {
@@ -242,14 +242,12 @@ function withDynamicDuo(spawns: readonly SpeciesSpawn[], warband: readonly Warba
 }
 
 /**
- * The reinforcements' tiles at the chosen gate. North: the captured row; south: `southGateRow` for each
- * footprint. No wave reinforces with a shockwave, so Dynamic Duo pairs none of them.
+ * The reinforcements' tiles at the chosen gate: the drawn column on that gate's row, the same for every
+ * size. No wave reinforces with a shockwave, so Dynamic Duo pairs none of them.
  */
 export function placeReinforcements(draws: readonly ReinforcementDraw[], gate: ColosseumGate): SpeciesSpawn[] {
-  return draws.map(({ species, x }) => ({
-    species,
-    position: [x, gate === 'north' ? NORTH_GATE_ROW : southGateRow(COLOSSEUM_SPECIES_SIZES[species])],
-  }));
+  const row = gate === 'north' ? NORTH_GATE_ROW : SOUTH_GATE_ROW;
+  return draws.map(({ species, x }) => ({ species, position: [x, row] }));
 }
 
 /**
