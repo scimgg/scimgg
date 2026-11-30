@@ -1,19 +1,42 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setArenaConfig } from '../../../core/constants';
+import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
 import type { GameEvent } from '../../../core/events/types';
-import type { ReplayDisplayFrame } from '../../../core/ReplayRecorder';
+import { type ReplayDisplayFrame, ReplayRecorder, type ReplayRecorderData } from '../../../core/ReplayRecorder';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { LobbyEncounter } from '../../../encounters/lobby/LobbyEncounter';
+import { clipReplayData } from '../../../replay/replayClip';
+import { SeqType } from '../../../rs/config/seqtype/SeqType';
+import { recordCapacityFixture } from '../../../test/helpers/replayCapacityFixture';
 import type { NpcState } from '../../../types/simulation';
 import { ProjectileController } from '../../effects/controllers/ProjectileController';
 import { describePlayerEffects, projectileEndCycle } from '../../effects/playerEffectDescriptors';
 import { SpotAnimRenderer } from '../../effects/SpotAnimRenderer';
-import { ReplayEffectIndex } from '../replayEffectIndex';
+import type { FrameClipRef } from '../../npc/animationTypes';
+import { interpolateNpcPosition } from '../../npc/npcRenderPosition';
+import { YamaReplayIndex } from '../../scene/yamaReplayIndex';
+import { type ReplayEffectDestination, ReplayEffectIndex } from '../replayEffectIndex';
+import type { PlayerPrimaryCue } from '../replayPrimaryCues';
+import { ReplayPrimaryIndex } from '../replayPrimaryIndex';
 
 afterEach(() => {
   setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
   vi.restoreAllMocks();
 });
+
+/** A recording installed in a recorder and exported again, as playback holds it. */
+function roundTrip(data: ReplayRecorderData): ReplayRecorderData {
+  const recorder = new ReplayRecorder();
+  recorder.load(data);
+  return recorder.exportData();
+}
+
+/** Yama's latest cast at `destination`, read as his scene reads it: through his reader in the index's pass. */
+function latestYamaAttack(frames: readonly ReplayDisplayFrame[], destination: ReplayEffectDestination) {
+  const yama = new YamaReplayIndex();
+  new ReplayEffectIndex(frames, yama);
+  return yama.latestAttack(destination);
+}
 
 function frame(tick: number, events: GameEvent[] = []): ReplayDisplayFrame {
   const state = new SimulationEngine({ encounter: new LobbyEncounter(), combatSeed: 1 }).getState();
@@ -68,6 +91,233 @@ function corpse(id: string, npcTypeId: number, spawnTick: number, despawnTick: n
 }
 
 describe('ReplayEffectIndex', () => {
+  it('preserves an attack effect already in progress at a clip opening', () => {
+    const source = recordCapacityFixture(20).exportData();
+    const destination = { cycle: 13 * 30, throughFrameIndex: 13 };
+    const expected = latestYamaAttack(source.frames, destination);
+    expect(expected).toBeDefined();
+
+    const clipped = clipReplayData(source, { startFrame: 13, endFrame: 18 });
+    expect(latestYamaAttack(clipped.frames, { ...destination, throughFrameIndex: 0 })).toEqual(expected);
+    const imported = roundTrip(clipped);
+    expect(latestYamaAttack(imported.frames, { ...destination, throughFrameIndex: 0 })).toEqual(expected);
+    const reclipped = roundTrip(
+      clipReplayData(roundTrip(clipReplayData(source, { startFrame: 12, endFrame: 19 })), {
+        startFrame: 1,
+        endFrame: 6,
+      }),
+    );
+    expect(latestYamaAttack(reclipped.frames, { ...destination, throughFrameIndex: 0 })).toEqual(expected);
+    expect(
+      reclipped.frames[0]?.effectContext?.every(
+        (entry) => !('inventory' in entry.state) && !('encounter' in entry.state) && !('actions' in entry),
+      ),
+    ).toBe(true);
+  });
+
+  it('preserves an opening player flight, primary phase and historical moving-actor aim through reloading', () => {
+    const baseline = recordCapacityFixture(20).exportData();
+    const source: ReplayRecorderData = {
+      ...baseline,
+      frames: baseline.frames.map((entry, index) => ({
+        ...entry,
+        state: {
+          ...entry.state,
+          playerPosition: [index, 0],
+          playerPreviousPosition: [Math.max(0, index - 1), 0],
+          npcs: entry.state.npcs.map((npc) => ({
+            ...npc,
+            position: [index + 10, 0],
+            previousPosition: [index + 9, 0],
+          })),
+        },
+        events: index === 12 ? [...entry.events, { ...shot(12), eventId: 9000, targetId: 'yama' }] : entry.events,
+      })),
+    };
+    const original = new ReplayEffectIndex(source.frames);
+    const clipped = roundTrip(clipReplayData(source, { startFrame: 13, endFrame: 18 }));
+    const index = new ReplayEffectIndex(clipped.frames);
+    const destination = { cycle: 390, throughFrameIndex: 13 };
+    const local = { ...destination, throughFrameIndex: 0 };
+    const expected = original.playerEffects(destination, () => 90);
+    expect(expected.some((effect) => effect.kind === 'projectile')).toBe(true);
+
+    expect(index.playerEffects(local, () => 90)).toEqual(expected);
+    const resolve = (cue: PlayerPrimaryCue) => ({
+      clip: cue.kind,
+      duration: 90,
+      delay: 0,
+      priority: cue.kind === 'block' ? 1 : 6,
+      replaces: cue.kind !== 'block',
+    });
+    const primary = new ReplayPrimaryIndex(original.playerPrimaries).sample(destination, {}, resolve).primary;
+    expect(primary).toMatchObject({ clip: 'attack', elapsedTicks: 30 });
+    expect(new ReplayPrimaryIndex(index.playerPrimaries).sample(local, {}, resolve).primary).toEqual(primary);
+    for (const cycle of [360, 375, 389, 390]) {
+      for (const actor of ['player', 'yama'])
+        expect(index.actors.sampler(local)(cycle, 360)(actor)).toEqual(
+          original.actors.sampler(destination)(cycle, 360)(actor),
+        );
+    }
+  });
+
+  it('aims at an NPC along its turning run, as the renderer draws it, through a trimmed and reloaded context', () => {
+    // A run (24,39) -> (23,40) -> (23,41) on tick 12: halfway through it the NPC is drawn on the
+    // corner tile, not on the chord between its two ends.
+    const baseline = recordCapacityFixture(20).exportData();
+    const run = {
+      previousPosition: [24, 39],
+      position: [23, 41],
+      movementPath: [
+        [23, 40],
+        [23, 41],
+      ],
+    } as const;
+    const source: ReplayRecorderData = {
+      ...baseline,
+      frames: baseline.frames.map((entry, index) => ({
+        ...entry,
+        state: {
+          ...entry.state,
+          npcs: entry.state.npcs.map((npc) => {
+            if (npc.id !== 'yama') return npc;
+            if (index !== 12)
+              return { ...npc, position: [23, 41], previousPosition: [23, 41], movementPath: undefined };
+            return {
+              ...npc,
+              position: [...run.position],
+              previousPosition: [...run.previousPosition],
+              movementPath: run.movementPath.map(([x, y]) => [x, y]),
+            };
+          }),
+        },
+      })),
+    };
+    const moving = source.frames[12]?.state.npcs.find((npc) => npc.id === 'yama');
+    if (!moving) throw new Error('Expected the fixture to record Yama');
+    const halfway = 12 * 30 + 15;
+    const destination = { cycle: halfway, throughFrameIndex: 13 };
+    const local = { ...destination, throughFrameIndex: 0 };
+    const rendered = interpolateNpcPosition(moving, 0.5);
+    expect(rendered).toEqual([23, 40]);
+
+    const original = new ReplayEffectIndex(source.frames).actors.sampler(destination)(halfway, 360)('yama');
+    const clipped = roundTrip(clipReplayData(source, { startFrame: 13, endFrame: 18 }));
+    const trimmed = new ReplayEffectIndex(clipped.frames).actors.sampler(local)(halfway, 360)('yama');
+
+    expect(original).toEqual(rendered);
+    expect(trimmed).toEqual(rendered);
+
+    // A context NPC without a path slides straight between the two ends.
+    const pathless: ReplayRecorderData = {
+      ...clipped,
+      frames: clipped.frames.map((entry, index) =>
+        index === 0 && entry.effectContext
+          ? {
+              ...entry,
+              effectContext: entry.effectContext.map((context) => ({
+                ...context,
+                state: {
+                  ...context.state,
+                  npcs: context.state.npcs.map(({ movementPath: _movementPath, ...npc }) => npc),
+                },
+              })),
+            }
+          : entry,
+      ),
+    };
+    expect(new ReplayEffectIndex(pathless.frames).actors.sampler(local)(halfway, 360)('yama')).toEqual([23.5, 40]);
+  });
+
+  // `inferno_visual` is a stored recording's batch: clipped before it is ever loaded, its opening
+  // context keeps that shape until the recorder's intake reads it as `encounter_visual`.
+  it.each([
+    'encounter_visual',
+    'inferno_visual',
+  ])('retains far-earlier delayed %s cues and metadata-dependent primaries without a guessed lookback', (type) => {
+    const baseline = recordCapacityFixture(140).exportData();
+    const visual: GameEvent = {
+      type,
+      eventId: 9000,
+      tick: 0,
+      animations: [{ actorId: 'caster', clipId: 'attack', delayCycles: 3890 }],
+      projectiles: [
+        {
+          spotAnimId: 448,
+          sourcePosition: [10, 10],
+          target: { kind: 'actor', actorId: 'player', position: [29, 34], size: 1 },
+          startDelayCycles: 3890,
+          endDelayCycles: 4050,
+          startHeight: 0,
+          endHeight: 0,
+          startOffset: 0,
+          slope: 0,
+        },
+      ],
+      graphics: [{ spotAnimId: 659, target: { kind: 'tile', position: [10, 10] }, delayCycles: 3890, height: 0 }],
+    };
+    const source = {
+      ...baseline,
+      frames: baseline.frames.map((entry, index) => ({
+        ...entry,
+        events: index === 0 ? [...entry.events, visual, { ...graphic(0), eventId: 9001 }] : entry.events,
+      })),
+    };
+    const loaded = new ReplayRecorder();
+    loaded.load(source);
+    const original = new ReplayEffectIndex(loaded.getDisplayFrames());
+    const firstClip = clipReplayData(source, { startFrame: 129, endFrame: 138 });
+    expect(firstClip.frames[0]?.effectContext?.flatMap(({ events }) => events)).toContainEqual(visual);
+    const clipped = roundTrip(
+      clipReplayData(roundTrip(firstClip), {
+        startFrame: 1,
+        endFrame: 6,
+      }),
+    );
+    const openingEvents = clipped.frames[0]?.effectContext?.flatMap(({ events }) => events) ?? [];
+    expect(openingEvents.some(isEncounterVisualEvent)).toBe(true);
+    expect(openingEvents.map((event) => event.type)).not.toContain('inferno_visual');
+    const index = new ReplayEffectIndex(clipped.frames);
+    const destination = { cycle: 3900, throughFrameIndex: 130 };
+    const local = { ...destination, throughFrameIndex: 0 };
+    expect(original.cues.projectiles(destination)).toHaveLength(1);
+
+    expect(index.cues.projectiles(local).map(({ cue, tick }) => ({ cue, tick }))).toEqual(
+      original.cues.projectiles(destination).map(({ cue, tick }) => ({ cue, tick })),
+    );
+    expect(index.cues.activeGraphics(local, () => 90).map(({ cue, tick }) => ({ cue, tick }))).toEqual(
+      original.cues.activeGraphics(destination, () => 90).map(({ cue, tick }) => ({ cue, tick })),
+    );
+    const animation: FrameClipRef = {
+      kind: 'frame',
+      id: 'attack',
+      seqId: 1,
+      seqType: new SeqType(1, {
+        name: 'test',
+        game: 'oldschool',
+        environment: 'test',
+        revision: 0,
+        timestamp: '1970-01-01T00:00:00.000Z',
+        size: 0,
+      }),
+      frameIds: [1],
+      frameLengths: [90],
+    };
+    const resolve = () => ({ clip: animation, duration: 90, delay: 0, priority: 1, replaces: false });
+    const originalPrimary = original.cues
+      .primaryTimeline('caster')
+      ?.sample({ ...destination, spawnTick: 0 }, {}, resolve).primary;
+    expect(originalPrimary).toMatchObject({ elapsedTicks: 10 });
+    expect(index.cues.primaryTimeline('caster')?.sample({ ...local, spawnTick: 0 }, {}, resolve).primary).toEqual(
+      originalPrimary,
+    );
+    expect(index.playerEffects(local, () => 6000)).toEqual(original.playerEffects(destination, () => 6000));
+    for (const actor of ['player', 'yama']) {
+      expect(index.actors.sampler(local)(75, 60)(actor)).toEqual(original.actors.sampler(destination)(75, 60)(actor));
+    }
+    expect(clipped.frames[0]?.effectContext?.length).toBeLessThan(130);
+  });
+
   it('extends in current-presence work rather than revisiting historical lives and deaths', () => {
     const frames: ReplayDisplayFrame[] = [];
     const index = new ReplayEffectIndex(frames);

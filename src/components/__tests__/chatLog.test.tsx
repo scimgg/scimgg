@@ -6,11 +6,12 @@ import { ReplayFrameProvider } from '../../contexts/ReplayFrameContext';
 import { TickProgressProvider } from '../../contexts/TickProgressContext';
 import type { DisplayTimelineSnapshot } from '../../core/displayTimeline';
 import type { CoreGameEvent, GameEvent } from '../../core/events/types';
-import type { ReplayDisplayFrame } from '../../core/ReplayRecorder';
+import { type ReplayDisplayFrame, ReplayRecorder } from '../../core/ReplayRecorder';
 import { ReplayFrameStore } from '../../core/replayFrameStore';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { TickProgressStore } from '../../core/tickProgressStore';
 import { encounterRegistry } from '../../encounters/registry';
+import { clipReplayData } from '../../replay/replayClip';
 import { CHAT_LOG_LIMIT, type ChatLogEntry, ChatLogProjection, useChatLog } from '../chatLog';
 
 type MessageEvent = Extract<CoreGameEvent, { type: 'game_message' }>;
@@ -107,5 +108,18 @@ describe('ChatLogProjection', () => {
     expect(renders).toHaveLength(count);
     view.rerender(tree([frame(0, [message(0, 1, 'next run')])]));
     expect(texts(renders.at(-1)!)).toEqual(['next run']);
+  });
+
+  it('keeps the lines from before a clipped replay starts', () => {
+    const recorder = new ReplayRecorder();
+    const source = Array.from({ length: 8 }, (_, tick) => frame(tick, tick % 3 === 0 ? [message(tick, tick + 1)] : []));
+    for (const entry of source)
+      recorder.recordFrame(entry.state.currentTick, entry.state.playerPosition, entry.state, entry.events);
+    const data = recorder.exportData();
+    const clip = clipReplayData(data, { startFrame: 4, endFrame: 7 });
+    const expected = texts(new ChatLogProjection().sample(snapshot(data.frames, 6)));
+    expect(expected).toEqual(['line 1', 'line 4', 'line 7']);
+    expect(texts(new ChatLogProjection().sample(snapshot(clip.frames, 2)))).toEqual(expected);
+    expect(texts(new ChatLogProjection().sample(snapshot(clip.frames, 0)))).toEqual(['line 1', 'line 4']);
   });
 });

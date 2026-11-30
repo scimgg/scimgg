@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DisplayTimeline, type DisplayTimelineSnapshot } from '../../core/displayTimeline';
 import type { CoreGameEvent, GameEvent } from '../../core/events/types';
-import type { ReplayDisplayFrame } from '../../core/ReplayRecorder';
+import { type ReplayDisplayFrame, ReplayRecorder } from '../../core/ReplayRecorder';
 import { ReplayFrameStore } from '../../core/replayFrameStore';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { TickProgressStore } from '../../core/tickProgressStore';
 import { encounterRegistry } from '../../encounters/registry';
+import { clipReplayData } from '../../replay/replayClip';
 import { OSRS_TICK_MS } from '../../types/simulation';
 import { FADE_START_FRACTION, LIFETIME_MS, STACK_SPACING_PX, UNGROUPED_DELAY_MS, XpDropProjection } from '../xpDrops';
 
@@ -35,6 +36,33 @@ function snapshot(history: readonly ReplayDisplayFrame[], timeMs: number): Displ
 }
 
 describe('XpDropProjection', () => {
+  it.each([
+    grouped,
+    ungrouped,
+  ])('preserves in-flight drops and stacking when a clip starts mid-fight (%j)', (options) => {
+    const recorder = new ReplayRecorder();
+    const history = Array.from({ length: 8 }, (_, tick) =>
+      frame(tick, tick === 0 || tick === 2 || tick === 4 ? [event(tick)] : []),
+    );
+    for (const entry of history)
+      recorder.recordFrame(entry.state.currentTick, entry.state.playerPosition, entry.state, entry.events);
+    const source = recorder.exportData();
+    const original = new XpDropProjection();
+
+    const clip = clipReplayData(source, { startFrame: 3, endFrame: 6 });
+    const projection = new XpDropProjection();
+
+    for (const time of [1800, 1900, 2400, 2900, 1800]) {
+      const expected = original.sample(snapshot(source.frames, time), options);
+      expect(expected.length).toBeGreaterThan(0);
+      expect(projection.sample(snapshot(clip.frames, time), options)).toEqual(expected);
+    }
+    const reclipped = clipReplayData(clip, { startFrame: 1, endFrame: 3 });
+    expect(new XpDropProjection().sample(snapshot(reclipped.frames, 2400), options)).toEqual(
+      original.sample(snapshot(source.frames, 2400), options),
+    );
+  });
+
   it('preserves grouped skill totals, hit, birth time and stable keys', () => {
     const projection = new XpDropProjection();
     const history = [frame(80, [event(80)])];

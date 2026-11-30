@@ -2,6 +2,7 @@ import { isYamaSnapshot } from '../../core/encounters/snapshot';
 import type { GameEvent } from '../../core/events/types';
 import type { ReplayDisplayFrame } from '../../core/ReplayRecorder';
 import type { SimulationState } from '../../types/simulation';
+import type { ReplayEffectContextFrame } from '../core/replayEffectContext';
 import type { ReplayEffectDestination, ReplayFrameReader } from '../core/replayEffectIndex';
 import { type PrimaryCue, ReplayPrimaryIndex } from '../core/replayPrimaryIndex';
 import { VOID_FLARE_EXPLOSION_DURATION_TICKS } from '../effects/controllers/VoidFlareController';
@@ -58,8 +59,9 @@ export class YamaReplayIndex implements ReplayFrameReader {
   private readonly attacks: Entry<YamaAttackDescriptor>[] = [];
   private readonly flareEvents: Entry<GameEvent>[] = [];
 
-  append(frame: ReplayDisplayFrame, frameIndex: number): void {
-    for (const cue of describeYamaPrimaries(frame.state))
+  append(frame: ReplayDisplayFrame | ReplayEffectContextFrame, frameIndex: number): void {
+    // A clip's opening context keeps no encounter snapshot, so it carries the primaries it described.
+    for (const cue of 'npcPrimaries' in frame ? frame.npcPrimaries : describeYamaPrimaries(frame.state))
       this.primaries.push({ frameIndex, tick: frame.state.currentTick, value: cue });
     for (const event of frame.events) {
       const attack = describeYamaAttack(event);

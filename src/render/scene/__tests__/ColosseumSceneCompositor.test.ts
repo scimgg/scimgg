@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AudioEngine, FrameSoundTracker } from '../../../audio';
 import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../../core/constants';
-import type { EncounterVisualEvent } from '../../../core/events/encounterVisual';
+import { type EncounterVisualEvent, isEncounterVisualEvent } from '../../../core/events/encounterVisual';
 import type { GameEvent } from '../../../core/events/types';
 import { type ReplayDisplayFrame, ReplayRecorder, type ReplayRecorderData } from '../../../core/ReplayRecorder';
 import { SimulationEngine } from '../../../core/SimulationEngine';
@@ -16,6 +16,7 @@ import {
 } from '../../../npcs/colosseum/constants';
 import { COLOSSEUM_SPOT_ANIM_IDS, colosseumBeamGraphics } from '../../../npcs/colosseum/visualEvents';
 import { ReplayPresentationStateSchema } from '../../../replay/format/presentationFormat';
+import { clipReplayData } from '../../../replay/replayClip';
 import { SeqType } from '../../../rs/config/seqtype/SeqType';
 import { encounterScene } from '../../../test/helpers/encounterScene';
 import { LEGACY_SOL, legacySolRecording } from '../../../test/helpers/legacyEncounterRecordings';
@@ -175,6 +176,20 @@ function visual(overrides: Partial<EncounterVisualEvent> = {}): EncounterVisualE
   return { type: 'encounter_visual', eventId: 1, tick: 0, animations: [], projectiles: [], graphics: [], ...overrides };
 }
 
+/** A recording installed in a recorder and exported again, as playback holds it. */
+function reloaded(data: ReplayRecorderData): ReplayRecorderData {
+  const recorder = new ReplayRecorder();
+  recorder.load(data);
+  return recorder.exportData();
+}
+
+function latestFrameAtTick(frames: readonly ReplayDisplayFrame[], tick: number): number {
+  for (let index = frames.length - 1; index >= 0; index--) {
+    if (frames[index].state.currentTick <= tick) return index;
+  }
+  return -1;
+}
+
 function recordSol(): ReplayRecorderData {
   const engine = new SimulationEngine({ encounter: new SolHereditEncounter(7), combatSeed: 1 });
   engine.setMechanicsConfig({ infiniteHealth: true });
@@ -190,6 +205,118 @@ function recordSol(): ReplayRecorderData {
 }
 
 describe('Colosseum presentation lifecycle', () => {
+  it('keeps the real tick-8 spear pose and animation index through clipping, reloading and reclipping', () => {
+    const source = recordSol();
+    const before = structuredClone(source);
+    const cue = source.frames[8]!.events.find(isEncounterVisualEvent);
+    expect(cue).toMatchObject({
+      tick: 8,
+      animations: [{ actorId: SOL_ACTOR_ID, clipId: 'spear', delayCycles: 0 }],
+    });
+    const clip = clipReplayData(source, { startFrame: 9, endFrame: 13 });
+    const loaded = reloaded(clip);
+    const reclip = reloaded(clipReplayData(loaded, { startFrame: 1, endFrame: 4 }));
+    const reference = fixture();
+    const opening = fixture();
+    const imported = fixture();
+    const recut = fixture();
+    const pose = (setup: ReturnType<typeof fixture>, data: ReplayRecorderData, tick: number) => {
+      const throughFrameIndex = latestFrameAtTick(data.frames, tick);
+      setup.draw(tick, {
+        simulationState: data.frames[throughFrameIndex]!.state,
+        replayHistory: { frames: data.frames, throughFrameIndex },
+        timeline: { timelineKey: 'replay', paused: true },
+      });
+      expect(setup.scene['replayEffectIndex']?.cues.primaryTimeline(SOL_ACTOR_ID)).toBeDefined();
+      return {
+        clip: setup.controller['primaryTrack']?.clip.id,
+        elapsed: setup.controller['primaryTrack']?.elapsedTicks,
+        remainder: setup.controller['tickRemainderMs'],
+      };
+    };
+    for (const tick of [9, 9.25, 10.5, 9.5]) {
+      const expected = pose(reference, source, tick);
+      expect(expected.clip).toBe('spear');
+      expect(expected.elapsed).toBe(Math.floor((tick - 8) * 30));
+      expect(pose(opening, clip, tick)).toEqual(expected);
+      expect(pose(imported, loaded, tick)).toEqual(expected);
+    }
+    expect(pose(recut, reclip, 10.5)).toEqual(pose(reference, source, 10.5));
+    for (const data of [clip, loaded, reclip]) {
+      expect(
+        data.frames[0]!.effectContext?.flatMap((frame) => frame.events).filter(
+          (event) => event.eventId === cue?.eventId,
+        ),
+      ).toEqual([cue]);
+    }
+    expect(source).toEqual(before);
+  });
+
+  it('ignores malformed historical cues and deduplicates a cue repeated in the visible opening', () => {
+    const source = recordSol();
+    const cue = source.frames[8]!.events.find(isEncounterVisualEvent)!;
+    const clip = clipReplayData(source, { startFrame: 9, endFrame: 13 });
+    const frames: ReplayDisplayFrame[] = clip.frames.map((frame, index) =>
+      index === 0
+        ? {
+            ...frame,
+            events: [...frame.events, cue],
+            effectContext: frame.effectContext!.map((context) => ({
+              ...context,
+              events: context.events.flatMap((event) =>
+                isEncounterVisualEvent(event) ? [{ ...event, animations: null }, event] : [event],
+              ),
+            })),
+          }
+        : frame,
+    );
+    const { scene, controller, draw } = fixture();
+    const history = { frames, throughFrameIndex: 0 };
+    draw(9.5, { simulationState: frames[0]!.state, replayHistory: history });
+    expect(controller['primaryTrack']?.clip.id).toBe('spear');
+    expect(controller['primaryTrack']?.elapsedTicks).toBe(45);
+    const sources = scene['replayEffectIndex']!.cues.primaryTimeline(SOL_ACTOR_ID)!['sources'];
+    expect(sources).toHaveLength(1);
+    expect(sources[0]?.frameIndex).toBeLessThan(0);
+    expect(sources[0]?.tick).toBe(8);
+  });
+
+  it('retains real pre-cut spear ripples with their original identities and phases', () => {
+    const source = recordSol();
+    const cue = source.frames[11]!.events.find(isEncounterVisualEvent)!;
+    expect(cue.graphics.length).toBeGreaterThan(0);
+    const clip = reloaded(clipReplayData(source, { startFrame: 12, endFrame: 16 }));
+    const reclip = reloaded(clipReplayData(clip, { startFrame: 1, endFrame: 4 }));
+    const graphicsAt = (data: ReplayRecorderData, tick: number) => {
+      const { scene, draw } = fixture();
+      vi.spyOn(scene['spotAnimRenderer'], 'isLoaded').mockReturnValue(true);
+      vi.spyOn(scene['spotAnimRenderer'], 'getFrameLengths').mockReturnValue([120]);
+      const upsert = vi.spyOn(scene['spotAnimRenderer'], 'upsert');
+      const throughFrameIndex = latestFrameAtTick(data.frames, tick);
+      draw(tick, {
+        simulationState: data.frames[throughFrameIndex]!.state,
+        replayHistory: { frames: data.frames, throughFrameIndex },
+        timeline: { timelineKey: 'replay', paused: true },
+      });
+      return upsert.mock.calls.map(([request]) => ({
+        id: request.instanceId,
+        spotAnimId: request.spotAnimId,
+        lifecycle: request.lifecycle,
+        position: request.transform.kind === 'dynamic' ? request.transform.resolve(0, 0, null)?.position : undefined,
+      }));
+    };
+    for (const tick of [12, 12.25, 13.5]) {
+      const expected = graphicsAt(source, tick);
+      expect(expected).toHaveLength(cue.graphics.length);
+      expect(new Set(expected.map(({ id }) => id)).size).toBe(cue.graphics.length);
+      expect(expected.find(({ id }) => id === `cue-${cue.eventId}-graphic-0`)?.lifecycle).toMatchObject({
+        startTick: 11 + cue.graphics[0]!.delayCycles / 30,
+      });
+      expect(graphicsAt(clip, tick)).toEqual(expected);
+      if (tick >= 13) expect(graphicsAt(reclip, tick)).toEqual(expected);
+    }
+  });
+
   it('does not leak already-indexed visible cues across a rewind or held-frame cutoff', () => {
     const source = recordSol();
     const { scene, controller, draw } = fixture();
@@ -211,6 +338,31 @@ describe('Colosseum presentation lifecycle', () => {
     seek(12.5, 9);
     expect(upsert).not.toHaveBeenCalled();
     seek(15.5, 9);
+    expect(controller['primaryTrack']).toBeNull();
+  });
+
+  it('does not leak already-indexed cues across a rewind or held-frame cutoff in a clip', () => {
+    const source = recordSol();
+    const clip = reloaded(clipReplayData(source, { startFrame: 9, endFrame: 16 }));
+    const { scene, controller, draw } = fixture();
+    vi.spyOn(scene['spotAnimRenderer'], 'isLoaded').mockReturnValue(true);
+    vi.spyOn(scene['spotAnimRenderer'], 'getFrameLengths').mockReturnValue([120]);
+    const upsert = vi.spyOn(scene['spotAnimRenderer'], 'upsert');
+    const seek = (tick: number, throughFrameIndex: number) =>
+      draw(tick, {
+        simulationState: clip.frames[throughFrameIndex]!.state,
+        replayHistory: { frames: clip.frames, throughFrameIndex },
+        timeline: { timelineKey: 'replay', paused: true },
+      });
+    seek(15.5, 6);
+    expect(controller['primaryTrack']?.clip.id).toBe('shield');
+    seek(9.5, 0);
+    expect(controller['primaryTrack']?.clip.id).toBe('spear');
+    expect(controller['primaryTrack']?.elapsedTicks).toBe(45);
+    upsert.mockClear();
+    seek(12.5, 0);
+    expect(upsert).not.toHaveBeenCalled();
+    seek(15.5, 0);
     expect(controller['primaryTrack']).toBeNull();
   });
 
@@ -1004,6 +1156,56 @@ describe('Colosseum projectiles', () => {
     };
     return { ...setup, upsert, despawn, still, position };
   }
+
+  it('retains a pre-cut healing-totem flight through reloading and reclipping without duplicate cues', () => {
+    const recorded = recordSol();
+    const sol = recorded.frames[0]!.state.npcs.find((npc) => npc.id === SOL_ACTOR_ID)!;
+    // Sol launches nothing himself; Totemic uses this production six-tick projectile cue.
+    const heal = visual({
+      eventId: 10000,
+      projectiles: [
+        {
+          ...HEALING_TOTEM_PROJECTILE,
+          sourcePosition: [sol.position[0] - 0.5, sol.position[1] - 0.5],
+          target: { kind: 'actor', actorId: SOL_ACTOR_ID, position: sol.position, size: sol.size },
+        },
+      ],
+    });
+    const source = {
+      ...recorded,
+      frames: recorded.frames.map((frame, index) =>
+        index === 0 ? { ...frame, events: [...frame.events, heal] } : frame,
+      ),
+    };
+    const before = structuredClone(source);
+    const clip = reloaded(clipReplayData(source, { startFrame: 3, endFrame: 7 }));
+    const reclip = reloaded(clipReplayData(clip, { startFrame: 1, endFrame: 4 }));
+    const id = 'cue-10000-projectile-0';
+    const sample = (data: ReplayRecorderData, tick: number) => {
+      const setup = scene();
+      const throughFrameIndex = latestFrameAtTick(data.frames, tick);
+      setup.draw(tick, {
+        simulationState: data.frames[throughFrameIndex]!.state,
+        replayHistory: { frames: data.frames, throughFrameIndex },
+        timeline: { timelineKey: 'replay', paused: true },
+      });
+      const requests = setup.upsert.mock.calls.filter(([request]) => request.instanceId === id);
+      expect(requests).toHaveLength(1);
+      return { position: setup.position(id), lifecycle: requests[0]![0].lifecycle };
+    };
+    for (const tick of [3, 3.5, 4.25, 5.5]) {
+      const expected = sample(source, tick);
+      expect(expected.position).toHaveLength(3);
+      expect(sample(clip, tick)).toEqual(expected);
+      if (tick >= 4) expect(sample(reclip, tick)).toEqual(expected);
+    }
+    expect(
+      reclip.frames[0]!.effectContext?.flatMap((frame) => frame.events).filter(
+        (event) => event.eventId === heal.eventId,
+      ),
+    ).toEqual([heal]);
+    expect(source).toEqual(before);
+  });
 
   it('flies the cast from the seer to the player, then plays the impact on arrival', () => {
     const { draw, upsert, despawn, still, position } = scene();

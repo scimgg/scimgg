@@ -178,6 +178,31 @@ describe('crawl replay effect context', () => {
     expect(context[2]?.state.npcs[0]?.crawlMovement).toEqual(source.frames[1]?.state.npcs[0]?.crawlMovement);
   });
 
+  it('keeps a second-tick clip opening and historical crawl aim through reloading and reclipping', () => {
+    const source = crawlingFixture();
+    const clip = roundTrip(clipReplayData(source, { startFrame: 2, endFrame: 5 }));
+    const segment = source.frames[1]?.state.npcs[0]?.crawlMovement;
+    expect(clip.frames[0]?.state.npcs[0]?.crawlMovement).toEqual(segment);
+    expect(clip.frames[0]?.effectContext?.at(-1)?.state.npcs[0]?.crawlMovement).toEqual(segment);
+    const original = new ReplayEffectIndex(source.frames);
+    const imported = new ReplayEffectIndex(clip.frames);
+    const originalDestination = { cycle: 75, throughFrameIndex: 2 };
+    const clipDestination = { cycle: 75, throughFrameIndex: 0 };
+    for (const [cycle, expected] of [
+      [45, [10, 10.25]],
+      [60, [10, 10.5]],
+      [75, [10, 10.75]],
+    ] as const) {
+      expect(original.actors.sampler(originalDestination)(cycle, 30)('yama')).toEqual(expected);
+      expect(imported.actors.sampler(clipDestination)(cycle, 30)('yama')).toEqual(expected);
+    }
+    const reclipped = roundTrip(clipReplayData(clip, { startFrame: 1, endFrame: 3 }));
+    expect(reclipped.frames[0]?.effectContext?.some((frame) => frame.state.currentTick === 2)).toBe(true);
+    expect(
+      new ReplayEffectIndex(reclipped.frames).actors.sampler({ cycle: 75, throughFrameIndex: 0 })(75, 30)('yama'),
+    ).toEqual([10, 10.75]);
+  });
+
   it('preserves the single-tick slide when a record has no segment', () => {
     const source = crawlingFixture();
     const legacy = roundTrip({
