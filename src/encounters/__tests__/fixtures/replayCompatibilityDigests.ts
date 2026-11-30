@@ -8,7 +8,7 @@
  * the change and add the new pair beside the old one.
  */
 export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  'lobby/walk-pray-and-drink': { 'engine=17,lobby=1': '5cf5d845' },
+  'lobby/walk-pray-and-drink': { 'engine=17,lobby=1': '5cf5d845', 'engine=17,lobby=2': '5cf5d845' },
   'inferno/wave1': { 'engine=17,inferno=1': '9208b313' },
   'inferno/wave61': { 'engine=17,inferno=1': 'ba546cf1' },
   'inferno/wave67-jad': { 'engine=17,inferno=1': '09f83926' },

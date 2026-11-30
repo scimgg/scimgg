@@ -123,9 +123,10 @@ describe('applyLobbyBossTransforms', () => {
       { baseX: -15, baseZ: 57 },
       { baseX: 7, baseZ: 16 },
       { baseX: -22, baseZ: -40 },
+      { baseX: 31, baseZ: -64 },
     ];
     LOBBY_BOSS_NPCS.forEach((boss, i) => {
-      naturalSizes[boss.npcTypeId] = i === 0 ? 7 : 5;
+      naturalSizes[boss.npcTypeId] = i === 0 || i === 4 ? 7 : 5;
       meshes[actorIdOf(boss)] = meshFigure({ ...bases[i], bottomY: 0, limbX: 300, limbZ: -300 });
     });
 

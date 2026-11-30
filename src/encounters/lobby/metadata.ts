@@ -1,4 +1,5 @@
 import { SOL_NPC_ID } from '../../npcs/colosseum/constants';
+import { DUKE_NPC_ID } from '../../npcs/duke/duke';
 import { ZULRAH_RANGED_NPC_ID } from '../../npcs/zulrah/constants';
 
 export interface PortalDefinition {
@@ -54,6 +55,14 @@ export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = [
     facingAngle: 1024,
     available: true,
   },
+  {
+    actorId: 'lobby-npc-4',
+    npcTypeId: DUKE_NPC_ID,
+    // Mirrors Zuk across the lobby center's east-west line, facing the lobby center.
+    position: [20, 18],
+    facingAngle: 1360,
+    available: true,
+  },
 ];
 
 export const LOBBY_PORTALS: PortalDefinition[] = [
@@ -87,5 +96,10 @@ export const LOBBY_NPC_ENCOUNTERS: Record<string, LobbyEncounterCard> = {
     encounterKind: 'zulrah',
     displayName: 'Zulrah',
     description: 'Zulrah at Zul-Andra: all four rotations, with its ranged, magic, jad and tail phases.',
+  },
+  'lobby-npc-4': {
+    encounterKind: 'duke',
+    displayName: 'Awakened Duke Sucellus',
+    description: 'Face Awakened Duke Sucellus from the opening or start at a later phase.',
   },
 };
