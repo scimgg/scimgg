@@ -1,8 +1,8 @@
 import type { ReplayDisplayFrame } from '../core/ReplayRecorder';
 import { ReplaySafetyError } from '../core/replaySafety';
-import type { ReplayEffectContextFrame } from '../render/core/replayEffectContext';
+import type { ReplayEffectContextFrame as ContextFrame } from '../render/core/replayEffectContext';
+import { isNpcStandingAt } from '../render/npc/npcStanding';
 import { describeYamaPrimaries } from '../render/scene/yamaReplayIndex';
-import type { StoredReplayEffectContextFrame as ContextFrame } from './format/effectContextFormat';
 import { MAX_REPLAY_FRAMES } from './format/limits';
 
 const EFFECT_EVENTS = new Set([
@@ -37,8 +37,8 @@ const EFFECT_EVENTS = new Set([
 export function createReplayEffectContext(
   frames: readonly ReplayDisplayFrame[],
   beforeFrame: number,
-): readonly ReplayEffectContextFrame[] {
-  const result: ContextFrame[] = [...((frames[0]?.effectContext ?? []) as readonly ContextFrame[])];
+): readonly ContextFrame[] {
+  const result: ContextFrame[] = [...(frames[0]?.effectContext ?? [])];
   const last = result.at(-1);
   let previousKey = last ? stationaryStateKey(last.state) : undefined;
   for (let index = 0; index < beforeFrame; index++) {
@@ -74,6 +74,9 @@ export function createReplayEffectContext(
           maxHp: npc.maxHp,
           spawnTick: npc.spawnTick,
           despawnTick: npc.despawnTick,
+          // A queued death keeps the NPC standing until it falls, and its cause picks the death clip.
+          ...(npc.deathAnimationTick === undefined ? {} : { deathAnimationTick: npc.deathAnimationTick }),
+          ...(npc.deathCause === undefined ? {} : { deathCause: npc.deathCause }),
           outline: npc.outline,
         })),
       },
@@ -98,8 +101,7 @@ export function createReplayEffectContext(
     }
     previousKey = key;
   }
-  // The indexes read no NPC field a stored context leaves out (`ReplayEffectContextNpc`).
-  return result as unknown as readonly ReplayEffectContextFrame[];
+  return result;
 }
 
 function stationaryStateKey(state: ContextFrame['state']): string | undefined {
@@ -113,5 +115,9 @@ function stationaryStateKey(state: ContextFrame['state']): string | undefined {
         npc.position[1] === npc.previousPosition[1] &&
         (npc.crawlMovement === undefined || state.currentTick >= npc.crawlMovement.startTick + 2),
     );
-  return stationary ? JSON.stringify({ ...state, currentTick: 0 }) : undefined;
+  if (!stationary) return undefined;
+  // An NPC whose queued death starts its fall changes how the actor history reads it, though nothing
+  // else in the frame changes, so the tick it falls on starts a new entry.
+  const standing = state.npcs.map((npc) => isNpcStandingAt(npc, state.currentTick * 30));
+  return JSON.stringify({ ...state, currentTick: 0, standing });
 }

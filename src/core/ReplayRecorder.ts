@@ -218,7 +218,7 @@ export interface ReplayOpeningClick {
 export interface ReplayClip {
   /** Index of the first frame in the original recording, cumulative across re-clips. Only 0 keeps the run's start, so only 0 can be taken over. */
   readonly sourceStartFrame: number;
-  /** Playback ends at the final included frame boundary, click tails included. */
+  /** Playback ends at the final included frame boundary; click tails do not extend it. */
   readonly durationMs: number;
   readonly openingClicks?: readonly ReplayOpeningClick[];
 }
@@ -458,14 +458,16 @@ export class ReplayRecorder {
    * clock the resumed run is about to advance on. Rebasing to zero instead would put the branch
    * behind its own retained prefix and break the ascending-`tMs` invariant the replay schema
    * enforces.
+   *
+   * A mid-run clip ({@link isMidRunClip}) has no run start to resume from, so it refuses, as an
+   * out-of-range frame does; a clip that keeps its run start forks back into a whole run.
    */
   forkAt(frameIndex: number, nowMs = performance.now()): void {
-    if (frameIndex < 0 || frameIndex >= this.frames.length) return;
+    if (frameIndex < 0 || frameIndex >= this.frames.length || this.isMidRunClip()) return;
     this.openingFinalizable = false;
     const boundaryMs = frameStartMs(this.frames, frameIndex);
     const retained = this.frames[frameIndex];
-    // A whole-run clip forks back into a whole run; a mid-run one stays a clip, now ending here.
-    if (this.clip) this.clip = this.clip.sourceStartFrame === 0 ? null : { ...this.clip, durationMs: boundaryMs };
+    this.clip = null;
 
     this.frames = this.frames.slice(0, frameIndex + 1);
     this.cursorSamples = this.cursorSamples.filter((sample) => sample.tMs <= boundaryMs);
@@ -1065,6 +1067,11 @@ export class ReplayRecorder {
 
   getClip(): ReplayClip | null {
     return this.clip;
+  }
+
+  /** Whether this is a clip cut after its run's start: watch-only, as it cannot be resumed or forked. */
+  isMidRunClip(): boolean {
+    return (this.clip?.sourceStartFrame ?? 0) > 0;
   }
 
   exportData(): ReplayRecorderData {

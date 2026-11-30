@@ -89,11 +89,10 @@ export class ReplayEffectIndex {
   }
 
   extend(): void {
+    const context = this.frames[0]?.effectContext ?? [];
     for (; this.indexedLength < this.frames.length; this.indexedLength++) {
-      const context = this.frames[0]?.effectContext ?? [];
       const source =
         this.indexedLength < 0 ? context[this.indexedLength + context.length] : this.frames[this.indexedLength];
-      if (!source) continue;
       // Each frame's events are read once, however many indexes consume them.
       const frame = { state: source.state, events: source.events };
       this.cues.append(frame, this.indexedLength);

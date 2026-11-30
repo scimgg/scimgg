@@ -3,10 +3,10 @@ import { setArenaConfig } from '../../core/constants';
 import type { GameEvent } from '../../core/events/types';
 import { type ReplayDisplayFrame, ReplayRecorder, type ReplayRecorderData } from '../../core/ReplayRecorder';
 import { ReplaySafetyError } from '../../core/replaySafety';
+import type { ReplayEffectContextNpc } from '../../render/core/replayEffectContext';
 import { ReplayEffectIndex } from '../../render/core/replayEffectIndex';
-import { recordCapacityFixture } from '../../test/helpers/replayCapacityFixture';
+import { queuedDeathFixture, recordCapacityFixture } from '../../test/helpers/replayCapacityFixture';
 import type { Coordinate, NpcCrawlMovement } from '../../types/simulation';
-import type { ReplayEffectContextNpc } from '../format/effectContextFormat';
 import { MAX_REPLAY_FRAMES } from '../format/limits';
 import { clipReplayData } from '../replayClip';
 import { createReplayEffectContext } from '../replayClipContext';
@@ -40,6 +40,8 @@ const CONTEXT_NPC_FIELDS = [
   'maxHp',
   'spawnTick',
   'despawnTick',
+  'deathAnimationTick',
+  'deathCause',
   'outline',
 ] as const satisfies readonly (keyof ReplayEffectContextNpc)[];
 
@@ -95,6 +97,36 @@ describe('replay effect context', () => {
     }
     expect(clip.frames.slice(1).every((frame) => frame.effectContext === undefined)).toBe(true);
     expect(clip.frames[0]?.state).toBe(source.frames[5]?.state);
+  });
+
+  it('starts a new entry on the tick a queued death falls, so the actor history reads its fall', () => {
+    const source = queuedDeathFixture(8);
+    const context = createReplayEffectContext(source.frames, 6);
+    // Killed on tick 2 and still standing through tick 3, the flare falls on tick 4 with nothing else changing.
+    expect(context.map((frame) => [frame.state.currentTick, frame.throughTick])).toEqual([
+      [0, 1],
+      [2, 3],
+      [4, 5],
+    ]);
+    expect(context[1]?.state.npcs.find((npc) => npc.id === 'flare')).toMatchObject({
+      deathAnimationTick: 4,
+      deathCause: 'detonated',
+    });
+
+    const original = new ReplayEffectIndex(source.frames);
+    const clipped = new ReplayEffectIndex(roundTrip(clipReplayData(source, { startFrame: 6, endFrame: 7 })).frames);
+    for (const [cycle, sinceCycle] of [
+      [90, 60],
+      [119, 90],
+      [150, 120],
+      [180, 150],
+    ] as const) {
+      const sample = (index: ReplayEffectIndex, throughFrameIndex: number) =>
+        index.actors.sampler({ cycle, throughFrameIndex })(cycle, sinceCycle)('flare');
+      expect(sample(clipped, 0)).toEqual(sample(original, 6));
+    }
+    expect(original.actors.sampler({ cycle: 119, throughFrameIndex: 6 })(119, 90)('flare')).toEqual([26, 30]);
+    expect(original.actors.sampler({ cycle: 150, throughFrameIndex: 6 })(150, 120)('flare')).toBeNull();
   });
 
   it('extends an earlier clip context when re-clipped rather than rebuilding it', () => {

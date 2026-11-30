@@ -7,7 +7,7 @@ import { SimulationEngine } from '../../../core/SimulationEngine';
 import { LobbyEncounter } from '../../../encounters/lobby/LobbyEncounter';
 import { clipReplayData } from '../../../replay/replayClip';
 import { SeqType } from '../../../rs/config/seqtype/SeqType';
-import { recordCapacityFixture } from '../../../test/helpers/replayCapacityFixture';
+import { queuedDeathFixture, recordCapacityFixture } from '../../../test/helpers/replayCapacityFixture';
 import type { NpcState } from '../../../types/simulation';
 import { ProjectileController } from '../../effects/controllers/ProjectileController';
 import { describePlayerEffects, projectileEndCycle } from '../../effects/playerEffectDescriptors';
@@ -825,6 +825,23 @@ describe('ReplayEffectIndex', () => {
 
     expect(presentations).toEqual([{ npc: dead, elapsedMs: 6060 }]);
     expect(presentations[0]?.npc).toBe(dead);
+  });
+
+  it("presents a death from before a clip's start with its queued fall and cause, as the whole recording does", () => {
+    const source = queuedDeathFixture(8);
+    const clip = roundTrip(clipReplayData(source, { startFrame: 6, endFrame: 7 }));
+    const flare = (index: ReplayEffectIndex, throughFrameIndex: number) =>
+      index.deathPresentations({ cycle: 6 * 30, throughFrameIndex }, 7000).find(({ npc }) => npc.id === 'flare');
+
+    const original = flare(new ReplayEffectIndex(source.frames), 6);
+    const clipped = flare(new ReplayEffectIndex(clip.frames), 0);
+
+    expect(original?.npc).toMatchObject({ despawnTick: 2, deathAnimationTick: 4, deathCause: 'detonated' });
+    expect(clipped?.elapsedMs).toBe(original?.elapsedMs);
+    expect(clipped?.npc).toEqual(
+      Object.fromEntries(Object.entries(original?.npc ?? {}).filter(([key]) => key in (clipped?.npc ?? {}))),
+    );
+    expect(clipped?.npc).toMatchObject({ despawnTick: 2, deathAnimationTick: 4, deathCause: 'detonated' });
   });
 
   it('expires corpses at the manager-provided maximum duration boundary', () => {

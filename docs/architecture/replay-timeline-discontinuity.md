@@ -160,7 +160,8 @@ was already in flight at its first frame lives in that frame's `effectContext`. 
 appends those context frames first, at negative frame indexes, so they keep their absolute cue times
 and the clip's own frames still start at index 0. A context frame standing for several stationary
 ticks gives `ReplayActorHistory` its `throughTick`, and an encounter reader takes its NPC primaries
-from `npcPrimaries`, since the context keeps no encounter snapshot. The chat log and XP drop
+from `npcPrimaries`, since the context keeps no encounter snapshot. A death from before the cut keeps
+its `deathAnimationTick` and `deathCause`, so it falls when, and as, it did in the whole recording. The chat log and XP drop
 projections read the same context once, before frame 0, so the clip opens with the lines and drops
 already showing.
 

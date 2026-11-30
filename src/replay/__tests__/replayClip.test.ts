@@ -419,6 +419,29 @@ describe('clipReplayData', () => {
     expect(recorder.exportData()).not.toHaveProperty('clip');
   });
 
+  it('refuses to fork a clip cut after its run start, leaving it whole', () => {
+    const source = recordCapacityFixture(6).exportData();
+    const recorder = new ReplayRecorder();
+    recorder.load(clipReplayData(source, { startFrame: 2, endFrame: 5 }));
+    const before = recorder.exportData();
+    expect(recorder.isMidRunClip()).toBe(true);
+
+    recorder.forkAt(1, 1000);
+
+    expect(recorder.exportData()).toEqual(before);
+    expect(recorder.isMidRunClip()).toBe(true);
+  });
+
+  it('reports only a clip cut after its run start as mid-run', () => {
+    const source = recordCapacityFixture(4).exportData();
+    const recorder = new ReplayRecorder();
+    expect(recorder.isMidRunClip()).toBe(false);
+    recorder.load(clipReplayData(source, { startFrame: 0, endFrame: 2 }));
+    expect(recorder.isMidRunClip()).toBe(false);
+    recorder.load(clipReplayData(source, { startFrame: 1, endFrame: 2 }));
+    expect(recorder.isMidRunClip()).toBe(true);
+  });
+
   it.each([
     { startFrame: -1, endFrame: 2 },
     { startFrame: 2, endFrame: 1 },

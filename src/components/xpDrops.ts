@@ -100,8 +100,10 @@ export class XpDropProjection {
           });
         }
       }
-      this.indexedFrames = frameIndex + 1;
-      this.indexedTail = snapshot.history[frameIndex];
+      if (frameIndex >= 0) {
+        this.indexedFrames = frameIndex + 1;
+        this.indexedTail = snapshot.history[frameIndex];
+      }
     }
     if (additions.length === 0) return;
     let earliestMs = Number.POSITIVE_INFINITY;
