@@ -50,9 +50,9 @@ export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = [
   {
     actorId: 'lobby-npc-3',
     npcTypeId: ZULRAH_RANGED_NPC_ID,
-    // Mirrors Yama across the lobby center, on the open south side, facing north toward the center.
-    position: [30, 12],
-    facingAngle: 1024,
+    // Mirrors Sol across the lobby center's east-west line, on the south-east side, facing the center.
+    position: [40, 18],
+    facingAngle: 688,
     available: true,
   },
   {
