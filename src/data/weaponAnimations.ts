@@ -4,6 +4,7 @@
 
 import type { AttackKind } from '../core/combat/attackTypes';
 import { findWeaponCategoryKey } from '../types/attackStyles';
+import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS, forEachId } from './daggers';
 import { getEquipmentCombatBaseId } from './equipmentCombatFamilies';
 import { WEAPON_ANIMATION_SETS } from './weaponCombatVisuals.generated';
 
@@ -141,6 +142,14 @@ const CHINCHOMPA_ANIMS: WeaponAnimationSet = {
   attack: 7618,
 };
 
+/**
+ * Halberds: the staff poses (RuneLite gameval AnimationID HUMAN_HALBERD* 1205-1210, ready 813), the
+ * Swipe human_scythe_sweep (440) and the block human_spear_block (430), observed in game (community
+ * encounter recordings) on the crystal and Noxious halberds; the other halberds are assumed to match.
+ * Jab and Fend: {@link POLEARM_STYLE_ATTACK_ANIMATIONS}. docs/research/weapon-wiki-gameval-evidence.md#halberds.
+ */
+const HALBERD_ANIMS: WeaponAnimationSet = { ...STAFF_ANIMS, attack: 440, block: 430 };
+
 const CATEGORY_ANIMATION_SETS: Record<string, WeaponAnimationSet> = {
   '2h_sword': TWO_HAND_SWORD_ANIMS,
   stab_sword: STAB_SWORD_ANIMS,
@@ -150,7 +159,7 @@ const CATEGORY_ANIMATION_SETS: Record<string, WeaponAnimationSet> = {
   chinchompa: CHINCHOMPA_ANIMS,
   staff: STAFF_ANIMS,
   powered_staff: STAFF_ANIMS,
-  polearm: STAFF_ANIMS,
+  polearm: HALBERD_ANIMS,
   partisan: STAB_SWORD_ANIMS,
 };
 
@@ -166,10 +175,30 @@ const ELDER_MAUL_ANIMATION_SET: WeaponAnimationSet = {
   attack: 7516,
 };
 
+const DAGGER_BLOCK = 378;
+const DRAGON_DAGGER_ANIMS: WeaponAnimationSet = { ...DEFAULT_ANIMATION_SET, attack: 376, block: DAGGER_BLOCK };
+const BONE_DAGGER_ANIMS: WeaponAnimationSet = { ...DEFAULT_ANIMATION_SET, attack: 386, block: DAGGER_BLOCK };
+
+const OBLIGATOR_ANIMS: WeaponAnimationSet = {
+  idle: 15118,
+  walk: 15119,
+  run: 15121,
+  walkBack: 15120,
+  turnLeft: 15119,
+  turnRight: 15119,
+  turn180: 15119,
+  attack: 15123,
+  block: 15133,
+};
+
 // Per-item overrides (when a specific weapon differs from its category)
 
 const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
   29000: { ...STAFF_ANIMS, attack: 11057 },
+  // Blowpipes stand, walk and run on the staff set: observed in game (community encounter recordings),
+  // 445 pose sets of the Blazing blowpipe in 65 recordings and 43 of the Toxic in 6. The Blazing one
+  // shares this row through its combat family; its swing is its own (`weaponCombatVisuals.ts`).
+  12926: { ...STAFF_ANIMS, attack: 5061 },
 
   // Elder maul (21003) — the 'blunt' category has no attack anim and its generated
   // attackStyle1 is -1, so without this row the swing falls back to the unarmed punch.
@@ -200,8 +229,9 @@ const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
   28810: { ...DEFAULT_ANIMATION_SET, attack: 7004 },
   // Soulreaper axe, held over the shoulder: RuneLite gameval AnimationID ANCIENT_AXE_IDLE (10169),
   // ANCIENT_AXE_WALK (10170) and ANCIENT_AXE_RUN (11170, the run /w/Soulreaper_axe's 7 August 2024
-  // update replaced). No turn clips are named, so turns walk like the elder maul's. The (o) variant
-  // shares it through its combat family.
+  // update replaced). The idle turn is the ready clip itself: observed in game (community encounter
+  // recordings), 72 pose sets in 8 recordings and 85 of the (o) in 1. The (o) variant shares it
+  // through its combat family.
   28338: {
     idle: 10169,
     walk: 10170,
@@ -209,7 +239,7 @@ const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
     walkBack: 10170,
     turnLeft: 10170,
     turnRight: 10170,
-    turn180: 823,
+    turn180: 10169,
     attack: 10172,
   },
 
@@ -232,10 +262,55 @@ const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
 
   // Dragon hunter lance — categorized as 'spear' but uses staff-like + unique run
   22978: { ...STAFF_ANIMS, run: 2563 },
+
+  // The Fractured Archive's weapons, body type A (the only one the player model renders): RuneLite
+  // gameval AnimationID TFA_HUMAN_* (commit 31bc6440), observed in game (community encounter
+  // recordings) in this order: idle, idle turn, walk, walk back, strafes, run, and the block. The
+  // swings, which differ by `WeaponMotion`, are in `weaponCombatVisuals.ts`.
+  // docs/research/fractured-archive-weapons.md.
+  // Obligator: OBLIGATOR_{READY,WALK_F,WALK_B,RUN_F} and _DEF.
+  34715: OBLIGATOR_ANIMS,
+  // Ascension crossbows: ASCENSION_CROSSBOW_{READY,WALK_F,RUN}, walking back and turning on the default
+  // clips; no block clip of their own, so they block with the unarmed 424.
+  34681: {
+    idle: 15110,
+    walk: 15111,
+    run: 15112,
+    walkBack: 4227,
+    turnLeft: 821,
+    turnRight: 822,
+    turn180: 823,
+    attack: 15116,
+    block: 424,
+  },
+
+  // Dragon and bone daggers — the default poses, not the stab_sword category's 809 idle, and the
+  // dagger block HUMAN_DDAGGER_BLOCK (378, RuneLite gameval), observed in game (community encounter
+  // recordings). Swings: STYLE_ATTACK_ANIMATIONS. docs/research/bone-and-dragon-daggers.md.
+  ...forEachId(DRAGON_DAGGER_IDS, DRAGON_DAGGER_ANIMS),
+  ...forEachId(BONE_DAGGER_IDS, BONE_DAGGER_ANIMS),
+
+  // Crimson kisten — RuneLite gameval AnimationID HUMAN_WEAPONS_CRIMSON_KISTEN_READY01 (14251),
+  // _WALK_F (14252), _RUN_F (14254) and _DEF (14257). Observed in game (community encounter
+  // recordings): 96 pose sets stand on 14251, run on 14254 and turn and walk every way on 14252, and
+  // 19 blocks play 14257. Swings: STYLE_ATTACK_ANIMATIONS.
+  33631: {
+    idle: 14251,
+    walk: 14252,
+    run: 14254,
+    walkBack: 14252,
+    turnLeft: 14252,
+    turnRight: 14252,
+    turn180: 14252,
+    attack: 14253,
+    block: 14257,
+  },
 };
 
 const GODSWORD_STYLE_ANIMATIONS: Partial<Record<AttackKind, number>> = { melee_crush: 7054 };
 const SLASH_SWORD_STYLE_ANIMATIONS: Partial<Record<AttackKind, number>> = { melee_stab: 386 };
+const DRAGON_DAGGER_STYLE_ANIMATIONS: Partial<Record<AttackKind, number>> = { melee_stab: 376, melee_slash: 377 };
+const BONE_DAGGER_STYLE_ANIMATIONS: Partial<Record<AttackKind, number>> = { melee_stab: 386, melee_slash: 390 };
 
 /**
  * Key by attack kind because Block shares Lunge/Pound clips rather than a style index.
@@ -282,6 +357,10 @@ const STYLE_ATTACK_ANIMATIONS: Record<number, Partial<Record<AttackKind, number>
   // generated set and takes the slash_sword category's.
   23995: SLASH_SWORD_STYLE_ANIMATIONS,
   24551: SLASH_SWORD_STYLE_ANIMATIONS,
+  // Arkan blade — the shared slash-sword set, observed in game (community encounter recordings): Slash
+  // plays human_sword_slash (390, 166 swings) and Lunge human_sword_stab (386, 18), with the default
+  // poses. docs/research/arkan-blade.md.
+  30955: SLASH_SWORD_STYLE_ANIMATIONS,
 
   // Dragon claws — the same swings as the Burning claws: Lunge d_claws_punch (601-609).
   13652: { melee_slash: 393, melee_stab: 1067 },
@@ -306,7 +385,37 @@ const STYLE_ATTACK_ANIMATIONS: Record<number, Partial<Record<AttackKind, number>
   28810: { melee_slash: 7004, melee_crush: 3852 },
   // Noxious halberd — human_spear_spike on Jab and Fend, human_scythe_sweep on Swipe (596-607).
   29796: { melee_stab: 428, melee_slash: 440 },
+
+  // Dharok's greataxe — observed in game (community encounter recordings), on the 100 copy: Smash plays
+  // 2066 (245 swings) and Hack 2067 (4), so the gameval names BARROW_DHAROK_SLASH (2066) and
+  // BARROW_DHAROK_CRUSH (2067) are swapped, as on the Soulreaper axe above. Chop and Block, the other
+  // slash styles, are not seen and take Hack's clip. docs/research/dharoks-greataxe.md.
+  4718: { melee_slash: 2067, melee_crush: 2066 },
+
+  // Observed in game (community encounter recordings) unless noted. docs/research/bone-and-dragon-daggers.md,
+  // crimson-kisten.md and sulphur-blades.md.
+  // Dragon daggers — the stab styles play HUMAN_DDAGGER_LUNGE (376); Slash is not seen and is assumed
+  // HUMAN_DDAGGER_HACK (377, RuneLite gameval).
+  ...forEachId(DRAGON_DAGGER_IDS, DRAGON_DAGGER_STYLE_ANIMATIONS),
+  // Bone daggers — Lunge plays human_sword_stab (386); Slash is not seen and is assumed
+  // human_sword_slash (390), the plain bone dagger's generated slash clip.
+  ...forEachId(BONE_DAGGER_IDS, BONE_DAGGER_STYLE_ANIMATIONS),
+  // Crimson kisten — Pummel plays HUMAN_WEAPONS_CRIMSON_KISTEN_ATTACK (14253, 1 swing of the recording
+  // player's and 9 of others'). Spike is not seen; it plays _ATTACK_ALT (566, RuneLite gameval), since
+  // "the original remains for its stab attack style" (/w/Crimson_kisten § Changes, 8 July 2026).
+  33631: { melee_crush: 14253, melee_stab: 566 },
+  // Sulphur blades — every swing seen plays BARROW_TORAG_CRUSH (2068, 110 on other players), and the
+  // gameval SULPHUR_BLADE_SLASH (10990) none. Lunge, unseen, takes the same clip.
+  29084: { melee_slash: 2068, melee_stab: 2068 },
 };
+
+/**
+ * Every halberd's styles, the Noxious halberd's captured pair (STYLE_ATTACK_ANIMATIONS): Jab and Fend
+ * human_spear_spike (428), Swipe human_scythe_sweep (440). Polearm holds only halberds (/w/Halberd).
+ * Swipe is also observed in game (community encounter recordings) on the crystal halberd; Jab and
+ * Fend are captured only on the Noxious one and assumed for the rest.
+ */
+const POLEARM_STYLE_ATTACK_ANIMATIONS: Partial<Record<AttackKind, number>> = { melee_stab: 428, melee_slash: 440 };
 
 export function getWeaponStyleAttackAnimation(
   weaponId: number | undefined,
@@ -315,7 +424,8 @@ export function getWeaponStyleAttackAnimation(
   if (weaponId === undefined || attackKind === undefined) return undefined;
   return (
     STYLE_ATTACK_ANIMATIONS[weaponId]?.[attackKind] ??
-    STYLE_ATTACK_ANIMATIONS[getEquipmentCombatBaseId(weaponId)]?.[attackKind]
+    STYLE_ATTACK_ANIMATIONS[getEquipmentCombatBaseId(weaponId)]?.[attackKind] ??
+    (findWeaponCategoryKey(weaponId) === 'polearm' ? POLEARM_STYLE_ATTACK_ANIMATIONS[attackKind] : undefined)
   );
 }
 
@@ -386,6 +496,11 @@ const OFFHAND_BLOCK_ANIMATIONS: Record<number, number> = {
   12954: 4177, // Dragon defender
   19722: 4177, // Dragon defender (t)
   22322: 4177, // Avernic defender
+  // Ghommal's avernic defender 5 and 5 (l), observed in game (community encounter recordings): the (l)
+  // 105 times in 8 recordings, with the Dragon hunter lance, unarmed and the Soulflame horn; the
+  // plain one once.
+  27550: 4177,
+  27551: 4177,
 };
 
 /**
@@ -395,12 +510,37 @@ const OFFHAND_BLOCK_ANIMATIONS: Record<number, number> = {
 const OFFHANDS_WITHOUT_OWN_BLOCK: ReadonlySet<number> = new Set([
   3839, 3840, 3841, 3842, 3843, 3844, 12607, 12608, 12609, 12610, 12611, 12612, 26488, 26490, 26492, 26494, 26496,
   26498,
+  // Book of the dead: each weapon held with it blocks with its own clip, observed in game (community
+  // encounter recordings): Eye of Ayak 420 (7 in 2 recordings), Armadyl crossbow 424 (8 in 2).
+  25818,
 ]);
 
-/** Weapons carrying a block animation the generated table does not. */
+/**
+ * Weapons carrying a block animation the generated table does not, or one other than its. Keyed by
+ * combat family base. Unless noted, observed in game (community encounter recordings) with no
+ * offhand, as count in recordings. Each is the weapon's dominant block clip there; the only others
+ * seen are 2 human_spear_block on the scythe and 1 human_scythe_block on the crystal halberd.
+ */
 const WEAPON_BLOCK_ANIMATIONS: Record<number, number> = {
   21015: 7512, // Dinh's bulwark
   4084: 1466, // Sled
+  12926: 430, // Blowpipes, human_spear_block: Blazing 158 in 42, Toxic 24 in 4
+  27275: 420, // Tumeken's shadow, human_stafforb_block: 239 in 21
+  31113: 420, // Eye of Ayak, human_stafforb_block: 22 in 14
+  24422: 420, // Nightmare staff, human_stafforb_block: 4 in 2
+  22978: 420, // Dragon hunter lance, human_stafforb_block: 4 in 2
+  21006: 415, // Kodai wand, human_staff_block: 10 in 4
+  13263: 1666, // Abyssal bludgeon, slayer_granite_maul_defend: 245 in 21
+  22325: 435, // Scythe of vitur, human_scythe_block: 116 in 3
+  21003: 7517, // Elder maul, human_elder_maul_block: 48 in 12
+  28810: 397, // Zombie axe, human_axe_block: 14 in 4
+  29796: 430, // Noxious halberd, human_spear_block: 9 in 9
+  23987: 430, // Crystal halberd, human_spear_block: 7 in 2
+  // Godswords, dh_sword_update_defend rather than the generated row's 7055: Bandos 22 in 1, Saradomin
+  // (or) 3 in 1, Zamorak (or) 4 in 4. The Armadyl godsword's is not observed.
+  11804: 7056,
+  11806: 7056,
+  11808: 7056,
 };
 
 /**

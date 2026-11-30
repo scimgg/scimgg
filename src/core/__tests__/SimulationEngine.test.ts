@@ -3,6 +3,7 @@ import type { AudioEngine } from '../../audio/AudioEngine';
 import { coreAudioRules } from '../../audio/coreAudioRules';
 import { EventAudioPlayer } from '../../audio/EventAudioPlayer';
 import { getMonsterFormulaStats } from '../../data/monsterData';
+import { RUNE } from '../../data/spellRunes';
 import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import { VOID_FLARE_CHARGE_TICKS } from '../../encounters/yamaP3/contractConfig';
 import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
@@ -13,6 +14,7 @@ import { DummyTypeLoader } from '../../rs/config/TypeLoader';
 import { enqueueEnginePendingHit } from '../../test/helpers/pendingHits';
 import { createZukWaveEncounter } from '../../test/helpers/zukWave';
 import { WIKI_TIERED_PRAYER_ROWS } from '../../types/__tests__/fixtures/wikiPrayerTable';
+import { getWeaponCategory } from '../../types/attackStyles';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
 import { createStatsFromBaseLevels, type PlayerStats } from '../../types/playerState';
@@ -933,6 +935,40 @@ describe('SimulationEngine equipment effects', () => {
 
     expect(first).toEqual(second);
     expect(consumeGuaranteedMax).not.toHaveBeenCalled();
+  });
+
+  it("rates the Twinflame staff's swap to the spell its target is weak to, as its attack casts it", () => {
+    const ratedAgainstWeakness = (element: 'fire' | 'water') => {
+      const engine = makeYamaEngine();
+      engine.setEquipment({ weapon: 30634 });
+      engine.setSelectedAttackStyleIndex(
+        getWeaponCategory(30634).styles.findIndex((style) => style.combatStyle === 'Casting'),
+      );
+      engine.setCombatSupplies({
+        ...createEmptyCombatSupplies(),
+        runePouch: { kind: 'standard', slots: [{ id: RUNE.air }, { id: RUNE.blood }, null] },
+      });
+      engine.setSelectedSpell('Water Wave');
+      const boss = engine['worldState'].getNpcs().find((npc) => npc.id === YAMA_TARGET_ID);
+      if (boss?.formulaStats === undefined) throw new Error('Expected the Yama boss actor and its formula stats');
+      boss.formulaStats = { ...boss.formulaStats, elementalWeakness: { element, percent: 50 } };
+      return engine.getAdjustedTheoreticalDps();
+    };
+
+    // Water Wave selected: against fire weakness the staff casts Fire Wave, which the weakness boosts.
+    const swapped = ratedAgainstWeakness('fire');
+    expect(swapped?.maxHit).toBe(ratedAgainstWeakness('water')?.maxHit);
+    expect(swapped?.elementalWeakness).toMatchObject({ element: 'fire', applied: true });
+  });
+
+  it("reports the Sanguinesti staff's leech as its proc, per attack, with its +8 in the max hit", () => {
+    const engine = makeYamaEngine();
+    engine.setEquipment({ weapon: 22323 });
+
+    const rated = engine.getAdjustedTheoreticalDps();
+
+    expect(rated?.hits[0]?.procChance).toBeCloseTo((rated?.accuracy ?? 0) * 0.2, 10);
+    expect(rated?.maxHit).toBe((rated?.profileMaxHit ?? 0) + 8);
   });
 });
 

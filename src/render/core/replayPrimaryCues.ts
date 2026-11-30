@@ -1,5 +1,5 @@
 import { getSpecialAttackDef } from '../../core/combat/player/specialAttacks/registry';
-import { type AttackKind, isCoreEvent } from '../../core/events/types';
+import { type AttackKind, isCoreEvent, type WeaponMotion } from '../../core/events/types';
 import { getSpellVisuals } from '../../data/spellVisuals';
 import {
   getPlayerBlockAnimations,
@@ -25,6 +25,7 @@ export type PlayerAttackIntent =
       readonly kind: 'weapon';
       readonly weaponId: number | undefined;
       readonly attackKind?: AttackKind;
+      readonly weaponMotion?: WeaponMotion;
       readonly specAnimationId?: number;
     };
 
@@ -36,7 +37,7 @@ export function playerAttackSequenceIds(intent: PlayerAttackIntent): number[] {
       return [
         intent.specAnimationId,
         getWeaponStyleAttackAnimation(intent.weaponId, intent.attackKind),
-        getWeaponCombatVisuals(intent.weaponId)?.attackAnimation,
+        getWeaponCombatVisuals(intent.weaponId, undefined, false, intent.weaponMotion)?.attackAnimation,
         ...getWeaponAnimationSetWithFallbacks(intent.weaponId).map((set) => set.attack),
       ].filter((id): id is number => id !== undefined && id >= 0);
     default: {
@@ -96,6 +97,7 @@ export function describePlayerPrimaries(frame: ReplayEffectSourceFrame): readonl
             kind: 'weapon',
             weaponId,
             attackKind: event.attackKind,
+            ...(event.weaponMotion === undefined ? {} : { weaponMotion: event.weaponMotion }),
             specAnimationId: event.usingSpecialAttack ? getSpecialAttackDef(weaponId ?? 0)?.animationId : undefined,
           };
     attack = { tick: event.tick, kind: 'attack', sequenceIds: playerAttackSequenceIds(intent) };

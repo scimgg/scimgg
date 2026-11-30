@@ -1,21 +1,23 @@
 import { sampleDamageSpec } from './damageSpec';
 import type {
-  AccuracySpec,
   BranchSelectionSpec,
   HitGate,
   HitProcSpec,
   PlannedHit,
+  PlayerDamageApplication,
   ReadyPlayerAttackPlan,
   ResolvedAttack,
   ResolvedHit,
   SelectedBranch,
 } from './playerAttackTypes';
+import { accurateHitBonusDamage, appliedPlayerHitDamage } from './playerHitApplication';
 
 type HitResolutionContext = {
   readonly plannedHit: PlannedHit;
   readonly planIndex: number;
   readonly priorHits: readonly ResolvedHit[];
   readonly selectedBranch: SelectedBranch | null;
+  readonly application: PlayerDamageApplication;
   readonly random: () => number;
 };
 
@@ -27,6 +29,7 @@ export function resolvePlayerAttack(plan: ReadyPlayerAttackPlan, random: () => n
     planIndex: 0,
     priorHits: [],
     selectedBranch,
+    application: plan.application,
     random,
   });
   const resolvedHits: [ResolvedHit, ...ResolvedHit[]] = [firstResolvedHit];
@@ -38,6 +41,7 @@ export function resolvePlayerAttack(plan: ReadyPlayerAttackPlan, random: () => n
         planIndex: remainingIndex + 1,
         priorHits: resolvedHits,
         selectedBranch,
+        application: plan.application,
         random,
       }),
     );
@@ -52,16 +56,32 @@ export function resolvePlayerAttack(plan: ReadyPlayerAttackPlan, random: () => n
 }
 
 function selectBranch(selection: BranchSelectionSpec, random: () => number): SelectedBranch {
-  for (const [index, attempt] of selection.attempts.entries()) {
-    if (random() >= attempt.chance) continue;
-    const { minimumInclusive, maximumInclusive } = attempt.total;
-    return {
-      kind: 'landed',
-      index,
-      total: minimumInclusive + Math.floor(random() * (maximumInclusive - minimumInclusive + 1)),
-    };
+  const index = selectedAttemptIndex(selection, random);
+  const attempt = index === null ? undefined : selection.attempts[index];
+  if (index === null || attempt === undefined) {
+    return { kind: 'allMiss', outcome: selectWeightedIndex(selection.allMissWeights, random()) };
   }
-  return { kind: 'allMiss', outcome: selectWeightedIndex(selection.allMissWeights, random()) };
+  const { minimumInclusive, maximumInclusive } = attempt.total;
+  return {
+    kind: 'landed',
+    index,
+    total: minimumInclusive + Math.floor(random() * (maximumInclusive - minimumInclusive + 1)),
+  };
+}
+
+/** The branch the accuracy rolls pick, or null when none landed. See {@link BranchSelectionSpec}. */
+function selectedAttemptIndex(selection: BranchSelectionSpec, random: () => number): number | null {
+  if (selection.selection === 'accurateCount') {
+    let landed = 0;
+    for (const attempt of selection.attempts) {
+      if (random() < attempt.chance) landed += 1;
+    }
+    return landed === 0 ? null : landed - 1;
+  }
+  for (const [index, attempt] of selection.attempts.entries()) {
+    if (random() < attempt.chance) return index;
+  }
+  return null;
 }
 
 function selectWeightedIndex(weights: readonly number[], roll: number): number {
@@ -75,12 +95,18 @@ function selectWeightedIndex(weights: readonly number[], roll: number): number {
 
 function resolvePlannedHit(context: HitResolutionContext): ResolvedHit {
   const gatePassed = resolveGate(context.plannedHit.gate, context.priorHits);
-  const priorDamage = context.priorHits.map((hit) => hit.rolledDamage);
+  const priorDamage = context.priorHits.map((hit) =>
+    context.plannedHit.appliedDamage === true
+      ? appliedPlayerHitDamage(hit, hit.accuracySucceeded, hit.rolledDamage, context.application)
+      : hit.rolledDamage,
+  );
   const delivery = {
     planIndex: context.planIndex,
     style: context.plannedHit.style,
     attackKind: context.plannedHit.attackKind,
     impactDelayTicks: context.plannedHit.impactDelayTicks,
+    ...(context.plannedHit.grantsExperience === false ? { grantsExperience: false as const } : {}),
+    ...(context.plannedHit.appliedDamage === true ? { appliedDamage: true as const } : {}),
   };
 
   if (context.plannedHit.accuracy.kind === 'whenDamagePositive') {
@@ -90,22 +116,24 @@ function resolvePlannedHit(context: HitResolutionContext): ResolvedHit {
     return { ...delivery, gatePassed, accuracySucceeded: rolledDamage > 0, rolledDamage };
   }
 
-  const procActivated =
+  const procRolled =
     gatePassed && context.plannedHit.proc !== undefined && context.random() < context.plannedHit.proc.chance;
-  const accuracySucceeded =
-    gatePassed && (procActivated || resolveAccuracy(context.plannedHit.accuracy, context.priorHits, context.random));
+  const accuracySucceeded = gatePassed && (procRolled || resolveAccuracy(context));
+  const procActivated = procRolled || (accuracySucceeded && context.plannedHit.proc?.guaranteedOnAccurateHit === true);
   const rolledDamage = accuracySucceeded
     ? procActivated
       ? sampleProcDamage(context.plannedHit.proc, context.random)
       : sampleDamageSpec(context.plannedHit.damage, priorDamage, context.random, context.selectedBranch)
     : 0;
+  const bonus = accuracySucceeded && !procActivated ? context.plannedHit.accurateHitBonus : undefined;
+  const bonusActivated = bonus !== undefined && context.random() < bonus.chance;
 
   return {
     ...delivery,
     gatePassed,
     accuracySucceeded,
-    rolledDamage,
-    ...(procActivated ? { procActivated: true } : {}),
+    rolledDamage: bonus === undefined ? rolledDamage : accurateHitBonusDamage(bonus, rolledDamage, bonusActivated),
+    ...(procActivated || bonusActivated ? { procActivated: true } : {}),
     ...(procActivated &&
     context.plannedHit.proc?.kind === 'fixedDamage' &&
     context.plannedHit.proc.selfDamageRatio !== undefined
@@ -118,9 +146,12 @@ function sampleProcDamage(proc: HitProcSpec | undefined, random: () => number): 
   if (proc === undefined) throw new TypeError('Expected an activated hit proc');
   switch (proc.kind) {
     case 'fixedDamage':
-      return proc.damage;
+      return Math.max(proc.minimumDamage ?? 0, proc.damage);
     case 'uniformDamage':
-      return proc.minimumInclusive + Math.floor(random() * (proc.maximumInclusive - proc.minimumInclusive + 1));
+      return Math.max(
+        proc.minimumDamage ?? 0,
+        proc.minimumInclusive + Math.floor(random() * (proc.maximumInclusive - proc.minimumInclusive + 1)),
+      );
     default:
       return assertNever(proc);
   }
@@ -139,7 +170,7 @@ function resolveGate(gate: HitGate, priorHits: readonly ResolvedHit[]): boolean 
   }
 }
 
-function resolveAccuracy(accuracy: AccuracySpec, priorHits: readonly ResolvedHit[], random: () => number): boolean {
+function resolveAccuracy({ plannedHit: { accuracy }, priorHits, application, random }: HitResolutionContext): boolean {
   switch (accuracy.kind) {
     case 'roll':
       return random() < accuracy.chance;
@@ -149,6 +180,15 @@ function resolveAccuracy(accuracy: AccuracySpec, priorHits: readonly ResolvedHit
       return accuracy.priorHitIndices.some((index) => getPriorHit(priorHits, index).accuracySucceeded)
         ? true
         : random() < accuracy.chance;
+    case 'rollByDrainingPriorCount': {
+      const drained = accuracy.priorHitIndices.filter((index) => {
+        const prior = getPriorHit(priorHits, index);
+        return appliedPlayerHitDamage(prior, prior.accuracySucceeded, prior.rolledDamage, application) > 0;
+      }).length;
+      const chance = accuracy.chances[drained];
+      if (chance === undefined) throw new RangeError(`Missing hit chance after ${drained} draining hits`);
+      return random() < chance;
+    }
     case 'whenDamagePositive':
       throw new TypeError('whenDamagePositive accuracy is resolved from rolled damage, not by rolling');
     default:

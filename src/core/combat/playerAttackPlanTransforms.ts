@@ -1,5 +1,5 @@
 import { projectPlayerAttack } from './playerAttackProjection';
-import type { DamageSpec, FloorRatio, PlannedHit, ReadyPlayerAttackPlan } from './playerAttackTypes';
+import type { DamageSpec, FloorRatio, HitProcSpec, PlannedHit, ReadyPlayerAttackPlan } from './playerAttackTypes';
 
 export type PlayerAttackPlanTransformOptions = {
   readonly guaranteedAccuracy: boolean;
@@ -21,30 +21,56 @@ export function transformPlayerAttackPlan(
     );
     if (transformed.branchSelection !== undefined) {
       const [firstAttempt, ...remainingAttempts] = transformed.branchSelection.attempts;
+      // Counted attempts all land: Brutal Swing on a guaranteed hit "will act as if all four rolls
+      // were successful" (/w/Crimson_kisten § Special attack, rev 15396945).
+      const landedAll = transformed.branchSelection.selection === 'accurateCount';
       transformed = {
         ...transformed,
         branchSelection: {
           ...transformed.branchSelection,
-          attempts: [{ ...firstAttempt, chance: 1 }, ...remainingAttempts],
+          attempts: [
+            { ...firstAttempt, chance: 1 },
+            ...(landedAll ? remainingAttempts.map((attempt) => ({ ...attempt, chance: 1 })) : remainingAttempts),
+          ],
         },
       };
     }
   }
   if (options.guaranteedMaximum) {
-    const maxima = projectPlayerAttack(transformed).hits;
+    // A bolt effect or an accurate-hit bonus is a damage roll of its own: the hit's roll and the
+    // effect's each take their own maximum, and the effect still activates as it would (Evoke's on
+    // every accurate hit).
+    const maxima = projectPlayerAttack(mapHits(transformed, withoutProc)).hits;
     transformed = mapHits(transformed, (hit, index) => ({
       ...hit,
       damage: { kind: 'fixed', damage: maxima[index]?.maximumRolledDamage ?? 0 },
+      ...(hit.proc === undefined ? {} : { proc: maximumProc(hit.proc) }),
     }));
   }
 
   const minimumDamageFor = options.minimumDamage;
   if (minimumDamageFor !== undefined) {
-    const maxima = projectPlayerAttack(transformed).hits;
-    transformed = mapHits(transformed, (hit, index) => ({
-      ...hit,
-      damage: minimumDamage(hit.damage, minimumDamageFor(maxima[index]?.maximumRolledDamage ?? 0)),
-    }));
+    // Each outcome takes the minimum of its own maximum: the hit's roll its own, a bolt effect its
+    // own. Taken from the maximum with the effects in, the plain roll would be lifted past its max
+    // hit. A hit with an accurate-hit bonus is floored after the bonus is decided, from the
+    // unfloored roll, so the bonus carries both minimums.
+    const maxima = projectPlayerAttack(mapHits(transformed, withoutProc)).hits;
+    transformed = mapHits(transformed, (hit, index) => {
+      const maximum = maxima[index]?.maximumRolledDamage ?? 0;
+      const { proc, accurateHitBonus: bonus } = hit;
+      return {
+        ...hit,
+        ...(proc === undefined ? {} : { proc: { ...proc, minimumDamage: minimumDamageFor(procMaximum(proc)) } }),
+        ...(bonus === undefined
+          ? { damage: minimumDamage(hit.damage, minimumDamageFor(maximum)) }
+          : {
+              accurateHitBonus: {
+                ...bonus,
+                minimumDamage: { plain: minimumDamageFor(maximum), boosted: minimumDamageFor(maximum + bonus.damage) },
+              },
+            }),
+      };
+    });
   }
   return transformed;
 }
@@ -82,6 +108,19 @@ function mapHits(
     ...plan,
     hits: [transform(firstHit, 0), ...remainingHits.map((hit, index) => transform(hit, index + 1))],
   };
+}
+
+function withoutProc(hit: PlannedHit): PlannedHit {
+  const { proc: _proc, accurateHitBonus: _accurateHitBonus, ...rest } = hit;
+  return rest;
+}
+
+function procMaximum(proc: HitProcSpec): number {
+  return proc.kind === 'uniformDamage' ? proc.maximumInclusive : proc.damage;
+}
+
+function maximumProc(proc: HitProcSpec): HitProcSpec {
+  return proc.kind === 'uniformDamage' ? { ...proc, minimumInclusive: proc.maximumInclusive } : proc;
 }
 
 function minimumDamage(base: DamageSpec, minimum: number): DamageSpec {

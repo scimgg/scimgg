@@ -20,6 +20,7 @@ import { advanceBurnStacks, type BurnSeverity, MAX_ACTIVE_BURN_STACKS } from '..
 import { CombatSystem } from '../../../CombatSystem';
 import { npcFormulaActor } from '../../../npcAttackRequest';
 import { applyOnFireSpecialAttackEffects, applySpecialAttackEffects } from '../postHitEffects';
+import { getSpecialAttackDef } from '../registry';
 import type { SpecialAttackEffect } from '../types';
 
 function createCombatActors(contract?: YamaContractConfig): {
@@ -184,6 +185,23 @@ describe('applySpecialAttackEffects', () => {
     expect(target.debuffs.defenceDrain).toBe(32);
   });
 
+  it("drains Backstab's damage only from an undrained Defence", () => {
+    const backstab = getSpecialAttackDef(8874)?.postHitEffects ?? [];
+    const { player, target } = createCombatActors();
+
+    applySpecialAttackEffects(player, target, 25, backstab, 0);
+    expect(target.debuffs?.defenceDrain).toBe(25);
+
+    // "they'll only try to reduce it if it's on (or above) its base level" (Mod Ash, /w/Bone_dagger).
+    applySpecialAttackEffects(player, target, 30, backstab, 1);
+    expect(target.debuffs?.defenceDrain).toBe(25);
+
+    // Restored to the base level, it may drain again.
+    target.debuffs = { defenceDrain: 0 };
+    applySpecialAttackEffects(player, target, 30, backstab, 2);
+    expect(target.debuffs.defenceDrain).toBe(30);
+  });
+
   it('drains a percentage of current defence after existing drains', () => {
     const { player, target } = createCombatActors();
     target.defenceDrainFloor = undefined; // Generic, uncapped target with synthetic levels.
@@ -206,6 +224,34 @@ describe('applySpecialAttackEffects', () => {
     applySpecialAttackEffects(player, target, 1, [{ effect: 'drain_defence', percent: 30 }], 0);
 
     expect(target.debuffs.defenceDrain).toBe(140);
+  });
+
+  // Division (/w/Tonalztics_of_Ralos § Special attack): Defence down by 1/8 of the target's Magic
+  // level per damaging hit, floored (the wiki states no rounding), and Magic itself untouched.
+  it("lowers Defence by an eighth of the target's current Magic for Division, once per hit", () => {
+    const { player, target } = createCombatActors();
+    target.defenceDrainFloor = undefined;
+    if (!target.formulaStats) throw new Error('Expected NPC formula stats');
+    target.formulaStats.levels.defence = 200;
+    target.formulaStats.levels.magic = 103;
+    target.debuffs = { defenceDrain: 5, magicDrain: 3 };
+    const division = getSpecialAttackDef(28922)?.postHitEffects ?? [];
+
+    applySpecialAttackEffects(player, target, 1, division, 0);
+    expect(target.debuffs).toEqual({ defenceDrain: 5 + 12, magicDrain: 3 });
+    applySpecialAttackEffects(player, target, 1, division, 0);
+    expect(target.debuffs.defenceDrain).toBe(5 + 24);
+  });
+
+  it("stops Division at a target's Defence drain floor", () => {
+    const { player, target } = createCombatActors();
+    if (!target.formulaStats) throw new Error('Expected NPC formula stats');
+    target.formulaStats.levels.magic = 800;
+    target.defenceDrainFloor = target.formulaStats.levels.defence - 15;
+
+    applySpecialAttackEffects(player, target, 1, getSpecialAttackDef(28922)?.postHitEffects ?? [], 0);
+
+    expect(target.debuffs?.defenceDrain).toBe(15);
   });
 
   it('adds base and damage-scaled magic drain to an existing drain', () => {
@@ -382,6 +428,39 @@ describe('applySpecialAttackEffects', () => {
     // Burns advance in the same tick the hit lands, so a 0 delay would pulse instantly on impact
     // and finish at +36 instead of the wiki's 40.
     expect(pulseTicks).toEqual([4, 8, 12, 16, 20, 24, 28, 32, 36, 40]);
+  });
+
+  describe('Flames of Ralos burn (Arkan blade)', () => {
+    const flames = getSpecialAttackDef(30955)?.postHitEffects ?? [];
+
+    it('splats on the impact tick and every four ticks after, eleven times, and stacks with another burn', () => {
+      const { player, target } = createCombatActors();
+      // Observed in game (community encounter recordings): a fresh Flames of Ralos burn splats on the
+      // special's impact tick, then every four ticks, eleven splats in all. /w/Arkan_blade: "Like other
+      // burn effects, this effect stacks with each use and with other burns."
+      applySpecialAttackEffects(player, target, 1, flames, 100);
+      applySpecialAttackEffects(player, target, 1, [{ effect: 'burn', pulses: 10, severity: 'normal' }], 100);
+      applySpecialAttackEffects(player, target, 1, flames, 100);
+
+      const pulses: [number, number][] = [];
+      for (let tick = 100; tick <= 160; tick++) {
+        const pulse = advanceBurnStacks(target, tick);
+        if (pulse !== null) pulses.push([tick - 100, pulse.stackCount]);
+      }
+      // The ten-pulse normal burn joins the Arkan clock and runs out one pulse before both of them.
+      expect(pulses).toEqual([0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40].map((offset) => [offset, offset < 40 ? 3 : 2]));
+    });
+
+    it('is a strong burn: only strong immunity refuses it', () => {
+      const lands = (immunity: NpcBurnImmunity): boolean => {
+        const { player, target } = createCombatActors();
+        if (target.formulaStats === undefined) throw new Error('expected the fixture NPC to carry formulaStats');
+        target.formulaStats = { ...target.formulaStats, burnImmunity: immunity };
+        applySpecialAttackEffects(player, target, 1, flames, 100);
+        return (target.burnStacks?.length ?? 0) > 0;
+      };
+      expect([lands('Weak'), lands('Normal'), lands('Strong')]).toEqual([true, true, false]);
+    });
   });
 
   it('drains a percentage of current Attack for Shadow spells', () => {

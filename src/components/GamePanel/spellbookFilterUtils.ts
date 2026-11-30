@@ -242,7 +242,8 @@ export const STANDARD_GRID: SpellSlot[] = [
   spell('telekinetic_grab', 'Telekinetic Grab', 'utility', 33, [RUNE.law, RUNE.air]),
   catalogSpell('Fire Bolt'),
   spell('falador_teleport', 'Falador Teleport', 'teleport', 37, [RUNE.law, RUNE.air, RUNE.water]),
-  catalogSpell('Crumble Undead'),
+  // Crumble Undead hits only undead (/w/Crumble_Undead); no simulated NPC carries that attribute.
+  spell('crumble_undead', 'Crumble Undead', 'combat', 39, [RUNE.air, RUNE.earth, RUNE.chaos]),
   spell('teleport_to_house', 'Teleport to House', 'teleport', 40, [RUNE.law, RUNE.air, RUNE.earth]),
   catalogSpell('Wind Blast'),
   spell('monster_inspect', 'Monster Inspect', 'utility', 42, [RUNE.body, RUNE.mind]),
@@ -250,9 +251,13 @@ export const STANDARD_GRID: SpellSlot[] = [
   spell('camelot_teleport', 'Camelot Teleport', 'teleport', 45, [RUNE.law, RUNE.air]),
   catalogSpell('Water Blast'),
   spell('teleport_to_kourend', 'Kourend Castle Teleport', 'teleport', 48, [RUNE.law, RUNE.fire, RUNE.water]),
-  catalogSpell('Iban Blast'),
+  // Staff-gated, so drawn-only until their staffs are verified and `checkSpellCast` enforces the
+  // staff (the same applies to the god spells below). Each must be wielding one of:
+  // Iban Blast: Iban's staff (/w/Iban_Blast). Magic Dart: slayer's staff, slayer's staff (e), staff
+  // of the dead, toxic staff of the dead, staff of light or staff of balance (/w/Magic_Dart).
+  spell('iban_blast', 'Iban Blast', 'combat', 50, [RUNE.fire, RUNE.death]),
   spell('snare', 'Snare', 'combat', 50, [RUNE.nature, RUNE.earth, RUNE.water]),
-  catalogSpell('Magic Dart'),
+  spell('magic_dart', 'Magic Dart', 'combat', 50, [RUNE.mind, RUNE.death]),
   spell('ardougne_teleport', 'Ardougne Teleport', 'teleport', 51, [RUNE.law, RUNE.water]),
   catalogSpell('Earth Blast'),
   spell('civitas_illa_fortis_teleport', 'Civitas illa Fortis Teleport', 'teleport', 54, [
@@ -268,9 +273,13 @@ export const STANDARD_GRID: SpellSlot[] = [
   catalogSpell('Fire Blast'),
   spell('charge_earth_orb', 'Charge Earth Orb', 'utility', 60, [RUNE.cosmic, RUNE.earth]),
   spell('bones_to_peaches', 'Bones to Peaches', 'utility', 60, [RUNE.water, RUNE.earth, RUNE.nature]),
-  catalogSpell('Saradomin Strike'),
-  catalogSpell('Claws of Guthix'),
-  catalogSpell('Flames of Zamorak'),
+  // Staff-gated as above. Saradomin Strike: Saradomin staff or staff of light (/w/Saradomin_Strike).
+  // Claws of Guthix: Guthix staff, void knight mace or staff of balance (/w/Claws_of_Guthix). Flames
+  // of Zamorak: Zamorak staff, staff of the dead, toxic staff of the dead, Thammaron's sceptre (a) or
+  // accursed sceptre (a) (/w/Flames_of_Zamorak).
+  spell('saradomin_strike', 'Saradomin Strike', 'combat', 60, [RUNE.blood, RUNE.fire, RUNE.air]),
+  spell('claws_of_guthix', 'Claws of Guthix', 'combat', 60, [RUNE.blood, RUNE.fire, RUNE.air]),
+  spell('flames_of_zamorak', 'Flames of Zamorak', 'combat', 60, [RUNE.blood, RUNE.fire, RUNE.air]),
   spell('trollheim_teleport', 'Trollheim Teleport', 'teleport', 61, [RUNE.law, RUNE.fire]),
   catalogSpell('Wind Wave'),
   spell('charge_fire_orb', 'Charge Fire Orb', 'utility', 63, [RUNE.cosmic, RUNE.fire]),

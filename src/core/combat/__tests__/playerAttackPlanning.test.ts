@@ -350,6 +350,7 @@ describe('planPlayerAttack', () => {
           numerator: 1,
           denominator: 2,
         },
+        appliedDamage: true,
       },
       {
         style: 'melee',
@@ -363,6 +364,7 @@ describe('planPlayerAttack', () => {
           numerator: 2,
           denominator: 3,
         },
+        appliedDamage: true,
       },
     ]);
   });
@@ -524,5 +526,34 @@ describe('dragon claws Slice and Dice', () => {
     const projection = projectPlayerAttack(certainMiss);
     expect(projection.maximumRolledDamagePerAttack).toBe(2);
     expect(projection.expectedRolledDamagePerAttack).toBeCloseTo(4 / 3);
+  });
+});
+
+describe('highest-of damage rolls', () => {
+  const highestOf = (rolls: number): PlayerAttackProfile => ({
+    kind: 'singleHit',
+    maxHit: { kind: 'base' },
+    hit: { accuracy: { kind: 'standard' }, damage: { kind: 'highestOfUniformToMaxHit', rolls } },
+  });
+
+  it('weighs each damage by the chance that the highest of the rolls is exactly it', () => {
+    const [hit] = readyPlan(highestOf(2)).hits;
+
+    expect(hit.damage).toEqual({
+      kind: 'weighted',
+      outcomes: Array.from({ length: 42 }, (_, damage) => ({ damage, weight: 2 * damage + 1 })),
+    });
+  });
+
+  it('raises the expected roll from half the max hit to its highest-of-k mean, keeping the maximum', () => {
+    const maxHit = 41;
+    // The highest of k uniform rolls on 0..M averages M - sum_{x<M} ((x + 1) / (M + 1))^k.
+    const mean = (rolls: number) =>
+      maxHit - Array.from({ length: maxHit }, (_, x) => ((x + 1) / (maxHit + 1)) ** rolls).reduce((a, b) => a + b, 0);
+    for (const rolls of [2, 3, 4]) {
+      const [projected] = projectPlayerAttack(readyPlan(highestOf(rolls))).hits;
+      expect(projected.maximumRolledDamage).toBe(maxHit);
+      expect(projected.expectedRolledDamage / projected.accuracyProbability).toBeCloseTo(mean(rolls), 9);
+    }
   });
 });

@@ -10,6 +10,7 @@ import { isVerifiedEquipmentPiece } from '../equipmentSupport';
 describe('equipment combat families', () => {
   it.each([
     [28688, 12926],
+    [28049, 3204],
     [25734, 22324],
     [25731, 22323],
     [25733, 22481],
@@ -85,7 +86,7 @@ describe('equipment combat families', () => {
   it.each([
     -1, 0, 999999, 732, 3840, 12598, 25862, 25865, 25867, 23995, 23997, 24551, 22323, 22481, 22325, 22486, 12924, 12926,
     25985, 27251, 26376, 26378, 26380, 27853, 29599, 27187, 25495, 20593, 30302, 28945, 25112, 27550, 27551, 27552,
-    27553,
+    27553, 24125, 23989,
   ])('preserves unclassified or distinct-state item %i', (itemId) => {
     const resolved = getEquipmentCombatBaseId(itemId);
 

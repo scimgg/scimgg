@@ -379,6 +379,21 @@ describe('STANDARD_GRID', () => {
     }
   });
 
+  it.each([
+    'Iban Blast',
+    'Magic Dart',
+    'Saradomin Strike',
+    'Claws of Guthix',
+    'Flames of Zamorak',
+    'Crumble Undead',
+  ])('draws %s disabled and offers it nowhere, since its staff or target rule is not modeled', (label) => {
+    const slot = STANDARD_GRID.find((candidate) => candidate.label === label);
+    expect(slot).toMatchObject({ category: 'combat' });
+    if (!slot) return;
+    expect(isSpellSlotEnabled(slot)).toBe(false);
+    expect(getAutocastableSpells('standard').map((spell) => spell.name)).not.toContain(label);
+  });
+
   it('is a selectable book, unlike Lunar', () => {
     expect(SPELLBOOKS.standard.grid).toBe(STANDARD_GRID);
     expect(SELECTABLE_SPELLBOOKS).toContain('standard');

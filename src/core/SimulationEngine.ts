@@ -18,12 +18,7 @@ import type { ObjTypeLoader } from '../rs/config/objtype/ObjTypeLoader';
 import { SpotAnimID } from '../rs/config/spotanimtype/SpotAnimID';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
 import { packHsl } from '../rs/util/ColorUtil';
-import {
-  getDefaultAttackStyleIndex,
-  getWeaponCategory,
-  getWeaponCategoryKey,
-  resolveActiveSpell,
-} from '../types/attackStyles';
+import { getDefaultAttackStyleIndex, getWeaponCategory, getWeaponCategoryKey } from '../types/attackStyles';
 import type { CombatSupplies } from '../types/encounterLoadout';
 import { cloneCombatSupplies, createEmptyCombatSupplies } from '../types/encounterLoadout';
 import type { EquipmentStats } from '../types/equipmentStats';
@@ -99,7 +94,12 @@ import {
   type FirstPartyPlayerAttackProjectionSummary,
   projectFirstPartyPlayerAttack,
 } from './combat/player/firstPartyPlayerAttack';
-import { processPlayerAutoAttack, resolvePlayerAttackParams } from './combat/player/PlayerAutoAttackSystem';
+import { obligatorMotion, obligatorRangeTiles, obligatorStrip } from './combat/player/obligator';
+import {
+  processPlayerAutoAttack,
+  resolveOrdinaryAutocast,
+  resolvePlayerAttackParams,
+} from './combat/player/PlayerAutoAttackSystem';
 import {
   cancelBlockedPlayerAttack,
   canPlayerStartAttackOn,
@@ -2628,12 +2628,7 @@ export class SimulationEngine {
 
     const combatParams = this.getPlayerCombatParams(player);
     const formulaStyle = getFormulaStyle(player.equipment.weapon, player.selectedAttackStyleIndex);
-    const activeSpell = resolveActiveSpell({
-      weaponId: player.equipment.weapon,
-      selectedStyleIndex: player.selectedAttackStyleIndex,
-      selectedSpell: player.combatSupplies.selectedSpell,
-      spellbook: player.combatSupplies.spellbook,
-    });
+    const activeSpell = resolveOrdinaryAutocast(player, target, player.combatSupplies);
     const resources = resolveAttackResources({
       weaponId: player.equipment.weapon,
       equipment: player.equipment,
@@ -2654,6 +2649,11 @@ export class SimulationEngine {
       ? 'steady_state'
       : 'single_roll';
 
+    // The Obligator's Thrust strip, for its large-target bonus.
+    const thrustStrip =
+      obligatorMotion(player.equipment.weapon, player.selectedAttackStyleIndex) === 'thrust'
+        ? obligatorStrip(player.position, target)
+        : undefined;
     return projectFirstPartyPlayerAttack({
       player,
       target,
@@ -2679,6 +2679,7 @@ export class SimulationEngine {
         target.position[1],
         target.size,
       ),
+      ...(thrustStrip === undefined ? {} : { obligatorRangeTiles: obligatorRangeTiles(thrustStrip, target) }),
     });
   }
 
@@ -2760,7 +2761,11 @@ export class SimulationEngine {
     player.selectedAttackStyleIndex =
       rememberedIndex !== undefined && getWeaponCategory(player.equipment.weapon).styles[rememberedIndex] !== undefined
         ? rememberedIndex
-        : getDefaultAttackStyleIndex(player.equipment.weapon, player.combatSupplies.spellbook);
+        : getDefaultAttackStyleIndex(
+            player.equipment.weapon,
+            player.combatSupplies.spellbook,
+            player.equipmentStats.attackSpeed,
+          );
   }
 
   private isTwoHanded(itemId: number): boolean {

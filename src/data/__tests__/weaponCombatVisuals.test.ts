@@ -4,11 +4,29 @@ import { isVerifiedEquipmentPiece } from '../equipmentSupport';
 import { getWeaponCombatVisuals } from '../weaponCombatVisuals';
 
 describe('packet-backed weapon visuals', () => {
-  it.each([undefined, 9144])('resolves Zaryte crossbow heights with ammo %s', (ammoId) => {
+  // Observed in game (community encounter recordings): the Zaryte crossbow's bolt leaves at 177.
+  it.each([undefined, 9144, 21944])('resolves Zaryte crossbow heights with ammo %s', (ammoId) => {
     expect(getWeaponCombatVisuals(26374, ammoId)).toMatchObject({
+      projectileStartHeight: 177,
+      projectileEndHeight: 146,
+    });
+  });
+
+  it.each([undefined, 9144, 21944])('resolves Dragon hunter crossbow heights with ammo %s', (ammoId) => {
+    expect(getWeaponCombatVisuals(21012, ammoId)).toMatchObject({
       projectileStartHeight: 155,
       projectileEndHeight: 146,
     });
+  });
+
+  // Observed in game (community encounter recordings): ruby dragon bolts (e) fire the dragon bolt.
+  it.each([
+    21932, 21934, 21936, 21938, 21940, 21942, 21944, 21946, 21948, 21950,
+  ])('fires enchanted dragon bolts %i as plain dragon bolts', (ammoId) => {
+    for (const weaponId of [11785, 26374, 21012]) {
+      expect(getWeaponCombatVisuals(weaponId, ammoId)).toEqual(getWeaponCombatVisuals(weaponId, 21905));
+      expect(getWeaponCombatVisuals(weaponId, ammoId)?.projectileId).toBe(1468);
+    }
   });
 
   it('resolves black chinchompa heights', () => {
@@ -181,7 +199,7 @@ describe('cosmetic visual inheritance', () => {
   }) => {
     if (!isVerifiedEquipmentPiece({ id: baseId, slot: 'weapon' })) return;
     for (const variantId of variantIds) {
-      if (baseId === 25867 || variantId === 28688 || variantId === 25731) continue;
+      if (baseId === 25867 || variantId === 28688 || variantId === 25731 || variantId === 30434) continue;
       expect(getWeaponCombatVisuals(variantId, 11212), String(variantId)).toEqual(
         getWeaponCombatVisuals(baseId, 11212),
       );
@@ -195,12 +213,127 @@ describe('cosmetic visual inheritance', () => {
     expect(getWeaponCombatVisuals(33021)).toEqual(getWeaponCombatVisuals(25867));
   });
 
+  // /w/Echo_venator_bow § Changes (22 January 2025); RuneLite gameval SpotanimID.LEAGUE_5_VENTATOR_PROJ.
+  it.each([
+    undefined,
+    11212,
+  ])('flies the Echo venator bow on its own arrow, otherwise the plain shot (ammo %s)', (ammoId) => {
+    expect(getWeaponCombatVisuals(30434, ammoId)).toEqual({
+      ...getWeaponCombatVisuals(27610, ammoId),
+      projectileId: 3201,
+      sourceName: 'Echo venator bow',
+    });
+    expect(getWeaponCombatVisuals(27610, ammoId)?.projectileId).toBe(2291);
+  });
+
   it('keeps the named Holy Sanguinesti assets over its base presentation', () => {
     expect(getWeaponCombatVisuals(25731)).toEqual({
       ...getWeaponCombatVisuals(22323),
       castSpotanim: 1900,
       projectileId: 1899,
       hitSpotanim: 1901,
+    });
+  });
+});
+
+/**
+ * RuneLite gameval (commit 31bc6440) AnimationID.HUMAN_GLAIVE_RALOS01_* and SpotanimID
+ * VFX_GLAIVE_*, PROJANIM_GLAIVE_0{1,2}_*; the `01`/`02` split by the pinned cache's shared models.
+ */
+describe('Tonalztics of Ralos visuals', () => {
+  it.each([
+    { weaponId: 28922, special: false, attackAnimation: 10923, castSpotanim: 2734, projectileId: 2729 },
+    { weaponId: 28922, special: true, attackAnimation: 10914, castSpotanim: 2725, projectileId: 2727 },
+  ])('throws $weaponId (special $special) with its own clip, graphic and glaive', ({
+    weaponId,
+    special,
+    attackAnimation,
+    castSpotanim,
+    projectileId,
+  }) => {
+    expect(getWeaponCombatVisuals(weaponId, undefined, special)).toEqual({
+      attackAnimation,
+      castSpotanim,
+      castSpotanimHeight: 0,
+      projectileId,
+      // Observed in game (community encounter recordings), charged only; the uncharged one is assumed.
+      ...(special
+        ? { projectileStartHeight: 151, projectileEndHeight: 124, projectileStartDelay: 36 }
+        : { projectileStartHeight: 120, projectileEndHeight: 124, projectileStartDelay: 24 }),
+      projectileSlope: 255,
+      hitSpotanim: -1,
+      hitSpotanimHeight: 0,
+    });
+  });
+
+  it('draws the same throw whatever ammunition is loaded', () => {
+    expect(getWeaponCombatVisuals(28922, 11212)).toEqual(getWeaponCombatVisuals(28922));
+  });
+});
+
+describe('Dawnbringer visuals', () => {
+  it.each([
+    // Observed in game (community encounter recordings): gameval DAWNBRINGER_* and DAWNBRINGER_*_SPEC.
+    { special: false, castSpotanim: 1543, projectileId: 1544, hitSpotanim: 1545 },
+    { special: true, castSpotanim: 1546, projectileId: 1547, hitSpotanim: 1548 },
+  ])('casts (special $special) on human_castwave_staff with its own graphics', ({
+    special,
+    castSpotanim,
+    projectileId,
+    hitSpotanim,
+  }) => {
+    expect(getWeaponCombatVisuals(22516, undefined, special)).toEqual({
+      attackAnimation: 1167,
+      castSpotanim,
+      castSpotanimHeight: 92,
+      projectileId,
+      projectileStartHeight: 92,
+      projectileEndHeight: 60,
+      projectileSlope: 16,
+      projectileStartDelay: 51,
+      hitSpotanim,
+      hitSpotanimHeight: 60,
+    });
+  });
+});
+
+describe("the Fractured Archive's weapon visuals", () => {
+  // RuneLite gameval names (commit 31bc6440), observed in game (community encounter recordings).
+  it.each([
+    { what: 'charged Thrust', weaponId: 34715, motion: 'thrust', attackAnimation: 15123, castSpotanim: 4423 },
+    { what: 'unsided Obligator swing', weaponId: 34715, motion: undefined, attackAnimation: 15123, castSpotanim: 4423 },
+    { what: 'Smash', weaponId: 34715, motion: 'smash', attackAnimation: 15122, castSpotanim: -1 },
+  ] as const)('draws the Obligator $what', ({ weaponId, motion, attackAnimation, castSpotanim }) => {
+    expect(getWeaponCombatVisuals(weaponId, undefined, false, motion)).toMatchObject({
+      attackAnimation,
+      castSpotanim,
+      castSpotanimHeight: 0,
+      projectileId: -1,
+    });
+  });
+
+  it.each([
+    { motion: 'right', ammoId: 34696, attackAnimation: 15116, startDelay: 30, projectileId: 4439 },
+    { motion: 'left', ammoId: 34696, attackAnimation: 15114, startDelay: 32, projectileId: 4439 },
+    { motion: 'left', ammoId: 34690, attackAnimation: 15114, startDelay: 32, projectileId: 4439 },
+    { motion: 'right', ammoId: 34708, attackAnimation: 15116, startDelay: 30, projectileId: 4438 },
+    { motion: 'right', ammoId: 34684, attackAnimation: 15116, startDelay: 30, projectileId: 4437 },
+    { motion: undefined, ammoId: undefined, attackAnimation: 15116, startDelay: 30, projectileId: 4437 },
+  ] as const)('fires the $motion ascension crossbow with bolt $ammoId', ({
+    motion,
+    ammoId,
+    attackAnimation,
+    startDelay,
+    projectileId,
+  }) => {
+    expect(getWeaponCombatVisuals(34681, ammoId, false, motion)).toMatchObject({
+      attackAnimation,
+      castSpotanim: -1,
+      projectileId,
+      projectileStartHeight: 167,
+      projectileEndHeight: 146,
+      projectileSlope: 5,
+      projectileStartDelay: startDelay,
     });
   });
 });

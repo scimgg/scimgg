@@ -139,6 +139,11 @@ export function collectCacheRoots(usage?: CacheUsage): CacheRoots {
     add(roots.wornItems, getEquipmentCombatBaseId(item.id), `combat base of equipment catalog ${item.id}`);
     for (const direction of ['south', 'north', 'east', 'west'] as const) {
       add(roots.spotAnims, getMeleeSweep(item.id, direction)?.spotAnimId, `getMeleeSweep(${item.id}, ${direction})`);
+      add(
+        roots.spotAnims,
+        getMeleeSweep(item.id, direction, true)?.spotAnimId,
+        `getMeleeSweep(${item.id}, ${direction}, special)`,
+      );
     }
   }
   for (const id of collectItemIconIds()) add(roots.droppedItems, id, `collectItemIconIds ${id}`);

@@ -130,6 +130,12 @@ export interface NpcActor<State extends object = object> extends ActorBase {
    */
   burnNextPulseTick?: number;
   poison?: NpcPoison;
+  /**
+   * Source of the latest hit that took hitpoints off this NPC, poison and burn pulses included; set by
+   * `CombatSystem`. Backstab reads it (/w/Bone_dagger: it never misses unless you were "the last one
+   * to damage the target"). Absent until something damages it.
+   */
+  lastDamagedBy?: ActorId;
   /** Next natural-regen tick; undefined means no regen. Set through `npcRegeneration.ts`. */
   hitpointRegenNextTick?: number;
   /** Step tiles taken this tick (for render interpolation of a moving NPC). */

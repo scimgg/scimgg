@@ -593,38 +593,6 @@ describe('planPlayerAttackFromRuntime', () => {
     });
   });
 
-  it('scales autocast Magic Dart from the current boosted Magic level', () => {
-    const input = runtimeInput({
-      player: {
-        ...runtimeInput().player,
-        stats: { ...BASE_STATS, magic: { current: 87, max: 80 } },
-        equipment: { weapon: 4675 },
-        equipmentStats: equipment({ attackMagic: 45, attackSpeed: 5, attackRange: 10 }),
-        selectedAttackStyleIndex: 3,
-      },
-      formulaStyle: 'magic',
-      resources: { kind: 'spell', source: 'none', spellId: 'Magic Dart' },
-      delivery: { style: 'magic', attackKind: 'magic_fire', impactDelayTicks: 4 },
-    });
-
-    const plan = planPlayerAttackFromRuntime(input);
-
-    expect(plan).toEqual(
-      directPlan({
-        input,
-        attacker: {
-          kind: 'player',
-          levels: { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 87 },
-          stance: 'Casting',
-          magicBaseMaxHit: 18,
-          voidSet: 'none',
-        },
-        target: BASE_TARGET,
-        equipmentStats: input.player.equipmentStats,
-      }),
-    );
-  });
-
   it('uses the first-party powered-staff base max hit', () => {
     const currentMagic = 96;
     const poweredMaxHit = getPoweredStaffBaseMaxHit(11907, currentMagic);

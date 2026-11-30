@@ -42,7 +42,6 @@ export interface OsrsSpell {
   readonly spellbook: SpellbookType;
   readonly element: SpellElement | null;
   readonly maxHit: number;
-  readonly scalesWithMagic?: 'magic_dart';
   readonly secondaryEffect?: SpellSecondaryEffect;
 }
 
@@ -60,7 +59,6 @@ const spells: readonly OsrsSpell[] = z
       spellbook: z.enum(['standard', 'ancient', 'lunar', 'arceuus']),
       element: z.enum(SPELL_ELEMENTS).nullable(),
       maxHit: z.number(),
-      scalesWithMagic: z.literal('magic_dart').optional(),
       secondaryEffect: secondaryEffectSchema.optional(),
     }),
   )

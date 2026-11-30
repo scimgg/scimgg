@@ -22,6 +22,7 @@ import { registerPlayerAttackIntent } from '../playerAttackIntent';
 
 vi.mock('../../weaponCombatData', () => ({
   getPlayerEffectiveCombatParams: () => ({ attackSpeed: 4, attackRange: 10 }),
+  getSpellCastSpeed: () => 5,
   getHitDelayModel: () => 'magic_spell',
   getProjectileTiming: () => null,
   getFormulaStyle: () => 'magic',

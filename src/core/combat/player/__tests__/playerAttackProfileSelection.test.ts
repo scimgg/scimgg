@@ -4,13 +4,15 @@ import { EQUIPMENT_COMBAT_FAMILIES } from '../../../../data/equipmentCombatFamil
 import { createEmptyCombatSupplies } from '../../../../types/encounterLoadout';
 import { createEmptyStats } from '../../../../types/equipmentStats';
 import { createEmptyInventory } from '../../../../types/inventory';
+import { createDefaultTimers } from '../../../../types/playerState';
 import { resolveAttackResources } from '../../attackResources';
 import { CALC_GAPS } from '../../combatGaps';
 import { hitChance, type NpcFormulaActor, type PlayerFormulaActor } from '../../formulas';
 import { type PlayerAttackProfile, planPlayerAttack } from '../../playerAttackPlanning';
 import type { FormulaRatio } from '../../playerAttackProfiles';
 import type { ReadyPlayerAttackPlan } from '../../playerAttackTypes';
-import { getFormulaStyle } from '../../weaponCombatData';
+import { getEffectiveCombatParams, getFormulaStyle, getRangedDefenceType } from '../../weaponCombatData';
+import { planFirstPartyPlayerAttack } from '../firstPartyPlayerAttack';
 import { selectPlayerAttackProfile } from '../playerAttackProfileSelection';
 
 describe.each(EQUIPMENT_COMBAT_FAMILIES)('profile family $baseId', ({ baseId, variantIds }) => {
@@ -161,6 +163,18 @@ const SPECIAL_PROFILE_CASES = [
       maxHit: { kind: 'staged', stages: [{ numerator: 13, denominator: 10 }] },
       hit: {
         accuracy: { kind: 'standard', attackRollStages: [{ numerator: 2, denominator: 1 }] },
+        damage: { kind: 'uniformToMaxHit' },
+      },
+    },
+  },
+  {
+    // /w/Arkan_blade § Special attack: one hit with 50% increased accuracy and damage.
+    weaponIds: [30955],
+    profile: {
+      kind: 'singleHit',
+      maxHit: { kind: 'staged', stages: [{ numerator: 3, denominator: 2 }] },
+      hit: {
+        accuracy: { kind: 'standard', attackRollStages: [{ numerator: 3, denominator: 2 }] },
         damage: { kind: 'uniformToMaxHit' },
       },
     },
@@ -1378,5 +1392,633 @@ describe('chinchompa fuse accuracy', () => {
         targetDistance: 9,
       }),
     ).toEqual(ORDINARY_ATTACK_PROFILE);
+  });
+});
+
+describe("Dharok's set effect, Wretched Strength", () => {
+  // /w/Dharok_the_Wretched's_equipment: 1 + (maxHp - hp) / 100 × maxHp / 100, full set only.
+  const DHAROK_SET = { weaponId: 4718, headId: 4716, bodyId: 4720, legsId: 4722 };
+  const swing = {
+    ...DHAROK_SET,
+    targetSize: 1,
+    isSpecialAttack: false,
+    formulaStyle: 'melee_slash' as const,
+    playerMaxHp: 99,
+  };
+  const wretched = (numerator: number) => ({ kind: 'staged', stages: [{ numerator, denominator: 10_000 }] });
+
+  it.each([
+    // "when a player has 99 Hitpoints and is reduced to 1, ... (97.02% higher)"
+    { hp: 1, numerator: 19_702 },
+    { hp: 50, numerator: 14_851 },
+    { hp: 98, numerator: 10_099 },
+  ])('multiplies the max hit, and only the max hit, at $hp of 99 HP', ({ hp, numerator }) => {
+    expect(selectPlayerAttackProfile({ ...swing, playerCurrentHp: hp })).toEqual({
+      ...ORDINARY_ATTACK_PROFILE,
+      maxHit: wretched(numerator),
+    });
+  });
+
+  it('scales with the maximum too, as the formula squares it', () => {
+    // 70 max HP at 1 HP: 1 + 0.69 × 0.70 = 1.483.
+    expect(selectPlayerAttackProfile({ ...swing, playerMaxHp: 70, playerCurrentHp: 1 })).toMatchObject({
+      maxHit: wretched(14_830),
+    });
+  });
+
+  it('adds nothing at full or boosted HP', () => {
+    for (const playerCurrentHp of [99, 115]) {
+      expect(selectPlayerAttackProfile({ ...swing, playerCurrentHp })).toEqual(ORDINARY_ATTACK_PROFILE);
+    }
+  });
+
+  it.each([
+    ['without the helm', { headId: undefined }],
+    ['with a degraded helm', { headId: 4880 }],
+    ['with the Last Man Standing platebody', { bodyId: 25515 }],
+    ['without the platelegs', { legsId: undefined }],
+    ['with another weapon', { weaponId: 28338 }],
+  ])('needs the full undegraded set: nothing %s', (_what, change) => {
+    expect(selectPlayerAttackProfile({ ...swing, ...change, playerCurrentHp: 1 })).toEqual(ORDINARY_ATTACK_PROFILE);
+  });
+
+  it('applies to the crush style as well', () => {
+    expect(selectPlayerAttackProfile({ ...swing, formulaStyle: 'melee_crush', playerCurrentHp: 1 })).toMatchObject({
+      maxHit: wretched(19_702),
+    });
+  });
+
+  it('floors the multiplied max hit through the planner', () => {
+    // Hack (aggressive), 99 Strength, +105: floor((110 × 169 + 320) / 640) = 29; floor(29 × 1.9702) = 57.
+    const level = { current: 99, max: 99 };
+    const maxHitAt = (hitpoints: { current: number; max: number }) => {
+      const plan = planFirstPartyPlayerAttack({
+        player: {
+          stats: {
+            attack: level,
+            strength: level,
+            defence: level,
+            ranged: level,
+            magic: level,
+            prayer: level,
+            hitpoints,
+            agility: level,
+          },
+          equipment: { weapon: 4718, head: 4716, body: 4720, legs: 4722 },
+          equipmentStats: { ...createEmptyStats(), attackSlash: 103, meleeStrength: 105 },
+          activePrayer: null,
+          boostPrayers: [],
+          selectedAttackStyleIndex: 1,
+          combatTimers: createDefaultTimers(),
+        },
+        target: {
+          size: 1,
+          npcTypeId: 1,
+          formulaStats: { levels: TARGET.levels, offensive: TARGET.offensive, defensive: TARGET.defensive },
+        },
+        formulaStyle: 'melee_slash',
+        resources: { kind: 'none', source: 'none' },
+        attackSpeedTicks: 7,
+        delivery: { style: 'melee', attackKind: 'melee_slash', impactDelayTicks: 1 },
+        application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+        manualCast: false,
+        isSpecialAttack: false,
+        standardAccuracyMode: 'single_roll',
+      });
+      if (plan?.kind !== 'ready') throw new TypeError('Expected a ready plan');
+      return plan.diagnostics?.profileMaxHit;
+    };
+    expect(maxHitAt({ current: 99, max: 99 })).toBe(29);
+    expect(maxHitAt({ current: 1, max: 99 })).toBe(57);
+    expect(maxHitAt({ current: 50, max: 99 })).toBe(43);
+  });
+});
+
+describe('crossbow bolt specials and the Zaryte crossbow passive', () => {
+  const RUBY = { kind: 'ammo', source: 'equipped', ammoId: 9242 } as const;
+  const DIAMOND_DRAGON = { kind: 'ammo', source: 'equipped', ammoId: 21946 } as const;
+  const select = (
+    weaponId: number,
+    isSpecialAttack: boolean,
+    resources: typeof RUBY | typeof DIAMOND_DRAGON,
+    targetCurrentHp = 1_200,
+  ) =>
+    selectPlayerAttackProfile({
+      weaponId,
+      formulaStyle: 'ranged',
+      targetSize: 1,
+      targetCurrentHp,
+      playerCurrentHp: 99,
+      isSpecialAttack,
+      resources,
+    });
+  const compileRanged = (profile: PlayerAttackProfile | null, target: NpcFormulaActor = TARGET) => {
+    if (profile === null) throw new TypeError('Expected a profile');
+    const plan = planPlayerAttack({
+      attacker: { ...ATTACKER, stance: 'Accurate' },
+      target,
+      formulaStyle: 'ranged',
+      equipmentStats: { ...createEmptyStats(), attackRanged: 120, rangedStrength: 120 },
+      prayerMultipliers: { attack: 1, strength: 1, defence: 1, ranged: 1, rangedStrength: 1, magic: 1, magicDamage: 1 },
+      attackSpeedTicks: 6,
+      delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 2 },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      profile,
+      rangedDefenceType: 'light',
+    });
+    if (plan.kind !== 'ready') throw new TypeError('Expected a ready plan');
+    return plan;
+  };
+  const chanceOf = (accuracy: ReadyPlayerAttackPlan['hits'][number]['accuracy']) =>
+    accuracy.kind === 'roll' ? accuracy.chance : Number.NaN;
+
+  // /w/Ruby_bolts_(e), /w/Diamond_bolts_(e); /w/Armadyl_crossbow and /w/Zaryte_crossbow, the
+  // passive's table included.
+  it.each([
+    { weaponId: 11785, special: false, ruby: [6, 20, 100], diamond: [10, 115], guaranteed: false },
+    { weaponId: 11785, special: true, ruby: [12, 20, 100], diamond: [20, 115], guaranteed: false },
+    { weaponId: 26374, special: false, ruby: [6, 22, 110], diamond: [10, 126], guaranteed: false },
+    { weaponId: 26374, special: true, ruby: [6, 22, 110], diamond: [10, 126], guaranteed: true },
+  ])('gives $weaponId (special $special) its bolt effects', ({ weaponId, special, ruby, diamond, guaranteed }) => {
+    const extra = guaranteed ? { guaranteedOnAccurateHit: true } : {};
+    expect(select(weaponId, special, RUBY)).toMatchObject({
+      hit: {
+        proc: { kind: 'rubyBolt', chancePercent: ruby[0], targetHpPercent: ruby[1], damageCap: ruby[2], ...extra },
+      },
+    });
+    expect(select(weaponId, special, DIAMOND_DRAGON)).toMatchObject({
+      hit: { proc: { kind: 'diamondBolt', chancePercent: diamond[0], maxHitPercent: diamond[1], ...extra } },
+    });
+    const proc = select(weaponId, special, RUBY);
+    expect(proc?.kind === 'singleHit' && proc.hit.proc?.guaranteedOnAccurateHit).toBe(guaranteed ? true : undefined);
+  });
+
+  it.each([11785, 26374])('doubles the attack roll of %i on its special, and only the attack roll', (weaponId) => {
+    const ordinary = compileRanged(select(weaponId, false, RUBY));
+    const special = compileRanged(select(weaponId, true, RUBY));
+    const attackRoll = ordinary.diagnostics?.baseAttackRoll ?? 0;
+    const defenceRoll = ordinary.diagnostics?.baseDefenceRoll ?? 0;
+
+    expect(select(weaponId, true, RUBY)).toMatchObject({
+      maxHit: { kind: 'base' },
+      hit: { accuracy: { kind: 'standard', attackRollStages: [{ numerator: 2, denominator: 1 }] } },
+    });
+    expect(chanceOf(special.hits[0].accuracy)).toBe(hitChance(attackRoll * 2, defenceRoll));
+    expect(chanceOf(ordinary.hits[0].accuracy)).toBe(hitChance(attackRoll, defenceRoll));
+    expect(special.hits[0].damage).toEqual(ordinary.hits[0].damage);
+  });
+
+  it.each([
+    // 22% of current HP, capped at 110, against 20% capped at 100.
+    { weaponId: 26374, targetCurrentHp: 300, damage: 66 },
+    { weaponId: 26374, targetCurrentHp: 1_200, damage: 110 },
+    { weaponId: 11785, targetCurrentHp: 300, damage: 60 },
+    { weaponId: 11785, targetCurrentHp: 1_200, damage: 100 },
+  ])('makes a $weaponId ruby proc deal $damage at $targetCurrentHp HP', ({ weaponId, targetCurrentHp, damage }) => {
+    expect(compileRanged(select(weaponId, false, RUBY, targetCurrentHp)).hits[0].proc).toEqual({
+      kind: 'fixedDamage',
+      chance: 0.06,
+      damage,
+      selfDamageRatio: { numerator: 1, denominator: 10 },
+    });
+  });
+
+  it('raises a diamond proc to 126% of the max hit, floored, for the Zaryte crossbow only', () => {
+    const zaryte = compileRanged(select(26374, true, DIAMOND_DRAGON));
+    const armadyl = compileRanged(select(11785, true, DIAMOND_DRAGON));
+    const maxHit = zaryte.diagnostics?.profileMaxHit ?? 0;
+    expect(maxHit).toBeGreaterThan(0);
+    expect(zaryte.hits[0].proc).toEqual({
+      kind: 'uniformDamage',
+      chance: 0.1,
+      minimumInclusive: 0,
+      maximumInclusive: Math.floor((maxHit * 126) / 100),
+      guaranteedOnAccurateHit: true,
+    });
+    expect(armadyl.hits[0].proc).toMatchObject({ chance: 0.2, maximumInclusive: Math.floor((maxHit * 115) / 100) });
+  });
+
+  it('gives a special with unenchanted bolts no proc', () => {
+    const plain = selectPlayerAttackProfile({
+      weaponId: 26374,
+      formulaStyle: 'ranged',
+      targetSize: 1,
+      isSpecialAttack: true,
+      resources: { kind: 'ammo', source: 'equipped', ammoId: 9144 },
+    });
+    expect(plain).toEqual({
+      kind: 'singleHit',
+      maxHit: { kind: 'base' },
+      hit: {
+        accuracy: { kind: 'standard', attackRollStages: [{ numerator: 2, denominator: 1 }] },
+        damage: { kind: 'uniformToMaxHit' },
+      },
+    });
+  });
+
+  describe('Tonalztics of Ralos', () => {
+    const THREE_QUARTERS = { numerator: 3, denominator: 4 };
+    const throwProfile = (weaponId: number, isSpecialAttack: boolean) =>
+      selectPlayerAttackProfile({
+        weaponId,
+        formulaStyle: 'ranged',
+        targetSize: 1,
+        isSpecialAttack,
+        resources: { kind: 'none', source: 'none' },
+      });
+
+    it('throws the charged glaive for two independent 0-75% rolls', () => {
+      const [weaponId, hits] = [28922, 2];
+      expect(throwProfile(weaponId, false)).toEqual({
+        kind: 'independentMultiHit',
+        maxHit: { kind: 'base' },
+        accuracy: { kind: 'standard' },
+        maximumFractions: Array(hits).fill(THREE_QUARTERS),
+      });
+      const plan = compileRanged(throwProfile(weaponId, false));
+      const maxHit = plan.diagnostics?.profileMaxHit ?? 0;
+      expect(maxHit).toBeGreaterThan(3);
+      expect(plan.hits.map((hit) => hit.damage)).toEqual(
+        Array(hits).fill({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: Math.floor((maxHit * 3) / 4) }),
+      );
+      expect(plan.hits.map((hit) => hit.accuracy)).toEqual(Array(hits).fill(plan.hits[0].accuracy));
+    });
+
+    it('gives Division +50% accuracy and the drain between hits', () => {
+      expect(throwProfile(28922, true)).toMatchObject({
+        kind: 'independentMultiHit',
+        maxHit: { kind: 'base' },
+        accuracy: { kind: 'standard', attackRollStages: [{ numerator: 3, denominator: 2 }] },
+        defenceDrainBetweenHits: { targetMagicLevelRatio: { numerator: 1, denominator: 8 } },
+      });
+    });
+
+    it("rolls the charged Division's second hit against the Defence an accurate first hit drained", () => {
+      const plan = compileRanged(throwProfile(28922, true));
+      // TARGET: Defence 80, Magic 80, so one drain takes floor(80 / 8) = 10 Defence.
+      const drained = compileRanged(throwProfile(28922, true), {
+        ...TARGET,
+        levels: { ...TARGET.levels, defence: 70 },
+      });
+      const first = chanceOf(plan.hits[0].accuracy);
+
+      expect(plan.hits[1].accuracy).toEqual({
+        kind: 'rollByDrainingPriorCount',
+        priorHitIndices: [0],
+        chances: [first, chanceOf(drained.hits[0].accuracy)],
+      });
+      expect(chanceOf(drained.hits[0].accuracy)).toBeGreaterThan(first);
+      // +50% on the attack roll: the plain throw's roll is lower.
+      const ordinary = compileRanged(throwProfile(28922, false));
+      expect(first).toBe(
+        hitChance(
+          Math.floor(((ordinary.diagnostics?.baseAttackRoll ?? 0) * 3) / 2),
+          plan.diagnostics?.baseDefenceRoll ?? 0,
+        ),
+      );
+    });
+
+    it('never drains Defence below a target floor in the second roll', () => {
+      const floored = { ...TARGET, defenceDrainFloor: 80 };
+      const plan = compileRanged(throwProfile(28922, true), floored);
+      const first = chanceOf(plan.hits[0].accuracy);
+      expect(plan.hits[1].accuracy).toEqual({
+        kind: 'rollByDrainingPriorCount',
+        priorHitIndices: [0],
+        chances: [first, first],
+      });
+    });
+
+    it('rolls every hit against light ranged defence', () => {
+      expect(getRangedDefenceType(28922)).toBe('light');
+    });
+
+    it.each([
+      // /w/Tonalztics_of_Ralos: speed 7, range 7 (charged); Rapid -1, Longrange +2.
+      { weaponId: 28922, baseRange: 7, speeds: [7, 6, 7], ranges: [7, 7, 9] },
+    ])('times $weaponId at $speeds ticks and reaches $ranges tiles', ({ weaponId, baseRange, speeds, ranges }) => {
+      const params = [0, 1, 2].map((style) => getEffectiveCombatParams(7, baseRange, weaponId, style));
+      expect(params.map((param) => param.attackSpeed)).toEqual(speeds);
+      expect(params.map((param) => param.attackRange)).toEqual(ranges);
+    });
+  });
+});
+
+describe('bone daggers, the crimson kisten and the sulphur blades', () => {
+  const level = { current: 99, max: 99 };
+  const planFor = (
+    weaponId: number,
+    formulaStyle: 'melee_stab' | 'melee_slash' | 'melee_crush',
+    isSpecialAttack: boolean,
+    meleeStrength: number,
+    target: { readonly lastDamagedBy?: string } = {},
+  ): ReadyPlayerAttackPlan => {
+    const plan = planFirstPartyPlayerAttack({
+      player: {
+        id: 'player',
+        stats: {
+          attack: level,
+          strength: level,
+          defence: level,
+          ranged: level,
+          magic: level,
+          prayer: level,
+          hitpoints: level,
+          agility: level,
+        },
+        equipment: { weapon: weaponId },
+        equipmentStats: { ...createEmptyStats(), attackStab: 5, attackSlash: 72, attackCrush: 80, meleeStrength },
+        activePrayer: null,
+        boostPrayers: [],
+        selectedAttackStyleIndex: 1,
+        combatTimers: createDefaultTimers(),
+      },
+      target: {
+        size: 1,
+        npcTypeId: 1,
+        formulaStats: { levels: TARGET.levels, offensive: TARGET.offensive, defensive: TARGET.defensive },
+        ...target,
+      },
+      formulaStyle,
+      resources: { kind: 'none', source: 'none' },
+      attackSpeedTicks: 4,
+      delivery: { style: 'melee', attackKind: formulaStyle, impactDelayTicks: 1 },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      manualCast: false,
+      isSpecialAttack,
+      standardAccuracyMode: 'single_roll',
+    });
+    if (plan?.kind !== 'ready') throw new TypeError('Expected a ready plan');
+    return plan;
+  };
+
+  // /w/Bone_dagger: Backstab "will never miss as long as the target has not been damaged previously
+  // or you weren't the last one to damage the target".
+  it.each([
+    8872, 8874, 8876, 8878,
+  ])('guarantees bone dagger %i Backstab unless the player damaged the target last', (id) => {
+    expect(planFor(id, 'melee_stab', true, 4).hits[0].accuracy).toEqual({ kind: 'guaranteed' });
+    expect(planFor(id, 'melee_stab', true, 4, { lastDamagedBy: 'npc-1' }).hits[0].accuracy).toEqual({
+      kind: 'guaranteed',
+    });
+    expect(planFor(id, 'melee_stab', true, 4, { lastDamagedBy: 'player' }).hits[0].accuracy.kind).toBe('roll');
+    expect(
+      selectPlayerAttackProfile({
+        weaponId: id,
+        targetSize: 1,
+        isSpecialAttack: true,
+        targetLastDamagedByPlayer: true,
+      }),
+    ).toEqual(ORDINARY_ATTACK_PROFILE);
+  });
+
+  // /w/Crimson_kisten: four accuracy rolls, 70-110% of the max hit on one, +20% per further roll.
+  it('bands Brutal Swing by how many of its four crush rolls land', () => {
+    const plan = planFor(33631, 'melee_crush', true, 56);
+    const maxHit = plan.diagnostics?.profileMaxHit ?? 0;
+    expect(maxHit).toBe(plan.diagnostics?.baseMaxHit);
+    const band = (low: number, high: number) => ({
+      minimumInclusive: Math.floor((maxHit * low) / 100),
+      maximumInclusive: Math.floor((maxHit * high) / 100),
+    });
+    expect(plan.branchSelection?.selection).toBe('accurateCount');
+    expect(plan.branchSelection?.attempts.map((attempt) => attempt.total)).toEqual([
+      band(70, 110),
+      band(90, 130),
+      band(110, 150),
+      band(130, 170),
+    ]);
+    const chance = plan.branchSelection?.attempts[0].chance ?? 0;
+    expect(chance).toBeGreaterThan(0);
+    expect(plan.branchSelection?.attempts.every((attempt) => attempt.chance === chance)).toBe(true);
+    expect(plan.hits).toHaveLength(1);
+  });
+
+  // /w/Sulphur_blades: two independently rolled hits, the max hit split with an odd point rounded up
+  // on one half and down on the other.
+  it('splits the sulphur blades max hit into a floored and a ceiled half, each rolling its own accuracy', () => {
+    // An odd max hit, 23: 99 Strength on Slash (aggressive) and +70 strength.
+    const plan = planFor(29084, 'melee_slash', false, 70);
+    const maxHit = plan.diagnostics?.profileMaxHit ?? 0;
+    expect(maxHit % 2).toBe(1);
+    expect(plan.hits.map((hit) => [hit.gate, hit.accuracy.kind, hit.damage, hit.impactDelayTicks])).toEqual([
+      [{ kind: 'always' }, 'roll', { kind: 'uniform', minimumInclusive: 0, maximumInclusive: (maxHit - 1) / 2 }, 1],
+      [{ kind: 'always' }, 'roll', { kind: 'uniform', minimumInclusive: 0, maximumInclusive: (maxHit + 1) / 2 }, 1],
+    ]);
+  });
+});
+
+describe('Dawnbringer', () => {
+  const level = { current: 99, max: 99 };
+  const planAt = (input: { readonly isSpecialAttack: boolean; readonly magic: number }): ReadyPlayerAttackPlan => {
+    const plan = planFirstPartyPlayerAttack({
+      player: {
+        stats: {
+          attack: level,
+          strength: level,
+          defence: level,
+          ranged: level,
+          magic: { current: input.magic, max: 99 },
+          prayer: level,
+          hitpoints: level,
+          agility: level,
+        },
+        equipment: { weapon: 22516 },
+        equipmentStats: { ...createEmptyStats(), attackMagic: 25 },
+        activePrayer: null,
+        boostPrayers: [],
+        selectedAttackStyleIndex: 0,
+        combatTimers: createDefaultTimers(),
+      },
+      target: {
+        size: 1,
+        npcTypeId: 1,
+        formulaStats: { levels: TARGET.levels, offensive: TARGET.offensive, defensive: TARGET.defensive },
+      },
+      formulaStyle: 'magic',
+      resources: { kind: 'none', source: 'none' },
+      attackSpeedTicks: 4,
+      delivery: { style: 'magic', attackKind: 'magic_fire', impactDelayTicks: 1 },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      manualCast: false,
+      isSpecialAttack: input.isSpecialAttack,
+      standardAccuracyMode: 'single_roll',
+    });
+    if (plan?.kind !== 'ready') throw new TypeError('Expected a ready plan');
+    return plan;
+  };
+
+  it.each([
+    // /w/Dawnbringer § Maximum hit: floor((floor(Magic / 3) - 2) / 2), at least 2.
+    { magic: 99, maxHit: 15 },
+    { magic: 75, maxHit: 11 },
+    { magic: 12, maxHit: 2 },
+    { magic: 0, maxHit: 2 },
+  ])('casts its built-in spell for $maxHit at $magic Magic, never missing', ({ magic, maxHit }) => {
+    const plan = planAt({ isSpecialAttack: false, magic });
+    expect(plan.diagnostics?.profileMaxHit).toBe(maxHit);
+    expect(plan.hits[0]?.accuracy).toEqual({ kind: 'guaranteed' });
+  });
+
+  it('Pulsate always lands 75-150, whatever the Magic level', () => {
+    for (const magic of [1, 99]) {
+      const plan = planAt({ isSpecialAttack: true, magic });
+      expect(plan.hits).toHaveLength(1);
+      expect(plan.hits[0]).toMatchObject({
+        accuracy: { kind: 'guaranteed' },
+        damage: { kind: 'uniform', minimumInclusive: 75, maximumInclusive: 150 },
+      });
+    }
+  });
+});
+
+describe("the Fractured Archive's weapons", () => {
+  const OBLIGATOR = 34715;
+  const ASCENSION_CROSSBOWS = 34681;
+  const thrust = (weaponId: number, overrides: Record<string, unknown> = {}) =>
+    selectPlayerAttackProfile({
+      weaponId,
+      formulaStyle: 'melee_crush',
+      targetSize: 1,
+      isSpecialAttack: false,
+      weaponMotion: 'thrust',
+      ...overrides,
+    });
+
+  // /w/Obligator (rev 15416856): two rolls at least, one more for each of stab and slash defence above
+  // crush, and +20%/+40% when two or three tiles of a large target lie in the 3x1 range.
+  it.each([
+    { defence: { stab: 0, slash: 0, crush: 0 }, rolls: 2 },
+    { defence: { stab: 50, slash: 0, crush: 10 }, rolls: 3 },
+    { defence: { stab: 50, slash: 20, crush: 10 }, rolls: 4 },
+  ])('rolls the charged Thrust $rolls times against $defence', ({ defence, rolls }) => {
+    expect(thrust(OBLIGATOR, { targetMeleeDefence: defence })).toEqual({
+      kind: 'singleHit',
+      maxHit: { kind: 'base' },
+      hit: { accuracy: { kind: 'standard' }, damage: { kind: 'highestOfUniformToMaxHit', rolls } },
+    });
+  });
+
+  // The count is the target's tiles in the 3x1 range, not its size: a 5x5 with one tile there gets none.
+  it.each([
+    { targetSize: 1, obligatorRangeTiles: 1, stages: undefined },
+    { targetSize: 5, obligatorRangeTiles: 1, stages: undefined },
+    { targetSize: 5, obligatorRangeTiles: undefined, stages: undefined },
+    { targetSize: 2, obligatorRangeTiles: 2, stages: [{ numerator: 6, denominator: 5 }] },
+    { targetSize: 3, obligatorRangeTiles: 3, stages: [{ numerator: 7, denominator: 5 }] },
+  ])('raises the charged Thrust against a size-$targetSize target with $obligatorRangeTiles tiles in range', ({
+    targetSize,
+    obligatorRangeTiles,
+    stages,
+  }) => {
+    expect(thrust(OBLIGATOR, { targetSize, obligatorRangeTiles })).toMatchObject({
+      maxHit: stages === undefined ? { kind: 'base' } : { kind: 'staged', stages },
+    });
+  });
+
+  it('keeps Smash an ordinary single roll', () => {
+    const ordinary = { kind: 'singleHit', maxHit: { kind: 'base' }, hit: { damage: { kind: 'uniformToMaxHit' } } };
+    expect(thrust(OBLIGATOR, { weaponMotion: 'smash', targetSize: 3 })).toMatchObject(ordinary);
+  });
+
+  // /w/Diamond_ascension_bolts_(e) (rev 15417605): "a 5% chance", the crossbows' halved 10%.
+  it('halves the diamond ascension bolts (e) effect chance on the ascension crossbows', () => {
+    expect(
+      selectPlayerAttackProfile({
+        weaponId: ASCENSION_CROSSBOWS,
+        formulaStyle: 'ranged',
+        targetSize: 1,
+        isSpecialAttack: false,
+        resources: { kind: 'ammo', source: 'equipped', ammoId: 34696 },
+      }),
+    ).toMatchObject({ hit: { proc: { kind: 'diamondBolt', chancePercent: 5, maxHitPercent: 115 } } });
+  });
+});
+
+describe('Twinflame staff profiles', () => {
+  const NO_PRAYER = { attack: 1, strength: 1, defence: 1, ranged: 1, rangedStrength: 1, magic: 1, magicDamage: 1 };
+
+  const cast = (weaponId: number, spellId: string) =>
+    selectPlayerAttackProfile({
+      weaponId,
+      formulaStyle: 'magic',
+      targetSize: 1,
+      isSpecialAttack: false,
+      resources: { kind: 'spell', source: 'none', spellId },
+    });
+
+  it.each([
+    'Fire Bolt',
+    'Earth Blast',
+    'Water Wave',
+  ])('adds the Twinflame staff second spell to %s, for 40% of the first, with no XP', (spellId) => {
+    expect(cast(30634, spellId)).toEqual({
+      kind: 'priorDamageHits',
+      maxHit: { kind: 'base' },
+      first: {
+        accuracy: { kind: 'standard', attackRollStages: [{ numerator: 11, denominator: 10 }] },
+        damage: { kind: 'uniformToMaxHit' },
+      },
+      followUps: [
+        {
+          referenceHitIndex: 0,
+          fraction: { numerator: 2, denominator: 5 },
+          impactDelayOffsetTicks: 1,
+          accuracy: 'whenDamagePositive',
+          grantsExperience: false,
+        },
+      ],
+    });
+  });
+
+  it('gives a Twinflame Strike or Surge only the accuracy, and an Ancient spell nothing', () => {
+    const accurate = {
+      kind: 'singleHit',
+      maxHit: { kind: 'base' },
+      hit: {
+        accuracy: { kind: 'standard', attackRollStages: [{ numerator: 11, denominator: 10 }] },
+        damage: { kind: 'uniformToMaxHit' },
+      },
+    };
+    expect(cast(30634, 'Fire Strike')).toEqual(accurate);
+    expect(cast(30634, 'Fire Surge')).toEqual(accurate);
+    expect(cast(30634, 'Ice Barrage')).toEqual(cast(24422, 'Ice Barrage'));
+    expect(cast(24422, 'Fire Wave')).toEqual(ORDINARY_ATTACK_PROFILE);
+  });
+
+  it('plans the second spell a tick later, blocked when the first deals nothing', () => {
+    const profile = cast(30634, 'Fire Wave');
+    if (profile === null) throw new TypeError('Expected a profile');
+    const plan = planPlayerAttack({
+      attacker: ATTACKER,
+      target: TARGET,
+      formulaStyle: 'magic',
+      equipmentStats: { ...createEmptyStats(), attackMagic: 12 },
+      prayerMultipliers: NO_PRAYER,
+      attackSpeedTicks: 6,
+      delivery: { style: 'magic', attackKind: 'magic_fire', impactDelayTicks: 3 },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      profile,
+      rangedDefenceType: 'standard',
+    });
+    if (plan.kind !== 'ready') throw new TypeError('Expected a ready plan');
+    expect(plan.hits.map((hit) => hit.impactDelayTicks)).toEqual([3, 4]);
+    expect(plan.hits[1]).toMatchObject({
+      gate: { kind: 'ifPriorAccurate', priorHitIndex: 0 },
+      accuracy: { kind: 'whenDamagePositive' },
+      grantsExperience: false,
+      appliedDamage: true,
+    });
+  });
+
+  it("puts the Sanguinesti staff's leech in its built-in spell's plan, not a spellbook cast's", () => {
+    const builtIn = (weaponId: number) =>
+      selectPlayerAttackProfile({ weaponId, formulaStyle: 'magic', targetSize: 1, isSpecialAttack: false });
+    const leech = { chance: 0.2, damage: 8 };
+    // 22323 and the holy staff (25731), its combat family.
+    expect(builtIn(22323)).toMatchObject({ kind: 'singleHit', hit: { accurateHitBonus: leech } });
+    expect(builtIn(25731)).toMatchObject({ kind: 'singleHit', hit: { accurateHitBonus: leech } });
+    expect(cast(22323, 'Fire Wave')).toEqual(ORDINARY_ATTACK_PROFILE);
+    expect(builtIn(11905)).toEqual(ORDINARY_ATTACK_PROFILE);
   });
 });

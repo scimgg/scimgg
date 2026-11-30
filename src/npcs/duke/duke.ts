@@ -72,6 +72,9 @@ export function createWarden(position: Coordinate, hp: number, attackSpeed: numb
         poisonResistance: 100,
         freezeResistance: 100,
       },
+      // Awakened Duke's stats cannot be drained (`DukeEncounter`'s `blockStatDrains`). The floor says so
+      // before impact too, so a drain planned ahead of it (Division's second roll) leaves his Defence.
+      defenceDrainFloor: formulaStats.levels.defence,
       combat: {
         attackSpeed,
         attackRange: 12,

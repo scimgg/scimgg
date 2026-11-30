@@ -86,6 +86,10 @@ because these shapes are ours rather than the Wiki's.
   and mangled copies, inactive Bounty Hunter gear and similar) are removed from `equipment.json`
   and never become aliases: an id needs both a wear position and an equip op (Wear, Wield, Equip,
   Hold or Ride). The cache is read only for this check; ids it does not contain yet are kept.
+- **Excluded ids.** A short list in `sync-osrs-data.ts` (`EXCLUDED_EQUIPMENT_IDS`) keeps wearable
+  ids the simulator does not model out of `equipment.json` and the aliases: the degraded and broken
+  Dharok's helm, greataxe, platebody and platelegs, since Barrows degradation is not modeled, and
+  the uncharged Tonalztics of Ralos, since only the charged glaive is modeled.
 - **Monsters filtered.** `sync-osrs-data.ts` filters `monsters.json` to the NPCs the simulator can
   spawn, the NPC roots the cache trim follows (`collectCacheRoots(discoverCacheUsage(...))`).
 - **Alias derivation.** Two ids alias only when they share a base name after stripping selected
@@ -102,7 +106,7 @@ because these shapes are ours rather than the Wiki's.
 
 Rebuilt from the OSRS Wiki (CC BY-NC-SA 3.0) on 2026-11-24 by
 [`scripts/sync-osrs-spells.ts`](../../scripts/sync-osrs-spells.ts). Every field (`name`,
-`spellbook`, `element`, `maxHit`, `scalesWithMagic`, `secondaryEffect`) comes from the Wiki pages
+`spellbook`, `element`, `maxHit`, `secondaryEffect`) comes from the Wiki pages
 below, and `--check` compares the Wiki with the committed file.
 
 **Endpoint:** `https://oldschool.runescape.wiki/api.php?action=query&prop=revisions`, reading page
@@ -111,40 +115,34 @@ wikitext, because the Wiki's `infobox_spell` bucket does not carry damage. Consu
 
 | Field | Source |
 |---|---|
-| `name` | The spell's article title, which must equal its `{{Infobox Spell}}` `name`. Which 48 spells are listed, and their order, is this project's choice (the combat spells the simulator can cast, in autocast-picker order). |
+| `name` | The spell's article title, which must equal its `{{Infobox Spell}}` `name`. Which 42 spells are listed, and their order, is this project's choice (the combat spells the simulator can cast, in autocast-picker order). The staff-gated standard spells and Crumble Undead are left out on purpose (see `STANDARD_GRID` in `src/components/GamePanel/spellbookFilterUtils.ts`). |
 | `spellbook` | Infobox `spellbook`: `Normal` → `standard`, `Ancient` → `ancient`, `Arceuus` → `arceuus`. |
 | `element` | Infobox `element` when it is Air, Water, Earth or Fire, lower-cased; otherwise `null`. The Elemental weakness article limits elemental spells to the standard strike, bolt, blast, wave and surge spells, and the script fails if an infobox disagrees. |
 | `maxHit` | Infobox `damage`. See the simplifications below. |
-| `scalesWithMagic` | Set for Magic Dart, whose infobox damage is "10% of level + 10". `maxHit` is 0, and `playerAttackRuntime.ts` computes floor(Magic / 10) + 10. |
 | `secondaryEffect` | The Ancient Magicks family articles: Smoke spells (poison severity 10 for Rush and Burst, 20 for Blitz and Barrage, from the article text), Shadow spells (Attack reduced, from the table), Blood spells (heals 25% of damage dealt, from the article text), Ice spells (base freeze duration, from the table). |
 
-Three simulator simplifications are applied to the Wiki's `damage` value:
+One simulator simplification is applied to the Wiki's `damage` value:
 
 - **Standard elemental spells take their tier's top value.** The Wiki gives a range (Wind Strike
   "2, 4, 6, or 8") because a spell's base maximum rises with the highest spell of its tier the
   player can cast. The simulator stores the top value, which is reached once the tier's fire spell
   is available, and does not model the lower values.
-- **God spells take the uncharged value** (20). Charge's 30 is not modeled.
-- **Magic Dart ignores the Slayer's staff (e) on-task formula.**
 
 The script also compares each infobox's `level`, rune types and cast `speed` with
-`src/data/spellRunes.ts` and `SPELL_CAST_SPEED`, and writes none of them. All 48 agreed.
+`src/data/spellRunes.ts` and `SPELL_CAST_SPEED`, and writes none of them. All 42 agreed.
 
-Revisions read on 2026-11-24 (title: revision id). Spell articles: Wind Strike 15341514,
-Water Strike 15341515, Earth Strike 15341516, Fire Strike 15341518, Wind Bolt 15341519,
-Water Bolt 15341520, Earth Bolt 15341521, Fire Bolt 15341476, Wind Blast 15394306,
-Water Blast 15394305, Earth Blast 15394304, Fire Blast 15394303, Wind Wave 15341526,
-Water Wave 15341527, Earth Wave 15341528, Fire Wave 15341529, Wind Surge 15394286,
-Water Surge 15394289, Earth Surge 15394290, Fire Surge 15394291, Saradomin Strike 15410418,
-Claws of Guthix 15366111, Flames of Zamorak 15366096, Crumble Undead 15395706, Iban Blast 15252693,
-Magic Dart 15373581, Smoke Rush 14938734, Shadow Rush 15368093, Blood Rush 14779879,
-Ice Rush 15407219, Smoke Burst 14938742, Shadow Burst 15252682, Blood Burst 15102375,
-Ice Burst 15407217, Smoke Blitz 14938735, Shadow Blitz 14779886, Blood Blitz 14779887,
-Ice Blitz 15407214, Smoke Barrage 15132555, Shadow Barrage 15358570, Blood Barrage 15020225,
-Ice Barrage 15407223, Ghostly Grasp 15394298, Skeletal Grasp 15394299, Undead Grasp 15395454,
-Inferior Demonbane 15353560, Superior Demonbane 15353559, Dark Demonbane 15353558. Reference
-articles: Smoke spells 15409181, Shadow spells 15008756, Blood spells 15387785, Ice spells 15410917,
-Elemental weakness 15384298.
+Revisions read on 2026-11-24 (title: revision id). Spell articles: Wind Strike 15341514, Water
+Strike 15341515, Earth Strike 15341516, Fire Strike 15341518, Wind Bolt 15341519, Water Bolt
+15341520, Earth Bolt 15341521, Fire Bolt 15341476, Wind Blast 15394306, Water Blast 15394305, Earth
+Blast 15394304, Fire Blast 15394303, Wind Wave 15341526, Water Wave 15341527, Earth Wave 15341528,
+Fire Wave 15341529, Wind Surge 15394286, Water Surge 15394289, Earth Surge 15394290, Fire Surge
+15394291, Smoke Rush 14938734, Shadow Rush 15368093, Blood Rush 14779879, Ice Rush 15407219, Smoke
+Burst 14938742, Shadow Burst 15252682, Blood Burst 15102375, Ice Burst 15407217, Smoke Blitz
+14938735, Shadow Blitz 14779886, Blood Blitz 14779887, Ice Blitz 15407214, Smoke Barrage 15132555,
+Shadow Barrage 15358570, Blood Barrage 15020225, Ice Barrage 15407223, Ghostly Grasp 15394298,
+Skeletal Grasp 15394299, Undead Grasp 15395454, Inferior Demonbane 15353560, Superior Demonbane
+15353559, Dark Demonbane 15353558. Reference articles: Smoke spells 15409181, Shadow spells
+15008756, Blood spells 15387785, Ice spells 15410917, Elemental weakness 15384298.
 
 Rerun with `npx tsx scripts/sync-osrs-spells.ts` to rebuild, or with `--check` to compare the Wiki
 with the committed file without writing; `--check` exits 1 on any difference. Set

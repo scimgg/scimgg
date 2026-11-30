@@ -1228,6 +1228,9 @@ describe('INTEGRATION: Weapon category mappings', () => {
     expect(ITEM_WEAPON_CATEGORY[24551]).toBe('slash_sword');
     expect(ITEM_WEAPON_CATEGORY[23997]).toBeUndefined();
     expect(ITEM_WEAPON_CATEGORY[28810]).toBe('axe');
+    expect(ITEM_WEAPON_CATEGORY[4718]).toBe('axe');
+    expect(ITEM_WEAPON_CATEGORY[4886]).toBeUndefined();
+    expect(ITEM_WEAPON_CATEGORY[30955]).toBe('slash_sword');
   });
 });
 

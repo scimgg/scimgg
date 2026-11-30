@@ -229,6 +229,8 @@ export function reviveNpc(npc: NpcActor): void {
   npc.alive = true;
   delete npc.death;
   delete npc.deathAnimationTick;
+  // A new life has taken no damage yet (Backstab reads this).
+  delete npc.lastDamagedBy;
   npc.lifeGeneration = lifeGenerationOf(npc) + 1;
 }
 

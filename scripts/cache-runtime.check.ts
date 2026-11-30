@@ -15,6 +15,7 @@ import { CacheManager } from '../src/cache/CacheManager';
 import { toCollisionLocInput } from '../src/core/arena/collisionSpec';
 import { isAmmoCompatible, weaponRequiresExternalAmmo } from '../src/core/combat/ammoCompatibility';
 import type { AttackKind } from '../src/core/combat/attackTypes';
+import { specialRidesOnAttack } from '../src/core/combat/player/PlayerAutoAttackSystem';
 import { getSpecialAttackDef } from '../src/core/combat/player/specialAttacks/registry';
 import { hasRune } from '../src/core/combat/runeAvailability';
 import {
@@ -852,7 +853,8 @@ async function fightBoss(
       scenario.require(player.powerOfDeathUntilTick !== instantBefore, `${what}: instant special applied`);
       return;
     }
-    if (specialRefused) {
+    // Only an unsupported special (no `profile`) may be refused; a supported one must launch.
+    if (specialRefused && getSpecialAttackDef(weaponId)?.profile === undefined) {
       refusedSpecials.add(weaponId);
       scenario.confirm(`${what}: special armed, then refused by the engine without launching`);
       return;
@@ -1071,7 +1073,10 @@ function weaponAttackSignature(weaponId: number, ammoIds: readonly number[]): st
     visuals: [getWeaponCombatVisuals(weaponId), getWeaponCombatVisuals(weaponId, undefined, true)],
     ammoVisuals: [...ammoVisuals].sort(),
     special,
-    sweeps: CARDINALS.map((direction) => getMeleeSweep(weaponId, direction)),
+    sweeps: CARDINALS.flatMap((direction) => [
+      getMeleeSweep(weaponId, direction),
+      getMeleeSweep(weaponId, direction, true),
+    ]),
     autocasts: styles.map((_, index) => ALL_SPELLBOOKS.map((book) => getAutocastSpell(weaponId, index, book)?.name)),
     styles: styles.map((style) => `${style.combatStyle}/${style.attackType}`),
   });
@@ -1121,17 +1126,41 @@ async function runWeaponCatalogFights(): Promise<void> {
           `weapon ${weaponId} style ${styles[styleIndex].combatStyle}`,
         );
       }
-      if (getSpecialAttackDef(weaponId)) await fightBoss(session, { special: true }, scenario, `weapon ${weaponId}`);
+      if (getSpecialAttackDef(weaponId)) await fightSpecial(session, weaponId, scenario, `weapon ${weaponId}`);
       for (const ammoId of ammo.slice(1)) {
         engine.setCombatSupplies(supplies(ammoId));
         await fightBoss(session, {}, scenario, `weapon ${weaponId} with ammo ${ammoId}`);
         if (getSpecialAttackDef(weaponId)) {
-          await fightBoss(session, { special: true }, scenario, `weapon ${weaponId} with ammo ${ammoId}`);
+          await fightSpecial(session, weaponId, scenario, `weapon ${weaponId} with ammo ${ammoId}`);
         }
       }
     });
   }
   session.scene.dispose?.();
+}
+
+/**
+ * Fires the weapon's special as a player would: on a style it rides on (`specialRidesOnAttack`),
+ * since it waits armed through any other. Only an unsupported special (no `profile`) may have no
+ * such style, on a weapon without a category of ours, which punches.
+ */
+async function fightSpecial(
+  session: EncounterSession,
+  weaponId: number,
+  scenario: ScenarioContext,
+  what: string,
+): Promise<void> {
+  const special = need(getSpecialAttackDef(weaponId), `special of ${weaponId}`);
+  const styleIndex = getWeaponCategory(weaponId).styles.findIndex((_, index) =>
+    specialRidesOnAttack(special, weaponId, index, false),
+  );
+  if (styleIndex < 0) {
+    scenario.require(special.profile === undefined, `${what}: a style for the supported special to ride on`);
+    refusedSpecials.add(weaponId);
+    scenario.confirm(`${what}: no style for the unsupported special to ride on, so it never launches`);
+    return;
+  }
+  await fightBoss(session, { special: true, styleIndex }, scenario, what);
 }
 
 /** Dragon dart: loads the blowpipe for any representative that is one. */

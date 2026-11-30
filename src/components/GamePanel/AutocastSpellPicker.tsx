@@ -25,12 +25,67 @@ interface AutocastSpellPickerProps {
 }
 
 const PANEL_INSET = 7;
+const PANEL_H = 275;
 const CONTENT_W = 190;
-const SLOT_SIZE = 40;
 const MAX_COLS = 4;
 const TITLE_H = 26;
 const FOOTER_H = 26;
+const CANCEL_W = 56;
+const CANCEL_H = 18;
 const SHADOW = '1px 1px 0 #000';
+
+const GRID_TOP = PANEL_INSET + TITLE_H;
+const CANCEL_TOP = PANEL_H - PANEL_INSET - FOOTER_H;
+/** Clear space kept between the lowest spell row and Cancel. */
+const MIN_CANCEL_GAP = 6;
+
+/** 40px icons on a 46px row pitch: the layout the smaller books (Ancient, Arceuus) use. */
+const LARGE = { slot: 40, rowPitch: 46, icon: 40 } as const;
+/**
+ * 24px icons in a 1px-bordered slot on the same four columns, used when the large rows would
+ * run into Cancel (the standard book's five rows). The game's own standard-book autocast
+ * interface lays its long list out the same way: small icons, four columns, tight rows
+ * (https://oldschool.runescape.wiki/w/File:Autocast_Interface.png).
+ */
+const COMPACT = { slot: 26, rowPitch: 28, icon: 24 } as const;
+
+interface AutocastPickerLayout {
+  /** Button edge length; the icon is drawn 2px smaller inside the 1px selection border. */
+  slotSize: number;
+  /** Size passed to `getSpellIconPath`: 40 selects the large art, 24 the small art. */
+  iconSize: number;
+  /** Top-left of each spell button, in panel pixels, in spell order. */
+  slots: readonly { left: number; top: number }[];
+  cancel: { left: number; top: number; width: number; height: number };
+}
+
+/** Positions for `count` spell buttons and Cancel inside the 204x275 panel. */
+function autocastPickerLayout(count: number): AutocastPickerLayout {
+  const cols = Math.max(1, Math.min(MAX_COLS, count));
+  const rows = Math.ceil(count / cols);
+  const cancel = {
+    left: PANEL_INSET + Math.floor((CONTENT_W - CANCEL_W) / 2),
+    top: CANCEL_TOP,
+    width: CANCEL_W,
+    height: CANCEL_H,
+  };
+  const gridBottomLimit = CANCEL_TOP - MIN_CANCEL_GAP;
+
+  // Column centres come from the large layout so both sizes share the same four columns.
+  const gapX = cols > 1 ? Math.floor((CONTENT_W - cols * LARGE.slot) / (cols - 1)) : 0;
+  const colPitch = LARGE.slot + gapX;
+  const gridW = cols * LARGE.slot + (cols - 1) * gapX;
+  const firstCentre = PANEL_INSET + Math.floor((CONTENT_W - gridW) / 2) + LARGE.slot / 2;
+
+  const largeFits = rows === 0 || GRID_TOP + (rows - 1) * LARGE.rowPitch + LARGE.slot <= gridBottomLimit;
+  const { slot, rowPitch, icon } = largeFits ? LARGE : COMPACT;
+
+  const slots = Array.from({ length: count }, (_, index) => ({
+    left: firstCentre + (index % cols) * colPitch - slot / 2,
+    top: GRID_TOP + Math.floor(index / cols) * rowPitch,
+  }));
+  return { slotSize: slot, iconSize: icon, slots, cancel };
+}
 
 export const AutocastSpellPicker: React.FC<AutocastSpellPickerProps> = ({
   spellbook,
@@ -43,12 +98,7 @@ export const AutocastSpellPicker: React.FC<AutocastSpellPickerProps> = ({
   const { bindTooltip } = useTooltip();
   const iconDir = SPELLBOOKS[spellbook].iconDir;
   const spells = useMemo(() => getAutocastableSpells(spellbook), [spellbook]);
-
-  const cols = Math.max(1, Math.min(MAX_COLS, spells.length));
-  const gapX = cols > 1 ? Math.floor((CONTENT_W - cols * SLOT_SIZE) / (cols - 1)) : 0;
-  const gridW = cols * SLOT_SIZE + (cols - 1) * gapX;
-  const startX = PANEL_INSET + Math.floor((CONTENT_W - gridW) / 2);
-  const startY = PANEL_INSET + TITLE_H;
+  const { slotSize, iconSize, slots, cancel } = autocastPickerLayout(spells.length);
 
   return (
     <div style={{ position: 'absolute', inset: 0, zIndex: 3 }}>
@@ -78,7 +128,7 @@ export const AutocastSpellPicker: React.FC<AutocastSpellPickerProps> = ({
           style={{
             position: 'absolute',
             left: PANEL_INSET,
-            top: startY,
+            top: GRID_TOP,
             width: CONTENT_W,
             fontFamily: '"RuneScape Plain 11", sans-serif',
             fontSize: '16px',
@@ -91,8 +141,6 @@ export const AutocastSpellPicker: React.FC<AutocastSpellPickerProps> = ({
         </div>
       ) : (
         spells.map((spell, index) => {
-          const col = index % cols;
-          const row = Math.floor(index / cols);
           const isSelected = spell.name === selectedSpell;
           return (
             <button
@@ -115,10 +163,10 @@ export const AutocastSpellPicker: React.FC<AutocastSpellPickerProps> = ({
               }}
               style={{
                 position: 'absolute',
-                left: startX + col * (SLOT_SIZE + gapX),
-                top: startY + row * (SLOT_SIZE + 6),
-                width: SLOT_SIZE,
-                height: SLOT_SIZE,
+                left: slots[index].left,
+                top: slots[index].top,
+                width: slotSize,
+                height: slotSize,
                 padding: 0,
                 margin: 0,
                 border: isSelected ? `1px solid ${THEME.colors.native.orange}` : '1px solid transparent',
@@ -132,11 +180,11 @@ export const AutocastSpellPicker: React.FC<AutocastSpellPickerProps> = ({
               }}
             >
               <PixelSprite
-                src={getSpellIconPath(iconDir, spellIconName(spell.name), SLOT_SIZE, true)}
+                src={getSpellIconPath(iconDir, spellIconName(spell.name), iconSize, true)}
                 alt={spell.name}
                 style={{
-                  width: SLOT_SIZE - 2,
-                  height: SLOT_SIZE - 2,
+                  width: slotSize - 2,
+                  height: slotSize - 2,
                   pointerEvents: 'none',
                   imageRendering: 'pixelated',
                 }}
@@ -153,10 +201,10 @@ export const AutocastSpellPicker: React.FC<AutocastSpellPickerProps> = ({
         }}
         style={{
           position: 'absolute',
-          left: PANEL_INSET + Math.floor((CONTENT_W - 56) / 2),
-          top: 275 - PANEL_INSET - FOOTER_H,
-          width: 56,
-          height: 18,
+          left: cancel.left,
+          top: cancel.top,
+          width: cancel.width,
+          height: cancel.height,
           border: 'none',
           background: 'transparent',
           padding: '1px 0',

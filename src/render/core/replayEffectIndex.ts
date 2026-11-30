@@ -176,7 +176,9 @@ export class ReplayEffectIndex {
     const graphic = this.graphics[upperBound(this.graphics, destination) - 1]?.value;
     if (graphic?.kind === 'graphic') {
       const lifetime = duration(graphic.spotAnimId);
-      if (lifetime === undefined || destination.cycle < graphic.tick * 30 + lifetime) result.push(graphic);
+      // Starts where PlayerGraphicController starts it: `delayCycles` after its tick.
+      const start = graphic.tick * 30 + (graphic.delayCycles ?? 0);
+      if (lifetime === undefined || destination.cycle < start + lifetime) result.push(graphic);
     }
     for (const [spotAnimId, stream] of this.travel) {
       const lifetime = spotAnimId < 0 ? 0 : duration(spotAnimId);

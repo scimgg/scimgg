@@ -92,6 +92,35 @@ describe('projectPlayerAttack with a branch selection', () => {
     expect(projection.expectedRolledDamagePerAttack).toBeCloseTo(5.5, 10);
     expect(projection.maximumRolledDamagePerAttack).toBe(8);
   });
+
+  it('weights a counted selection by how many attempts land, all of them rolled', () => {
+    // Brutal Swing's shape: one splat whose total is picked by the number of landed attempts. With
+    // two attempts at 50%, one lands with chance 0.5 and both with 0.25.
+    const WHOLE_SHARE = { fraction: { numerator: 1, denominator: 1 }, offset: 0 };
+    const counted: ReadyPlayerAttackPlan = {
+      ...plan([
+        hit(
+          { kind: 'bySelectedBranch', branches: [WHOLE_SHARE, WHOLE_SHARE], allMiss: [0] },
+          { accuracy: { kind: 'whenDamagePositive' } },
+        ),
+      ]),
+      branchSelection: {
+        selection: 'accurateCount',
+        attempts: [
+          { chance: 0.5, total: { minimumInclusive: 4, maximumInclusive: 4 } },
+          { chance: 0.5, total: { minimumInclusive: 10, maximumInclusive: 10 } },
+        ],
+        allMissWeights: [1],
+      },
+    };
+
+    const projection = projectPlayerAttack(counted);
+
+    expect(projection.hits[0].accuracyProbability).toBeCloseTo(0.75, 10);
+    // 0.5 x 4 + 0.25 x 10.
+    expect(projection.expectedRolledDamagePerAttack).toBeCloseTo(4.5, 10);
+    expect(projection.maximumRolledDamagePerAttack).toBe(10);
+  });
 });
 
 describe('projectPlayerAttack', () => {
@@ -110,6 +139,7 @@ describe('projectPlayerAttack', () => {
       expectedAppliedDamage: 1.5,
       maximumRolledDamage: 8,
       maximumAppliedDamage: 8,
+      procProbability: 0,
     });
   });
 
@@ -341,5 +371,110 @@ describe('projectPlayerAttack', () => {
     expect(projection.maximumRolledDamagePerAttack).toBe(3_000);
     expect(projection.maximumAppliedDamagePerAttack).toBe(3_000);
     expect(projection.appliedDamagePerSecond).toBeCloseTo(500);
+  });
+});
+
+describe('projectPlayerAttack with accuracy-dependent procs and rolls', () => {
+  it("adds an accurate-hit bonus to the accurate rolls at its chance (the Sanguinesti staff's leech)", () => {
+    const projection = projectPlayerAttack(
+      plan([
+        hit(
+          { kind: 'uniform', minimumInclusive: 1, maximumInclusive: 4 },
+          { accuracy: { kind: 'roll', chance: 0.5 }, accurateHitBonus: { chance: 0.2, damage: 8 } },
+        ),
+      ]),
+    );
+
+    // Accurate half the time for 1-4, then 8 more one time in five: 0.5 x (2.5 + 0.2 x 8).
+    expect(projection.expectedAppliedDamagePerAttack).toBeCloseTo(0.5 * (2.5 + 1.6));
+    expect(projection.maximumAppliedDamagePerAttack).toBe(12);
+    // Per attack: one accurate hit in five.
+    expect(projection.hits[0].procProbability).toBeCloseTo(0.1);
+
+    // A bolt effect's roll is made whatever the accuracy: its chance is the chance per attack.
+    const bolt = projectPlayerAttack(
+      plan([
+        hit(
+          { kind: 'fixed', damage: 10 },
+          { accuracy: { kind: 'roll', chance: 0.5 }, proc: { kind: 'fixedDamage', chance: 0.06, damage: 50 } },
+        ),
+      ]),
+    );
+    expect(bolt.hits[0].procProbability).toBeCloseTo(0.06);
+  });
+
+  it('reads a dealt-damage follow-up from the earlier hit as dealt, and does not scale it again', () => {
+    const projection = projectPlayerAttack(
+      plan(
+        [
+          hit({ kind: 'fixed', damage: 2 }),
+          hit(
+            { kind: 'floorFractionOfPriorHit', priorHitIndex: 0, numerator: 2, denominator: 5 },
+            {
+              gate: { kind: 'ifPriorAccurate', priorHitIndex: 0 },
+              accuracy: { kind: 'whenDamagePositive' },
+              appliedDamage: true,
+            },
+          ),
+        ],
+        { outgoingDamageMultiplier: 1.5, specialAttackDamageMultiplier: 1 },
+      ),
+    );
+
+    // The 2 deals 3, so the follow-up deals floor(3 x 2/5) = 1.
+    expect(projection.hits.map((projected) => projected.expectedAppliedDamage)).toEqual([3, 1]);
+  });
+
+  it('projects a guaranteed-on-accurate proc as the ordinary chance, then the accurate rest', () => {
+    const projection = projectPlayerAttack(
+      plan([
+        hit(
+          { kind: 'fixed', damage: 10 },
+          {
+            accuracy: { kind: 'roll', chance: 0.5 },
+            proc: { kind: 'fixedDamage', chance: 0.2, damage: 100, guaranteedOnAccurateHit: true },
+          },
+        ),
+      ]),
+    );
+
+    // 0.2 proc, then 0.8 x 0.5 accurate and forced: 0.6 x 100; the plain 10 never lands.
+    expect(projection.hits[0].accuracyProbability).toBeCloseTo(0.6);
+    expect(projection.hits[0].procProbability).toBeCloseTo(0.6);
+    expect(projection.expectedRolledDamagePerAttack).toBeCloseTo(60);
+    expect(projection.maximumRolledDamagePerAttack).toBe(100);
+  });
+
+  it('rolls a later hit at the chance its accurate prior hits leave', () => {
+    const projection = projectPlayerAttack(
+      plan([
+        hit({ kind: 'fixed', damage: 10 }, { accuracy: { kind: 'roll', chance: 0.5 } }),
+        hit(
+          { kind: 'fixed', damage: 10 },
+          { accuracy: { kind: 'rollByDrainingPriorCount', priorHitIndices: [0], chances: [0.2, 0.6] } },
+        ),
+      ]),
+    );
+
+    expect(projection.hits[1].accuracyProbability).toBeCloseTo(0.5 * 0.2 + 0.5 * 0.6);
+    expect(projection.expectedRolledDamagePerAttack).toBeCloseTo(5 + 4);
+  });
+
+  it('rolls a later hit at the undrained chance after an accurate prior hit damped to 0', () => {
+    // Uniform 0-3 halved: an accurate 0 or 1 deals floor(1 / 2) = 0 and drains nothing; 2 and 3 do.
+    const projection = projectPlayerAttack(
+      plan(
+        [
+          hit({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 3 }),
+          hit(
+            { kind: 'fixed', damage: 10 },
+            { accuracy: { kind: 'rollByDrainingPriorCount', priorHitIndices: [0], chances: [0.2, 0.6] } },
+          ),
+        ],
+        { outgoingDamageMultiplier: 0.5, specialAttackDamageMultiplier: 1 },
+      ),
+    );
+
+    expect(projection.hits[1].accuracyProbability).toBeCloseTo(0.5 * 0.2 + 0.5 * 0.6);
   });
 });

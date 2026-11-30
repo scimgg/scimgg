@@ -84,6 +84,38 @@ describe('capture-backed projectile timing', () => {
   });
 });
 
+describe("the Fractured Archive's weapons", () => {
+  // Observed in game (community encounter recordings): the right ascension crossbow lands at 32 + 5d
+  // and the left at 30 + 5d (`weaponCombatData.ts`).
+  it.each([
+    ['right ascension crossbow', 'right', [37, 57, 62, 77]],
+    ['left ascension crossbow', 'left', [35, 55, 60, 75]],
+    ['unsided ascension crossbows', undefined, [37, 57, 62, 77]],
+  ] as const)('lands the %s at its observed end cycle', (_what, motion, expected) => {
+    const timing = getProjectileTiming(34681, false, motion);
+    if (!timing) expect.fail('expected a projectile timing');
+    expect([1, 5, 6, 9].map((distance) => calculateProjectileEndTime(timing, distance))).toEqual(expected);
+  });
+
+  // Module:CombatStyles (rev 15399017) with the cache's speed and range.
+  it.each([
+    { weaponId: 34715, speed: 5, range: 1, styles: [5, 5, 3], ranges: [1, 1, 1] },
+    { weaponId: 34681, speed: 3, range: 6, styles: [3, 2, 3], ranges: [6, 6, 8] },
+  ])("gives $weaponId its styles' speeds and ranges", ({ weaponId, speed, range, styles, ranges }) => {
+    for (const [styleIndex, attackSpeed] of styles.entries()) {
+      expect(getEffectiveCombatParams(speed, range, weaponId, styleIndex)).toEqual({
+        attackSpeed,
+        attackRange: ranges[styleIndex],
+      });
+    }
+  });
+
+  it('hits with the Obligator a tick out, like any melee weapon', () => {
+    expect(getHitDelayModel(34715)).toBe('melee');
+    expect(getFormulaStyle(34715, 2)).toBe('melee_crush');
+  });
+});
+
 describe('getHitDelayModel', () => {
   it('should return melee for unarmed', () => {
     expect(getHitDelayModel(undefined)).toBe('melee');

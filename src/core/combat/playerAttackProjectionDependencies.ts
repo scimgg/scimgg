@@ -11,8 +11,15 @@ export function collectFutureDependencies(hits: readonly PlannedHit[], startInde
   const damage: DamageDependencies = { priorHitIndices: new Set<number>(), selectedBranch: false };
   for (const hit of hits.slice(startIndex)) {
     collectGateAccuracyIndex(hit.gate, accuracyIndices);
-    collectAccuracyIndices(hit.accuracy, accuracyIndices);
-    collectDamageIndices(hit.damage, damage);
+    collectAccuracyIndices(hit.accuracy, accuracyIndices, damage.priorHitIndices);
+    const hitDamage: DamageDependencies = { priorHitIndices: new Set<number>(), selectedBranch: false };
+    collectDamageIndices(hit.damage, hitDamage);
+    for (const index of hitDamage.priorHitIndices) {
+      damage.priorHitIndices.add(index);
+      // Damage dealt turns on the prior hit's accuracy as well as its roll: an accurate 0 deals 1.
+      if (hit.appliedDamage === true) accuracyIndices.add(index);
+    }
+    damage.selectedBranch ||= hitDamage.selectedBranch;
   }
   return {
     accuracyIndices: [...accuracyIndices].filter((index) => index < startIndex),
@@ -46,7 +53,7 @@ function collectGateAccuracyIndex(gate: HitGate, indices: Set<number>): void {
   }
 }
 
-function collectAccuracyIndices(spec: AccuracySpec, indices: Set<number>): void {
+function collectAccuracyIndices(spec: AccuracySpec, indices: Set<number>, damageIndices: Set<number>): void {
   switch (spec.kind) {
     case 'roll':
     case 'guaranteed':
@@ -55,6 +62,13 @@ function collectAccuracyIndices(spec: AccuracySpec, indices: Set<number>): void 
     case 'rollUnlessAnyPriorAccurate':
       for (const index of spec.priorHitIndices) {
         indices.add(index);
+      }
+      return;
+    case 'rollByDrainingPriorCount':
+      // Whether a prior hit drained turns on its damage as well as its accuracy.
+      for (const index of spec.priorHitIndices) {
+        indices.add(index);
+        damageIndices.add(index);
       }
       return;
     default:

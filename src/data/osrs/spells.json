@@ -120,43 +120,6 @@
     "maxHit": 24
   },
   {
-    "name": "Saradomin Strike",
-    "spellbook": "standard",
-    "element": null,
-    "maxHit": 20
-  },
-  {
-    "name": "Claws of Guthix",
-    "spellbook": "standard",
-    "element": null,
-    "maxHit": 20
-  },
-  {
-    "name": "Flames of Zamorak",
-    "spellbook": "standard",
-    "element": null,
-    "maxHit": 20
-  },
-  {
-    "name": "Crumble Undead",
-    "spellbook": "standard",
-    "element": null,
-    "maxHit": 15
-  },
-  {
-    "name": "Iban Blast",
-    "spellbook": "standard",
-    "element": null,
-    "maxHit": 25
-  },
-  {
-    "name": "Magic Dart",
-    "spellbook": "standard",
-    "element": null,
-    "maxHit": 0,
-    "scalesWithMagic": "magic_dart"
-  },
-  {
     "name": "Smoke Rush",
     "spellbook": "ancient",
     "element": null,
