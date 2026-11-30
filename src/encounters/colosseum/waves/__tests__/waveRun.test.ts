@@ -1363,6 +1363,52 @@ describe('a run from wave 1 into Sol', () => {
     });
   });
 
+  it("takes a click on Sol from C+1, as K's opening does, and drops one sent while the jump holds the player", () => {
+    /** Wave 12 after wave 11 with one click on Sol handled on C+`clickOffset`: the player's tile per tick and their first attack. */
+    const opening = (clickOffset: number) => {
+      const run = startRun(11, 5);
+      confirmAndStart(run);
+      clearWave(run);
+      confirmAndStart(run);
+      const control = runState(run).solControlTick!;
+      const tiles = new Map<number, Coordinate>();
+      let firstAttack: number | null = null;
+      while (run.engine.currentTick < control + 3) {
+        // Queued now, the click is handled in the next tick's input band.
+        if (run.engine.currentTick + 1 === control + clickOffset)
+          run.engine.applyAction({ type: 'attackTarget', targetId: SOL_ACTOR_ID });
+        const events = step(run);
+        const offset = run.engine.currentTick - control;
+        tiles.set(offset, [...run.engine.getState().playerPosition] as Coordinate);
+        if (events.some((event) => event.type === 'attack_started' && event.targetId === SOL_ACTOR_ID))
+          firstAttack ??= offset;
+      }
+      return { tiles: [1, 2, 3].map((offset) => tiles.get(offset)), firstAttack };
+    };
+    // K:3998-4000: Sol is added at C, the client's first clicks on him are handled at C+1, the player
+    // runs (1825, 3103) -> (1825, 3105) that tick and on to (1825, 3107), beside him, at C+2, and
+    // attacks on arrival.
+    expect(opening(1)).toEqual({
+      tiles: [
+        [33, 33],
+        [33, 35],
+        [33, 35],
+      ],
+      firstAttack: 2,
+    });
+    // Before C+1 there is no Sol to click in the game; here such a click falls in the jump's lock and is gone.
+    for (const dropped of [-1, 0]) {
+      expect(opening(dropped)).toEqual({
+        tiles: [
+          [33, 31],
+          [33, 31],
+          [33, 31],
+        ],
+        firstAttack: null,
+      });
+    }
+  });
+
   it('cues no landing on a direct start', () => {
     const run = startRun(12, 5);
     const events = advanceTo(run, 10);

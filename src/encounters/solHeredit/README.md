@@ -88,6 +88,12 @@ seated Sol (12827, render-only, on his throne through the waves) jumps (`10876`)
 the screen fades out and the camera turns north, and Sol lands (`10877` with spotanim 2666) at C as it
 fades back in, the camera shaking for three ticks. A direct start opens with him already in the arena.
 
+A spawn clip whose sequence defers walking holds the NPC's drawn movement until it ends, and the NPC
+then catches up along its route (`heldNpcPosition` in `src/render/npc/npcRenderPosition.ts`). Only the
+minotaur's 10845 outlasts its first step, so only it lags its server tile
+([facts §6.5](../../../docs/encounters/fortis-colosseum-facts-spec.md#65-minotaur-12812)); it is
+render-only, and the clickbox and overlays follow the drawn model.
+
 ## Not simulated
 
 Varied crystal spawn tiles (each edge has one fixed spawn, including the first crystal's), the

@@ -165,6 +165,7 @@ export class UIOverlayRenderer {
   private lastObservedTick = Number.NEGATIVE_INFINITY;
   private terrainHeights: Int32Array[] | null = null;
   private npcOverlayHeights = new Map<string, NpcOverlayHeights>();
+  private npcHeldPositions: ReadonlyMap<string, readonly [number, number]> = new Map();
 
   setTerrainHeights(heights: Int32Array[] | null): void {
     this.terrainHeights = heights;
@@ -172,6 +173,14 @@ export class UIOverlayRenderer {
 
   setNpcOverlayHeights(heights: Map<string, NpcOverlayHeights>): void {
     this.npcOverlayHeights = heights;
+  }
+
+  /**
+   * Model positions, by snapshot id, of NPCs a spawn clip's movement hold draws off the server's
+   * route this frame (see `NpcInstanceManager.getHeldPosition`).
+   */
+  setNpcHeldPositions(positions: ReadonlyMap<string, readonly [number, number]>): void {
+    this.npcHeldPositions = positions;
   }
 
   update(currentTick: number, events: GameEvent[]): void {
@@ -192,6 +201,7 @@ export class UIOverlayRenderer {
     this.overheadTextState.clear();
     this.terrainHeights = null;
     this.npcOverlayHeights = new Map();
+    this.npcHeldPositions = new Map();
     this.lastObservedTick = Number.NEGATIVE_INFINITY;
   }
 
@@ -532,9 +542,10 @@ export class UIOverlayRenderer {
   ): { cx: number; cy: number } {
     const half = npc.size / 2;
     const [x, y] =
-      interpFraction > 0 || npcCrawlProgress(npc, interpFraction, currentTick) !== null
+      this.npcHeldPositions.get(npc.id) ??
+      (interpFraction > 0 || npcCrawlProgress(npc, interpFraction, currentTick) !== null
         ? interpolateNpcPosition(npc, interpFraction, currentTick)
-        : npc.position;
+        : npc.position);
     return { cx: x + half, cy: y + half };
   }
 

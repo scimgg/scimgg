@@ -9,7 +9,6 @@ import { emitEncounterVisual } from '../../core/events/encounterVisual';
 import { isNpcMovementSuppressed, standardNpcCombatMove } from '../../core/npcCombatMovement';
 import { canNpcActThisTurn, canReceiveHealing, isNpcLiving } from '../../core/npcDeath';
 import { isArenaFootprintWalkable } from '../../core/npcMovementCollision';
-import { createNpcStepOccupancyPredicate } from '../../core/npcOccupancy';
 import { type NpcPursuitProfile, pursuePlayer } from '../../core/npcPursuit';
 import { createNpcDefinition, type DefinedNpcActor, type NpcDefinitionContext } from '../../core/npcs';
 import { getMonsterFormulaStats, getMonsterHp } from '../../data/monsterData';
@@ -27,11 +26,12 @@ import { applyRelentless } from './relentless';
 /** RuneLite gameval `COLOSSEUM_MINOTAUR`. */
 export const MINOTAUR_NPC_ID = 12812;
 /**
- * RuneLite gameval `COLOSSEUM_MINOTAUR_ROUTEFIND`, the wave minotaur while Red Flag is owned. WIKI-ONLY
- * (no capture has Red Flag): it routefinds around obstacles and cannot be safespotted
+ * RuneLite gameval `COLOSSEUM_MINOTAUR_ROUTEFIND`, the wave minotaur while Red Flag is owned. No capture
+ * has Red Flag. WIKI: it routefinds around obstacles and cannot be safespotted
  * (/w/Fortis_Colosseum/Modifiers oldid=15163385; /w/Minotaur_(Fortis_Colosseum) oldid=15412054), and
- * other NPCs can move into its tiles (/w/Fortis_Colosseum/Strategies oldid=15414089). It shares 12812's
- * stats row; everything else here is 12812's behavior. UNKNOWN: its cache param 26 is 4 where
+ * other NPCs can move into its tiles (/w/Fortis_Colosseum/Strategies oldid=15414089); one recorded run
+ * adds that it walks through other NPCs as well (`routeTowardPlayer`). It shares 12812's stats row;
+ * everything else here is 12812's behavior. UNKNOWN: its cache param 26 is 4 where
  * 12812's is 2 (perhaps the Monster Examine attack-type text); nothing here reads it.
  */
 export const MINOTAUR_ROUTEFIND_NPC_ID = 12813;
@@ -176,26 +176,29 @@ function advanceMinotaurRegen(actor: MinotaurActor, tick: number): void {
 }
 
 /**
- * Red Flag's routefinding: the production melee route search (`pursuePlayer`, as Sol's pursuit), one
- * tile per tick like 12812, toward cardinal reach of the player's start-of-tick tile. UNVERIFIED, beyond
- * the Wiki's "move around obstacles": the speed, that other NPCs still block its own steps (as they
- * block 12812's), a random cardinal step out from under the player, and walking to the nearest
- * reachable tile when no route reaches.
+ * Red Flag's pursuit, the production melee route search (`pursuePlayer`, as Sol's) around walls and
+ * pillars only: other NPCs block neither its route nor its steps. SINGLE-RUN (third-party encounter
+ * recordings, not redistributed, used by maintainer decision; one run, 2 lives, 28 steps): it walks
+ * straight into live NPCs from a clear tile (into two manticores at once, and into the shaman) and on
+ * through them, 7 steps that NPC occupancy would refuse, where 12812 steps into none once player-made
+ * gaps are counted (`redFlagMinotaurRecording.ts`). One tile per tick like 12812, toward cardinal reach
+ * of the player's start-of-tick tile. UNVERIFIED: whether the player's tile blocks it (this ignores it
+ * too; the recordings do not test it), the random cardinal step out from under the player, and
+ * walking to the nearest reachable tile when no route reaches.
  */
+const RED_FLAG_PURSUIT: NpcPursuitProfile = {
+  size: MINOTAUR_SIZE,
+  maxSpeed: 1,
+  canOccupy: isArenaFootprintWalkable,
+  underFootprint: 'random-cardinal',
+  unreachable: 'nearest-reachable',
+};
+
 function routeTowardPlayer(actor: MinotaurActor, context: NpcDefinitionContext): NpcMovementRequest[] {
   const player = context.world.getPlayer();
   if (!canNpcActThisTurn(actor, context.tick) || !player?.alive || isNpcMovementSuppressed(actor, player, context.tick))
     return [];
-  const canEnterActors = createNpcStepOccupancyPredicate(context.world.occupancy);
-  const profile: NpcPursuitProfile = {
-    size: actor.size,
-    maxSpeed: 1,
-    canOccupy: isArenaFootprintWalkable,
-    canStep: canEnterActors,
-    underFootprint: 'random-cardinal',
-    unreachable: 'nearest-reachable',
-  };
-  return pursuePlayer(actor, player.position, context.random, profile);
+  return pursuePlayer(actor, player.position, context.random, RED_FLAG_PURSUIT);
 }
 
 export const minotaurDefinition = createNpcDefinition<MinotaurState, undefined>({

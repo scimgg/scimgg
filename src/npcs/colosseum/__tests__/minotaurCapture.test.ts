@@ -1,8 +1,10 @@
 import { afterEach, expect, it } from 'vitest';
 import type { NpcActor } from '../../../core/actors/NpcActor';
+import type { PlayerActor } from '../../../core/actors/PlayerActor';
 import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../../core/constants';
 import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
 import { TickEvents } from '../../../core/events/TickEvents';
+import { npcFootprintsOverlap } from '../../../core/npcOccupancy';
 import type { NpcDefinitionContext } from '../../../core/npcs';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { WorldState } from '../../../core/WorldState';
@@ -10,8 +12,12 @@ import { getMonsterHp } from '../../../data/monsterData';
 import { LobbyEncounter } from '../../../encounters/lobby/LobbyEncounter';
 import { findProjectCacheZip, loadColosseumWaveArena } from '../../../test/helpers/colosseumCollision';
 import { REAL_CACHE_TEST_TIMEOUT_MS, skipWithoutRealCache } from '../../../test/helpers/real-cache';
+import type { Coordinate } from '../../../types/simulation';
+import { createManticore, manticoreDefinition } from '../manticore';
 import { createMinotaur, MINOTAUR_REMOVAL_DELAY_TICKS, minotaurDefinition } from '../minotaur';
+import { createSerpentShaman, serpentShamanDefinition } from '../serpentShaman';
 import { MINOTAUR_CAPTURE_LIVES, type MinotaurCaptureLife } from './fixtures/minotaurCapture';
+import { RED_FLAG_MINOTAUR_RECORDED_LIVES, type RedFlagRecordingFrame } from './fixtures/redFlagMinotaurRecording';
 
 /**
  * Replays every captured minotaur life through the production definition: its HP and passive
@@ -209,6 +215,159 @@ it.skipIf(skipWithoutRealCache())(
       { scored: 0, mismatches: [] as string[] },
     );
     expect(tally).toEqual({ scored: 937, mismatches: [] });
+  },
+  REAL_CACHE_TEST_TIMEOUT_MS,
+);
+
+/**
+ * The one recorded Red Flag run (`fixtures/redFlagMinotaurRecording.ts`), replayed a step at a time.
+ * `mover` is the minotaur or an index into `frame.others` (listed in processing order, the minotaur
+ * between those before and after it). The world is as that move sees it: NPCs processed before the
+ * mover on their end tiles, the rest on their start tiles, every one flagging its tiles except the
+ * Red Flag minotaur, and an NPC removed this tick (at its own turn) only for those processed before it.
+ */
+type RecordedMover = 'minotaur' | number;
+
+// Spawned long before the scored steps, so no add+1 step rule applies to them.
+const OTHER_SPAWN_TICK = -100;
+const RECORDED_MOVERS: Readonly<
+  Record<number, { create: (position: Coordinate) => NpcActor; move: typeof registration.move }>
+> = {
+  12811: {
+    create: (position) => createSerpentShaman({ id: 'mover', position, spawnTick: OTHER_SPAWN_TICK }),
+    move: serpentShamanDefinition.register(undefined).move,
+  },
+  12818: {
+    create: (position) => createManticore({ id: 'mover', position, spawnTick: OTHER_SPAWN_TICK, firstStyle: 'magic' }),
+    move: manticoreDefinition.register(undefined).move,
+  },
+};
+
+function recordedStep(frame: RedFlagRecordingFrame, player: PlayerActor, routefinding: boolean, mover: RecordedMover) {
+  const world = new WorldState();
+  world.tick = frame.tick;
+  world.actors.set(player.id, player);
+  player.position = [...frame.player];
+  const minotaurOrder = frame.others.filter(([, before]) => before).length - 0.5;
+  const moverOrder = mover === 'minotaur' ? minotaurOrder : mover;
+  const minotaur = createMinotaur({
+    id: 'minotaur',
+    position: minotaurOrder < moverOrder ? frame.end : frame.start,
+    spawnTick: 0,
+    routefinding,
+  });
+  world.actors.set(minotaur.id, minotaur);
+  const others: NpcActor[] = [];
+  frame.others.forEach(([npcId, , start, end, removed], index) => {
+    if (index === mover || (removed && index < moverOrder)) return;
+    const stub = stubNpc(index, npcId);
+    stub.position = [...(index < moverOrder ? end : start)];
+    world.actors.set(stub.id, stub);
+    others.push(stub);
+  });
+  let actor: NpcActor = minotaur;
+  let move = registration.move;
+  if (mover !== 'minotaur') {
+    const [npcId, , start] = frame.others[mover]!;
+    const recorded = RECORDED_MOVERS[npcId];
+    if (!recorded) throw new TypeError(`No recorded mover for ${npcId}`);
+    actor = recorded.create(start);
+    move = recorded.move;
+    world.actors.set(actor.id, actor);
+  }
+  world.occupancy.reconcile(world.getNpcs());
+  const context: NpcDefinitionContext = {
+    tick: frame.tick,
+    world,
+    tickEvents: new TickEvents(),
+    random: () => 0.5,
+    spawnNpc: () => undefined,
+    despawnNpc: () => undefined,
+    logEvent: () => undefined,
+  };
+  const from = mover === 'minotaur' ? frame.start : frame.others[mover]![2];
+  const step: Coordinate = move(actor, context)[0]?.path.at(-1) ?? from;
+  const into = (tile: Readonly<Coordinate>) =>
+    others.filter((other) => npcFootprintsOverlap({ position: [...tile], size: actor.size }, other));
+  return { step, into };
+}
+
+const redFlagFrames = RED_FLAG_MINOTAUR_RECORDED_LIVES.flatMap((life) =>
+  life.frames.filter((frame) => frame.tick > 0).map((frame) => ({ wave: life.wave, frame })),
+);
+
+it.skipIf(skipWithoutRealCache())(
+  'walks every recorded Red Flag minotaur step, through other NPCs, around the real pillars',
+  async () => {
+    const player = lobbyPlayer();
+    setArenaConfig(await loadColosseumWaveArena(cachePath!));
+    const mismatches = redFlagFrames.flatMap(({ wave, frame }) => {
+      const { step } = recordedStep(frame, player, true, 'minotaur');
+      return step.join() === frame.end.join() ? [] : [`wave ${wave} +${frame.tick}: ${frame.end} model ${step}`];
+    });
+    expect({ scored: redFlagFrames.length, mismatches }).toEqual({ scored: 83, mismatches: [] });
+  },
+  REAL_CACHE_TEST_TIMEOUT_MS,
+);
+
+it.skipIf(skipWithoutRealCache())(
+  'steps into a live NPC from a clear tile with Red Flag, where 12812 steps clear of it',
+  async () => {
+    const player = lobbyPlayer();
+    setArenaConfig(await loadColosseumWaveArena(cachePath!));
+    // The recorded steps from clear of every NPC into one: both manticores at once, then the shaman twice.
+    const entries = redFlagFrames.filter(({ frame }) => {
+      const { into } = recordedStep(frame, player, true, 'minotaur');
+      return into(frame.start).length === 0 && into(frame.end).length > 0;
+    });
+    expect(entries.map(({ wave, frame }) => `wave ${wave} +${frame.tick}`)).toEqual([
+      'wave 10 +12',
+      'wave 11 +5',
+      'wave 11 +13',
+    ]);
+    for (const { frame } of entries) {
+      const redFlag = recordedStep(frame, player, true, 'minotaur');
+      expect(redFlag.step).toEqual(frame.end);
+      expect(redFlag.into(redFlag.step).length).toBeGreaterThan(0);
+      // 12812 takes another greedy step that stays clear (as in all 937 captured steps above).
+      const ordinary = recordedStep(frame, player, false, 'minotaur');
+      expect(ordinary.step).not.toEqual(frame.end);
+      expect(ordinary.into(ordinary.step)).toEqual([]);
+    }
+  },
+  REAL_CACHE_TEST_TIMEOUT_MS,
+);
+
+it.skipIf(skipWithoutRealCache())(
+  'moves the NPCs a Red Flag minotaur overlaps as recorded, into and along it',
+  async () => {
+    const player = lobbyPlayer();
+    setArenaConfig(await loadColosseumWaveArena(cachePath!));
+    const footprint = (position: Readonly<Coordinate>, size: number) => ({
+      position: [...position] as Coordinate,
+      size,
+    });
+    const overlapped = redFlagFrames.flatMap(({ wave, frame }) =>
+      frame.others.flatMap(([npcId, , start, end, removed], index) => {
+        const size = SIZES[npcId] ?? 1;
+        const touches = [start, end].some((tile) =>
+          [frame.start, frame.end].some((own) => npcFootprintsOverlap(footprint(tile, size), footprint(own, 3))),
+        );
+        return touches && !removed ? [{ wave, frame, index }] : [];
+      }),
+    );
+    const replay = (routefinding: boolean) =>
+      overlapped.flatMap(({ wave, frame, index }) => {
+        const { step } = recordedStep(frame, player, routefinding, index);
+        const [npcId, , start, end] = frame.others[index]!;
+        return step.join() === end.join()
+          ? []
+          : [`wave ${wave} +${frame.tick} ${npcId} ${start}->${end} model ${step}`];
+      });
+    // The shaman it stands on keeps its tile (it has reach); the manticores walk into it and along its
+    // tiles. Had it blocked them as 12812 does, those manticore steps would all be refused.
+    expect({ scored: overlapped.length, mismatches: replay(true) }).toEqual({ scored: 72, mismatches: [] });
+    expect(replay(false)).toHaveLength(6);
   },
   REAL_CACHE_TEST_TIMEOUT_MS,
 );

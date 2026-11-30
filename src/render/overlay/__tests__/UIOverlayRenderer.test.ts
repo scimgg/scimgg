@@ -217,6 +217,22 @@ describe('crawl overlay sampling', () => {
   });
 });
 
+describe('spawn clip movement hold overlay anchor', () => {
+  it("anchors on a held NPC's model, not its server route", () => {
+    const renderer = new UIOverlayRenderer();
+    const npc = createNpcSnapshot({
+      position: [14, 20],
+      previousPosition: [13, 20],
+      size: 1,
+      alwaysShowHealthBar: true,
+    });
+    renderer.setNpcHeldPositions(new Map([[npc.id, [10, 20]]]));
+    const queue = createQueue();
+    renderer.buildNpcHealthBars(queue, createMockProjection(), [npc], 11.5, new Set(), 0.5, 11);
+    expect(queue.healthBars?.[0]?.screenX).toBe(10.5 * 32);
+  });
+});
+
 function getActorState(renderer: UIOverlayRenderer, actorId = 'player') {
   return (renderer as any).actorHitsplatState.get(actorId) as
     | { slots: (HitsplatSlot | null)[]; roundRobin: number; healthBarVisibleUntilTick: number }

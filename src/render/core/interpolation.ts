@@ -28,6 +28,11 @@ const CLIENT_CYCLE_MS = 20;
 const SNAP_THRESHOLD = 288;
 const BASE_WALK_SPEED = 4;
 const TURNING_WALK_SPEED = 2;
+/**
+ * Sub-tile units per client cycle an actor walks while working off a backlog its animation held
+ * back (doubled for running steps). NPC movement holds catch up at the same speed.
+ */
+export const CATCH_UP_WALK_SPEED = 8;
 const ANGLE_FULL = 2048;
 const ANGLE_MASK = 2047;
 const ANGLE_HALF = 1024;
@@ -383,10 +388,10 @@ export class PlayerVisualTracker {
       speed = TURNING_WALK_SPEED;
     }
     if (this.pathLength > 2) speed = 6;
-    if (this.pathLength > 3) speed = 8;
+    if (this.pathLength > 3) speed = CATCH_UP_WALK_SPEED;
     // Decrement is handled per-client-cycle in advance(), not here.
     if (this.movementDelay > 0 && this.pathLength > 1) {
-      speed = 8;
+      speed = CATCH_UP_WALK_SPEED;
     }
     if (entry.isRunning) speed <<= 1;
     return speed;
