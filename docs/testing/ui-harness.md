@@ -146,7 +146,7 @@ The authored ending belongs to App's committed simulation state and its recordin
 
 ## Control API
 
-Wait for `document.body.dataset.harnessReady === 'true'`, never a timeout. `window.uiHarness` ([`harnessControls.ts`](../../src/harness/ui/harnessControls.ts)):
+Wait for `document.body.dataset.harnessReady === 'true'`, never a timeout. A failed boot sets `data-harness-error="true"` instead; the toolbar's status says why, and with `chrome=0` the console gets `[ui-harness] boot failed while <step>: <reason>`. `window.uiHarness` ([`harnessControls.ts`](../../src/harness/ui/harnessControls.ts)):
 
 | Call | Purpose |
 |---|---|

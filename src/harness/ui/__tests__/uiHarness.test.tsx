@@ -16,7 +16,7 @@ import { resolveHarnessModifierFixture } from '../harnessModifierFixtures';
 import { HARNESS_DEFAULT_OPTIONS, parseHarnessOptions } from '../harnessOptions';
 import { parseSurfaceList } from '../harnessSurfaces';
 import { UiHarnessApp } from '../UiHarnessApp';
-import { registerMountedAppEnvironment } from './mountedAppEnvironment';
+import { registerMountedAppEnvironment, waitForHarnessBoot } from './mountedAppEnvironment';
 
 describe('parseHarnessOptions', () => {
   it('falls back to the defaults for an empty query string', () => {
@@ -238,7 +238,7 @@ describe('UiHarnessApp', () => {
         `?encounter=lobby&open=encounter-panel:sol_heredit&chrome=0${fixture ? `&modifierFixture=${fixture}` : ''}`,
       );
       render(<UiHarnessApp options={options} />);
-      await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+      await waitForHarnessBoot();
       const panel = screen.getByRole('dialog', { name: 'Fortis Colosseum' });
       const list = within(panel).getByRole('list', { name: 'Selected modifiers' });
       expect(
@@ -312,7 +312,7 @@ describe('UiHarnessApp', () => {
         `?encounter=yama_p3&outcome=${outcome}&practice=${practice ? 1 : 0}&chrome=0`,
       );
       render(<UiHarnessApp options={options} />);
-      await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+      await waitForHarnessBoot();
       const controls = window.uiHarness;
       if (!controls) throw new Error('Missing actual App harness controls');
       const dialogName = outcome === 'death' ? 'Death Screen' : 'VICTORY';
@@ -393,7 +393,7 @@ describe('UiHarnessApp', () => {
   it('observes a rejected real fixture request before propagating the failure to the test', async () => {
     installHarnessEnvironment();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, chrome: false }} />);
-    await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+    await waitForHarnessBoot();
     const controls = window.uiHarness;
     if (!controls) throw new Error('Missing actual App harness controls');
     const fixture = await import('../terminalFixtures');
@@ -444,7 +444,7 @@ describe('UiHarnessApp', () => {
   it('restores recorded DPS when replay opens over a different live target state', async () => {
     installHarnessEnvironment();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
-    await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+    await waitForHarnessBoot();
     const controls = window.uiHarness;
     if (!controls) throw new TypeError('Missing ready UI harness');
     const recorded = controls.getEngine().getAdjustedTheoreticalDps();
@@ -463,7 +463,7 @@ describe('UiHarnessApp', () => {
   it('keeps the Replay launcher a two-way toggle, with Practice on playback Stats meanwhile', async () => {
     installHarnessEnvironment();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
-    await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+    await waitForHarnessBoot();
     const replay = document.querySelector<HTMLButtonElement>('[data-tutorial="replay-launcher"]');
     if (!replay) throw new TypeError('Missing Replay launcher');
 
@@ -495,7 +495,7 @@ describe('UiHarnessApp', () => {
     saveSetting('clientLayoutMode', 'modern');
     saveSetting('gameResolution', { mode: 'fit', width: 1280, height: 720, presetId: 'fit' });
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
-    await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+    await waitForHarnessBoot();
 
     fireEvent.click(screen.getByRole('button', { name: 'Replay' }));
 
@@ -523,7 +523,7 @@ describe('UiHarnessApp', () => {
       vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(740);
       vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(400);
       render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
-      await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+      await waitForHarnessBoot();
 
       if (replaying) fireEvent.click(screen.getByRole('button', { name: 'Replay' }));
 
@@ -546,7 +546,7 @@ describe('UiHarnessApp', () => {
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1920);
     vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(1080);
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
-    await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+    await waitForHarnessBoot();
     const frame = () => document.querySelector<HTMLElement>('.game-viewport-frame');
     const rootInset = (side: 'left' | 'right') => document.documentElement.style.getPropertyValue(`--ui-inset-${side}`);
 
@@ -568,7 +568,7 @@ describe('UiHarnessApp', () => {
   it('keeps the viewer chrome out of the replay workspace scale', async () => {
     installHarnessEnvironment();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
-    await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+    await waitForHarnessBoot();
 
     fireEvent.click(screen.getByRole('button', { name: 'Replay' }));
     fireEvent.click(
@@ -587,7 +587,7 @@ describe('UiHarnessApp', () => {
     render(
       <UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2, autoAdvance: false }} />,
     );
-    await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+    await waitForHarnessBoot();
     const controls = window.uiHarness;
     if (!controls) throw new TypeError('Missing ready UI harness');
     const engine = controls.getEngine();
@@ -674,7 +674,7 @@ describe('UiHarnessApp', () => {
     installHarnessEnvironment();
     const recordClick = vi.spyOn(ReplayRecorder.prototype, 'recordCursorClick');
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', tab: 'prayer', ticks: 2 }} />);
-    await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+    await waitForHarnessBoot();
     const frame = document.querySelector('.game-viewport-frame');
     if (!frame) throw new TypeError('Missing game frame');
     vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1280, 720));
@@ -700,7 +700,7 @@ describe('UiHarnessApp', () => {
       return getRect.call(this);
     });
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', tab: 'prayer', ticks: 2 }} />);
-    await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+    await waitForHarnessBoot();
 
     fireEvent.mouseDown(screen.getByRole('button', { name: 'Protect from Magic' }), {
       button: 2,
@@ -734,7 +734,7 @@ describe('UiHarnessApp', () => {
     installHarnessEnvironment();
     render(<UiHarnessApp options={options} />);
 
-    await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+    await waitForHarnessBoot();
 
     const controls = window.uiHarness;
     expect(controls).toBeDefined();
@@ -771,7 +771,7 @@ describe('UiHarnessApp', () => {
     saveSetting('osrs-yama-settings', { mechanicsConfigPerEncounter: { zuk: { zukSetTimer: true } } });
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'zuk', ticks: 2 }} />);
 
-    await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15000 });
+    await waitForHarnessBoot();
 
     expect(document.querySelector('[data-tutorial="zuk-set-timer-overlay"]')).not.toBeNull();
     expect(document.querySelector('.zuk-set-timer__actual')).toBeNull();

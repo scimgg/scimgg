@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SimulationEngine } from '../../../core/SimulationEngine';
+import { waitForHarnessBoot } from '../../../harness/ui/__tests__/mountedAppEnvironment';
 import { installHarnessEnvironment, uninstallHarnessEnvironment } from '../../../harness/ui/harnessEnvironment';
 import { HARNESS_DEFAULT_OPTIONS } from '../../../harness/ui/harnessOptions';
 import { UiHarnessApp } from '../../../harness/ui/UiHarnessApp';
@@ -31,7 +32,7 @@ it('gives empty quick-prayer feedback and routes Set up through the existing pra
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(390);
   const toggle = vi.spyOn(SimulationEngine.prototype, 'queueQuickPrayerToggle');
   render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, chrome: false }} />);
-  await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15_000 });
+  await waitForHarnessBoot();
   expect(document.querySelector('[data-tutorial="mobile-hotkeys"]')).not.toBeNull();
   expect(document.querySelector('.osm-tools')).not.toBeNull();
   expect(document.querySelector('nav.launcher-row')).toBeNull();

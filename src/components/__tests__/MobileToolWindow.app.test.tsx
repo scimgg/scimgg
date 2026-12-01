@@ -4,6 +4,7 @@
 // without the app in MobileToolWindow.test.tsx.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { waitForHarnessBoot } from '../../harness/ui/__tests__/mountedAppEnvironment';
 import { installHarnessEnvironment, uninstallHarnessEnvironment } from '../../harness/ui/harnessEnvironment';
 import { HARNESS_DEFAULT_OPTIONS } from '../../harness/ui/harnessOptions';
 import { UiHarnessApp } from '../../harness/ui/UiHarnessApp';
@@ -44,7 +45,7 @@ async function mountMobile(
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(viewport.width);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(viewport.height);
   render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, chrome: false, ticks }} />);
-  await waitFor(() => expect(document.body.dataset.harnessReady).toBe('true'), { timeout: 15_000 });
+  await waitForHarnessBoot();
   if (afterTicks) act(afterTicks);
   const toolTab = (tab: string) => document.querySelector<HTMLElement>(`.osm-tools__tab[data-tool-tab="${tab}"]`);
   await waitFor(() => expect(toolTab('menu')).not.toBeNull());

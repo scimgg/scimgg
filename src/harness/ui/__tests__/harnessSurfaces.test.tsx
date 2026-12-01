@@ -9,7 +9,7 @@ import { installHarnessEnvironment, uninstallHarnessEnvironment } from '../harne
 import { HARNESS_DEFAULT_OPTIONS, parseHarnessOptions } from '../harnessOptions';
 import { HARNESS_SURFACES, type HarnessSurface, type HarnessSurfaceEntry, harnessGpuStatus } from '../harnessSurfaces';
 import { UiHarnessApp } from '../UiHarnessApp';
-import { registerMountedAppEnvironment } from './mountedAppEnvironment';
+import { registerMountedAppEnvironment, waitForHarnessBoot } from './mountedAppEnvironment';
 
 describe('harnessGpuStatus', () => {
   it('reports hardware unless a GPU surface is asked for', () => {
@@ -198,7 +198,7 @@ describe('UiHarnessApp boot surfaces (?open=)', () => {
         resetPageActivityForTests();
         installHarnessEnvironment(options.open);
         const { unmount } = render(<UiHarnessApp options={options} />);
-        await waitFor(() => expect(document.body.dataset.harnessReady, status()).toBe('true'), { timeout: 15000 });
+        await waitForHarnessBoot();
         expect(document.querySelector('.controls-overlay.open'), load).not.toBeNull();
         expect(`${window.location.pathname}${window.location.search}`, load).toBe(address);
         unmount();
