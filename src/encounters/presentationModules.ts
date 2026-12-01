@@ -15,17 +15,20 @@
  */
 import { dukeAudioRules } from '../audio/dukeAudio';
 import type { SoundRules } from '../audio/EventAudioPlayer';
+import { olmAudioRules } from '../audio/olmAudioRules';
 import { solHereditAudioRules } from '../audio/solHereditAudioRules';
 import { yamaAudioRules } from '../audio/yamaAudioRules';
 import { zukAudioRules } from '../audio/zukAudioRules';
 import { SOL_NPC_ID } from '../npcs/colosseum/constants';
 import { DUKE_NPC_ID } from '../npcs/duke/duke';
 import { ZUK_NPC_ID, ZUK_SEQS } from '../npcs/inferno/constants';
+import { OLMLET_NPC_ID } from '../npcs/olm/constants';
 import { ZULRAH_RANGED_NPC_ID, ZULRAH_SEQS } from '../npcs/zulrah/constants';
 import type { BossPortraitConfig } from '../render/preview/bossPortraitFraming';
 import { OSRS_DEFAULT_PITCH } from '../render/projections/Projection3D';
 import { createDukeSceneBuilder, DUKE_ASLEEP_MENU_TYPE } from '../render/scene/dukeSceneBuilder';
 import { createLobbySceneBuilder } from '../render/scene/lobbySceneBuilder';
+import { createOlmSceneBuilder } from '../render/scene/olmSceneBuilder';
 import type { SceneBuilderFactory } from '../render/scene/sceneBuilderFactory';
 import { createSolHereditSceneBuilder } from '../render/scene/solHereditSceneBuilder';
 import { createYamaSceneBuilder } from '../render/scene/yamaSceneBuilder';
@@ -36,6 +39,7 @@ import type { Coordinate, MechanicsConfig } from '../types/simulation';
 import { DUKE_KIND } from './catalog';
 import { FIRST_COLOSSEUM_WAVE, LAST_COLOSSEUM_WAVE } from './colosseum/waves/waveTable';
 import { DUKE_SEQS } from './duke/constants';
+import { OLM_SIDE_KEY } from './greatOlm/controls';
 import { FIRST_INFERNO_WAVE, INFERNO_PRACTICE_START_TILE, WAVE_67_JAD_TILE, ZUK_WAVE } from './inferno/constants';
 import { INFERNO_START_WAVE_KEY } from './inferno/controls';
 import { ENCOUNTER_CORE_MODULES, encounterKindsOf } from './modules';
@@ -292,6 +296,25 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
         // roots as shoulders and the neck running into the fade.
         framing: { yaw: -30, pitch: -12, focusHeight: 0.88, span: 0.36 },
       },
+    },
+  },
+  {
+    kind: 'great_olm',
+    sceneBuilder: (opts) => createOlmSceneBuilder(opts),
+    audioRules: olmAudioRules,
+    // Default start is East wall: face east (yaw 270) across the arena from the southern entrance.
+    defaultCamera: { yaw: 270, pitch: -52, zoom: 220 },
+    setupCameras: [{ mechanics: { [OLM_SIDE_KEY]: 'west' }, camera: { yaw: 90, pitch: -52, zoom: 220 } }],
+    presentation: {
+      title: 'Great Olm',
+      tagline: 'Chambers of Xeric · Final Boss',
+      setupContext: 'Chambers of Xeric',
+      blurb: 'Face the Great Olm across all three phases and the head phase.',
+      wikiUrl: 'https://oldschool.runescape.wiki/w/Great_Olm/Strategies',
+      // Great Olm's combat NPCs (7553-7555) are invisible clickbox dummies whose visible body lives
+      // on wall LOCs, so Olmlet (7520) stands in for the picker portrait; centered on its head and
+      // upper chest with clearance above the fade.
+      portrait: { npcTypeId: OLMLET_NPC_ID, framing: { yaw: -30, pitch: -12, focusHeight: 0.55, span: 0.65 } },
     },
   },
 ];

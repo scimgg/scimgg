@@ -196,6 +196,24 @@ export interface AnimatedLocMeshData {
   seqType: SeqType;
 }
 
+/** Posed vertex/index geometry for one animated sub-model of a LOC (in OSRS model space). */
+export interface AnimatedLocPartPoseFrame {
+  readonly verticesX: Int32Array;
+  readonly verticesY: Int32Array;
+  readonly verticesZ: Int32Array;
+  readonly verticesCount: number;
+  readonly indices1: Int32Array;
+  readonly indices2: Int32Array;
+  readonly indices3: Int32Array;
+  readonly faceCount: number;
+  readonly faceColors3: Int32Array;
+}
+
+export interface AnimatedLocPartPoseFrames {
+  readonly frames: readonly AnimatedLocPartPoseFrame[];
+  readonly seqType?: SeqType;
+}
+
 export class LocModelLoader {
   private locTypeLoader: LocTypeLoader;
   private modelLoader: ModelLoader;
@@ -513,5 +531,101 @@ export class LocModelLoader {
       frames,
       seqType,
     };
+  }
+
+  /**
+   * Loads posed vertex/index frames for a single sub-model (`modelIndex`) of a `NORMAL` LOC,
+   * applying the LOC's mirror/rotation/resize/offset and sequence frames without merging static
+   * scenery sub-models (such as cave walls around Great Olm's animated head and claws).
+   */
+  loadAnimatedLocPartPoseFrames(
+    locId: number,
+    modelIndex: number,
+    rotation: number,
+    seqId: number,
+  ): AnimatedLocPartPoseFrames | undefined {
+    const locType = this.loadLocType(locId);
+    const modelId = locType?.models?.[0]?.[modelIndex];
+    if (!locType || modelId === undefined) {
+      return undefined;
+    }
+
+    const rawModel = this.getModelData(modelId, locType.isRotated);
+    if (!rawModel) {
+      return undefined;
+    }
+
+    const baseModel = ModelData.copyFrom(rawModel, false, false, false, false, false);
+    const rot = rotation & 3;
+    if (rot === 1) {
+      baseModel.rotate90();
+    } else if (rot === 2) {
+      baseModel.rotate180();
+    } else if (rot === 3) {
+      baseModel.rotate270();
+    }
+
+    if (locType.modelSizeX !== 128 || locType.modelSizeHeight !== 128 || locType.modelSizeY !== 128) {
+      baseModel.resize(locType.modelSizeX, locType.modelSizeHeight, locType.modelSizeY);
+    }
+    if (locType.offsetX !== 0 || locType.offsetHeight !== 0 || locType.offsetY !== 0) {
+      baseModel.translate(locType.offsetX, locType.offsetHeight, locType.offsetY);
+    }
+
+    const ambient = locType.ambient + 64;
+    const contrast = locType.contrast + 768;
+    const toPoseFrame = (model: ModelData): AnimatedLocPartPoseFrame => {
+      const litColors = model.computeLitColors(ambient, contrast, -50, -10, -50);
+      return {
+        verticesX: new Int32Array(model.verticesX),
+        verticesY: new Int32Array(model.verticesY),
+        verticesZ: new Int32Array(model.verticesZ),
+        verticesCount: model.verticesCount,
+        indices1: new Int32Array(model.indices1),
+        indices2: new Int32Array(model.indices2),
+        indices3: new Int32Array(model.indices3),
+        faceCount: model.faceCount,
+        faceColors3: new Int32Array(litColors.faceColors3),
+      };
+    };
+
+    const seqType = seqId >= 0 ? this.loadSeqType(seqId) : undefined;
+    if (!seqType || !seqType.frameIds || seqType.frameIds.length === 0) {
+      return {
+        frames: [toPoseFrame(baseModel)],
+        ...(seqType ? { seqType } : {}),
+      };
+    }
+
+    baseModel.computeAnimationTables();
+    const frames: AnimatedLocPartPoseFrame[] = [];
+    for (let i = 0; i < seqType.frameIds.length; i++) {
+      const frameId = seqType.frameIds[i];
+      const seqFrame = this.seqFrameLoader?.load(frameId);
+      // Deep-copy faceAlphas when the frame transforms alpha so animate() cannot mutate
+      // baseModel or cached raw models in modelDataCache (which would turn rendered LOC limbs invisible).
+      const shallowAlphas = seqFrame ? !seqFrame.hasAlphaTransform : true;
+      const modelCopy = ModelData.copyFrom(baseModel, true, false, true, true, shallowAlphas);
+      if (seqFrame) {
+        if (rot === 1) {
+          modelCopy.rotate270();
+        } else if (rot === 2) {
+          modelCopy.rotate180();
+        } else if (rot === 3) {
+          modelCopy.rotate90();
+        }
+        modelCopy.animate(seqFrame);
+        if (rot === 1) {
+          modelCopy.rotate90();
+        } else if (rot === 2) {
+          modelCopy.rotate180();
+        } else if (rot === 3) {
+          modelCopy.rotate270();
+        }
+      }
+      frames.push(toPoseFrame(modelCopy));
+    }
+
+    return { frames, seqType };
   }
 }

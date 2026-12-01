@@ -1785,5 +1785,158 @@
       "venom": 0,
       "freeze": 0
     }
+  },
+  {
+    "ids": [
+      7553
+    ],
+    "name": "Great Olm (Right claw)",
+    "size": 5,
+    "levels": {
+      "hitpoints": 600,
+      "attack": 250,
+      "strength": 250,
+      "defence": 175,
+      "magic": 87,
+      "ranged": 250
+    },
+    "offensive": {
+      "attack": 0,
+      "strength": 0,
+      "magic": 60,
+      "magicDamage": 0,
+      "ranged": 60,
+      "rangedStrength": 0
+    },
+    "defensive": {
+      "stab": 200,
+      "slash": 200,
+      "crush": 200,
+      "magic": 50,
+      "ranged": 200,
+      "rangedLight": 200,
+      "rangedStandard": 200,
+      "rangedHeavy": 200,
+      "flatArmour": 0
+    },
+    "attributes": [
+      "dragon",
+      "xerician"
+    ],
+    "elementalWeakness": {
+      "element": "earth",
+      "percent": 50
+    },
+    "attackSpeed": 4,
+    "immunities": {
+      "burn": "Normal",
+      "cannon": true,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 100
+    }
+  },
+  {
+    "ids": [
+      7554
+    ],
+    "name": "Great Olm",
+    "size": 5,
+    "levels": {
+      "hitpoints": 800,
+      "attack": 250,
+      "strength": 250,
+      "defence": 150,
+      "magic": 250,
+      "ranged": 250
+    },
+    "offensive": {
+      "attack": 0,
+      "strength": 0,
+      "magic": 60,
+      "magicDamage": 0,
+      "ranged": 60,
+      "rangedStrength": 0
+    },
+    "defensive": {
+      "stab": 200,
+      "slash": 200,
+      "crush": 200,
+      "magic": 200,
+      "ranged": 50,
+      "rangedLight": 50,
+      "rangedStandard": 50,
+      "rangedHeavy": 50,
+      "flatArmour": 0
+    },
+    "attributes": [
+      "dragon",
+      "xerician"
+    ],
+    "elementalWeakness": {
+      "element": "earth",
+      "percent": 50
+    },
+    "attackSpeed": 4,
+    "immunities": {
+      "burn": "Normal",
+      "cannon": true,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 100
+    }
+  },
+  {
+    "ids": [
+      7555
+    ],
+    "name": "Great Olm (Left claw)",
+    "size": 5,
+    "levels": {
+      "hitpoints": 600,
+      "attack": 250,
+      "strength": 250,
+      "defence": 175,
+      "magic": 175,
+      "ranged": 250
+    },
+    "offensive": {
+      "attack": 0,
+      "strength": 0,
+      "magic": 60,
+      "magicDamage": 0,
+      "ranged": 60,
+      "rangedStrength": 0
+    },
+    "defensive": {
+      "stab": 50,
+      "slash": 50,
+      "crush": 50,
+      "magic": 200,
+      "ranged": 200,
+      "rangedLight": 200,
+      "rangedStandard": 200,
+      "rangedHeavy": 200,
+      "flatArmour": 0
+    },
+    "attributes": [
+      "dragon",
+      "xerician"
+    ],
+    "elementalWeakness": {
+      "element": "earth",
+      "percent": 50
+    },
+    "attackSpeed": 4,
+    "immunities": {
+      "burn": "Normal",
+      "cannon": true,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 100
+    }
   }
 ]

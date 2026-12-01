@@ -50,6 +50,14 @@ export interface MechanicsConfig {
   infernoStartTile?: string;
   /** The Inferno: the wave whose spawns a run keeps (Lock layout). A run override, never saved. */
   infernoPinnedWave?: string;
+  /** Great Olm: start phase ('1' | '2' | '3' | 'head'). */
+  olmStartPhase?: string;
+  /** Great Olm: opening wall ('east' | 'west' | 'random'). */
+  olmSide?: string;
+  olmAttacks?: boolean;
+  olmSpecials?: boolean;
+  olmMageHandDead?: boolean;
+  olmShowFov?: boolean;
   /**
    * Death Charge pays out on two kills per cast instead of one. In OSRS this is the **rite of
    * vile transference**, a permanent account unlock rather than anything carried into the fight,
@@ -101,6 +109,10 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'infernoNorthEastPillarDestroyed',
   'yamaStartGlyphs',
   DUKE_ALWAYS_BILE_KEY,
+  'olmAttacks',
+  'olmSpecials',
+  'olmMageHandDead',
+  'olmShowFov',
 ] as const;
 
 export const BOOLEAN_MECHANICS_KEY_SET: ReadonlySet<string> = new Set(BOOLEAN_MECHANICS_KEYS);

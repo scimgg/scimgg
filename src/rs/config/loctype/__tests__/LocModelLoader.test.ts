@@ -4,6 +4,10 @@ import { LegacyCacheIndex } from '../../../cache/CacheIndex';
 import type { CacheInfo } from '../../../cache/CacheInfo';
 import { ModelData } from '../../../model/ModelData';
 import type { ModelLoader } from '../../../model/ModelLoader';
+import { SeqBase } from '../../../model/seq/SeqBase';
+import { SeqFrame } from '../../../model/seq/SeqFrame';
+import type { SeqFrameLoader } from '../../../model/seq/SeqFrameLoader';
+import { SeqTransformType } from '../../../model/seq/SeqTransformType';
 import { SeqType } from '../../seqtype/SeqType';
 import type { SeqTypeLoader } from '../../seqtype/SeqTypeLoader';
 import { LocModelLoader } from '../LocModelLoader';
@@ -288,5 +292,61 @@ describe('LocModelLoader rotated footprint', () => {
     const mesh = loader.loadLocMesh(1, LocModelType.NORMAL, 0, 0, 0, 0);
 
     expect(mesh?.modelHeight?.value).toBe(128);
+  });
+});
+
+describe('LocModelLoader.loadAnimatedLocPartPoseFrames', () => {
+  it('does not mutate cached rawModel.faceAlphas when posing an alpha-transforming sequence', () => {
+    const locId = 10;
+    const alphaSeqId = 200;
+    const idleSeqId = 201;
+
+    const rawModel = buildTestModel();
+    rawModel.vertexSkins = new Int32Array([0, 0, 0]);
+    rawModel.faceSkins = new Int32Array([0]);
+    rawModel.faceAlphas = new Int8Array([0]);
+
+    const locType = new LocType(locId, TEST_CACHE_INFO);
+    locType.models = [[1000]];
+    locType.types = [LocModelType.NORMAL];
+
+    const alphaSeq = new SeqType(alphaSeqId, TEST_CACHE_INFO);
+    alphaSeq.frameIds = [1];
+    alphaSeq.frameLengths = [1];
+
+    const idleSeq = new SeqType(idleSeqId, TEST_CACHE_INFO);
+    idleSeq.frameIds = [2];
+    idleSeq.frameLengths = [1];
+
+    const seqBase = new SeqBase(1, 1, [SeqTransformType.ALPHA], [true], new Uint16Array([0]), [[0]]);
+    // tx = 32 adds 32 * 8 = 256, clamped to MAX_ANIMATED_FACE_ALPHA (253) — nearly invisible.
+    const alphaFrame = new SeqFrame(1, seqBase, 1, [0], [32], [0], [0], [-1], true, false);
+    const idleFrame = new SeqFrame(1, seqBase, 0, [], [], [], [], [], false, false);
+
+    const loader = createTestLoader(rawModel);
+    loader['locTypeLoader'] = {
+      load: () => locType,
+      getCount: () => 1,
+      clearCache: () => {},
+    };
+    loader['seqTypeLoader'] = {
+      load: (id) => (id === alphaSeqId ? alphaSeq : idleSeq),
+      getCount: () => 2,
+      clearCache: () => {},
+    };
+    const seqFrameLoader: SeqFrameLoader = {
+      load: (id) => (id === 1 ? alphaFrame : id === 2 ? idleFrame : undefined),
+      clearCache: () => {},
+    };
+    loader['seqFrameLoader'] = seqFrameLoader;
+
+    const posed = loader.loadAnimatedLocPartPoseFrames(locId, 0, 1, alphaSeqId);
+    expect(posed?.frames).toHaveLength(1);
+    expect(rawModel.faceAlphas[0]).toBe(0);
+
+    const idleAnimated = loader.loadAnimatedLocMeshFrames(locId, LocModelType.NORMAL, 1, idleSeqId);
+    expect(idleAnimated?.frames).toHaveLength(1);
+    expect(idleAnimated?.frames[0]?.hasTransparency).toBe(false);
+    expect(Array.from(idleAnimated?.frames[0]?.alphas ?? [])).toEqual([1, 1, 1]);
   });
 });

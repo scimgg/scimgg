@@ -60,7 +60,7 @@ describe('shipped preset equipment coverage', () => {
     expect(Object.keys(presets)).toEqual(['burning_claws', 'naked']);
   });
 
-  it('resolves every initially equipped slot in all 39 real encounter presets', () => {
+  it('resolves every initially equipped slot in all 43 real encounter presets', () => {
     const unresolved: string[] = [];
     let realPresetCount = 0;
 
@@ -76,7 +76,7 @@ describe('shipped preset equipment coverage', () => {
       }
     }
 
-    expect(realPresetCount).toBe(39);
+    expect(realPresetCount).toBe(43);
     expect(unresolved).toEqual([]);
   });
 

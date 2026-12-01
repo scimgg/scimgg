@@ -113,4 +113,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=19,zulrah=2': 'fe2788ca',
     'engine=20,zulrah=2': 'fe2788ca',
   },
+  'great_olm/opening-and-turn': {
+    'engine=20,great_olm=1': '7c135d48',
+    'engine=20,great_olm=2': 'b6e1b311',
+  },
 };

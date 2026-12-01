@@ -794,9 +794,18 @@ export class SceneCompositor {
     return this.npcLoadStarted && (primaryNpc === undefined || this.isNpcTypeLoaded(primaryNpc.npcTypeId));
   }
 
+  /**
+   * Raw hit-test entries for live NPC instances, shared by picking, NPC clickbox highlights, and
+   * the debug clickbox overlay. Encounters whose visual body is driven by animated LOCs (such as
+   * Great Olm) can override this to bind hit-testing to the posed LOC geometry.
+   */
+  protected getNpcHitTestEntries(): Array<{ actorId: string; hitTestData: NpcHitTestData }> {
+    return this.npcInstanceManager.getAllHitTestData();
+  }
+
   /** Clickboxes for picking: an NPC whose model a hiding plugin left undrawn is not clickable either. */
   getAllNpcHitTestData(): Array<{ actorId: string; hitTestData: NpcHitTestData }> {
-    const all = this.npcInstanceManager.getAllHitTestData();
+    const all = this.getNpcHitTestEntries();
     const hidden = this.hiddenNpcRenderIds;
     return hidden.size === 0 ? all : all.filter(({ actorId }) => !hidden.has(actorId));
   }
@@ -4344,7 +4353,7 @@ export class SceneCompositor {
       // A model a hiding plugin left undrawn has no surface to paint.
       if (this.hiddenNpcRenderIds.has(actorId)) continue;
       hitDataByActorId ??= new Map<string, NpcHitTestData>(
-        this.npcInstanceManager.getAllHitTestData().map(({ actorId, hitTestData }) => [actorId, hitTestData]),
+        this.getNpcHitTestEntries().map(({ actorId, hitTestData }) => [actorId, hitTestData]),
       );
       const hitTestData = hitDataByActorId.get(actorId);
       if (!hitTestData) continue;
@@ -4651,7 +4660,7 @@ export class SceneCompositor {
   }
 
   buildNpcClickboxOverlay3D(queue: RenderQueue): void {
-    const allHitData = this.npcInstanceManager.getAllHitTestData();
+    const allHitData = this.getNpcHitTestEntries();
     if (allHitData.length === 0) return;
 
     const redHsl = packHsl(0, 255, 100);
@@ -4785,6 +4794,78 @@ export class SceneCompositor {
       blend: 'normal',
       zIndex,
     } as NpcMesh3DCommand);
+  }
+
+  protected paintOverlayTiles(
+    queue: RenderQueue,
+    projection: Projection2D,
+    is2D: boolean,
+    tiles: readonly Readonly<Coordinate>[],
+    fill: ColorRGBA,
+    hsl: number,
+    meshKey: string,
+    lift: number,
+  ): void {
+    for (const [x, y] of tiles) {
+      if (is2D) {
+        const points = [
+          [x, y],
+          [x + 1, y],
+          [x + 1, y + 1],
+          [x, y + 1],
+        ].map(([px, py]) => projection.tileToScreen({ x: px, y: py, level: 0 }));
+        if (points.every((point) => point !== null)) {
+          queue.commands.push({ kind: 'poly2d', points, fill, zIndex: Z_LAYERS.GRID + 1 });
+        }
+      } else {
+        this.pushTileMesh3D(queue, x, y, hsl, fill.a, meshKey, lift, Z_LAYERS.GRID + 1);
+      }
+    }
+  }
+
+  /** Outlines only the outer boundary of a tile set so interior tile seams stay quiet. */
+  protected outlineOverlayTiles(
+    queue: RenderQueue,
+    projection: Projection2D,
+    is2D: boolean,
+    tiles: readonly Readonly<Coordinate>[],
+    border: StrokeStyle & { readonly hslColor: number; readonly zIndex?: number },
+  ): void {
+    const keyOf = (x: number, y: number): string => `${x},${y}`;
+    const covered = new Set(tiles.map(([x, y]) => keyOf(x, y)));
+    const edges: [Coordinate, Coordinate][] = [];
+    for (const [x, y] of tiles) {
+      if (!covered.has(keyOf(x, y - 1))) {
+        edges.push([
+          [x, y],
+          [x + 1, y],
+        ]);
+      }
+      if (!covered.has(keyOf(x, y + 1))) {
+        edges.push([
+          [x, y + 1],
+          [x + 1, y + 1],
+        ]);
+      }
+      if (!covered.has(keyOf(x - 1, y))) {
+        edges.push([
+          [x, y],
+          [x, y + 1],
+        ]);
+      }
+      if (!covered.has(keyOf(x + 1, y))) {
+        edges.push([
+          [x + 1, y],
+          [x + 1, y + 1],
+        ]);
+      }
+    }
+    queue.commands.push(
+      ...this.createJoinedEdgeCommands(edges, is2D ? projection : null, {
+        ...border,
+        zIndex: border.zIndex ?? Z_LAYERS.GRID + 2,
+      }),
+    );
   }
 
   /**

@@ -297,6 +297,8 @@ const EXTRA_TRACE_INPUT_FILES = [
   'src/encounters/renderConfigs.ts',
   'src/encounters/yamaP3/renderConfig.ts',
   'src/encounters/zuk/renderConfig.ts',
+  'src/encounters/greatOlm/renderConfig.ts',
+  'src/npcs/olm/constants.ts',
 ] as const;
 
 /**

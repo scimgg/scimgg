@@ -7,6 +7,7 @@ import monsters from '../osrs/monsters.json';
 /** NPCs the simulator spawns that have no Wiki monster infobox, so no `monsters.json` entry. */
 const WITHOUT_WIKI_ENTRY: Readonly<Record<number, string>> = {
   0: 'no NPC: the placeholder sweep target in playerEffectDescriptors.ts',
+  7520: 'Olmlet (pet used for Great Olm encounter picker portrait)',
   7707: 'Ancestral Glyph',
   7709: 'Rocky support',
   7710: 'Rocky support',
@@ -100,5 +101,14 @@ describe('monsterData', () => {
 
     expect(restatted?.elementalWeakness).toEqual({ element: 'water', percent: 50 });
     expect(getMonsterFormulaStats(12821)).not.toHaveProperty('elementalWeakness');
+  });
+
+  it('gives Great Olm parts xerician + dragon attributes and 50% earth elemental weakness', () => {
+    for (const npcId of [7553, 7554, 7555]) {
+      expect(getMonsterFormulaStats(npcId)).toMatchObject({
+        attributes: ['dragon', 'xerician'],
+        elementalWeakness: { element: 'earth', percent: 50 },
+      });
+    }
   });
 });

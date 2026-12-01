@@ -26,6 +26,7 @@ import {
 } from '../src/core/constants';
 import type { EncounterCommand } from '../src/core/encounters/commands';
 import type { EncounterModifierSelection, EncounterModifierTier } from '../src/core/encounters/encounterFactory';
+import { isGreatOlmSnapshot } from '../src/core/encounters/snapshot';
 import { isEncounterVisualEvent } from '../src/core/events/encounterVisual';
 import { type GameEvent, isCoreEvent } from '../src/core/events/types';
 import { mulberry32 } from '../src/core/rng';
@@ -125,6 +126,7 @@ const ENCOUNTER_DYNAMIC_COVERAGE: Readonly<Record<string, readonly string[]>> = 
     'sol modifier quartet seer',
   ],
   zulrah: fightAndDeath('zulrah'),
+  great_olm: [...fightAndDeath('great_olm'), 'great_olm commands'],
 };
 
 const recorder = new ArchiveReadRecorder();
@@ -575,10 +577,11 @@ function exerciseItemAction(
   const { engine } = session;
   const def = need(getItemAction(itemId, option), `item action ${itemId}`);
   const player = playerOf(engine);
-  // A state every action accepts: hurt but above any minimum, spec energy to restore, no surge cooldown.
+  // A state every action accepts: hurt but above any minimum, spec energy to restore, no surge/overload lockouts.
   player.vitals.hp = Math.max(def.minHpToUse ?? 0, Math.floor(player.vitals.maxHp / 2), 20);
   player.specialAttack = { ...player.specialAttack, energy: 40 };
   player.combatTimers = { ...player.combatTimers, surgePotionCooldownTicks: 0 };
+  player.activeEffects = [];
   const inventory = createEmptyInventory();
   inventory[0] = { id: itemId, quantity: 1 };
   engine.setInventory(inventory);
@@ -1300,6 +1303,53 @@ const ENCOUNTER_COMMANDS: Readonly<Record<string, readonly CommandCase[]>> = {
       outcome: 'molten sand struck',
       produced: (session) =>
         colosseumCue(session, (_, graphics) => graphics.includes(COLOSSEUM_SPOTANIMS.sunfireLightning)),
+    },
+  ],
+  great_olm: [
+    {
+      command: { encounter: 'great_olm', type: 'trigger-crystal-burst' },
+      outcome: 'crystal burst spawned',
+      produced: (session) => {
+        const snap = session.engine.getEncounterSnapshot();
+        return isGreatOlmSnapshot(snap) && snap.state.crystalBursts.length > 0;
+      },
+    },
+    {
+      command: { encounter: 'great_olm', type: 'trigger-lightning' },
+      outcome: 'lightning bolts spawned',
+      produced: (session) => {
+        const snap = session.engine.getEncounterSnapshot();
+        return isGreatOlmSnapshot(snap) && snap.state.lightningBolts.length > 0;
+      },
+    },
+    {
+      command: { encounter: 'great_olm', type: 'trigger-portal' },
+      outcome: 'teleport portal spawned',
+      produced: (session) => {
+        const snap = session.engine.getEncounterSnapshot();
+        return isGreatOlmSnapshot(snap) && snap.state.portals.length > 0;
+      },
+    },
+    {
+      command: { encounter: 'great_olm', type: 'trigger-prayer-sphere', sphere: 'magic' },
+      outcome: 'prayer sphere emitted',
+      produced: (session) => hasEvent(session, 'encounter_visual'),
+    },
+    {
+      command: { encounter: 'great_olm', type: 'trigger-life-siphon' },
+      outcome: 'life siphon pools spawned',
+      produced: (session) => {
+        const snap = session.engine.getEncounterSnapshot();
+        return isGreatOlmSnapshot(snap) && snap.state.lifeSiphons.length > 0;
+      },
+    },
+    {
+      command: { encounter: 'great_olm', type: 'jump-phase', phase: 'head' },
+      outcome: 'entered head phase',
+      produced: (session) => {
+        const snap = session.engine.getEncounterSnapshot();
+        return isGreatOlmSnapshot(snap) && snap.state.phase === 'head';
+      },
     },
   ],
 };

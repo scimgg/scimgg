@@ -556,6 +556,71 @@ const COLOSSEUM: TilePackPreset = {
 
 const COLOSSEUM_PRESETS: TilePackPreset[] = [COLOSSEUM];
 
+/**
+ * Great Olm solo cycle markers authored for this simulator in Region 12889 (50, 89) local
+ * coordinates (`+X` east, `+Y` north; center row `y = 44`), following standard solo 3:0 Mage,
+ * 4:1 Melee, and 12:0/8:1 Shadow running tiles documented in https://oldschool.runescape.wiki/w/Great_Olm/Strategies.
+ */
+const OLM_STANDARD_EAST: TilePackPreset = {
+  id: 'great_olm_standard_east',
+  name: 'Solo Standard (East)',
+  description: '3:0 Mage hand and 4:1 Melee hand cycle markers for East-side Olm',
+  encounterKind: 'great_olm',
+  defaultActive: true,
+  markers: [
+    rl(37, 50, C.SAFE, 'Mage Far'),
+    rl(37, 45, C.CYCLE, 'Mage Mid / Turn'),
+    rl(37, 43, C.SAFE, 'Mage Back'),
+    rl(37, 41, C.DANGER, 'Thumb'),
+    rl(37, 38, C.DANGER, 'Pinky'),
+  ],
+};
+
+const OLM_STANDARD_WEST: TilePackPreset = {
+  id: 'great_olm_standard_west',
+  name: 'Solo Standard (West)',
+  description: '3:0 Mage hand and 4:1 Melee hand cycle markers for West-side Olm',
+  encounterKind: 'great_olm',
+  markers: [
+    rl(28, 38, C.SAFE, 'Mage Far'),
+    rl(28, 43, C.CYCLE, 'Mage Mid / Turn'),
+    rl(28, 45, C.SAFE, 'Mage Back'),
+    rl(28, 47, C.DANGER, 'Thumb'),
+    rl(28, 50, C.DANGER, 'Pinky'),
+  ],
+};
+
+const OLM_SHADOW_12_0_EAST: TilePackPreset = {
+  id: 'great_olm_shadow_12_0_east',
+  name: '12:0 Shadow (East)',
+  description: "Tumeken's shadow 12:0 Mage-hand cycle using the West alcove (27, 40)",
+  encounterKind: 'great_olm',
+  markers: [
+    rl(37, 50, C.WAVE, 'Mage Far'),
+    rl(37, 45, C.WAVE, 'Mage Mid'),
+    rl(27, 40, C.SAFE, 'LR-PULL'),
+    rl(30, 39, C.WAVE, '1'),
+    rl(31, 38, C.SAFE, 'LR'),
+  ],
+};
+
+const OLM_SHADOW_8_1_WEST: TilePackPreset = {
+  id: 'great_olm_shadow_8_1_west',
+  name: '8:1 Shadow (West)',
+  description: "Tumeken's shadow 8:1 Mage-hand cycle using the East alcove (38, 48)",
+  encounterKind: 'great_olm',
+  markers: [
+    rl(28, 38, C.WAVE, 'Mage Far'),
+    rl(28, 43, C.WAVE, 'Mage Mid'),
+    rl(38, 48, C.SAFE, 'LR-TANK'),
+    rl(33, 50, C.CYCLE, 'Turn'),
+    rl(35, 49, C.WAVE, '1'),
+    rl(35, 47, C.WAVE, '2'),
+    rl(35, 45, C.WAVE, '3'),
+  ],
+};
+
+const OLM_PRESETS: TilePackPreset[] = [OLM_STANDARD_EAST, OLM_STANDARD_WEST, OLM_SHADOW_12_0_EAST, OLM_SHADOW_8_1_WEST];
 const PRESETS_BY_ENCOUNTER = new Map<string, TilePackPreset[]>();
 
 function registerPresets(presets: TilePackPreset[]): void {
@@ -572,6 +637,7 @@ registerPresets(YAMA_P3_PRESETS);
 registerPresets(ZUK_PRESETS);
 registerPresets([DUKE_TILES]);
 registerPresets(COLOSSEUM_PRESETS);
+registerPresets(OLM_PRESETS);
 
 /**
  * A variant kind answers with its parent's packs: Yama's contracts are the same arena and the

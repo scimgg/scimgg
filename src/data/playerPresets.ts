@@ -1770,6 +1770,228 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
     },
     naked: NO_EQUIPMENT_FALLBACK,
   },
+  great_olm: {
+    // Solo Chambers of Xeric Great Olm loadouts, adapted from
+    // https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies and
+    // https://oldschool.runescape.wiki/w/Great_Olm/Strategies: defaults to a 4-tick Sanguinesti
+    // staff setup for standard 3:0 Mage hand (range-7 Accurate drag from Pinky) + 4:1 Melee hand +
+    // Head phase, with Tumeken's shadow (12:0/8:1), Ayak, and Budget Trident loadouts also available.
+    max_sang_tbow: {
+      name: 'Max (Sang + DHL + Tbow)',
+      equipment: {
+        head: 21018, // Ancestral hat
+        cape: 21791, // Imbued saradomin cape
+        amulet: 12002, // Occult necklace
+        weapon: 22323, // Sanguinesti staff (one-handed, 4-tick, range 7 on Accurate)
+        shield: 27251, // Elidinis' ward (f)
+        body: 21021, // Ancestral robe top
+        legs: 21024, // Ancestral robe bottom
+        hands: 31106, // Confliction gauntlets
+        boots: 31097, // Avernic treads (max)
+        ring: 28307, // Ultor ring
+      },
+      inventory: parseInventoryFromSetup([
+        { id: 22978 }, // Dragon hunter lance
+        { id: 30779 }, // Radiant oathplate chest
+        { id: 21295 }, // Infernal cape
+        { id: 20997 }, // Twisted bow (two-handed)
+        { id: 12954 }, // Dragon defender
+        { id: 30781 }, // Radiant oathplate legs
+        { id: 29804 }, // Amulet of rancour (s)
+        null, // Free: offhand lands here when equipping Twisted bow or Elder maul
+        { id: 22981 }, // Ferocious gloves
+        { id: 21003 }, // Elder maul (two-handed)
+        { id: 28951 }, // Dizana's quiver
+        { id: 27238 }, // Masori body (f)
+        { id: 33639 }, // Necklace of rupture
+        { id: 26235 }, // Zaryte vambraces
+        { id: 27241 }, // Masori chaps (f)
+        { id: 20996 }, // Overload (+)(4)
+        { id: 31638 }, // Extended stamina potion(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 10925 }, // Sanfew serum(4)
+        { id: 27281 }, // Divine rune pouch
+      ]),
+      supplies: {
+        equippedAmmo: { id: 33595 }, // Seeking dragon arrow
+        quiverAmmo: { id: 33595 }, // Seeking dragon arrow in Dizana's quiver
+        runePouch: ARCEUUS_DIVINE_RUNE_POUCH,
+        blowpipe: null,
+        selectedSpell: null,
+        spellbook: 'arceuus',
+      },
+    },
+    max_shadow_tbow: {
+      name: 'Max (Shadow + DHL + Tbow)',
+      equipment: {
+        head: 21018, // Ancestral hat
+        cape: 21791, // Imbued saradomin cape
+        amulet: 12002, // Occult necklace
+        weapon: 27275, // Tumeken's shadow (two-handed)
+        body: 21021, // Ancestral robe top
+        legs: 21024, // Ancestral robe bottom
+        hands: 31106, // Confliction gauntlets
+        boots: 31097, // Avernic treads (max)
+        ring: 28307, // Ultor ring
+      },
+      inventory: parseInventoryFromSetup([
+        { id: 22978 }, // Dragon hunter lance
+        { id: 30779 }, // Radiant oathplate chest
+        { id: 21295 }, // Infernal cape
+        { id: 20997 }, // Twisted bow
+        { id: 12954 }, // Dragon defender
+        { id: 30781 }, // Radiant oathplate legs
+        { id: 29804 }, // Amulet of rancour (s)
+        { id: 27238 }, // Masori body (f)
+        { id: 22981 }, // Ferocious gloves
+        { id: 21003 }, // Elder maul
+        { id: 28951 }, // Dizana's quiver
+        { id: 27241 }, // Masori chaps (f)
+        { id: 33639 }, // Necklace of rupture
+        { id: 26235 }, // Zaryte vambraces
+        { id: 20996 }, // Overload (+)(4)
+        { id: 31638 }, // Extended stamina potion(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 10925 }, // Sanfew serum(4)
+        { id: 27281 }, // Divine rune pouch
+      ]),
+      supplies: {
+        equippedAmmo: { id: 33595 }, // Seeking dragon arrow
+        quiverAmmo: { id: 33595 }, // Seeking dragon arrow in Dizana's quiver
+        runePouch: ARCEUUS_DIVINE_RUNE_POUCH,
+        blowpipe: null,
+        selectedSpell: null,
+        spellbook: 'arceuus',
+      },
+    },
+    standard_dhl_ayak: {
+      name: 'Standard (Ayak + DHL + Bowfa)',
+      equipment: {
+        head: 24271, // Neitiznot faceguard
+        cape: 21791, // Imbued saradomin cape
+        amulet: 12002, // Occult necklace
+        weapon: 31113, // Eye of Ayak (one-handed)
+        shield: 27251, // Elidinis' ward (f)
+        body: 26243, // Virtus robe top
+        legs: 26245, // Virtus robe bottom
+        hands: 7462, // Barrows gloves
+        boots: 13239, // Primordial boots
+        ring: 28307, // Ultor ring
+      },
+      inventory: parseInventoryFromSetup([
+        { id: 22978 }, // Dragon hunter lance
+        { id: 11832 }, // Bandos chestplate
+        { id: 25865 }, // Bow of Faerdhinen (two-handed)
+        null, // Free: offhand lands here when equipping Bowfa or DWH
+        { id: 12954 }, // Dragon defender
+        { id: 11834 }, // Bandos tassets
+        { id: 23975 }, // Crystal body
+        { id: 13576 }, // Dragon warhammer
+        { id: 21295 }, // Infernal cape
+        { id: 24780 }, // Amulet of blood fury
+        { id: 23979 }, // Crystal legs
+        { id: 19547 }, // Necklace of anguish
+        { id: 23971 }, // Crystal helm
+        { id: 22109 }, // Ava's assembler
+        { id: 20996 }, // Overload (+)(4)
+        { id: 12625 }, // Stamina potion(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 10925 }, // Sanfew serum(4)
+        { id: 27281 }, // Divine rune pouch
+      ]),
+      supplies: {
+        equippedAmmo: { id: 22947 }, // Rada's blessing 4
+        quiverAmmo: null,
+        runePouch: ARCEUUS_DIVINE_RUNE_POUCH,
+        blowpipe: null,
+        selectedSpell: null,
+        spellbook: 'arceuus',
+      },
+    },
+    budget_trident_rcb: {
+      name: 'Budget (Trident + Tentacle + RCB)',
+      equipment: {
+        head: 4753, // Verac's helm
+        cape: 21791, // Imbued saradomin cape
+        amulet: 6585, // Amulet of fury
+        weapon: 12899, // Trident of the Swamp
+        shield: 23991, // Crystal shield
+        body: 4712, // Ahrim's robetop
+        legs: 4714, // Ahrim's robeskirt
+        hands: 7462, // Barrows gloves
+        boots: 11840, // Dragon boots
+        ring: 26764, // Ring of the gods (i)
+      },
+      inventory: parseInventoryFromSetup([
+        { id: 12006 }, // Abyssal tentacle
+        { id: 11832 }, // Bandos chestplate
+        { id: 9185 }, // Rune crossbow
+        { id: 13576 }, // Dragon warhammer
+        { id: 12954 }, // Dragon defender
+        { id: 11834 }, // Bandos tassets
+        { id: 12492 }, // Ancient d'hide body
+        { id: 12494 }, // Ancient chaps
+        { id: 6570 }, // Fire cape
+        { id: 22109 }, // Ava's assembler
+        { id: 12002 }, // Occult necklace
+        { id: 9243 }, // Diamond bolts (e)
+        { id: 20996 }, // Overload (+)(4)
+        { id: 12625 }, // Stamina potion(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 6685 }, // Saradomin brew(4)
+        { id: 10925 }, // Sanfew serum(4)
+        { id: 12791 }, // Rune pouch
+      ]),
+      supplies: {
+        equippedAmmo: { id: 9242 }, // Ruby bolts (e)
+        quiverAmmo: null,
+        runePouch: {
+          kind: 'standard',
+          slots: [{ id: RUNE.blood }, { id: RUNE.soul }, { id: RUNE.death }],
+        },
+        blowpipe: null,
+        selectedSpell: null,
+        spellbook: 'arceuus',
+      },
+    },
+    naked: NO_EQUIPMENT_FALLBACK,
+  },
 };
 
 // Adapted from the Duke strategy's recommended Melee gear table and its Oathplate

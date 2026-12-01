@@ -12,6 +12,7 @@ import { VENOM_THRESHOLD } from '../../core/poison';
 import type { EngineAction, SimulationEngine } from '../../core/SimulationEngine';
 import { ARDER_MUSCA_POISON_ITEM_ID } from '../../data/itemIds';
 import { DUKE_NPC_ID, WARDEN_ID } from '../../npcs/duke/duke';
+import { OLM_LEFT_CLAW_ACTOR_ID } from '../../npcs/olm/constants';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
 import { DUKE_START_PHASE_KEY } from '../../types/duke';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
@@ -284,6 +285,7 @@ function currentEncounterVersion(scenario: Scenario): number {
 
 const BOW_OF_FAERDHINEN = 25865;
 const GHRAZI_RAPIER = 22324;
+const DRAGON_HUNTER_LANCE = 22978;
 const TUMEKENS_SHADOW = 27275;
 const SARADOMIN_GODSWORD = 11806;
 const SUPER_RESTORE_4 = 3024;
@@ -699,6 +701,35 @@ const SCENARIOS: readonly Scenario[] = [
         taken(run).some((hit) => hit.source === 'Venom' && hit.effectiveDamage > 0),
         'venom ticked',
       ).toBe(true);
+    },
+  },
+  {
+    // Attacks Left Claw from Thumb, crosses to LHS to turn Olm's head, eats, and moves to Pinky.
+    id: 'great_olm/opening-and-turn',
+    kind: 'great_olm',
+    mechanics: { olmSide: 'east', olmStartPhase: '1', olmAttacks: true, olmSpecials: true },
+    seeds: { encounterSeed: 0x0110 },
+    combatSeed: 0x0111,
+    startPosition: [37, 41],
+    equipment: { weapon: DRAGON_HUNTER_LANCE },
+    inventory: [ANGLERFISH, ANGLERFISH],
+    ticks: 40,
+    script: {
+      1: { actions: [protect(PrayerType.ProtectMagic), attack(OLM_LEFT_CLAW_ACTOR_ID)] },
+      12: { walk: [37, 45] },
+      16: { actions: [attack(OLM_LEFT_CLAW_ACTOR_ID)] },
+      24: { actions: [use(0)] },
+      28: { walk: [37, 38] },
+      33: { actions: [attack(OLM_LEFT_CLAW_ACTOR_ID)] },
+    },
+    verify(run) {
+      expectExchange(run, OLM_LEFT_CLAW_ACTOR_ID);
+      const headDirections = new Set(
+        run.states.map((state) => (state.encounter.kind === 'great_olm' ? state.encounter.state.headDirection : null)),
+      );
+      expect(headDirections.size, 'Olm turned its head during the run').toBeGreaterThan(1);
+      expect(last(run).inventory[0]).toBeNull();
+      expect(run.states.map((state) => state.playerPosition.join(','))).toContain('37,45');
     },
   },
 ];
