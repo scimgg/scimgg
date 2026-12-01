@@ -18,9 +18,11 @@ import { DUKE_KIND } from '../../catalog';
 import { reconstructReplayPrefix } from '../../simulationEngineFactory';
 import { SLUG_TO_KIND } from '../../slugs';
 import { ORB_LANE, START_TILE, VENTS } from '../arena';
+import { DUKE_AWAKE_EYE_LOC_IDS, DUKE_DEAD_EYE_LOC_IDS, DUKE_SPOT_ANIMS } from '../constants';
 import { BILE_HP, DUKE_CONTROLS, dukeStartHp, ENRAGE_HP } from '../controls';
 import { DukeEncounter } from '../DukeEncounter';
 import { DUKE_RENDER_CONFIG } from '../renderConfig';
+import { DukeSceneObjectController } from '../sceneObjects';
 import {
   DUKE_BILE_CAST_RUN_CAPTURE,
   DUKE_BILE_MELEE_CAPTURES,
@@ -37,10 +39,12 @@ import {
   DUKE_ENRAGED_MAGIC_CAPTURE,
   DUKE_ENRAGED_MAGIC_TO_MELEE_CAPTURE,
   DUKE_FAILED_GAZE_CAPTURE,
-  DUKE_HIT_SOUND_CAPTURES,
+  DUKE_GAS_DAMAGE_CAPTURE,
+  DUKE_HIT_CUE_CAPTURE,
   DUKE_ORB_ACTIVATION_CAPTURE,
   DUKE_ORB_CONTACT_CAPTURE,
   DUKE_ORB_DAMAGE_CAPTURE,
+  DUKE_ORB_WARNING_CAPTURE,
   DUKE_PHASE_VOLLEY_CAPTURES,
   DUKE_POISON_FEED_CAPTURE,
   DUKE_PROTECTED_CHIP_CAPTURE,
@@ -112,8 +116,25 @@ function advanceThroughFlareLaunches(engine: SimulationEngine, endTick: number):
   return launches;
 }
 
+/** The door-eye LOCs Duke's scene controller draws for the engine's current snapshot. */
+function eyeLocIds(engine: SimulationEngine): Set<number | undefined> {
+  const tick = engine.currentTick;
+  const specs = new DukeSceneObjectController().update({
+    state: engine.getState(),
+    currentTick: tick,
+    interpolatedTick: tick,
+    terrainHeights: null,
+  });
+  return new Set(specs.filter(({ id }) => id.startsWith('duke-door-eye-')).map(({ data }) => data?.locId));
+}
+
 function mockCombatRolls(engine: SimulationEngine) {
   return vi.spyOn(engine as unknown as { combatRandom: () => number }, 'combatRandom');
+}
+
+/** Off the melee lane Duke picks either basic at random. Pin the pick to test one of them. */
+function pinOffRowAttack(engine: SimulationEngine, clip: 'magic' | 'slam'): void {
+  (engine['encounter'] as unknown as { offRowRandom: () => number }).offRowRandom = () => (clip === 'slam' ? 0 : 0.999);
 }
 
 // HP thresholds and relative timing from https://oldschool.runescape.wiki/w/Duke_Sucellus/Strategies#Awakened_mode
@@ -192,13 +213,36 @@ describe('Awakened Duke', () => {
     expect(duke.formulaStats).toMatchObject(expected);
   });
 
+  // The shatter rolls on impact; the bolt rolls on its windup.
   it.each([
-    { source: 'Slam', tile: [31, 51] as Coordinate, impactTick: 8, levels: { strength: 300 }, bonuses: { str: 0 } },
-    { source: 'Magic bolt', tile: START_TILE, impactTick: 10, levels: { magic: 300 }, bonuses: { magicStr: 0 } },
-  ])('uses the actor’s offensive stats for the $source damage cap', ({ source, tile, impactTick, levels, bonuses }) => {
+    {
+      source: 'Slam',
+      tile: [31, 51] as Coordinate,
+      rollTick: 8,
+      impactTick: 8,
+      levels: { strength: 300 },
+      bonuses: { str: 0 },
+    },
+    {
+      source: 'Magic bolt',
+      tile: START_TILE,
+      rollTick: 6,
+      impactTick: 10,
+      levels: { magic: 300 },
+      bonuses: { magicStr: 0 },
+    },
+  ])('uses the actor’s offensive stats for the $source damage cap', ({
+    source,
+    tile,
+    rollTick,
+    impactTick,
+    levels,
+    bonuses,
+  }) => {
     const engine = createDukeRun();
+    pinOffRowAttack(engine, 'magic');
     startAwakeDukeOpening(engine);
-    advanceTo(engine, impactTick - 1, tile);
+    advanceTo(engine, rollTick - 1, tile);
     const duke = engine['worldState'].getNpc(WARDEN_ID)!;
     const stats = duke.formulaStats!;
     duke.formulaStats = {
@@ -214,6 +258,7 @@ describe('Awakened Duke', () => {
     } finally {
       roll.mockRestore();
     }
+    advanceTo(engine, impactTick, tile);
     expect(engine.getDamageHistory()).toContainEqual(
       expect.objectContaining({ source, tick: impactTick, baseDamage: 31, effectiveDamage: 31 }),
     );
@@ -267,23 +312,23 @@ describe('Awakened Duke', () => {
     expect(second.chances[1]).toBe(second.chances[0]);
   });
 
-  it.each(DUKE_HIT_SOUND_CAPTURES)('plays $hitSounds Duke hit cues for the Scythe swing on capture tick $tick', ({
-    firstHitBlocked,
-    hitSounds,
-  }) => {
+  // As on all 299 awake ticks with a Duke splat in the server dumps (DUKE_HIT_CUE_CAPTURE).
+  it.each([
+    { splats: 'three zeros', firstRoll: 0.999, laterRolls: 0.999, landed: [false, false, false] },
+    { splats: 'a zero and two hits', firstRoll: 0.999, laterRolls: 0, landed: [false, true, true] },
+    { splats: 'three hits', firstRoll: 0, laterRolls: 0, landed: [true, true, true] },
+  ])('plays one Duke hit cue for a Scythe swing of $splats', ({ firstRoll, laterRolls, landed }) => {
     const engine = createDukeRun();
     engine.setEquipment({ weapon: 22325 }); // Scythe of vitur
-    const random = mockCombatRolls(engine)
-      .mockReturnValueOnce(firstHitBlocked ? 0.999 : 0)
-      .mockReturnValue(0);
+    const random = mockCombatRolls(engine).mockReturnValueOnce(firstRoll).mockReturnValue(laterRolls);
     try {
       startAwakeDukeOpening(engine);
       advanceTo(engine, 2, [31, 51]);
       const hits = engine.getState().damageHistory.filter(({ targetId }) => targetId === WARDEN_ID);
-      expect(hits).toHaveLength(3);
-      expect(hits[0].effectiveDamage === 0).toBe(firstHitBlocked);
-      expect(hits.slice(1).every(({ effectiveDamage }) => effectiveDamage > 0)).toBe(true);
-      expect(audioCues(engine).filter((event) => 'cue' in event && event.cue === 'dukeHit')).toHaveLength(hitSounds);
+      expect(hits.map(({ effectiveDamage }) => effectiveDamage > 0)).toEqual(landed);
+      expect(audioCues(engine).filter((event) => 'cue' in event && event.cue === 'dukeHit')).toHaveLength(
+        DUKE_HIT_CUE_CAPTURE.cues,
+      );
     } finally {
       random.mockRestore();
     }
@@ -442,7 +487,15 @@ describe('Awakened Duke', () => {
     engine.reset();
     expect(engine.getState().npcs[0].hp).toBe(440);
     expect(engine.getState().npcs[0].npcTypeId).toBe(DUKE_NPC_ID);
-    expect(snapshot(engine).visuals).toEqual({ hazards: [], orbTile: null });
+    // The retry opens clean but for the first orb's warning, which plays from the phase start.
+    const { orbWarnings, ...visuals } = snapshot(engine).visuals;
+    expect(visuals).toEqual({ hazards: [], orbTile: null });
+    expect(orbWarnings).toHaveLength(1);
+    expect(orbWarnings?.[0]?.tick).toBe(0);
+    expect([
+      [ORB_LANE.west, ORB_LANE.y],
+      [ORB_LANE.east, ORB_LANE.y],
+    ]).toContainEqual(orbWarnings?.[0]?.tile);
   });
 
   it('jumps to each HP breakpoint in the current attempt', () => {
@@ -485,7 +538,7 @@ describe('Awakened Duke', () => {
     expect(advanceThroughFlareLaunches(engine, relativeTick(flareTicks[3]))).toEqual(flareTicks.map(relativeTick));
     advanceTo(engine, relativeTick(flareTicks[3]) + 4);
     if (bileTick !== null) {
-      expect(snapshot(engine).visuals.pose).toEqual({ clip: 'bile', startTick: relativeTick(bileTick) });
+      expect(snapshot(engine).visuals.pose).toMatchObject({ clip: 'bile', startTick: relativeTick(bileTick) });
     } else {
       expect(snapshot(engine).state.bileTicksRemaining).toBe(0);
     }
@@ -657,6 +710,8 @@ describe('Awakened Duke', () => {
     clip,
   }) => {
     const engine = startOpeningAtHp(phase, false);
+    // With magic pinned off the lane, either tile would select a different clip from the other.
+    pinOffRowAttack(engine, 'magic');
     startAwakeDukeOpening(engine);
     advanceTo(engine, 5, beforeMove);
     expect(engine.getState().playerPosition).toEqual(beforeMove);
@@ -750,22 +805,24 @@ describe('Awakened Duke', () => {
   it('uses the captured magic animation and arrival timing during enrage', () => {
     const { windupTick, nextWindupTick, arrivalCycle } = DUKE_ENRAGED_MAGIC_CAPTURE;
     const engine = startOpeningAtHp('enrage');
+    pinOffRowAttack(engine, 'magic');
     startAwakeDukeOpening(engine);
     const simWindup = 6;
     const arrivalTick = simWindup + arrivalCycle / 30;
     const nextAttackTick = simWindup + nextWindupTick - windupTick;
     const outsideMelee: Coordinate = [31, 46];
-    advanceTo(engine, simWindup, outsideMelee);
-    expect(snapshot(engine).visuals.pose).toEqual({ clip: 'magic', startTick: simWindup });
-    expect(snapshot(engine).visuals.hazards).toContainEqual(
-      expect.objectContaining({ kind: 'magic', windupTick: simWindup, impactTick: arrivalTick }),
-    );
-    expect(audioCues(engine)).toContainEqual(expect.objectContaining({ cue: 'magicLaunch', tick: simWindup }));
-    advanceTo(engine, arrivalTick - 1, outsideMelee);
-    expect(received(engine, 'Magic bolt')).toBe(false);
-
+    advanceTo(engine, simWindup - 1, outsideMelee);
     const random = mockCombatRolls(engine).mockReturnValueOnce(0).mockReturnValueOnce(0.5);
     try {
+      advanceTo(engine, simWindup, outsideMelee);
+      expect(snapshot(engine).visuals.pose).toEqual({ clip: 'magic', startTick: simWindup });
+      expect(snapshot(engine).visuals.hazards).toContainEqual(
+        expect.objectContaining({ kind: 'magic', windupTick: simWindup, impactTick: arrivalTick }),
+      );
+      expect(audioCues(engine)).toContainEqual(expect.objectContaining({ cue: 'magicLaunch', tick: simWindup }));
+      advanceTo(engine, arrivalTick - 1, outsideMelee);
+      expect(received(engine, 'Magic bolt')).toBe(false);
+
       advanceTo(engine, arrivalTick, outsideMelee);
       expect(engine.getState().damageHistory).toContainEqual(
         expect.objectContaining({ source: 'Magic bolt', tick: arrivalTick }),
@@ -780,16 +837,17 @@ describe('Awakened Duke', () => {
   it('lands the enraged bolt before the same-tick icicles when the player returns to melee range', () => {
     const { windupTick, nextWindupTick, castFrom, followUpFrom } = DUKE_ENRAGED_MAGIC_TO_MELEE_CAPTURE;
     const engine = startOpeningAtHp('enrage');
+    pinOffRowAttack(engine, 'magic');
     startAwakeDukeOpening(engine);
     const simWindup = 6;
     const simFollowUp = simWindup + nextWindupTick - windupTick;
-    advanceTo(engine, simWindup, castFrom);
-    expect(snapshot(engine).visuals.pose).toEqual({ clip: 'magic', startTick: simWindup });
-    advanceTo(engine, simFollowUp - 1, followUpFrom);
-    expect(received(engine, 'Magic bolt')).toBe(false);
-
     const random = mockCombatRolls(engine).mockReturnValue(0.25);
     try {
+      advanceTo(engine, simWindup, castFrom);
+      expect(snapshot(engine).visuals.pose).toEqual({ clip: 'magic', startTick: simWindup });
+      advanceTo(engine, simFollowUp - 1, followUpFrom);
+      expect(received(engine, 'Magic bolt')).toBe(false);
+
       advanceTo(engine, simFollowUp, followUpFrom);
       const hits = engine
         .getDamageHistory()
@@ -810,6 +868,7 @@ describe('Awakened Duke', () => {
       combatRandom: () => 0.25,
       startHp: 4,
     });
+    pinOffRowAttack(engine, 'magic');
     const simWindup = 4;
     const arrival = simWindup + nextWindupTick - windupTick;
     advanceTo(engine, simWindup, castFrom);
@@ -825,6 +884,7 @@ describe('Awakened Duke', () => {
       combatRandom: () => 0.25,
       startHp: 74,
     });
+    pinOffRowAttack(engine, 'magic');
     for (let tick = 1; tick <= 25; tick++) engine.advanceTick([31, 44]);
     expect(engine.currentTick).toBe(25);
     const deathTick = engine.getDamageHistory().filter(({ tick, targetId }) => tick === 25 && targetId === 'player');
@@ -839,24 +899,26 @@ describe('Awakened Duke', () => {
     { prayer: null, roll: 0.999, expected: 71 },
     { prayer: PrayerType.ProtectMagic, roll: 0.999, expected: 36 },
     { prayer: PrayerType.ProtectMagic, roll: 0, expected: 0 },
-  ])('resolves the bolt on impact with $prayer active and $expected damage', ({ prayer, roll, expected }) => {
+  ])('rolls the bolt at launch and judges $prayer on impact for $expected damage', ({ prayer, roll, expected }) => {
     const engine = createDukeRun('opening', false);
+    pinOffRowAttack(engine, 'magic');
     startAwakeDukeOpening(engine);
     const hpBefore = engine.getState().stats.hitpoints.current;
-    advanceTo(engine, 6, START_TILE);
-    expect(snapshot(engine).visuals.hazards).toEqual([
-      { kind: 'magic', tiles: [START_TILE], windupTick: 6, impactTick: 10, expiresTick: 11 },
-    ]);
-    expect(audioCues(engine)).toContainEqual(expect.objectContaining({ cue: 'magicLaunch' }));
-    const meleeTile: Coordinate = [31, 51];
-    advanceTo(engine, 9, meleeTile);
-    expect(engine.getState().stats.hitpoints.current).toBe(hpBefore);
-    expect(received(engine, 'Magic bolt')).toBe(false);
-    expect(snapshot(engine).state.perfectKillEligible).toBe(true);
-    if (prayer) engine.queueProtectionPrayer(prayer);
-
+    advanceTo(engine, 5, START_TILE);
     const random = mockCombatRolls(engine).mockReturnValueOnce(0).mockReturnValueOnce(roll);
     try {
+      advanceTo(engine, 6, START_TILE);
+      expect(snapshot(engine).visuals.hazards).toEqual([
+        { kind: 'magic', tiles: [START_TILE], windupTick: 6, impactTick: 10, expiresTick: 11 },
+      ]);
+      expect(audioCues(engine)).toContainEqual(expect.objectContaining({ cue: 'magicLaunch' }));
+      const meleeTile: Coordinate = [31, 51];
+      advanceTo(engine, 9, meleeTile);
+      expect(engine.getState().stats.hitpoints.current).toBe(hpBefore);
+      expect(received(engine, 'Magic bolt')).toBe(false);
+      expect(snapshot(engine).state.perfectKillEligible).toBe(true);
+      if (prayer) engine.queueProtectionPrayer(prayer);
+
       advanceTo(engine, 10, START_TILE);
       expect(engine.getState().stats.hitpoints.current).toBe(hpBefore - expected);
       expect(engine.getState().damageHistory).toContainEqual(
@@ -883,11 +945,16 @@ describe('Awakened Duke', () => {
   it('caps a bolt at the player’s HP before Elysian mitigation on the arrival tick', () => {
     const engine = createDukeRun('opening', false);
     engine.setEquipment({ shield: ELYSIAN_SPIRIT_SHIELD_ID });
+    pinOffRowAttack(engine, 'magic');
     startAwakeDukeOpening(engine);
+    advanceTo(engine, 5);
+    const random = mockCombatRolls(engine);
+    // Accurate with maximum damage at launch.
+    random.mockReturnValueOnce(0).mockReturnValueOnce(0.999);
     advanceTo(engine, 9);
     engine['worldState'].getPlayer()!.vitals.hp = 20;
-    // Accurate, maximum damage, Elysian proc.
-    mockCombatRolls(engine).mockReturnValueOnce(0).mockReturnValueOnce(0.999).mockReturnValueOnce(0);
+    // Elysian proc on arrival.
+    random.mockReturnValueOnce(0);
     advanceTo(engine, 10);
     expect(engine.getDamageHistory()).toContainEqual(
       expect.objectContaining({ source: 'Magic bolt', tick: 10, baseDamage: 71, effectiveDamage: 15 }),
@@ -898,8 +965,9 @@ describe('Awakened Duke', () => {
   // Capture tick 128: block hitsplat without the 2435 spot or the 7197 sound.
   it('blocks an inaccurate bolt at arrival without spoiling a perfect kill', () => {
     const engine = createDukeRun();
+    pinOffRowAttack(engine, 'magic');
     startAwakeDukeOpening(engine);
-    advanceTo(engine, 9);
+    advanceTo(engine, 5);
     mockCombatRolls(engine).mockReturnValueOnce(0.999);
     advanceTo(engine, 10);
     expect(engine.getState().damageHistory).toContainEqual(
@@ -916,12 +984,107 @@ describe('Awakened Duke', () => {
     expect(snapshot(engine).state.perfectKillEligible).toBe(true);
   });
 
-  it('uses magic behind a rear pillar outside melee range', () => {
+  // The game sends graphic 2435 and the block animation on the windup tick, delayed to the arrival.
+  it.each([
+    { launchDefence: 0, flightDefence: 10_000, expected: 36 },
+    { launchDefence: 10_000, flightDefence: 0, expected: 0 },
+  ])('keeps the launch roll ($expected) when Magic Defence changes mid-flight', ({
+    launchDefence,
+    flightDefence,
+    expected,
+  }) => {
     const engine = createDukeRun();
+    pinOffRowAttack(engine, 'magic');
+    const player = engine['worldState'].getPlayer()!;
+    const setMagicDefence = (defenceMagic: number) => {
+      player.equipmentStats = { ...player.equipmentStats, defenceMagic };
+    };
     startAwakeDukeOpening(engine);
-    advanceTo(engine, 6, [27, 47]);
-    expect(engine.getState().playerPosition).toEqual([27, 47]);
-    expect(snapshot(engine).visuals.pose).toEqual({ clip: 'magic', startTick: 6 });
+    advanceTo(engine, 5);
+    setMagicDefence(launchDefence);
+    // 0.5 hits the bare player and misses the armoured one, and rolls 36 of 0–71.
+    const random = mockCombatRolls(engine).mockReturnValue(0.5);
+    try {
+      advanceTo(engine, 6);
+      expect(snapshot(engine).visuals.pose).toEqual({ clip: 'magic', startTick: 6 });
+      setMagicDefence(flightDefence);
+      advanceTo(engine, 10);
+    } finally {
+      random.mockRestore();
+    }
+    expect(engine.getDamageHistory().filter(({ source }) => source === 'Magic bolt')).toEqual([
+      expect.objectContaining({ tick: 10, baseDamage: expected, effectiveDamage: expected }),
+    ]);
+    expect(snapshot(engine).visuals.hazards).toContainEqual(
+      expect.objectContaining({ kind: 'magic', missed: expected === 0 }),
+    );
+  });
+
+  // 18 of the 55 off-row basics across the Awakened recordings and captures were melee.
+  it('picks melee for about a third of off-row basics, reproducibly from the Duke seed', () => {
+    const rearPillar: Coordinate = [27, 47];
+    const firstBasic = (seed: number) => {
+      const engine = createDukeRun('enrage', true, seed);
+      advanceTo(engine, 4, rearPillar);
+      return snapshot(engine).visuals.pose?.clip;
+    };
+    const seeds = Array.from({ length: 200 }, (_, seed) => seed);
+    const clips = seeds.map(firstBasic);
+    expect(new Set(clips)).toEqual(new Set(['slam', 'magic']));
+    // 18/55 of 200 is 65.5, with a standard deviation of 6.6.
+    const melee = clips.filter((clip) => clip === 'slam').length;
+    expect(melee).toBeGreaterThan(40);
+    expect(melee).toBeLessThan(91);
+
+    const engine = createDukeRun('enrage', true, 5);
+    const runConfig = engine.getRunConfig();
+    const basics = () => {
+      const picks: string[] = [];
+      for (let tick = 1; tick <= 40; tick++) {
+        advanceTo(engine, tick, rearPillar);
+        const pose = snapshot(engine).visuals.pose;
+        if (pose?.startTick === tick && (pose.clip === 'slam' || pose.clip === 'magic')) picks.push(pose.clip);
+      }
+      return picks;
+    };
+    const recorded = basics();
+    expect(recorded).toContain('slam');
+    expect(recorded).toContain('magic');
+    engine.reset(undefined, runConfig);
+    expect(basics()).toEqual(recorded);
+  });
+
+  // Four captured off-row melees dealt neither chip nor shatter
+  // (duke-awakened-packet-data-2.txt:12430, :14574 and :16765).
+  it.each([
+    { reentry: null, slam: false },
+    { reentry: [31, 51] as Coordinate, slam: true },
+  ])('chips no one on an off-row melee, whose shatter hits only the front row (re-entry $reentry)', ({
+    reentry,
+    slam,
+  }) => {
+    const engine = createDukeRun('opening', false);
+    pinOffRowAttack(engine, 'slam');
+    startAwakeDukeOpening(engine);
+    advanceTo(engine, 6, START_TILE);
+    expect(snapshot(engine).visuals.pose).toEqual({ clip: 'slam', startTick: 6 });
+    expect(snapshot(engine).visuals.hazards).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'spikes', impactTick: 6 }),
+        expect.objectContaining({ kind: 'slam', impactTick: 8 }),
+      ]),
+    );
+    expect(audioCues(engine)).toContainEqual(expect.objectContaining({ cue: 'slamWindup', tick: 6 }));
+    expect(engine.getLastTickEvents()).toContainEqual(
+      expect.objectContaining({
+        type: 'encounter_visual',
+        graphics: expect.arrayContaining([expect.objectContaining({ spotAnimId: 2439 })]),
+      }),
+    );
+    advanceTo(engine, 7, reentry ?? START_TILE);
+    advanceTo(engine, 9, reentry ?? START_TILE);
+    expect(received(engine, 'Icicles')).toBe(false);
+    expect(received(engine, 'Slam')).toBe(slam);
   });
 
   it('leaves two tiles between vents across each row and three between each pair of pillars', () => {
@@ -961,7 +1124,7 @@ describe('Awakened Duke', () => {
     advanceTo(engine, 35, [x, y]);
     expect(engine.getState().playerPosition).toEqual([x, y]);
     expect(received(engine, 'Freezing Gaze')).toBe(false);
-    expect(audioCues(engine)).toContainEqual(expect.objectContaining({ cue: 'gaze', tick: 35 }));
+    expect(audioCues(engine)).toContainEqual(expect.objectContaining({ cue: 'gazeAvoided', tick: 35 }));
     expect(engine.getLastTickEvents()).toContainEqual(
       expect.objectContaining({
         type: 'game_message',
@@ -1018,6 +1181,9 @@ describe('Awakened Duke', () => {
         segments: [{ text: "You failed to avoid Duke Sucellus' gaze." }],
       }),
     );
+    // The avoided-Gaze sound does not play; no capture records what a failure sounds like.
+    expect(audioCues(engine)).toContainEqual(expect.objectContaining({ cue: 'gazeFailed', tick: simCheck }));
+    expect(audioCues(engine)).not.toContainEqual(expect.objectContaining({ cue: 'gazeAvoided' }));
     expect(received(engine, 'Freezing Gaze')).toBe(false);
 
     const random = mockCombatRolls(engine).mockReturnValue(0.999);
@@ -1054,6 +1220,25 @@ describe('Awakened Duke', () => {
     expect(
       snapshot(engine).visuals.hazards.some(({ kind, windupTick }) => kind === 'vent' && windupTick === launch),
     ).toBe(false);
+  });
+
+  it.each([
+    { roll: 0, expected: DUKE_GAS_DAMAGE_CAPTURE.min },
+    { roll: 0.999, expected: DUKE_GAS_DAMAGE_CAPTURE.max },
+  ])('rolls a gas pulse of $expected for a roll of $roll', ({ roll, expected }) => {
+    const engine = createDukeRun();
+    engine.applyAction({ type: 'applyBossHpPreset', hp: ENRAGE_HP });
+    const firstPulse = 16 + DUKE_VENT_PULSE_CAPTURES[1].pulses[0];
+    advanceTo(engine, firstPulse - 1);
+    const random = mockCombatRolls(engine).mockReturnValue(roll);
+    try {
+      advanceTo(engine, firstPulse);
+    } finally {
+      random.mockRestore();
+    }
+    expect(engine.getDamageHistory().filter(({ source }) => source === 'Gas flare')).toEqual([
+      expect.objectContaining({ tick: firstPulse, baseDamage: expected, effectiveDamage: expected }),
+    ]);
   });
 
   it.each([
@@ -1112,6 +1297,7 @@ describe('Awakened Duke', () => {
     flareImpacts,
   }) => {
     const engine = startOpeningAtHp(phase);
+    pinOffRowAttack(engine, 'magic');
     startAwakeDukeOpening(engine);
     advanceTo(engine, lastFlareTick);
     const flares = snapshot(engine).visuals.hazards.filter((hazard) => hazard.kind === 'vent');
@@ -1122,9 +1308,11 @@ describe('Awakened Duke', () => {
       expect(audioCues(engine)).not.toContainEqual(expect.objectContaining({ cue: 'bile' }));
       expect(snapshot(engine).state.bileTicksRemaining).toBe(0);
     }
+    // Duke spits at the player's tile before this tick's step: the flight time depends on it.
+    const castTile = [...engine.getState().playerPosition];
     advanceTo(engine, bileTick);
     expect(audioCues(engine)).toContainEqual(expect.objectContaining({ cue: 'bile', tick: bileTick }));
-    expect(snapshot(engine).visuals.pose).toEqual({ clip: 'bile', startTick: bileTick });
+    expect(snapshot(engine).visuals.pose).toEqual({ clip: 'bile', startTick: bileTick, target: castTile });
     expect(snapshot(engine).state.bileTicksRemaining).toBe(15);
     expect(snapshot(engine).visuals.hazards.some((hazard) => hazard.kind === 'bile')).toBe(false);
     advanceTo(engine, bileTick + 1, [31, 49]);
@@ -1140,7 +1328,7 @@ describe('Awakened Duke', () => {
       advanceTo(engine, tick, [31, START_TILE[1] - (tick - bileTick)]);
     }
     expect(received(engine, 'Bile pool')).toBe(false);
-    expect(snapshot(engine).visuals.pose).toEqual({ clip: 'bile', startTick: bileTick });
+    expect(snapshot(engine).visuals.pose).toMatchObject({ clip: 'bile', startTick: bileTick });
     advanceTo(engine, nextAttackTick, [31, 45]);
     expect(audioCues(engine)).toContainEqual(expect.objectContaining({ cue: 'magicLaunch', tick: nextAttackTick }));
   });
@@ -1162,7 +1350,7 @@ describe('Awakened Duke', () => {
         const tick = engine.currentTick + tickOffset;
         expect(engine.getState().playerPosition, `true tile at capture tick ${tick}`).toEqual(tile);
         if (tick === capture.warningTick) {
-          expect(snapshot(engine).visuals.pose).toEqual({ clip: 'bile', startTick: engine.currentTick });
+          expect(snapshot(engine).visuals.pose).toMatchObject({ clip: 'bile', startTick: engine.currentTick });
         }
       }
     } finally {
@@ -1355,6 +1543,20 @@ describe('Awakened Duke', () => {
     expect(snapshot(engine).visuals.hazards).not.toContainEqual(originalPool);
   });
 
+  // duke-awakened-packet-data-1(incomplete).txt:12908: pool contact shows hitsplat 65, the poison splat.
+  it('shows bile pool hits as poison splats', () => {
+    const engine = startOpeningAtHp('bile');
+    startAwakeDukeOpening(engine);
+    const cover: Coordinate = [27, 51];
+    for (let tick = 1; tick <= 65 && !received(engine, 'Bile pool'); tick++) advanceTo(engine, tick, cover);
+    const hit = engine.getDamageHistory().find(({ source }) => source === 'Bile pool');
+    expect(hit?.effectiveDamage).toBeGreaterThan(0);
+    expect(hit?.tick).toBe(engine.currentTick);
+    expect(
+      engine.getLastTickEvents().filter((event) => event.type === 'hitsplat_spawned' && event.targetId === 'player'),
+    ).toContainEqual(expect.objectContaining({ amount: hit?.effectiveDamage, hitsplatType: 'poison' }));
+  });
+
   it('applies the captured bile poison severity while still damaging a player with poison immunity', () => {
     const cover: Coordinate = [27, 51];
     const bare = startOpeningAtHp('bile');
@@ -1392,10 +1594,84 @@ describe('Awakened Duke', () => {
     advanceTo(engine, 9, front);
     expect(engine.getState().npcs[0].hp).toBe(hpAfterHit);
     const simSpawn = 9 + spawnTick - thresholdTick;
+    const spawnTile: Coordinate = [ORB_LANE.east, ORB_LANE.y];
+    // The warning graphic plays on the crossing tick, on the tile the orb will spawn on.
+    expect(spawnTick - thresholdTick).toBe(DUKE_ORB_WARNING_CAPTURE.leadTicks);
+    expect(snapshot(engine).visuals.orbWarnings).toEqual([{ tick: 9, tile: spawnTile }]);
     advanceTo(engine, simSpawn - 1);
     expect(snapshot(engine).visuals.orbTile).toBeNull();
     advanceTo(engine, simSpawn);
-    expect(snapshot(engine).visuals.orbTile).toEqual([ORB_LANE.east, ORB_LANE.y]);
+    expect(snapshot(engine).visuals.orbTile).toEqual(spawnTile);
+  });
+
+  it('shows graphic 382 on each orb spawn tile from three ticks before the orb', () => {
+    const { leadTicks, spotAnimId } = DUKE_ORB_WARNING_CAPTURE;
+    expect(DUKE_SPOT_ANIMS.orbWarning).toBe(spotAnimId);
+    const warnings = (engine: SimulationEngine) => snapshot(engine).visuals.orbWarnings ?? [];
+    // Seed 19 spawns west, west, west, then east on ticks 3, 15, 27 and 39.
+    const engine = createDukeRun('orbs', true, 19);
+    const spawns: Coordinate[] = [];
+    for (let tick = 1; tick <= 39; tick++) {
+      advanceTo(engine, tick, [31, 45]);
+      const orbTile = snapshot(engine).visuals.orbTile;
+      const spawned = audioCues(engine).some((event) => 'cue' in event && event.cue === 'orbSpawn');
+      if (spawned && orbTile) {
+        spawns.push(orbTile);
+        expect(warnings(engine)).toContainEqual({ tick: tick - leadTicks, tile: orbTile });
+      }
+      // Each warning lasts its cache sequence (193 client cycles) and none starts early.
+      for (const warning of warnings(engine)) {
+        expect(warning.tick).toBeLessThanOrEqual(tick);
+        expect(tick - warning.tick).toBeLessThan(7);
+      }
+    }
+    expect(spawns).toEqual([
+      [ORB_LANE.west, ORB_LANE.y],
+      [ORB_LANE.west, ORB_LANE.y],
+      [ORB_LANE.west, ORB_LANE.y],
+      [ORB_LANE.east, ORB_LANE.y],
+    ]);
+    // At tick 42 the warning for the orb at 39 is still playing and the next (tick 48) has not begun.
+    advanceTo(engine, 42, [31, 45]);
+    expect(warnings(engine).map(({ tick }) => tick)).toEqual([36]);
+  });
+
+  it('shows the first orb warning in the snapshot of the phase change itself', () => {
+    const west = [ORB_LANE.west, ORB_LANE.y];
+    // A run that starts in the orb phase: seed 19 sends its first orb from the west.
+    const started = createDukeRun('orbs', true, 19);
+    expect(snapshot(started).visuals).toMatchObject({ orbTile: null, orbWarnings: [{ tick: 0, tile: west }] });
+
+    // A jump mid-fight, before the next tick runs.
+    const jumped = createDukeRun('enrage', true, 19);
+    advanceTo(jumped, 5, [31, 45]);
+    expect(snapshot(jumped).visuals.orbWarnings).toEqual([{ tick: 0, tile: west }]);
+    advanceTo(jumped, 12, [31, 45]);
+    jumped.applyAction({ type: 'applyBossHpPreset', hp: DUKE_CONTROLS.bossHpPresets?.at(-1)?.hp ?? 0 });
+    expect(snapshot(jumped).visuals.orbWarnings).toEqual([expect.objectContaining({ tick: 12 })]);
+  });
+
+  // An unstarted run takes each setup edit at tick zero, and a replay applies only the last one.
+  it('draws the same orb sides however many tick-zero setup edits came before the first tick', () => {
+    const sides = (engine: SimulationEngine) => {
+      const spawns: number[] = [];
+      for (let tick = 1; tick <= 75; tick++) {
+        advanceTo(engine, tick, [31, 45]);
+        const orbTile = snapshot(engine).visuals.orbTile;
+        if (audioCues(engine).some((event) => 'cue' in event && event.cue === 'orbSpawn') && orbTile) {
+          spawns.push(orbTile[0]);
+        }
+      }
+      return spawns;
+    };
+    const edited = createDukeRun('opening', true, 19);
+    for (const phase of ['orbs', 'enrage', 'opening', 'orbs', 'enrage']) {
+      edited.setMechanicsConfig({ infiniteHealth: true, [DUKE_START_PHASE_KEY]: phase });
+    }
+    const expected = sides(createDukeRun('enrage', true, 19));
+    expect(expected).toHaveLength(7);
+    expect(new Set(expected).size).toBe(2);
+    expect(sides(edited)).toEqual(expected);
   });
 
   it.each([
@@ -1455,6 +1731,33 @@ describe('Awakened Duke', () => {
     }
   });
 
+  // duke-awakened-packet-data-2.txt:11079–11080: a westbound orb removed at (26, 51), 179 at (25, 51).
+  it('sounds the end of an uninterrupted sweep one tile past the lane, in either direction', () => {
+    const engine = createDukeRun('orbs', true, 19);
+    const { repeatInterval } = DUKE_WEST_ORB_CAPTURE;
+    const lane = ORB_LANE.east - ORB_LANE.west;
+    const sweeps = [
+      { spawnTick: 3, lastTile: [ORB_LANE.east, ORB_LANE.y], soundTile: [ORB_LANE.east + 1, ORB_LANE.y] },
+      {
+        spawnTick: 3 + 3 * repeatInterval,
+        lastTile: [ORB_LANE.west, ORB_LANE.y],
+        soundTile: [ORB_LANE.west - 1, ORB_LANE.y],
+      },
+    ];
+    for (const { spawnTick, lastTile, soundTile } of sweeps) {
+      advanceTo(engine, spawnTick + lane, [31, 45]);
+      expect(snapshot(engine).visuals.orbTile).toEqual(lastTile);
+      expect(audioCues(engine).filter((event) => 'cue' in event && event.cue === 'orbEnd')).toEqual([]);
+      advanceTo(engine, spawnTick + lane + 1, [31, 45]);
+      expect(snapshot(engine).visuals.orbTile).toBeNull();
+      expect(snapshot(engine).visuals.orbBursts).toContainEqual({ tick: spawnTick + lane + 1, tile: lastTile });
+      expect(audioCues(engine)).toContainEqual(
+        expect.objectContaining({ cue: 'orbEnd', tick: spawnTick + lane + 1, position: soundTile }),
+      );
+      expect(audioCues(engine)).not.toContainEqual(expect.objectContaining({ cue: 'orbHit' }));
+    }
+  });
+
   it('winds up again four ticks after a basic attack in enrage', () => {
     const engine = createDukeRun('enrage');
     advanceTo(engine, 4, [31, 51]);
@@ -1486,8 +1789,191 @@ describe('Awakened Duke', () => {
     advanceTo(engine, 12);
     expect(snapshot(engine).visuals.hazards.length).toBeGreaterThan(0);
     engine.setBossHp(0);
+    // The practice kill starts Duke's death sequence, and the eyes', on tick 12 itself.
+    expect(snapshot(engine).visuals.doorEyes).toEqual({ deathTick: 12 });
     advanceTo(engine, 14);
     expect(engine.getState().encounterOutcome.phase).toBe('victory');
-    expect(snapshot(engine).visuals).toEqual({ hazards: [], orbTile: null });
+    // Only the door eyes' death transition and the orb graphics still playing out remain, and the
+    // terminal snapshot shows the eyes dead.
+    const { orbBursts: _bursts, orbWarnings: _warnings, ...visuals } = snapshot(engine).visuals;
+    expect(visuals).toEqual({ hazards: [], orbTile: null, doorEyes: { deathTick: 12 } });
+    expect(eyeLocIds(engine)).toEqual(new Set(DUKE_DEAD_EYE_LOC_IDS));
+  });
+
+  // duke-awakened-packet-data-2.txt:19234 (a 382 warning on K-2) and :19302 (a 379 burst on K): both
+  // play out after the kill, and the warned orb never comes.
+  it('lets orb bursts and warnings play out after the kill, and spawns no more orbs', () => {
+    /** Seed 19 sends orbs from the west; the player's swings at (31, 51) land on even ticks. */
+    const killOn = (kill: number) => {
+      const engine = createDukeRun('orbs', true, 19);
+      engine.setAttackTarget(WARDEN_ID);
+      const random = mockCombatRolls(engine).mockReturnValue(0.999);
+      try {
+        advanceTo(engine, kill - 2);
+        engine.setBossHp(1);
+        random.mockReturnValue(0);
+        advanceTo(engine, kill);
+      } finally {
+        random.mockRestore();
+      }
+      expect(engine.getState().npcs[0].alive).toBe(false);
+      expect(engine.getState().damageHistory).toContainEqual(
+        expect.objectContaining({ targetId: WARDEN_ID, tick: kill, hpAfter: 0 }),
+      );
+      return engine;
+    };
+    const orbVisuals = (engine: SimulationEngine) => {
+      const { orbTile, orbBursts = [], orbWarnings = [] } = snapshot(engine).visuals;
+      return { orbTile, orbBursts, orbWarnings };
+    };
+
+    // The contact burst of tick 9 still plays on the kill tick, then runs out.
+    const afterBurst = killOn(10);
+    expect(orbVisuals(afterBurst)).toEqual({
+      orbTile: null,
+      orbBursts: [{ tick: 9, tile: [31, 51] }],
+      orbWarnings: [],
+    });
+    advanceTo(afterBurst, 11);
+    expect(orbVisuals(afterBurst).orbBursts).toEqual([]);
+
+    // The warning of tick 12 keeps playing, but its orb, due on 15, never spawns.
+    const warned = killOn(14);
+    const warning = { tick: 12, tile: [ORB_LANE.west, ORB_LANE.y] };
+    for (const tick of [14, 15, 16]) {
+      advanceTo(warned, tick);
+      expect(orbVisuals(warned)).toEqual({ orbTile: null, orbBursts: [], orbWarnings: [warning] });
+      expect(audioCues(warned)).not.toContainEqual(expect.objectContaining({ cue: 'orbSpawn' }));
+    }
+  });
+
+  // duke-awakened-packet-data-2.txt:420 and -1(incomplete).txt:1361: the wake tick's message. "Duke is
+  // waking up." answers a Feed while the meter is full (-1:1321–1328); P2's fill (-2:376–415) has none.
+  it('announces the wake on its tick, and answers no Feed while one Feed a tick fills the meter', () => {
+    const engine = createDukeRun();
+    const front: Coordinate = [28, 51];
+    const inventory = createEmptyInventory();
+    inventory[0] = { id: ARDER_MUSCA_POISON_ITEM_ID };
+    engine.setInventory(inventory);
+    const messages = () =>
+      engine.getLastTickEvents().flatMap((event) => (event.type === 'game_message' ? [event.segments] : []));
+    advanceTo(engine, 2, front);
+    for (const tick of [3, 4, 5, 6]) {
+      // The Feed on 6 comes after the fill, but Duke wakes first in that tick's turns.
+      engine.applyAction({ type: 'npcInteraction', targetId: WARDEN_ID });
+      advanceTo(engine, tick, front);
+      if (tick < 6) expect(messages()).toEqual([]);
+    }
+    // The meter filled on 5, silently.
+    expect(snapshot(engine).visuals.pose).toEqual({ clip: 'wake', startTick: 6 });
+    expect(messages()).toEqual([[{ text: 'Duke Sucellus awakens...', color: '#ff289d' }]]);
+  });
+
+  // The Awakened infobox: `poisonresistance = 0` (https://oldschool.runescape.wiki/w/Duke_Sucellus).
+  it('can be poisoned by a poisoned weapon', () => {
+    const engine = createDukeRun('enrage');
+    engine.setEquipment({ weapon: 5698 }); // Dragon dagger(p++)
+    engine.setAttackTarget(WARDEN_ID);
+    const random = mockCombatRolls(engine).mockReturnValue(0);
+    try {
+      advanceTo(engine, 8, [31, 51]);
+    } finally {
+      random.mockRestore();
+    }
+    const duke = engine['worldState'].getNpc(WARDEN_ID);
+    expect(duke?.poison).toMatchObject({ sourceId: 'player', severity: 30 });
+    const poisonedOn = (duke?.poison?.nextPulseTick ?? 0) - 30;
+    engine.setAttackTarget(null);
+    advanceTo(engine, poisonedOn + 30, [31, 45]);
+    expect(engine.getState().damageHistory).toContainEqual(
+      expect.objectContaining({ targetId: WARDEN_ID, tick: poisonedOn + 30, effectiveDamage: 6 }),
+    );
+  });
+
+  it('opens the eyes again when the practice HP bar revives Duke', () => {
+    const engine = createDukeRun('enrage');
+    advanceTo(engine, 3);
+    engine.setBossHp(0);
+    expect(snapshot(engine).visuals.doorEyes).toEqual({ deathTick: 3 });
+    engine.setBossHp(ENRAGE_HP);
+    expect(engine.getState().npcs[0].alive).toBe(true);
+    expect(snapshot(engine).visuals.doorEyes).toBeUndefined();
+    advanceTo(engine, 8);
+    expect(eyeLocIds(engine)).toEqual(new Set(DUKE_AWAKE_EYE_LOC_IDS));
+  });
+
+  // duke-awakened-packet-data-2.txt:426–467 (wake), and :19286–19352 for a kill on K = tick 5593:
+  // the lethal splat on K (:19294), Duke's death sequence and the eyes' on K+1 (:19326–19334), the
+  // dead eyes on K+3 (:19347–19352).
+  it("wakes the door eyes with Duke and starts both deaths the tick after the lethal hit, Duke's turns unchanged", () => {
+    const engine = createDukeRun();
+    const front: Coordinate = [28, 51];
+    const inventory = createEmptyInventory();
+    inventory[0] = { id: ARDER_MUSCA_POISON_ITEM_ID };
+    engine.setInventory(inventory);
+    advanceTo(engine, 2, front);
+    for (const tick of [3, 4, 5]) {
+      engine.applyAction({ type: 'npcInteraction', targetId: WARDEN_ID });
+      advanceTo(engine, tick, front);
+    }
+    expect(snapshot(engine).visuals.doorEyes).toBeUndefined();
+    advanceTo(engine, 6, front);
+    expect(snapshot(engine).visuals.pose).toEqual({ clip: 'wake', startTick: 6 });
+    expect(snapshot(engine).visuals.doorEyes).toEqual({ wakeTick: 6 });
+
+    // Missing swings until the one that lands on tick 16, the tick Duke's next slam winds up.
+    engine.setAttackTarget(WARDEN_ID);
+    const random = mockCombatRolls(engine).mockReturnValue(0.999);
+    const dukeActions = () =>
+      audioCues(engine).flatMap((event) => ('cue' in event && event.cue !== 'dukeHit' ? [event.cue] : []));
+    try {
+      advanceTo(engine, 14, front);
+      // The swing that lands on 16 is rolled at its launch on 15.
+      engine.setBossHp(1);
+      random.mockReturnValue(0);
+      advanceTo(engine, 15, front);
+      expect(engine.getState().npcs[0].attackTimer?.nextAttackTick).toBe(16);
+      advanceTo(engine, 16, front);
+    } finally {
+      random.mockRestore();
+    }
+    const kill = 16;
+    const duke = () => engine.getState().npcs[0];
+    expect(engine.getState().damageHistory).toContainEqual(
+      expect.objectContaining({ targetId: WARDEN_ID, tick: kill, hpAfter: 0 }),
+    );
+    // Death itself is immediate: no windup on K, and the outcome is anchored to K as before.
+    expect(duke().alive).toBe(false);
+    expect(dukeActions()).toEqual([]);
+    expect(engine.getState().encounterOutcome).toMatchObject({
+      phase: 'resolving',
+      decisiveTick: kill,
+      completionTick: kill + 2,
+    });
+    // Only its presentation waits a tick: Duke's clip, the eyes and the death roar.
+    expect(duke().deathAnimationTick).toBe(kill + 1);
+    expect(snapshot(engine).visuals.doorEyes).toEqual({ wakeTick: 6, deathTick: kill + 1 });
+    expect(eyeLocIds(engine)).toEqual(new Set(DUKE_AWAKE_EYE_LOC_IDS));
+
+    advanceTo(engine, kill + 1, front);
+    expect(dukeActions()).toEqual(['defeat']);
+    expect(engine.getLastTickEvents()).not.toContainEqual(
+      expect.objectContaining({ type: 'attack_started', sourceId: WARDEN_ID }),
+    );
+    advanceTo(engine, kill + 2, front);
+    expect(engine.getState().encounterOutcome.phase).toBe('victory');
+    expect(engine.canAdvance()).toBe(false);
+    // The run ends on K+2, a tick before the dead eyes replace the dying ones, so its last
+    // snapshot shows them dying.
+    expect(eyeLocIds(engine)).toEqual(new Set(DUKE_AWAKE_EYE_LOC_IDS));
+    engine.reset();
+    expect(snapshot(engine).visuals.doorEyes).toBeUndefined();
+  });
+
+  it('opens a later phase with awake door eyes and no wake transition', () => {
+    const engine = createDukeRun('enrage');
+    advanceTo(engine, 3);
+    expect(engine.getState().npcs[0].npcTypeId).toBe(DUKE_NPC_ID);
+    expect(snapshot(engine).visuals.doorEyes).toBeUndefined();
   });
 });

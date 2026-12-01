@@ -68,9 +68,12 @@ export function createWarden(position: Coordinate, hp: number, attackSpeed: numb
         ...formulaStats,
         // https://oldschool.runescape.wiki/w/Duke_Sucellus/Strategies#Battle_phase
         demonbaneVulnerability: 0.7,
-        // https://oldschool.runescape.wiki/w/Duke_Sucellus/Strategies#Awakened_mode
-        poisonResistance: 100,
+        // The post-quest infobox's value (https://oldschool.runescape.wiki/w/Duke_Sucellus); the Awakened
+        // infobox and the monster data give 0. Moot either way: Duke never moves.
         freezeResistance: 100,
+        // Poisonable, as the monster data has it: the Awakened infobox gives `poisonresistance = 0`
+        // (https://oldschool.runescape.wiki/w/Duke_Sucellus#Awakened). Its `venomresistance = Poison`
+        // needs no rule here, since nothing the player uses envenoms an NPC.
       },
       // Awakened Duke's stats cannot be drained (`DukeEncounter`'s `blockStatDrains`). The floor says so
       // before impact too, so a drain planned ahead of it (Division's second roll) leaves his Defence.

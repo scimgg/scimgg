@@ -1287,6 +1287,20 @@ describe('NpcInstanceManager posed overlay geometry', () => {
     });
   });
 
+  it('places the health bar at a configured model height before and after the first pose', () => {
+    const { manager, instance, typeData } = setup();
+    manager['typeRegistry'].set(7708, { ...typeData, healthBarModelHeight: 200 });
+
+    expect(manager.getNpcOverlayHeights('healer')?.healthBarHeight).toBe(215 / 128);
+    instance.posedVerticesY = new Int32Array([-900, 0, -128]);
+    expect(manager.getNpcOverlayHeights('healer')).toEqual({
+      hitsplatHeight: 900 / 256,
+      healthBarHeight: 215 / 128,
+      healthBarWidth: 40,
+      baseHeight: 0,
+    });
+  });
+
   it('does not turn a fully submerged pose into a negative model height', () => {
     const { manager, instance } = setup();
     instance.posedVerticesY = new Int32Array([145, 484, 200]);

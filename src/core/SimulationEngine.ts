@@ -3728,15 +3728,15 @@ export class SimulationEngine {
       return;
     }
 
-    const hitsplatType = tickResult.state.poisonVarp >= VENOM_THRESHOLD ? 'venom' : 'poison';
+    const damageOverTime = tickResult.state.poisonVarp >= VENOM_THRESHOLD ? 'venom' : 'poison';
     this.applyDamage(
       tickResult.damage,
       'typeless',
-      hitsplatType === 'venom' ? 'Venom' : 'Poison',
+      damageOverTime === 'venom' ? 'Venom' : 'Poison',
       this.worldState.tick,
       undefined,
       undefined,
-      hitsplatType,
+      { damageOverTime },
     );
   }
 
@@ -4367,6 +4367,7 @@ export class SimulationEngine {
       tick,
       damage.prayerReduction,
       damage.playerPosition,
+      { hitsplatType: damage.hitsplatType },
     );
     if (!hit) return;
     const recoilTarget = damage.recoilTargetId === undefined ? null : this.worldState.getNpc(damage.recoilTargetId);
@@ -4385,7 +4386,15 @@ export class SimulationEngine {
     tick: TickNumber,
     prayerReduction?: PrayerReduction,
     playerPosition?: Coordinate,
-    hitsplatTypeOverride?: 'damage' | 'block' | 'poison' | 'venom',
+    {
+      damageOverTime,
+      hitsplatType,
+    }: {
+      /** A poison or venom pulse: shows its own splat and is held out of Redemption. */
+      damageOverTime?: 'poison' | 'venom';
+      /** See {@link EnvironmentalDamage.hitsplatType}. */
+      hitsplatType?: EnvironmentalDamage['hitsplatType'];
+    } = {},
   ): number {
     const player = this.player();
     let baseDamage = Math.max(0, Math.floor(resolveDamage(rawBaseDamage, this.rollCombat)));
@@ -4459,7 +4468,7 @@ export class SimulationEngine {
       type: 'hitsplat_spawned',
       targetId: PLAYER_ACTOR_ID,
       amount: effectiveDamage,
-      hitsplatType: hitsplatTypeOverride ?? (effectiveDamage > 0 ? 'damage' : 'block'),
+      hitsplatType: damageOverTime ?? (effectiveDamage > 0 ? (hitsplatType ?? 'damage') : 'block'),
     });
 
     this.killPlayerIfDepleted(tick, source);
@@ -4468,7 +4477,7 @@ export class SimulationEngine {
     // including a 0-damage one" but never classify damage-over-time pulses, and those pulses only
     // reach this generic path incidentally. Excluding them keeps an unsettled rule from being
     // decided by routing; the attack that applied the poison still procs normally.
-    if (hitsplatTypeOverride !== 'poison' && hitsplatTypeOverride !== 'venom') {
+    if (damageOverTime === undefined) {
       this.tryRedemption(tick);
     }
 
@@ -4482,9 +4491,7 @@ export class SimulationEngine {
       prayedCorrectly,
       hpBefore,
       hpAfter,
-      ...(hitsplatTypeOverride === 'poison' || hitsplatTypeOverride === 'venom'
-        ? { damageOverTime: hitsplatTypeOverride }
-        : {}),
+      ...(damageOverTime === undefined ? {} : { damageOverTime }),
     });
 
     this.syncVitalsToStats();

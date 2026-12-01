@@ -1444,17 +1444,13 @@ describe('SimulationEngine Redemption', () => {
     return { engine, player };
   }
 
-  /** The environmental/mechanic damage path. `hitsplatType` classifies poison and venom pulses. */
-  function hitPlayer(engine: SimulationEngine, damage: number, hitsplatType?: 'damage' | 'poison' | 'venom'): void {
-    engine['applyDamage'](
-      damage,
-      'typeless',
-      'Poison',
-      engine.getState().currentTick,
-      undefined,
-      undefined,
-      hitsplatType,
-    );
+  /** The environmental/mechanic damage path. `damageOverTime` classifies poison and venom pulses. */
+  function hitPlayer(
+    engine: SimulationEngine,
+    damage: number,
+    options?: { damageOverTime?: 'poison' | 'venom'; hitsplatType?: 'poison' },
+  ): void {
+    engine['applyDamage'](damage, 'typeless', 'Poison', engine.getState().currentTick, undefined, undefined, options);
   }
 
   it('heals floor(basePrayer * 0.25) and burns every prayer point when a hit drops HP below 10%', () => {
@@ -1538,19 +1534,24 @@ describe('SimulationEngine Redemption', () => {
 
   it('holds poison and venom pulses out of the trigger', () => {
     const poison = makeRedemptionEngine({ hp: 15 });
-    hitPlayer(poison.engine, 6, 'poison');
+    hitPlayer(poison.engine, 6, { damageOverTime: 'poison' });
     expect(poison.player.vitals.hp).toBe(9);
     expect(poison.engine.prayerState.points).toBe(40);
 
     const venom = makeRedemptionEngine({ hp: 15 });
-    hitPlayer(venom.engine, 6, 'venom');
+    hitPlayer(venom.engine, 6, { damageOverTime: 'venom' });
     expect(venom.player.vitals.hp).toBe(9);
 
     // The same generic path still procs for an ordinary mechanic hit, so the exclusion is by
-    // hitsplat type rather than by this code path being unreachable.
+    // pulse rather than by this code path being unreachable.
     const mechanic = makeRedemptionEngine({ hp: 15 });
-    hitPlayer(mechanic.engine, 6, 'damage');
+    hitPlayer(mechanic.engine, 6);
     expect(mechanic.player.vitals.hp).toBe(33);
+
+    // A direct hit that only shows the poison splat (Duke's bile pools) is not a pulse.
+    const poisonSplat = makeRedemptionEngine({ hp: 15 });
+    hitPlayer(poisonSplat.engine, 6, { hitsplatType: 'poison' });
+    expect(poisonSplat.player.vitals.hp).toBe(33);
   });
 
   it('reports the HIT in damage history, not the healed HP that follows it', () => {

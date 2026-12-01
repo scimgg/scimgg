@@ -11,6 +11,7 @@ import { openRealCache, REAL_CACHE_TEST_TIMEOUT_MS, skipWithoutRealCache } from 
 import { expandIndexedUpload } from '../../../test/helpers/residentMeshDraws';
 import type { MeshUploadData } from '../../core/meshSource';
 import { sharedModelTextureIndex } from '../../core/modelTextures';
+import { PRIORITY_LAYER_FACE_BIAS } from '../../core/priorityLayerBias';
 import { indexTriangleSoup } from '../../core/soupIndexing';
 import { splitTriangleSoupByAlpha } from '../../core/splitMeshByAlpha';
 import { LocRenderer } from '../LocRenderer';
@@ -61,7 +62,9 @@ function referenceSplit(staged: readonly StaticLocRenderModel[]): ReturnType<typ
   const normals = new Float32Array(vertexCount * 3);
   const hslColors = new Float32Array(vertexCount);
   const alphas = new Float32Array(vertexCount);
-  const faceBias = converted.every((entry) => entry.mesh.faceBias) ? new Float32Array(vertexCount) : undefined;
+  const faceBias = converted.some((entry) => entry.mesh.faceBias?.some((bias) => bias !== 0))
+    ? new Float32Array(vertexCount)
+    : undefined;
   let offset = 0;
   for (const entry of converted) {
     const source = entry.mesh;
@@ -138,7 +141,8 @@ describe('finalizeStaticLocModels', () => {
     const actual = finalizeStaticLocModels(staged);
 
     expect(actual).toEqual(expected);
-    expect(actual[0]?.perVertexFaceBias).toBeUndefined();
+    // The biased model keeps its bias beside the unbiased one, which draws with 0.
+    expect(actual[0]?.perVertexFaceBias).toBeInstanceOf(Float32Array);
     for (const entry of actual) expect(entry).not.toHaveProperty('normals');
     expect(actual[0]).not.toHaveProperty('perVertexAlphas');
     expect(actual[1]?.perVertexAlphas).toBeInstanceOf(Float32Array);
@@ -156,6 +160,49 @@ describe('finalizeStaticLocModels', () => {
     expect(actual).toEqual(expected);
     expect(Array.from(actual[0]?.perVertexFaceBias ?? [])).toContain(0);
     expect(Array.from(actual[1]?.perVertexFaceBias ?? [])).toContain(128);
+  });
+
+  it('biases priority layers exactly as the per-LOC conversion does, leaving every position in place', () => {
+    // A floor triangle (priority 1), a decal inside it (priority 3) and a translucent decal over both.
+    const model = new ModelData();
+    model.verticesCount = 6;
+    model.usedVertexCount = 6;
+    model.faceCount = 3;
+    model.verticesX = new Int32Array([0, 128, 0, 32, 96, 32]);
+    model.verticesY = new Int32Array([0, 0, 0, 0, 0, 0]);
+    model.verticesZ = new Int32Array([0, 0, 128, 16, 16, 64]);
+    model.indices1 = new Int32Array([0, 3, 3]);
+    model.indices2 = new Int32Array([1, 4, 4]);
+    model.indices3 = new Int32Array([2, 5, 5]);
+    model.faceColors = new Uint16Array([500, 700, 900]);
+    model.faceRenderTypes = new Int8Array([0, 0, 0]);
+    model.faceAlphas = new Int8Array([0, 0, 100]);
+    model.faceRenderPriorities = new Int8Array([1, 3, 4]);
+    const staged: StaticLocRenderModel[] = [
+      {
+        model,
+        modelMatrix: new Float32Array([0, -1 / 128, 0, 0, 0, 0, -1 / 128, 0, 1 / 128, 0, 0, 0, 12.5, 18.25, 3, 1]),
+        ambient: 64,
+        contrast: 768,
+      },
+      // An unlayered model merged beside it draws with no bias.
+      { model: makeModel({ faceBias: false, contour: false }), modelMatrix: IDENTITY, ambient: 64, contrast: 768 },
+    ];
+    const expected = referenceUploads(referenceSplit(staged));
+
+    const actual = finalizeStaticLocModels(staged).map(expandIndexedUpload);
+
+    expect(actual).toEqual(expected.map(expandIndexedUpload));
+    const layered = (positions: Float32Array | undefined) =>
+      Array.from(positions ?? []).filter((_, index) => index % 3 === 2 && positions?.[index] === 3);
+    expect(layered(actual[0]?.positions)).toHaveLength(6);
+    expect(layered(actual[1]?.positions)).toHaveLength(3);
+    expect(Array.from(actual[0]?.perVertexFaceBias?.slice(0, 6) ?? [])).toEqual(
+      [0, 0, 0, 1, 1, 1].map((layer) => layer * PRIORITY_LAYER_FACE_BIAS),
+    );
+    expect(Array.from(actual[1]?.perVertexFaceBias?.slice(0, 3) ?? [])).toEqual(
+      [2, 2, 2].map((layer) => layer * PRIORITY_LAYER_FACE_BIAS),
+    );
   });
 
   describe('texture attributes', () => {

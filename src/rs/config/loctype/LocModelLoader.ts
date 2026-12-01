@@ -1,4 +1,5 @@
 import type { MeshData } from '../../../render/core/assets';
+import { sceneryFaceBias } from '../../../render/core/priorityLayerBias';
 import { log } from '../../../util/Logger';
 import type { Archive } from '../../cache/Archive';
 import type { CacheIndex } from '../../cache/CacheIndex';
@@ -107,8 +108,9 @@ export function locModelDataToMesh(
   const normals = withNormals ? new Float32Array(vertexCount * 3) : undefined;
   const hslColors = new Float32Array(vertexCount);
   const alphas = new Float32Array(vertexCount);
-  const faceBias = model.faceBias ? new Float32Array(vertexCount) : undefined;
   const verticesY = model.contourVerticesY ?? model.verticesY;
+  const faceBiasValues = sceneryFaceBias(model, verticesY, litColors.faceColors3);
+  const faceBias = faceBiasValues ? new Float32Array(vertexCount) : undefined;
   let hasTransparency = false;
   const hasTextures = resolveTextureLayer !== undefined && modelHasTextures(model.faceTextures, faceCount);
   const uvs = hasTextures ? new Float32Array(vertexCount * 2) : undefined;
@@ -144,7 +146,7 @@ export function locModelDataToMesh(
       hslC = hslB = hslA;
     }
 
-    const fb = model.faceBias ? (model.faceBias[f] === -1 ? 0 : model.faceBias[f] & 0xff) : 0;
+    const fb = faceBiasValues ? (faceBiasValues[f] as number) : 0;
 
     let faceAlpha = 1.0;
     if (model.faceAlphas) {

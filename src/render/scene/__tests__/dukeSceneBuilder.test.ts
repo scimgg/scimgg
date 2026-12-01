@@ -1,9 +1,11 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AudioEngine } from '../../../audio/AudioEngine';
+import { osrsSoundVolume } from '../../../audio/attenuation';
 import { FrameSoundTracker } from '../../../audio/FrameSoundTracker';
 import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../../core/constants';
 import type { ReplayDisplayFrame } from '../../../core/ReplayRecorder';
 import { SimulationEngine } from '../../../core/SimulationEngine';
+import { ARDER_MUSCA_POISON_ITEM_ID } from '../../../data/itemIds';
 import { DUKE_BILE_CAPTURE } from '../../../encounters/duke/__tests__/fixtures/dukeBileCapture';
 import {
   DUKE_ENRAGED_MAGIC_CAPTURE,
@@ -11,11 +13,13 @@ import {
   DUKE_SLAM_CAPTURE,
   REGULAR_DUKE_BOLT_DEFEAT_CAPTURE,
 } from '../../../encounters/duke/__tests__/fixtures/dukeCombatCapture';
-import { ORB_LANE, SLAM_TILES, START_TILE, WARDEN_TILE } from '../../../encounters/duke/arena';
+import { BOUNDS, ORB_LANE, SLAM_TILES, START_TILE, WARDEN_TILE } from '../../../encounters/duke/arena';
 import { DUKE_ORB_NPC_ID, DUKE_SEQS, DUKE_SPOT_ANIMS } from '../../../encounters/duke/constants';
 import { BILE_HP, ENRAGE_HP, VENTS_HP } from '../../../encounters/duke/controls';
 import { DukeEncounter } from '../../../encounters/duke/DukeEncounter';
 import { DUKE_RENDER_CONFIG } from '../../../encounters/duke/renderConfig';
+import { dukeDoorEyeAssetSpecs } from '../../../encounters/duke/sceneObjects';
+import type { DukePose } from '../../../encounters/duke/snapshot';
 import { DUKE_ASLEEP_NPC_ID, DUKE_NPC_ID, WARDEN_ID, WARDEN_SIZE } from '../../../npcs/duke/duke';
 import { LocModelLoader } from '../../../rs/config/loctype/LocModelLoader';
 import { ArchiveNpcTypeLoader } from '../../../rs/config/npctype/NpcTypeLoader';
@@ -27,14 +31,16 @@ import { SpotAnimModelLoader } from '../../../rs/model/SpotAnimModelLoader';
 import { startAwakeDukeOpening } from '../../../test/helpers/dukeOpening';
 import { openRealCache, REAL_CACHE_TEST_TIMEOUT_MS, skipWithoutRealCache } from '../../../test/helpers/real-cache';
 import { DUKE_ALWAYS_BILE_KEY, DUKE_START_PHASE_KEY } from '../../../types/duke';
-import type { Coordinate } from '../../../types/simulation';
+import { DEFAULT_ENTITY_HIDER_OPTIONS } from '../../../types/entityHider';
+import { createEmptyInventory } from '../../../types/inventory';
+import type { Coordinate, SimulationState } from '../../../types/simulation';
 import { DEFAULT_TILE_INDICATOR_CONFIG } from '../../../types/tileIndicators';
 import { AnimationSystem } from '../../backends/picogl/AnimationSystem';
 import type { NpcMesh3DCommand } from '../../core/commands';
 import { typeEntry } from '../../npc/__tests__/npcFacingTestHarness';
 import { PRIMARY_NPC_ACTOR_ID } from '../../npc/NpcInstanceManager';
 import { Projection3D } from '../../projections/Projection3D';
-import { DukeEffects } from '../dukeEffects';
+import { DukeEffects, dukeBileEndCycle } from '../dukeEffects';
 import { DukeSceneCompositor } from '../dukeSceneBuilder';
 import type { RenderContext, SceneOptions } from '../types';
 
@@ -51,6 +57,8 @@ const options: SceneOptions = {
   saturation: 1,
   encounterDebugFlags: {},
 };
+// Off the melee lane Duke picks melee or magic from a seeded stream; this seed opens with two bolts.
+const BOLT_SEED = 38;
 const arena = getArenaConfig();
 const unbounded = getArenaAllowUnboundedFallback();
 afterEach(() => {
@@ -247,7 +255,7 @@ it('aims the blue bolt and its impact at the rendered player during movement', (
   const { launch, impact } = DUKE_MAGIC_AIM_CAPTURE;
   const { launchCycle, arrivalCycle } = DUKE_ENRAGED_MAGIC_CAPTURE;
   const engine = new SimulationEngine({
-    encounter: new DukeEncounter(),
+    encounter: new DukeEncounter(BOLT_SEED),
     combatRandom: () => 0,
   });
   engine.setBossHp(ENRAGE_HP);
@@ -335,7 +343,7 @@ it('aims the blue bolt and its impact at the rendered player during movement', (
 });
 
 function startBolt() {
-  const engine = new SimulationEngine({ encounter: new DukeEncounter(37), combatRandom: () => 0 });
+  const engine = new SimulationEngine({ encounter: new DukeEncounter(BOLT_SEED), combatRandom: () => 0 });
   startAwakeDukeOpening(engine, [31, 51]);
   while (engine.currentTick < 6) engine.advanceTick(START_TILE);
   return engine;
@@ -480,7 +488,50 @@ it('finishes an in-flight bolt with one impact after takeover', () => {
   }
 });
 
-it('renders the captured bile projectile during its flight and removes it at arrival', () => {
+// The live viewport reads a tick's events from the engine as soon as it runs, but its snapshot from
+// React state, which can commit a frame later. That snapshot predates the cues and must not drop them.
+it.each([
+  { attack: 'bolt', player: START_TILE, spotAnimId: DUKE_SPOT_ANIMS.magicProjectile, drawnAt: 8 },
+  { attack: 'icicles', player: [31, 51] as Coordinate, spotAnimId: DUKE_SPOT_ANIMS.npcIcicles, drawnAt: 6 },
+])('keeps the $attack when its events arrive with the previous tick’s snapshot', ({ player, spotAnimId, drawnAt }) => {
+  const engine = new SimulationEngine({ encounter: new DukeEncounter(BOLT_SEED), combatRandom: () => 0 });
+  startAwakeDukeOpening(engine, [31, 51]);
+  while (engine.currentTick < 5) engine.advanceTick(player);
+  const stale = engine.getState();
+  engine.advanceTick(player);
+  expect(engine.getLastTickEvents()).toContainEqual(expect.objectContaining({ type: 'encounter_visual', tick: 6 }));
+  const scene = new DukeSceneCompositor();
+  try {
+    const draw = drawBoltScene(scene);
+    draw({ simulationState: stale, events: engine.getLastTickEvents(), interpolatedTick: 5.9 });
+    const drawTick = () =>
+      draw({
+        simulationState: engine.getState(),
+        events: engine.getLastTickEvents(),
+        interpolatedTick: engine.currentTick,
+      });
+    let effects = drawTick();
+    while (engine.currentTick < drawnAt) {
+      engine.advanceTick(player);
+      effects = drawTick();
+    }
+    expect(effects).toContain(spotAnimId);
+  } finally {
+    scene.dispose();
+  }
+});
+
+it.each<{ sentTo: string; target?: Coordinate; endCycle: number }>([
+  // 20261126-232238-Duke.jsonl:6588 and :7577; the target tile is the player's when Duke spat.
+  { sentTo: '(31, 51)', target: [31, 51], endCycle: DUKE_BILE_CAPTURE.projectile.endCycle },
+  // duke-awakened-packet-data-2.txt:11805–11807: endtime 56 for a target two tiles from Duke.
+  { sentTo: '(34, 50)', target: [34, 50], endCycle: 56 },
+  // A Duke replay version 1 recording's saved pose carries no target; it keeps the old fixed flight.
+  { sentTo: 'an unrecorded tile (version 1)', endCycle: 51 },
+])('renders the bile projectile sent to $sentTo until cycle $endCycle and removes it at arrival', ({
+  target,
+  endCycle,
+}) => {
   const scene = new DukeSceneCompositor();
   try {
     const renderer = scene['spotAnimRenderer'];
@@ -488,11 +539,12 @@ it('renders the captured bile projectile during its flight and removes it at arr
     const upsert = vi.spyOn(renderer, 'upsert');
     const despawn = vi.spyOn(renderer, 'despawn');
     const effects = new DukeEffects();
-    const visuals = { hazards: [], orbTile: null, pose: { clip: 'bile', startTick: 22 } } as const;
+    const pose: DukePose = target ? { clip: 'bile', startTick: 22, target } : { clip: 'bile', startTick: 22 };
+    const visuals = { hazards: [], orbTile: null, pose };
     const playerTile: Coordinate = [31, 51];
     const projectile = DUKE_BILE_CAPTURE.projectile;
     const launch = 22 + projectile.startCycle / 30;
-    const arrival = 22 + projectile.endCycle / 30;
+    const arrival = 22 + endCycle / 30;
 
     const duke = DUKE_RENDER_CONFIG.preloadNpcTypes?.find(({ npcTypeId }) => npcTypeId === DUKE_NPC_ID);
     expect(duke?.attackClips?.bile).toBe(DUKE_BILE_CAPTURE.sequenceId);
@@ -521,6 +573,18 @@ it('renders the captured bile projectile during its flight and removes it at arr
   } finally {
     scene.dispose();
   }
+});
+
+// Every bile spit in the server dumps, by its target tile (instance origin (3008, 6400) removed):
+// ten end on cycle 51 a tile from Duke's footprint, one on 56 two tiles away.
+it('times the bile flight by its target tile’s distance from Duke', () => {
+  const captured: [Coordinate, number][] = [
+    [[35, 51], 51],
+    [[27, 51], 51],
+    [[33, 51], 51],
+    [[34, 50], 56],
+  ];
+  expect(captured.map(([target]) => dukeBileEndCycle(target))).toEqual(captured.map(([, endCycle]) => endCycle));
 });
 
 it('swaps the sleeping and awake models when a seek crosses the wake tick', () => {
@@ -554,6 +618,19 @@ describe.skipIf(skipWithoutRealCache('pinned'))('pinned cache', () => {
   beforeAll(async () => {
     pinned = await openRealCache([0, 1, 2, 7, 22], 'pinned');
   }, REAL_CACHE_TEST_TIMEOUT_MS);
+  /** A LOC loader that also bakes LOC animations, as the door eyes need. */
+  const animatedLocLoader = () => {
+    const { cache, info } = pinned;
+    const configs = cache.getIndex(2);
+    return new LocModelLoader(
+      info,
+      configs.getArchive(6),
+      cache.getIndex(7),
+      configs.getArchive(12),
+      cache.getIndex(0),
+      cache.getIndex(1),
+    );
+  };
 
   it('draws cache acid pools on the bile trail until each tile expires', async () => {
     const { cache, info } = pinned;
@@ -582,7 +659,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('pinned cache', () => {
         queue.commands.some((command) => command.kind === 'mesh3d' && command.meshId.startsWith('duke-bile-')),
       ).toBe(false);
       return queue.commands.flatMap((command) =>
-        command.kind === 'mesh3d' && command.meshId === 'scene-object-loc:30032:10:0:-1-frame-0-opaque'
+        command.kind === 'mesh3d' && /^scene-object-loc:30032:10:[0-3]:-1-frame-0-opaque$/.test(command.meshId)
           ? [Array.from(command.modelMatrix.slice(12, 14))]
           : [],
       );
@@ -672,6 +749,349 @@ describe.skipIf(skipWithoutRealCache('pinned'))('pinned cache', () => {
       }
       expect(engine.getState().npcs[0].npcTypeId).toBe(DUKE_NPC_ID);
       expect(play).not.toHaveBeenCalled();
+    } finally {
+      scene.dispose();
+      animation.dispose();
+    }
+  });
+
+  // Cache 2772: 10186 frame 1 sounds 7212 and 10190 frame 1 sounds 7185, each with a range of 4 tiles.
+  it('wakes and kills the door eyes with Duke from geometry baked at load, sounding from each eye', async () => {
+    const play = vi.fn();
+    const scene = new DukeSceneCompositor(undefined, new FrameSoundTracker({ play } as unknown as AudioEngine));
+    const engine = new SimulationEngine({ encounter: new DukeEncounter() });
+    const viewport = { width: 800, height: 600, dpr: 1 };
+    const projection = new Projection3D(viewport);
+    const front: Coordinate = [28, 51];
+    const loader = animatedLocLoader();
+    const eyeLocs = () =>
+      Array.from(scene['getSceneObjectRenderer']()?.['objects'].values() ?? []).flatMap(({ spec }) =>
+        spec.id.startsWith('duke-door-eye-') ? [[spec.data?.locId, spec.data?.seqId]] : [],
+      );
+    const eyeSounds = () =>
+      scene['frameAudioStates']().flatMap(({ actorId, seqId, position }) =>
+        actorId.startsWith('scene-object:duke-door-eye-') ? [[seqId, position]] : [],
+      );
+    const draw = (interpolatedTick = engine.currentTick, simulationState = engine.getState()) =>
+      scene.build(
+        {
+          simulationState,
+          events: simulationState === engine.getState() ? engine.getLastTickEvents() : [],
+          options: { ...options, renderMode: '3d' },
+          interaction: { hoveredTile: null, targetTile: null },
+          interpolatedTick,
+          speedMultiplier: 1,
+        },
+        projection,
+        viewport,
+      );
+    const step = (position: Coordinate) => {
+      engine.advanceTick(position);
+      for (const fraction of [0, 0.25, 0.5, 0.75]) draw(engine.currentTick + fraction);
+    };
+    // Each eye's turned 2x3 footprint center, where its model is placed, in world tile coordinates.
+    const centers = [
+      [42, 42.5],
+      [42, 46.5],
+      [42, 50.5],
+      [21, 42.5],
+      [21, 46.5],
+      [21, 50.5],
+    ];
+
+    try {
+      scene.setEncounterRenderConfig(DUKE_RENDER_CONFIG);
+      scene['terrainHeights'] = Array.from({ length: 65 }, () => new Int32Array(65));
+      await scene.loadLocs(loader, []);
+      // Every eye state is baked now, so no wake, death or seek loads any eye geometry again.
+      const loads = [vi.spyOn(loader, 'loadAnimatedLocMeshFrames'), vi.spyOn(loader, 'loadLocMesh')];
+
+      const inventory = createEmptyInventory();
+      inventory[0] = { id: ARDER_MUSCA_POISON_ITEM_ID };
+      engine.setInventory(inventory);
+      draw();
+      const asleep = engine.getState();
+      expect(eyeLocs()).toEqual([47544, 47546, 47545, 47545, 47544, 47546].map((locId) => [locId, -1]));
+      expect(eyeSounds()).toEqual([]);
+      step(front);
+      step(front);
+      for (let feed = 0; feed < 3; feed++) {
+        engine.applyAction({ type: 'npcInteraction', targetId: WARDEN_ID });
+        step(front);
+      }
+      step(front);
+      expect(engine.getState().encounter).toMatchObject({ visuals: { doorEyes: { wakeTick: engine.currentTick } } });
+      expect(eyeLocs()).toEqual([47544, 47546, 47545, 47545, 47544, 47546].map((locId) => [locId, 10186]));
+      expect(eyeSounds()).toEqual(centers.map((center) => [10186, center]));
+      step(front);
+      expect(eyeLocs()).toEqual([47547, 47549, 47548, 47548, 47547, 47549].map((locId) => [locId, -1]));
+      expect(eyeSounds()).toEqual([]);
+
+      engine.setBossHp(1);
+      engine.setAttackTarget(WARDEN_ID);
+      const random = vi.spyOn(engine as unknown as { combatRandom: () => number }, 'combatRandom').mockReturnValue(0);
+      try {
+        while (engine.getState().npcs[0].alive) step(front);
+      } finally {
+        random.mockRestore();
+      }
+      // The lethal hit's tick (K) leaves the eyes open; they start dying with Duke on K+1.
+      expect(eyeLocs()).toEqual([47547, 47549, 47548, 47548, 47547, 47549].map((locId) => [locId, -1]));
+      step(front);
+      expect(eyeLocs()).toEqual([47547, 47549, 47548, 47548, 47547, 47549].map((locId) => [locId, 10190]));
+      expect(eyeSounds()).toEqual(centers.map((center) => [10190, center]));
+      // The run ends on K+2, a tick before the dead LOCs; a K+3 frame, which no run reaches, still
+      // draws them from the baked geometry.
+      step(front);
+      expect(engine.canAdvance()).toBe(false);
+      const dead = engine.getState();
+      draw(dead.currentTick + 1, { ...dead, currentTick: dead.currentTick + 1 });
+      expect(eyeLocs()).toEqual([47550, 47552, 47551, 47551, 47550, 47552].map((locId) => [locId, -1]));
+
+      // A seek back to the start shows the sleeping eyes again.
+      draw(asleep.currentTick, asleep);
+      expect(eyeLocs()).toEqual([47544, 47546, 47545, 47545, 47544, 47546].map((locId) => [locId, -1]));
+      for (const load of loads) expect(load).not.toHaveBeenCalled();
+
+      // Range 4 from each eye's center reaches no tile the player can stand on, so in play neither
+      // sound is heard: here from the front of Duke, and from anywhere in the walk bounds.
+      expect(play.mock.calls.filter(([id]) => id === 7212 || id === 7185)).toEqual([]);
+      for (let x = BOUNDS.minX; x <= BOUNDS.maxX; x++)
+        for (let y = BOUNDS.minY; y <= BOUNDS.maxY; y++)
+          for (const [eyeX, eyeY] of centers) expect(osrsSoundVolume([eyeX, eyeY], [x + 0.5, y + 0.5], 4)).toBe(0);
+    } finally {
+      scene.dispose();
+    }
+  });
+
+  it('reports its LOCs loaded only once the renderer it draws with has every door eye baked', async () => {
+    const scene = new DukeSceneCompositor();
+    // The static LOCs stand loaded throughout, so only the eyes decide.
+    vi.spyOn(scene['locRenderer'], 'isLoaded').mockReturnValue(true);
+    const renderer = () => scene['getSceneObjectRenderer']();
+    /** Polls readiness at every macrotask, where the viewport's other loads may complete, until `bakes` eyes are kept. */
+    const readyWhileBaking = async (bakes: () => number, count: number) => {
+      const seen = new Set<boolean>();
+      while (bakes() < count) {
+        seen.add(scene.isLocsLoaded());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      seen.add(scene.isLocsLoaded());
+      return seen;
+    };
+    try {
+      scene.setEncounterRenderConfig(DUKE_RENDER_CONFIG);
+      const first = scene.loadLocs(animatedLocLoader(), []);
+      const firstRenderer = renderer();
+      const firstBakes = vi.spyOn(firstRenderer!, 'retainGeometry');
+      expect(await readyWhileBaking(() => firstBakes.mock.calls.length, 10)).toEqual(new Set([false]));
+
+      // A reload part way replaces the renderer: the first bake stops, and its end readies nothing.
+      const second = scene.loadLocs(animatedLocLoader(), []);
+      const secondRenderer = renderer();
+      expect(secondRenderer).not.toBe(firstRenderer);
+      const secondBakes = vi.spyOn(secondRenderer!, 'retainGeometry');
+      await first;
+      expect(firstBakes.mock.calls.length).toBeLessThan(dukeDoorEyeAssetSpecs().length);
+      expect(scene.isLocsLoaded()).toBe(false);
+      expect(await readyWhileBaking(() => secondBakes.mock.calls.length, dukeDoorEyeAssetSpecs().length)).toEqual(
+        new Set([false]),
+      );
+      await second;
+      expect(scene.isLocsLoaded()).toBe(true);
+    } finally {
+      scene.dispose();
+    }
+    expect(scene.isLocsLoaded()).toBe(false);
+  });
+
+  // The eyes' LOCs idle on cache sequences 10184 (asleep) and 10185 (awake), each a 120-cycle loop.
+  it('draws the door eyes’ idle frames after a seek as continuous playback does', async () => {
+    const loader = animatedLocLoader();
+    const engine = new SimulationEngine({ encounter: new DukeEncounter() });
+    const viewport = { width: 800, height: 600, dpr: 1 };
+    const projection = new Projection3D(viewport);
+    const front: Coordinate = [28, 51];
+    const newScene = async () => {
+      const scene = new DukeSceneCompositor();
+      scene.setEncounterRenderConfig(DUKE_RENDER_CONFIG);
+      scene['terrainHeights'] = Array.from({ length: 65 }, () => new Int32Array(65));
+      await scene.loadLocs(loader, []);
+      return scene;
+    };
+    /** The baked frame each eye draws, by its LOC: `<loc>:<shape>:<turn>:<seq>-frame-<n>`. */
+    const eyeFrames = (scene: DukeSceneCompositor, simulationState: SimulationState, interpolatedTick: number) =>
+      scene
+        .build(
+          {
+            simulationState,
+            events: [],
+            options: { ...options, renderMode: '3d' },
+            interaction: { hoveredTile: null, targetTile: null },
+            interpolatedTick,
+            speedMultiplier: 1,
+          },
+          projection,
+          viewport,
+        )
+        .commands.flatMap((command) =>
+          'meshId' in command && /^scene-object-loc:4754\d:/.test(command.meshId)
+            ? [command.meshId.replace(/^scene-object-loc:|-(opaque|transparent)$/g, '')]
+            : [],
+        )
+        .sort();
+    const live = await newScene();
+    const seeking = await newScene();
+    try {
+      const inventory = createEmptyInventory();
+      inventory[0] = { id: ARDER_MUSCA_POISON_ITEM_ID };
+      engine.setInventory(inventory);
+      const snapshots: SimulationState[] = [engine.getState()];
+      /** What continuous playback draws halfway through each tick. */
+      const continuous: string[][] = [];
+      eyeFrames(live, engine.getState(), 0);
+      // Asleep until the wake on 6, awake from 7.
+      while (engine.currentTick < 14) {
+        if (engine.currentTick >= 2 && engine.currentTick < 5)
+          engine.applyAction({ type: 'npcInteraction', targetId: WARDEN_ID });
+        engine.advanceTick(front);
+        const tick = engine.currentTick;
+        snapshots[tick] = engine.getState();
+        for (const fraction of [0, 0.25, 0.5, 0.75]) {
+          const frames = eyeFrames(live, snapshots[tick], tick + fraction);
+          if (fraction === 0.5) continuous[tick] = frames;
+        }
+      }
+      expect(snapshots[6]?.encounter).toMatchObject({ visuals: { doorEyes: { wakeTick: 6 } } });
+      // Neither 5 nor 14 is a whole number of loops after its idle started (0 asleep, 7 awake), so
+      // an idle restarted at the seek would draw another frame.
+      expect(continuous[5]?.[0]).toMatch(/^4754[456]:10:\d:10184-frame-/);
+      expect(continuous[14]?.[0]).toMatch(/^4754[789]:10:\d:10185-frame-/);
+
+      // A fresh view opened on one tick, then seeking back and forth between them.
+      for (const tick of [14, 5, 14, 5]) {
+        expect(eyeFrames(seeking, snapshots[tick]!, tick + 0.5)).toEqual(continuous[tick]);
+      }
+    } finally {
+      live.dispose();
+      seeking.dispose();
+    }
+  });
+
+  // duke-awakened-packet-data-2.txt:19294 (the lethal splat on K), :19326–19327 (death sequence and
+  // the dead form on K+1), and no removal through the end of the dump.
+  it('falls the tick after the lethal hit and keeps Duke’s body after his death clip', async () => {
+    const { cache, info } = pinned;
+    const configs = cache.getIndex(2);
+    const models = new IndexModelLoader(cache.getIndex(7));
+    const npcs = new NpcModelLoader(new ArchiveNpcTypeLoader(info, configs.getArchive(9)), models);
+    const animation = new AnimationSystem();
+    animation.initialize(info, cache.getIndex(0), cache.getIndex(1), configs.getArchive(12), cache.getIndex(22));
+    const scene = new DukeSceneCompositor(() => models);
+    const engine = new SimulationEngine({
+      encounter: new DukeEncounter(71),
+      mechanics: { [DUKE_START_PHASE_KEY]: 'enrage', infiniteHealth: true },
+      combatSeed: 42,
+    });
+    const viewport = { width: 800, height: 600, dpr: 1 };
+    const projection = new Projection3D(viewport);
+    const draw = (interpolatedTick: number, frameDeltaMs: number) =>
+      scene.build(
+        {
+          simulationState: engine.getState(),
+          events: engine.getLastTickEvents(),
+          options: { ...options, renderMode: '3d' },
+          interaction: { hoveredTile: null, targetTile: null },
+          interpolatedTick,
+          speedMultiplier: 1,
+          frameDeltaMs,
+        },
+        projection,
+        viewport,
+      );
+    // Each tick drawn as four frames of a quarter tick.
+    const step = () => {
+      engine.advanceTick([31, 51]);
+      for (const fraction of [0, 0.25, 0.5, 0.75]) draw(engine.currentTick + fraction, 150);
+    };
+    const manager = scene['npcInstanceManager'];
+    const dukeId = () => scene['actorRenderIdOf'](WARDEN_ID);
+    try {
+      scene.setEncounterRenderConfig(DUKE_RENDER_CONFIG);
+      scene['terrainHeights'] = Array.from({ length: 65 }, () => new Int32Array(65));
+      await scene.loadNpc(npcs, animation);
+      draw(0, 0);
+      engine.setBossHp(1);
+      engine.setAttackTarget(WARDEN_ID);
+      const random = vi.spyOn(engine as unknown as { combatRandom: () => number }, 'combatRandom').mockReturnValue(0);
+      try {
+        while (engine.getState().npcs[0].alive) step();
+      } finally {
+        random.mockRestore();
+      }
+      const kill = engine.currentTick;
+      // Still standing on K: the death sequence starts on K+1.
+      expect(engine.getState().npcs[0].deathAnimationTick).toBe(kill + 1);
+      expect(manager.getDyingActorIds().has(dukeId())).toBe(false);
+      step();
+      expect(manager.getDyingActorIds().has(dukeId())).toBe(true);
+      step();
+      expect(engine.getState().encounterOutcome.phase).toBe('victory');
+      // The run has ended, and a replay's presentation time runs on over its last snapshot. Seq 10181
+      // runs four ticks from K+1, so without the hold the body would be gone by K+6.
+      for (let frame = 1; frame <= 16; frame++) draw(engine.currentTick + frame / 4, 150);
+      expect(kill + 6).toBeLessThanOrEqual(engine.currentTick + 4);
+      expect(manager.getDyingActorIds().has(dukeId())).toBe(true);
+    } finally {
+      scene.dispose();
+      animation.dispose();
+    }
+  });
+
+  it('keeps Duke’s health bar steady above his body, below the alcove top of his model', async () => {
+    const { cache, info } = pinned;
+    const configs = cache.getIndex(2);
+    const models = new IndexModelLoader(cache.getIndex(7));
+    const npcs = new NpcModelLoader(new ArchiveNpcTypeLoader(info, configs.getArchive(9)), models);
+    const animation = new AnimationSystem();
+    animation.initialize(info, cache.getIndex(0), cache.getIndex(1), configs.getArchive(12), cache.getIndex(22));
+    const scene = new DukeSceneCompositor(() => models);
+    const engine = new SimulationEngine({ encounter: new DukeEncounter(), mechanics: { infiniteHealth: true } });
+    const viewport = { width: 800, height: 600, dpr: 1 };
+    const projection = new Projection3D(viewport);
+    const sample = () => {
+      scene.build(
+        {
+          simulationState: engine.getState(),
+          events: engine.getLastTickEvents(),
+          options: { ...options, renderMode: '3d' },
+          interaction: { hoveredTile: null, targetTile: null },
+          interpolatedTick: engine.currentTick,
+          speedMultiplier: 1,
+        },
+        projection,
+        viewport,
+      );
+      const heights = scene['npcInstanceManager'].getNpcOverlayHeights(scene['actorRenderIdOf'](WARDEN_ID));
+      if (!heights) throw new Error('Expected Duke overlay heights');
+      return { bar: heights.healthBarHeight * 128, posedTop: heights.hitsplatHeight * 256 };
+    };
+    try {
+      scene.setEncounterRenderConfig(DUKE_RENDER_CONFIG);
+      scene['terrainHeights'] = Array.from({ length: 65 }, () => new Int32Array(65));
+      await scene.loadNpc(npcs, animation);
+      const samples = [sample()];
+      startAwakeDukeOpening(engine, [31, 51]);
+      for (let i = 0; i < 8; i++) {
+        engine.advanceTick([31, 51]);
+        samples.push(sample());
+      }
+      expect(engine.getState().npcs[0].npcTypeId).toBe(DUKE_NPC_ID);
+      // Model 49194's posed top is its static alcove (927); the bar is 15 over his idle body (488).
+      for (const { bar, posedTop } of samples) {
+        expect(bar).toBeCloseTo(503);
+        expect(posedTop).toBeGreaterThan(900);
+      }
     } finally {
       scene.dispose();
       animation.dispose();
@@ -817,6 +1237,63 @@ describe.skipIf(skipWithoutRealCache('pinned'))('pinned cache', () => {
   });
 });
 
+// duke-awakened-packet-data-2.txt:19294 and :19326: Duke takes the lethal hit on K and falls on K+1,
+// as his 3D model does.
+it('keeps the 2D Duke standing on the lethal hit’s tick and drops him on the next', () => {
+  const engine = new SimulationEngine({
+    encounter: new DukeEncounter(71),
+    mechanics: { [DUKE_START_PHASE_KEY]: 'enrage', infiniteHealth: true },
+    combatSeed: 42,
+  });
+  const scene = new DukeSceneCompositor();
+  try {
+    const viewport = { width: 800, height: 600, dpr: 1 };
+    const projection = new Projection3D(viewport);
+    const center = Math.floor(WARDEN_SIZE / 2);
+    const centerTile = JSON.stringify(
+      projection.tilePolygonScreen({ x: WARDEN_TILE[0] + center, y: WARDEN_TILE[1] + center }),
+    );
+    /** The 2D fills of Duke's footprint center, which only his body paints. */
+    const bodyPaints = (interpolatedTick: number, entityHider?: SceneOptions['entityHider']) =>
+      scene
+        .build(
+          {
+            simulationState: engine.getState(),
+            events: [],
+            options: { ...options, renderMode: '2d', ...(entityHider ? { entityHider } : {}) },
+            interaction: { hoveredTile: null, targetTile: null },
+            interpolatedTick,
+            speedMultiplier: 1,
+          },
+          projection,
+          viewport,
+        )
+        .commands.filter(
+          (command) => command.kind === 'poly2d' && command.fill && JSON.stringify(command.points) === centerTile,
+        ).length;
+    engine.setBossHp(1);
+    engine.setAttackTarget(WARDEN_ID);
+    const random = vi.spyOn(engine as unknown as { combatRandom: () => number }, 'combatRandom').mockReturnValue(0);
+    try {
+      do {
+        expect(bodyPaints(engine.currentTick + 0.5)).toBe(1);
+        engine.advanceTick([31, 51]);
+      } while (engine.getState().npcs[0]?.alive);
+    } finally {
+      random.mockRestore();
+    }
+    const kill = engine.currentTick;
+    expect(engine.getState().npcs[0]?.deathAnimationTick).toBe(kill + 1);
+    for (const tick of [kill, kill + 0.5, kill + 0.99]) expect(bodyPaints(tick)).toBe(1);
+    // The entity hider's dead-NPC option still hides him from the lethal hit on.
+    expect(bodyPaints(kill + 0.5, { ...DEFAULT_ENTITY_HIDER_OPTIONS, hideDeadNpcs: true })).toBe(0);
+    engine.advanceTick([31, 51]);
+    for (const tick of [kill + 1, kill + 1.5]) expect(bodyPaints(tick)).toBe(0);
+  } finally {
+    scene.dispose();
+  }
+});
+
 it('glides the cache orb in both directions and plays the burst at both ends of the sweep', () => {
   const engine = new SimulationEngine({
     encounter: new DukeEncounter(57),
@@ -902,6 +1379,79 @@ it('glides the cache orb in both directions and plays the burst at both ends of 
         expect(tilePolygonScreen).toHaveBeenCalledWith({ x, y: ORB_LANE.y });
       }
     }
+  } finally {
+    scene.dispose();
+  }
+});
+
+// Map_anim 382 on the spawn tile three ticks before each orb (duke-awakened-packet-data-2.txt:10576).
+it('plays the orb warning on each spawn tile for its cache sequence', () => {
+  const engine = new SimulationEngine({
+    encounter: new DukeEncounter(57),
+    mechanics: { infiniteHealth: true, [DUKE_START_PHASE_KEY]: 'orbs' },
+  });
+  const scene = new DukeSceneCompositor();
+  try {
+    const renderer = scene['spotAnimRenderer'];
+    vi.spyOn(renderer, 'isLoaded').mockReturnValue(true);
+    // Cache 2772: graphic 382 runs sequence 1976 for 193 client cycles.
+    vi.spyOn(renderer, 'getFrameLengths').mockImplementation((id) =>
+      id === DUKE_SPOT_ANIMS.orbWarning ? [193] : [48],
+    );
+    const upsert = vi.spyOn(renderer, 'upsert');
+    const viewport = { width: 800, height: 600, dpr: 1 };
+    const projection = new Projection3D(viewport);
+    const draw = (tick: number, renderMode: '2d' | '3d') => {
+      while (engine.currentTick < tick) engine.advanceTick(START_TILE);
+      return scene.build(
+        {
+          simulationState: engine.getState(),
+          events: [],
+          options: { ...options, renderMode },
+          interaction: { hoveredTile: null, targetTile: null },
+          interpolatedTick: tick,
+          speedMultiplier: 1,
+        },
+        projection,
+        viewport,
+      );
+    };
+    // 2D paints a tile as one polygon; count those on the east spawn tile.
+    const eastTile = JSON.stringify(projection.tilePolygonScreen({ x: ORB_LANE.east, y: ORB_LANE.y }));
+    const eastPaints = (tick: number) =>
+      draw(tick, '2d').commands.filter(
+        (command) => command.kind === 'poly2d' && JSON.stringify(command.points) === eastTile,
+      ).length;
+    const warningsAt = (tick: number) => {
+      upsert.mockClear();
+      draw(tick, '3d');
+      return upsert.mock.calls.flatMap(([request]) =>
+        request.spotAnimId === DUKE_SPOT_ANIMS.orbWarning &&
+        request.transform.kind === 'dynamic' &&
+        request.lifecycle.kind === 'oneShot'
+          ? [[request.lifecycle.startTick, request.transform.resolve(tick, tick, null)?.position.slice(0, 2)]]
+          : [],
+      );
+    };
+    const east = [ORB_LANE.east + 0.5, ORB_LANE.y + 0.5];
+    const west = [ORB_LANE.west + 0.5, ORB_LANE.y + 0.5];
+    // The phase start's warning plays from tick 0, in the opening snapshot itself; seed 57 sends the
+    // first orb from the east at tick 3.
+    expect(engine.getState().encounter).toMatchObject({
+      visuals: { orbTile: null, orbWarnings: [{ tick: 0, tile: [ORB_LANE.east, ORB_LANE.y] }] },
+    });
+    expect(warningsAt(0)).toEqual([[0, east]]);
+    // 2D paints the warned tile before the orb exists, and stops once the warning has played.
+    const paintedWhileWarned = eastPaints(0);
+    expect(warningsAt(1)).toEqual([[0, east]]);
+    expect(warningsAt(6)).toEqual([[0, east]]);
+    expect(warningsAt(7)).toEqual([]);
+    expect(engine.getState().encounter).toMatchObject({ visuals: { orbTile: [ORB_LANE.east - 4, ORB_LANE.y] } });
+    expect(paintedWhileWarned - eastPaints(7)).toBe(1);
+    expect(warningsAt(11)).toEqual([]);
+    expect(warningsAt(12)).toEqual([[12, west]]);
+    warningsAt(15);
+    expect(engine.getState().encounter).toMatchObject({ visuals: { orbTile: [ORB_LANE.west, ORB_LANE.y] } });
   } finally {
     scene.dispose();
   }

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PRIORITY_LAYER_FACE_BIAS, priorityLayerFaceBias } from '../../../render/core/priorityLayerBias';
 import { getEncounterRenderConfig } from '../../../render/scene/encounterRenderConfig';
 import { skipWithoutRealCache } from '../../../test/helpers/real-cache';
 import { locModelDataToMesh } from '../../config/loctype/LocModelLoader';
@@ -89,9 +90,32 @@ function npcDifference(model: ModelData, litColors: LitColors | undefined, label
   return null;
 }
 
+/**
+ * The legacy LOC conversion with the one deliberate change since: a model with no face bias of its
+ * own carries its priority layers' (`priorityLayerFaceBias`) as one, after `alphas` like a model's own.
+ */
+function withPriorityLayers(
+  mesh: ReturnType<typeof legacyLocModelDataToMesh>,
+  model: ModelData,
+  litColors: LitColors,
+): ReturnType<typeof legacyLocModelDataToMesh> {
+  if (model.faceBias) return mesh;
+  const layers = priorityLayerFaceBias(model, model.contourVerticesY ?? model.verticesY, litColors.faceColors3);
+  if (!layers) return mesh;
+  const faceBias = new Float32Array(mesh.alphas.length);
+  let corner = 0;
+  for (let face = 0; face < model.faceCount; face++) {
+    if (litColors.faceColors3[face] === -2) continue;
+    faceBias.fill(layers[face] as number, corner, corner + 3);
+    corner += 3;
+  }
+  const { mesh: geometry, hslColors, alphas, ...rest } = mesh;
+  return { mesh: geometry, hslColors, alphas, faceBias, ...rest };
+}
+
 function locDifference(model: ModelData, litColors: LitColors, label: string): string | null {
   for (const resolver of [undefined, resolveLayer]) {
-    const expected = legacyLocModelDataToMesh(model, litColors, resolver);
+    const expected = withPriorityLayers(legacyLocModelDataToMesh(model, litColors, resolver), model, litColors);
     const difference = firstDifference(locModelDataToMesh(model, litColors, resolver), expected);
     if (difference) return `${label}${resolver ? ' textured' : ''}: ${difference}`;
     // Without render normals (animated LOC frames) everything else is the same, byte for byte.
@@ -150,6 +174,10 @@ describe('mesh conversion equivalence with the pre-allocation implementations', 
     const lit = litColorsFor(faceCount, (face) => (face === 3 ? -2 : face === 5 ? -1 : 300 + face));
     expect(npcDifference(model, lit, 'npc')).toBeNull();
     expect(locDifference(model, lit, 'loc')).toBeNull();
+    // Without a face bias of its own, the stacked triangles (faces 0, 3 and 6) carry priority layers.
+    model.faceBias = undefined;
+    expect(locDifference(model, lit, 'loc priority layers')).toBeNull();
+    expect(Array.from(locModelDataToMesh(model, lit).faceBias ?? [])).toContain(PRIORITY_LAYER_FACE_BIAS);
 
     const transparentOnlyOnHidden = triangleModel(2);
     transparentOnlyOnHidden.faceAlphas = new Int8Array([0, 100]);

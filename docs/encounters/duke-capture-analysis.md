@@ -16,7 +16,8 @@ Each section uses the named capture's own ticks. `A2:t380` refers to a game tick
 `A2:L11783–11815` refers to file lines. Tiles are local to map square `(47, 100)`. Player movement
 checks use `me.tile` before or after movement as stated. Client-cycle offsets are relative to the
 specified attack or graphic start. R, R2 and R3 are regular-mode evidence. Awakened damage
-and phase rules use the Awakened captures.
+and phase rules use the Awakened captures. The server-packet dumps P1 and P2 use their own
+absolute tick counters; [section 4](#4-server-packet-recordings-p1-and-p2) covers them.
 
 ## 1. Capture cross-checks
 
@@ -754,3 +755,310 @@ The Awakened phase and damage samples use the 12 Awakened recordings.
   Pinned cache 2772 gives 12167 the `Feed` action and has no action on
   12166. Both use model 49194, idle 10174 and size 7. The encounter uses
   the on-anchor type 12167 for the opener.
+
+## 4. Server-packet recordings (P1 and P2)
+
+**OBSERVED (P1, P2).** `duke-awakened-packet-data-1(incomplete).txt` (P1) and
+`duke-awakened-packet-data-2.txt` (P2) are RSProx text dumps of the server stream. Their tick
+counters are contiguous: P1 covers ticks 342–757 and P2 covers 5064–5639. Both start in the
+preparation room before Duke wakes. P2 runs through a complete kill. P1 runs until the player
+teleports out on tick 748 at 478 HP, still before enrage. These tiles are world coordinates minus
+`(3008, 6400)`, and Duke's anchor `(3036, 6452)` falls on `[28, 52]`. "Start" means the player's
+tile before that tick's movement.
+
+These dumps differ from the earlier JSONL recordings. They include only server packets: area and
+local sounds that the server sends, `map_anim`, projectiles, LOC changes, varbits, stat updates and
+messages. They do not include sounds that the client plays from animation frames. A missing frame
+sound (for example 7177, 7161, 7179, 7243, 7226 or the Gaze frame sounds) does not mean that sound
+is absent in the game.
+
+The two recordings were analyzed with stand-alone scripts that were not committed. The scripts
+convert each dump to a per-tick timeline, attribute player hits, and replay the encounter's action
+plan, grate choice and bile drip rules. The counts below come from those runs.
+
+### Replay results
+
+**DERIVED.** Given the recorded yes or no for bile after each volley, the encounter's plan
+rules reproduce all 126 Duke actions in P2 and all 81 in P1. Every action has the recorded tick
+and kind. The checked rules are:
+
+- Wake +1 after the final tolerance update and the first basic attack +5 later
+- The 5/4-tick cadence
+- Gaze after five basics, with the next action at +6
+- The gas intervals and the 0/+3/+5/+7 volley offsets
+- Last flare → bile at +4/+3 and bile → basic at +5/+4
+
+The only predictions left over fall after Duke's death and after P1's teleport. `targetedVent`
+picks all 72 recorded grate targets, 46 in P2 and 26 in P1. P2 includes the first enrage
+crossing, from 462 to 434 HP on tick 5382 (P2:L11716). Bile then starts four ticks after the last
+pre-enrage flare. The following basics are four ticks apart.
+
+### Damage samples
+
+The table lists hits attributed to a single source, split by the protection prayer active at the
+start of the tick. Attribution matched each splat to a windup and its flight time, the player's
+starting tile, the timing of live hazards and splat type 65. It found no unexplained Duke splat.
+
+| Source | Prayer | Values | n | Example lines |
+|---|---|---|---:|---|
+| Icicle chip | Protect from Melee | 0–8: fifteen blocks, two 8s and eight 7s | 87 | P2:L6192 and P2:L11163 (8) |
+| Icicle chip | Protect from Magic | 4, 2 | 2 | P2:L17334 and P2:L17667 |
+| Shatter | Protect from Melee | 43 | 1 | P1:L13562 (t721) |
+| Bolt | Protect from Melee only (magic not protected) | 31, 39, 39, 40, 63 | 5 | P2:L12125, L12278, L12426, L16131 and P1:L3542 |
+| Bolt | Protect from Magic | 14, 19, 26 | 3 | P1:L13286, P2:L17029 and P1:L13123 |
+| Bolt | Switched on the arrival tick | 36 | 1 | P1:L3698 |
+| Gas | No head protection recorded | 25, 26, 26, 26, 27 | 5 | P1:L3505, L3699 and L5875, and P2:L16240 and L16662 |
+| Orb | — | 27, 27 | 2 | P2:L11721 and L18007 |
+| Bile pool | — | 9–12 | 23 | P2:L12251–L17172 and P1:L12908–L13193 |
+
+**DERIVED.**
+
+- **Bolts.** All ten bolts hit. All four Protect from Magic samples fit the 36 cap. The
+  unprotected minimum of 31 in five hits is only a weak hint of a higher floor.
+- **Gas.** These five isolated gas hits and the six earlier ones are all 25–27. The chance of
+  that under a uniform 16–27 roll is about 2×10⁻⁷.
+- **Icicle chip.** Protected chip reaches 8 twice and 7 eight times. A 0–16 roll halved and
+  floored needs the maximum roll for an 8, so an 8 should be about half as common as a 7. The
+  Wiki's protected icicle cap of 5 is contradicted.
+- **Shatter.** The single protected hit of 43 is below the modeled cap of about 60.
+
+**OBSERVED.** Same-tick splat order:
+
+- Bolt before pool: P1:L13123–13124
+- Pool before icicle chip: P2:L14711–14712
+- Bolt before gas: P1:L3698–3699
+
+The protected chip on P1:t458 was rolled after the prayer switched from Magic to Melee, so the
+table leaves it out.
+
+### Attack selection
+
+**OBSERVED.** All 90 basics that start on the X 27–35, Y 51 lane are melee. Of the 14 basics that
+start off that lane, 10 are magic and 4 are melee:
+
+| Capture and tick | Start tile | Attack | Lines |
+|---|---|---|---|
+| P2:t5399 | `[27, 50]` | Melee, no chip; the previous bolt lands that tick | P2:L12426–12430 |
+| P2:t5459 | `[26, 51]` | Melee, no chip; first attack after Gaze | P2:L14574 |
+| P2:t5521 | `[35, 47]` | Melee, no chip | P2:L16765 |
+| P1:t745 | `[30, 48]` | Melee, no chip; teleport tablet broken on t744 | P1:L14371 |
+| P2:t5395, P1:t447, P1:t703 | `[26, 51]` | Magic | P2:L12282, P1:L3573 and P1:L12987 |
+| P1:t708 | `[27, 50]` | Magic | P1:L13164 |
+
+No off-row melee had the player on the shatter row at windup +2.
+
+**DERIVED.** The same tiles draw both attacks, so no rule based on the tile or line of sight
+fits. Of the [repeated follow-up patterns](#follow-up-trials), only the "previous bolt arrives"
+pattern fits one case, P2:t5399. Including the earlier recordings, 18 of 55 off-row basics are
+melee. The simplest model that fits is an independent choice of melee about one time in three.
+
+### Gaze checks
+
+**OBSERVED.** In all 20 Gazes, the "avoid" message arrives at windup +4. Of the checks, 19
+start on `[27, 51]` or `[35, 51]`. At P1:t717 the player starts and ends the check tick on
+`[26, 51]` and is safe (P1:L13403–13423).
+
+**DERIVED.** All 20 checks start inside the cover row the
+[regular samples](#damage-and-cover-samples) establish, one walkable row behind each pillar.
+`[26, 51]` is directly behind the middle tile of the west front pillar. Neither recording has a
+failed Gaze.
+
+### Bile and orbs
+
+**OBSERVED.**
+
+- **Pool lifetimes and drips.** All 163 complete pool lifetimes are nine ticks. A drip onto a
+  tile that already holds a live pool adds nothing, and the pool keeps its expiry. Each
+  unexplained gap in the drip trail falls on a live pool tile.
+- **Pool hits.** Pools hit from placement +1 through removal at +9. Every pool exposure took
+  exactly one splat, and no tick has more than one pool splat. A pool still hits on its
+  removal tick at P2:t5401, t5466 and t5534 (L12506, L14836 and L17172).
+- **Poison.** Pool splats use hitsplat type 65, the poison splat. The first contact in P1 sets
+  poison varp 102 from 0 to 10 (P1:L12903). Five later contacts leave it at 10. The first
+  poison pulse deals 2 on t732 (P1:L13866 and L13902). P2's player had antipoison active the
+  whole time.
+- **Bile casts and thresholds.** P1 casts bile at 925 HP and P2 at 898. Bile does not follow
+  the volleys ending at 1,124 and 1,134 HP. Of 15 eligible volleys, 11 are followed by bile.
+  Each cast targets the player's tile.
+- **Orb threshold.** The first orb follows HP crossings of 563→538 (P1:t693) and 578→539
+  (P2:t5351).
+- **Orb warning.** All 25 spawns appear exactly three ticks after a
+  `map_anim` 382 (`shadow_burst_impact`) on the spawn tile. The first warning is on the
+  HP-crossing tick (P2:L10576 and P1:L12588). Later warnings start nine ticks after the
+  previous spawn. One extra warning at P2:t5591 has no orb, because Duke died first.
+- **Orb sides.** Spawns are 15 east and 10 west, with no relation to the player's side of the
+  room at spawn.
+- **Orb drains.** Both P2 contacts lower Attack, Strength, Defence, Ranged and Magic by eight and
+  Prayer by eight. Agility drops by eight on t5559; its level before t5382 is not recorded. Prayer drops by nine on t5382, which matches the ordinary drain on
+  that tick (P2:L11761 and L18046).
+
+**DERIVED.** Bile eligibility combines these volleys with the earlier A7 cast at 1,089 HP. The
+cutoff therefore lies between 1,089 and 1,123 HP. Counting the earlier audit, 45 of 84 eligible
+volleys were followed by bile. The orb crossings agree with the 558–560 HP bracket.
+
+### Effects, sounds and scenery
+
+**OBSERVED.**
+
+**Attack effects.** Every attack sends its full set of effects:
+
+- **Melee:** all 94 melee windups send 2439 and seven tile graphics on X 28–34 at Y 51 with
+  delay 0. Off-row windups send them too.
+- **Bolts:** all ten send projectile 2434 with start 50, end 120, height 350→100, slope 5 and
+  offset 32. They also send impact graphic 2435 in slot 2 with delay 120, the player's block
+  animation with delay 120 and local sound 7197 with delay 120, all on the windup tick (for
+  example P2:L11952 and L11977). The bolt's hit is therefore decided at launch.
+- **Flares:** all 72 send 2436 with start 20, end 90, height 350→0 and slope 5. The smoke NPC
+  12198 spawns at windup +2 with graphic 2431 at delay 30.
+- **Bile:** all 11 casts send 1354 with start 32, height 130→160 and slope 0. The end is 51,
+  except once at 56 (P2:t5383, L11805–11807). The spit is aimed at the player's tile before that
+  tick's step. The ten casts that end at 51 target `[35, 51]`, `[33, 51]` or `[27, 51]`, one tile
+  from Duke's 7×7 footprint. The cast that ends at 56 targets `[34, 50]`, two tiles from it.
+  Distance from the launch tile `[31, 53]` does not fit, by any metric:
+  - Chebyshev: 4, 2 and 4 all end at 51.
+  - Euclidean: 4.47 ends at 51 and 4.24 at 56.
+  - Manhattan: 6 gives both 51 and 56.
+
+  Two readings fit:
+  - 46 + 5 × the footprint distance
+  - the row offset from the launch tile
+
+  Every target lies south of Duke, so the dumps cannot separate them.
+
+All projectiles leave from `[31, 53]`.
+
+**Vents.** Idle smoke 2432 and area sound 3052 (range 3) play together on each pulse tick at the
+grate center:
+
+- Before enrage: +4, +6 … +16
+- During enrage: +4 … +14
+
+The fade (2433) starts at +18 and +16, respectively. The smoke NPC is removed at +22 or +20. An
+area sound with id −1 and range 10 follows at +20 or +18. When a second flare hits the same grate,
+the earlier smoke NPC stays without effects. P2 removes the ten it accumulated together on t5599,
+six ticks after the lethal hit (L19390–19399).
+
+**Server sounds.** P2 counts first, then P1:
+
+| Sound | Kind | Plays on | Count |
+|---|---|---|---|
+| 2707 | Area, range 10, `[31, 52]` | Melee windup | 56 and 38 |
+| 5002 | Local | Flare windup | 46 and 26 |
+| 1784 | Local | Bile cast | 7 and 4 |
+| 7215 | Local | Gaze windup | 12 and 8 |
+| 168 | Local | Gaze check tick (+4) when the Gaze is avoided (P2:L1597 and P1:L13445) | 12 and 8 |
+| 6545 | Area, range 4 | Orb spawn tile | 20 and 5 |
+| 179 | Area, range 4 | Every orb removal, one tile past the removal tile in the direction of travel | 20 and 4 |
+| 7249 | Local | Each feed | — |
+
+Sound 179 plays at sweep ends on `[25, 51]` or `[37, 51]` and at contacts (P2:L11080). That covers
+22 sweep ends and 2 contacts.
+
+Area sound 7181 (range 9, Duke's center) plays on every awake tick on which Duke takes at least
+one splat, and never on other ticks. That holds for 299 of 299 such ticks, including 53 ticks
+where every splat is zero, such as P2:t5105 (L1256–1268).
+
+**Duke's facing and transitions.**
+
+- **Facing.** Duke receives face-player updates throughout (331 in P2 and 202 in P1). Cache
+  2772 gives NPC 12191 rotation speed 0, so he does not turn.
+- **Wake.** Sequence 10179 and the switch to NPC 12191 happen on one tick, with the message
+  "Duke Sucellus awakens..." in color `ff289d` (P2:L420 and L426–427, P1:L1361). This is the tick
+  after the final tolerance update. All six door eyes play 10186 on the same tick (P2:L432–443).
+  The next tick switches them to awake LOCs 47547–47549 with idle 10185 (P2:L467). On the wake
+  tick the preparation scenery changes to no-op variants (P2:L430–440). That covers the vats, the
+  pestle and mortar, the pickaxe, the mushrooms and the salt deposits.
+- **Death.** In this section, K is the tick of the lethal splat, t5593 (P2:L19294).
+  - **K:** the last orb ends its sweep on this tick, with 379 and 179 (P2:L19298–19303). Duke
+    was due to act after his t5589 melee (L19151), at the enrage cadence of 4, but he takes no
+    action.
+  - **K+1:** sequence 10181 and the switch to NPC 12192 (P2:L19326–19327). The door eyes play
+    10190 on the same tick (L19329–19334), and the server sends it again on K+2 (L19337–19342).
+  - **K+3:** the eyes become dead LOCs 47550–47552 (L19347–19352).
+  - **K+5:** the kill-count message (L19361).
+  - **Duke is never removed.** No packet removes him through the end of the dump (t5639,
+    L19536).
+  - **Orb effects:**
+    - Both graphics already running at K belong to the client and play out: the 382 warning sent
+      on K−2 for a spawn due on K+1 (L19234), and the 379 burst on K (L19302).
+    - No orb spawns after the kill.
+    - P2 cannot show what happens to an orb still in the lane at K.
+
+**Other observations.**
+
+- **Pool rotation.** Acid pools (LOC 30032, type 10) use rotations 0–3 about equally: 44, 44, 42
+  and 41 of 171.
+- **Gaze overlay.** In all 20 Gazes, interface 829 opens with 10216 at windup, plays 10215 at +4
+  and closes at +6.
+- **Feeding.** P1 fills the tolerance bar from 255 to 370 in 23 feeds of 5 points, one per tick
+  (P1:L253–1328), each a poison splat of 5. The Strategies page describes this method: arder or
+  musca powder fed directly, 5 points per powder and once per tick. The packets do not say which
+  powder it was.
+  - **Poison feeds:** P2 uses three Arder-musca poisons (125, 125 and 120). Each splat lands the
+    tick after the player's feed animation (P2:L95→119, L145→177 and L174→204).
+  - **P1's fill tick:** it starts with five Feed clicks (P1:L1322–1326), then come the fill
+    (L1327), "Duke is waking up." (L1328) and the 5-point splat (L1331).
+  - **P2's fill tick:** it has no click and no message (P2:L376–415).
+  - **What sends the message:** client packets are listed at the start of a tick, so the dump
+    cannot tie the message to a particular click. Two readings fit both dumps: the reply to a Feed
+    while the meter is full, or a message sent only when a powder feed fills the meter.
+- **Pre-wake debris.** Before wake, `map_anim` 1447 marks a tile and `map_anim` 538 with sound
+  7170 strikes it four ticks later (119 of 119 pairs). This happens in the side alcoves at X 22–25
+  and 37–40. Cone NPCs 12199–12201 accompany the door eyes. Both stop at wake. No strike lands
+  on the player in either dump, so its damage is unrecorded. The Strategies page gives ice falls
+  up to 18 damage and a two-tick freeze. The sim starts at feeding and does not model them.
+- **Divine potion.** The 10-damage splats at P2:L188 and P1:L1014 come from a divine potion.
+
+**DERIVED.** Cache 2772 gives icicle graphics 2439–2443 a length of 90 cycles, Orb graphic 382
+193 cycles and the door eyes' wake (10186), rouse and death (10190) sequences frame sounds 7212,
+7207/7162 and 7185. The asleep-eye idle 10184 carries frame sounds 7220 and 7209. Duke's own
+attack sequences carry the frame sounds that `dukeAudio.ts` already plays, one cycle earlier than
+the frame index.
+
+### Simulator changes from P1 and P2
+
+The user approved each change below after this audit. The mechanics changes replay at version 3;
+version 1 and 2 recordings play back only.
+
+- **Mechanics**
+  - Gas flares deal 25–27.
+  - Off-row basics are melee with probability 18/55, drawn from a seeded stream used only for
+    that choice.
+  - Accuracy and damage for each bolt are rolled at windup and kept until impact. Prayer, the
+    Elysian spirit shield roll and the HP cap apply on arrival.
+  - Each orb's side is rolled when its warning starts. Graphic 382 shows on the spawn tile for
+    seven ticks.
+- **Sounds**
+  - 7181 plays at range 9 on every tick with a splat on Duke, zeros included.
+  - An avoided Gaze plays local 168 on the check tick. A failed Gaze stays silent because no dump
+    records its sound.
+  - 179 plays at every orb contact and sweep end, one tile past the removal tile in the direction
+    of travel.
+- **Scenery** (`DukeSceneObjectController` in `sceneObjects.ts` and `doorEyes.ts`)
+  - The door eyes play their wake and death transitions, with frame sounds 7212 and 7185 at
+    range 4. The asleep idle's frame sounds 7220 and 7209 stay silent, an open policy choice.
+  - Acid pools take a rotation from 0 to 3, hashed from their tile and placement tick.
+  - Pool contact uses the poison hitsplat.
+
+A second round followed the wider audit:
+
+- **Death presentation.** Death is still processed on the lethal tick K, so Duke takes no action
+  on K or K+1. His death sequence, the door eyes' 10190 and the death roar start on K+1
+  (`deathAnimationTick`). The eyes become dead LOCs on K+3. The corpse holds the death
+  sequence's last frame; the switch to NPC 12192 and its idle 10183 is not modeled.
+- **Orb effects at the kill.** The kill keeps the orb bursts and warnings already showing, and
+  they expire on their own. No orb spawns afterward. An orb still in the lane is removed without
+  a graphic or sound, which no dump has tested.
+- **Poison.** Duke can be poisoned. The Awakened infobox gives `poisonresistance = 0`.
+- **Bile flight.** Its end cycle is 46 + 5 × the footprint distance of the target tile, a model
+  resting on the single cast at distance 2. Pools still start the tick after the cast.
+- **Messages.** "Duke Sucellus awakens..." (color `ff289d`) appears on the wake tick. "Duke is
+  waking up." answers a Feed while the meter is full. Duke wakes in his own turn the tick after the
+  fill, and the sim takes one Feed a tick, so the message cannot appear.
+
+The kill still completes at K+2. No source supports that tick: the game's kill-count message
+comes on K+5. The run stops advancing at completion, so the final frame shows the eyes one tick
+into 10190, before they become dead LOCs.
+
+The [presentation mismatches](./duke-unverified.md#presentation-mismatches) list what remains
+open.

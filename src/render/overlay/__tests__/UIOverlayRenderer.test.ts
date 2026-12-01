@@ -511,6 +511,17 @@ describe('UIOverlayRenderer', () => {
       expect(slot?.amount).toBe(3);
     });
 
+    // Duke's bile pools hit the player with the green poison splat (hitsplat 65).
+    it('should classify a poison hitsplat on the player as poison', () => {
+      renderer.update(1, [
+        { type: 'hitsplat_spawned', eventId: 1, tick: 1, targetId: 'player', amount: 12, hitsplatType: 'poison' },
+      ]);
+
+      const slot = getActorState(renderer, 'player')?.slots[0];
+      expect(slot?.type).toBe('poison');
+      expect(slot?.amount).toBe(12);
+    });
+
     it('should fall back to the damage sprite for a type with no sprite of its own', () => {
       const events: GameEvent[] = [
         { type: 'hitsplat_spawned', eventId: 1, tick: 1, targetId: 'yama', amount: 4, hitsplatType: 'disease' },

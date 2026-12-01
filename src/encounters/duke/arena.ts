@@ -46,8 +46,14 @@ export const COVER_TILES = PILLARS.filter(([x]) => x >= BOUNDS.minX && x <= BOUN
   ([x, y]): Coordinate => [x, y - 1],
 );
 
-export function isInMeleeLane([x, y]: Coordinate): boolean {
-  return x >= WARDEN_TILE[0] - 1 && x <= WARDEN_TILE[0] + WARDEN_SIZE && y === WARDEN_TILE[1] - 1;
+// Basics from here are always melee, and the icicles chip whoever stands here at windup.
+export const MELEE_LANE_TILES = Array.from(
+  { length: WARDEN_SIZE + 2 },
+  (_, x): Coordinate => [WARDEN_TILE[0] - 1 + x, WARDEN_TILE[1] - 1],
+);
+
+export function isInMeleeLane(tile: Coordinate): boolean {
+  return MELEE_LANE_TILES.some((laneTile) => sameTile(tile, laneTile));
 }
 
 // The drill uses the row directly in front of Duke. The pillar diagonals can still bait melee.

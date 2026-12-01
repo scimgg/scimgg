@@ -120,6 +120,16 @@ describe('collectCacheRoots', () => {
     expect(registryRoots.seqs.get(10215)).toBe(label);
   });
 
+  // A trimmed build keeps a sound effect only when it is rooted: the door eyes' frame sounds reach
+  // ALL_SOUND_IDS through the frame-sound manifest, and their sequences through the render config.
+  it("roots the Duke door eyes' transition sequences and their frame sounds", () => {
+    const registryRoots = collectCacheRoots();
+    for (const seqId of [10186, 10190]) {
+      expect(registryRoots.seqs.get(seqId)).toBe('duke render config locFrameSoundSeqIds');
+    }
+    for (const soundId of [7212, 7185]) expect(registryRoots.soundEffects.get(soundId)).toBe('ALL_SOUND_IDS');
+  });
+
   it('roots the lobby bosses and the lobby map square with its terrain ring', () => {
     for (const npcTypeId of [7706, 14176, 12821]) expect(roots.npcs.has(npcTypeId)).toBe(true);
     expect(roots.mapSquares.has('25,73')).toBe(true);

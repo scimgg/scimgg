@@ -1,3 +1,4 @@
+import type { ActorFrameState } from '../../audio/FrameSoundTracker';
 import type { LocMesh, LocMeshData } from '../../rs/config/loctype/LocModelLoader';
 import type { LocModelType } from '../../rs/config/loctype/LocModelType';
 import { resolveLocTransform } from '../../rs/config/loctype/LocType';
@@ -136,15 +137,19 @@ export class SceneObjectRenderer {
   private readonly objects = new Map<string, CachedSceneObject>();
   /**
    * Un-contoured geometry shared by placements with the same loader inputs. Entries are released
-   * once no live object references them, so the cache never outgrows the scene.
+   * once no live object references them, so the cache never outgrows the scene, unless retained.
    */
   private readonly sharedGeometry = new Map<string, SceneObjectGeometry>();
+  /** {@link sharedGeometry} keys {@link retainGeometry} keeps for the renderer's life. */
+  private readonly retainedGeometryKeys = new Set<string>();
   private geometryReleasePending = false;
   private terrainHeights: Int32Array[] | null = null;
   private terrainRevision = 0;
   private syncs = 0;
   /** Set by {@link resetTimeline}; re-anchors animation phase on the next sync. */
   private reanchorOnNextSync = false;
+  /** The interpolated tick of the last {@link render}, for {@link getFrameStates}. */
+  private lastRenderedTick: number | null = null;
 
   constructor(private readonly locModelLoader: SceneObjectLocModelLoader) {}
 
@@ -155,10 +160,34 @@ export class SceneObjectRenderer {
     }
   }
 
+  /** Drops every object and the geometry nothing retains. */
   clear(): void {
     this.objects.clear();
-    this.sharedGeometry.clear();
+    for (const key of this.sharedGeometry.keys()) {
+      if (!this.retainedGeometryKeys.has(key)) this.sharedGeometry.delete(key);
+    }
     this.geometryReleasePending = false;
+  }
+
+  /**
+   * Bakes the shared geometry `spec` draws, now, and keeps it for the renderer's life (through
+   * {@link clear}), so a spec that later swaps to it, or a seek back to it, only places it. For a
+   * bounded set of states a scene switches between mid-fight, prepared while the scene loads.
+   * Contoured geometry is baked per placement and is not retained.
+   */
+  retainGeometry(spec: SceneObjectSpec<SceneObjectLocData>): void {
+    const loc = spec.data;
+    if (!loc) return;
+    const { drawnLocId, contouredGround, seqId } = this.resolveLoc(loc);
+    if (drawnLocId < 0 || contouredGround >= 0) return;
+    const opacity = resolveOpacity(spec);
+    const key = sharedGeometryKey(loc, drawnLocId, seqId, opacity);
+    if (!this.sharedGeometry.has(key)) {
+      const geometry = this.loadGeometry(loc, drawnLocId, seqId, key, undefined, opacity);
+      if (!geometry) return;
+      this.sharedGeometry.set(key, geometry);
+    }
+    this.retainedGeometryKeys.add(key);
   }
 
   /**
@@ -243,6 +272,7 @@ export class SceneObjectRenderer {
     interpolatedTick: number,
     hiddenLocIds: ReadonlySet<number> = NO_LOC_IDS,
   ): void {
+    this.lastRenderedTick = interpolatedTick;
     this.objects.forEach((object, id) => {
       if (!isLifecycleActive(object.spec, currentTick)) {
         this.objects.delete(id);
@@ -269,6 +299,29 @@ export class SceneObjectRenderer {
         queue.commands.push(commands[index]);
       }
     });
+  }
+
+  /**
+   * The frame each object running one of `seqIds` showed in the last render, for `FrameSoundTracker`.
+   * Only sequences with frame sounds. Each sounds from where its model is placed, its footprint's
+   * center in world tile coordinates, as an NPC's and the listener's centers are.
+   */
+  getFrameStates(seqIds: ReadonlySet<number>): ActorFrameState[] {
+    const states: ActorFrameState[] = [];
+    const tick = this.lastRenderedTick;
+    if (tick === null || seqIds.size === 0) return states;
+    this.objects.forEach((object, id) => {
+      const placement = object.frameCommands[0]?.[0]?.modelMatrix;
+      if (!placement || !object.seqType?.frameSounds?.size || !seqIds.has(object.seqType.id)) return;
+      states.push({
+        actorId: `scene-object:${id}`,
+        seqId: object.seqType.id,
+        currentFrame: resolveFrameIndex(object, tick),
+        seqType: object.seqType,
+        position: [placement[12] as number, placement[13] as number],
+      });
+    });
+    return states;
   }
 
   /** The tiles each synced object of one of `locIds` stands on, footprint turned with it. */
@@ -419,7 +472,7 @@ export class SceneObjectRenderer {
       }
     }
     for (const key of this.sharedGeometry.keys()) {
-      if (!referenced.has(key)) {
+      if (!referenced.has(key) && !this.retainedGeometryKeys.has(key)) {
         this.sharedGeometry.delete(key);
       }
     }

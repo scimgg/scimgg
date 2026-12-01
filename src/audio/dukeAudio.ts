@@ -9,6 +9,8 @@ const FAST_SPIT_SOUNDS = [
   { id: 7179, delayCycles: 1 },
   { id: 7248, delayCycles: 35 },
 ];
+// An orb's removal sounds the same whether contact or the end of its sweep removed it.
+const ORB_REMOVAL_SOUNDS = [{ id: 179, range: 4 }];
 const CUE_SOUNDS: Record<DukeAudioCue, number | TimedSound[] | null> = {
   feed: 7249, // Regular feed, capture ticks 104–105.
   wake: [
@@ -34,7 +36,9 @@ const CUE_SOUNDS: Record<DukeAudioCue, number | TimedSound[] | null> = {
     { id: 7163, delayCycles: 157 },
     { id: 7190, delayCycles: 164 },
   ], // Seq 10180, capture gaze tick 14.
-  gaze: null,
+  // Local 168 on the check tick of all 20 avoided Gazes (duke-awakened-packet-data-2.txt:1597).
+  gazeAvoided: [{ id: 168, position: null }],
+  gazeFailed: null, // No server dump records a failed Gaze.
   magicLaunch: [
     { id: 7161, delayCycles: 1 },
     { id: 7214, delayCycles: 50 },
@@ -50,8 +54,9 @@ const CUE_SOUNDS: Record<DukeAudioCue, number | TimedSound[] | null> = {
   // 20261126-232238-Duke.jsonl:6566–6590 and :7551–7579.
   bile: [{ id: 1784, position: null }, ...FAST_SPIT_SOUNDS],
   orbSpawn: [{ id: 6545, range: 4 }],
-  orbHit: [{ id: 179, range: 4 }],
-  dukeHit: [{ id: 7181, range: 10 }],
+  orbHit: ORB_REMOVAL_SOUNDS,
+  orbEnd: ORB_REMOVAL_SOUNDS, // duke-awakened-packet-data-2.txt:11080.
+  dukeHit: [{ id: 7181, range: 9 }], // duke-awakened-packet-data-2.txt:1256–1268.
   defeat: [
     { id: 7238, delayCycles: 1 },
     { id: 7171, delayCycles: 60 },

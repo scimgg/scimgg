@@ -140,7 +140,7 @@ describe('Doom', () => {
   it.each(['poison', 'venom'] as const)('ignores %s pulses for both Doom and Blasphemy', (type) => {
     const { encounter, engine, world, player } = setup({ doom: 1, blasphemy: 3 });
     player.prayerState.points = 99;
-    engine['applyDamage'](6, 'typeless', 'Poison', world.tick, undefined, undefined, type);
+    engine['applyDamage'](6, 'typeless', 'Poison', world.tick, undefined, undefined, { damageOverTime: type });
     expect(encounter.modifiers.doomStacks).toBe(0);
     expect(player.prayerState.points).toBe(99);
     expect(player.vitals.hp).toBe(93);

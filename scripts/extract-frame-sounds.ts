@@ -1,8 +1,9 @@
 /**
  * Extract frameSounds from SeqType cache data for every animation sequence the
  * app can play: core player clips, weapon attack clips, spotanim sequences (encounter
- * render config effects included), every NPC clip declared by an encounter render config, and
- * the cache idle and walk clips a loaded NPC type falls back to.
+ * render config effects included), every NPC clip declared by an encounter render config, the
+ * cache idle and walk clips a loaded NPC type falls back to, and the scene-object LOC sequences
+ * whose frame sounds a render config plays (`locFrameSoundSeqIds`).
  *
  * Usage: npx tsx scripts/extract-frame-sounds.ts
  *
@@ -25,6 +26,7 @@ import {
   WEAPON_COMBAT_VISUALS,
 } from '../src/data/weaponCombatVisuals.generated';
 import {
+  collectDeclaredLocFrameSoundSeqIds,
   collectDeclaredNpcSeqIds,
   collectDeclaredSpotAnimIds,
   collectLoadedNpcTypes,
@@ -143,7 +145,11 @@ function collectAllSeqIds(npcLoader: ArchiveNpcTypeLoader): Map<number, string> 
     ids.set(Number(id), label);
   }
 
-  for (const [seqId, label] of [...collectDeclaredNpcSeqIds(), ...collectNpcBaseSeqIds(npcLoader)]) {
+  for (const [seqId, label] of [
+    ...collectDeclaredNpcSeqIds(),
+    ...collectNpcBaseSeqIds(npcLoader),
+    ...collectDeclaredLocFrameSoundSeqIds(),
+  ]) {
     if (!ids.has(seqId)) ids.set(seqId, label);
   }
 

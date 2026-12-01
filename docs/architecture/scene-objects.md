@@ -42,6 +42,12 @@ Types live in [`sceneObjectTypes.ts`](../../src/render/graphics/sceneObjectTypes
   when the sequence began (for example a despawn that starts on a recorded death tick), pass that
   tick so a seek into the middle of the sequence lands on the right frame. It is timeline state,
   not part of the bake key, so changing it never re-bakes geometry.
+- Scene objects are silent unless their sequence is listed in the render config's
+  `locFrameSoundSeqIds`; those play their cache frame sounds from the model's placement, and
+  frame-sound extraction and cache trimming root them.
+- A scene that swaps LOC states mid-fight can bake them while it loads with
+  `SceneObjectRenderer.retainGeometry`, which keeps that shared geometry for the renderer's life
+  (Duke's door eyes, from `DukeSceneCompositor.loadLocs`).
 - **LOC only.** `SceneObjectLocData` is the only supported data kind. Do not add a `kind: 'mesh'`
   branch without first extending `SceneObjectRenderer`.
 

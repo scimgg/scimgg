@@ -488,6 +488,8 @@ export class SceneCompositor {
    * effect. Preloaded with the encounter's assets, and what their readiness waits for.
    */
   private declaredSpotAnimIds: readonly number[] = [];
+  /** The render config's `locFrameSoundSeqIds`. */
+  private locFrameSoundSeqIds: ReadonlySet<number> = new Set();
   private previousEffectCycle: number | undefined;
   private previousEffectFrame: number | undefined;
   private readonly pendingReplaySpotAnims = new Set<number>();
@@ -656,6 +658,7 @@ export class SceneCompositor {
     this.declaredSpotAnimIds = [
       ...new Set([...(renderConfig?.spotAnimIds ?? []), ...(deathSpotAnimId === undefined ? [] : [deathSpotAnimId])]),
     ];
+    this.locFrameSoundSeqIds = new Set(renderConfig?.locFrameSoundSeqIds);
     this.npcInstanceManager.setPrimaryNpcRenderConfig(renderConfig?.primaryNpc ?? null);
     this.setSceneObjectController(renderConfig?.createSceneObjectController?.() ?? null);
   }
@@ -1079,6 +1082,8 @@ export class SceneCompositor {
     }
 
     actorFrameStates.push(...this.spotAnimRenderer.getFrameStates());
+    if (this.sceneObjectRenderer)
+      actorFrameStates.push(...this.sceneObjectRenderer.getFrameStates(this.locFrameSoundSeqIds));
 
     return actorFrameStates;
   }
@@ -1217,6 +1222,18 @@ export class SceneCompositor {
   /** Snapshot ownership for effects that can be cancelled by encounter actions. */
   protected encounterEffectFilter(_state: SimulationState): EncounterEffectFilter | undefined {
     return undefined;
+  }
+
+  /**
+   * The encounter's filter, limited to the effects of ticks `state` has reached. The live viewport
+   * reads a tick's events from the engine at once but its snapshot from React state, which can commit
+   * a frame later; that older snapshot knows nothing of the new cues and must not drop them.
+   */
+  private snapshotEffectFilter(state: SimulationState): EncounterEffectFilter | undefined {
+    const filter = this.encounterEffectFilter(state);
+    if (!filter) return undefined;
+    const snapshotTick = state.currentTick;
+    return (spotAnimId, tick) => tick > snapshotTick || filter(spotAnimId, tick);
   }
 
   /**
@@ -2486,7 +2503,7 @@ export class SceneCompositor {
           cycle: this.primaryCycle,
           resolveActor: this.createActorVisualPositionResolver(visualPosition),
           resolveAttachment: (actorId) => this.resolveAttachedActor(actorId, simulationState, visualPosition),
-          retainEffect: this.encounterEffectFilter(simulationState),
+          retainEffect: this.snapshotEffectFilter(simulationState),
           terrainHeights: this.terrainHeights,
           resolveSurfaceHeight: this.resolveSurfaceHeight,
         },

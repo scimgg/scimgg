@@ -1,9 +1,12 @@
 import type { ActorFrameState, FrameSoundTracker } from '../../audio/FrameSoundTracker';
+import type { LocWithType } from '../../cache/CacheManager';
 import { DUKE_KIND } from '../../encounters/catalog';
 import { COVER_TILES, PILLARS, square, VENTS, WARDEN_TILE } from '../../encounters/duke/arena';
 import { DUKE_GROUND_ICICLES, DUKE_ORB_NPC_ID, DUKE_SEQS, DUKE_SPOT_ANIMS } from '../../encounters/duke/constants';
+import { dukeDoorEyeAssetSpecs } from '../../encounters/duke/sceneObjects';
 import type { WardenHazardKind } from '../../encounters/duke/snapshot';
 import { DUKE_ASLEEP_NPC_ID, WARDEN_ID, WARDEN_SIZE } from '../../npcs/duke/duke';
+import type { LocModelLoader } from '../../rs/config/loctype/LocModelLoader';
 import { NpcType } from '../../rs/config/npctype/NpcType';
 import type { ModelLoader } from '../../rs/model/ModelLoader';
 import type { NpcModelLoader } from '../../rs/model/NpcModelLoader';
@@ -14,7 +17,9 @@ import type { Projection2D, Viewport } from '../core/camera';
 import type { RenderQueue } from '../core/commands';
 import { rgba } from '../core/types';
 import type { EncounterEffectFilter } from '../effects/NpcProjectileFlights';
+import type { SceneObjectRenderer } from '../graphics/SceneObjectRenderer';
 import { interpolateNpcPosition } from '../npc/npcRenderPosition';
+import { isNpcStandingAt } from '../npc/npcStanding';
 import { DukeEffects } from './dukeEffects';
 import { DukeGazeOverlay } from './dukeGazeOverlay';
 import { configureEncounterScene } from './encounterSceneBuilder';
@@ -78,6 +83,8 @@ export class DukeSceneCompositor extends SceneCompositor {
   private dukeRenderTypeId: number | undefined;
   private readonly effects = new DukeEffects();
   private readonly gazeOverlay = new DukeGazeOverlay();
+  /** The scene-object renderer whose door-eye bake finished; any other is still baking or replaced. */
+  private doorEyesBakedFor: SceneObjectRenderer | null = null;
 
   constructor(
     private readonly getModelLoader?: () => ModelLoader | null,
@@ -88,7 +95,8 @@ export class DukeSceneCompositor extends SceneCompositor {
   }
 
   protected override frameAudioStates(): ActorFrameState[] {
-    // Duke's combat sounds use captured cues. His sleep and the player's clips use frame sounds.
+    // Duke's combat sounds use captured cues. His sleep, the player's clips and the door eyes'
+    // wake and death (the render config's `locFrameSoundSeqIds`) use frame sounds.
     const dukeId = this.actorRenderIdOf(WARDEN_ID);
     return this.collectActorFrameStates().filter(({ actorId, seqId }) =>
       actorId === dukeId
@@ -123,6 +131,33 @@ export class DukeSceneCompositor extends SceneCompositor {
       }
       return true;
     };
+  }
+
+  /**
+   * Also bakes every state of the door eyes and keeps it (`dukeDoorEyeAssetSpecs`), one LOC at a time
+   * so the page stays responsive. The scene reports its LOCs loaded only once the renderer it draws
+   * with has them all (`isLocsLoaded`).
+   */
+  override async loadLocs(locModelLoader: LocModelLoader, locsWithTypes: LocWithType[]): Promise<void> {
+    await super.loadLocs(locModelLoader, locsWithTypes);
+    const renderer = this.getSceneObjectRenderer();
+    if (!renderer) return;
+    for (const spec of dukeDoorEyeAssetSpecs()) {
+      // A newer load or a disposal replaced the renderer; this one is no longer drawn.
+      if (this.getSceneObjectRenderer() !== renderer) return;
+      renderer.retainGeometry(spec);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    if (this.getSceneObjectRenderer() === renderer) this.doorEyesBakedFor = renderer;
+  }
+
+  /**
+   * Not before the door eyes are baked: the viewport reports the scene ready when this and the other
+   * loads complete, and a replay opened then must not bake an eye state on the frame it is drawn.
+   */
+  override isLocsLoaded(): boolean {
+    const renderer = this.getSceneObjectRenderer();
+    return super.isLocsLoaded() && renderer !== null && this.doorEyesBakedFor === renderer;
   }
 
   override async loadNpc(loader: NpcModelLoader, animationSystem?: AnimationSystem): Promise<void> {
@@ -205,10 +240,12 @@ export class DukeSceneCompositor extends SceneCompositor {
     for (const tile of COVER_TILES) paintTile(queue, projection, tile, TEAL, 0.5);
     for (const tile of PILLARS) paintTile(queue, projection, tile, METAL, 1);
     for (const tile of VENTS) paintTile(queue, projection, tile, VENT_RIM, 0.95, 0.14);
-    const { hazards, orbTile, orbPreviousTile } = state.encounter.visuals;
+    const { hazards, orbTile, orbPreviousTile, orbWarnings = [] } = state.encounter.visuals;
     const warden = state.npcs.find((npc) => npc.id === WARDEN_ID);
+    // Standing as the 3D model does: a lethal hit's tick still shows him, until his death sequence.
     const wardenVisible =
-      warden?.alive &&
+      warden !== undefined &&
+      isNpcStandingAt(warden, interpolatedTick * 30) &&
       !isNpcModelHidden(
         warden,
         {
@@ -244,6 +281,8 @@ export class DukeSceneCompositor extends SceneCompositor {
     for (const { kind, tile, active } of tiles.values()) {
       paintTile(queue, projection, tile, HAZARD_COLORS[kind], active ? 0.64 : 0.36);
     }
+    // The next orb's spawn tile from its warning on, as 3D shows graphic 382 there.
+    for (const { tile } of orbWarnings) paintTile(queue, projection, tile, ORB_LIGHT, 0.36);
     if (orbTile) {
       const position = interpolateNpcPosition(
         { position: orbTile, previousPosition: orbPreviousTile ?? orbTile },

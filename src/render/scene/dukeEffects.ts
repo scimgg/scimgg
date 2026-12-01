@@ -1,4 +1,5 @@
-import { DUKE_MOUTH_POSITION } from '../../encounters/duke/arena';
+import { chebyshevDistanceToRect } from '../../core/combat/distance';
+import { DUKE_MOUTH_POSITION, WARDEN_TILE } from '../../encounters/duke/arena';
 import {
   DUKE_BILE_PROJECTILE,
   DUKE_SPOT_ANIMS,
@@ -7,6 +8,7 @@ import {
   DUKE_VENT_SMOKE_CYCLE_TICKS,
 } from '../../encounters/duke/constants';
 import type { DukeVisuals } from '../../encounters/duke/snapshot';
+import { WARDEN_SIZE } from '../../npcs/duke/duke';
 import type { Coordinate } from '../../types/simulation';
 import { CLIENT_TICK_MS, GAME_TICK_MS } from '../core/animation';
 import { advanceProjectileMotion, createProjectileMotion, projectileDirection } from '../effects/projectileMotion';
@@ -17,6 +19,19 @@ import { getTerrainHeightInterpolated } from '../shared/renderUtils';
 
 const CYCLES_PER_TICK = GAME_TICK_MS / CLIENT_TICK_MS;
 const [DUKE_MOUTH_X, DUKE_MOUTH_Y] = DUKE_MOUTH_POSITION;
+
+/**
+ * The bile spit's end cycle: 46 + 5 per tile of Chebyshev distance from Duke's footprint to the tile
+ * it was sent to, a model fitted to duke-awakened-packet-data-2.txt:11805–11807 (see "Bile projectile
+ * end" in docs/encounters/duke-unverified.md). A Duke replay version 1 pose has no target and keeps
+ * the distance-1 flight it was drawn with.
+ */
+export function dukeBileEndCycle(target: Coordinate | undefined): number {
+  const distance = target
+    ? chebyshevDistanceToRect(target[0], target[1], WARDEN_TILE[0], WARDEN_TILE[1], WARDEN_SIZE)
+    : 1;
+  return 46 + 5 * distance;
+}
 
 type DukeProjectile = {
   startCycle: number;
@@ -76,7 +91,7 @@ function projectileTo([x, y]: Coordinate, launchCycle: number, projectile: DukeP
 }
 
 /**
- * Bile and grate effects drawn from the snapshot. Bolts and icicles arrive as encounter visual events
+ * Bile, grate and orb effects drawn from the snapshot. Bolts and icicles arrive as encounter visual events
  * and play through the shared cue player instead.
  */
 export class DukeEffects {
@@ -117,7 +132,7 @@ export class DukeEffects {
         DUKE_SPOT_ANIMS.bileProjectile,
         playerVisualPosition,
         pose.startTick,
-        DUKE_BILE_PROJECTILE,
+        { ...DUKE_BILE_PROJECTILE, endCycle: dukeBileEndCycle(pose.target) },
       );
     }
     const ventClouds = new Map<string, { tile: Coordinate; startTick: number; idleTick: number; endTick: number }>();
@@ -139,6 +154,9 @@ export class DukeEffects {
 
     for (const { tile, tick } of visuals.orbBursts ?? []) {
       play(`duke-orb-burst-${tick}`, DUKE_SPOT_ANIMS.orbBurst, tile, tick);
+    }
+    for (const { tile, tick } of visuals.orbWarnings ?? []) {
+      play(`duke-orb-warning-${tick}`, DUKE_SPOT_ANIMS.orbWarning, tile, tick);
     }
 
     for (const hazard of [...visuals.hazards, ...(visuals.fadingEffects ?? [])]) {

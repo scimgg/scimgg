@@ -26,6 +26,7 @@ import { WEAPON_ANIMATION_SETS, WEAPON_COMBAT_VISUALS } from '../src/data/weapon
 import { LOBBY_BOSS_NPCS, LOBBY_PORTALS } from '../src/encounters/lobby/metadata';
 import { ENCOUNTER_CORE_MODULES } from '../src/encounters/modules';
 import {
+  collectDeclaredLocFrameSoundSeqIds,
   collectDeclaredNpcSeqIds,
   collectDeclaredSpotAnimIds,
   ENCOUNTER_RENDER_CONFIGS,
@@ -174,6 +175,7 @@ export function collectCacheRoots(usage?: CacheUsage): CacheRoots {
   }
   for (const [seqId, label] of collectDeclaredNpcSeqIds()) add(roots.seqs, seqId, label);
   for (const [spotAnimId, label] of collectDeclaredSpotAnimIds()) add(roots.spotAnims, spotAnimId, label);
+  for (const [seqId, label] of collectDeclaredLocFrameSoundSeqIds()) add(roots.seqs, seqId, label);
   for (const module of ENCOUNTER_CORE_MODULES) {
     const { mapSquare, mapSquareOffsets } = module.descriptor;
     addMapSquares(roots, mapSquare, mapSquareOffsets, `${module.kind} descriptor mapSquare`);

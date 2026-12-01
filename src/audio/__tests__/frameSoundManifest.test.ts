@@ -3,6 +3,7 @@ import { SPECIAL_ATTACK_REGISTRY } from '../../core/combat/player/specialAttacks
 import { PLAYER_ANIMATION_SEQ_IDS } from '../../data/weaponAnimations';
 import { HANDWRITTEN_WEAPON_COMBAT_VISUALS } from '../../data/weaponCombatVisuals';
 import {
+  collectDeclaredLocFrameSoundSeqIds,
   collectDeclaredNpcSeqIds,
   collectDeclaredSpotAnimIds,
   collectLoadedNpcTypes,
@@ -91,6 +92,25 @@ describe('FRAME_SOUND_IDS', () => {
     }
 
     expect(unchecked, 'run `npx tsx scripts/extract-frame-sounds.ts`').toEqual([]);
+  });
+
+  // A scene object's LOC sequence plays its frame sounds only when its render config lists it.
+  it('was extracted after every LOC sequence whose frame sounds a render config plays', () => {
+    const checked = new Set(extractedFrameSounds.checkedSeqIds);
+    const declared = collectDeclaredLocFrameSoundSeqIds();
+    expect(declared.size).toBeGreaterThan(0);
+    const unchecked = [...declared]
+      .filter(([seqId]) => !checked.has(seqId))
+      .map(([seqId, label]) => `${seqId} (${label})`);
+
+    expect(unchecked, 'run `npx tsx scripts/extract-frame-sounds.ts`').toEqual([]);
+  });
+
+  // Cache 2772: the door eyes' wake (10186) and death (10190) each sound once, on frame 1.
+  it.skipIf(noCache)("includes the Duke door eyes' wake and death sounds", () => {
+    expect(frameSoundIds(seqs.load(10186))).toEqual([[1, [7212]]]);
+    expect(frameSoundIds(seqs.load(10190))).toEqual([[1, [7185]]]);
+    expect(FRAME_SOUND_IDS).toEqual(expect.arrayContaining([7212, 7185]));
   });
 
   it.skipIf(noCache)('includes the voidflare spawn clip sound', () => {

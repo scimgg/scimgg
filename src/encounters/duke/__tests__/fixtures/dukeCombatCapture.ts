@@ -137,11 +137,11 @@ export const DUKE_FLARE_SOUNDS = [
   { id: 7248, cycle: 35, channel: 'area' },
 ];
 
-// 20261127-025030-Duke-Sucellus_10.jsonl:6165–6167 and :6674–6680.
-export const DUKE_HIT_SOUND_CAPTURES = [
-  { firstHitBlocked: true, tick: 106, hitSounds: 0 },
-  { firstHitBlocked: false, tick: 133, hitSounds: 1 },
-];
+// duke-awakened-packet-data-2.txt:1256–1268 (tick 5105): three zero splats and one 7181 cue, as on
+// all 299 awake ticks with a Duke splat in both server dumps. The client recording
+// 20261127-025030-Duke-Sucellus_10.jsonl:6165–6167 (tick 106) shows no cue for splats 0, 24 and 7,
+// which is unexplained; the model follows the server dumps.
+export const DUKE_HIT_CUE_CAPTURE = { tick: 5105, splats: [0, 0, 0], cues: 1 };
 
 // 20261127-014756-Duke-Sucellus_5.jsonl:9023–9131. Boss HUD HP (varbit 6099).
 export const DUKE_ORB_ACTIVATION_CAPTURE = { thresholdTick: 249, spawnTick: 252, hpBeforeHit: 561, hpAfterHit: 558 };
@@ -225,6 +225,15 @@ export const DUKE_WEST_ORB_CAPTURE = {
 
 // 20261127-012348-Duke-Sucellus_3.jsonl:9657, :10373, :10632, :12362, :13576 and :13873.
 export const DUKE_ORB_DAMAGE_CAPTURE = { min: 25, max: 27 };
+
+// The 11 isolated gas hits, all 25–27: 20261127-192944-Duke-Sucellus_12.jsonl:7245 (26) and :7303 (25),
+// duke-awakened-packet-data-2.txt:16240 (26) and :16662 (26), and
+// duke-awakened-packet-data-1(incomplete).txt:3505 (26), :3699 (25) and :5875 (27).
+export const DUKE_GAS_DAMAGE_CAPTURE = { min: 25, max: 27 };
+
+// Graphic 382 on the spawn tile three ticks before each orb, the first on the HP crossing:
+// duke-awakened-packet-data-2.txt:10576 (tick 5351) and duke-awakened-packet-data-1(incomplete).txt:12588.
+export const DUKE_ORB_WARNING_CAPTURE = { leadTicks: 3, spotAnimId: 382 };
 
 // 20261127-005253-Duke-Sucellus_2.jsonl:12731, :12773 and :12874.
 export const DUKE_ENRAGED_BILE_CAPTURE = { lastFlareTick: 423, warningTick: 426, nextBasicTick: 430 };

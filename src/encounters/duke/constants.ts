@@ -29,10 +29,10 @@ export const DUKE_VENT_PROJECTILE = {
   endCycle: 90,
   endHeight: 0,
 } as const;
-// Both bile casts in 20261126-232238-Duke.jsonl (lines 6588 and 7577).
+// Both bile casts in 20261126-232238-Duke.jsonl (lines 6588 and 7577). The flight's end cycle
+// depends on the target: see `dukeBileEndCycle`.
 export const DUKE_BILE_PROJECTILE = {
   startCycle: 32,
-  endCycle: 51,
   startHeight: 130,
   endHeight: 160,
   startOffset: 32,
@@ -67,11 +67,19 @@ export const DUKE_SEQS = {
   gaze: 10180,
   death: 10181,
 } as const;
+// The prison doors' Extremity eyes (cache 2772), each as its eye01, eye02 and eye03 variant.
+// duke-awakened-packet-data-2.txt:432–467 (wake) and :19329–19352 (death).
+export const DUKE_ASLEEP_EYE_LOC_IDS = [47544, 47545, 47546] as const;
+export const DUKE_AWAKE_EYE_LOC_IDS = [47547, 47548, 47549] as const;
+export const DUKE_DEAD_EYE_LOC_IDS = [47550, 47551, 47552] as const;
+export const DUKE_DOOR_EYE_SEQS = { wake: 10186, death: 10190 } as const;
 // Pinned cache 2772, DUKE_SIGHT interface 829 component 2. RuneLite's gameval AnimationID
 // at 9af7b54deaac35b3153af06195d66c1d68fbea5a names the chthonian overlay's appear/disappear clips.
 export const DUKE_GAZE_OVERLAY = { modelId: 48318, sequenceIds: [10216, 10215] } as const;
 export const DUKE_SPOT_ANIMS = {
   orbBurst: 379, // 20261127-005253-Duke-Sucellus_2.jsonl:8559, :8739 and :8794.
+  // shadow_burst_impact on the spawn tile, three ticks before each orb (duke-awakened-packet-data-2.txt:10576).
+  orbWarning: 382,
   ventSpawn: 2431,
   ventIdle: 2432,
   ventDespawn: 2433,

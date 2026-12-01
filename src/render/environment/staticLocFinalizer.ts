@@ -9,6 +9,7 @@ import {
 import type { ResidentMesh3DCommand } from '../core/commands';
 import type { ImmutableMeshSource, MeshUploadData } from '../core/meshSource';
 import { sharedModelTextureIndex } from '../core/modelTextures';
+import { sceneryFaceBias } from '../core/priorityLayerBias';
 import { indexingPays, SoupCompactor, StreamingSoupIndexer } from '../core/soupIndexing';
 
 const LIGHT_X = -50;
@@ -129,6 +130,8 @@ export function finalizeStaticLocModels(
 ): readonly [opaque: MeshUploadData, transparent: MeshUploadData] {
   const litColorsByModel: LitColors[] = [];
   const litColorsCache = new Map<ModelData, CachedLighting>();
+  const faceBiasByModel: (Uint8Array | null)[] = [];
+  const faceBiasCache = new Map<ModelData, Uint8Array | null>();
   let opaqueFaces = 0;
   let transparentFaces = 0;
   let maximumVertexCount = 0;
@@ -145,6 +148,17 @@ export function finalizeStaticLocModels(
       litColorsCache.set(entry.model, { ambient: entry.ambient, contrast: entry.contrast, colors: litColors });
     }
     litColorsByModel.push(litColors);
+    // A model's face bias follows from its geometry and which faces draw, not from the lighting.
+    let faceBias = faceBiasCache.get(entry.model);
+    if (faceBias === undefined) {
+      faceBias = sceneryFaceBias(
+        entry.model,
+        entry.model.contourVerticesY ?? entry.model.verticesY,
+        litColors.faceColors3,
+      );
+      faceBiasCache.set(entry.model, faceBias);
+    }
+    faceBiasByModel.push(faceBias);
     maximumVertexCount = Math.max(maximumVertexCount, entry.model.usedVertexCount);
     for (let face = 0; face < entry.model.faceCount; face++) {
       if (litColors.faceColors3[face] === -2) continue;
@@ -153,7 +167,9 @@ export function finalizeStaticLocModels(
     }
   }
 
-  const hasFaceBias = staged.length > 0 && staged.every((entry) => entry.model.faceBias);
+  // Each model keeps its own bias in a merged batch, as it would drawn alone; the rest draw with 0.
+  // A batch whose every face has 0 draws without the attribute, which is the same depth.
+  const hasFaceBias = faceBiasByModel.some((faceBias) => faceBias?.some((bias) => bias !== 0));
   const hasTextures = staged.some((entry) => modelHasTextures(entry.model.faceTextures, entry.model.faceCount));
   // Each face is written as three corners into its batch's one-face scratch, then streamed.
   const batches = ([false, true] as const).map((transparent): Batch => {
@@ -175,6 +191,7 @@ export function finalizeStaticLocModels(
       const litColors = litColorsByModel[entryIndex];
       if (!entry || !litColors) continue;
       const { model, modelMatrix } = entry;
+      const faceBias = faceBiasByModel[entryIndex];
       const verticesY = model.contourVerticesY ?? model.verticesY;
       // UVs come from the same (possibly contoured) vertices the positions do.
       const uvGeometry: FaceTextureGeometry | null = hasTextures
@@ -219,7 +236,7 @@ export function finalizeStaticLocModels(
         const part = isOpaque ? STATIC_LOC_OPAQUE_PART : STATIC_LOC_TRANSPARENT_PART;
         const batch = batches[part];
         const buffers = batch.scratch;
-        const bias = model.faceBias ? (model.faceBias[face] === -1 ? 0 : model.faceBias[face] & 0xff) : 0;
+        const bias = faceBias ? (faceBias[face] as number) : 0;
         if (bias !== 0) batch.nonZeroFaceBias = true;
         buffers.hslColors[0] = hslA & 0xffff;
         buffers.hslColors[1] = hslB & 0xffff;

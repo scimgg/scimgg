@@ -13,6 +13,7 @@ import type { EngineAction, SimulationEngine } from '../../core/SimulationEngine
 import { ARDER_MUSCA_POISON_ITEM_ID } from '../../data/itemIds';
 import { DUKE_NPC_ID, WARDEN_ID } from '../../npcs/duke/duke';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
+import { DUKE_START_PHASE_KEY } from '../../types/duke';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
 import { createDefaultStats } from '../../types/playerState';
@@ -613,6 +614,33 @@ const SCENARIOS: readonly Scenario[] = [
       expect(run.states[0].npcs[0]?.npcTypeId).not.toBe(DUKE_NPC_ID);
       expect(last(run).npcs.find((npc) => npc.id === WARDEN_ID)?.npcTypeId).toBe(DUKE_NPC_ID);
       expectExchange(run, WARDEN_ID);
+    },
+  },
+  {
+    // Off the melee row Duke picks a basic at random, rolls each bolt at its windup, and picks each
+    // orb's side when its warning starts: the player stands off the row, then on the orb lane.
+    id: 'duke/off-row-bolts-and-orbs',
+    kind: 'duke',
+    mechanics: { infiniteHealth: true, [DUKE_START_PHASE_KEY]: 'orbs' },
+    seeds: { dukeSeed: 0xd0c2 },
+    combatSeed: 0xd1c2,
+    startPosition: [31, 47],
+    equipment: { weapon: SARADOMIN_GODSWORD },
+    ticks: 60,
+    script: {
+      1: { walk: [31, 47] },
+      30: { walk: [27, 51] },
+    },
+    verify(run) {
+      const fromDuke = taken(run).filter((hit) => hit.source !== 'Orb of Darkness');
+      expect(
+        fromDuke.some((hit) => hit.attackType === 'magic'),
+        'a bolt',
+      ).toBe(true);
+      expect(
+        taken(run).some((hit) => hit.source === 'Orb of Darkness'),
+        'an orb contact',
+      ).toBe(true);
     },
   },
   {

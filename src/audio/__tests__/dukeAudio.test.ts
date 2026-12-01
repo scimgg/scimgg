@@ -17,7 +17,8 @@ const expectedIds: Record<DukeAudioCue, number[]> = {
   slamWindup: DUKE_SLAM_CAPTURE.sounds.map(({ id }) => id),
   slam: [],
   gazeWindup: [7215, 7205, 7206, 7228, 7208, 7175, 7195, 7239, 7163, 7190],
-  gaze: [],
+  gazeAvoided: [168],
+  gazeFailed: [],
   magicLaunch: DUKE_ENRAGED_MAGIC_CAPTURE.sounds.map(({ id }) => id),
   magic: [7197],
   ventLaunch: DUKE_FLARE_SOUNDS.map(({ id }) => id),
@@ -26,6 +27,7 @@ const expectedIds: Record<DukeAudioCue, number[]> = {
   bile: DUKE_BILE_CAPTURE.sounds.map(({ id }) => id),
   orbSpawn: [6545],
   orbHit: [179],
+  orbEnd: [179],
   dukeHit: [7181],
   defeat: [7238, 7171],
 };
@@ -110,6 +112,21 @@ describe('Duke audio', () => {
     ]);
   });
 
+  // duke-awakened-packet-data-2.txt:1268 (7181, range 9) and :1597 (local 168).
+  it('plays the hit cue within nine tiles and the avoided-gaze sound locally', () => {
+    const { play, player } = audioPlayer();
+    const hit = { type: DUKE_AUDIO_EVENT, eventId: 1, tick: 64, cue: 'dukeHit', position: [31, 55] };
+    player.onEvents([hit], [31, 45]);
+    expect(play).not.toHaveBeenCalled();
+    player.onEvents([{ ...hit, eventId: 2 }], [31, 46]);
+    player.onEvents([{ type: DUKE_AUDIO_EVENT, eventId: 3, tick: 70, cue: 'gazeAvoided' }], [27, 51]);
+    player.onEvents([{ type: DUKE_AUDIO_EVENT, eventId: 4, tick: 80, cue: 'gazeFailed' }], [27, 51]);
+    expect(play.mock.calls.map(([id, options]) => [id, options.channel])).toEqual([
+      [7181, 'area'],
+      [168, 'sfx'],
+    ]);
+  });
+
   it('plays the gaze warning locally and the voice and vent cues at their positions', () => {
     const { play, player } = audioPlayer();
     player.onEvents(
@@ -130,18 +147,21 @@ describe('Duke audio', () => {
     ]);
   });
 
-  it('uses short-range area audio for orb spawning and contact', () => {
+  it('uses short-range area audio for orb spawning, contact and the end of a sweep', () => {
     const { play, player } = audioPlayer();
     const events = [
       { type: DUKE_AUDIO_EVENT, eventId: 1, tick: 247, cue: 'orbSpawn', position: [26, 51] },
       { type: DUKE_AUDIO_EVENT, eventId: 2, tick: 256, cue: 'orbHit', position: [35, 51] },
+      { type: DUKE_AUDIO_EVENT, eventId: 3, tick: 258, cue: 'orbEnd', position: [37, 51] },
     ];
     player.onEvents(events, [30, 52]);
     expect(play).not.toHaveBeenCalled();
     player.onEvents(events.slice(0, 1), [27, 51]);
-    player.onEvents(events.slice(1), [34, 51]);
+    player.onEvents(events.slice(1, 2), [34, 51]);
+    player.onEvents(events.slice(2), [35, 50]);
     expect(play.mock.calls.map(([id, options]) => [id, options.channel])).toEqual([
       [6545, 'area'],
+      [179, 'area'],
       [179, 'area'],
     ]);
   });

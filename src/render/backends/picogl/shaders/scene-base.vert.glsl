@@ -23,6 +23,11 @@ uniform mat4 u_viewProjMatrix;
 uniform float u_currentTick;
 uniform float u_zBias;
 
+// A model's face bias in clip z per unit. RuneLite's GPU vertex shader adds bias / 128.0 with clip w
+// in OSRS units (runelite-client/.../plugins/gpu/vert.glsl and Mat4.projection, BSD-2, commit
+// 31bc6440d20f); our clip w is in tiles of 128 units, so the same NDC offset is bias / (128 * 128).
+#define FACE_BIAS_CLIP_PER_UNIT (1.0 / 16384.0)
+
 const float OSRS_PALETTE_GAMMA = 0.6;
 
 // Animated OSRS textures (fire/infernal cape, lava, water) scroll their UVs over
@@ -121,7 +126,7 @@ void main() {
 #endif
     gl_Position = u_viewProjMatrix * vec4(a_position, 1.0);
     gl_Position.z += u_zBias * gl_Position.w;
-    gl_Position.z += a_faceBias / 128.0;
+    gl_Position.z += a_faceBias * FACE_BIAS_CLIP_PER_UNIT;
 
     v_worldPos = a_position;
     v_texCoord = a_texCoord + textureAnimationOffset(int(a_textureId));

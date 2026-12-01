@@ -109,3 +109,20 @@ export function collectDeclaredSpotAnimIds(
   }
   return ids;
 }
+
+/**
+ * Every scene-object LOC sequence whose frame sounds an encounter scene plays (`locFrameSoundSeqIds`),
+ * with a label naming where it was declared. Frame-sound extraction walks these and cache trimming
+ * roots them, so those sounds survive a trimmed build.
+ */
+export function collectDeclaredLocFrameSoundSeqIds(
+  configs: ReadonlyMap<string, AuthoredEncounterRenderConfig> = ENCOUNTER_RENDER_CONFIGS,
+): Map<number, string> {
+  const ids = new Map<number, string>();
+  for (const [kind, config] of configs) {
+    for (const id of config.locFrameSoundSeqIds ?? []) {
+      if (!ids.has(id)) ids.set(id, `${kind} render config locFrameSoundSeqIds`);
+    }
+  }
+  return ids;
+}

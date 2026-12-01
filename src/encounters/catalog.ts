@@ -101,7 +101,10 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     registered: true,
     retiredKinds: [{ kind: LEGACY_DUKE_KIND }],
     // 2: Freezing Gaze cover is one row deep behind each pillar. Version 1 plays back only.
-    replayVersion: 2,
+    // 3: gas flares hit 25–27, an off-row basic is melee 18 times in 55 from its own seeded stream,
+    // each bolt is rolled at its windup, each orb's side is rolled when its warning starts, and Duke
+    // can be poisoned. Version 2 plays back only.
+    replayVersion: 3,
   },
   { kind: 'zulrah', variantKinds: [], slug: 'zulrah', registered: true, replayVersion: 2 },
 ];

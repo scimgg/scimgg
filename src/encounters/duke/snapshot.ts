@@ -5,6 +5,11 @@ export type WardenHazardKind = 'spikes' | 'slam' | 'gaze' | 'magic' | 'vent' | '
 export interface DukePose {
   readonly clip: 'wake' | 'slam' | 'magic' | 'fastMagic' | 'gaze' | 'bile';
   readonly startTick: number;
+  /**
+   * Bile only: the player's tile when Duke spat, which the spit's flight time depends on. Absent in
+   * Duke replay version 1 recordings, whose saved frames still play back.
+   */
+  readonly target?: Coordinate;
 }
 
 interface WardenHazardTiming {
@@ -33,9 +38,18 @@ export interface DukeState {
   readonly perfectKillEligible: boolean;
 }
 
-export interface DukeOrbBurst {
+/** A ground graphic that starts on `tick` at `tile`. */
+export interface DukeTileGraphic {
   readonly tile: Coordinate;
   readonly tick: number;
+}
+
+/** When the prison-door eyes changed with Duke. */
+export interface DukeDoorEyes {
+  /** The tick Duke woke with his wake sequence; absent if he never played it (a phase start). */
+  readonly wakeTick?: number;
+  /** The tick Duke's death sequence started. */
+  readonly deathTick?: number;
 }
 
 export interface DukeVisuals {
@@ -43,8 +57,12 @@ export interface DukeVisuals {
   readonly orbTile: Coordinate | null;
   /** Previous tile of the same orb, available while it is moving. */
   readonly orbPreviousTile?: Coordinate;
-  readonly orbBursts?: readonly DukeOrbBurst[];
+  readonly orbBursts?: readonly DukeTileGraphic[];
+  /** Graphic 382 on the next orb's spawn tile, from three ticks before it spawns. */
+  readonly orbWarnings?: readonly DukeTileGraphic[];
   readonly pose?: DukePose;
   /** Expired damage areas whose impact or fade graphic is still playing. */
   readonly fadingEffects?: readonly WardenHazard[];
+  /** Absent until Duke wakes with his wake sequence or dies. */
+  readonly doorEyes?: DukeDoorEyes;
 }

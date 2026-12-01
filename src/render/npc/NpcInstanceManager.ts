@@ -136,6 +136,8 @@ export interface NpcTypeLoadConfig {
   transparentDepthBiasOffset?: number;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.heightOffset}. */
   heightOffset?: number;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.healthBarModelHeight}. */
+  healthBarModelHeight?: number;
 }
 
 export interface NpcOverlayHeights {
@@ -304,6 +306,8 @@ interface NpcTypeRenderData {
   depthBias?: number;
   /** OSRS height units every instance stands above its tile's ground (`NpcTypeLoadConfig.heightOffset`). */
   heightOffset?: number;
+  /** `NpcTypeLoadConfig.healthBarModelHeight`. */
+  healthBarModelHeight?: number;
 }
 
 interface NpcRenderInstance {
@@ -566,6 +570,7 @@ export class NpcInstanceManager {
       holdDeathUntilRemoved: config?.holdDeathUntilRemoved ?? false,
       depthBias: config?.depthBias,
       ...(config?.heightOffset ? { heightOffset: config.heightOffset } : {}),
+      ...(config?.healthBarModelHeight !== undefined ? { healthBarModelHeight: config.healthBarModelHeight } : {}),
     };
 
     this.typeRegistry.set(npcTypeId, typeData);
@@ -1449,8 +1454,16 @@ export class NpcInstanceManager {
     const typeHeights = this.getNpcTypeOverlayHeights(instance.npcTypeId);
     const geometry = this.getHitTestData(actorId);
     if (!typeHeights || !geometry) return null;
+    const healthBarModelHeight = this.typeRegistry.get(instance.npcTypeId)?.healthBarModelHeight;
+    const configuredBar = healthBarModelHeight === undefined ? undefined : (healthBarModelHeight + 15) / 128;
 
-    if (!instance.posedVerticesY) return { ...typeHeights, baseHeight: geometry.modelMatrix[14] };
+    if (!instance.posedVerticesY) {
+      return {
+        ...typeHeights,
+        ...(configuredBar === undefined ? {} : { healthBarHeight: configuredBar }),
+        baseHeight: geometry.modelMatrix[14],
+      };
+    }
 
     let modelHeight = 0;
     for (let vertex = 0; vertex < geometry.verticesCount; vertex++) {
@@ -1458,7 +1471,7 @@ export class NpcInstanceManager {
     }
     return {
       hitsplatHeight: modelHeight / 2 / 128,
-      healthBarHeight: (modelHeight + 15) / 128,
+      healthBarHeight: configuredBar ?? (modelHeight + 15) / 128,
       healthBarWidth: typeHeights.healthBarWidth,
       baseHeight: geometry.modelMatrix[14],
     };

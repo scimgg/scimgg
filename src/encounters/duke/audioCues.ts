@@ -8,7 +8,8 @@ export type DukeAudioCue =
   | 'slamWindup'
   | 'slam'
   | 'gazeWindup'
-  | 'gaze'
+  | 'gazeAvoided'
+  | 'gazeFailed'
   | 'magicLaunch'
   | 'magic'
   | 'ventLaunch'
@@ -17,6 +18,7 @@ export type DukeAudioCue =
   | 'bile'
   | 'orbSpawn'
   | 'orbHit'
+  | 'orbEnd'
   | 'dukeHit'
   | 'defeat';
 

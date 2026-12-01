@@ -445,6 +445,12 @@ export interface EnvironmentalDamage {
   /** Ordinary poison/venom severity, applied through the engine's existing immunity/timer policy. */
   applyPoison?: number;
   /**
+   * The splat a damaging hit shows instead of the red one (Duke's bile pools show a poison splat).
+   * Presentation only: the hit is still a direct hit, not a poison pulse, so Redemption and the
+   * encounter's `onPlayerDamageTaken` treat it like any other. A zero still shows a block.
+   */
+  hitsplatType?: 'poison';
+  /**
    * The hit switches protection prayers off and refuses them until this many ticks after it lands
    * ("You've been injured and can't use protection prayers!"). Captures of other bosses show the
    * prayer dropping on the hit tick, with the lockout length set per attack.
