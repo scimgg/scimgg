@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import type { AudioEngine } from '../../../audio/AudioEngine';
 import { FrameSoundTracker } from '../../../audio/FrameSoundTracker';
 import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../../core/constants';
@@ -25,7 +25,7 @@ import { IndexModelLoader } from '../../../rs/model/ModelLoader';
 import { NpcModelLoader } from '../../../rs/model/NpcModelLoader';
 import { SpotAnimModelLoader } from '../../../rs/model/SpotAnimModelLoader';
 import { startAwakeDukeOpening } from '../../../test/helpers/dukeOpening';
-import { openRealCache, skipWithoutRealCache } from '../../../test/helpers/real-cache';
+import { openRealCache, REAL_CACHE_TEST_TIMEOUT_MS, skipWithoutRealCache } from '../../../test/helpers/real-cache';
 import { DUKE_ALWAYS_BILE_KEY, DUKE_START_PHASE_KEY } from '../../../types/duke';
 import type { Coordinate } from '../../../types/simulation';
 import { DEFAULT_TILE_INDICATOR_CONFIG } from '../../../types/tileIndicators';
@@ -57,6 +57,15 @@ afterEach(() => {
   setArenaConfig(arena, unbounded);
   vi.restoreAllMocks();
 });
+
+// The first open in a file reads and indexes the whole pinned cache zip, which takes seconds on a
+// busy CI runner. Open it once here, under the real-cache timeout, so that cost never lands inside
+// whichever test runs first and pushes it past the default test timeout.
+let pinned: Awaited<ReturnType<typeof openRealCache>>;
+beforeAll(async () => {
+  if (skipWithoutRealCache('pinned')) return;
+  pinned = await openRealCache([0, 1, 2, 7, 22], 'pinned');
+}, REAL_CACHE_TEST_TIMEOUT_MS);
 
 it.each<Coordinate>([
   [27, 51],
@@ -246,7 +255,7 @@ it('restarts one cloud when a flare lands on the same grate and fades each grate
 it.skipIf(skipWithoutRealCache('pinned'))(
   'draws cache acid pools on the bile trail until each tile expires',
   async () => {
-    const { cache, info } = await openRealCache([2, 7], 'pinned');
+    const { cache, info } = pinned;
     const engine = new SimulationEngine({
       encounter: new DukeEncounter(),
       mechanics: { [DUKE_ALWAYS_BILE_KEY]: true, infiniteHealth: true },
@@ -619,7 +628,7 @@ it('swaps the sleeping and awake models when a seek crosses the wake tick', () =
 it.skipIf(skipWithoutRealCache('pinned'))(
   'plays Duke’s cache breathing while asleep and stops when he wakes',
   async () => {
-    const { cache, info } = await openRealCache([0, 1, 2, 7, 22], 'pinned');
+    const { cache, info } = pinned;
     const configs = cache.getIndex(2);
     const models = new IndexModelLoader(cache.getIndex(7));
     const npcs = new NpcModelLoader(new ArchiveNpcTypeLoader(info, configs.getArchive(9)), models);
@@ -678,7 +687,7 @@ it.skipIf(skipWithoutRealCache('pinned'))(
 it.skipIf(skipWithoutRealCache('pinned'))(
   'animates the cache eye and screen overlay on an unmarked 3D floor during Freezing Gaze',
   async () => {
-    const { cache, info } = await openRealCache([0, 1, 2, 7, 22], 'pinned');
+    const { cache, info } = pinned;
     const configs = cache.getIndex(2);
     const models = new IndexModelLoader(cache.getIndex(7));
     const npcs = new NpcModelLoader(new ArchiveNpcTypeLoader(info, configs.getArchive(9)), models);
@@ -741,7 +750,7 @@ it.skipIf(skipWithoutRealCache('pinned'))(
 it.skipIf(skipWithoutRealCache('pinned'))(
   'plays the unscaled cache slam in live and replay views through a safe re-entry',
   async () => {
-    const { cache, info } = await openRealCache([0, 1, 2, 7, 22], 'pinned');
+    const { cache, info } = pinned;
     const configs = cache.getIndex(2);
     const models = new IndexModelLoader(cache.getIndex(7));
     const npcs = new NpcModelLoader(new ArchiveNpcTypeLoader(info, configs.getArchive(9)), models);
