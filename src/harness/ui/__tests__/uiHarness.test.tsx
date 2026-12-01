@@ -298,6 +298,25 @@ describe('UiHarnessApp', () => {
     expect(requests).toEqual([]);
   }, 20000);
 
+  it('fails a chrome=0 boot at once with the reason it logs', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const options = parseHarnessOptions('?encounter=zuk&open=death&chrome=0');
+    installHarnessEnvironment(options.open);
+    render(<UiHarnessApp options={options} />);
+    const failure = await waitForHarnessBoot().then(
+      () => null,
+      (error: unknown) => error,
+    );
+    const reason = /settled base Yama encounter/;
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toMatch(/^The UI harness failed to boot: /);
+    expect((failure as Error).message).toMatch(reason);
+    expect((failure as Error).cause).toEqual(expect.objectContaining({ message: expect.stringMatching(reason) }));
+    expect(logged).toHaveBeenCalledWith('[ui-harness] boot failed:', (failure as Error).cause);
+    // The helper leaves the test's own spy in place.
+    expect(vi.isMockFunction(console.error)).toBe(true);
+  }, 20000);
+
   it.each([
     ['death', false],
     ['death', true],

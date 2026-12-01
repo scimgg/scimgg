@@ -17,6 +17,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
   delete document.body.dataset.harnessReady;
+  delete document.body.dataset.harnessError;
   delete window.uiHarness;
   uninstallHarnessEnvironment();
   resetDeviceModeForTests();

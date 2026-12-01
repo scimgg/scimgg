@@ -86,11 +86,13 @@ export function registerMountedAppEnvironment(): { readonly glContexts: string[]
 
 /**
  * Waits for a mounted harness to finish booting, and fails at once if the boot failed, with its
- * reason: the toolbar's status, or with `chrome=0` the error UiHarnessApp logs. Call it straight
- * after `render`; only a bad `?open=` list fails inside `render`, and tests of that wait for the
- * error instead.
+ * reason: the toolbar's status, or with `chrome=0` the error UiHarnessApp logs, kept as the cause
+ * so its stack is printed. Call it straight after `render`; only a bad `?open=` list fails inside
+ * `render`, and tests of that wait for the error instead.
  */
 export async function waitForHarnessBoot(): Promise<void> {
+  // Spying again returns a caller's own spy, which restoring would remove.
+  const own = !vi.isMockFunction(console.error);
   const logged = vi.spyOn(console, 'error');
   try {
     await waitFor(
@@ -103,14 +105,11 @@ export async function waitForHarnessBoot(): Promise<void> {
     );
     if (document.body.dataset.harnessError !== 'true') return;
     const status = document.querySelector('[data-testid="harness-status"]')?.textContent;
-    const report = logged.mock.calls.find(([first]) => String(first).startsWith('[ui-harness]'));
-    const reason =
-      status ??
-      (report
-        ? report.map((part) => (part instanceof Error ? part.message : String(part))).join(' ')
-        : 'no reason was logged');
-    throw new Error(`The UI harness failed to boot: ${reason}`);
+    const loggedError = logged.mock.calls.find(([first]) => first === '[ui-harness] boot failed:')?.[1];
+    const reason = loggedError instanceof Error ? loggedError.message : loggedError;
+    const message = status ?? (reason === undefined ? 'no reason was logged' : String(reason));
+    throw new Error(`The UI harness failed to boot: ${message}`, { cause: loggedError });
   } finally {
-    logged.mockRestore();
+    if (own) logged.mockRestore();
   }
 }

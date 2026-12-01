@@ -432,21 +432,16 @@ export function createHarnessControls(
  * it enabled (it is deliberately never persisted), so a harness that only acted
  * on `?autoAdvance=1` would leave the real-time loop running underneath every
  * "deterministic" screen.
- *
- * `onStage` hears each step as it starts, so a failed boot can say which step failed.
  */
 export async function applyHarnessOptions(
   controls: HarnessControls,
   options: HarnessOptions,
   signal?: AbortSignal,
-  onStage?: (stage: string) => void,
 ): Promise<void> {
   if (signal?.aborted) return;
-  onStage?.('turning auto-advance off');
   await controls.setAutoAdvance(false);
   if (signal?.aborted) return;
   if (options.encounter !== 'lobby') {
-    onStage?.(`entering '${options.encounter}'`);
     await controls.enterEncounter(options.encounter, options.preset);
   }
   if (signal?.aborted) return;
@@ -458,22 +453,17 @@ export async function applyHarnessOptions(
   const requests = surfaceRequests(options);
   const surfaces = parseSurfaceList(requests);
   const terminal = opensTerminalFixture(options);
-  if (!terminal && options.ticks > 0) {
-    onStage?.(`advancing ${options.ticks} warm-up ticks`);
-    controls.tick(options.ticks);
-  }
+  if (!terminal && options.ticks > 0) controls.tick(options.ticks);
   for (const [index, { surface }] of surfaces.entries()) {
     if (signal?.aborted) return;
     // Boot surfaces were seeded before the app mounted (installHarnessEnvironment).
     if (isBootSurface(surface)) continue;
-    onStage?.(`opening '${requests[index] ?? surface}'`);
     if (isTerminalSurface(surface)) await controls.showOutcome(surface, options.practice, signal);
     else await controls.open(requests[index] ?? surface, signal);
   }
   if (signal?.aborted) return;
   // Every surface listed must still be up, terminal dialogs included: a fixture that stood down,
   // or a later surface that closed or replaced an earlier one, fails the boot.
-  onStage?.('checking that every listed surface is still open');
   for (const { surface } of surfaces) {
     const entry: HarnessSurfaceEntry = HARNESS_SURFACES[surface];
     if (!entry.transient && !entry.find()) {
@@ -481,10 +471,6 @@ export async function applyHarnessOptions(
     }
   }
   if (signal?.aborted) return;
-  onStage?.(`selecting the '${options.tab}' tab`);
   controls.setGamePanelTab(options.tab);
-  if (options.autoAdvance && !terminal) {
-    onStage?.('turning auto-advance on');
-    await controls.setAutoAdvance(true);
-  }
+  if (options.autoAdvance && !terminal) await controls.setAutoAdvance(true);
 }
