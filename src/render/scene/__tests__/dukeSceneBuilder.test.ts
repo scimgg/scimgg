@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AudioEngine } from '../../../audio/AudioEngine';
 import { FrameSoundTracker } from '../../../audio/FrameSoundTracker';
 import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../../core/constants';
@@ -57,15 +57,6 @@ afterEach(() => {
   setArenaConfig(arena, unbounded);
   vi.restoreAllMocks();
 });
-
-// The first open in a file reads and indexes the whole pinned cache zip, which takes seconds on a
-// busy CI runner. Open it once here, under the real-cache timeout, so that cost never lands inside
-// whichever test runs first and pushes it past the default test timeout.
-let pinned: Awaited<ReturnType<typeof openRealCache>>;
-beforeAll(async () => {
-  if (skipWithoutRealCache('pinned')) return;
-  pinned = await openRealCache([0, 1, 2, 7, 22], 'pinned');
-}, REAL_CACHE_TEST_TIMEOUT_MS);
 
 it.each<Coordinate>([
   [27, 51],
@@ -251,76 +242,6 @@ it('restarts one cloud when a flare lands on the same grate and fades each grate
     scene.dispose();
   }
 });
-
-it.skipIf(skipWithoutRealCache('pinned'))(
-  'draws cache acid pools on the bile trail until each tile expires',
-  async () => {
-    const { cache, info } = pinned;
-    const engine = new SimulationEngine({
-      encounter: new DukeEncounter(),
-      mechanics: { [DUKE_ALWAYS_BILE_KEY]: true, infiniteHealth: true },
-    });
-    engine.setBossHp(BILE_HP);
-    const scene = new DukeSceneCompositor();
-    const viewport = { width: 800, height: 600, dpr: 1 };
-    const projection = new Projection3D(viewport);
-    const renderPools = () => {
-      const queue = scene.build(
-        {
-          simulationState: engine.getState(),
-          events: [],
-          options: { ...options, renderMode: '3d' },
-          interaction: { hoveredTile: null, targetTile: null },
-          interpolatedTick: engine.currentTick,
-          speedMultiplier: 1,
-        },
-        projection,
-        viewport,
-      );
-      expect(
-        queue.commands.some((command) => command.kind === 'mesh3d' && command.meshId.startsWith('duke-bile-')),
-      ).toBe(false);
-      return queue.commands.flatMap((command) =>
-        command.kind === 'mesh3d' && command.meshId === 'scene-object-loc:30032:10:0:-1-frame-0-opaque'
-          ? [Array.from(command.modelMatrix.slice(12, 14))]
-          : [],
-      );
-    };
-
-    try {
-      scene.setEncounterRenderConfig(DUKE_RENDER_CONFIG);
-      scene['terrainHeights'] = Array.from({ length: 65 }, () => new Int32Array(65));
-      scene['setSceneObjectLocModelLoader'](
-        new LocModelLoader(info, cache.getIndex(2).getArchive(6), cache.getIndex(7)),
-      );
-
-      const cover: Coordinate = [27, 51];
-      const bileTick = 63;
-      startAwakeDukeOpening(engine, [31, 51]);
-      while (engine.currentTick < bileTick) engine.advanceTick(cover);
-
-      const firstPool = cover.map((axis) => axis + 0.5);
-      engine.applyAction({ type: 'runToggle' });
-      expect(renderPools()).toEqual([]);
-      engine.advanceTick([28, 50]);
-      expect(renderPools()).toEqual([firstPool]);
-      engine.advanceTick([29, 49]);
-      expect(renderPools()).toEqual([firstPool, [28.5, 50.5]]);
-
-      while (engine.currentTick < bileTick + 10) engine.advanceTick([29, 49]);
-      expect(renderPools()).toEqual([
-        [28.5, 50.5],
-        [29.5, 49.5],
-      ]);
-      while (engine.currentTick < bileTick + 17) engine.advanceTick([29, 49]);
-      expect(renderPools()).toEqual([[29.5, 49.5]]);
-      while (engine.currentTick < bileTick + 21) engine.advanceTick([29, 49]);
-      expect(renderPools()).toEqual([]);
-    } finally {
-      scene.dispose();
-    }
-  },
-);
 
 it('aims the blue bolt and its impact at the rendered player during movement', () => {
   const { launch, impact } = DUKE_MAGIC_AIM_CAPTURE;
@@ -625,9 +546,83 @@ it('swaps the sleeping and awake models when a seek crosses the wake tick', () =
   }
 });
 
-it.skipIf(skipWithoutRealCache('pinned'))(
-  'plays Duke’s cache breathing while asleep and stops when he wakes',
-  async () => {
+describe.skipIf(skipWithoutRealCache('pinned'))('pinned cache', () => {
+  // The first open in a file reads and indexes the whole pinned cache zip, which takes seconds on a
+  // busy CI runner. Open it once here, under the real-cache timeout, so that cost never lands inside
+  // whichever test runs first and pushes it past the default test timeout.
+  let pinned: Awaited<ReturnType<typeof openRealCache>>;
+  beforeAll(async () => {
+    pinned = await openRealCache([0, 1, 2, 7, 22], 'pinned');
+  }, REAL_CACHE_TEST_TIMEOUT_MS);
+
+  it('draws cache acid pools on the bile trail until each tile expires', async () => {
+    const { cache, info } = pinned;
+    const engine = new SimulationEngine({
+      encounter: new DukeEncounter(),
+      mechanics: { [DUKE_ALWAYS_BILE_KEY]: true, infiniteHealth: true },
+    });
+    engine.setBossHp(BILE_HP);
+    const scene = new DukeSceneCompositor();
+    const viewport = { width: 800, height: 600, dpr: 1 };
+    const projection = new Projection3D(viewport);
+    const renderPools = () => {
+      const queue = scene.build(
+        {
+          simulationState: engine.getState(),
+          events: [],
+          options: { ...options, renderMode: '3d' },
+          interaction: { hoveredTile: null, targetTile: null },
+          interpolatedTick: engine.currentTick,
+          speedMultiplier: 1,
+        },
+        projection,
+        viewport,
+      );
+      expect(
+        queue.commands.some((command) => command.kind === 'mesh3d' && command.meshId.startsWith('duke-bile-')),
+      ).toBe(false);
+      return queue.commands.flatMap((command) =>
+        command.kind === 'mesh3d' && command.meshId === 'scene-object-loc:30032:10:0:-1-frame-0-opaque'
+          ? [Array.from(command.modelMatrix.slice(12, 14))]
+          : [],
+      );
+    };
+
+    try {
+      scene.setEncounterRenderConfig(DUKE_RENDER_CONFIG);
+      scene['terrainHeights'] = Array.from({ length: 65 }, () => new Int32Array(65));
+      scene['setSceneObjectLocModelLoader'](
+        new LocModelLoader(info, cache.getIndex(2).getArchive(6), cache.getIndex(7)),
+      );
+
+      const cover: Coordinate = [27, 51];
+      const bileTick = 63;
+      startAwakeDukeOpening(engine, [31, 51]);
+      while (engine.currentTick < bileTick) engine.advanceTick(cover);
+
+      const firstPool = cover.map((axis) => axis + 0.5);
+      engine.applyAction({ type: 'runToggle' });
+      expect(renderPools()).toEqual([]);
+      engine.advanceTick([28, 50]);
+      expect(renderPools()).toEqual([firstPool]);
+      engine.advanceTick([29, 49]);
+      expect(renderPools()).toEqual([firstPool, [28.5, 50.5]]);
+
+      while (engine.currentTick < bileTick + 10) engine.advanceTick([29, 49]);
+      expect(renderPools()).toEqual([
+        [28.5, 50.5],
+        [29.5, 49.5],
+      ]);
+      while (engine.currentTick < bileTick + 17) engine.advanceTick([29, 49]);
+      expect(renderPools()).toEqual([[29.5, 49.5]]);
+      while (engine.currentTick < bileTick + 21) engine.advanceTick([29, 49]);
+      expect(renderPools()).toEqual([]);
+    } finally {
+      scene.dispose();
+    }
+  });
+
+  it('plays Duke’s cache breathing while asleep and stops when he wakes', async () => {
     const { cache, info } = pinned;
     const configs = cache.getIndex(2);
     const models = new IndexModelLoader(cache.getIndex(7));
@@ -681,12 +676,9 @@ it.skipIf(skipWithoutRealCache('pinned'))(
       scene.dispose();
       animation.dispose();
     }
-  },
-);
+  });
 
-it.skipIf(skipWithoutRealCache('pinned'))(
-  'animates the cache eye and screen overlay on an unmarked 3D floor during Freezing Gaze',
-  async () => {
+  it('animates the cache eye and screen overlay on an unmarked 3D floor during Freezing Gaze', async () => {
     const { cache, info } = pinned;
     const configs = cache.getIndex(2);
     const models = new IndexModelLoader(cache.getIndex(7));
@@ -744,12 +736,9 @@ it.skipIf(skipWithoutRealCache('pinned'))(
       scene.dispose();
       animation.dispose();
     }
-  },
-);
+  });
 
-it.skipIf(skipWithoutRealCache('pinned'))(
-  'plays the unscaled cache slam in live and replay views through a safe re-entry',
-  async () => {
+  it('plays the unscaled cache slam in live and replay views through a safe re-entry', async () => {
     const { cache, info } = pinned;
     const configs = cache.getIndex(2);
     const models = new IndexModelLoader(cache.getIndex(7));
@@ -825,8 +814,8 @@ it.skipIf(skipWithoutRealCache('pinned'))(
       scene.dispose();
       animation.dispose();
     }
-  },
-);
+  });
+});
 
 it('glides the cache orb in both directions and plays the burst at both ends of the sweep', () => {
   const engine = new SimulationEngine({
