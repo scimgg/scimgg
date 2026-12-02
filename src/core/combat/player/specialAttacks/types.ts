@@ -37,15 +37,6 @@ type SharedSpecialAttackEffect =
       readonly chancePercent?: number;
     }
   | {
-      effect: 'heal_hp';
-      percentOfDamage: number;
-      minimumHeal?: number;
-    }
-  | {
-      effect: 'restore_prayer';
-      percentOfDamage: number;
-    }
-  | {
       effect: 'burn';
       /** Only honored when this stack starts a fresh cadence — see {@link LayBurnStackInput}. */
       firstPulseDelayTicks?: number;
@@ -90,18 +81,17 @@ export type SpecialAttackEffect =
     };
 
 /**
- * Healing applied on the tick the attack is FIRED rather than when its hitsplat lands.
+ * Recovery applied on the swing or cast tick, before the target's hitsplat.
  *
- * The Toxic blowpipe is the direct measurement, and the only one: HP reads 52 at tick 1082 and 59
- * at tick 1088 (capture inferno-waves-69-zuk-packet-data.txt:18647,18748) for a splat that
- * does not land until 1091 (:18843), an unambiguous level change ahead of its own damage. That
- * fixes the model for THIS interface; it does not by itself date Blood's transition, which rests
- * on the drain message and the wiki instead (see `resolveSpellLaunchHeal`). Healing that waits
- * for the hitsplat is the wrong model for both.
+ * Toxic Siphon heals on t1088 with a splat on t1091 (`inferno-waves-69-zuk-packet-data.txt`,
+ * L18647, L18748 and L18843). Healing Blade restores on t51 and t143 with splats one tick later
+ * in `beeSgsRestorationCapture.ts`. Blood spell timing rests on the drain message and the Wiki,
+ * as described in `resolveSpellLaunchHeal`.
  */
 export interface LaunchHeal {
   readonly percentOfDamage: number;
   readonly minimumHeal: number;
+  readonly prayer?: { readonly percentOfDamage: number; readonly minimumRestore: number };
 }
 
 /**

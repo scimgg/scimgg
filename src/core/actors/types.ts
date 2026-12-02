@@ -89,6 +89,8 @@ export interface NpcFormulaStats {
   alwaysMaximumPlayerHit?: boolean;
   /** Every player hit of these delivery styles rolls its maximum, e.g. a Fremennik warbander's weakness. */
   alwaysMaximumPlayerHitStyles?: readonly Exclude<DamageType, 'typeless'>[];
+  /** Player specials from these base weapon IDs roll their maximum. */
+  alwaysMaximumPlayerSpecialAttackWeapons?: readonly number[];
   /** Every player hit rolls accurate, whatever the style. Separate from {@link alwaysMaximumPlayerHit}, which a contract can switch off on its own. */
   alwaysAccuratePlayerHit?: boolean;
   /** Multiplier on the ACCURACY AND DAMAGE INCREASE a demonbane weapon or spell grants, not on the hit itself. */

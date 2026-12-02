@@ -8,6 +8,7 @@ import { PrayerType } from '../../../types/simulation';
 import { beesDefinition } from '../../colosseum/modifiers/bees';
 import { SOL_BEES_SPAWN_TICK } from '../constants';
 import { SolHereditEncounter } from '../SolHereditEncounter';
+import { BEE_SGS_RESTORATION } from './fixtures/beeSgsRestorationCapture';
 import { SOL_BEES_CAPTURE_TICKS } from './fixtures/solBeesSpawnCapture';
 
 const arena = getArenaConfig();
@@ -149,6 +150,55 @@ describe('Sol Bees! integration', () => {
     expect(engine.getLastTickEvents()).toContainEqual(
       expect.objectContaining({ type: 'hitsplat_spawned', targetId: bee.id, amount: 1 }),
     );
+  });
+
+  it.each(BEE_SGS_RESTORATION)('replays Healing Blade on a swarm at capture tick $swingTick', (capture) => {
+    const { engine, world, bees, spawn, advance } = setup();
+    engine.setMechanicsConfig({ zealPrayer: true });
+    spawn();
+    const player = world.getPlayer()!;
+    const bee = bees()[0]!;
+    bee.state.nextWindowTick = world.tick + 3;
+    bee.state.nextStepTick = world.tick + 3;
+    player.position = [bee.position[0] - 1, bee.position[1]];
+    player.previousPosition = [...player.position];
+    player.stats.strength.current = 99;
+    player.stats.attack.current = 99;
+    player.vitals.hp = player.stats.hitpoints.current = capture.hpBefore;
+    player.prayerState.points = player.stats.prayer.current = capture.prayerBefore;
+    engine.setEquipment({ weapon: 11806 });
+    engine.setSelectedAttackStyleIndex(1);
+    player.equipmentStats = { ...player.equipmentStats, meleeStrength: capture.equipmentStrength };
+
+    engine.queueBoostPrayer(PrayerType.Zeal);
+    engine.applyAction({ type: 'specialAttackToggle' });
+    engine.applyAction({ type: 'attackTarget', targetId: bee.id });
+    advance();
+
+    const swingTick = world.tick;
+    // The test isolates the restore from the capture's ambient prayer drain.
+    const restoredPrayer = capture.prayerAfter + capture.prayerSpent;
+    expect(player.vitals.hp).toBe(capture.hpAfter);
+    expect(player.stats.hitpoints.current).toBe(capture.hpAfter);
+    expect(player.prayerState.points).toBe(restoredPrayer);
+    expect(player.stats.prayer.current).toBe(restoredPrayer);
+    expect(player.specialAttack.energy).toBe(50);
+    expect(bee.vitals.hp).toBe(1);
+    expect(world.pendingHits).toContainEqual(
+      expect.objectContaining({
+        targetId: bee.id,
+        impactTick: swingTick + capture.impactTick - capture.swingTick,
+        rolledDamage: capture.specMax,
+      }),
+    );
+
+    advance();
+    expect(bee.vitals.hp).toBe(0);
+    expect(engine.getLastTickEvents()).toContainEqual(
+      expect.objectContaining({ type: 'hitsplat_spawned', targetId: bee.id, amount: 1 }),
+    );
+    expect(player.vitals.hp).toBe(capture.hpAfter);
+    expect(player.prayerState.points).toBe(restoredPrayer);
   });
 
   it.each([

@@ -51,6 +51,29 @@ shares in that order and lands the third and fourth a tick after the first two
 ([`playerAttackProfileSelection.ts`](../../src/core/combat/player/playerAttackProfileSelection.ts)).
 Each branch's damage is unchanged.
 
+## Healing Blade
+
+Two wave 2 specials on a bee swarm (`12823`) pair sequence `7640` and graphic `1209` with
+restoration on the swing tick. Both swings deal 1 damage on the next tick. The player had
+99 Strength, Aggressive Slash and Zeal. [Capture fixture](../../src/encounters/solHeredit/__tests__/fixtures/beeSgsRestorationCapture.ts)
+
+| Swing → hitsplat tick | Equipment Strength | Calculated spec max | Hitpoints | Prayer |
+|---|---:|---:|---|---|
+| 51 → 52 | +152 | 50 | 108 → 108 (base 99) | 53 → 65 |
+| 143 → 144 | +180 | 57 | 21 → 49 | 16 → 29 |
+
+The first swing gives 12 Prayer while the player is above base HP. On t143, the observed
+drain cadence and equipment Prayer bonus fit one point spent, giving 14 restored. The 28 HP
+and 14 Prayer fit the second spec's calculated maximum. The equipment bonuses come from
+cache 2772. [Melee max hit](https://oldschool.runescape.wiki/w/Maximum_melee_hit) ·
+[Zeal](https://oldschool.runescape.wiki/w/Zeal)
+
+The simulator restores HP and Prayer on a successful swing from its damage before the target's
+HP cap. It uses the SGS spec maximum on swarms. The samples give direct timing evidence for the
+two swarm hits. The Wiki supplies the restoration percentages and minimums and describes maximum
+hits on swarms in most cases. [Healing Blade](https://oldschool.runescape.wiki/w/Saradomin_godsword#Special_attack) ·
+[Bee Swarm](https://oldschool.runescape.wiki/w/Bee_Swarm)
+
 ## Open questions
 
 - **The third attempt landing first** (X, X+1 after two misses) is in no capture. It is modeled as

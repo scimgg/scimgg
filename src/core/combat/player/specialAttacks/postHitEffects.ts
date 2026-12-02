@@ -105,18 +105,6 @@ function applyEffects(
         );
         break;
       }
-      case 'heal_hp': {
-        const heal = Math.max(effect.minimumHeal ?? 10, Math.floor((damage * effect.percentOfDamage) / 100));
-        player.vitals.hp = Math.min(player.vitals.maxHp, player.vitals.hp + heal);
-        player.stats.hitpoints.current = player.vitals.hp;
-        break;
-      }
-      case 'restore_prayer': {
-        const restore = Math.max(5, Math.floor((damage * effect.percentOfDamage) / 100));
-        player.prayerState.points = Math.min(player.prayerState.maxPoints, player.prayerState.points + restore);
-        player.stats.prayer.current = player.prayerState.points;
-        break;
-      }
       case 'drain_defence': {
         if (effect.onlyFromBaseLevel === true && (target.debuffs.defenceDrain ?? 0) > 0) break;
         if (effect.flat) {

@@ -107,8 +107,7 @@ export function resolveSpellHitEffects(
  * Resolving at cast is also what lets /w/Blood_spells heal against a target with almost no HP
  * left, or one immune to the damage: the heal is drawn from the ROLL, not from HP actually removed.
  *
- * `minimumHeal: 0` because the leech is a flat percentage with no floor, unlike the shared
- * post-hit healing default of 10.
+ * `minimumHeal: 0` because the leech is a flat percentage. Healing Blade has a separate minimum.
  *
  * UNMODIFIED BY EQUIPMENT, deliberately. The Ancient sceptre (27.5%) and Bloodbark (+2% a piece)
  * both raise this nominal percentage, but /w/Bloodbark_armour?oldid=15340143 states the 1/4 is

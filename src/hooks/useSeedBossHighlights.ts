@@ -15,9 +15,10 @@ interface UseSeedBossHighlightsArgs {
  * every boss- and minion-role actor, but not `npc`-role scenery such as Zuk's
  * glyph shield — the first time it appears, so they come pre-tagged in the NPC
  * Highlights plugin: shift+right-click shows "Untag True Tile" and the entry
- * appears in the plugin panel. The lobby uses a separate compositor that never
- * renders highlights and is skipped outright. Seeding is idempotent per NPC type
- * (tracked in the hook), so one the user untags is never re-tagged.
+ * appears in the plugin panel. The lobby is skipped outright: its statues are not
+ * fightable, and the lobby draws no NPC Highlights on them (`buildLobbyRenderContext`).
+ * Seeding is idempotent per NPC type (tracked in the hook), so one the user untags is
+ * never re-tagged.
  */
 export function useSeedBossHighlights({
   encounterKind,

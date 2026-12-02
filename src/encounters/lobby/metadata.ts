@@ -36,25 +36,26 @@ export interface LobbyEncounterCard {
 }
 
 // The statues form a flat arc over the north 140° of the lobby, 28° apart around its center
-// (31.5, 25.5) so the default camera shows all six. West to east: Duke, Vardorvis, Zuk, Yama, Sol,
-// Zulrah. The arc is symmetric about north, so the north pathway ends between Zuk and Yama.
-// Neighboring statue centers are 5.8-6.0 tiles apart, 11.7-12.4 tiles out; each faces the center.
+// (31.5, 25.5) so the default camera shows all six. West to east: Duke, Vardorvis, Yama, Zuk, Sol,
+// Zulrah. The arc is symmetric about north (Duke mirrors Zulrah, Vardorvis Sol, Yama Zuk), so the
+// north pathway ends between Yama and Zuk. Neighboring statue centers are 5.8-6.0 tiles apart,
+// 11.7-12.4 tiles out; each faces the center.
 export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = [
   {
     actorId: 'lobby-npc-0',
     npcTypeId: 7706, // TzKal-Zuk
-    // North-northwest, west of the north pathway's end, facing south-southeast.
-    position: [27, 36],
-    facingAngle: 1968,
+    // North-northeast, east of the north pathway's end, mirroring Yama, facing south-southwest.
+    position: [33, 36],
+    facingAngle: 80,
     displaySize: 3.4,
     available: true,
   },
   {
     actorId: 'lobby-npc-1',
     npcTypeId: 14176,
-    // North-northeast, east of the north pathway's end, mirroring Zuk, facing south-southwest.
-    position: [33, 36],
-    facingAngle: 80,
+    // North-northwest, west of the north pathway's end, mirroring Zuk, facing south-southeast.
+    position: [27, 36],
+    facingAngle: 1968,
     available: true,
   },
   {
@@ -93,9 +94,8 @@ export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = [
   {
     actorId: 'lobby-npc-5',
     npcTypeId: VARDORVIS_NPC_ID,
-    // Northwest, beside Duke, mirroring Sol, facing southeast.
-    // At the default display size his idle (seq 10337, pinned cache) stands about 2.8 tiles tall,
-    // as Zuk and Zulrah do.
+    // Northwest, beside Duke, mirroring Sol, facing southeast. At the default display size his idle
+    // (seq 10337, pinned cache) stands about 2.8 tiles tall, as Zuk and Zulrah do.
     position: [22, 33],
     facingAngle: 1811,
     available: true,

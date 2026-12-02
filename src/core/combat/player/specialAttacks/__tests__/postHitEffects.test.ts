@@ -150,32 +150,6 @@ describe('applySpecialAttackEffects', () => {
     expect(npcFormulaActor(target)?.levels.defence).toBe(0);
   });
 
-  it('caps minimum healing and prayer restoration while synchronizing their stat mirrors', () => {
-    const { player, target } = createCombatActors();
-    player.vitals.hp = 95;
-    player.stats.hitpoints.current = 95;
-    player.prayerState.points = 97;
-    player.stats.prayer.current = 97;
-
-    applySpecialAttackEffects(
-      player,
-      target,
-      4,
-      [
-        { effect: 'heal_hp', percentOfDamage: 50 },
-        { effect: 'restore_prayer', percentOfDamage: 25 },
-      ],
-      0,
-    );
-
-    expect({
-      hp: player.vitals.hp,
-      mirroredHp: player.stats.hitpoints.current,
-      prayer: player.prayerState.points,
-      mirroredPrayer: player.stats.prayer.current,
-    }).toEqual({ hp: 99, mirroredHp: 99, prayer: 99, mirroredPrayer: 99 });
-  });
-
   it('adds a flat defence drain to an existing drain', () => {
     const { player, target } = createCombatActors();
     target.debuffs = { defenceDrain: 7 };

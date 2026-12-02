@@ -1,3 +1,4 @@
+import { getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies';
 import type { SpellElement } from '../../../data/spellCatalog';
 import { type CombatStyle, getWeaponCategory } from '../../../types/attackStyles';
 import type { EquipmentStats } from '../../../types/equipmentStats';
@@ -255,10 +256,14 @@ function planFirstPartyPlayerAttackInternal(
   const minimumDamageRule = input.encounterRules?.playerMinimumHit;
   const targetStats = input.target.formulaStats;
   const deliveryStyle = input.delivery.style;
+  const weaponId = input.player.equipment.weapon;
   const targetForcesMaximum =
     (targetStats?.alwaysMaximumPlayerHit === true &&
       (deliveryStyle === 'magic' || input.delivery.attackKind === 'range_arrow')) ||
-    (deliveryStyle !== 'typeless' && targetStats?.alwaysMaximumPlayerHitStyles?.includes(deliveryStyle) === true);
+    (deliveryStyle !== 'typeless' && targetStats?.alwaysMaximumPlayerHitStyles?.includes(deliveryStyle) === true) ||
+    (input.isSpecialAttack &&
+      weaponId !== undefined &&
+      targetStats?.alwaysMaximumPlayerSpecialAttackWeapons?.includes(getEquipmentCombatBaseId(weaponId)) === true);
   const guaranteedMaximum =
     targetForcesMaximum ||
     guaranteedMaximumForCast ||

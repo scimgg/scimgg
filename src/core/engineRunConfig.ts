@@ -72,7 +72,9 @@ export interface EngineRunBootstrap {
 // Version 20: the elder maul's special lands two ticks after the swing, and the dragon claws' last two
 // special hits a tick after the first two, landed hits first; 19 plays back only.
 // Version 21: a thrall is a player-owned NPC whose hits are credited to the player, cast by the recorded `castThrall` action; 20 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 21;
+// Version 22: Healing Blade restores from the uncapped roll on the swing tick, and its roll on a
+// bee swarm is always the special's maximum. Version 21 plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 22;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;

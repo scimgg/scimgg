@@ -17,6 +17,17 @@ const ELDER_MAUL_SPECIAL_ATTACK = {
   postHitEffects: [{ effect: 'drain_defence', percent: 35 }],
 } satisfies SpecialAttackDef;
 
+// /w/Saradomin_godsword#Special_attack gives the rates, minimums and pre-HP-cap basis.
+// beeSgsRestorationCapture.ts records both restores on the swing tick, ahead of the hitsplat.
+const HEALING_BLADE = {
+  defenceStyle: 'melee_slash',
+  energyCost: 50,
+  profile: 'saradominGodsword',
+  animationId: 7640,
+  graphicId: 1209,
+  launchHeal: { percentOfDamage: 50, minimumHeal: 10, prayer: { percentOfDamage: 25, minimumRestore: 5 } },
+} satisfies SpecialAttackDef;
+
 // /w/Accursed_sceptre#Special_attack and /w/Accursed_sceptre_(a)#Special_attack.
 const CONDEMN = {
   energyCost: 50,
@@ -124,34 +135,13 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     graphicDelayCycles: 10,
   },
 
-  // SARADOMIN_GODSWORD
-  11806: {
-    defenceStyle: 'melee_slash',
-    energyCost: 50,
-    profile: 'saradominGodsword',
-    animationId: 7640,
-    graphicId: 1209, // Healing Blade spec graphic
-    postHitEffects: [
-      { effect: 'heal_hp', percentOfDamage: 50 },
-      { effect: 'restore_prayer', percentOfDamage: 25 },
-    ],
-  },
+  11806: HEALING_BLADE,
   // The four ornate godswords swing their own special clip: "The special attacks of the four
   // godswords' ornate versions now show the ornate graphic of the sword during the animations"
   // (/w/Saradomin_godsword_(or) § Changes, 24 August 2017, rev 15373595), RuneLite gameval AnimationID
   // {SGS,ZGS,BGS,AGS}_SPECIAL_ORNATE_PLAYER. Observed in game (community encounter recordings) for the
   // Saradomin (6 of 6, one recording) and Zamorak (4 of 4 in 4) ornaments.
-  20372: {
-    defenceStyle: 'melee_slash',
-    energyCost: 50,
-    profile: 'saradominGodsword',
-    animationId: 7641,
-    graphicId: 1209, // Healing Blade spec graphic
-    postHitEffects: [
-      { effect: 'heal_hp', percentOfDamage: 50 },
-      { effect: 'restore_prayer', percentOfDamage: 25 },
-    ],
-  },
+  20372: { ...HEALING_BLADE, animationId: 7641 },
 
   // BANDOS_GODSWORD — Warstrike. RuneLite gameval (runelite-api/src/main/java/net/runelite/api/gameval/
   // SpotanimID.java, commit 31bc6440d20f26b0df355491bf03e6b20d78d77e) DH_SWORD_UPDATE_BANDOS_SPECIAL_SPOTANIM = 1212.

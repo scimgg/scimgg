@@ -145,11 +145,11 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
         ? input.specialAttackDef?.launchHeal
         : resolveSpellLaunchHeal(input.spellId);
       if (launchHeal !== undefined) {
-        if (accuracySucceeded && firstHit.damage > 0) healAtLaunch(input, launchHeal, firstHit);
+        if (accuracySucceeded) restoreAtLaunch(input, launchHeal, firstHit);
         for (const supplemental of supplementalLaunches) {
           for (const [hitIndex, hit] of supplemental.hits.entries()) {
-            if (supplemental.forcedMisses[hitIndex] !== true && hit.accurate && hit.damage > 0) {
-              healAtLaunch(input, launchHeal, hit);
+            if (supplemental.forcedMisses[hitIndex] !== true && hit.accurate) {
+              restoreAtLaunch(input, launchHeal, hit);
             }
           }
         }
@@ -326,7 +326,7 @@ function rollBloodFuryAtLaunch(
     if (procced)
       input.deps.tickEvents.emit({ type: 'npc_graphic_applied', targetId: target.id, ...BLOOD_FURY_SPOTANIM });
   }
-  // Like `healAtLaunch`: no heal ever lowers Hitpoints boosted above the maximum.
+  // Like `restoreAtLaunch`: no heal ever lowers Hitpoints boosted above the maximum.
   if (healed === 0 || input.player.vitals.hp >= input.player.vitals.maxHp) return;
   input.player.vitals.hp = Math.min(input.player.vitals.maxHp, input.player.vitals.hp + healed);
   input.player.stats.hitpoints.current = input.player.vitals.hp;
@@ -347,7 +347,7 @@ function healSanguinestiLeechAtLaunch(
   input: PlayerAttackLaunchInput,
   hit: FirstPartyPlayerAttackResult['hits'][number],
 ): void {
-  // Like `healAtLaunch`: no heal ever lowers Hitpoints boosted above the maximum.
+  // Like `restoreAtLaunch`: no heal ever lowers Hitpoints boosted above the maximum.
   if (input.player.vitals.hp < input.player.vitals.maxHp) {
     const healed = Math.floor(appliedPlayerHitDamage(hit, true, hit.damage, input) / 2);
     input.player.vitals.hp = Math.min(input.player.vitals.maxHp, input.player.vitals.hp + healed);
@@ -369,21 +369,29 @@ function healSanguinestiLeechAtLaunch(
   });
 }
 
-/**
- * Heals off ONE landed hit's damage, as the hit itself will deal it, so an encounter that damps
- * outgoing damage damps the leech with it rather than paying out on a number the target never
- * takes. Its callers heal only on a hit that rolled damage: a rolled 0 heals nothing.
- */
-function healAtLaunch(
+/** Restore from a landed roll after outgoing modifiers and before target damage caps. */
+function restoreAtLaunch(
   input: PlayerAttackLaunchInput,
   heal: LaunchHeal,
   hit: FirstPartyPlayerAttackResult['hits'][number],
 ): void {
-  if (input.player.vitals.hp >= input.player.vitals.maxHp) return;
+  // A successful zero roll earns Healing Blade's minimums. Blood and Toxic Siphon need damage.
+  if (hit.damage === 0 && heal.minimumHeal === 0 && heal.prayer === undefined) return;
   const scaledDamage = appliedPlayerHitDamage(hit, true, hit.damage, input);
-  const healed = Math.max(heal.minimumHeal, Math.floor((scaledDamage * heal.percentOfDamage) / 100));
-  input.player.vitals.hp = Math.min(input.player.vitals.maxHp, input.player.vitals.hp + healed);
-  input.player.stats.hitpoints.current = input.player.vitals.hp;
+  const { player } = input;
+  if (player.vitals.hp < player.vitals.maxHp) {
+    const healed = Math.max(heal.minimumHeal, Math.floor((scaledDamage * heal.percentOfDamage) / 100));
+    player.vitals.hp = Math.min(player.vitals.maxHp, player.vitals.hp + healed);
+    player.stats.hitpoints.current = player.vitals.hp;
+  }
+  if (heal.prayer && player.prayerState.points < player.prayerState.maxPoints) {
+    const restored = Math.max(
+      heal.prayer.minimumRestore,
+      Math.floor((scaledDamage * heal.prayer.percentOfDamage) / 100),
+    );
+    player.prayerState.points = Math.min(player.prayerState.maxPoints, player.prayerState.points + restored);
+    player.stats.prayer.current = player.prayerState.points;
+  }
 }
 
 function isForcedMiss(

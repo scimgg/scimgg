@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EQUIPMENT_COMBAT_FAMILIES } from '../../../../../data/equipmentCombatFamilies';
 import { YamaEncounter } from '../../../../../encounters/yamaP3/YamaEncounter';
 import { createEmptyStats } from '../../../../../types/equipmentStats';
 import type { NpcActor } from '../../../../actors/NpcActor';
 import type { PlayerActor } from '../../../../actors/PlayerActor';
+import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../../../constants';
 import { TickEvents } from '../../../../events/TickEvents';
 import { SimulationEngine } from '../../../../SimulationEngine';
 import type { WorldState } from '../../../../WorldState';
@@ -11,6 +12,10 @@ import { CombatSystem } from '../../../CombatSystem';
 import { processPlayerAutoAttack } from '../../PlayerAutoAttackSystem';
 import { launchPlayerAttack } from '../../playerAttackLaunch';
 import { getSpecialAttackDef } from '../registry';
+
+const arena = getArenaConfig();
+const unbounded = getArenaAllowUnboundedFallback();
+afterEach(() => setArenaConfig(arena, unbounded));
 
 function createCombatActors(): {
   readonly world: WorldState;
@@ -63,6 +68,18 @@ function createLaunch(weaponId = 12926): Parameters<typeof launchPlayerAttack>[0
 function advancePendingHits(input: Parameters<typeof launchPlayerAttack>[0], ticks: number): void {
   input.deps.world.tick += ticks;
   input.deps.combatSystem.processPendingHits(input.deps.world, { events: input.deps.tickEvents });
+}
+
+function createHealingBladeLaunch(damage: number, accurate = true): Parameters<typeof launchPlayerAttack>[0] {
+  const input = createLaunch(11806);
+  input.player.prayerState.points = input.player.stats.prayer.current = 20;
+  input.target.vitals.hp = 1;
+  return {
+    ...input,
+    hits: [{ damage, accurate, style: 'melee', attackKind: 'melee_slash', impactDelayTicks: 1 }],
+    formulaStyle: 'melee_slash',
+    finalStyle: 'melee',
+  };
 }
 
 describe('Zuk equipment special attacks', () => {
@@ -261,16 +278,51 @@ describe('Zuk equipment special attacks', () => {
     expect(input.player.vitals.hp).toBe(40);
   });
 
-  it('keeps Saradomin godsword healing at delayed impact', () => {
-    const input = createLaunch(11806);
+  it.each([
+    [0, 10, 5],
+    [10, 10, 5],
+    [19, 10, 5],
+    [20, 10, 5],
+    [21, 10, 5],
+    [22, 11, 5],
+    [24, 12, 6],
+    [50, 25, 12],
+    [60, 30, 15],
+    [99, 49, 24],
+  ])('Healing Blade roll %i restores %i HP and %i Prayer before the HP cap', (roll, hp, prayer) => {
+    const input = createHealingBladeLaunch(roll);
 
     launchPlayerAttack(input);
 
-    expect(input.player.vitals.hp).toBe(40);
-    advancePendingHits(input, 2);
-    expect(input.player.vitals.hp).toBe(40);
+    expect(input.player.vitals.hp).toBe(40 + hp);
+    expect(input.player.prayerState.points).toBe(20 + prayer);
+    expect(input.target.vitals.hp).toBe(1);
     advancePendingHits(input, 1);
-    expect(input.player.vitals.hp).toBe(50);
-    expect(input.player.stats.hitpoints.current).toBe(50);
+    expect(input.target.vitals.hp).toBe(0);
+    expect(input.player.vitals.hp).toBe(40 + hp);
+    expect(input.player.prayerState.points).toBe(20 + prayer);
+  });
+
+  it('skips Healing Blade restoration on a miss', () => {
+    const input = createHealingBladeLaunch(0, false);
+    launchPlayerAttack(input);
+    advancePendingHits(input, 1);
+    expect(input.target.vitals.hp).toBe(1);
+    expect(input.player.vitals.hp).toBe(40);
+    expect(input.player.prayerState.points).toBe(20);
+  });
+
+  it('caps Healing Blade minimums and synchronizes the stat mirrors', () => {
+    const input = createHealingBladeLaunch(4);
+    const { player } = input;
+    player.vitals.hp = player.stats.hitpoints.current = 95;
+    player.prayerState.points = player.stats.prayer.current = 97;
+
+    launchPlayerAttack(input);
+
+    expect(player.vitals.hp).toBe(99);
+    expect(player.stats.hitpoints.current).toBe(99);
+    expect(player.prayerState.points).toBe(99);
+    expect(player.stats.prayer.current).toBe(99);
   });
 });

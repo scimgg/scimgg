@@ -59,10 +59,11 @@ export function createColosseumActor(kind: ColosseumActorKind, id: string, posit
             ...INERT_FORMULA_STATS,
             levels: { ...INERT_FORMULA_STATS.levels, defence: 0 },
           }),
-          // Every player hit lands: 17/17 first hits on a swarm dealt its 1 HP in B and A (bow, Venator,
-          // SGS spec, scythe), and /w/Bee_Swarm: "only having 1 hitpoint and players are guaranteed a
-          // max hit". Accuracy is the part that needs forcing; any landed hit already kills.
+          // 17/17 first hits in B and A dealt the swarm's 1 HP (bow, Venator, SGS, Scythe).
           alwaysAccuratePlayerHit: true,
+          // Wave 2, t51 and t143: Healing Blade restores match spec maxima of 50 and 57.
+          // See beeSgsRestorationCapture.ts and /w/Bee_Swarm.
+          alwaysMaximumPlayerSpecialAttackWeapons: [11806],
         }
       : kind === 'healing_totem'
         ? alwaysHitByPlayer(getMonsterFormulaStats(HEALING_TOTEM_NPC_ID))

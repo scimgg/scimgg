@@ -6,6 +6,7 @@ import { LobbyEncounter } from '../../../encounters/lobby/LobbyEncounter';
 import { LOBBY_BOSS_NPCS } from '../../../encounters/lobby/metadata';
 import { INFERNO_WAVE_NPC_IDS } from '../../../npcs/inferno/constants';
 import { DEFAULT_ENTITY_HIDER_OPTIONS, type EntityHiderOptions } from '../../../types/entityHider';
+import type { NpcHighlightEntry } from '../../../types/npcHighlight';
 import { type NpcState, PrayerType, type SimulationState } from '../../../types/simulation';
 import {
   DEFAULT_TZHAAR_HP_TRACKER_OPTIONS,
@@ -18,7 +19,7 @@ import type { RenderQueue } from '../../core/commands';
 import { seed } from '../../npc/__tests__/npcFacingTestHarness';
 import { PRIMARY_NPC_ACTOR_ID } from '../../npc/NpcInstanceManager';
 import { LobbySceneCompositor } from '../lobby/LobbySceneCompositor';
-import { lobbyNpcRenderId } from '../lobby/lobbyAnimations';
+import { LOBBY_BOSS_SNAPSHOTS, lobbyNpcRenderId } from '../lobby/lobbyAnimations';
 import { SceneCompositor } from '../SceneCompositor';
 import type { NpcHitTestData, RenderContext } from '../types';
 
@@ -67,6 +68,7 @@ function buildFrame(
   npcs: NpcState[],
   plugins: HidingPluginOptions,
   events: GameEvent[] = [],
+  npcHighlights: NpcHighlightEntry[] = [],
 ): RenderQueue {
   const context: RenderContext = {
     simulationState: { ...baseState, currentTick: 5, npcs, activePrayer: PrayerType.ProtectMagic },
@@ -88,7 +90,9 @@ function buildFrame(
       tzhaarHpTracker: plugins.tzhaarHpTracker
         ? { ...DEFAULT_TZHAAR_HP_TRACKER_OPTIONS, ...plugins.tzhaarHpTracker }
         : null,
+      showNpcHighlights: npcHighlights.length > 0,
     },
+    npcHighlights,
     interaction: { hoveredTile: null, targetTile: null },
     interpolatedTick: 5,
     speedMultiplier: 1,
@@ -256,5 +260,38 @@ describe('LobbySceneCompositor NPC hiding plugins', () => {
 
     expect(npcModels(buildFrame(scene, baseState, [], { entityHider: { hideNpcs: true } }))).toEqual([]);
     expect(scene.getAllNpcHitTestData()).toEqual([]);
+  });
+
+  it("draws no NPC Highlights or TzHaar HP Tracker outline on the lobby statues, even for a tagged statue's type", () => {
+    const color = '#00ffff';
+    const tags: NpcHighlightEntry[] = LOBBY_BOSS_NPCS.flatMap((boss) => [
+      { npcName: String(boss.npcTypeId), npcTypeId: boss.npcTypeId, mode: 'trueTile' as const, color },
+      { npcName: String(boss.npcTypeId), npcTypeId: boss.npcTypeId, mode: 'swTile' as const, color },
+    ]);
+    const tracker: HidingPluginOptions = { tzhaarHpTracker: { highlightStyle: 'trueTile' } };
+    const outlinesIn = (compositor: SceneCompositor, hex: string) => {
+      const outline = vi.spyOn(compositor as unknown as { createOutlineMesh3D: () => unknown }, 'createOutlineMesh3D');
+      const packedHsl = (compositor as unknown as { hexToPackedHsl: (hex: string) => number }).hexToPackedHsl(hex);
+      return () => outline.mock.calls.filter((call) => (call as unknown[])[4] === packedHsl);
+    };
+
+    // The same tags and tracker on the same statues outline them in an ordinary scene: every statue
+    // twice for its tags, and the Zuk statue, which the tracker follows, once more with its HP over it.
+    const ordinary = new SceneCompositor();
+    ordinary['terrainHeights'] = Array.from({ length: 65 }, () => new Int32Array(65));
+    const ordinaryTagged = outlinesIn(ordinary, color);
+    const ordinaryTracked = outlinesIn(ordinary, TZHAAR_ALIVE_COLOR);
+    const ordinaryQueue = buildFrame(ordinary, baseState, LOBBY_BOSS_SNAPSHOTS, tracker, [], tags);
+    expect(ordinaryTagged()).toHaveLength(2 * LOBBY_BOSS_NPCS.length);
+    expect(ordinaryTracked()).toHaveLength(1);
+    expect(ordinaryQueue.overheadTexts ?? []).toHaveLength(1);
+    ordinary.dispose();
+
+    const lobbyTagged = outlinesIn(scene, color);
+    const lobbyTracked = outlinesIn(scene, TZHAAR_ALIVE_COLOR);
+    const lobbyQueue = buildFrame(scene, baseState, [], tracker, [], tags);
+    expect(lobbyTagged()).toEqual([]);
+    expect(lobbyTracked()).toEqual([]);
+    expect(lobbyQueue.overheadTexts ?? []).toEqual([]);
   });
 });

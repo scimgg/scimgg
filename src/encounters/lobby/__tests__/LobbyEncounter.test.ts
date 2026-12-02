@@ -28,32 +28,34 @@ describe('lobby statue layout', () => {
   const walkable = new LobbyEncounter().getArenaConfig().walkableTiles ?? new Set<string>();
   const isWalkable = (x: number, y: number) => walkable.has(`${x},${y}`);
 
-  it('stands six statues west to east: Duke, Vardorvis, Zuk, Yama, Sol, Zulrah', () => {
+  it('stands six statues west to east: Duke, Vardorvis, Yama, Zuk, Sol, Zulrah', () => {
     expect(statuesWestToEast().map((boss) => [boss.actorId, boss.npcTypeId, boss.position])).toEqual([
       ['lobby-npc-4', 12191, [19, 28]],
       ['lobby-npc-5', VARDORVIS_NPC_ID, [22, 33]],
-      ['lobby-npc-0', 7706, [27, 36]],
-      ['lobby-npc-1', 14176, [33, 36]],
+      ['lobby-npc-1', 14176, [27, 36]],
+      ['lobby-npc-0', 7706, [33, 36]],
       ['lobby-npc-2', 12821, [38, 33]],
       ['lobby-npc-3', 2042, [41, 28]],
     ]);
     expect(new Set(LOBBY_BOSS_NPCS.map((boss) => boss.actorId)).size).toBe(LOBBY_BOSS_NPCS.length);
   });
 
-  it('spaces the statues evenly on an arc symmetric about north, each facing the center', () => {
-    const statues = statuesWestToEast();
-    const centers = statues.map(statueCenter);
-    // Mirror pairs about the north axis through the center.
+  it('spaces the statues evenly on an arc symmetric about north', () => {
+    const centers = statuesWestToEast().map(statueCenter);
+    // Mirror pairs about the north axis through the center: Duke and Zulrah, Vardorvis and Sol, Yama and Zuk.
     for (let i = 0; i < centers.length; i++) {
       const mirror = centers[centers.length - 1 - i];
-      expect(centers[i].x - LOBBY_CENTER.x).toBe(-(mirror.x - LOBBY_CENTER.x));
+      expect(centers[i].x - LOBBY_CENTER.x + (mirror.x - LOBBY_CENTER.x)).toBe(0);
       expect(centers[i].y).toBe(mirror.y);
     }
     // Whole tiles allow 5.83-6.00 tiles between neighbors, about 28° apart.
     const gaps = centers.slice(1).map((center, i) => Math.hypot(center.x - centers[i].x, center.y - centers[i].y));
     for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(5.8);
     expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(0.2);
-    for (const boss of statues) {
+  });
+
+  it('turns every statue to face the center', () => {
+    for (const boss of LOBBY_BOSS_NPCS) {
       const center = statueCenter(boss);
       // OSRS angles: 0 south, 512 west, 1024 north, 1536 east. Facing the center points back along
       // the statue's offset from it.
@@ -63,12 +65,12 @@ describe('lobby statue layout', () => {
     }
   });
 
-  it('blocks each statue, keeps the north pathway open between the middle two, and reaches every statue', () => {
+  it('blocks each statue, keeps the north pathway open between Yama and Zuk, and reaches every statue', () => {
     for (const boss of LOBBY_BOSS_NPCS) {
       const center = statueCenter(boss);
       expect(isWalkable(Math.floor(center.x), Math.floor(center.y)), boss.actorId).toBe(false);
     }
-    // The north pathway runs from the center to the arena edge between Zuk and Yama.
+    // The north pathway runs from the center to the arena edge between Yama and Zuk.
     for (let y = 26; y <= 40; y++) expect(isWalkable(31, y), `north pathway tile 31,${y}`).toBe(true);
 
     const start = new LobbyEncounter().getDefaultPlayerStart();

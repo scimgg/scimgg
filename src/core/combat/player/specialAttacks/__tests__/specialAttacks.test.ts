@@ -144,16 +144,13 @@ describe('Saradomin Godsword (11806)', () => {
 
   it('exists in registry', () => expect(def).toBeDefined());
   it('costs 50% energy', () => expect(def.energyCost).toBe(50));
-  it('has exactly 2 postHitEffects', () => expect(def.postHitEffects).toHaveLength(2));
-  it('heal_hp with 50% of damage', () => {
-    const fx = findEffect(def, 'heal_hp');
-    expect(fx).toBeDefined();
-    expect(fx!.percentOfDamage).toBe(50);
-  });
-  it('restore_prayer with 25% of damage', () => {
-    const fx = findEffect(def, 'restore_prayer');
-    expect(fx).toBeDefined();
-    expect(fx!.percentOfDamage).toBe(25);
+  it('restores Hitpoints and Prayer at launch', () => {
+    expect(def.launchHeal).toEqual({
+      percentOfDamage: 50,
+      minimumHeal: 10,
+      prayer: { percentOfDamage: 25, minimumRestore: 5 },
+    });
+    expect(def.postHitEffects).toBeUndefined();
   });
   it('has no styleOverride', () => expect(def.styleOverride).toBeUndefined());
 });
@@ -310,43 +307,6 @@ describe("Osmumten's fang (26219) — Eviscerate", () => {
 });
 
 describe('post-hit effect formulas', () => {
-  describe('SGS heal_hp: Math.max(10, floor(damage * 50 / 100))', () => {
-    const cases: [number, number][] = [
-      [0, 10], // min 10
-      [10, 10], // floor(5) < 10, so 10
-      [19, 10], // floor(9.5)=9 < 10, so 10
-      [20, 10], // floor(10)=10, equals min
-      [21, 10], // floor(10.5)=10, equals min
-      [22, 11], // floor(11)=11 > 10
-      [50, 25], // floor(25)=25
-      [60, 30],
-      [99, 49], // floor(49.5)=49
-    ];
-    for (const [damage, expectedHeal] of cases) {
-      it(`damage ${damage} → heal ${expectedHeal}`, () => {
-        expect(Math.max(10, Math.floor((damage * 50) / 100))).toBe(expectedHeal);
-      });
-    }
-  });
-
-  describe('SGS restore_prayer: Math.max(5, floor(damage * 25 / 100))', () => {
-    const cases: [number, number][] = [
-      [0, 5], // min 5
-      [10, 5], // floor(2.5)=2 < 5, so 5
-      [19, 5], // floor(4.75)=4 < 5, so 5
-      [20, 5], // floor(5)=5, equals min
-      [21, 5], // floor(5.25)=5, equals min
-      [24, 6], // floor(6)=6 > 5
-      [60, 15],
-      [99, 24], // floor(24.75)=24
-    ];
-    for (const [damage, expectedRestore] of cases) {
-      it(`damage ${damage} → restore ${expectedRestore}`, () => {
-        expect(Math.max(5, Math.floor((damage * 25) / 100))).toBe(expectedRestore);
-      });
-    }
-  });
-
   describe('DWH drain_defence: floor(currentDef * 30 / 100)', () => {
     const cases: [number, number, number][] = [
       // [baseDef, existingDrain, expectedDrain]

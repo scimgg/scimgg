@@ -47,6 +47,10 @@ export function buildLobbyRenderContext(ctx: RenderContext): RenderContext {
     options: {
       ...ctx.options,
       encounterDebugFlags: {},
+      // The statues are not fightable NPCs, so the player's NPC Highlights don't draw on them.
+      showNpcHighlights: false,
+      // Nor does the TzHaar HP Tracker, which would mark the Zuk statue and write its HP.
+      tzhaarHpTracker: null,
     },
     simulationState: {
       ...ctx.simulationState,

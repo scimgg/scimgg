@@ -596,7 +596,6 @@ describe('pending hit queue order', () => {
         postHitEffects: [
           { effect: 'freeze', durationTicks: 32 },
           { effect: 'burn', pulses: 10, severity: 'normal' },
-          { effect: 'heal_hp', percentOfDamage: 25, minimumHeal: 5 },
         ],
         sourceSelfDamageRatio: { numerator: 1, denominator: 10 },
       });

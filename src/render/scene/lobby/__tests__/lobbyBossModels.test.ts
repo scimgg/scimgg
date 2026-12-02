@@ -1,10 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { LobbyEncounter } from '../../../../encounters/lobby/LobbyEncounter';
 import { LOBBY_BOSS_NPCS } from '../../../../encounters/lobby/metadata';
+import { encounterDefaultCamera } from '../../../../encounters/presentationModules';
 import { ZULRAH_RANGED_NPC_ID } from '../../../../npcs/zulrah/constants';
-import { YAMA_NPC_ID } from '../../../../rs/model/NpcModelLoader';
-import { PRIMARY_NPC_ACTOR_ID } from '../../../npc/NpcInstanceManager';
+import { ArchiveNpcTypeLoader } from '../../../../rs/config/npctype/NpcTypeLoader';
+import { IndexModelLoader } from '../../../../rs/model/ModelLoader';
+import { NpcModelLoader, YAMA_NPC_ID } from '../../../../rs/model/NpcModelLoader';
+import { openRealCache, REAL_CACHE_TEST_TIMEOUT_MS, skipWithoutRealCache } from '../../../../test/helpers/real-cache';
+import { AnimationSystem } from '../../../backends/picogl/AnimationSystem';
+import { NpcInstanceManager, PRIMARY_NPC_ACTOR_ID } from '../../../npc/NpcInstanceManager';
+import { createProjection3D } from '../../../projections/Projection3D';
+import { LOBBY_BOSS_SNAPSHOTS, lobbyNpcRenderId, syncLobbyNpcInstances } from '../lobbyAnimations';
 import { applyLobbyBossTransforms, type LobbyNpcInstanceManagerLike } from '../lobbyBossModels';
-import { LOBBY_DISPLAY_SIZE } from '../lobbyConstants';
+import { ARENA_CENTER_X, ARENA_CENTER_Y, LOBBY_DISPLAY_SIZE } from '../lobbyConstants';
 
 /** Actor id the transform writes under, accounting for the Yama primary-NPC remap. */
 function actorIdOf(boss: (typeof LOBBY_BOSS_NPCS)[number]): string {
@@ -186,5 +194,142 @@ describe('applyLobbyBossTransforms', () => {
     applyLobbyBossTransforms(manager, new Map(), footprintCache);
 
     expect(Array.from(matrixFor(matrices, zuk))).toEqual(anchored);
+  });
+});
+
+type Point = readonly [number, number];
+
+function convexHull(points: readonly Point[]): Point[] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: Point, a: Point, b: Point) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (input: Point[]) => {
+    const out: Point[] = [];
+    for (const point of input) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], point) <= 0) out.pop();
+      out.push(point);
+    }
+    return out.slice(0, -1);
+  };
+  return [...half(sorted), ...half(sorted.reverse())];
+}
+
+/** The widest gap a separating axis finds between two convex outlines; negative when they overlap. */
+function outlineGap(a: readonly Point[], b: readonly Point[]): number {
+  let best = -Infinity;
+  for (const hull of [a, b]) {
+    for (let i = 0; i < hull.length; i++) {
+      const [px, py] = hull[i];
+      const [qx, qy] = hull[(i + 1) % hull.length];
+      const length = Math.hypot(qx - px, qy - py);
+      const [nx, ny] = [(qy - py) / length, (px - qx) / length];
+      const onA = a.map(([x, y]) => x * nx + y * ny);
+      const onB = b.map(([x, y]) => x * nx + y * ny);
+      best = Math.max(best, Math.min(...onB) - Math.max(...onA), Math.min(...onA) - Math.max(...onB));
+    }
+  }
+  return best;
+}
+
+describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pinned cache', () => {
+  // Each statue's clickbox is its posed model (`getHitTestData`, picked per face), so its drawn
+  // geometry, placed by the lobby transform, is what a click lands on. The idles are sampled every
+  // 250 ms over 10 s, as they play in the lobby.
+  type Pose = Map<number, [number, number, number][]>;
+  const poses: Pose[] = [];
+
+  beforeAll(async () => {
+    const { cache, info } = await openRealCache([0, 1, 2, 7, 22], 'pinned');
+    const loader = new NpcModelLoader(
+      new ArchiveNpcTypeLoader(info, cache.getIndex(2).getArchive(9)),
+      new IndexModelLoader(cache.getIndex(7)),
+    );
+    const animation = new AnimationSystem();
+    animation.initialize(
+      info,
+      cache.getIndex(0),
+      cache.getIndex(1),
+      cache.getIndex(2).getArchive(12),
+      cache.getIndex(22),
+    );
+    const manager = new NpcInstanceManager();
+    for (const boss of LOBBY_BOSS_NPCS) await manager.loadNpcType(boss.npcTypeId, loader, animation);
+    syncLobbyNpcInstances(manager, LOBBY_BOSS_SNAPSHOTS, false);
+    const footprints = new Map();
+    manager.updateAnimations(20, 1, []);
+    for (let sample = 0; sample < 40; sample++) {
+      manager.updateAnimations(250, 1, []);
+      applyLobbyBossTransforms(manager, new Map(), footprints);
+      const pose: Pose = new Map();
+      for (const boss of LOBBY_BOSS_NPCS) {
+        const hit = manager.getHitTestData(lobbyNpcRenderId({ id: boss.actorId, npcTypeId: boss.npcTypeId }));
+        if (!hit) throw new Error(`no clickbox for ${boss.actorId}`);
+        const m = hit.modelMatrix;
+        const points: [number, number, number][] = [];
+        for (let i = 0; i < hit.verticesCount; i++) {
+          const [x, y, z] = [hit.verticesX[i], hit.verticesY[i], hit.verticesZ[i]];
+          points.push([
+            m[0] * x + m[4] * y + m[8] * z + m[12],
+            m[1] * x + m[5] * y + m[9] * z + m[13],
+            m[2] * x + m[6] * y + m[10] * z + m[14],
+          ]);
+        }
+        pose.set(boss.npcTypeId, points);
+      }
+      poses.push(pose);
+    }
+  }, REAL_CACHE_TEST_TIMEOUT_MS);
+
+  const floorOutline = (pose: Pose, npcTypeId: number) =>
+    convexHull((pose.get(npcTypeId) ?? []).map(([x, y]) => [x, y] as const));
+
+  /** Statue type ids west to east, by bearing from the lobby center. */
+  const bearing = (boss: (typeof LOBBY_BOSS_NPCS)[number]) => {
+    const center = footprintCenter(boss);
+    return Math.atan2(center.y - ARENA_CENTER_Y, center.x - ARENA_CENTER_X);
+  };
+  const westToEast = [...LOBBY_BOSS_NPCS].sort((a, b) => bearing(b) - bearing(a)).map((boss) => boss.npcTypeId);
+
+  it('stands every statue more than a tile clear of its neighbors on the floor', () => {
+    for (const pose of poses) {
+      for (let i = 1; i < westToEast.length; i++) {
+        const gap = outlineGap(floorOutline(pose, westToEast[i - 1]), floorOutline(pose, westToEast[i]));
+        expect(gap, `${westToEast[i - 1]} to ${westToEast[i]}`).toBeGreaterThan(1);
+      }
+    }
+  });
+
+  it.each([
+    { width: 1280, height: 720 },
+    { width: 1024, height: 768 },
+  ])('keeps every statue on screen, apart from its neighbors, in the default camera at $width x $height', (viewport) => {
+    const camera = encounterDefaultCamera('lobby');
+    const [startX, startY] = new LobbyEncounter().getDefaultPlayerStart();
+    const projection = createProjection3D(
+      { ...viewport, dpr: 1 },
+      { yaw: camera.yaw, pitch: camera.pitch, fovScale: camera.zoom, targetX: startX + 0.5, targetY: startY + 0.5 },
+    );
+    const screenOutline = (pose: Pose, npcTypeId: number) =>
+      convexHull(
+        (pose.get(npcTypeId) ?? []).map(([x, y, z]) => {
+          const screen = projection.tileToScreen({ x, y, level: z });
+          if (!screen) throw new Error(`npc ${npcTypeId} is behind the camera`);
+          return [screen.x, screen.y] as const;
+        }),
+      );
+    for (const pose of poses) {
+      for (const npcTypeId of westToEast) {
+        for (const [x, y] of screenOutline(pose, npcTypeId)) {
+          expect(x, String(npcTypeId)).toBeGreaterThanOrEqual(0);
+          expect(x, String(npcTypeId)).toBeLessThanOrEqual(viewport.width);
+          expect(y, String(npcTypeId)).toBeGreaterThanOrEqual(0);
+          expect(y, String(npcTypeId)).toBeLessThanOrEqual(viewport.height);
+        }
+      }
+      // Neighboring clickboxes do not overlap on screen, so a click picks one statue.
+      for (let i = 1; i < westToEast.length; i++) {
+        const gap = outlineGap(screenOutline(pose, westToEast[i - 1]), screenOutline(pose, westToEast[i]));
+        expect(gap, `${westToEast[i - 1]} to ${westToEast[i]}`).toBeGreaterThan(0);
+      }
+    }
   });
 });
