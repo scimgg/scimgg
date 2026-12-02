@@ -290,11 +290,15 @@ describe('casting a thrall', () => {
     expect(state.state.expiresTick).toBe(castTick + duration);
   });
 
-  it('defaults the Master Combat Achievements toggle on', async () => {
+  it('defaults the Master Combat Achievements toggle off', async () => {
     const { mergeMechanicsConfig, GLOBAL_PLAYER_TOGGLES } = await import('../../../types/simulation');
-    expect(mergeMechanicsConfig().masterCombatAchievements).toBe(true);
+    expect(mergeMechanicsConfig().masterCombatAchievements).toBe(false);
     expect(GLOBAL_PLAYER_TOGGLES).toContainEqual(
-      expect.objectContaining({ key: 'masterCombatAchievements', label: 'Master Combat Achievements' }),
+      expect.objectContaining({
+        key: 'masterCombatAchievements',
+        label: 'Master Combat Achievements',
+        info: 'Thralls last twice as long.',
+      }),
     );
   });
 

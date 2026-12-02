@@ -119,8 +119,8 @@ export const DEFAULT_MECHANICS_CONFIG: MechanicsConfig = {
   // simulator has no account-unlock state to model, so an unlock a player would have by the time
   // they are here is assumed rather than hidden behind a switch they must find.
   doubleDeathCharge: true,
-  // On by default: players who bring thralls to these bosses mostly have the Master rewards (maintainer ruling).
-  masterCombatAchievements: true,
+  // Off by default: few accounts have the Master rewards (maintainer ruling).
+  masterCombatAchievements: false,
   upgradedPrayers: true,
   zealPrayer: false,
   // On by default. Off, every player's inventory silently fills with empty vials.
@@ -148,7 +148,13 @@ export const GLOBAL_MECHANICS_TOGGLES: MechanicsToggleInfo[] = [
  */
 export const GLOBAL_PLAYER_TOGGLES: MechanicsToggleInfo[] = [
   { key: 'doubleDeathCharge', label: 'Double Death Charge', group: 'player' },
-  { key: 'masterCombatAchievements', label: 'Master Combat Achievements', group: 'player' },
+  {
+    key: 'masterCombatAchievements',
+    label: 'Master Combat Achievements',
+    group: 'player',
+    // /w/Combat_Achievements#Rewards: the Master tier's only reward that affects a fight here.
+    info: 'Thralls last twice as long.',
+  },
   {
     key: 'upgradedPrayers',
     label: 'Deadeye & Mystic Vigour',

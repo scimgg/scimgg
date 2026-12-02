@@ -141,7 +141,8 @@ when the thrall moves; and attack a large target with a ghost from 4 to 6 tiles 
 
 ## 8. Policy questions for the maintainers
 
-- The Master Combat Achievements setting is on by default (`DEFAULT_MECHANICS_CONFIG`).
+- The Master Combat Achievements setting is off by default (`DEFAULT_MECHANICS_CONFIG`), since few
+  accounts have the Master rewards.
 - A thrall honors an encounter's `validateAttack` with its own attack kind, checked every turn
   before it moves or attacks, so it cannot kill Sol Heredit's beam crystals and solarflares (1 HP,
   not untargetable) when an attack input names one, and a zombie thrall does not melee Zuk. The
