@@ -397,7 +397,10 @@ export type EncounterPlayerAttackInfo = Readonly<
   Pick<
     DamageAppliedInfo,
     'tick' | 'sourceId' | 'targetId' | 'attackType' | 'baseDamage' | 'effectiveDamage' | 'hpBefore' | 'hpAfter'
-  >
+  > & {
+    /** Set when the hit is the player's thrall's, credited to the player; `sourceId` is then the thrall. */
+    via?: 'thrall';
+  }
 >;
 
 export interface EncounterPlayerAttackContext {
@@ -430,6 +433,8 @@ export interface EncounterPlayerAttackStartedInfo {
    */
   readonly accurate: boolean;
   readonly rolledDamage: number;
+  /** See {@link EncounterPlayerAttackInfo.via}. */
+  readonly via?: 'thrall';
 }
 
 export interface NpcAttackRequest {
@@ -459,6 +464,10 @@ export interface NpcAttackRequest {
    * ticks (JalTok-Jad), and `'impact'` only for a mechanic that genuinely resolves late.
    */
   readonly prayerCheckAt?: PrayerCheckTiming;
+  /** The actor the hit counts as dealt by: `'player'` for the player's thrall. See {@link AttackResolution.creditedToId}. */
+  readonly creditedToId?: ActorId;
+  /** The mean damage of a credited hit, for the HUD's expected rate (`DamageHistoryEntry.expectedHit`). */
+  readonly expectedHit?: number;
 }
 
 export interface EnvironmentalDamage {

@@ -13,6 +13,7 @@ import {
 import type { RunePouch } from '../../../types/encounterLoadout';
 import type { Inventory } from '../../../types/inventory';
 import { createEmptyInventory } from '../../../types/inventory';
+import { THRALL_VARIANTS } from '../../thralls/thrallData';
 import { canCastSpell, checkSpellCast, hasRune, meetsSpellLevel, type SpellCastContext } from '../runeAvailability';
 
 const FIRE_BATTLESTAFF = 1393;
@@ -193,7 +194,11 @@ describe('rune requirement coverage', () => {
   // engine resolves them on the player rather than through the autocast catalog, and they are
   // gated on this table just the same.
   it('only lists spells the simulator can cast', () => {
-    const selfCast: readonly string[] = [MARK_OF_DARKNESS_SPELL, DEATH_CHARGE_SPELL];
+    const selfCast: readonly string[] = [
+      MARK_OF_DARKNESS_SPELL,
+      DEATH_CHARGE_SPELL,
+      ...THRALL_VARIANTS.map((variant) => variant.spellName),
+    ];
     for (const spellName of Object.keys(SPELL_RUNE_REQUIREMENTS)) {
       if (selfCast.includes(spellName)) continue;
       expect(isAutocastableSpell(spellName), `${spellName} is not an autocastable spell`).toBe(true);

@@ -194,6 +194,7 @@ export function tickCombatTimers(timers: CombatTimers): CombatTimers {
     markOfDarknessCooldownTicks: decrementTimer(timers.markOfDarknessCooldownTicks),
     markOfDarknessActiveTicks: decrementTimer(timers.markOfDarknessActiveTicks),
     deathChargeCooldownTicks: decrementTimer(timers.deathChargeCooldownTicks),
+    resurrectCooldownTicks: decrementTimer(timers.resurrectCooldownTicks),
     ...expireDeathCharge(timers),
   };
 }

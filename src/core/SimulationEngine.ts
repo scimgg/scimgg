@@ -80,7 +80,14 @@ import type { NpcActor } from './actors/NpcActor';
 import type { PlayerActor } from './actors/PlayerActor';
 import type { ActorId, DamageType, QueuedDropAction, QueuedEquipmentAction, QueuedItemAction } from './actors/types';
 import { resolveAttackResources } from './combat/attackResources';
-import { type CombatBridge, CombatSystem, type DamageAppliedInfo, type PrayerReduction } from './combat/CombatSystem';
+import {
+  type CombatBridge,
+  CombatSystem,
+  type DamageAppliedInfo,
+  isPlayerCredited,
+  PLAYER_ACTOR_ID,
+  type PrayerReduction,
+} from './combat/CombatSystem';
 import {
   calculatePrayerDamage,
   type DamageValue,
@@ -131,7 +138,7 @@ import {
   setArenaConfig,
 } from './constants';
 import { exactBearing, isValidArenaCoordinate } from './coordinates';
-import { type DecisionRandom, generatorDecisionRandom } from './decisionRandom';
+import { type DecisionRandom, generatorDecisionRandom, uniformOptions } from './decisionRandom';
 import type { EncounterCommand } from './encounters/commands';
 import type { EncounterModifierSelection } from './encounters/encounterFactory';
 import type { EncounterOutcome } from './encounters/outcome';
@@ -147,6 +154,7 @@ import type {
   EncounterInterfaceClick,
   EncounterIntroConfig,
   EncounterNpcDefeat,
+  EncounterPlayerAttackStartedInfo,
   EncounterPlayerDamageInfo,
   EncounterPlayerLockContext,
   EncounterPracticeRestart,
@@ -195,6 +203,7 @@ import {
   reviveNpc,
   startNpcDeath,
 } from './npcDeath';
+import { canNpcTakeStep } from './npcMovementCollision';
 import { npcFootprintsOverlap } from './npcOccupancy';
 import { NpcDefinitionCollection, type NpcDefinitionContext } from './npcs';
 import { applyPlayerPoison, VENOM_THRESHOLD } from './poison';
@@ -216,6 +225,15 @@ import {
   tickNaturalStatChange,
   withStatCurrent,
 } from './statLevels';
+import { ThrallSystem } from './thralls/ThrallSystem';
+import { createThrallActor, type ThrallState, thrallDefinition } from './thralls/thrall';
+import {
+  BOOK_OF_THE_DEAD_ITEM_ID,
+  getThrallVariant,
+  THRALL_CAST_SEQ_ID,
+  THRALL_KIND_VISUALS,
+  THRALL_RESURRECT_COOLDOWN_TICKS,
+} from './thralls/thrallData';
 import {
   castDeathCharge as castDeathChargeTimer,
   castMarkOfDarkness as castMarkOfDarknessTimer,
@@ -283,8 +301,6 @@ const WEAR_POS_TO_SLOT: Record<number, keyof PlayerEquipment> = {
  * WEAR_POS_TO_SLOT and routed separately.
  */
 const AMMO_WEAR_POSITION = 13;
-
-const PLAYER_ACTOR_ID = 'player';
 
 const PRAYER_LOCKOUT_MESSAGE: readonly OverheadTextSegment[] = [
   { text: "You've been injured and can't use that prayer!" },
@@ -362,6 +378,18 @@ export interface SimulationEngineOptions {
   mechanics?: Partial<MechanicsConfig>;
 }
 
+/** The player's eight neighbors a thrall may spawn on; the order only fixes the spawn draw's option order. */
+const THRALL_SPAWN_OFFSETS: readonly Coordinate[] = [
+  [0, -1],
+  [-1, 0],
+  [0, 1],
+  [1, 0],
+  [-1, -1],
+  [1, -1],
+  [-1, 1],
+  [1, 1],
+];
+
 export type EngineAction =
   | { type: 'protectionPrayer'; prayer: PrayerType | null }
   // A click on any boost prayer (see `PRAYER_CATEGORIES`). Recordings made when the boost set was a
@@ -380,6 +408,7 @@ export type EngineAction =
   | { type: 'quickPrayerToggle'; selections: PrayerType[] }
   | { type: 'castMarkOfDarkness' }
   | { type: 'castDeathCharge' }
+  | { type: 'castThrall'; spellName: string }
   | { type: 'ctrlClick'; ctrlKey: boolean }
   | { type: 'swapInventory'; from: number; to: number }
   | { type: 'attackTarget'; targetId: ActorId | null }
@@ -440,6 +469,7 @@ export class SimulationEngine {
   private tickEvents: TickEvents;
   private combatSystem: CombatSystem;
   private npcDefinitions: NpcDefinitionCollection;
+  private readonly thrallSystem: ThrallSystem;
   private encounterRules: EncounterEngineRules | undefined;
   private protectionPrayerActivatedTick: number | null = null;
   /** Protection prayers refuse activation before this tick; set by a disabling hit. */
@@ -542,7 +572,7 @@ export class SimulationEngine {
       throw new Error('SimulationEngine requires an explicit encounter');
     }
     this.encounter = options.encounter;
-    this.npcDefinitions = this.encounter.getNpcDefinitions?.() ?? new NpcDefinitionCollection();
+    this.npcDefinitions = this.loadNpcDefinitions();
     this.encounterRules = this.encounter.getEngineRules?.();
     this.playerMechanicsConfig = { ...(options.mechanics ?? {}) };
     this.mechanicsConfig = mergeMechanicsConfig(this.getEncounterDefaultMechanicsConfig(), this.playerMechanicsConfig);
@@ -550,6 +580,13 @@ export class SimulationEngine {
     this.eventLog = [];
     this.objTypeLoader = options.objTypeLoader ?? null;
     this.tickEvents = new TickEvents();
+    this.thrallSystem = new ThrallSystem({
+      world: this.worldState,
+      despawnNpc: (npcId) => this.despawnEncounterNpc(npcId),
+      emit: (event) => this.tickEvents.emit(event),
+      encounterAllowsAttack: (attackKind, targetId) =>
+        this.getEncounterRules()?.validateAttack?.(attackKind, targetId, this.buildEngineContext()) !== false,
+    });
     this.combatRandomOverride = options.combatRandom;
     this.combatSeed = normalizeCombatSeed(options.combatSeed);
     this.combatRandom = this.combatRandomOverride ?? mulberry32(this.combatSeed);
@@ -566,6 +603,12 @@ export class SimulationEngine {
     const playerStart = options.startPos ?? this.getEncounterDefaultPlayerStart(this.encounter);
     this.runStartPosition = [...playerStart] as Coordinate;
     this.initializeWorld(playerStart, options.initialInventory ?? createEmptyInventory());
+  }
+
+  /** The encounter's NPC definitions plus the engine's own: thralls are the player's, so they join every encounter. */
+  private loadNpcDefinitions(): NpcDefinitionCollection {
+    const encounterDefinitions = this.encounter.getNpcDefinitions?.() ?? new NpcDefinitionCollection();
+    return encounterDefinitions.with([thrallDefinition.register(undefined)]);
   }
 
   private getEncounterRules(): EncounterEngineRules | undefined {
@@ -1446,6 +1489,7 @@ export class SimulationEngine {
 
     // First, so whatever a command spawns carries this tick and exists in its first snapshot.
     this.runPendingEncounterCommands();
+    this.thrallSystem.releaseNotices(nextTick);
 
     const rules = this.getEncounterRules();
     if (rules?.onTickStart) {
@@ -1453,6 +1497,7 @@ export class SimulationEngine {
       const fail = this.processHookResult(result);
       if (fail) {
         this.applyFailCondition(fail, nextTick);
+        this.thrallSystem.despawnAll('owner-died');
         this.lastTickEvents = this.tickEvents.flush();
         return;
       }
@@ -1603,12 +1648,8 @@ export class SimulationEngine {
       combatSupplies: player.combatSupplies,
       lookupItemStats: (itemId): EquipmentStats | null => this.lookupItemStats(itemId),
       onPlayerAttackStarted: (info): void => {
-        this.encounter.onPlayerAttackStarted?.(info, {
-          world: this.worldState,
-          tickEvents: this.tickEvents,
-          spawnNpc: (actor) => this.spawnEncounterNpc(actor),
-          despawnNpc: (npcId) => this.despawnEncounterNpc(npcId),
-        });
+        this.thrallSystem.onPlayerAttackStarted(info.targetId, info.tick);
+        this.notifyPlayerAttackStarted(info);
       },
       onDamageApplied: (info: DamageAppliedInfo): void => {
         this.onCombatDamageApplied(info);
@@ -1660,6 +1701,7 @@ export class SimulationEngine {
     // pruning must follow it so encounter callbacks can still inspect the dead.
     this.adjudicateNpcDefeats(postPlayerMoveCtx);
     this.expireTimedProtectionPrayer(nextTick);
+    if (!player.alive) this.thrallSystem.despawnAll('owner-died');
     this.pruneDeadActors(nextTick);
 
     this.lastTickEvents = this.tickEvents.flush();
@@ -1827,7 +1869,7 @@ export class SimulationEngine {
    */
   private nextNpcInProcessingOrder(afterOrder: number): NpcActor | null {
     let next: NpcActor | null = null;
-    for (const npc of this.worldState.getNpcs()) {
+    for (const npc of this.worldState.getAllNpcs()) {
       const order = npc.processingOrder;
       if (order === undefined) {
         throw new Error(`NPC '${npc.id}' is in the world without a processing order; register it with registerNpc`);
@@ -1850,6 +1892,11 @@ export class SimulationEngine {
     npcMovements: Map<string, NpcMovementInfo>,
     hitBridge: CombatBridge,
   ): void {
+    // The player's thrall takes its own turn (ThrallSystem): no encounter hook, hit queue or death step applies to it.
+    if (thrallDefinition.isActor(npc)) {
+      this.runThrallTurn(npc, npcMovements);
+      return;
+    }
     const tick = ctx.tick;
     this.encounter.removeNpcIfDue?.(npc, ctx, mechanics);
     if (!isCurrentActorInstance(this.worldState, npc)) return;
@@ -1924,6 +1971,43 @@ export class SimulationEngine {
       this.commitNpcAttack(npc, attack, tick);
     }
     for (const damage of result.environmentalDamages) this.applyEnvironmentalDamage(damage, tick);
+  }
+
+  /**
+   * A thrall's turn: its removal at expiry, or its movement and attack. The attack is committed like any NPC→NPC attack and told to the encounter as a launch credited to the player.
+   */
+  private runThrallTurn(thrall: NpcActor<ThrallState>, npcMovements: Map<string, NpcMovementInfo>): void {
+    const tick = this.worldState.tick;
+    thrall.previousPosition = thrall.position;
+    thrall.movementPath = [];
+    thrall.isMoving = false;
+    thrall.isRunning = false;
+    // Added this tick before the turns began (a cast in the input band): its first turn is next tick.
+    if (this.addedOutsideNpcTurns.get(thrall) === tick) return;
+    const result = this.thrallSystem.runTurn(thrall, this.buildNpcDefinitionContext());
+    if (result.despawn) {
+      this.thrallSystem.despawnAll('timeout');
+      return;
+    }
+    this.worldState.occupancy.reconcile(this.worldState.actors.values());
+    for (const request of result.movement) this.applyNpcMovement(thrall, request, npcMovements);
+    this.faceStationaryNpcTarget(thrall);
+    this.recordActorHistory(thrall.history, tick, thrall.position);
+    const attack = result.attack;
+    if (!attack) return;
+    const target = this.worldState.getNpc(attack.targetId);
+    if (!this.commitNpcAttack(thrall, attack, tick)) return;
+    if (target) this.thrallSystem.announceAttack(thrall, target, tick);
+    this.notifyCreditedAttackStarted({
+      tick,
+      sourceId: thrall.id,
+      targetId: attack.targetId,
+      attackType: attack.style,
+      attackKind: attack.attackKind,
+      accurate: true,
+      rolledDamage: typeof attack.rolledDamage === 'number' ? attack.rolledDamage : attack.rolledDamage[0],
+      via: 'thrall',
+    });
   }
 
   private reconcileNpcCrawlMovement(npc: NpcActor, tick: number): void {
@@ -2033,18 +2117,20 @@ export class SimulationEngine {
     );
   }
 
-  private commitNpcAttack(attacker: NpcActor, npcAttack: NpcAttackRequest, tick: number): void {
+  /** Whether the combat system committed the attack. */
+  private commitNpcAttack(attacker: NpcActor, npcAttack: NpcAttackRequest, tick: number): boolean {
     if (npcAttack.attackerId !== attacker.id) {
       throw new Error(`NPC '${attacker.id}' returned an attack for '${npcAttack.attackerId}' from its own turn`);
     }
     const target = this.worldState.actors.get(npcAttack.targetId);
-    if (!target) return;
+    if (!target) return false;
     const request = { attacker, target, attack: npcAttack };
     const bridge = this.buildCombatBridge({ enablePendingHits: true });
     const committed = npcAttack.isContinuation
       ? this.combatSystem.processSupplementalHitRequest(this.worldState, request, bridge)
       : this.combatSystem.processAttackRequest(this.worldState, request, bridge);
     if (committed && !npcAttack.isContinuation) attacker.combat.lastAttackTick = tick;
+    return committed;
   }
 
   private commitNpcDeathRelease(attacker: NpcActor, npcAttack: NpcAttackRequest, timing: NpcDeathReleaseTiming): void {
@@ -2191,14 +2277,29 @@ export class SimulationEngine {
     };
   }
 
+  /** The launch of a hit credited to the player (their thrall's), told to the encounter as the player's own launch is. */
+  notifyCreditedAttackStarted(info: EncounterPlayerAttackStartedInfo): void {
+    this.notifyPlayerAttackStarted(info);
+  }
+
+  private notifyPlayerAttackStarted(info: EncounterPlayerAttackStartedInfo): void {
+    this.encounter.onPlayerAttackStarted?.(info, {
+      world: this.worldState,
+      tickEvents: this.tickEvents,
+      spawnNpc: (actor) => this.spawnEncounterNpc(actor),
+      despawnNpc: (npcId) => this.despawnEncounterNpc(npcId),
+    });
+  }
+
   private onCombatDamageApplied(info: DamageAppliedInfo): void {
     const player = this.player();
-    const source =
-      info.sourceId === PLAYER_ACTOR_ID ? 'PlayerAttack' : this.encounter.getNpcDamageSourceLabel(info.sourceId);
+    const playerCredited = isPlayerCredited(info);
+    const source = playerCredited ? 'PlayerAttack' : this.encounter.getNpcDamageSourceLabel(info.sourceId);
     const targetNpc = this.worldState.getNpcs().find((npc) => npc.id === info.targetId);
 
-    const expectedHit = info.sourceId === PLAYER_ACTOR_ID ? info.expectedHit : undefined;
-    if (info.sourceId === PLAYER_ACTOR_ID) {
+    const expectedHit = playerCredited ? info.expectedHit : undefined;
+    const viaThrall = playerCredited && info.sourceId !== PLAYER_ACTOR_ID;
+    if (playerCredited) {
       if (targetNpc) {
         this.encounter.onPlayerAttackResolved?.(
           {
@@ -2210,6 +2311,7 @@ export class SimulationEngine {
             effectiveDamage: info.effectiveDamage,
             hpBefore: info.hpBefore,
             hpAfter: info.hpAfter,
+            ...(viaThrall ? { via: 'thrall' as const } : {}),
           },
           {
             world: this.worldState,
@@ -2239,6 +2341,7 @@ export class SimulationEngine {
       hpBefore: info.hpBefore,
       hpAfter: info.hpAfter,
       expectedHit,
+      ...(viaThrall ? { creditedToId: info.creditedToId, via: 'thrall' as const } : {}),
     });
 
     this.logEvent({
@@ -2271,8 +2374,8 @@ export class SimulationEngine {
     }
 
     // Death Charge pays out on ANY killing blow the player lands, not just a weapon special's —
-    // at Yama that is overwhelmingly a void flare rather than the boss.
-    if (targetNpc && killingBlow && info.sourceId === PLAYER_ACTOR_ID) {
+    // at Yama that is overwhelmingly a void flare rather than the boss. A thrall's kill counts too.
+    if (targetNpc && killingBlow && playerCredited) {
       const charged = consumeDeathCharge(player.specialAttack, player.combatTimers);
       if (charged) {
         player.specialAttack = charged.special;
@@ -2469,6 +2572,81 @@ export class SimulationEngine {
     });
   }
 
+  /**
+   * Cast a Resurrect spell. A cast that fails (cooldown, no Book of the Dead, too few prayer points, wrong spellbook, Magic level or runes) changes nothing: no prayer is spent and the old thrall stays. A good cast spends the prayer points, starts the shared cooldown, removes the old thrall at once (its grave message goes out on the cast tick) and spawns the new one. It never touches the player's attack timer or target.
+   *
+   * Spawn tile: a uniformly random free neighbor of the player ({@link thrallSpawnTile}), facing south. With no free neighbor it spawns on the player's tile, since thralls do not block movement.
+   *
+   * https://oldschool.runescape.wiki/w/Thrall: it lasts one tick per current Magic level, doubled with the Master Combat Achievement rewards.
+   *
+   * Runs from the input band at the cast's place in the tick's FIFO, so it sees the prayer points an earlier op in the same tick wrote, and an action lock drops it with the rest of the queue.
+   */
+  private castThrall(spellName: string): void {
+    const player = this.player();
+    const variant = getThrallVariant(spellName);
+    if (!variant) return;
+    if (player.combatTimers.resurrectCooldownTicks > 0) return;
+    if (!this.hasBookOfTheDead()) return;
+    const infinitePrayer = this.mechanicsConfig.infinitePrayer === true;
+    if (!infinitePrayer && player.prayerState.points < variant.prayerCost) return;
+    if (!this.canCastSelfSpell(variant.spellName)) return;
+
+    if (!infinitePrayer) {
+      player.prayerState = { ...player.prayerState, points: player.prayerState.points - variant.prayerCost };
+      player.stats.prayer.current = player.prayerState.points;
+      if (player.prayerState.points === 0) this.finalizePrayerDepletion(this.worldState.tick);
+    }
+    player.combatTimers = { ...player.combatTimers, resurrectCooldownTicks: THRALL_RESURRECT_COOLDOWN_TICKS };
+
+    this.thrallSystem.despawnAll('recast');
+    const tick = this.worldState.tick;
+    const durationTicks = player.stats.magic.current * (this.mechanicsConfig.masterCombatAchievements === true ? 2 : 1);
+    const thrall = createThrallActor({
+      variant,
+      position: this.thrallSpawnTile(player.position),
+      tick,
+      durationTicks,
+      ownerId: PLAYER_ACTOR_ID,
+    });
+    this.spawnEncounterNpc(thrall);
+    const visuals = THRALL_KIND_VISUALS[variant.kind];
+    this.tickEvents.emit({
+      type: 'spell_self_cast',
+      animationId: THRALL_CAST_SEQ_ID,
+      spotAnimId: visuals.playerCastSpotAnimId,
+    });
+    // Its spawn seq plays from the snapshot's `spawnTick`.
+    this.tickEvents.emit({
+      type: 'npc_graphic_applied',
+      targetId: thrall.id,
+      spotAnimId: visuals.spawnSpotAnimId,
+      height: 0,
+    });
+  }
+
+  private hasBookOfTheDead(): boolean {
+    const player = this.player();
+    return (
+      Object.values(player.equipment).includes(BOOK_OF_THE_DEAD_ITEM_ID) ||
+      player.inventory.some((slot) => slot?.id === BOOK_OF_THE_DEAD_ITEM_ID)
+    );
+  }
+
+  /**
+   * A uniformly random neighbor of `from` the thrall could step to under its own movement rules (`canNpcTakeStep`), or `from` itself when none is free; a lone free neighbor is taken without a draw. Captures: every one of the 8 neighbors occurs (docs/research/thrall-open-questions.md, What is settled).
+   */
+  private thrallSpawnTile(from: Coordinate): Coordinate {
+    const free = THRALL_SPAWN_OFFSETS.map(([dx, dy]): Coordinate => [from[0] + dx, from[1] + dy]).filter((tile) =>
+      canNpcTakeStep(from, tile, { width: 1, height: 1 }),
+    );
+    if (free.length === 0) return [from[0], from[1]];
+    if (free.length === 1) return free[0];
+    return this.combatDecisions.choose(
+      { site: 'thrall.spawn.tile', tick: this.worldState.tick, actorId: PLAYER_ACTOR_ID },
+      uniformOptions(free),
+    );
+  }
+
   public triggerHomeTeleport(): void {
     this.tickEvents.emit({
       type: 'spell_self_cast',
@@ -2522,6 +2700,9 @@ export class SimulationEngine {
         break;
       case 'castDeathCharge':
         this.castDeathCharge();
+        break;
+      case 'castThrall':
+        this.queueInput({ type: 'cast_thrall', spellName: action.spellName });
         break;
       case 'ctrlClick':
         this.setCtrlClickOverride(action.ctrlKey);
@@ -2726,6 +2907,7 @@ export class SimulationEngine {
           case 'attack_target':
           case 'npc_interaction':
           case 'pickup_ground_item':
+          case 'cast_thrall':
             break;
           default: {
             const exhaustive: never = op;
@@ -3019,6 +3201,9 @@ export class SimulationEngine {
         case 'pickup_ground_item':
           player.pendingNpcInteraction = undefined;
           player.pendingItemPickup = { groundItemId: op.groundItemId };
+          break;
+        case 'cast_thrall':
+          this.castThrall(op.spellName);
           break;
         default: {
           const exhaustive: never = op;
@@ -4083,6 +4268,8 @@ export class SimulationEngine {
     runConfig?: EngineRunConfig,
     runMechanics: Readonly<Partial<MechanicsConfig>> = {},
   ): void {
+    // The thralls of the run that ends here go with it.
+    this.thrallSystem.reset();
     const bootstrap = resolveRunBootstrap(runConfig ?? null);
     const combatSeed = bootstrap?.combatSeed ?? normalizeCombatSeed(undefined);
     if (runConfig?.encounter?.seeds) {
@@ -4117,7 +4304,7 @@ export class SimulationEngine {
     if (runConfig) {
       this.completionOwnership = runConfig.completionOwnership;
     }
-    this.npcDefinitions = this.encounter.getNpcDefinitions?.() ?? new NpcDefinitionCollection();
+    this.npcDefinitions = this.loadNpcDefinitions();
     this.protectionPrayerActivatedTick = null;
     this.protectionPrayersDisabledUntilTick = Number.NEGATIVE_INFINITY;
     this.encounterRules = this.encounter.getEngineRules?.();

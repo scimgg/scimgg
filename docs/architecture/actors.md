@@ -25,6 +25,10 @@ actors from literals. Keep actor state free of methods and closures.
   identity); replay takeover rebuilds live actors through their definitions from the saved run
   configuration and inputs, never from a raw clone.
 
+## Player-owned NPCs
+
+An NPC with `ownerId` set is owned by an actor, as a thrall is by the player ([`src/core/thralls/`](../../src/core/thralls/)). `WorldState.getNpcs()` lists hostile NPCs only, so encounter code never sees an owned NPC as a target or a boss; `getOwnedNpcs(ownerId?)` lists the owned ones and `getAllNpcs()` both. The NPC band still gives an owned NPC its turn and the state snapshot still carries it, so it renders and replays like any NPC. A thrall is cast by the recorded `castThrall` action, which is why a replay takeover rebuilds it by re-simulating the inputs. Out of combat a thrall wanders a tile at a time within 2 tiles of where it rose, fitted from the recordings (`THRALL_WANDER_RADIUS`, `THRALL_WANDER_CHANCE`).
+
 ## Lifecycle
 
 1. **Creation.** NPCs come from definition factories under `src/npcs/` and are registered with

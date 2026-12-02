@@ -58,6 +58,7 @@ import { PRIMARY_NPC_ACTOR_ID } from '../npc/NpcInstanceManager';
 import { type EncounterRenderConfig, getEncounterRenderConfig } from './encounterRenderConfig';
 import { InfernoSceneCompositor } from './InfernoSceneCompositor';
 import { SceneCompositor, Z_LAYERS } from './SceneCompositor';
+import { THRALL_SPOT_ANIM_IDS } from './thrallRenderConfig';
 import type { RenderContext } from './types';
 import { createZukSceneBuilder } from './zukSceneBuilder';
 
@@ -2622,8 +2623,10 @@ describe('Inferno scene (no primary NPC)', () => {
       await scene['loadEncounterSpotAnims'](loader);
     }
 
-    expect(preloaded.get(waves)).toEqual([...new Set([...INFERNO_WAVE_SPOT_ANIM_IDS, ...INFERNO_SPOT_ANIM_IDS])]);
-    expect(preloaded.get(zuk)).toEqual([...INFERNO_SPOT_ANIM_IDS]);
+    expect(preloaded.get(waves)).toEqual([
+      ...new Set([...INFERNO_WAVE_SPOT_ANIM_IDS, ...INFERNO_SPOT_ANIM_IDS, ...THRALL_SPOT_ANIM_IDS]),
+    ]);
+    expect(preloaded.get(zuk)).toEqual([...new Set([...INFERNO_SPOT_ANIM_IDS, ...THRALL_SPOT_ANIM_IDS])]);
     for (const id of INFERNO_SPOT_ANIM_IDS) loaded.add(id);
     expect(zuk['isEncounterSpotAnimsLoaded']()).toBe(true);
     expect(waves['isEncounterSpotAnimsLoaded']()).toBe(false);

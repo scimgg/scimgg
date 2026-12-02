@@ -1,6 +1,6 @@
 import type { NpcActor } from '../../core/actors/NpcActor';
 import type { PlayerActor } from '../../core/actors/PlayerActor';
-import type { PrayerCheckTiming } from '../../core/combat/CombatSystem';
+import { isPlayerCredited, type PrayerCheckTiming } from '../../core/combat/CombatSystem';
 import type { CombatFormulaStyle } from '../../core/combat/formulaTypes';
 import { isNpcActionReady, scheduleNpcAction } from '../../core/combat/npcActionClock';
 import {
@@ -160,7 +160,7 @@ export const jadDefinition = createNpcDefinition<JadState, JadConfig>({
   deathPolicy: 'queued',
   onDamageResolved: ({ actor, damage, config, context }) => {
     presentInfernoDamage({ actor, damage, context });
-    if (damage.sourceId !== 'player' || damage.effectiveDamage <= 0 || damage.hpAfter <= 0) return;
+    if (!isPlayerCredited(damage) || damage.effectiveDamage <= 0 || damage.hpAfter <= 0) return;
     // Inclusive half-health trigger: docs/encounters/zuk-facts-spec.md, section 2, JalTok-Jad article.
     if (!actor.state.healersSpawned && damage.hpAfter <= actor.vitals.maxHp / 2) {
       actor.state.healersSpawned = true;

@@ -8,10 +8,13 @@ import {
   setResolvedArenaConfig,
 } from '../../core/constants';
 import { ENGINE_RUN_BOOTSTRAP_VERSION } from '../../core/engineRunConfig';
-import type { GameEvent } from '../../core/events/types';
+import { type GameEvent, isCoreEvent } from '../../core/events/types';
 import { VENOM_THRESHOLD } from '../../core/poison';
+import type { ReplayFrame } from '../../core/ReplayRecorder';
 import type { EngineAction, SimulationEngine } from '../../core/SimulationEngine';
+import { BOOK_OF_THE_DEAD_ITEM_ID } from '../../core/thralls/thrallData';
 import { ARDER_MUSCA_POISON_ITEM_ID } from '../../data/itemIds';
+import { RUNE } from '../../data/spellRunes';
 import { DUKE_NPC_ID, WARDEN_ID } from '../../npcs/duke/duke';
 import { VARDORVIS_ID } from '../../npcs/vardorvis/vardorvis';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
@@ -26,9 +29,14 @@ import {
   PrayerType,
   type SimulationState,
 } from '../../types/simulation';
+import { DEFAULT_SPELLBOOK, type SpellbookType } from '../../types/spellbook';
 import { VARDORVIS_AUDIO_EVENT, VARDORVIS_SEED_KEY, VARDORVIS_START_PHASE_KEY } from '../../types/vardorvis';
 import { baseEncounterKind, ENCOUNTER_CATALOG, encounterReplayVersion, REGISTERED_CATALOG_KINDS } from '../catalog';
-import { createSimulationEngineForNewRun, createSimulationEngineFromRunConfig } from '../simulationEngineFactory';
+import {
+  createSimulationEngineForNewRun,
+  createSimulationEngineFromRunConfig,
+  reconstructReplayPrefix,
+} from '../simulationEngineFactory';
 import { BESIDE_BOSS_TILE as VARDORVIS_START } from '../vardorvis/arena';
 import { VARDORVIS_NPC_IDS } from '../vardorvis/constants';
 import type { VardorvisState } from '../vardorvis/snapshot';
@@ -78,6 +86,7 @@ interface Scenario {
   readonly equipment: PlayerEquipment;
   /** Item ids from slot 0. */
   readonly inventory?: readonly number[];
+  readonly spellbook?: SpellbookType;
   readonly ticks: number;
   readonly script: Readonly<Record<number, ScriptStep>>;
   /** Asserts the interactions the scenario exists to cover really happened. */
@@ -91,6 +100,8 @@ interface ScenarioRun {
   readonly hits: readonly DamageHistoryEntry[];
   /** Each state's tick events, in step with `states` (none for the opening state). Not part of the digest. */
   readonly events: readonly (readonly GameEvent[])[];
+  /** Each attack the player's thrall started, by tick and target. */
+  readonly thrallAttacks: readonly { readonly tick: number; readonly targetId: string }[];
   readonly digest: string;
 }
 
@@ -195,7 +206,7 @@ function build(scenario: Scenario): SimulationEngine {
     ...(scenario.startHp === undefined ? {} : { startHp: scenario.startHp }),
     inventory,
     equipment: scenario.equipment,
-    combatSupplies: createEmptyCombatSupplies(),
+    combatSupplies: { ...createEmptyCombatSupplies(), spellbook: scenario.spellbook ?? DEFAULT_SPELLBOOK },
     attackStylePerCategory: {},
     combatSeed: scenario.combatSeed,
     startPosition: scenario.startPosition,
@@ -216,6 +227,7 @@ function runScenario(scenario: Scenario): ScenarioRun {
   const states: SimulationState[] = [engine.getState()];
   const hits: DamageHistoryEntry[] = [];
   const events: GameEvent[][] = [[]];
+  const thrallAttacks: { tick: number; targetId: string }[] = [];
   const records: string[] = [canonical(tickRecord(states[0], []))];
   // Null: no walk in progress, so the click target is wherever the player stands.
   let walkTarget: Coordinate | null = null;
@@ -240,11 +252,92 @@ function runScenario(scenario: Scenario): ScenarioRun {
     states.push(state);
     events.push(engine.getLastTickEvents());
     hits.push(...tickHits);
+    for (const event of engine.getLastTickEvents()) {
+      if (isCoreEvent(event, 'thrall_attack'))
+        thrallAttacks.push({ tick: state.currentTick, targetId: event.targetId });
+    }
     records.push(canonical(tickRecord(state, tickHits)));
   }
   expect(random, `${scenario.id}: a tick read Math.random, so the run is not pinned by its inputs`).not.toBeCalled();
   random.mockRestore();
-  return { states, hits, events, digest: fnv1a(records.join('\n')) };
+  return { states, hits, events, thrallAttacks, digest: fnv1a(records.join('\n')) };
+}
+
+/**
+ * Records a run, then rebuilds it through the production takeover path (`reconstructReplayPrefix`: the run config, then the recorded inputs through frame `handoff`) and plays the rest live from the same script. Returns both runs' per-tick records.
+ */
+function runThroughTakeover(
+  scenario: Scenario,
+  handoff: number,
+): { recorded: string[]; takenOver: string[]; takenOverState: SimulationState } {
+  interface Step {
+    readonly input: Coordinate;
+    readonly actions: EngineAction[];
+  }
+  let walkTarget: Coordinate | null = null;
+  /** Applies this tick's scripted inputs and advances once, keeping what a recording would keep. */
+  const play = (engine: SimulationEngine, tick: number): Step => {
+    const script = scenario.script[tick];
+    const actions: EngineAction[] = [];
+    const apply = (action: EngineAction): void => {
+      actions.push(action);
+      engine.applyAction(action);
+    };
+    if (script?.walk) {
+      apply({ type: 'ctrlClick', ctrlKey: false });
+      apply({ type: 'attackTarget', targetId: null });
+      walkTarget = script.walk;
+    }
+    for (const action of script?.actions ?? []) {
+      if (action.type === 'attackTarget' || action.type === 'npcInteraction') walkTarget = null;
+      apply(action);
+    }
+    const input = walkTarget ?? engine.getState().playerPosition;
+    engine.advanceTick(input);
+    if (engine.didLastTickDiscardWalkTarget()) walkTarget = null;
+    return { input, actions };
+  };
+  const record = (engine: SimulationEngine): string => {
+    const state = engine.getState();
+    return canonical(
+      tickRecord(
+        state,
+        state.damageHistory.filter((hit) => hit.tick === state.currentTick),
+      ),
+    );
+  };
+
+  const live = build(scenario);
+  const runConfig = live.getRunConfig();
+  const frames: Pick<ReplayFrame, 'input' | 'actions' | 'events' | 'state'>[] = [
+    { input: live.getState().playerPosition, actions: [], events: [], state: live.getState() },
+  ];
+  const recorded: string[] = [record(live)];
+  for (let tick = 1; tick <= scenario.ticks; tick++) {
+    const { input, actions } = play(live, tick);
+    frames.push({ input, actions, events: [], state: live.getState() });
+    recorded.push(record(live));
+  }
+
+  const rebuilt = reconstructReplayPrefix(runConfig, frames as ReplayFrame[], handoff, null);
+  if (!rebuilt) throw new Error(`${scenario.id}: the recorded run could not be taken over`);
+  // The takeover continues the recorded walk, as the UI's click target would.
+  walkTarget = null;
+  for (let index = 1; index <= handoff; index++) {
+    const walk = frames[index].actions.some((action) => action.type === 'ctrlClick');
+    if (walk) walkTarget = scenario.script[index]?.walk ?? walkTarget;
+    if (frames[index].actions.some((action) => action.type === 'attackTarget' && action.targetId !== null)) {
+      walkTarget = null;
+    }
+  }
+  // The rebuilt engine already stands on the handoff tick: it must match the recording there.
+  const takenOver: string[] = recorded.slice(0, handoff);
+  takenOver.push(record(rebuilt));
+  for (let tick = handoff + 1; tick <= scenario.ticks; tick++) {
+    play(rebuilt, tick);
+    takenOver.push(record(rebuilt));
+  }
+  return { recorded, takenOver, takenOverState: rebuilt.getState() };
 }
 
 // ---- Baselines ----
@@ -427,6 +520,45 @@ function expectVardorvisCore(run: ScenarioRun): void {
 }
 
 const SCENARIOS: readonly Scenario[] = [
+  {
+    // A player-owned NPC: a greater ghost thrall is cast, follows and attacks the player's target, and its credited hits land.
+    id: 'inferno/wave1-greater-ghost-thrall',
+    kind: 'inferno',
+    mechanics: { infernoStartWave: '1', infiniteHealth: true },
+    seeds: { runSeed: 0x1f201 },
+    combatSeed: 0x1f301,
+    arena: infernoFloor,
+    spellbook: 'arceuus',
+    startPosition: [30, 32],
+    equipment: { weapon: BOW_OF_FAERDHINEN },
+    inventory: [RUNE.fire, RUNE.blood, RUNE.cosmic, BOOK_OF_THE_DEAD_ITEM_ID],
+    ticks: 60,
+    script: {
+      2: { actions: [{ type: 'castThrall', spellName: 'Resurrect Greater Ghost' }] },
+      10: { actions: [attack('inferno_bat_0')] },
+      40: { walk: [28, 30] },
+      44: { actions: [attack('inferno_nibbler_1')] },
+    },
+    verify(run) {
+      const thrall = last(run).npcs.find((npc) => npc.ownerId === 'player');
+      expect(thrall, 'the thrall stands in the world').toBeDefined();
+      expect(run.thrallAttacks.length, 'the thrall attacked').toBeGreaterThan(0);
+      // Its damage is credited to the player, so it is logged as a player attack, via the thrall, on the target a tick or more later.
+      expect(
+        run.thrallAttacks.some((attack) =>
+          run.hits.some(
+            (hit) =>
+              hit.source === 'PlayerAttack' &&
+              hit.via === 'thrall' &&
+              hit.creditedToId === 'player' &&
+              hit.targetId === attack.targetId &&
+              hit.tick > attack.tick,
+          ),
+        ),
+        'a credited thrall hit followed the thrall attack on its target',
+      ).toBe(true);
+    },
+  },
   {
     // Not a fight: walking, running, prayer drain and supplies, the lobby's own gameplay.
     id: 'lobby/walk-pray-and-drink',
@@ -901,6 +1033,44 @@ describe('replay compatibility lock', () => {
         expect(digest, `${id}: '${pair}'`).toMatch(/^[0-9a-f]{8}$/);
       }
     }
+  });
+});
+
+describe('taking over a run with a thrall out', () => {
+  const thrallScenario = SCENARIOS.find((scenario) => scenario.id === 'inferno/wave1-greater-ghost-thrall')!;
+  // The player walks before and after the handoff at tick 20, and casts after the first walk, out of the thrall's range of the bat, so the thrall walks to it in the rebuilt run.
+  const moving: Scenario = {
+    ...thrallScenario,
+    script: {
+      ...thrallScenario.script,
+      2: { actions: [] },
+      10: { actions: [] },
+      9: { actions: [{ type: 'castThrall', spellName: 'Resurrect Greater Ghost' }] },
+      14: { actions: [attack('inferno_bat_0')] },
+      6: { walk: [34, 36] },
+      30: { walk: [24, 28] },
+    },
+  };
+
+  it('continues the recorded fight through the production rebuild, thrall position and hits included', () => {
+    const { recorded, takenOver, takenOverState } = runThroughTakeover(moving, 20);
+    expect(takenOver).toEqual(recorded);
+    const thrallId = takenOverState.npcs.find((npc) => npc.ownerId === 'player')?.id;
+    expect(thrallId, 'the rebuilt run still has the thrall out').toBeDefined();
+    const thrallTiles = new Set(
+      recorded.flatMap((record) => {
+        const thrall = JSON.parse(record).npcs.find((npc: { id: string }) => npc.id === thrallId);
+        return thrall ? [JSON.stringify(thrall.position)] : [];
+      }),
+    );
+    expect(thrallTiles.size, 'the thrall walked toward its target').toBeGreaterThan(1);
+    expect(
+      takenOverState.damageHistory.some(
+        (hit) =>
+          hit.tick > 20 && hit.source === 'PlayerAttack' && hit.via === 'thrall' && hit.creditedToId === 'player',
+      ),
+      'the rebuilt thrall landed a credited hit after the handoff',
+    ).toBe(true);
   });
 });
 

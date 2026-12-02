@@ -13,7 +13,7 @@ import type {
   TickNumber,
 } from '../types/simulation';
 import type { ActorBase } from './actors/ActorBase';
-import type { NpcActor } from './actors/NpcActor';
+import { isOwnedNpc, type NpcActor } from './actors/NpcActor';
 import type { PlayerActor } from './actors/PlayerActor';
 import type { ActorId, DamageType } from './actors/types';
 import type { PrayerCheckTiming, SourceDeathPolicy } from './combat/CombatSystem';
@@ -102,6 +102,8 @@ export interface PendingHit {
    * attack is made, and switching mid-flight cannot un-protect the player.
    */
   judgedProtectionPrayer?: PrayerType | null;
+  /** See `AttackResolution.creditedToId`; copied from the request at enqueue. */
+  readonly creditedToId?: ActorId;
 }
 
 /** What a producer hands the central enqueue; the queue position is allocated there. */
@@ -204,7 +206,18 @@ export class WorldState {
     return null;
   }
 
+  /** The hostile roster: every NPC without an owner. Encounters read this; player-owned NPCs are not in it. */
   getNpcs(): NpcActor[] {
+    return this.getAllNpcs().filter((npc) => !isOwnedNpc(npc));
+  }
+
+  /** NPCs owned by `ownerId`, or by any actor when it is omitted, in registration order. */
+  getOwnedNpcs(ownerId?: ActorId): NpcActor[] {
+    return this.getAllNpcs().filter((npc) => isOwnedNpc(npc) && (ownerId === undefined || npc.ownerId === ownerId));
+  }
+
+  /** Every NPC, hostile and owned, in registration order. */
+  getAllNpcs(): NpcActor[] {
     const npcs: NpcActor[] = [];
     for (const actor of this.actors.values()) {
       if (actor.kind === 'npc') npcs.push(actor as NpcActor);
@@ -274,14 +287,17 @@ function resolveAttackTimer(
 
 export function toSimulationState(world: WorldState, engineSnapshot: EngineSnapshot): SimulationState {
   const player = world.getPlayer();
-  const allNpcs = world.getNpcs();
-  const primaryNpc = allNpcs.find((npc) => npc.role === 'boss') ?? allNpcs[0] ?? null;
+  const hostileNpcs = world.getNpcs();
+  const primaryNpc = hostileNpcs.find((npc) => npc.role === 'boss') ?? hostileNpcs[0] ?? null;
 
   if (!player) {
     throw new Error('WorldState missing required player actor');
   }
 
-  const orderedNpcs = primaryNpc ? [primaryNpc, ...allNpcs.filter((npc) => npc.id !== primaryNpc.id)] : allNpcs;
+  const orderedHostile = primaryNpc
+    ? [primaryNpc, ...hostileNpcs.filter((npc) => npc.id !== primaryNpc.id)]
+    : hostileNpcs;
+  const orderedNpcs = [...orderedHostile, ...world.getOwnedNpcs()];
   const npcs: NpcState[] = orderedNpcs.map((npc) => {
     const role: NpcRole = npc.role ?? 'npc';
     const combatTargetId = resolveCombatTargetId(world, npc);
@@ -301,6 +317,7 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
       npcTypeId: npc.npcTypeId,
       archetypeId: npc.archetypeId,
       role,
+      ...(npc.ownerId === undefined ? {} : { ownerId: npc.ownerId }),
       alive: npc.alive,
       position: npc.position,
       previousPosition: npc.previousPosition,
@@ -348,10 +365,11 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
     };
   });
 
-  const primaryNpcPosition = npcs[0]?.position ?? ([0, 0] as Coordinate);
-  const primaryNpcPreviousPosition = npcs[0]?.previousPosition ?? ([0, 0] as Coordinate);
-  const primaryNpcFacingAngle = npcs[0]?.facingAngle ?? 0;
-  const primaryNpcSize = npcs[0]?.size ?? 1;
+  const primary = primaryNpc ? npcs[0] : undefined;
+  const primaryNpcPosition = primary?.position ?? ([0, 0] as Coordinate);
+  const primaryNpcPreviousPosition = primary?.previousPosition ?? ([0, 0] as Coordinate);
+  const primaryNpcFacingAngle = primary?.facingAngle ?? 0;
+  const primaryNpcSize = primary?.size ?? 1;
 
   // Predicted from the SAME FIFO walk the engine commits, so a restore dose queued earlier in
   // this tick is visible to a prayer clicked after it. See `projectPendingPrayerInput`.
@@ -383,7 +401,7 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
     independentPrayers: player.independentPrayers,
     failedCondition: engineSnapshot.getFailedCondition(),
     playerHistory: player.history,
-    primaryNpcHistory: npcs[0]?.history ?? new Map(),
+    primaryNpcHistory: primary?.history ?? new Map(),
     playerHP: player.vitals.hp,
     maxHP: player.vitals.maxHp,
     poisonVarp: player.poisonState.poisonVarp,

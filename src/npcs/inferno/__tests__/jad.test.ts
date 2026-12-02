@@ -514,6 +514,33 @@ describe('configured Jad execution', () => {
     });
   });
 
+  it.each([
+    ["the player's thrall", { sourceId: 'thrall', creditedToId: 'player' }, 1],
+    ['an uncredited NPC', { sourceId: 'mager' }, 0],
+  ])('spawns its healers at half health on a hit from %s only if credited to the player', (_, source, spawns) => {
+    const { actor, context } = fixture('magic');
+    const spawnHealers = vi.fn();
+    const registration = jadDefinition.register({ spawnHealers });
+    actor.vitals.hp = actor.vitals.maxHp / 2;
+    registration.notifyDamageResolved(
+      actor,
+      {
+        tick: 0,
+        ...source,
+        targetId: actor.id,
+        attackType: 'magic',
+        baseDamage: 1,
+        effectiveDamage: 1,
+        activePrayer: null,
+        prayedCorrectly: null,
+        hpBefore: actor.vitals.hp + 1,
+        hpAfter: actor.vitals.hp,
+      },
+      context,
+    );
+    expect(spawnHealers).toHaveBeenCalledTimes(spawns);
+  });
+
   it('keeps two Jad windups and target choices independent', () => {
     const { actor, player, context, execution } = fixture('magic');
     const other = createJad({ id: 'other', position: [10, 10], spawnTick: 1, targetId: player.id });

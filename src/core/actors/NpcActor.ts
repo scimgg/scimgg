@@ -69,6 +69,10 @@ export interface IncomingHitCap {
   readonly max: number;
 }
 
+export function isOwnedNpc(npc: NpcActor): boolean {
+  return npc.ownerId !== undefined;
+}
+
 export interface NpcDefinitionIdentity {
   readonly id: string;
 }
@@ -91,6 +95,8 @@ export interface NpcActor<State extends object = object> extends ActorBase {
   readonly definition?: NpcDefinitionIdentity;
   readonly state?: State;
   role?: NpcRole;
+  /** The actor that owns this NPC (a thrall's summoner). An owned NPC takes its turn but is outside the hostile roster `WorldState.getNpcs` returns. */
+  ownerId?: ActorId;
   formulaStats?: NpcFormulaStats;
   /**
    * Not drawn while set: the NPC stays in the world (hits already in flight still land on it) but has

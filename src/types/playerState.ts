@@ -197,6 +197,8 @@ export interface CombatTimers {
   markOfDarknessActiveTicks: number;
   /** Ticks until Death Charge may be recast. */
   deathChargeCooldownTicks: number;
+  /** Ticks until another Resurrect (thrall) spell may be cast; one cooldown shared by all nine. */
+  resurrectCooldownTicks: number;
   /** Ticks the cast still has left to find a kill. */
   deathChargeActiveTicks: number;
   /** Kills the live cast can still pay out on: 1 normally, 2 with the rite. */
@@ -355,6 +357,7 @@ export function createDefaultTimers(): CombatTimers {
     markOfDarknessCooldownTicks: 0,
     markOfDarknessActiveTicks: 0,
     deathChargeCooldownTicks: 0,
+    resurrectCooldownTicks: 0,
     deathChargeActiveTicks: 0,
     deathChargeProcsRemaining: 0,
     statBoostDecayTick: STAT_DECAY_CYCLE_TICKS,

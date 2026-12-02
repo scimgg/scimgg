@@ -134,6 +134,7 @@ import {
   npcVisibilityFactsWithoutSnapshot,
 } from './npcPluginVisibility';
 import { SceneSurfaceHeightResolver, type SceneSurfaceTerrainSquare } from './SceneSurfaceHeightResolver';
+import { THRALL_NPC_RENDER_TYPES, THRALL_NPC_TYPE_IDS, THRALL_SPOT_ANIM_IDS } from './thrallRenderConfig';
 import { buildTileGridMesh, tileGridMeshId } from './tileGridMesh';
 
 export interface GroundItemLoaderSource {
@@ -489,8 +490,9 @@ export class SceneCompositor {
    * and when the history is left or reset.
    */
   private historicalCorpsesPending = false;
-  /** Each NPC type the render config declares, with the settings it loads with; see `setEncounterRenderConfig`. */
+  /** Each NPC type the scene loads, with the settings it loads with; see `setEncounterRenderConfig`. */
   private declaredNpcTypes: ReadonlyMap<number, NpcTypeLoadConfig> = new Map();
+  /** The render config's own NPC types, which replay readiness waits for: not the thralls. */
   private declaredNpcTypeIds: readonly number[] = [];
   /**
    * Every effect the render config declares, once each: its `spotAnimIds` and the primary NPC's death
@@ -662,7 +664,7 @@ export class SceneCompositor {
     this.encounterRenderConfig = renderConfig;
     this.arenaBlock = getMapSquareBlock(renderConfig?.arenaMapSquareOffsets);
     this.declaredNpcTypes = this.declaredNpcTypeConfigs(renderConfig);
-    this.declaredNpcTypeIds = [...this.declaredNpcTypes.keys()];
+    this.declaredNpcTypeIds = [...this.declaredNpcTypes.keys()].filter((id) => !THRALL_NPC_TYPE_IDS.has(id));
     const deathSpotAnimId = renderConfig?.primaryNpc?.deathSpotAnimId;
     this.declaredSpotAnimIds = [
       ...new Set([...(renderConfig?.spotAnimIds ?? []), ...(deathSpotAnimId === undefined ? [] : [deathSpotAnimId])]),
@@ -1598,9 +1600,11 @@ export class SceneCompositor {
     _simulationState: SimulationState,
   ): void {}
 
+  /** Preloads the declared effects and the thralls' graphics; readiness waits only for the former. */
   private loadEncounterSpotAnims(spotAnimModelLoader: SpotAnimModelLoader): void {
-    if (this.declaredSpotAnimIds.length > 0)
-      this.spotAnimRenderer.preload(spotAnimModelLoader, [...this.declaredSpotAnimIds]);
+    this.spotAnimRenderer.preload(spotAnimModelLoader, [
+      ...new Set([...this.declaredSpotAnimIds, ...THRALL_SPOT_ANIM_IDS]),
+    ]);
   }
 
   /** Whether every effect the render config declares has settled, usable or not. */
@@ -1632,7 +1636,9 @@ export class SceneCompositor {
     await Promise.all(pending);
   }
 
-  /** Each NPC type `config` declares, with the settings it loads with. */
+  /**
+   * Each NPC type `config` declares, with the settings it loads with, then the player's thralls, which any scene can hold. A thrall type is never the primary NPC, so one that fails to load is only logged (`loadEncounterNpc`); replay readiness does not wait for thralls (`declaredNpcTypeIds`), so a thrall whose assets are still loading appears once they have.
+   */
   private declaredNpcTypeConfigs(config: EncounterRenderConfig | undefined): Map<number, NpcTypeLoadConfig> {
     const types = new Map<number, NpcTypeLoadConfig>();
     const primaryNpc = config?.primaryNpc;
@@ -1640,7 +1646,7 @@ export class SceneCompositor {
       const preload = config.preloadNpcTypes?.find((type) => type.npcTypeId === primaryNpc.npcTypeId);
       types.set(primaryNpc.npcTypeId, { ...preload, ...this.getPrimaryNpcDeathLoadConfig(primaryNpc) });
     }
-    for (const type of config?.preloadNpcTypes ?? []) {
+    for (const type of [...(config?.preloadNpcTypes ?? []), ...THRALL_NPC_RENDER_TYPES]) {
       if (!types.has(type.npcTypeId)) types.set(type.npcTypeId, type);
     }
     return types;

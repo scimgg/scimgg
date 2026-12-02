@@ -68,6 +68,7 @@ import type { FightStartCountdownPhase } from '../../graphics/sceneObjectTypes';
 import { createProjection3D, getOsrsCameraDistance, type Projection3D } from '../../projections/Projection3D';
 import { orbitCameraStateToReplayViewportState } from '../../projections/replayViewportMapper';
 import { InfernoSceneCompositor } from '../../scene/InfernoSceneCompositor';
+import { THRALL_NPC_RENDER_TYPES } from '../../scene/thrallRenderConfig';
 import type { RenderContext, SceneBuilderLike, SceneCutsceneFrame } from '../../scene/types';
 import { createZukSceneBuilder } from '../../scene/zukSceneBuilder';
 import { MAX_CONSECUTIVE_LIVE_FRAME_FAILURES, RenderViewport3D } from '../RenderViewport3D';
@@ -2344,7 +2345,9 @@ describe('RenderViewport3D scene readiness', () => {
       animationSystem,
       expect.objectContaining({ deathSeqId: 2638, deathDurationMs: 1800 }),
     );
-    const declared = INFERNO_RENDER_CONFIG.preloadNpcTypes?.map(({ npcTypeId }) => npcTypeId) ?? [];
+    const declared = [...(INFERNO_RENDER_CONFIG.preloadNpcTypes ?? []), ...THRALL_NPC_RENDER_TYPES].map(
+      ({ npcTypeId }) => npcTypeId,
+    );
     expect(loadNpcType.mock.calls.map(([npcTypeId]) => npcTypeId)).toEqual(declared);
     scene.dispose();
   });

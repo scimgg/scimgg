@@ -29,7 +29,7 @@ import {
   collectDeclaredLocFrameSoundSeqIds,
   collectDeclaredNpcSeqIds,
   collectDeclaredSpotAnimIds,
-  ENCOUNTER_RENDER_CONFIGS,
+  DECLARED_RENDER_CONFIGS,
 } from '../src/encounters/renderConfigs';
 import { LOBBY_MAP_X, LOBBY_MAP_Y } from '../src/render/scene/lobby/lobbyConstants';
 import { SpotAnimID } from '../src/rs/config/spotanimtype/SpotAnimID';
@@ -160,8 +160,8 @@ export function collectCacheRoots(usage?: CacheUsage): CacheRoots {
 
   for (const id of ALL_SOUND_IDS) add(roots.soundEffects, id, 'ALL_SOUND_IDS');
 
-  // Encounters and the lobby.
-  for (const [kind, config] of ENCOUNTER_RENDER_CONFIGS) {
+  // Encounters, the thralls every scene loads, and the lobby.
+  for (const [kind, config] of DECLARED_RENDER_CONFIGS) {
     const primary = config.primaryNpc;
     if (primary) add(roots.npcs, primary.npcTypeId, `${kind} render config primaryNpc`);
     for (const npc of config.preloadNpcTypes ?? []) {

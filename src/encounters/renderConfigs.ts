@@ -5,6 +5,7 @@
  */
 import type { NpcBaseSeqOverrides } from '../render/npc/npcBaseSeqIds';
 import type { AuthoredEncounterRenderConfig } from '../render/scene/encounterRenderConfig';
+import { THRALL_RENDER_CONFIG } from '../render/scene/thrallRenderConfig';
 import { DUKE_KIND, VARDORVIS_KIND } from './catalog';
 import { DUKE_RENDER_CONFIG } from './duke/renderConfig';
 import { INFERNO_RENDER_CONFIG } from './inferno/renderConfig';
@@ -30,6 +31,14 @@ export const ENCOUNTER_RENDER_CONFIGS: ReadonlyMap<string, AuthoredEncounterRend
 ]);
 
 /**
+ * What the cache collectors below read: each encounter's config, and the player's thralls, which every scene loads (`SceneCompositor`) whatever the encounter.
+ */
+export const DECLARED_RENDER_CONFIGS: ReadonlyMap<string, AuthoredEncounterRenderConfig> = new Map([
+  ...ENCOUNTER_RENDER_CONFIGS,
+  ['thrall', THRALL_RENDER_CONFIG],
+]);
+
+/**
  * Every NPC sequence the encounter render configs make the renderer play — the primary NPC's
  * death clip and each preloaded type's idle, walk override, spawn, death (default and per-cause)
  * and attack clips — with a label naming where it was declared. Cache-asset consumers (trimming,
@@ -37,7 +46,7 @@ export const ENCOUNTER_RENDER_CONFIGS: ReadonlyMap<string, AuthoredEncounterRend
  * a hand-kept list.
  */
 export function collectDeclaredNpcSeqIds(
-  configs: ReadonlyMap<string, AuthoredEncounterRenderConfig> = ENCOUNTER_RENDER_CONFIGS,
+  configs: ReadonlyMap<string, AuthoredEncounterRenderConfig> = DECLARED_RENDER_CONFIGS,
 ): Map<number, string> {
   const ids = new Map<number, string>();
   const add = (seqId: number | undefined, label: string): void => {
@@ -73,7 +82,7 @@ export interface LoadedNpcType {
  * every playable clip resolves those against the cache: no render config names them.
  */
 export function collectLoadedNpcTypes(
-  configs: ReadonlyMap<string, AuthoredEncounterRenderConfig> = ENCOUNTER_RENDER_CONFIGS,
+  configs: ReadonlyMap<string, AuthoredEncounterRenderConfig> = DECLARED_RENDER_CONFIGS,
 ): LoadedNpcType[] {
   const loaded: LoadedNpcType[] = [];
   for (const [kind, config] of configs) {
@@ -99,7 +108,7 @@ export function collectLoadedNpcTypes(
  * a render config keeps its model and its frame sounds in a trimmed build.
  */
 export function collectDeclaredSpotAnimIds(
-  configs: ReadonlyMap<string, AuthoredEncounterRenderConfig> = ENCOUNTER_RENDER_CONFIGS,
+  configs: ReadonlyMap<string, AuthoredEncounterRenderConfig> = DECLARED_RENDER_CONFIGS,
 ): Map<number, string> {
   const ids = new Map<number, string>();
   const add = (spotAnimId: number | undefined, label: string): void => {

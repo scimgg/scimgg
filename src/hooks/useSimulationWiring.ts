@@ -429,6 +429,7 @@ export interface UseSimulationWiringReturn {
   setTutorialPaused: (paused: boolean) => void;
   handleMarkOfDarknessCast: () => void;
   handleDeathChargeCast: () => void;
+  handleThrallCast: (spellName: string) => void;
   handleIndependentPrayerChange: (prayer: PrayerType) => void;
   handleBoostPrayerChange: (prayer: PrayerType | null) => void;
   handlePrayerChange: (prayer: PrayerType | null) => void;
@@ -2415,6 +2416,15 @@ export function useSimulationWiring({
     });
   };
 
+  const handleThrallCast = (spellName: string) => {
+    if (replay.replayMode) return;
+    dispatchInput(() => {
+      replay.recordAction({ type: 'castThrall', spellName });
+      engineRef.current.applyAction({ type: 'castThrall', spellName });
+      setSimulationState(engineRef.current.getState());
+    });
+  };
+
   const handleAttackStyleChange = (index: number) => {
     if (replay.replayMode) return;
     const retirePreview = attackStylePreview.show(index);
@@ -2569,6 +2579,7 @@ export function useSimulationWiring({
     setTutorialPaused,
     handleMarkOfDarknessCast,
     handleDeathChargeCast,
+    handleThrallCast,
     handleIndependentPrayerChange,
     handleBoostPrayerChange,
     handlePrayerChange,

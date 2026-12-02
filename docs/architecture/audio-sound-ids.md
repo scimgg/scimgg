@@ -180,6 +180,11 @@ Not modeled (cosmetic): the Venator bow's three-sound stack (weapon not in our r
 | Death Charge cast (`spell_self_cast`, spotanim 1854/3288) | **5034** alone |
 | Death Charge proc (`death_charge_proc`) | **5047**, once per paying kill |
 | Death Charge faded (`status_effect_expired`, `death_charge`) | **5056** |
+| Thrall cast (`spell_self_cast`, spotanim 1873 / 1874 / 1875) | **5063** / **5048** / **5058**, then **5054** |
+| Thrall returns to the grave after timing out (`status_effect_expired`, `thrall`) | **5054** |
+| Ghost thrall attack (`thrall_attack`) | **211** at the ghost, **212** at the target delayed to the projectile's endtime, both `sound_area` range 1 |
+| Skeleton thrall attack (`thrall_attack`) | **2700**, delay 20, `sound_area` range 1 at the skeleton |
+| Zombie thrall attack (`thrall_attack`) | **918**, `sound_area` range 11 at the zombie |
 
 2582 is on 54/54 pickup ticks across 17 captures, each beside the item's `obj_del`
 (`tob-normal-mage-packet-data-1.txt` ticks 542, 2092, 2174).
@@ -195,6 +200,8 @@ ran out with a proc unspent. A charge whose last proc pays out does not play it.
 
 10194's 1957 hits in the Inferno capture are Deadeye flicks, not Rigour. Mystic Vigour appears
 (`prayer_mysticmight` + `prayer_mysticvigour`) but its rule's 10100 is in no capture.
+
+Thralls: every recorded cast plays the kind's sound then 5054, both undelayed synths, and a timed-out thrall's "returns to the grave." message brings 5054 alone a tick after its `npc_despawn`. The attack sounds are `sound_area` on the attack tick: the skeleton's 2700 delay 20 range 1 and the zombie's 918 range 11. The ghost's range is 1 since the [3 November 2026 update](https://oldschool.runescape.wiki/w/Update:Quest_Month_Kick_Off,_TFA_Tweaks_%26_More); whether the impact sound 212 still plays is unsettled (the newer recording's recorder does not log out-of-range sounds). None of the thrall seqs or graphics carries frame sounds.
 
 `human_death` carries no sound in either capture that contains it, and cache seq 8970 has no frame
 sounds, so player death is very likely silent in game. We still play 512, gated to the player:
@@ -418,10 +425,7 @@ Not played: 65535, an `area_sound` range 10 (28 plays, mostly on a head's tile t
 
 ## 9. Deliberately silent
 
-Every remaining id in the 255-id inventory belongs to something outside the simulation: the Arceuus
-thrall's cast/impact (211/212) and resurrect (5063/5054), fire walls and the stepping-stone approach
-(10215, 2461), the Inferno captures' remaining player-spell ids (104–106, 170/171) and the Leviathan (7028–7051). When one of those is added, its ids are
-here. Vardorvis's 7139, 7078, 7145 and 7109 were here until the fight was simulated; they play now (§8).
+Every remaining id in the 255-id inventory belongs to something outside the simulation: fire walls and the stepping-stone approach (10215, 2461), the Inferno captures' remaining player-spell ids (104–106, 170/171) and the Leviathan (7028–7051). The thralls' ids moved to §3 when they were wired. When one of those is added, its ids are here. Vardorvis's 7139, 7078, 7145 and 7109 were here until the fight was simulated; they play now (§8).
 The Colosseum captures add only player-side ids outside its rules: weapon, prayer, equip,
 potion and hitsplat sounds (§1–§3), the gear block sets 2841–2845, potion-timer warnings (4195
 divine expiring, 3120 venom resistance expiring, 1792 and 3424 timers ending, 2607 a potion effect ending),

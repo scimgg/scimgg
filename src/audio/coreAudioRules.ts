@@ -3,13 +3,14 @@ import { calculateProjectileEndTime, PROJ_ANIM_TIMINGS, type ProjAnimTiming } fr
 import { isTwinflameDoubleCast } from '../core/combat/player/twinflame';
 import { getProjectileTiming } from '../core/combat/weaponCombatData';
 import { type AttackKind, type GameEvent, isCoreEvent, type SpellCastSnapshot } from '../core/events/types';
+import { THRALL_KIND_VISUALS, THRALL_SHARED_CAST_SOUND_ID, type ThrallKind } from '../core/thralls/thrallData';
 import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS, forEachId } from '../data/daggers';
 import { getEquipmentAliasIds } from '../data/equipmentCatalog';
 import { getEquipmentCombatBaseId } from '../data/equipmentCombatFamilies';
 import { SpotAnimID } from '../rs/config/spotanimtype/SpotAnimID';
 import { findWeaponCategoryKey } from '../types/attackStyles';
 import { PrayerType } from '../types/simulation';
-import { coordinateFrom, play, type SoundRule, type SoundRuleValue, silent } from './EventAudioPlayer';
+import { coordinateFrom, play, type SoundRule, type SoundRuleValue, silent, type TimedSound } from './EventAudioPlayer';
 
 /**
  * Universal combat / UI sound rules — shared by all encounters.
@@ -181,6 +182,28 @@ const DEATH_CHARGE_CAST_SPOTANIMS: ReadonlySet<unknown> = new Set([
   SpotAnimID.VFX_PLAYER_DEATH_CHARGE,
   SpotAnimID.VFX_PLAYER_DEATH_CHARGE_UPGRADE,
 ]);
+
+/**
+ * Thralls (docs/architecture/audio-sound-ids.md §3). Each cast plays its kind's sound, then 5054, undelayed; 5054 alone marks a timed-out thrall's return to the grave a tick after it goes.
+ */
+const THRALL_CAST_SOUNDS: ReadonlyMap<unknown, readonly number[]> = new Map(
+  Object.values(THRALL_KIND_VISUALS).map((visuals) => [
+    visuals.playerCastSpotAnimId,
+    [visuals.castSoundId, THRALL_SHARED_CAST_SOUND_ID],
+  ]),
+);
+
+type ThrallAttackSound = { readonly id: number; readonly range: number; readonly delayCycles?: number };
+
+/** Each kind's attack: a `sound_area` at the thrall's tile, and for the ghost one at the target's tile when its projectile lands. */
+const THRALL_ATTACK_SOUNDS: Readonly<Record<ThrallKind, { launch: ThrallAttackSound; impact?: ThrallAttackSound }>> = {
+  // The range is 1 since the 3 November 2026 update
+  // (https://oldschool.runescape.wiki/w/Update:Quest_Month_Kick_Off,_TFA_Tweaks_%26_More);
+  // whether 212 still plays is unsettled (see docs/research/thrall-open-questions.md §5).
+  ghost: { launch: { id: 211, range: 1 }, impact: { id: 212, range: 1 } },
+  skeleton: { launch: { id: 2700, range: 1, delayCycles: 20 } },
+  zombie: { launch: { id: 918, range: 11 } },
+};
 
 // obj_del of the taken item + this synth on the same tick: tob-normal-mage-packet-data-1.txt ticks 542, 2092, 2174.
 const ITEM_PICKUP = 2582;
@@ -956,9 +979,31 @@ export const coreAudioRules: Record<string, SoundRule> = {
       const spotAnimId = (event as Record<string, unknown>).spotAnimId;
       if (spotAnimId === SpotAnimID.VFX_PLAYER_MARK_OF_DARKNESS) return play(MARK_OF_DARKNESS_CAST);
       if (DEATH_CHARGE_CAST_SPOTANIMS.has(spotAnimId)) return play(DEATH_CHARGE_CAST);
+      const thrallSounds = THRALL_CAST_SOUNDS.get(spotAnimId);
+      if (thrallSounds) return play([...thrallSounds]);
       return silent;
     },
-    preloadIds: [...MARK_OF_DARKNESS_CAST, DEATH_CHARGE_CAST],
+    preloadIds: [...MARK_OF_DARKNESS_CAST, DEATH_CHARGE_CAST, ...[...THRALL_CAST_SOUNDS.values()].flat()],
+  },
+
+  thrall_attack: {
+    resolve: (event: GameEvent) => {
+      if (!isCoreEvent(event, 'thrall_attack')) return silent;
+      const { launch, impact } = THRALL_ATTACK_SOUNDS[event.kind];
+      const sounds: TimedSound[] = [{ ...launch, position: event.sourcePosition, channel: 'area' }];
+      if (impact && event.projectileArrivalCycles !== undefined) {
+        sounds.push({
+          ...impact,
+          delayCycles: event.projectileArrivalCycles,
+          position: event.targetPosition,
+          channel: 'area',
+        });
+      }
+      return play(sounds);
+    },
+    preloadIds: Object.values(THRALL_ATTACK_SOUNDS).flatMap(({ launch, impact }) =>
+      impact ? [launch.id, impact.id] : [launch.id],
+    ),
   },
 
   death_charge_proc: {
@@ -993,9 +1038,10 @@ export const coreAudioRules: Record<string, SoundRule> = {
       if (effect === 'mark_of_darkness') return play(MARK_OF_DARKNESS_FADED);
       if (effect === 'saturated_heart') return play(SATURATED_HEART_FADED);
       if (effect === 'death_charge') return play(DEATH_CHARGE_FADED);
+      if (effect === 'thrall') return play(THRALL_SHARED_CAST_SOUND_ID);
       return silent;
     },
-    preloadIds: [MARK_OF_DARKNESS_FADED, SATURATED_HEART_FADED, DEATH_CHARGE_FADED],
+    preloadIds: [MARK_OF_DARKNESS_FADED, SATURATED_HEART_FADED, DEATH_CHARGE_FADED, THRALL_SHARED_CAST_SOUND_ID],
   },
 
   actor_died: {

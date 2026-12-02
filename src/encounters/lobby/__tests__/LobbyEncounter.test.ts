@@ -28,12 +28,12 @@ describe('lobby statue layout', () => {
   const walkable = new LobbyEncounter().getArenaConfig().walkableTiles ?? new Set<string>();
   const isWalkable = (x: number, y: number) => walkable.has(`${x},${y}`);
 
-  it('stands six statues west to east: Duke, Zuk, Yama, Vardorvis, Sol, Zulrah', () => {
+  it('stands six statues west to east: Duke, Vardorvis, Zuk, Yama, Sol, Zulrah', () => {
     expect(statuesWestToEast().map((boss) => [boss.actorId, boss.npcTypeId, boss.position])).toEqual([
       ['lobby-npc-4', 12191, [19, 28]],
-      ['lobby-npc-0', 7706, [22, 33]],
-      ['lobby-npc-1', 14176, [27, 36]],
-      ['lobby-npc-5', VARDORVIS_NPC_ID, [33, 36]],
+      ['lobby-npc-5', VARDORVIS_NPC_ID, [22, 33]],
+      ['lobby-npc-0', 7706, [27, 36]],
+      ['lobby-npc-1', 14176, [33, 36]],
       ['lobby-npc-2', 12821, [38, 33]],
       ['lobby-npc-3', 2042, [41, 28]],
     ]);
@@ -68,7 +68,7 @@ describe('lobby statue layout', () => {
       const center = statueCenter(boss);
       expect(isWalkable(Math.floor(center.x), Math.floor(center.y)), boss.actorId).toBe(false);
     }
-    // The north pathway runs from the center to the arena edge between Yama and Vardorvis.
+    // The north pathway runs from the center to the arena edge between Zuk and Yama.
     for (let y = 26; y <= 40; y++) expect(isWalkable(31, y), `north pathway tile 31,${y}`).toBe(true);
 
     const start = new LobbyEncounter().getDefaultPlayerStart();

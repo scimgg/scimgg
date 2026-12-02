@@ -37,7 +37,8 @@ export type PendingInputOp =
   | { readonly type: 'run_toggle' }
   | { readonly type: 'attack_target'; readonly targetId: ActorId | null; readonly manualCastSpell: string | null }
   | { readonly type: 'npc_interaction'; readonly targetId: ActorId }
-  | { readonly type: 'pickup_ground_item'; readonly groundItemId: string };
+  | { readonly type: 'pickup_ground_item'; readonly groundItemId: string }
+  | { readonly type: 'cast_thrall'; readonly spellName: string };
 
 export function isPrayerOp(op: PendingInputOp): op is QueuedPrayerAction {
   return op.type === 'protection' || op.type === 'boost' || op.type === 'independent' || op.type === 'quickPrayers';
@@ -71,9 +72,9 @@ export interface PendingPrayerProjectionInput {
  * backwards: at zero prayer, restore-then-pray predicts the prayer stays OFF while the engine
  * correctly turns it ON. The optimistic UI and the tick have to answer from the same walk.
  *
- * Only consumables are interpreted, because they are the only ops that can move prayer points
- * within a tick. A timed `prayer_regeneration` effect deliberately does NOT count: it is an
- * `EffectTimer` whose `startedTick` guard stops it granting a point on the tick it was drunk.
+ * Only consumables are interpreted. A thrall cast also spends points within a tick but is not
+ * predicted (see the loop). A timed `prayer_regeneration` effect deliberately does NOT count: it is
+ * an `EffectTimer` whose `startedTick` guard stops it granting a point on the tick it was drunk.
  */
 export function projectPendingPrayerInput(input: PendingPrayerProjectionInput): PrayerInputOutcome {
   let hasPrayerPoints = input.hasPrayerPoints;
@@ -87,6 +88,8 @@ export function projectPendingPrayerInput(input: PendingPrayerProjectionInput): 
       steps.push({ action: op, hasPrayerPoints });
       continue;
     }
+    // A queued thrall cast's prayer cost shows on the tick it runs: predicting it would need the
+    // loadout and stats at that point in the queue.
     if (op.type !== 'use_item') continue;
 
     const item = inventory[op.inventoryIndex];

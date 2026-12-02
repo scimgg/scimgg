@@ -131,6 +131,24 @@ export const MARK_OF_DARKNESS_SPELL = 'Mark of Darkness';
 export const DEATH_CHARGE_SPELL = 'Death Charge';
 
 /**
+ * The nine Resurrect spells, by tier (lesser, superior, greater): Magic level 38 / 57 / 76 and runes air + mind + cosmic / earth + death + cosmic / fire + blood + cosmic, the same for ghost, skeleton and zombie. Source: https://oldschool.runescape.wiki/w/Thrall, matching the costs the spellbook panel already lists. Rune quantities are not modelled, as for every spell here.
+ */
+const THRALL_TIERS = [
+  { tier: 'Lesser', level: 38, runes: [RUNE.air, RUNE.mind, RUNE.cosmic] },
+  { tier: 'Superior', level: 57, runes: [RUNE.earth, RUNE.death, RUNE.cosmic] },
+  { tier: 'Greater', level: 76, runes: [RUNE.fire, RUNE.blood, RUNE.cosmic] },
+] as const;
+const THRALL_SPELLS = THRALL_TIERS.flatMap(({ tier, level, runes }) =>
+  (['Ghost', 'Skeleton', 'Zombie'] as const).map((kind) => ({ name: `Resurrect ${tier} ${kind}`, level, runes })),
+);
+const THRALL_SPELL_LEVELS: Readonly<Record<string, number>> = Object.fromEntries(
+  THRALL_SPELLS.map((spell) => [spell.name, spell.level]),
+);
+const THRALL_SPELL_RUNES: Readonly<Record<string, readonly number[]>> = Object.fromEntries(
+  THRALL_SPELLS.map((spell) => [spell.name, spell.runes]),
+);
+
+/**
  * Magic level required to cast a spell.
  *
  * This is checked against the player's CURRENT (boosted) Magic level, not their
@@ -198,6 +216,7 @@ export const SPELL_LEVEL_REQUIREMENTS: Readonly<Record<string, number>> = {
   'Arceuus Home Teleport': 1,
   [MARK_OF_DARKNESS_SPELL]: 59,
   [DEATH_CHARGE_SPELL]: 80,
+  ...THRALL_SPELL_LEVELS,
 };
 
 /** Magic level needed for a spell, or null when the spell has no requirement data. */
@@ -266,6 +285,7 @@ export const SPELL_RUNE_REQUIREMENTS: Readonly<Record<string, readonly number[]>
   [MARK_OF_DARKNESS_SPELL]: [RUNE.cosmic, RUNE.soul],
   // Wiki, Death Charge § Cost: "1 Death rune 1 Blood rune 1 Soul rune".
   [DEATH_CHARGE_SPELL]: [RUNE.death, RUNE.blood, RUNE.soul],
+  ...THRALL_SPELL_RUNES,
 };
 
 /** Rune types a spell needs, or null when the spell has no requirement data. */

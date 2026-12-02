@@ -172,6 +172,41 @@ describe('glyph combat lifecycle', () => {
     expect(spawnHealers).toHaveBeenCalledExactlyOnceWith(zuk.id, context);
   });
 
+  it.each([
+    ["the player's thrall", { sourceId: 'thrall', creditedToId: 'player' }, 1],
+    ['an uncredited NPC', { sourceId: 'mager' }, 0],
+  ])('crosses its spawn thresholds on a hit from %s only if credited to the player', (_, source, calls) => {
+    const { zuk, context } = lifecycleFixture();
+    const spawnJad = vi.fn();
+    const spawnHealers = vi.fn();
+    const registration = zukDefinition.register({
+      attacksEnabled: () => true,
+      targetsPlayer: () => false,
+      spawnJad,
+      spawnHealers,
+    });
+
+    registration.notifyDamageResolved(
+      zuk,
+      {
+        tick: 50,
+        ...source,
+        targetId: zuk.id,
+        attackType: 'magic',
+        baseDamage: 961,
+        effectiveDamage: 961,
+        hpBefore: 1200,
+        hpAfter: 239,
+        activePrayer: null,
+        prayedCorrectly: null,
+      },
+      context,
+    );
+
+    expect(spawnJad).toHaveBeenCalledTimes(calls);
+    expect(spawnHealers).toHaveBeenCalledTimes(calls);
+  });
+
   it('creates detached explicit level-one zero-bonus defenders with 600 HP', () => {
     const first = createInfernoActor('shield', 'first', [0, 0]);
     const second = createInfernoActor('shield', 'second', [0, 0]);

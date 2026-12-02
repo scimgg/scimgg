@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SpellCastContext } from '../../core/combat/runeAvailability';
 import type { ReplayClickType } from '../../core/ReplayRecorder';
+import { getThrallVariant } from '../../core/thralls/thrallData';
 import { DEATH_CHARGE_SPELL, MARK_OF_DARKNESS_SPELL } from '../../data/spellRunes';
 import { useRafDrag } from '../../hooks/useRafDrag';
 import { THEME } from '../../theme';
@@ -35,6 +36,7 @@ interface SpellbookContentProps {
   onMarkOfDarknessCast?: () => void;
   onHomeTeleportCast?: () => void;
   onDeathChargeCast?: () => void;
+  onThrallCast?: (spellName: string) => void;
   onReplayCursorClick?: (clientX: number, clientY: number, type: ReplayClickType, nowMs?: number) => void;
   /**
    * Runes/gear the player has right now. Drives the grayed-out icon variant for
@@ -140,6 +142,7 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
   onMarkOfDarknessCast,
   onHomeTeleportCast,
   onDeathChargeCast,
+  onThrallCast,
   onReplayCursorClick,
   runeContext,
   armedSpell = null,
@@ -207,6 +210,8 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
   onHomeTeleportCastRef.current = onHomeTeleportCast;
   const onDeathChargeCastRef = useRef(onDeathChargeCast);
   onDeathChargeCastRef.current = onDeathChargeCast;
+  const onThrallCastRef = useRef(onThrallCast);
+  onThrallCastRef.current = onThrallCast;
   const spellbookRef = useRef(spellbook);
   spellbookRef.current = spellbook;
   const runeContextRef = useRef(runeContext);
@@ -338,6 +343,8 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
             onMarkOfDarknessCastRef.current?.();
           } else if (clickedSlot.label === DEATH_CHARGE_SPELL) {
             onDeathChargeCastRef.current?.();
+          } else if (getThrallVariant(clickedSlot.label)) {
+            onThrallCastRef.current?.(clickedSlot.label);
           } else if (clickedSlot.icon === 'home_teleport') {
             onHomeTeleportCastRef.current?.();
           }
@@ -496,8 +503,9 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
             const pos = getPosition(index);
             const hidden = hiddenSet.has(slot.icon);
             const isHomeTeleport = slot.icon === 'home_teleport';
+            const isThrall = getThrallVariant(slot.label) !== null;
             const isCastable =
-              isHomeTeleport || slot.label === MARK_OF_DARKNESS_SPELL || slot.label === DEATH_CHARGE_SPELL;
+              isHomeTeleport || slot.label === MARK_OF_DARKNESS_SPELL || slot.label === DEATH_CHARGE_SPELL || isThrall;
             const enabled = isSpellSlotEnabled(slot, runeContext);
             // Spells that resolve on the caster and so need no target, unlike a combat spell,
             // which is only ARMED by a click and waits for one.
@@ -514,7 +522,9 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
                   ? onMarkOfDarknessCast
                   : slot.label === DEATH_CHARGE_SPELL
                     ? onDeathChargeCast
-                    : undefined;
+                    : isThrall && onThrallCast
+                      ? () => onThrallCast(slot.label)
+                      : undefined;
             const isManualCastable = !isCastable && enabled && slot.category === 'combat';
             const isArmed = armedSpell === slot.label;
 

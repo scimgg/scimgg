@@ -173,8 +173,58 @@ export function findNpcTileRoute(request: NpcRouteRequest): NpcRouteResult {
   return { kind: 'exact', steps };
 }
 
+/** Any SW tile `arrived` accepts, found by the search alone. */
+export type NpcReachRouteRequest = Pick<NpcRouteRequest, 'source' | 'size' | 'canOccupy' | 'canStep'> & {
+  readonly arrived: (southWest: Coordinate) => boolean;
+};
+
+/**
+ * The nearest SW tile `arrived` accepts, by the plain breadth-first search, so equal-length ties resolve
+ * in neighbor order. The source itself counts (no steps). With no such tile in reach it fails: there is
+ * no alternative route.
+ */
+export function findNpcReachRoute(request: NpcReachRouteRequest): NpcRouteResult {
+  if (!request.source.every(Number.isInteger) || !Number.isInteger(request.size) || request.size < 1) {
+    return { kind: 'failed' };
+  }
+  const search = breadthFirstSearch(request, request.arrived);
+  return search.arrivalIndex === null
+    ? { kind: 'failed' }
+    : { kind: 'exact', steps: reconstructSteps(search.arrivalIndex, search.tree) };
+}
+
 function searchNpcRoute(request: NpcRouteRequest, arrival: 'melee' | 'tile'): NpcRouteResult {
-  const { source, size, destination, canOccupy } = request;
+  const { size, destination } = request;
+  const search =
+    arrival === 'tile'
+      ? breadthFirstSearch(request, (current) => current[0] === destination[0] && current[1] === destination[1])
+      : breadthFirstSearch(
+          request,
+          (current) => isExactMeleeArrival(current, size, destination),
+          (candidate) => isCoordinateInsideFootprint(candidate, size, destination),
+        );
+  if (search.arrivalIndex !== null) {
+    return { kind: 'exact', steps: reconstructSteps(search.arrivalIndex, search.tree) };
+  }
+  if (arrival === 'tile' || request.moveNear === false) return { kind: 'failed' };
+  const alternativeIndex = findAlternativeIndex(request, search.tree.base, search.distances);
+  if (alternativeIndex === null) return { kind: 'failed' };
+  return { kind: 'alternative', steps: reconstructSteps(alternativeIndex, search.tree) };
+}
+
+type RouteSearch = {
+  readonly tree: RouteSearchTree;
+  readonly distances: Int16Array;
+  /** The first visited tile that arrived, or null when none did. */
+  readonly arrivalIndex: number | null;
+};
+
+function breadthFirstSearch(
+  request: Pick<NpcRouteRequest, 'source' | 'size' | 'canOccupy' | 'canStep'>,
+  arrived: (current: Coordinate) => boolean,
+  excluded?: (candidate: Coordinate) => boolean,
+): RouteSearch {
+  const { source, size, canOccupy } = request;
   const base: Coordinate = [source[0] - SOURCE_LOCAL_COORDINATE, source[1] - SOURCE_LOCAL_COORDINATE];
   const startIndex = localIndex(SOURCE_LOCAL_COORDINATE, SOURCE_LOCAL_COORDINATE);
   const parents = new Int32Array(SEARCH_CELL_COUNT);
@@ -196,13 +246,7 @@ function searchNpcRoute(request: NpcRouteRequest, arrival: 'melee' | 'tile'): Np
     const localX = Math.floor(currentIndex / SEARCH_MAP_SIZE);
     const localY = currentIndex % SEARCH_MAP_SIZE;
     const current: Coordinate = [base[0] + localX, base[1] + localY];
-    if (
-      arrival === 'tile'
-        ? current[0] === destination[0] && current[1] === destination[1]
-        : isExactMeleeArrival(current, size, destination)
-    ) {
-      return { kind: 'exact', steps: reconstructSteps(currentIndex, tree) };
-    }
+    if (arrived(current)) return { tree, distances, arrivalIndex: currentIndex };
 
     for (const { deltaX, deltaY } of DIRECTIONS) {
       const nextLocalX = localX + deltaX;
@@ -218,7 +262,7 @@ function searchNpcRoute(request: NpcRouteRequest, arrival: 'melee' | 'tile'): Np
       const nextIndex = localIndex(nextLocalX, nextLocalY);
       if (parents[nextIndex] !== UNVISITED) continue;
       const candidate: Coordinate = [current[0] + deltaX, current[1] + deltaY];
-      if (arrival === 'melee' && isCoordinateInsideFootprint(candidate, size, destination)) continue;
+      if (excluded?.(candidate) === true) continue;
       if (!canOccupy(candidate, size) || !canNpcTakeStep(current, candidate, footprint)) continue;
       if (request.canStep?.(current, candidate, size) === false) continue;
 
@@ -228,8 +272,5 @@ function searchNpcRoute(request: NpcRouteRequest, arrival: 'melee' | 'tile'): Np
     }
   }
 
-  if (arrival === 'tile' || request.moveNear === false) return { kind: 'failed' };
-  const alternativeIndex = findAlternativeIndex(request, base, distances);
-  if (alternativeIndex === null) return { kind: 'failed' };
-  return { kind: 'alternative', steps: reconstructSteps(alternativeIndex, tree) };
+  return { tree, distances, arrivalIndex: null };
 }

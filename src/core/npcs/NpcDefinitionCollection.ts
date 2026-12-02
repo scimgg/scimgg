@@ -23,6 +23,11 @@ export class NpcDefinitionCollection {
     this.registrations = byId;
   }
 
+  /** This collection plus `registrations`, which must not repeat an id already here. */
+  with(registrations: readonly NpcDefinitionRegistration[]): NpcDefinitionCollection {
+    return new NpcDefinitionCollection([...this.registrations.values(), ...registrations]);
+  }
+
   validateActor(actor: NpcActor): void {
     if (!actor.definition) {
       if (actor.state !== undefined) throw new NpcDefinitionMismatchError(actor.id, '(missing)');

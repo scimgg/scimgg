@@ -1,3 +1,4 @@
+import { isPlayerCredited } from '../../core/combat/CombatSystem';
 import { BYPASS_PROTECTION_PRAYER } from '../../core/combat/damageCalculation';
 import { lookupPrayerMultipliersFromState } from '../../core/combat/formulas';
 import { npcFormulaActor, playerFormulaActor, projectileDistance } from '../../core/combat/npcAttackRequest';
@@ -45,7 +46,7 @@ export const zukDefinition = createNpcDefinition<ZukState, ZukConfig>({
   onDeathStarted: ({ actor, context }) => context.world.removePendingHitsBySource(actor.id),
   onDamageResolved: ({ actor, damage, config, context }) => {
     presentInfernoDamage({ actor, damage, context });
-    if (damage.sourceId !== 'player' || damage.effectiveDamage <= 0 || damage.hpAfter <= 0) return;
+    if (!isPlayerCredited(damage) || damage.effectiveDamage <= 0 || damage.hpAfter <= 0) return;
     // Strict phase thresholds: docs/encounters/zuk-facts-spec.md#published-rules-used-by-the-evidence-build.
     if (!actor.state.jadSpawned && damage.hpAfter < 480) {
       actor.state.jadSpawned = true;

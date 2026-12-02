@@ -5,6 +5,7 @@ import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '
 import type { GameEvent } from '../../../core/events/types';
 import type { ReplayDisplayFrame } from '../../../core/ReplayRecorder';
 import { SimulationEngine } from '../../../core/SimulationEngine';
+import { THRALL_KIND_VISUALS, THRALL_VARIANTS } from '../../../core/thralls/thrallData';
 import { RETIRED_ENCOUNTER_KINDS } from '../../../encounters/catalog';
 import { LobbyEncounter } from '../../../encounters/lobby/LobbyEncounter';
 import { YAMA_ENCOUNTER_RENDER_CONFIG } from '../../../encounters/yamaP3/renderConfig';
@@ -20,10 +21,12 @@ import {
   VIEWPORT,
 } from '../../../test/helpers/sceneObservation';
 import { OSRS_TICK_MS } from '../../../types/simulation';
+import { log } from '../../../util/Logger';
 import type { EncounterRenderConfig } from '../encounterRenderConfig';
 import { configureEncounterScene } from '../encounterSceneBuilder';
 import { SceneCompositor } from '../SceneCompositor';
 import { createSceneBuilderForKind } from '../sceneBuilderFactory';
+import { THRALL_NPC_RENDER_TYPES, THRALL_SPOT_ANIM_IDS } from '../thrallRenderConfig';
 import type { RenderContext } from '../types';
 import { YamaSceneCompositor } from '../YamaSceneCompositor';
 
@@ -90,6 +93,10 @@ function drawReplay(scene: SceneCompositor, renderMode: '2d' | '3d', paused = fa
 
 const assetState = (scene: SceneCompositor) => scene['encounterAssetState']();
 
+/** The `loadNpcType` calls every scene makes after its own types: one per thrall type. */
+const thrallLoads = (loader: unknown, animation: unknown) =>
+  THRALL_NPC_RENDER_TYPES.map((type) => [type.npcTypeId, loader, animation, type]);
+
 describe('encounter NPC loading from the render config', () => {
   it('loads every declared type once for an encounter without a primary NPC, and still hands over animation', async () => {
     const scene = sceneWith(PRIMARYLESS);
@@ -102,6 +109,7 @@ describe('encounter NPC loading from the render config', () => {
     expect(load.mock.calls).toEqual([
       [MINION, loader, animation, MINION_ENTRY],
       [HAZARD, loader, animation, HAZARD_ENTRY],
+      ...thrallLoads(loader, animation),
     ]);
     expect(scene.isNpcLoaded()).toBe(true);
     expect(scene['playerAnimationSystem']).toBe(animation);
@@ -132,6 +140,7 @@ describe('encounter NPC loading from the render config', () => {
       ],
       [MINION, loader, animation, MINION_ENTRY],
       [HAZARD, loader, animation, HAZARD_ENTRY],
+      ...thrallLoads(loader, animation),
     ]);
     expect([BOSS, MINION, HAZARD].map((id) => scene.isNpcTypeLoaded(id))).toEqual([true, true, true]);
     expect(assetState(scene)).toBe('ready');
@@ -180,6 +189,62 @@ describe('encounter NPC loading from the render config', () => {
 
     expect(next.isNpcTypeLoaded(MINION)).toBe(true);
     expect(assetState(next)).toBe('ready');
+  });
+});
+
+describe("the player's thralls", () => {
+  it('loads every thrall type with its spawn and attack clips in a scene that declares none', async () => {
+    const scene = sceneWith({});
+    const load = vi.spyOn(scene, 'loadNpcType');
+    const { loader, animation } = syntheticNpcAssets();
+
+    await scene.loadNpc(loader, animation);
+
+    expect(load.mock.calls.map(([npcTypeId, , , config]) => [npcTypeId, config])).toEqual(
+      THRALL_VARIANTS.map(({ npcTypeId, kind }) => [
+        npcTypeId,
+        {
+          npcTypeId,
+          spawnSeqId: THRALL_KIND_VISUALS[kind].spawnSeqId,
+          attackClips: { attack: THRALL_KIND_VISUALS[kind].attackSeqId },
+        },
+      ]),
+    );
+  });
+
+  it('preloads the thrall graphics with the declared effects', () => {
+    const scene = sceneWith(WITH_PRIMARY);
+    const preload = vi.spyOn(scene['spotAnimRenderer'], 'preload').mockImplementation(() => {});
+    const loader = {} as Parameters<SceneCompositor['spotAnimRenderer']['preload']>[0];
+
+    scene['loadEncounterSpotAnims'](loader);
+
+    expect(preload).toHaveBeenCalledExactlyOnceWith(loader, [EFFECT, ...THRALL_SPOT_ANIM_IDS]);
+  });
+
+  // Any scene can hold a thrall, but a replay of a fight without one must not wait for, or be marked down by, its assets.
+  it('logs a thrall type that fails to load, and holds no replay frame for thrall assets', async () => {
+    const scene = sceneWith(WITH_PRIMARY);
+    installSyntheticSpotAnims(scene, [EFFECT]);
+    const [{ npcTypeId: failingId }] = THRALL_VARIANTS;
+    const manager = scene['npcInstanceManager'];
+    const real = manager.loadNpcType.bind(manager);
+    vi.spyOn(manager, 'loadNpcType').mockImplementation((id, ...rest) =>
+      id === failingId ? Promise.reject(new Error('thrall model missing')) : real(id, ...rest),
+    );
+    const reported = vi.spyOn(log, 'error').mockImplementation(() => {});
+    const { loader, animation } = syntheticNpcAssets();
+
+    await expect(scene.loadNpc(loader, animation)).resolves.toBeUndefined();
+
+    expect(scene.isNpcLoaded()).toBe(true);
+    expect(reported).toHaveBeenCalledWith(
+      'SceneBuilder',
+      `Failed to load encounter NPC type ${failingId}`,
+      expect.any(Error),
+    );
+    expect(assetState(scene)).toBe('ready');
+    expect(drawReplay(scene, '3d').replayPresentationReady).toBe(true);
   });
 });
 
@@ -328,7 +393,12 @@ describe('the common encounter scene', () => {
     const load = vi.spyOn(scene, 'loadNpcType');
     const { loader, animation } = syntheticNpcAssets();
     await scene.loadNpc(loader, animation);
-    expect(load.mock.calls.map(([npcTypeId]) => npcTypeId)).toEqual([BOSS, MINION, HAZARD]);
+    expect(load.mock.calls.map(([npcTypeId]) => npcTypeId)).toEqual([
+      BOSS,
+      MINION,
+      HAZARD,
+      ...THRALL_NPC_RENDER_TYPES.map((type) => type.npcTypeId),
+    ]);
 
     const event = { eventId: 1, tick: 0, type: 'actor_despawned', actorId: 'nobody' } as GameEvent;
     const live: RenderContext = {

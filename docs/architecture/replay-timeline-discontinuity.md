@@ -153,7 +153,7 @@ NPC type its render config declares and each effect (its `spotAnimIds` and the p
 effect) has settled (`SceneCompositor.encounterAssetState`: loaded or failed, which is not proof of
 usable geometry), retrying without latching; a 2D view never
 waits. While it waits the cue player holds nothing and the frame sounds sync silently; corpses and an
-encounter's own timelines, which need no cue assets, are still posed.
+encounter's own timelines, which need no cue assets, are still posed. The player's thralls load in every scene with the encounter's assets (`src/render/scene/thrallRenderConfig.ts`) but are not waited for: a replay of a fight without a thrall must not hold for, or be marked unavailable by, their assets, so a thrall shown before its type or graphics settle appears once they have.
 
 **Clip openings.** A clip ([replay recording](./replay-recording.md#clips)) starts mid-fight, so what
 was already in flight at its first frame lives in that frame's `effectContext`. `ReplayEffectIndex`

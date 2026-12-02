@@ -38,7 +38,8 @@ import {
 } from './encounterSpotAnimDraws';
 
 /**
- * Every encounter's preloaded spotanims, baked from the real cache, must match the baseline digests
+ * Every encounter's preloaded spotanims, including the player and thrall graphics every scene
+ * preloads, baked from the real cache, must match the baseline digests
  * and scoped overrides in `encounterSpotAnimDrawGoldens.json`: every non-normal attribute on both
  * transparent paths. A restart must reuse the same geometry, and the sources resident draws
  * name must rebuild it byte for byte, as after a lost context.

@@ -456,6 +456,22 @@ describe('GamePanel replay tab state', () => {
     expect(onReplayCursorClick).toHaveBeenCalledWith(141, 252, 'yellow', 3636);
   });
 
+  it('casts a Resurrect spell from the spellbook with its label', () => {
+    const onThrallCast = vi.fn();
+    const onReplayCursorClick = vi.fn<NonNullable<GamePanelProps['onReplayCursorClick']>>();
+
+    renderPanel('spellbook', { onThrallCast, onReplayCursorClick });
+
+    fireEvent(
+      buttonForAltText('Resurrect Greater Skeleton'),
+      mouseEvent('mousedown', { button: 0, clientX: 151, clientY: 262 }, 3737),
+    );
+
+    expect(onThrallCast).toHaveBeenCalledTimes(1);
+    expect(onThrallCast).toHaveBeenCalledWith('Resurrect Greater Skeleton');
+    expect(onReplayCursorClick).toHaveBeenCalledWith(151, 262, 'yellow', 3737);
+  });
+
   it('records yellow replay markers for combat controls', () => {
     const onAttackStyleChange = vi.fn();
     const onSpecialAttackToggle = vi.fn();

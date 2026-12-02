@@ -2659,6 +2659,8 @@ describe('Zuk evidence-bounded encounter', () => {
       healer.state.pendingHeals.push({ targetId: 'zuk', amount: 15, applyTick: 4 });
     }
     const notifyDefeated = vi.spyOn(encounter.getNpcDefinitions(), 'notifyDefeated');
+    // The engine's own collection (the encounter's plus the thrall's) reports Zuk's defeat; the director its minions'.
+    const engineNotifyDefeated = vi.spyOn(engine['npcDefinitions'], 'notifyDefeated');
     engine.setBossHp(0);
 
     advance(engine, 1);
@@ -2666,7 +2668,8 @@ describe('Zuk evidence-bounded encounter', () => {
     expect(jad.state.pendingAttack).toBeNull();
     expect(jad.state.removeAt).toBe(6);
     expect(healers.map((healer) => healer.state.pendingHeals)).toEqual([[], [], [], []]);
-    expect(notifyDefeated).toHaveBeenCalledTimes(9);
+    expect(engineNotifyDefeated).toHaveBeenCalledTimes(1);
+    expect(notifyDefeated).toHaveBeenCalledTimes(8);
     for (const minion of minions) {
       expect(notifyDefeated).toHaveBeenCalledWith(
         minion,
@@ -2709,7 +2712,8 @@ describe('Zuk evidence-bounded encounter', () => {
     expect(world.getNpc('zuk_shield')?.alive).toBe(true);
     expect(engine.getEncounterOutcome().phase).toBe(ownership === 'encounter-owned' ? 'victory' : 'active');
     expect(engine.canAdvance()).toBe(ownership === 'external-owned');
-    expect(notifyDefeated).toHaveBeenCalledTimes(9);
+    expect(engineNotifyDefeated).toHaveBeenCalledTimes(1);
+    expect(notifyDefeated).toHaveBeenCalledTimes(8);
     expect(laterEvents.filter((event) => event.type === 'actor_died' || event.type === 'zuk_death')).toEqual([]);
     expect(engine.getDamageHistory()).toEqual([]);
   });

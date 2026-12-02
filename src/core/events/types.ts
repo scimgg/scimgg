@@ -2,6 +2,7 @@ import type { Coordinate, PrayerType } from '../../types/simulation';
 import type { ActorId, DamageType } from '../actors/types';
 import type { AttackResourceSource } from '../combat/attackResources';
 import type { AttackKind, WeaponMotion } from '../combat/attackTypes';
+import type { ThrallKind } from '../thralls/thrallData';
 
 export type { AttackKind, WeaponMotion } from '../combat/attackTypes';
 
@@ -217,9 +218,26 @@ export type CoreGameEvent =
       spotAnimId: number;
     } & BaseGameEvent)
   | ({
+      /**
+       * A thrall's committed attack, for its sounds. Its clip, projectile and impact graphic are the same tick's `encounter_visual` batch.
+       */
+      readonly type: 'thrall_attack';
+      readonly sourceId: ActorId;
+      readonly targetId: ActorId;
+      readonly kind: ThrallKind;
+      /** The thrall's tile as it attacks. */
+      readonly sourcePosition: Readonly<Coordinate>;
+      /** The target's south-west tile. */
+      readonly targetPosition: Readonly<Coordinate>;
+      /** Client cycles from the attack to the projectile's arrival (its `endtime`); absent for a melee swing. */
+      readonly projectileArrivalCycles?: number;
+    } & BaseGameEvent)
+  | ({
       type: 'status_effect_expired';
-      /** `death_charge` only when the window ran out with a proc unspent, not when the last proc paid out. */
-      effect: 'mark_of_darkness' | 'saturated_heart' | 'death_charge';
+      /**
+       * `death_charge` only when the window ran out with a proc unspent, not when the last proc paid out. `thrall` the tick after a thrall timed out, with its "returns to the grave" message.
+       */
+      effect: 'mark_of_darkness' | 'saturated_heart' | 'death_charge' | 'thrall';
     } & BaseGameEvent)
   | ({
       /** A killing blow spent a Death Charge proc, whether or not the bar had room for the energy. */

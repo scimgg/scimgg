@@ -55,6 +55,10 @@ For each hit:
 classifies it explicitly. A further hit of an accepted attack (`processSupplementalHitRequest`) is
 not refused because an earlier component killed the target.
 
+## Credited hits
+
+A hit can count as dealt by an actor other than its source. `NpcAttackRequest.creditedToId` names that actor (the player, for a thrall's attack) and is carried through `PendingHit` to `DamageAppliedInfo.creditedToId`. Use `isPlayerCredited` to ask whether a hit counts as the player's, and `PLAYER_ACTOR_ID` for the player's id; never test `sourceId === 'player'` for that. Encounter player-attack infos mark such hits `via: 'thrall'`, so an encounter that must tell them apart (for example Olm's claw flags) can, without any boss-name switch in shared code.
+
 ## Protection prayers
 
 Mitigation is `calculatePrayerDamage`

@@ -165,6 +165,85 @@ describe('coreAudioRules', () => {
     );
   });
 
+  it.each([
+    { kind: 'ghost', spotAnimId: 1873, sounds: [5063, 5054] },
+    { kind: 'skeleton', spotAnimId: 1874, sounds: [5048, 5054] },
+    { kind: 'zombie', spotAnimId: 1875, sounds: [5058, 5054] },
+  ])('plays $sounds for a $kind thrall cast', ({ spotAnimId, sounds }) => {
+    const player = createPlayer();
+    player.onEvents([{ type: 'spell_self_cast', eventId: 1, tick: 0, animationId: 8973, spotAnimId }], [31, 37]);
+
+    expect(mockAudioEngine.play.mock.calls).toEqual(
+      sounds.map((id) => [id, { channel: 'sfx', volume: 1 }, 'event:spell_self_cast']),
+    );
+  });
+
+  it('plays 5054 when a thrall returns to the grave', () => {
+    const player = createPlayer();
+    player.onEvents([{ type: 'status_effect_expired', eventId: 5, tick: 0, effect: 'thrall' }], [31, 37]);
+
+    expect(mockAudioEngine.play).toHaveBeenCalledExactlyOnceWith(
+      5054,
+      { channel: 'sfx', volume: 1 },
+      'event:status_effect_expired',
+    );
+  });
+
+  describe('thrall attacks', () => {
+    const attack = (kind: 'ghost' | 'skeleton' | 'zombie', projectileArrivalCycles?: number): GameEvent => ({
+      type: 'thrall_attack',
+      eventId: 1,
+      tick: 0,
+      sourceId: 'thrall-0',
+      targetId: 'boss',
+      kind,
+      sourcePosition: [10, 10],
+      targetPosition: [10, 13],
+      ...(projectileArrivalCycles === undefined ? {} : { projectileArrivalCycles }),
+    });
+
+    it('plays only the ghost launch for a listener on the ghost tile', () => {
+      const player = createPlayer();
+      player.onEvents([attack('ghost', 55)], [10, 10]);
+
+      expect(mockAudioEngine.play).toHaveBeenCalledExactlyOnceWith(
+        211,
+        { channel: 'area', volume: 1 },
+        'event:thrall_attack',
+      );
+    });
+
+    it('plays only the ghost impact at projectile arrival for a listener next to the target', () => {
+      const player = createPlayer();
+      player.onEvents([attack('ghost', 55)], [11, 13]);
+
+      expect(mockAudioEngine.play).toHaveBeenCalledExactlyOnceWith(
+        212,
+        { channel: 'area', volume: 1, delayMs: 55 * 20 },
+        'event:thrall_attack',
+      );
+    });
+
+    it('plays neither ghost sound for a listener at least three tiles from both', () => {
+      const player = createPlayer();
+      player.onEvents([attack('ghost', 55)], [13, 10]);
+
+      expect(mockAudioEngine.play).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { kind: 'skeleton', id: 2700, delayMs: 20 * 20 },
+      { kind: 'zombie', id: 918, delayMs: undefined },
+    ] as const)('plays $id at the $kind on its attack', ({ kind, id, delayMs }) => {
+      const player = createPlayer();
+      player.onEvents([attack(kind, kind === 'skeleton' ? 77 : undefined)], [10, 10]);
+
+      expect(mockAudioEngine.play.mock.calls).toEqual([
+        [id, { channel: 'area', volume: 1, ...(delayMs === undefined ? {} : { delayMs }) }, 'event:thrall_attack'],
+      ]);
+    });
+  });
+
   it('plays 5047 when a killing blow pays out a Death Charge proc', () => {
     const player = createPlayer();
     const event: GameEvent = { type: 'death_charge_proc', eventId: 1, tick: 0 };

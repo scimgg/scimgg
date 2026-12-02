@@ -73,6 +73,7 @@ interface GridProvidersSimulationProps {
   handleIntroComplete: () => void;
   handleMarkOfDarknessCast: () => void;
   handleDeathChargeCast: () => void;
+  handleThrallCast: (spellName: string) => void;
   handleMechanicsConfigChange: (config: MechanicsConfig) => void;
   /** The active setup's context and actions (`GridProps.setupContext`). */
   setupContext: SetupContextControls;
@@ -252,6 +253,7 @@ export function GridProviders({
     handleIntroComplete,
     handleMarkOfDarknessCast,
     handleDeathChargeCast,
+    handleThrallCast,
     handleMechanicsConfigChange,
     setupContext,
     handleQuickPrayerToggle,
@@ -516,6 +518,7 @@ export function GridProviders({
       onIntroTimingGetterChange,
       onMarkOfDarknessCast: handleMarkOfDarknessCast,
       onDeathChargeCast: handleDeathChargeCast,
+      onThrallCast: handleThrallCast,
       onMechanicsConfigChange: handleMechanicsConfigChange,
       onBoostPrayerChange: handleBoostPrayerChange,
       onIndependentPrayerChange: handleIndependentPrayerChange,
@@ -629,6 +632,7 @@ export function GridProviders({
       handleIntroComplete,
       handleMarkOfDarknessCast,
       handleDeathChargeCast,
+      handleThrallCast,
       handleMechanicsConfigChange,
       setupContext,
       handleQuickPrayerToggle,

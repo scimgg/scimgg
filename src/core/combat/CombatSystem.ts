@@ -159,6 +159,15 @@ export interface AttackResolution {
    * queued NPC hit behaved before attacks were classified.
    */
   sourceDeathPolicy?: SourceDeathPolicy;
+  /** The actor this hit counts as dealt by, when not its source: the player, for their thrall's hits. */
+  creditedToId?: ActorId;
+}
+
+export const PLAYER_ACTOR_ID: ActorId = 'player';
+
+/** Whether a hit counts as the player's: their own, or one credited to them (/w/Thrall). */
+export function isPlayerCredited(info: { readonly sourceId: ActorId; readonly creditedToId?: ActorId }): boolean {
+  return info.sourceId === PLAYER_ACTOR_ID || info.creditedToId === PLAYER_ACTOR_ID;
 }
 
 export interface DamageAppliedInfo {
@@ -181,6 +190,8 @@ export interface DamageAppliedInfo {
    * its source was pruned (or its id reused) is still attributed to what fired it.
    */
   sourceNpcTypeId?: number;
+  /** See {@link AttackResolution.creditedToId}. */
+  creditedToId?: ActorId;
 }
 
 /** A player hit landing on an NPC, as `EncounterEngineRules.resolveTargetHitDamage` sees it. */
@@ -566,10 +577,12 @@ export class CombatSystem {
 
     const shouldQueueDelayedHit =
       this.isPendingHitEnabled(bridge) && (attack.impactDelayTicks > 0 || options.queueImmediateHit === true);
-    const targetNpc = attacker.kind === 'player' ? world.getNpc(target.id) : null;
-    if (targetNpc) {
+    const playerAttackerId =
+      attacker.kind === 'player' ? attacker.id : attack.creditedToId === PLAYER_ACTOR_ID ? PLAYER_ACTOR_ID : null;
+    const targetNpc = playerAttackerId !== null ? world.getNpc(target.id) : null;
+    if (targetNpc && playerAttackerId !== null) {
       notifyNpcOfPlayerAttack(targetNpc, {
-        sourceId: attacker.id,
+        sourceId: playerAttackerId,
         launchTick: currentTick,
         impactTick: currentTick + (shouldQueueDelayedHit ? attack.impactDelayTicks : 0),
         style: attack.style,
@@ -613,6 +626,7 @@ export class CombatSystem {
         equipmentHitEffects: attack.equipmentHitEffects,
         sourceDeathPolicy:
           attack.sourceDeathPolicy ?? (attacker.kind === 'player' ? 'persist' : 'cancel-before-impact'),
+        ...(attack.creditedToId === undefined ? {} : { creditedToId: attack.creditedToId }),
       };
       this.queuePendingHit(world, pendingHit, { source: attacker, target, prayerReduction: attack.prayerReduction });
       return true;
@@ -784,6 +798,7 @@ export class CombatSystem {
           sourceSelfDamageRatio: pendingHit.sourceSelfDamageRatio,
           equipmentHitEffects: pendingHit.equipmentHitEffects,
           prayerCheckAt: pendingHit.prayerCheckAt,
+          creditedToId: pendingHit.creditedToId,
         },
         // The multipliers are the LAUNCH tick's, not this bridge's — see
         // {@link PendingHitDamageMultipliers}. Spreading `{}` would silently leave the
@@ -1160,6 +1175,7 @@ export class CombatSystem {
       damageCapAtCalculation,
       // A burn or poison pulse is a timer kill: death processing at K+1, never promoted.
       attack.hitsplatType === 'burn' || attack.hitsplatType === 'poison' ? 'timer' : 'hit-queue',
+      attack.creditedToId,
     );
 
     // Emit the hit's own events before `onDamageApplied`, so a callback-generated splat (Redemption
@@ -1293,6 +1309,7 @@ export class CombatSystem {
       hpAfter: target.vitals.hp,
       expectedHit: attack.expectedHit,
       ...(this.isNpcActor(source) ? { sourceNpcTypeId: source.npcTypeId } : {}),
+      ...(attack.creditedToId === undefined ? {} : { creditedToId: attack.creditedToId }),
     });
   }
 
@@ -1420,6 +1437,7 @@ export class CombatSystem {
     activePrayerOverride?: PrayerType | null,
     damageCapAtCalculation?: number,
     lethalCause: NpcDeathCauseStage = 'hit-queue',
+    creditedToId?: ActorId,
   ): DamageAppliedInfo {
     const hpBefore = target.vitals.hp;
     const activePrayer = activePrayerOverride !== undefined ? activePrayerOverride : this.getActivePrayer(target);
@@ -1464,7 +1482,7 @@ export class CombatSystem {
         target.vitals.hp = 0;
       }
     }
-    if (effectiveDamage > 0 && this.isNpcActor(target)) target.lastDamagedBy = source.id;
+    if (effectiveDamage > 0 && this.isNpcActor(target)) target.lastDamagedBy = creditedToId ?? source.id;
 
     const prayedCorrectly = attackType === 'typeless' ? null : this.didPrayCorrectly(attackType, activePrayer);
 
@@ -1489,6 +1507,7 @@ export class CombatSystem {
       onKillEffect: hpBefore > 0 && !target.alive ? onKillEffect : undefined,
       expectedHit,
       ...(this.isNpcActor(source) ? { sourceNpcTypeId: source.npcTypeId } : {}),
+      ...(creditedToId === undefined ? {} : { creditedToId }),
     };
     return info;
   }
