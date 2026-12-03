@@ -40,7 +40,8 @@ For each hit:
 - Drop it if its target id now names a different actor instance, or none. Do the same for its
   source only when its `sourceDeathPolicy` is `'cancel-before-impact'`; a `'persist'` hit (player
   attacks, released NPC projectiles) is delivered by the instance that launched it, even once dead
-  or pruned, and keeps that NPC's type for attribution.
+  or pruned, and keeps that NPC's type for attribution. So is a `'persist-if-alive-at-attack'` hit
+  (Fortis Colosseum melee), which is never queued if its source was already dead when it swung.
 - Re-sample the target's overhead on the hit's prayer-check tick. `PrayerCheckTiming` is
   `'launch'` (default; essentially every NPC attack), `'impact'` or `{ afterLaunchTicks: n }`.
 - Keep it queued while `impactTick > world.tick`.

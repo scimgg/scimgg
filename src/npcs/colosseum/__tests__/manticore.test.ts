@@ -193,6 +193,29 @@ describe('Manticore cycle', () => {
     expect(under.attacks).toEqual([]);
   });
 
+  // Issue #77 (t1276 → t1277, recharging t1281); the engine sets the flag before movement.
+  it.each([
+    { startedOverlapping: true, throws: [14, 24], charges: [7, 18] },
+    { startedOverlapping: false, throws: [13, 23], charges: [7, 17] },
+  ])('ready beside the player, started its turn over it: $startedOverlapping, throws on $throws', ({
+    startedOverlapping,
+    throws,
+    charges,
+  }) => {
+    const actor = manticore('m', [10, 10]);
+    const { player, run, runTo, attacks, clipTicks, throwTicks } = directFixture([actor]);
+    player.position = [11, 13]; // beside its north edge
+    runTo(12);
+    actor.combat.startedTurnOverlappingTarget = startedOverlapping;
+    run(13);
+    actor.combat.startedTurnOverlappingTarget = false;
+    runTo(25, 14);
+    expect(throwTicks('m')).toEqual(throws);
+    expect(clipTicks('m', 'charge')).toEqual(charges);
+    // A started throw's later orbs follow one a tick.
+    expect(attacks.slice(0, 3).map(({ tick }) => tick)).toEqual([throws[0], throws[0]! + 1, throws[0]! + 2]);
+  });
+
   it('finishes a started throw even after the player leaves its reach (A:2864)', () => {
     const actor = manticore('m', [10, 10]);
     const { player, run, attacks } = directFixture([actor]);
@@ -310,6 +333,31 @@ describe('Manticore through the engine', () => {
     expect(actor.position).toEqual([10, 11]);
     advanceTo(10);
     expect(actor.position).toEqual([10, 11]);
+  });
+
+  it('steps out from over the player when ready and throws the next tick, recharging four after (issue #77)', () => {
+    const actor = manticore('m', [10, 10]);
+    // The engine's stream draws the overlap escape step: 0 picks south.
+    const engine = new SimulationEngine({
+      encounter: new ManticoreEngineEncounter([actor], () => 0.99),
+      startPos: [10, 20],
+      combatRandom: () => 0,
+    });
+    engine.setMechanicsConfig({ infiniteHealth: true });
+    setArenaConfig(OPEN_ARENA, true);
+    while (engine.currentTick < FIRST_THROW - 1) engine.advanceTick([10, 20]);
+    expect(actor.state.cycle).toEqual({ phase: 'charged', chargeTick: 7 });
+    expect(actor.position).toEqual([10, 11]);
+    // The player under its north edge: the step south leaves it adjacent, with reach, on the ready tick.
+    const under: Coordinate = [11, 13];
+    engine['worldState'].getPlayer()!.position = [...under];
+    engine.advanceTick(under);
+    expect(actor.position).toEqual([10, 10]);
+    expect(actor.state.lastThrowTick).toBeNull();
+    engine.advanceTick(under);
+    expect(actor.state.lastThrowTick).toBe(FIRST_THROW + 1);
+    while (engine.currentTick < FIRST_THROW + 5) engine.advanceTick(under);
+    expect(actor.state.cycle).toEqual({ phase: 'charged', chargeTick: FIRST_THROW + 5 });
   });
 
   // Each captured throw (`MANTICORE_PRAYER_CAPTURE`): the prayer on after the launch tick's input decides

@@ -124,6 +124,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Unchanged: the run ends in the opening phase, before any special.
     'engine=22,sol_heredit=3': 'eac86462',
     'engine=23,sol_heredit=3': 'eac86462',
+    // Unchanged: none of the version 4 rules alters this short run.
+    'engine=23,sol_heredit=4': 'eac86462',
   },
   'sol_heredit/colosseum-modifiers': {
     'engine=17,sol_heredit=1': '6bf76cc7',
@@ -135,6 +137,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Unchanged: the run ends in the opening phase, before any special.
     'engine=22,sol_heredit=3': '1e444d01',
     'engine=23,sol_heredit=3': '1e444d01',
+    // Unchanged: none of the version 4 rules alters this short run.
+    'engine=23,sol_heredit=4': '1e444d01',
   },
   'duke/feed-and-opening': {
     'engine=17,duke=1': '8b346f41',

@@ -93,7 +93,7 @@ describe('production NPC death policies', () => {
       glyph: 'immediate',
       crystal: 'immediate',
       Solarflare: 'immediate',
-      Bees: 'immediate',
+      Bees: 'queued',
       'healing totem': 'immediate',
     });
   });

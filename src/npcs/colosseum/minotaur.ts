@@ -106,8 +106,9 @@ const MELEE_PLAN = {
   // VERIFIED: the splat lands the tick after the swing (66/66, e.g. C:2488 -> 2489).
   impactDelayTicks: 1,
   maxHit: MINOTAUR_MAX_HIT,
-  // SINGLE-OBSERVATION: A:4485's swing lands at 4486, the tick its source is killed and starts dying.
-  sourceDeathPolicy: 'persist',
+  // A swing made alive lands after its source dies (A:4485's lands at 4486, the tick it is killed and
+  // starts dying); one made at 0 HP on its killing tick still plays but lands nothing (issue #77).
+  sourceDeathPolicy: 'persist-if-alive-at-attack',
 } as const satisfies AttackPlan & { readonly maxHit: number };
 
 interface MinotaurState {

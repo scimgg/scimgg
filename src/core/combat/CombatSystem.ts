@@ -97,11 +97,17 @@ export const DEFAULT_PRAYER_CHECK_TIMING: PrayerCheckTiming = 'launch';
  * a JalMejRah killed on its attack tick still hits for 9.
  *
  * `'cancel-before-impact'` — the hit is still the source's to deliver, so its death (or removal)
- * drops it. The warband berserker's next-tick melee is the observed case (B:3356, no splat at 3357).
+ * drops it. A dying source's swing at the player on its killing tick lands nothing either.
+ *
+ * `'persist-if-alive-at-attack'` — the hit lands if, and only if, its source was alive when it
+ * attacked: a swing at the player from a source already at 0 HP (its killing-tick turn) lands
+ * nothing, and one made alive lands even if the source dies before impact. Fortis Colosseum melee:
+ * swings on K-1 still hit on K (six Berserker recordings in issue #77, Minotaur A:4485), and no
+ * captured melee swing at 0 HP shows a splat (Berserker B:3356, Jaguar A:1443, A:1908, C:1626).
  *
  * Classify per attack profile from evidence; never infer it from the damage style.
  */
-export type SourceDeathPolicy = 'persist' | 'cancel-before-impact';
+export type SourceDeathPolicy = 'persist' | 'cancel-before-impact' | 'persist-if-alive-at-attack';
 
 export type PrayerReductionType = 'block' | 'cap' | 'reduce' | 'bypass';
 export interface PrayerReduction {
@@ -597,6 +603,11 @@ export class CombatSystem {
       // avoid, reintroduced one layer down. The undelayed path in `applyResolvedHit`
       // already draws unconditionally; these two must stay on the same sequence.
       const damageRoll = resolveDamage(attack.rolledDamage, this.random);
+      const sourceDeathPolicy =
+        attack.sourceDeathPolicy ?? (attacker.kind === 'player' ? 'persist' : 'cancel-before-impact');
+      // A `cancel-before-impact` hit from such a swing is dropped at impact instead, as it always was.
+      if (sourceDeathPolicy === 'persist-if-alive-at-attack' && this.isDyingNpcSwingAtPlayer(attacker, target))
+        return true;
       const pendingHit: PendingHitDraft = {
         sourceId: attacker.id,
         targetId: target.id,
@@ -624,8 +635,7 @@ export class CombatSystem {
           specDamageMultiplier: bridge.specDamageMultiplier,
         },
         equipmentHitEffects: attack.equipmentHitEffects,
-        sourceDeathPolicy:
-          attack.sourceDeathPolicy ?? (attacker.kind === 'player' ? 'persist' : 'cancel-before-impact'),
+        sourceDeathPolicy,
         ...(attack.creditedToId === undefined ? {} : { creditedToId: attack.creditedToId }),
       };
       this.queuePendingHit(world, pendingHit, { source: attacker, target, prayerReduction: attack.prayerReduction });
@@ -635,17 +645,23 @@ export class CombatSystem {
     // A source killed earlier this tick still swings at the player on the turn its queued death allows,
     // but the hit, still its own to deliver to the player, lands nothing (as a queued one is dropped at
     // impact): no melee swing on the player on an NPC's killing tick shows a splat (Inferno P t959 and
-    // 8 more Jal-ImKot, Q t47 Jal-Xil, P t864 / Q t413 Jal-AkRek-Ket; Colosseum B:3356 warband). A swing
-    // at another NPC still lands: 15/15 Jal-Nib swings on their killing tick damage the pillar (P t1503).
+    // 8 more Jal-ImKot, Q t47 Jal-Xil, P t864 / Q t413 Jal-AkRek-Ket; Colosseum B:3356 warband, Jaguar
+    // A:1443, A:1908, C:1626).
     if (
-      this.isNpcActor(attacker) &&
-      !attacker.alive &&
-      target.kind === 'player' &&
-      (attack.sourceDeathPolicy ?? 'cancel-before-impact') === 'cancel-before-impact'
+      (attack.sourceDeathPolicy ?? 'cancel-before-impact') !== 'persist' &&
+      this.isDyingNpcSwingAtPlayer(attacker, target)
     )
       return true;
     this.applyResolvedHit(world, attacker, target, attack, damageBridge, undefined, damageCapAtCalculation);
     return true;
+  }
+
+  /**
+   * An NPC already at 0 HP attacking the player, on the turn its queued death still allows. A swing at
+   * another NPC is not this: 15/15 Jal-Nib swings on their killing tick damage the pillar (P t1503).
+   */
+  private isDyingNpcSwingAtPlayer(attacker: ActorBase, target: ActorBase): boolean {
+    return this.isNpcActor(attacker) && !attacker.alive && target.kind === 'player';
   }
 
   /**
@@ -734,8 +750,9 @@ export class CombatSystem {
    * removals made by callbacks survive.
    *
    * A due hit is delivered by the source INSTANCE that queued it, alive or not, when its
-   * {@link SourceDeathPolicy} is `'persist'`; a `'cancel-before-impact'` hit needs that instance
-   * still registered and alive. An NPC victim already at 0 HP takes it as a zero impact.
+   * {@link SourceDeathPolicy} is `'persist'` or `'persist-if-alive-at-attack'` (decided at commit);
+   * a `'cancel-before-impact'` hit needs that instance still registered and alive. An NPC victim
+   * already at 0 HP takes it as a zero impact.
    *
    * An NPC this pass kills has its death processing promoted from K+1 to K when another accepted hit
    * is serviced after the lethal one, or is still queued for it when the pass ends — work that
@@ -825,7 +842,7 @@ export class CombatSystem {
       // A recoil lands nothing on a dead attacker, so it cannot bring the death forward.
       if (pendingHit.recoil === true) return false;
       const runtime = this.requirePendingHitRuntime(pendingHit);
-      return pendingHit.sourceDeathPolicy === 'persist' || runtime.source.alive;
+      return pendingHit.sourceDeathPolicy !== 'cancel-before-impact' || runtime.source.alive;
     });
   }
 
@@ -849,7 +866,7 @@ export class CombatSystem {
     const runtime = this.requirePendingHitRuntime(pendingHit);
     if (runtime.target !== world.actors.get(pendingHit.targetId)) return false;
     if (lifeGenerationOf(runtime.target) !== runtime.targetLife) return false;
-    if (pendingHit.sourceDeathPolicy === 'persist') return true;
+    if (pendingHit.sourceDeathPolicy !== 'cancel-before-impact') return true;
     return (
       runtime.source === world.actors.get(pendingHit.sourceId) &&
       lifeGenerationOf(runtime.source) === runtime.sourceLife

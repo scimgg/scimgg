@@ -87,7 +87,7 @@ describe('jaguar warrior', () => {
       style: 'melee',
       attackKind: 'melee_slash',
       impactDelayTicks: 0,
-      sourceDeathPolicy: 'cancel-before-impact',
+      sourceDeathPolicy: 'persist-if-alive-at-attack',
     };
     expect(attacks).toEqual([
       { ...shared, rolledDamage: 47, accuracySucceeded: true },

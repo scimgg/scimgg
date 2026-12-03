@@ -54,9 +54,11 @@ import {
 import { COLOSSEUM_WAVE_SPECIES, WARBAND_DAMAGE_LABEL, WARBAND_REMOVAL_DELAY_TICKS } from './species';
 import { ColosseumWaveModifiers } from './waveModifiers';
 import {
+  COLOSSEUM_INITIAL_TURN_ORDER,
   COLOSSEUM_OFFER_DELAY_TICKS,
   COLOSSEUM_REINFORCEMENT_DELAY_TICKS,
   COLOSSEUM_WAVE_START_DELAY_TICKS,
+  type ColosseumWaveSpecies,
   FIRST_COLOSSEUM_WAVE,
   SOL_CONTROL_DELAY_TICKS,
   SOL_WAVE,
@@ -475,15 +477,26 @@ export class ColosseumWaveRun {
       });
       this.admit(ctx, actor, WARBAND_REMOVAL_DELAY_TICKS, WARBAND_DAMAGE_LABEL);
     }
-    for (const spawn of layout.initial) this.spawnSpecies(ctx, spawn);
+    // Created in composition order, which keeps their ids, then added in their turn order.
+    const created = layout.initial.map((spawn) => ({ species: spawn.species, actor: this.createSpecies(ctx, spawn) }));
+    const rank = (species: ColosseumWaveSpecies) => {
+      const index = COLOSSEUM_INITIAL_TURN_ORDER.indexOf(species);
+      if (index < 0) throw new RangeError(`No turn order for an initial ${species}`);
+      return index;
+    };
+    created.sort((left, right) => rank(left.species) - rank(right.species));
+    for (const { species, actor } of created) this.admitSpecies(ctx, species, actor);
     this.reinforcements = layout.reinforcements;
     this.reinforcementTick = tick + COLOSSEUM_REINFORCEMENT_DELAY_TICKS;
     this.effects.startWave(ctx, this.wave);
   }
 
   private spawnSpecies(ctx: EncounterContext, spawn: SpeciesSpawn): void {
-    const species = COLOSSEUM_WAVE_SPECIES[spawn.species];
-    const actor = species.create({
+    this.admitSpecies(ctx, spawn.species, this.createSpecies(ctx, spawn));
+  }
+
+  private createSpecies(ctx: EncounterContext, spawn: SpeciesSpawn): NpcActor {
+    return COLOSSEUM_WAVE_SPECIES[spawn.species].create({
       id: this.nextId(spawn.species),
       position: spawn.position,
       spawnTick: ctx.tick,
@@ -491,7 +504,11 @@ export class ColosseumWaveRun {
       manticoreFirstStyle: this.manticoreFirstStyle,
       redFlag: Boolean(this.modifierState.selection.redFlag),
     });
-    this.admit(ctx, actor, species.removalDelayTicks, species.damageLabel);
+  }
+
+  private admitSpecies(ctx: EncounterContext, species: ColosseumWaveSpecies, actor: NpcActor): void {
+    const { removalDelayTicks, damageLabel } = COLOSSEUM_WAVE_SPECIES[species];
+    this.admit(ctx, actor, removalDelayTicks, damageLabel);
   }
 
   private admit(ctx: EncounterContext, actor: NpcActor, removalDelayTicks: number, label: string): void {

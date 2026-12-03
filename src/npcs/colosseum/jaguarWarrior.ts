@@ -49,8 +49,10 @@ const CLAW_PLAN = {
   // VERIFIED (65/65 attacks not on its killing tick): all three splats land on the attack tick.
   impactDelayTicks: 0,
   maxHit: JAGUAR_WARRIOR_MAX_HIT,
-  // VERIFIED (A:1443, A:1908, C:1626): a swing on its own killing tick plays and lands nothing.
-  sourceDeathPolicy: 'cancel-before-impact',
+  // VERIFIED (A:1443, A:1908, C:1626): a swing on its own killing tick plays and lands nothing. Its
+  // hits are never queued, so this is the same as `cancel-before-impact`; it is classed with the
+  // other Colosseum melee.
+  sourceDeathPolicy: 'persist-if-alive-at-attack',
 } as const satisfies AttackPlan & { readonly maxHit: number };
 
 interface JaguarWarriorState {

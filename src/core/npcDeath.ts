@@ -13,8 +13,8 @@ import type { WorldState } from './WorldState';
 
 /**
  * `immediate`: death processing starts on the lethal transition (bosses and scripted adds: Sol, Yama,
- * Zuk, the glyph, crystals, Solarflare, Bees, totems). `queued`: it starts at `processTick` — K+1, or K
- * when the hit queue promotes it (the warband, Zuk's sets, Jad and both healer families, void flares).
+ * Zuk, the glyph, crystals, Solarflare, totems). `queued`: it starts at `processTick` — K+1, or K when the
+ * hit queue promotes it (the warband, Zuk's sets, Jad and both healer families, void flares, Bees).
  */
 export type NpcDeathPolicy = 'immediate' | 'queued';
 

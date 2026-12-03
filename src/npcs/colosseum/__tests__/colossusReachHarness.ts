@@ -97,10 +97,17 @@ export class ColossusEngineEncounter extends LobbyEncounter {
   }
 }
 
-export function colossusEngine(colossus: NpcActor, playerTile: Coordinate, random: () => number): SimulationEngine {
+/** `combatRandom` replaces the engine's stream, which draws the movement decisions (an overlap escape step). */
+export function colossusEngine(
+  colossus: NpcActor,
+  playerTile: Coordinate,
+  random: () => number,
+  combatRandom?: () => number,
+): SimulationEngine {
   const engine = new SimulationEngine({
     encounter: new ColossusEngineEncounter(colossus, random),
     startPos: playerTile,
+    ...(combatRandom === undefined ? {} : { combatRandom }),
   });
   installPillarArena();
   engine.setMechanicsConfig({ infiniteHealth: true });

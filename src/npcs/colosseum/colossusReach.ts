@@ -58,15 +58,28 @@ export function hasColossusReach(actor: NpcActor, player: PlayerActor): boolean 
 }
 
 /**
- * Whether the colossus launches an attack this turn. CAPTURE-FIT: one at 0 HP never launches on its
- * killing tick, even ready with reach and with its death processed a tick later (A:2249, A:3346, B:3256).
+ * Whether a colossus or Manticore may start an attack from its post-move footprint: reach, unless its
+ * footprint overlapped the player at the start of its turn. One that starts its turn over the player and
+ * steps out into reach launches on the next tick, as `canNpcAttack` gates the other NPCs. Recordings in
+ * issue #77: a Javelin steps out at t271 and throws t272 (reproducing every launch and artillery impact
+ * after it), a Manticore steps out at t1276 and throws t1277; the captures show the same for the Serpent
+ * Shaman (B:2254, casts B:2255). The Shockwave Colossus shares this gate unverified (never captured).
+ */
+export function canColossusStartAttack(actor: NpcActor, player: PlayerActor): boolean {
+  return !actor.combat.startedTurnOverlappingTarget && hasColossusReach(actor, player);
+}
+
+/**
+ * Whether the colossus launches an attack this turn; the javelin's artillery cast is one of its launches.
+ * CAPTURE-FIT: one at 0 HP never launches on its killing tick, even ready with reach and with its death
+ * processed a tick later (A:2249, A:3346, B:3256).
  */
 export function canColossusLaunch(actor: NpcActor, player: PlayerActor | null, tick: number): player is PlayerActor {
   return (
     player?.alive === true &&
     isNpcLiving(actor) &&
     isNpcActionReady(actor.combat, tick) &&
-    hasColossusReach(actor, player)
+    canColossusStartAttack(actor, player)
   );
 }
 

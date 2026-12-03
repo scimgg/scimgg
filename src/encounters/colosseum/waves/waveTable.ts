@@ -16,11 +16,33 @@ export type ColosseumWaveSpecies =
   | 'minotaur';
 
 export interface ColosseumWaveComposition {
-  /** Spawned at T0 on distinct spawn points, in this order (their processing order). */
+  /**
+   * Spawned at T0 on distinct spawn points, which are drawn (and the actors created) in this order.
+   * They take their turns in `COLOSSEUM_INITIAL_TURN_ORDER` instead.
+   */
   readonly initial: readonly ColosseumWaveSpecies[];
-  /** Spawned at T0+66 at the gate nearer the player while the wave is still active. */
+  /**
+   * Spawned at T0+66 at the gate nearer the player while the wave is still active, in this order, which
+   * is their turn order: all 13 captured pairs indexed the jaguar or minotaur below the shaman, and every
+   * reinforcement above the wave's initial NPCs.
+   */
   readonly reinforcements: readonly ColosseumWaveSpecies[];
 }
+
+/**
+ * The order a wave's initial NPCs take their turns, after the warband: the game processes NPCs in
+ * server index order, and in all 28 captured wave starts (A, B, C) the indices ran warband (Quartet
+ * included), manticores, shaman, javelins, shockwave. Manticore lowest of the rest in 21/21 starts
+ * with one, shaman below javelin 11/11, shockwave last 8/8 (facts spec §2.1, issue #77). Two of one
+ * species keep their draw order: which of them is lower is not established. Dynamic Duo's partner
+ * follows its primary (UNVERIFIED: never captured).
+ */
+export const COLOSSEUM_INITIAL_TURN_ORDER: readonly ColosseumWaveSpecies[] = [
+  'manticore',
+  'serpentShaman',
+  'javelinColossus',
+  'shockwaveColossus',
+];
 
 export const FIRST_COLOSSEUM_WAVE = 1;
 export const LAST_COLOSSEUM_WAVE = 11;

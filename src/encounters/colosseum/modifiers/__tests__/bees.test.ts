@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../../../core/constants';
 import { isEncounterVisualEvent } from '../../../../core/events/encounterVisual';
 import { TickEvents } from '../../../../core/events/TickEvents';
-import { markNpcDead } from '../../../../core/npcDeath';
+import {
+  isNpcDeathAnimationDue,
+  isNpcDeathDue,
+  promoteHitQueueDeath,
+  recordNpcLethalTransition,
+  recordNpcStep,
+  startNpcDeath,
+} from '../../../../core/npcDeath';
 import { isCoordinateInsideFootprint } from '../../../../core/npcRouteFinding';
 import { SimulationEngine } from '../../../../core/SimulationEngine';
 import { createEncounterActorOps } from '../../../../test/helpers/encounterActorOps';
@@ -10,11 +17,12 @@ import type { Coordinate } from '../../../../types/simulation';
 import { LobbyEncounter } from '../../../lobby/LobbyEncounter';
 import {
   advanceBeeRespawn,
-  BEE_DEATH_TELEPORT_TICKS,
+  BEE_DEATH_SEQUENCE_TELEPORT_TICKS,
   BEE_DESTINATION_RADIUS,
   BEE_JAR_LEAD_TICKS,
   BEE_RESPAWN_PAUSE_TICKS,
   BEE_WINDOW_TICKS,
+  type BeeActor,
   beeJarVisual,
   beesDefinition,
   COLOSSEUM_BEE_SPAWN_TILES,
@@ -46,13 +54,22 @@ function fixture(count: 1 | 2 | 3 = 1, random: () => number = () => 0.5) {
     logEvent: () => {},
     ...createEncounterActorOps(world),
   });
+  /** The engine's order: respawns (hazards), then each swarm's turn: death processing, death animation, crawl. */
   const step = (tick: number, start: Coordinate, end: Coordinate = start) => {
     events.setTick(tick);
     player.position = [...start];
     for (const bee of bees) {
       advanceBeeRespawn(bee, tick);
+      if (isNpcDeathDue(bee, tick)) {
+        startNpcDeath(bee);
+        rules.notifyDeathStarted(bee, ctx(tick));
+      }
+      if (isNpcDeathAnimationDue(bee, tick)) rules.notifyDeathAnimation(bee, ctx(tick));
       bee.previousPosition = [...bee.position];
-      for (const move of rules.move(bee, ctx(tick))) bee.position = [...move.path.at(-1)!];
+      for (const move of rules.move(bee, ctx(tick))) {
+        bee.position = [...move.path.at(-1)!];
+        recordNpcStep(bee, tick);
+      }
     }
     const damages = bees.flatMap((bee) => rules.resolveLocalEffects(bee, ctx(tick)));
     player.position = [...end];
@@ -290,31 +307,66 @@ describe('generic Bees!', () => {
     expect(hit?.applyPoison).toBe(poisonVarp < 0 ? undefined : 5);
   });
 
-  it('retains the killed swarm, teleports to its own home at +5, and resumes at teleport+55', () => {
-    const { bees, rules, ctx, world, step } = fixture(2);
-    for (const bee of bees) {
-      bee.position = [20, 20];
-      bee.vitals.hp = 0;
-      markNpcDead(bee, 100);
-      rules.notifyDefeated(bee, { npcId: bee.id, tick: 100 }, 'external-owned', ctx(100));
+  it('crawls on its kill tick, then teleports home at its death sequence + 3 and resumes at teleport + 55', () => {
+    const { bees, rules, ctx, world, step } = fixture(3);
+    const [crawlsOnKill, crawledBefore, promoted] = bees as [BeeActor, BeeActor, BeeActor];
+    for (const [bee, firstStep] of [
+      [crawlsOnKill, 96],
+      [crawledBefore, 95],
+    ] as const) {
+      bee.position = [10, 10];
+      bee.state.destination = [30, 30];
+      bee.state.nextStepTick = firstStep;
+      bee.state.nextWindowTick = 200;
     }
-    for (let tick = 101; tick < 160; tick++) {
+    // Holding at its destination: no crawl to wait for (B:3200's last crawl was five ticks before its kill).
+    promoted.position = [10, 10];
+    promoted.state.destination = [10, 10];
+    promoted.state.nextWindowTick = 200;
+    for (let tick = 95; tick < 100; tick++) step(tick, [40, 40]);
+    expect([crawlsOnKill.lastStepTick, crawledBefore.lastStepTick, promoted.lastStepTick]).toEqual([98, 99, undefined]);
+
+    // All three die in their hit queue on K = 100; the third's queue holds a second hit after the lethal one.
+    for (const bee of bees) {
+      bee.vitals.hp = 0;
+      recordNpcLethalTransition(bee, 100, 'hit-queue');
+      bee.despawnTick = 100;
+    }
+    promoteHitQueueDeath(promoted, 100);
+    const killedAt = crawlsOnKill.position;
+    step(100, [40, 40]);
+    expect(crawlsOnKill.position).not.toEqual(killedAt);
+    expect(crawlsOnKill.lastStepTick).toBe(100);
+    expect(promoted.position).toEqual([10, 10]);
+    for (const bee of bees) rules.notifyDefeated(bee, { npcId: bee.id, tick: 100 }, 'external-owned', ctx(100));
+
+    // max(K+1, last crawl+3), or K when promoted; then +3 and +55.
+    const expected = new Map([
+      [crawlsOnKill, { sequence: 103, teleport: 106 }],
+      [crawledBefore, { sequence: 102, teleport: 105 }],
+      [promoted, { sequence: 100, teleport: 103 }],
+    ]);
+    const deathPositions = new Map(bees.map((bee) => [bee, [...bee.position]]));
+    for (let tick = 101; tick < 163; tick++) {
       expect(step(tick, [40, 40])).toEqual([]);
       for (const bee of bees) {
+        const { sequence, teleport } = expected.get(bee)!;
+        const resume = teleport + BEE_RESPAWN_PAUSE_TICKS;
         expect(world.getNpc(bee.id)).toBe(bee);
-        expect(bee.alive).toBe(false);
-        expect(bee.position).toEqual(tick < 105 ? [20, 20] : bee.state.spawnPosition);
+        if (tick < resume) {
+          expect(bee.alive, `${bee.id}@${tick}`).toBe(false);
+          expect(bee.deathAnimationTick).toBe(sequence);
+          expect(bee.position).toEqual(tick < teleport ? deathPositions.get(bee) : bee.state.spawnPosition);
+        } else if (tick === resume) {
+          expect(bee.alive).toBe(true);
+          expect(bee.vitals.hp).toBe(1);
+          expect(bee.despawnTick).toBeUndefined();
+          expect(bee.lastStepTick).toBe(resume);
+        }
       }
     }
-    expect(BEE_DEATH_TELEPORT_TICKS).toBe(5);
+    expect(BEE_DEATH_SEQUENCE_TELEPORT_TICKS).toBe(3);
     expect(BEE_RESPAWN_PAUSE_TICKS).toBe(55);
-    step(160, [40, 40]);
-    for (const bee of bees) {
-      expect(bee.alive).toBe(true);
-      expect(bee.vitals.hp).toBe(1);
-      expect(bee.despawnTick).toBeUndefined();
-      expect(bee.position).toEqual([bee.state.spawnPosition[0] + 1, bee.state.spawnPosition[1] + 1]);
-    }
   });
 });
 
@@ -449,33 +501,68 @@ it('matches the B simultaneous spawn counts at wave-message+5 and retains the ob
   expect(COLOSSEUM_BEE_SPAWN_TILES).toContainEqual([1828 - 1792, 3110 - 3072]); // A:4984.
 });
 
-it('keeps the full B death/teleport spread explicit rather than claiming universal +5 conformance', () => {
-  const rows: { kill: number; sequence: number; teleport: number; firstCrawl?: number }[] = [];
-  const actors = new Map<number, { kill?: number; sequence?: number; row?: (typeof rows)[number] }>();
+it('derives all 16 B death sequences and teleports from the queued-death rule, not a kill-relative delay', () => {
+  interface Row {
+    readonly kill: number;
+    /** The life's last crawl at or before the kill (B:2741 crawls on its kill tick). */
+    readonly lastCrawl: number | undefined;
+    /** A zero splat after the killing splat in the same pass (B:3200). */
+    promoted: boolean;
+    sequence?: number;
+    teleport?: number;
+    firstCrawl?: number;
+  }
+  const rows: Row[] = [];
+  // B:3200 lists its death sequence before its splats, so the sequence joins the row at the teleport.
+  const lives = new Map<number, { lastCrawl?: number; sequence?: number; row?: Row; previous?: Row }>();
   for (const [tick, bee, kind] of BEE_CAPTURE_B_LIFECYCLE) {
-    const state = kind === 'add' ? {} : (actors.get(bee) ?? {});
-    actors.set(bee, state);
-    if (kind === 'teleport') {
-      expect(state.kill).toBeDefined();
-      expect(state.sequence).toBeDefined();
-      const row = { kill: state.kill!, sequence: state.sequence!, teleport: tick };
-      rows.push(row);
-      state.row = row;
+    if (kind === 'add') lives.set(bee, {});
+    const life = lives.get(bee)!;
+    if (kind === 'crawl') {
+      if (life.previous && life.previous.firstCrawl === undefined) life.previous.firstCrawl = tick;
+      if (!life.row) life.lastCrawl = tick;
     }
-    if (kind === 'crawl' && state.row && state.row.firstCrawl === undefined) state.row.firstCrawl = tick;
-    if (kind === 'damaged') state.kill = tick;
-    if (kind === 'death_sequence') state.sequence = tick;
+    if (kind === 'damaged') {
+      life.row = { kill: tick, lastCrawl: life.lastCrawl, promoted: false };
+      rows.push(life.row);
+    }
+    if (kind === 'blocked' && life.row?.kill === tick) life.row.promoted = true;
+    if (kind === 'death_sequence') life.sequence = tick;
+    if (kind === 'teleport') {
+      life.row!.sequence = life.sequence;
+      life.row!.teleport = tick;
+      lives.set(bee, { previous: life.row! });
+    }
   }
   expect(rows).toHaveLength(16);
+  expect(rows.filter((row) => row.promoted).map((row) => row.kill)).toEqual([3200]);
+  expect(rows.filter((row) => row.lastCrawl === row.kill).map((row) => row.kill)).toEqual([
+    2425, 2692, 2741, 2818, 2891,
+  ]);
+  // A fixed kill -> teleport delay cannot fit: the old +5 matched 5 of 16.
   expect(
     rows.reduce<Record<number, number>>((counts, row) => {
-      const gap = row.teleport - row.kill;
+      const gap = row.teleport! - row.kill;
       counts[gap] = (counts[gap] ?? 0) + 1;
       return counts;
     }, {}),
   ).toEqual({ 3: 1, 4: 5, 5: 5, 6: 5 });
-  expect(rows.every((row) => row.teleport - row.sequence === 3)).toBe(true);
+
+  const { rules, ctx } = fixture();
+  for (const row of rows) {
+    const [bee] = createBeeSwarms({ tiles: [[20, 20]], tick: 0, idPrefix: `b${row.kill}` }) as [BeeActor];
+    if (row.lastCrawl !== undefined && row.lastCrawl < row.kill) recordNpcStep(bee, row.lastCrawl);
+    bee.vitals.hp = 0;
+    recordNpcLethalTransition(bee, row.kill, 'hit-queue');
+    // Killed in its hit queue, it keeps that turn's crawl.
+    if (row.lastCrawl === row.kill) recordNpcStep(bee, row.kill);
+    if (row.promoted) promoteHitQueueDeath(bee, row.kill);
+    startNpcDeath(bee);
+    expect(bee.deathAnimationTick, `B:${row.kill}`).toBe(row.sequence);
+    rules.notifyDeathAnimation(bee, ctx(bee.deathAnimationTick!));
+    expect(bee.state.teleportAt, `B:${row.kill}`).toBe(row.teleport);
+  }
   const complete = rows.filter((row) => row.firstCrawl !== undefined);
   expect(complete).toHaveLength(10);
-  expect(complete.every((row) => row.firstCrawl! - row.teleport === 55)).toBe(true);
+  expect(complete.every((row) => row.firstCrawl! - row.teleport! === BEE_RESPAWN_PAUSE_TICKS)).toBe(true);
 });

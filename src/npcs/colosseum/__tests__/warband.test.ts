@@ -73,15 +73,14 @@ function fixture(role: WarbanderRole, position: Coordinate = [20, 21], relentles
 }
 
 describe('Fremennik warbander death through the engine', () => {
-  // B:3356: the berserker swings on its killing tick, its next-tick melee never lands (no splat at
-  // 3357), and its death sequence starts at 3357.
+  // Its melee lands only if it swung alive. B:3356: the berserker swings on its killing tick at 0 HP,
+  // the melee never lands (no splat at 3357), and its death sequence starts at 3357. Issue #77: a
+  // swing the tick before its killing tick still hits the player on the killing tick.
   it.each([
-    { killed: true, landsOnPlayer: false },
-    { killed: false, landsOnPlayer: true },
-  ])('swings on its killing tick and its melee lands $landsOnPlayer (killed: $killed, B:3356)', ({
-    killed,
-    landsOnPlayer,
-  }) => {
+    { case: 'swings on its killing tick (B:3356)', killTick: 13, landsOnPlayer: false },
+    { case: 'swings the tick before its killing tick (issue #77)', killTick: 14, landsOnPlayer: true },
+    { case: 'is not killed', killTick: null, landsOnPlayer: true },
+  ])('$case: its melee lands $landsOnPlayer', ({ killTick, landsOnPlayer }) => {
     const berserker = createWarbander({
       id: 'berserker',
       role: 'berserker',
@@ -92,33 +91,34 @@ describe('Fremennik warbander death through the engine', () => {
     const engine = new SimulationEngine({ encounter: new WarbanderEngineEncounter(berserker), startPos: [20, 20] });
     setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
     engine.setMechanicsConfig({ infiniteHealth: true });
-    if (killed) {
+    if (killTick !== null) {
       enqueueEnginePendingHit(engine, {
         sourceId: 'player',
         targetId: berserker.id,
         style: 'magic',
         attackKind: 'magic_shadow',
         launchTick: 10,
-        impactTick: 13,
+        impactTick: killTick,
         rolledDamage: berserker.vitals.hp,
         accuracySucceeded: true,
       });
     }
-    const killTickEvents: GameEvent[] = [];
+    const swingTickEvents: GameEvent[] = [];
     while (engine.currentTick < 13) {
       engine.advanceTick([20, 20]);
-      killTickEvents.splice(0, killTickEvents.length, ...engine.getLastTickEvents());
+      swingTickEvents.splice(0, swingTickEvents.length, ...engine.getLastTickEvents());
     }
     engine.advanceTick([20, 20]);
     const nextTickEvents = engine.getLastTickEvents();
 
     expect(
-      killTickEvents.some((event) => isCoreEvent(event, 'attack_started') && event.sourceId === berserker.id),
+      swingTickEvents.some((event) => isCoreEvent(event, 'attack_started') && event.sourceId === berserker.id),
     ).toBe(true);
     expect(nextTickEvents.some((event) => isCoreEvent(event, 'hit_applied') && event.targetId === 'player')).toBe(
       landsOnPlayer,
     );
-    if (!killed) return;
+    expect(berserker.death?.killTick).toBe(killTick ?? undefined);
+    if (killTick !== 13) return;
     expect(berserker.death).toMatchObject({ killTick: 13, processTick: 14, status: 'started' });
     expect(berserker.deathAnimationTick).toBe(14);
     expect(engine.getState().npcs.find((npc) => npc.id === berserker.id)).toMatchObject({
@@ -220,7 +220,7 @@ describe('Fremennik warbander', () => {
   });
 
   it.each([
-    // B:3356: the berserker's swing on its killing tick never lands, while released projectiles persist.
+    // The berserker's melee lands only if it swung alive (B:3356, issue #77); released projectiles persist.
     {
       role: 'berserker',
       tick: 13,
@@ -228,7 +228,7 @@ describe('Fremennik warbander', () => {
       attackKind: 'melee_stab',
       maxHit: 29,
       impactDelayTicks: 1,
-      sourceDeathPolicy: 'cancel-before-impact',
+      sourceDeathPolicy: 'persist-if-alive-at-attack',
     },
     {
       role: 'archer',
@@ -273,10 +273,10 @@ describe('Fremennik warbander', () => {
     ]);
   });
 
-  // B:3356: the berserker swings on its killing tick and no splat lands at 3357. The sim does not yet let
-  // a member act on its killing tick, so the swing comes a tick earlier and the kill lands before impact.
+  // A swing made alive lands though the member dies before impact: the berserker's melee (issue #77,
+  // a swing on K-1 still hits on K) as the archer's released arrow.
   it.each([
-    { role: 'berserker', tick: 13, landed: [] },
+    { role: 'berserker', tick: 13, landed: [14] },
     { role: 'archer', tick: 15, landed: [14] },
   ] as const)('$role: the swing launched before the member dies lands $landed', ({ role, tick, landed }) => {
     const { world, warbander, player, context } = fixture(role);
