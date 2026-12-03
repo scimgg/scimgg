@@ -96,6 +96,8 @@ export interface SolGrappleState {
     readonly startTick: number;
     /** The tick a correct defense was processed; the grapple resolves on it. */
     defendedTick: number | null;
+    /** The first tick a wrong slot was clicked; no later tick can defend. */
+    wrongClickTick: number | null;
   } | null;
 }
 
@@ -108,7 +110,7 @@ export interface GrappleResolution {
 export function startSolGrapple(state: SolGrappleState, tick: number, random: () => number): GrappleTarget {
   // PROVISIONAL uniform slot choice; two captures do not establish a distribution.
   const target = { ...GRAPPLE_TARGETS[Math.floor(random() * GRAPPLE_TARGETS.length)] };
-  state.pending = { target, startTick: tick, defendedTick: null };
+  state.pending = { target, startTick: tick, defendedTick: null, wrongClickTick: null };
   return target;
 }
 
@@ -121,16 +123,17 @@ export function acceptsSolParry(state: SolGrappleState): boolean {
 }
 
 /**
- * A wrong-slot click costs nothing beyond "You defended the wrong body part!". It never locks in a
- * failure, so a correct click on the same tick (SINGLE-OBSERVATION, L:4701) or a later tick
- * (simulator policy, unverified) still defends. Returns whether the click fell inside the window.
+ * A wrong-slot click locks in the failure (WIKI-ONLY, Fortis_Colosseum/Strategies#Sol_Heredit), except
+ * that a correct click on the same tick still defends (SINGLE-OBSERVATION, L:4701). Returns whether
+ * the click fell inside the window.
  */
 export function registerSolParry(state: SolGrappleState, slot: EquipmentClickSlot, tick: number): boolean {
   const pending = state.pending;
   // Use the processing tick, not the UI click time. A delayed accepted click never unequips,
   // but cannot defend after the window closes.
   if (!pending || tick < pending.startTick || tick > pending.startTick + GRAPPLE_WINDOW_TICKS) return false;
-  if (slot === pending.target.slot) pending.defendedTick ??= tick;
+  if (slot !== pending.target.slot) pending.wrongClickTick ??= tick;
+  else if (pending.wrongClickTick === null || pending.wrongClickTick === tick) pending.defendedTick ??= tick;
   return true;
 }
 

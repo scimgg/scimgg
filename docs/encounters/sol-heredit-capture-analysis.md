@@ -759,7 +759,7 @@ capture tests that.
   +1 is UNVERIFIED with no escape samples (0/25).
 - **Grapple:** correct early defence resolves at T+3, immediately
   (L:4698→4701; one sample). Wrong-slot then correct-slot succeeds in the
-  same tick at L:4701; recovery across ticks is simulator policy, unverified.
+  same tick at L:4701; failing across ticks follows the Wiki, unverified.
   HANDS text/markup is captured (L:4698/4854/5287/5540).
   Failure, item stripping and empty-slot targeting remain unobserved: no
   capture contains inventory/equipment packets.

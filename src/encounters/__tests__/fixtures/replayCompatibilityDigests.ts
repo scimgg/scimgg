@@ -109,6 +109,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=20,sol_heredit=2': 'eac86462',
     'engine=21,sol_heredit=2': 'eac86462',
     'engine=22,sol_heredit=2': 'eac86462',
+    // Unchanged: the run has no grapple.
+    'engine=22,sol_heredit=3': 'eac86462',
   },
   'sol_heredit/colosseum-modifiers': {
     'engine=17,sol_heredit=1': '6bf76cc7',
@@ -117,6 +119,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=20,sol_heredit=2': '1e444d01',
     'engine=21,sol_heredit=2': '1e444d01',
     'engine=22,sol_heredit=2': '1e444d01',
+    // Unchanged: the run has no grapple.
+    'engine=22,sol_heredit=3': '1e444d01',
   },
   'duke/feed-and-opening': {
     'engine=17,duke=1': '8b346f41',

@@ -365,11 +365,27 @@ describe('grapple', () => {
   });
 
   it.each([
+    { wrongSlot: 'ammo', wrongTick: 11, correctTick: 12 },
+    { wrongSlot: 'cape', wrongTick: 11, correctTick: 13 },
+    { wrongSlot: 'quiver-ammo', wrongTick: 13, correctTick: 14 },
+  ] as const)('fails when a correct click at $correctTick follows a wrong $wrongSlot click at $wrongTick', (click) => {
+    const grapple: SolGrappleState = { pending: null };
+    const target = startSolGrapple(grapple, 10, () => 0);
+    let resolution: ReturnType<typeof resolveSolGrapple> = null;
+    for (let tick = 11; tick <= 14; tick++) {
+      expect(resolution).toBeNull();
+      if (tick === click.wrongTick) expect(registerSolParry(grapple, click.wrongSlot, tick)).toBe(true);
+      if (tick === click.correctTick) expect(registerSolParry(grapple, target.slot, tick)).toBe(true);
+      resolution = resolveSolGrapple(grapple, tick, true, () => 0.5);
+    }
+    expect(resolution?.outcome).toBe('fail');
+    expect(resolution?.damages).toHaveLength(1);
+  });
+
+  it.each([
     { wrongSlot: 'cape', wrongTick: 12, correctTick: 12 },
-    { wrongSlot: 'ammo', wrongTick: 11, correctTick: 13 },
-    { wrongSlot: 'quiver-ammo', wrongTick: 11, correctTick: 14 },
     { wrongSlot: 'weapon', wrongTick: 14, correctTick: 14 },
-  ] as const)('lets a correct click at $correctTick recover a wrong $wrongSlot click at $wrongTick', (click) => {
+  ] as const)('lets a correct click recover a wrong $wrongSlot click on the same tick, $wrongTick (L:4701)', (click) => {
     const grapple: SolGrappleState = { pending: null };
     const target = startSolGrapple(grapple, 10, () => 0);
     let resolution: ReturnType<typeof resolveSolGrapple> = null;

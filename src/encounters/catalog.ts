@@ -87,7 +87,7 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     slug: 'colosseum',
     registered: true,
     legacySlugs: ['sol-heredit'],
-    replayVersion: 2,
+    replayVersion: 3,
   },
   {
     kind: 'inferno',

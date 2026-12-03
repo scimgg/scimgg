@@ -576,7 +576,7 @@ describe('grapple equipment click consumption', () => {
     expect(engine.acceptsEncounterInput({ kind: 'equipmentSlotClick', slot: pending.target.slot })).toBe(false);
   });
 
-  it('still perfectly parries on the last tick after wrong clicks on earlier ticks', () => {
+  it('damages and gives no parry reward when the correct click follows a wrong one on an earlier tick', () => {
     const { engine, world, sol } = setup();
     const player = world.getPlayer();
     if (!player) throw new Error('no player');
@@ -591,8 +591,8 @@ describe('grapple equipment click consumption', () => {
     engine.advanceTick(player.position);
     expect(engine.getState().currentTick).toBe(pending.startTick + 4);
     expect(sol.state.grapple.pending).toBeNull();
-    expect(engine.getDamageHistory().filter((damage) => damage.source === 'SolGrapple')).toEqual([]);
-    expect(sol.state.guaranteedMaxHitUntilTick).not.toBeNull();
+    expect(engine.getDamageHistory().filter((damage) => damage.source === 'SolGrapple')).toHaveLength(1);
+    expect(sol.state.guaranteedMaxHitUntilTick).toBeNull();
   });
 });
 
@@ -648,12 +648,12 @@ describe('grapple chat messages', () => {
     ]);
   });
 
-  it('sends a wrong-part line per wrong click, then the perfect parry line on the closing tick (L:4858)', () => {
+  it('sends a wrong-part line per wrong click, for occupied slots only', () => {
     const { engine, world, sol } = setup();
     const player = world.getPlayer();
     if (!player) throw new Error('no player');
     player.equipment = { ...FULL_GEAR };
-    const pending = forceGrapple(engine, sol, player);
+    forceGrapple(engine, sol, player);
     engine.applyAction({ type: 'equipmentSlotClick', slot: 'weapon' });
     engine.applyAction({ type: 'equipmentSlotClick', slot: 'weapon' });
     // An empty slot holds nothing to defend with, so its click says nothing.
@@ -663,7 +663,15 @@ describe('grapple chat messages', () => {
       GRAPPLE_WRONG_SLOT_MESSAGE,
       GRAPPLE_WRONG_SLOT_MESSAGE,
     ]);
-    for (let tick = 2; tick <= 3; tick++) {
+  });
+
+  it('sends the perfect parry line on the closing tick (L:4858)', () => {
+    const { engine, world, sol } = setup();
+    const player = world.getPlayer();
+    if (!player) throw new Error('no player');
+    player.equipment = { ...FULL_GEAR };
+    const pending = forceGrapple(engine, sol, player);
+    for (let tick = 1; tick <= 3; tick++) {
       engine.advanceTick(player.position);
       expect(chat(engine)).toEqual([]);
     }
