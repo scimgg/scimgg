@@ -452,9 +452,13 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.`,
   },
   {
     component: 'Tile Packs, by TrevorMDev',
-    source: 'https://github.com/TrevorMDev/tile-packs/tree/fa48c15408c9dc86f1739c8d6def18d7a2fb19a6',
+    // The Yama No Fly pack was read at fa48c15 and is unchanged at this commit.
+    source: 'https://github.com/TrevorMDev/tile-packs/tree/3f3f87c7d7b96e20cec644294314d732fdb01b77',
     license: 'BSD-2-Clause',
-    applies: ['src/data/tilePackPresets.ts — the "Yama No Fly" pack (id 66 in its tilePacks.jsonc), recolored'],
+    applies: [
+      'src/data/tilePackPresets.ts — the "Yama No Fly" pack (id 66 in its tilePacks.jsonc), recolored',
+      'src/data/tilePackPresets.ts — the six "CoX Olm" packs (ids 6, 33, 87, 88, 92 and 93), in their own colors',
+    ],
     text: `BSD 2-Clause License
 
 Copyright (c) 2022, TrevorMDev

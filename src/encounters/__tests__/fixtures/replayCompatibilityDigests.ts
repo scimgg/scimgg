@@ -188,4 +188,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=22,vardorvis=1': '9928de71',
     'engine=23,vardorvis=1': '9928de71',
   },
+  'great_olm/opening-and-turn': {
+    'engine=22,great_olm=1': '2018a653',
+  },
 };

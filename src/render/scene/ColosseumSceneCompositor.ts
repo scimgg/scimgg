@@ -15,7 +15,7 @@ import { type OneShotSpotAnimRequest, updateOneShotSpotAnim } from '../effects/s
 import { FLOOR_EFFECT_DEPTH_BIAS } from '../effects/spotAnimRenderPolicy';
 import type { SpotAnimStyle, SpotAnimTransform } from '../effects/spotAnimTypes';
 import { PRIMARY_NPC_ACTOR_ID } from '../npc/NpcInstanceManager';
-import { SceneCompositor, Z_LAYERS } from './SceneCompositor';
+import { SceneCompositor } from './SceneCompositor';
 import type { RenderContext, SceneCutsceneFrame } from './types';
 
 /**
@@ -48,8 +48,6 @@ const BEAM_DAMAGE_HSL = rgbToHsl(Number.parseInt(BEAM_DAMAGE_COLOR.slice(1), 16)
 const SAND_COLOR = '#C4622D';
 const SAND_FILL = rgbaFromHex(SAND_COLOR, 0.22);
 const SAND_HSL = rgbToHsl(Number.parseInt(SAND_COLOR.slice(1), 16));
-
-const tileKey = (tile: Readonly<Coordinate>): string => `${tile[0]},${tile[1]}`;
 
 export interface ColosseumSceneOptions {
   /**
@@ -313,85 +311,28 @@ export class ColosseumSceneCompositor extends SceneCompositor {
     const { sandTiles, beamTiles, beamFiredTiles, dangerTiles, moltenPoolTiles } = simulationState.encounter.state;
     // Painted coldest first so an imminent attack reads over the standing hazards beneath it.
     if (is2D) {
-      this.paintTiles(queue, projection, is2D, sandTiles, SAND_FILL, SAND_HSL, 'sol-sand', 0.006);
+      this.paintOverlayTiles(queue, projection, is2D, sandTiles, SAND_FILL, SAND_HSL, 'sol-sand', 0.006);
       // The modifiers' pools (Volatility III, Reentry) read as the same hazard as Sol's sand.
       if (moltenPoolTiles)
-        this.paintTiles(queue, projection, is2D, moltenPoolTiles, SAND_FILL, SAND_HSL, 'colosseum-pool', 0.006);
-      this.paintTiles(queue, projection, is2D, beamTiles, BEAM_FILL, BEAM_HSL, 'sol-beam', 0.008);
+        this.paintOverlayTiles(queue, projection, is2D, moltenPoolTiles, SAND_FILL, SAND_HSL, 'colosseum-pool', 0.006);
+      this.paintOverlayTiles(queue, projection, is2D, beamTiles, BEAM_FILL, BEAM_HSL, 'sol-beam', 0.008);
     }
     if (debugFlags?.beamDamageTiles) {
-      const fill = BEAM_DAMAGE_FILL;
-      this.paintTiles(queue, projection, is2D, beamFiredTiles, fill, BEAM_DAMAGE_HSL, 'sol-beam-damage', 0.012);
+      this.paintOverlayTiles(
+        queue,
+        projection,
+        is2D,
+        beamFiredTiles,
+        BEAM_DAMAGE_FILL,
+        BEAM_DAMAGE_HSL,
+        'sol-beam-damage',
+        0.012,
+      );
     }
     if (simulationState.mechanicsConfig.solHereditTelegraph !== true) return;
-    this.paintTiles(queue, projection, is2D, dangerTiles, DANGER_FILL, DANGER_HSL, 'sol-danger', 0.01);
-    if (dangerTiles.length > 0) this.outlineTiles(queue, projection, is2D, dangerTiles);
-  }
-
-  private paintTiles(
-    queue: RenderQueue,
-    projection: Projection2D,
-    is2D: boolean,
-    tiles: readonly Readonly<Coordinate>[],
-    fill: ReturnType<typeof rgbaFromHex>,
-    hsl: number,
-    meshKey: string,
-    lift: number,
-  ): void {
-    for (const [x, y] of tiles) {
-      if (is2D) {
-        const points = [
-          [x, y],
-          [x + 1, y],
-          [x + 1, y + 1],
-          [x, y + 1],
-        ].map(([px, py]) => projection.tileToScreen({ x: px, y: py, level: 0 }));
-        if (points.every((point) => point !== null)) {
-          queue.commands.push({ kind: 'poly2d', points, fill, zIndex: Z_LAYERS.GRID + 1 });
-        }
-      } else {
-        this.pushTileMesh3D(queue, x, y, hsl, fill.a, meshKey, lift, Z_LAYERS.GRID + 1);
-      }
+    this.paintOverlayTiles(queue, projection, is2D, dangerTiles, DANGER_FILL, DANGER_HSL, 'sol-danger', 0.01);
+    if (dangerTiles.length > 0) {
+      this.outlineOverlayTiles(queue, projection, is2D, dangerTiles, { ...DANGER_BORDER, hslColor: DANGER_HSL });
     }
-  }
-
-  /** Outlines only the outer boundary of the danger set, so interior tile seams stay quiet. */
-  private outlineTiles(
-    queue: RenderQueue,
-    projection: Projection2D,
-    is2D: boolean,
-    tiles: readonly Readonly<Coordinate>[],
-  ): void {
-    const covered = new Set(tiles.map(tileKey));
-    const edges: [Coordinate, Coordinate][] = [];
-    for (const [x, y] of tiles) {
-      if (!covered.has(tileKey([x, y - 1])))
-        edges.push([
-          [x, y],
-          [x + 1, y],
-        ]);
-      if (!covered.has(tileKey([x, y + 1])))
-        edges.push([
-          [x, y + 1],
-          [x + 1, y + 1],
-        ]);
-      if (!covered.has(tileKey([x - 1, y])))
-        edges.push([
-          [x, y],
-          [x, y + 1],
-        ]);
-      if (!covered.has(tileKey([x + 1, y])))
-        edges.push([
-          [x + 1, y],
-          [x + 1, y + 1],
-        ]);
-    }
-    queue.commands.push(
-      ...this.createJoinedEdgeCommands(edges, is2D ? projection : null, {
-        ...DANGER_BORDER,
-        hslColor: DANGER_HSL,
-        zIndex: Z_LAYERS.GRID + 2,
-      }),
-    );
   }
 }

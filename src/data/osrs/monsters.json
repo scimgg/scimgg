@@ -238,6 +238,320 @@
   },
   {
     "ids": [
+      7550,
+      7553
+    ],
+    "name": "Great Olm (Right claw)",
+    "version": "Right claw (Normal)",
+    "size": 5,
+    "levels": {
+      "hitpoints": 600,
+      "attack": 250,
+      "strength": 250,
+      "defence": 175,
+      "magic": 87,
+      "ranged": 250
+    },
+    "offensive": {
+      "attack": 0,
+      "strength": 0,
+      "magic": 60,
+      "magicDamage": 0,
+      "ranged": 60,
+      "rangedStrength": 0
+    },
+    "defensive": {
+      "stab": 200,
+      "slash": 200,
+      "crush": 200,
+      "magic": 50,
+      "ranged": 0,
+      "rangedLight": 200,
+      "rangedStandard": 200,
+      "rangedHeavy": 200,
+      "flatArmour": 0
+    },
+    "attributes": [
+      "dragon",
+      "xerician"
+    ],
+    "elementalWeakness": {
+      "element": "earth",
+      "percent": 50
+    },
+    "immunities": {
+      "burn": null,
+      "cannon": false,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 0
+    }
+  },
+  {
+    "ids": [
+      7550,
+      7553
+    ],
+    "name": "Great Olm (Right claw)",
+    "version": "Right claw (Challenge Mode)",
+    "size": 5,
+    "levels": {
+      "hitpoints": 600,
+      "attack": 375,
+      "strength": 375,
+      "defence": 262,
+      "magic": 130,
+      "ranged": 375
+    },
+    "offensive": {
+      "attack": 0,
+      "strength": 0,
+      "magic": 60,
+      "magicDamage": 0,
+      "ranged": 60,
+      "rangedStrength": 0
+    },
+    "defensive": {
+      "stab": 200,
+      "slash": 200,
+      "crush": 200,
+      "magic": 50,
+      "ranged": 0,
+      "rangedLight": 200,
+      "rangedStandard": 200,
+      "rangedHeavy": 200,
+      "flatArmour": 0
+    },
+    "attributes": [
+      "dragon",
+      "xerician"
+    ],
+    "elementalWeakness": {
+      "element": "earth",
+      "percent": 50
+    },
+    "immunities": {
+      "burn": null,
+      "cannon": false,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 0
+    }
+  },
+  {
+    "ids": [
+      7551,
+      7554
+    ],
+    "name": "Great Olm",
+    "version": "Head (Challenge Mode)",
+    "size": 5,
+    "levels": {
+      "hitpoints": 800,
+      "attack": 375,
+      "strength": 375,
+      "defence": 225,
+      "magic": 375,
+      "ranged": 375
+    },
+    "offensive": {
+      "attack": 0,
+      "strength": 0,
+      "magic": 60,
+      "magicDamage": 0,
+      "ranged": 60,
+      "rangedStrength": 0
+    },
+    "defensive": {
+      "stab": 200,
+      "slash": 200,
+      "crush": 200,
+      "magic": 200,
+      "ranged": 0,
+      "rangedLight": 50,
+      "rangedStandard": 50,
+      "rangedHeavy": 50,
+      "flatArmour": 0
+    },
+    "attributes": [
+      "dragon",
+      "xerician"
+    ],
+    "elementalWeakness": {
+      "element": "earth",
+      "percent": 50
+    },
+    "attackSpeed": 4,
+    "immunities": {
+      "burn": null,
+      "cannon": false,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 0
+    }
+  },
+  {
+    "ids": [
+      7551,
+      7554
+    ],
+    "name": "Great Olm",
+    "version": "Head (Normal)",
+    "size": 5,
+    "levels": {
+      "hitpoints": 800,
+      "attack": 250,
+      "strength": 250,
+      "defence": 150,
+      "magic": 250,
+      "ranged": 250
+    },
+    "offensive": {
+      "attack": 0,
+      "strength": 0,
+      "magic": 60,
+      "magicDamage": 0,
+      "ranged": 60,
+      "rangedStrength": 0
+    },
+    "defensive": {
+      "stab": 200,
+      "slash": 200,
+      "crush": 200,
+      "magic": 200,
+      "ranged": 0,
+      "rangedLight": 50,
+      "rangedStandard": 50,
+      "rangedHeavy": 50,
+      "flatArmour": 0
+    },
+    "attributes": [
+      "dragon",
+      "xerician"
+    ],
+    "elementalWeakness": {
+      "element": "earth",
+      "percent": 50
+    },
+    "attackSpeed": 4,
+    "immunities": {
+      "burn": null,
+      "cannon": false,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 0
+    }
+  },
+  {
+    "ids": [
+      7552,
+      7555
+    ],
+    "name": "Great Olm (Left claw)",
+    "version": "Left claw (Normal)",
+    "size": 5,
+    "levels": {
+      "hitpoints": 600,
+      "attack": 250,
+      "strength": 250,
+      "defence": 175,
+      "magic": 175,
+      "ranged": 250
+    },
+    "offensive": {
+      "attack": 0,
+      "strength": 0,
+      "magic": 60,
+      "magicDamage": 0,
+      "ranged": 60,
+      "rangedStrength": 0
+    },
+    "defensive": {
+      "stab": 50,
+      "slash": 50,
+      "crush": 50,
+      "magic": 200,
+      "ranged": 0,
+      "rangedLight": 200,
+      "rangedStandard": 200,
+      "rangedHeavy": 200,
+      "flatArmour": 0
+    },
+    "attributes": [
+      "dragon",
+      "xerician"
+    ],
+    "elementalWeakness": {
+      "element": "earth",
+      "percent": 50
+    },
+    "immunities": {
+      "burn": null,
+      "cannon": false,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 0
+    }
+  },
+  {
+    "ids": [
+      7552,
+      7555
+    ],
+    "name": "Great Olm (Left claw)",
+    "version": "Left claw (Challenge Mode)",
+    "size": 5,
+    "levels": {
+      "hitpoints": 600,
+      "attack": 375,
+      "strength": 375,
+      "defence": 262,
+      "magic": 262,
+      "ranged": 375
+    },
+    "offensive": {
+      "attack": 0,
+      "strength": 0,
+      "magic": 60,
+      "magicDamage": 0,
+      "ranged": 60,
+      "rangedStrength": 0
+    },
+    "defensive": {
+      "stab": 50,
+      "slash": 50,
+      "crush": 50,
+      "magic": 200,
+      "ranged": 0,
+      "rangedLight": 200,
+      "rangedStandard": 200,
+      "rangedHeavy": 200,
+      "flatArmour": 0
+    },
+    "attributes": [
+      "dragon",
+      "xerician"
+    ],
+    "elementalWeakness": {
+      "element": "earth",
+      "percent": 50
+    },
+    "immunities": {
+      "burn": null,
+      "cannon": false,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 0
+    }
+  },
+  {
+    "ids": [
       7691
     ],
     "name": "Jal-Nib",
@@ -1109,6 +1423,106 @@
   },
   {
     "ids": [
+      12223,
+      12426
+    ],
+    "name": "Vardorvis",
+    "version": "Awakened",
+    "size": 2,
+    "levels": {
+      "hitpoints": 1400,
+      "attack": 420,
+      "strength": 0,
+      "defence": 0,
+      "magic": 215,
+      "ranged": 0
+    },
+    "offensive": {
+      "attack": 190,
+      "strength": 10,
+      "magic": 0,
+      "magicDamage": 0,
+      "ranged": 0,
+      "rangedStrength": 0
+    },
+    "defensive": {
+      "stab": 215,
+      "slash": 65,
+      "crush": 85,
+      "magic": 580,
+      "ranged": 0,
+      "rangedLight": 580,
+      "rangedStandard": 580,
+      "rangedHeavy": 580,
+      "flatArmour": 0
+    },
+    "attributes": [],
+    "elementalWeakness": {
+      "element": "fire",
+      "percent": 35
+    },
+    "attackSpeed": 5,
+    "immunities": {
+      "burn": null,
+      "cannon": false,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 0
+    }
+  },
+  {
+    "ids": [
+      12223,
+      12426
+    ],
+    "name": "Vardorvis",
+    "version": "Post-quest",
+    "size": 2,
+    "levels": {
+      "hitpoints": 700,
+      "attack": 280,
+      "strength": 0,
+      "defence": 0,
+      "magic": 215,
+      "ranged": 0
+    },
+    "offensive": {
+      "attack": 190,
+      "strength": 10,
+      "magic": 0,
+      "magicDamage": 0,
+      "ranged": 0,
+      "rangedStrength": 0
+    },
+    "defensive": {
+      "stab": 215,
+      "slash": 65,
+      "crush": 85,
+      "magic": 580,
+      "ranged": 0,
+      "rangedLight": 580,
+      "rangedStandard": 580,
+      "rangedHeavy": 580,
+      "flatArmour": 0
+    },
+    "attributes": [],
+    "elementalWeakness": {
+      "element": "fire",
+      "percent": 35
+    },
+    "attackSpeed": 5,
+    "immunities": {
+      "burn": null,
+      "cannon": false,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 0
+    }
+  },
+  {
+    "ids": [
       12810
     ],
     "name": "Jaguar warrior",
@@ -1783,106 +2197,6 @@
       "thrall": false,
       "poison": 0,
       "venom": 0,
-      "freeze": 0
-    }
-  },
-  {
-    "ids": [
-      12223,
-      12426
-    ],
-    "name": "Vardorvis",
-    "version": "Awakened",
-    "size": 2,
-    "levels": {
-      "hitpoints": 1400,
-      "attack": 420,
-      "strength": 0,
-      "defence": 0,
-      "magic": 215,
-      "ranged": 0
-    },
-    "offensive": {
-      "attack": 190,
-      "strength": 10,
-      "magic": 0,
-      "magicDamage": 0,
-      "ranged": 0,
-      "rangedStrength": 0
-    },
-    "defensive": {
-      "stab": 215,
-      "slash": 65,
-      "crush": 85,
-      "magic": 580,
-      "ranged": 0,
-      "rangedLight": 580,
-      "rangedStandard": 580,
-      "rangedHeavy": 580,
-      "flatArmour": 0
-    },
-    "attributes": [],
-    "elementalWeakness": {
-      "element": "fire",
-      "percent": 35
-    },
-    "attackSpeed": 5,
-    "immunities": {
-      "burn": null,
-      "cannon": false,
-      "thrall": false,
-      "poison": 100,
-      "venom": 100,
-      "freeze": 0
-    }
-  },
-  {
-    "ids": [
-      12223,
-      12426
-    ],
-    "name": "Vardorvis",
-    "version": "Post-quest",
-    "size": 2,
-    "levels": {
-      "hitpoints": 700,
-      "attack": 280,
-      "strength": 0,
-      "defence": 0,
-      "magic": 215,
-      "ranged": 0
-    },
-    "offensive": {
-      "attack": 190,
-      "strength": 10,
-      "magic": 0,
-      "magicDamage": 0,
-      "ranged": 0,
-      "rangedStrength": 0
-    },
-    "defensive": {
-      "stab": 215,
-      "slash": 65,
-      "crush": 85,
-      "magic": 580,
-      "ranged": 0,
-      "rangedLight": 580,
-      "rangedStandard": 580,
-      "rangedHeavy": 580,
-      "flatArmour": 0
-    },
-    "attributes": [],
-    "elementalWeakness": {
-      "element": "fire",
-      "percent": 35
-    },
-    "attackSpeed": 5,
-    "immunities": {
-      "burn": null,
-      "cannon": false,
-      "thrall": false,
-      "poison": 100,
-      "venom": 100,
       "freeze": 0
     }
   }

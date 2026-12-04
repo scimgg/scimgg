@@ -562,7 +562,7 @@ function resolveFrameIndex(object: CachedSceneObject, interpolatedTick: number):
   return resolveSeqFrameIndex(seqType, object.frameCommands.length, elapsedClientTicks);
 }
 
-function resolveSeqFrameIndex(
+export function resolveSeqFrameIndex(
   seqType: Pick<SeqType, 'frameLengths' | 'frameStep'>,
   frameCount: number,
   elapsedTicks: number,

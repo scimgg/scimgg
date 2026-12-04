@@ -1,4 +1,5 @@
 import type { DukeState, DukeVisuals } from '../../encounters/duke/snapshot';
+import type { GreatOlmPublicState, GreatOlmVisuals } from '../../encounters/greatOlm/snapshot';
 import type { InfernoPublicState, InfernoVisuals } from '../../encounters/inferno/snapshot';
 import type { SolHereditPublicState, SolHereditVisuals } from '../../encounters/solHeredit/snapshot';
 import type { VardorvisState, VardorvisVisuals } from '../../encounters/vardorvis/snapshot';
@@ -50,6 +51,11 @@ export type EncounterSnapshot =
       readonly kind: 'vardorvis';
       readonly state: VardorvisState;
       readonly visuals: VardorvisVisuals;
+    }
+  | {
+      readonly kind: 'great_olm';
+      readonly state: GreatOlmPublicState;
+      readonly visuals: GreatOlmVisuals;
     };
 
 /** The lobby is a walkable scene with no fight state. */
@@ -61,6 +67,7 @@ export type ZukSnapshot = Extract<EncounterSnapshot, { kind: 'zuk' }>;
 export type SolHereditSnapshot = Extract<EncounterSnapshot, { kind: 'sol_heredit' }>;
 export type InfernoSnapshot = Extract<EncounterSnapshot, { kind: 'inferno' }>;
 export type ZulrahSnapshot = Extract<EncounterSnapshot, { kind: 'zulrah' }>;
+export type GreatOlmSnapshot = Extract<EncounterSnapshot, { kind: 'great_olm' }>;
 
 const YAMA_KINDS: ReadonlySet<string> = new Set<YamaEncounterKind>([
   'yama_p3',
@@ -95,6 +102,10 @@ export function isSolHereditSnapshot(snapshot: EncounterSnapshot): snapshot is S
 
 export function isInfernoSnapshot(snapshot: EncounterSnapshot): snapshot is InfernoSnapshot {
   return snapshot.kind === 'inferno';
+}
+
+export function isGreatOlmSnapshot(snapshot: EncounterSnapshot): snapshot is GreatOlmSnapshot {
+  return snapshot.kind === 'great_olm';
 }
 
 export interface EncounterSnapshotContext {

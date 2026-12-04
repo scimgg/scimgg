@@ -154,6 +154,11 @@ export interface NpcActor<State extends object = object> extends ActorBase {
    * Jal-MejJak's first engagement, Zulrah surfacing or sinking). See {@link canInitiateAttackOnNpc}.
    */
   attackBlockedUntilTick?: TickNumber;
+  /**
+   * The game message the player gets when {@link attackBlockedUntilTick} drops their attack on this
+   * NPC (Great Olm's clenched Left Claw). Absent: the attack is dropped silently.
+   */
+  attackBlockedMessage?: string;
   debuffs?: NpcDebuffs;
   burnStacks?: NpcBurnStack[];
   /**

@@ -63,7 +63,7 @@ const YAMA_VARIANT_KINDS = [
 ] as const;
 
 /** Every kind that owns a descriptor, i.e. is selectable in the picker in its own right. */
-const BASE_KINDS = ['yama_p3', 'lobby', 'sol_heredit', 'inferno', 'duke', 'zulrah', 'vardorvis'] as const;
+const BASE_KINDS = ['yama_p3', 'lobby', 'sol_heredit', 'inferno', 'duke', 'zulrah', 'vardorvis', 'great_olm'] as const;
 const BETA_ENCOUNTERS = [{ kind: 'sol_heredit', displayName: 'Fortis Colosseum', actorId: 'lobby-npc-2' }] as const;
 
 describe('encounter registration invariants', () => {
@@ -112,7 +112,7 @@ describe('encounter registration invariants', () => {
     const beta = ENCOUNTER_CORE_MODULES.flatMap((module) =>
       module.descriptor.isWorkInProgress ? [module.kind] : [],
     ).sort();
-    expect(beta).toEqual(['duke', 'sol_heredit', 'vardorvis', 'zulrah']);
+    expect(beta).toEqual(['duke', 'great_olm', 'sol_heredit', 'vardorvis', 'zulrah']);
     for (const variant of encounterRegistry.getDescriptor(YAMA_BASE_KIND)?.variants ?? []) {
       expect(variant.isWorkInProgress, variant.encounterKind).toBeUndefined();
     }
@@ -140,6 +140,32 @@ describe('encounter registration invariants', () => {
     const presentation = encounterPresentationModuleForKind('inferno')?.presentation;
     for (const copy of [
       encounterRegistry.getDescriptor('inferno')?.description,
+      presentation?.blurb,
+      presentation?.tagline,
+    ]) {
+      expect(copy, String(copy)).toBeTruthy();
+      expect(copy, String(copy)).not.toMatch(/evidence|incomplete|capture|packet|provisional|bug/i);
+    }
+  });
+
+  it('registers Great Olm as a beta encounter routed at /olm', () => {
+    expect(ENCOUNTER_CATALOG.find((entry) => entry.kind === 'great_olm')).toMatchObject({
+      registered: true,
+      slug: 'olm',
+    });
+    expect(encounterRegistry.getDescriptor('great_olm')).toMatchObject({
+      displayName: 'Great Olm',
+      credits: { authors: [{ name: 'Gorzoid', github: 'Gorzoid' }] },
+      isWorkInProgress: true,
+      loadsMapLocs: true,
+      playerStart: [32, 38],
+      collision: { mode: 'custom' },
+      victory: { narrative: 'GREAT OLM DEFEATED' },
+    });
+    expect(SLUG_TO_KIND.get('olm')).toBe('great_olm');
+    const presentation = encounterPresentationModuleForKind('great_olm')?.presentation;
+    for (const copy of [
+      encounterRegistry.getDescriptor('great_olm')?.description,
       presentation?.blurb,
       presentation?.tagline,
     ]) {
@@ -372,6 +398,9 @@ describe('encounter registration invariants', () => {
       });
     for (const wave of ['12', 'x', '0', '13'])
       expect(encounterDefaultCamera('sol_heredit', { colosseumStartWave: wave })).toEqual(solView);
+    // Great Olm defaults to facing the East wall (yaw 270) and flips to West (yaw 90) when olmSide is 'west'.
+    expect(encounterDefaultCamera('great_olm')).toEqual({ yaw: 270, pitch: -52, zoom: 220 });
+    expect(encounterDefaultCamera('great_olm', { olmSide: 'west' })).toEqual({ yaw: 90, pitch: -52, zoom: 220 });
     expect(encounterDefaultCamera('unknown_encounter')).toEqual(FALLBACK_ENCOUNTER_CAMERA);
   });
 
@@ -431,7 +460,7 @@ describe('encounter registration invariants', () => {
   it('offers every playable encounter a wiki page, and every stated contract its terms', () => {
     // A missing wikiUrl is silent: the panel simply renders no link, so the invariant is
     // asserted here rather than discovered when a player looks for the page and finds nothing.
-    for (const kind of ['yama_p3', 'inferno']) {
+    for (const kind of ['yama_p3', 'inferno', 'great_olm']) {
       const url = encounterPresentationModuleForKind(kind)?.presentation?.wikiUrl;
       expect(url, `encounter '${kind}' has no wiki page`).toMatch(/^https:\/\/oldschool\.runescape\.wiki\/w\//);
     }
@@ -565,6 +594,7 @@ describe('encounter catalog invariants', () => {
         ['awakened-duke', 'duke'],
         ['zulrah', 'zulrah'],
         ['awakened-vardorvis', 'vardorvis'],
+        ['olm', 'great_olm'],
       ]),
     );
   });
@@ -693,7 +723,7 @@ describe('encounter catalog invariants', () => {
       expect(pitch, module.kind).toBeLessThanOrEqual(0);
       expect(span, module.kind).toBeGreaterThan(0);
     }
-    expect(portrayed.sort()).toEqual(['duke', 'inferno', 'sol_heredit', 'vardorvis', 'yama_p3', 'zulrah']);
+    expect(portrayed.sort()).toEqual(['duke', 'great_olm', 'inferno', 'sol_heredit', 'vardorvis', 'yama_p3', 'zulrah']);
   });
 
   it('collects every npc clip a render config declares', () => {

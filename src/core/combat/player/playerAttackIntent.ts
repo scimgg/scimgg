@@ -1,5 +1,5 @@
 import type { ActorBase } from '../../actors/ActorBase';
-import { canInitiateAttackOnNpc } from '../../actors/NpcActor';
+import { canInitiateAttackOnNpc, isNpcTargetable, type NpcActor } from '../../actors/NpcActor';
 import type { PlayerActor } from '../../actors/PlayerActor';
 import type { ActorId } from '../../actors/types';
 import { canReceiveKillTickSpell, canReceiveNewAttack } from '../../npcDeath';
@@ -34,6 +34,15 @@ export function registerPlayerAttackIntent(player: PlayerActor, world: WorldStat
   if (target) player.lastAttackTarget = target.id;
   player.attackInteractionActive = intent.targetId !== null;
   player.manualCastSpell = intent.targetId === null ? null : intent.manualCastSpell;
+}
+
+/**
+ * The message for an attack `target` drops at `tick` because of its attack block
+ * (`NpcActor.attackBlockedMessage`); none when it is not blocked, or is out of reach altogether.
+ */
+export function playerAttackRefusalMessage(target: NpcActor, tick: number): string | undefined {
+  if (!isNpcTargetable(target, tick) || canInitiateAttackOnNpc(target, tick)) return undefined;
+  return target.attackBlockedMessage;
 }
 
 export function cancelBlockedPlayerAttack(player: PlayerActor, world: WorldState): boolean {

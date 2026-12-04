@@ -111,6 +111,7 @@ import {
   cancelBlockedPlayerAttack,
   canPlayerStartAttackOn,
   clearPlayerAttackIntent,
+  playerAttackRefusalMessage,
   registerPlayerAttackIntent,
 } from './combat/player/playerAttackIntent';
 import { tickSoulreaperDecay } from './combat/player/soulreaper';
@@ -1564,7 +1565,8 @@ export class SimulationEngine {
 
     this.processPlayerQueueBand();
     this.processPlayerTimerBand(nextTick, previousTick, specEnergyAtTickStart);
-    cancelBlockedPlayerAttack(player, this.worldState);
+    const attackTargetBeforeBlock = player.attackTarget;
+    if (cancelBlockedPlayerAttack(player, this.worldState)) this.emitAttackRefusal(attackTargetBeforeBlock);
 
     // A stun applied since the tick started (a hazard, an NPC turn, a hit from the player's queue)
     // already blocks this tick's walk and attack, because all of those act before the player does.
@@ -3001,6 +3003,17 @@ export class SimulationEngine {
     const player = this.player();
     player.pendingNpcInteraction = undefined;
     registerPlayerAttackIntent(player, this.worldState, { targetId, manualCastSpell: null });
+    if (targetId !== null && player.attackTarget === null) this.emitAttackRefusal(targetId);
+  }
+
+  /**
+   * The chat line for an attack an attack-blocked NPC just dropped, if it has one
+   * (`NpcActor.attackBlockedMessage`). The attack itself is already gone: no swing, roll or hit.
+   */
+  private emitAttackRefusal(targetId: ActorId | null): void {
+    const target = targetId === null ? null : this.worldState.getNpc(targetId);
+    const text = target ? playerAttackRefusalMessage(target, this.worldState.tick) : undefined;
+    if (text !== undefined) this.tickEvents.emit({ type: 'game_message', kind: 'game', segments: [{ text }] });
   }
 
   private queueAttackTarget(targetId: ActorId | null, manualCastSpell: string | null = null): void {
@@ -3186,6 +3199,7 @@ export class SimulationEngine {
           break;
         case 'attack_target':
           registerPlayerAttackIntent(player, this.worldState, op);
+          if (op.targetId !== null && player.attackTarget === null) this.emitAttackRefusal(op.targetId);
           // A new walk/attack click replaces whatever the player was walking to take.
           player.pendingItemPickup = null;
           player.pendingNpcInteraction = undefined;

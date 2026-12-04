@@ -556,6 +556,234 @@ const COLOSSEUM: TilePackPreset = {
 
 const COLOSSEUM_PRESETS: TilePackPreset[] = [COLOSSEUM];
 
+// The Great Olm packs use region-local coordinates (12889, map square 50_89, the Olm room), which
+// are the simulator's tiles. Its floor is x 28-37, y 35-52; each wall's long-range alcove, (27, 40)
+// west and (38, 48) east, is walkable only while Olm is on the opposite wall.
+
+// The RuneLite Tile Packs plugin's Chambers of Xeric Olm packs (BSD-2-Clause, attributed in
+// scripts/vendoredNotices.ts), each covering both walls. Tiles, labels and colors are as published
+// at https://github.com/TrevorMDev/tile-packs/blob/3f3f87c7d7b96e20cec644294314d732fdb01b77/src/main/resources/com/tilepacks/tilePacks.jsonc
+// They keep the authors' colors, which are what the linked videos show, rather than `C`. Every
+// border is visible, so no pack states a fill. Its "CoX crabs" pack (id 5) is a different room and
+// is not carried.
+
+/**
+ * "CoX Olm Standard", pack id 6: the 3:0 mage hand and 4:1 melee hand tiles on both walls, with no
+ * labels and no link. Its colors are serialized Java colors (`{"value":-1,"falpha":0}`): `value` is
+ * the ARGB int, so -1 is opaque white and -16777216 opaque black, which marks each wall's thumb
+ * tile. `falpha` is unused for a color built from an int.
+ */
+const OLM_RUNELITE_STANDARD: TilePackPreset = {
+  id: 'great_olm_runelite_standard',
+  name: 'Standard',
+  description: '3:0 mage hand and 4:1 melee hand tiles on both walls, the thumb tiles in black (RuneLite Tile Packs)',
+  encounterKind: 'great_olm',
+  link: 'https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm',
+  // On by default: it is the standard method the default loadout plays, and it covers both walls.
+  defaultActive: true,
+  markers: [
+    rl(37, 43, '#FFFFFFFF'),
+    rl(37, 45, '#FFFFFFFF'),
+    rl(28, 45, '#FFFFFFFF'),
+    rl(28, 43, '#FFFFFFFF'),
+    rl(37, 38, '#FFFFFFFF'),
+    rl(28, 38, '#FFFFFFFF'),
+    rl(37, 41, '#FF000000'),
+    rl(37, 50, '#FFFFFFFF'),
+    rl(28, 47, '#FF000000'),
+    rl(28, 50, '#FFFFFFFF'),
+  ],
+};
+
+/** "CoX Olm 4:1 melee", pack id 33. */
+const OLM_RUNELITE_4_1_MELEE: TilePackPreset = {
+  id: 'great_olm_runelite_4_1_melee',
+  name: '4:1 Melee',
+  description: 'Numbered 4:1 melee hand route on both walls, with the flame skip tiles (RuneLite Tile Packs)',
+  encounterKind: 'great_olm',
+  link: 'https://www.youtube.com/watch?v=MbxjaO6JX9Y',
+  markers: [
+    rl(37, 50, '#FFFFFFFF', '6. Mage Side'),
+    rl(28, 38, '#FFFFFFFF', '6. Mage Side'),
+    rl(28, 43, '#FF2DE3FF', '1 Mid Skip '),
+    rl(28, 47, '#FF2DE3FF', '2 Thumb'),
+    rl(28, 50, '#FF2DE3FF', '3 Right Side'),
+    rl(37, 45, '#FF00DDFF', '1 Mid Skip'),
+    rl(37, 41, '#FF00DDFF', '2 Thumb'),
+    rl(37, 38, '#FF00DDFF', '3 Right Side'),
+    rl(29, 51, '#FFFF0404', 'Flame Skip (4:1)'),
+    rl(36, 36, '#FFFF0404', 'Flame Skip (4:1)'),
+  ],
+};
+
+/** "CoX Olm 3 tick mage(old)", pack id 87. */
+const OLM_RUNELITE_3_TICK_MAGE_OLD: TilePackPreset = {
+  id: 'great_olm_runelite_3_tick_mage_old',
+  name: '3 Tick Mage (Old)',
+  description: 'Numbered 3-tick mage hand cycle on both walls, the older version (RuneLite Tile Packs)',
+  encounterKind: 'great_olm',
+  link: 'https://www.youtube.com/watch?v=pKG7ExkAV3Y',
+  markers: [
+    rl(31, 38, '#FF26F3FF', '1'),
+    rl(34, 50, '#FF26F3FF', '1a'),
+    rl(34, 48, '#FF26F3FF', '4a'),
+    rl(35, 45, '#FF26F3FF', '2a'),
+    rl(34, 46, '#FF26F3FF', '3a'),
+    rl(31, 39, '#FF26F3FF', '5a'),
+    rl(30, 39, '#FF26F3FF', '2a'),
+    rl(31, 41, '#FF26F3FF', '4a'),
+    rl(31, 45, '#FF26F3FF', '3a'),
+  ],
+};
+
+/** "CoX Olm 3 tick mage", pack id 92. */
+const OLM_RUNELITE_3_TICK_MAGE: TilePackPreset = {
+  id: 'great_olm_runelite_3_tick_mage',
+  name: '3 Tick Mage',
+  description: 'Numbered 3-tick mage hand cycle on both walls (RuneLite Tile Packs)',
+  encounterKind: 'great_olm',
+  link: 'https://www.youtube.com/watch?v=uzuZ7vd7rPY',
+  markers: [
+    rl(30, 38, '#88000AFF', '1'),
+    rl(31, 39, '#88000AFF', '4'),
+    rl(31, 41, '#88000AFF', '3'),
+    rl(31, 45, '#88000AFF', '2'),
+    rl(32, 42, '#88000AFF'),
+    rl(34, 43, '#88000AFF', '2'),
+    rl(33, 46, '#88000AFF'),
+    rl(34, 47, '#88000AFF', '3'),
+    rl(34, 49, '#88000AFF', '4'),
+    rl(35, 50, '#88000AFF', '1'),
+  ],
+};
+
+/**
+ * "CoX Olm 5 tick mage", pack id 88: the 5-tick (Tumeken's shadow) mage hand cycle on both walls.
+ * Its two alcove tiles are each walkable only with Olm on the opposite wall: (27, 40) with Olm
+ * east and (38, 48) with Olm west.
+ */
+const OLM_RUNELITE_5_TICK_MAGE: TilePackPreset = {
+  id: 'great_olm_runelite_5_tick_mage',
+  name: '5 Tick Mage',
+  description: '5-tick mage hand cycle on both walls, with the long-range alcove tiles (RuneLite Tile Packs)',
+  encounterKind: 'great_olm',
+  link: 'https://www.youtube.com/watch?v=oY2DerlrdsE',
+  markers: [
+    rl(30, 39, '#FF0114FF', '1'),
+    rl(33, 50, '#FF0114FF'),
+    rl(35, 49, '#FF0114FF', '1'),
+    rl(35, 47, '#FF0114FF', '2'),
+    rl(35, 45, '#FF0114FF', '3'),
+    rl(27, 40, '#FF0114FF', 'LR - 2 - PULL - 3 - 1'),
+    rl(38, 48, '#FF0114FF', '1 - LR - TANK'),
+    rl(31, 38, '#FF0114FF', 'LR'),
+  ],
+};
+
+/** "CoX Olm 5:1 4 tick head", pack id 93. */
+const OLM_RUNELITE_5_1_HEAD: TilePackPreset = {
+  id: 'great_olm_runelite_5_1_head',
+  name: '5:1 4 Tick Head',
+  description: 'Numbered 5:1 head phase cycle for a 4-tick weapon on both walls (RuneLite Tile Packs)',
+  encounterKind: 'great_olm',
+  link: 'https://www.youtube.com/watch?v=I6XXj3Pk1Ww',
+  markers: [
+    rl(37, 50, '#8800FF13', 's'),
+    rl(28, 50, '#8800FF13', 's'),
+    rl(35, 49, '#8800FF13', '1'),
+    rl(30, 49, '#8800FF13', '1'),
+    rl(31, 44, '#8800FF13', '4'),
+    rl(34, 44, '#8800FF13', '4'),
+    rl(35, 43, '#8800FF13', '2'),
+    rl(30, 43, '#8800FF13', '2'),
+    rl(31, 38, '#8800FF13', '3'),
+    rl(34, 38, '#8800FF13', '3'),
+    rl(30, 48, '#8800FF13', '5'),
+    rl(35, 48, '#8800FF13', '5'),
+  ],
+};
+
+/**
+ * Great Olm solo cycle markers authored for this simulator, one wall each (`+X` east, `+Y` north;
+ * center row `y = 44`), following the solo 3:0 mage, 4:1 melee and 12:0/8:1 Tumeken's shadow
+ * methods of https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm. The
+ * standard packs are the RuneLite Standard pack's tiles for one wall, labeled; the shadow packs are
+ * tiles of its 5 Tick Mage pack.
+ */
+const OLM_STANDARD_EAST: TilePackPreset = {
+  id: 'great_olm_standard_east',
+  name: 'Solo Standard (East)',
+  description: '3:0 Mage hand and 4:1 Melee hand cycle markers for East-side Olm',
+  encounterKind: 'great_olm',
+  link: 'https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm',
+  markers: [
+    rl(37, 50, C.SAFE, 'Mage Far'),
+    rl(37, 45, C.CYCLE, 'Mage Mid / Turn'),
+    rl(37, 43, C.SAFE, 'Mage Back'),
+    rl(37, 41, C.DANGER, 'Thumb'),
+    rl(37, 38, C.DANGER, 'Pinky'),
+  ],
+};
+
+const OLM_STANDARD_WEST: TilePackPreset = {
+  id: 'great_olm_standard_west',
+  name: 'Solo Standard (West)',
+  description: '3:0 Mage hand and 4:1 Melee hand cycle markers for West-side Olm',
+  encounterKind: 'great_olm',
+  link: 'https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm',
+  markers: [
+    rl(28, 38, C.SAFE, 'Mage Far'),
+    rl(28, 43, C.CYCLE, 'Mage Mid / Turn'),
+    rl(28, 45, C.SAFE, 'Mage Back'),
+    rl(28, 47, C.DANGER, 'Thumb'),
+    rl(28, 50, C.DANGER, 'Pinky'),
+  ],
+};
+
+const OLM_SHADOW_12_0_EAST: TilePackPreset = {
+  id: 'great_olm_shadow_12_0_east',
+  name: '12:0 Shadow (East)',
+  description: "Tumeken's shadow 12:0 Mage-hand cycle using the West alcove (27, 40)",
+  encounterKind: 'great_olm',
+  link: 'https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm',
+  markers: [
+    rl(37, 50, C.WAVE, 'Mage Far'),
+    rl(37, 45, C.WAVE, 'Mage Mid'),
+    rl(27, 40, C.SAFE, 'LR-PULL'),
+    rl(30, 39, C.WAVE, '1'),
+    rl(31, 38, C.SAFE, 'LR'),
+  ],
+};
+
+const OLM_SHADOW_8_1_WEST: TilePackPreset = {
+  id: 'great_olm_shadow_8_1_west',
+  name: '8:1 Shadow (West)',
+  description: "Tumeken's shadow 8:1 Mage-hand cycle using the East alcove (38, 48)",
+  encounterKind: 'great_olm',
+  link: 'https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm',
+  markers: [
+    rl(28, 38, C.WAVE, 'Mage Far'),
+    rl(28, 43, C.WAVE, 'Mage Mid'),
+    rl(38, 48, C.SAFE, 'LR-TANK'),
+    rl(33, 50, C.CYCLE, 'Turn'),
+    rl(35, 49, C.WAVE, '1'),
+    rl(35, 47, C.WAVE, '2'),
+    rl(35, 45, C.WAVE, '3'),
+  ],
+};
+
+const OLM_PRESETS: TilePackPreset[] = [
+  OLM_RUNELITE_STANDARD,
+  OLM_RUNELITE_4_1_MELEE,
+  OLM_RUNELITE_3_TICK_MAGE,
+  OLM_RUNELITE_3_TICK_MAGE_OLD,
+  OLM_RUNELITE_5_TICK_MAGE,
+  OLM_RUNELITE_5_1_HEAD,
+  OLM_STANDARD_EAST,
+  OLM_STANDARD_WEST,
+  OLM_SHADOW_12_0_EAST,
+  OLM_SHADOW_8_1_WEST,
+];
 const PRESETS_BY_ENCOUNTER = new Map<string, TilePackPreset[]>();
 
 function registerPresets(presets: TilePackPreset[]): void {
@@ -572,6 +800,7 @@ registerPresets(YAMA_P3_PRESETS);
 registerPresets(ZUK_PRESETS);
 registerPresets([DUKE_TILES]);
 registerPresets(COLOSSEUM_PRESETS);
+registerPresets(OLM_PRESETS);
 
 /**
  * A variant kind answers with its parent's packs: Yama's contracts are the same arena and the

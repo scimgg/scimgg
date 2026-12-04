@@ -196,6 +196,24 @@ export interface AnimatedLocMeshData {
   seqType: SeqType;
 }
 
+/** Posed vertex/index geometry for one animated sub-model of a LOC (in OSRS model space). */
+export interface AnimatedLocPartPoseFrame {
+  readonly verticesX: Int32Array;
+  readonly verticesY: Int32Array;
+  readonly verticesZ: Int32Array;
+  readonly verticesCount: number;
+  readonly indices1: Int32Array;
+  readonly indices2: Int32Array;
+  readonly indices3: Int32Array;
+  readonly faceCount: number;
+  readonly faceColors3: Int32Array;
+}
+
+export interface AnimatedLocPartPoseFrames {
+  readonly frames: readonly AnimatedLocPartPoseFrame[];
+  readonly seqType?: SeqType;
+}
+
 export class LocModelLoader {
   private locTypeLoader: LocTypeLoader;
   private modelLoader: ModelLoader;
@@ -268,7 +286,17 @@ export class LocModelLoader {
     return model;
   }
 
-  getLocModelData(locType: LocType, type: LocModelType, rotation: number): ModelData | undefined {
+  /**
+   * `subModelIndex` selects one model id from the type's model list instead of merging them all;
+   * that single sub-model still gets this loc's mirror, recolor, retexture, rotation, resize and
+   * offset.
+   */
+  getLocModelData(
+    locType: LocType,
+    type: LocModelType,
+    rotation: number,
+    subModelIndex?: number,
+  ): ModelData | undefined {
     let modelIds: number[] | undefined;
     const isMirrored = locType.isRotated || (type === LocModelType.WALL_CORNER && rotation > 3);
 
@@ -293,6 +321,11 @@ export class LocModelLoader {
         return undefined;
       }
       modelIds = locType.models[index];
+    }
+
+    if (subModelIndex !== undefined && modelIds) {
+      const modelId = modelIds[subModelIndex];
+      modelIds = modelId === undefined ? undefined : [modelId];
     }
 
     if (!modelIds || modelIds.length === 0) {
@@ -434,7 +467,77 @@ export class LocModelLoader {
       return undefined;
     }
 
-    const baseModelData = this.getLocModelData(locType, type, rotation);
+    const ambient = locType.ambient + 64;
+    const contrast = locType.contrast + 768;
+    const frames = this.poseLocModelFrames(locId, locType, type, rotation, undefined, seqType, (model) => {
+      const litColors = model.computeLitColors(ambient, contrast, -50, -10, -50);
+      return locModelDataToMesh(model, litColors, this.resolveTextureLayer, ANIMATED_FRAME_MESH);
+    });
+    return frames ? { frames, seqType } : undefined;
+  }
+
+  /**
+   * Loads posed vertex/index frames for a single sub-model (`modelIndex`) of a `NORMAL` LOC without
+   * merging its static scenery sub-models (such as the cave wall around Great Olm's animated head).
+   * The frames come from the same posing as `loadAnimatedLocMeshFrames`, so clicks follow the drawn model.
+   */
+  loadAnimatedLocPartPoseFrames(
+    locId: number,
+    modelIndex: number,
+    rotation: number,
+    seqId: number,
+  ): AnimatedLocPartPoseFrames | undefined {
+    const locType = this.loadLocType(locId);
+    if (!locType) {
+      return undefined;
+    }
+
+    const seqType = seqId >= 0 ? this.loadSeqType(seqId) : undefined;
+    const ambient = locType.ambient + 64;
+    const contrast = locType.contrast + 768;
+    const frames = this.poseLocModelFrames(
+      locId,
+      locType,
+      LocModelType.NORMAL,
+      rotation,
+      modelIndex,
+      seqType,
+      (model): AnimatedLocPartPoseFrame => {
+        const litColors = model.computeLitColors(ambient, contrast, -50, -10, -50);
+        return {
+          verticesX: new Int32Array(model.verticesX),
+          verticesY: new Int32Array(model.verticesY),
+          verticesZ: new Int32Array(model.verticesZ),
+          verticesCount: model.verticesCount,
+          indices1: new Int32Array(model.indices1),
+          indices2: new Int32Array(model.indices2),
+          indices3: new Int32Array(model.indices3),
+          faceCount: model.faceCount,
+          faceColors3: new Int32Array(litColors.faceColors3),
+        };
+      },
+    );
+    if (!frames) {
+      return undefined;
+    }
+    return { frames, ...(seqType ? { seqType } : {}) };
+  }
+
+  /**
+   * The one posing path for animated LOCs, behind both the drawn frames and the part pose frames.
+   * Builds the loc model (or its `subModelIndex` sub-model) with `getLocModelData`, then passes one
+   * posed copy per sequence frame to `toFrame`; a sequence without frames passes the unposed model once.
+   */
+  private poseLocModelFrames<T>(
+    locId: number,
+    locType: LocType,
+    type: LocModelType,
+    rotation: number,
+    subModelIndex: number | undefined,
+    seqType: SeqType | undefined,
+    toFrame: (model: ModelData) => T,
+  ): T[] | undefined {
+    const baseModelData = this.getLocModelData(locType, type, rotation, subModelIndex);
     if (!baseModelData) {
       return undefined;
     }
@@ -445,26 +548,22 @@ export class LocModelLoader {
       log.warn('LocLoader', `No vertexLabels for locId ${locId} after computeAnimationTables`);
     }
 
-    const ambient = locType.ambient + 64;
-    const contrast = locType.contrast + 768;
-
-    if (!seqType.frameIds || seqType.frameIds.length === 0) {
+    if (!seqType?.frameIds || seqType.frameIds.length === 0) {
       if (type === LocModelType.NORMAL && rotation > 3) {
         baseModelData.rotate(256);
       }
-      const litColors = baseModelData.computeLitColors(ambient, contrast, -50, -10, -50);
-      return {
-        frames: [locModelDataToMesh(baseModelData, litColors, this.resolveTextureLayer, ANIMATED_FRAME_MESH)],
-        seqType,
-      };
+      return [toFrame(baseModelData)];
     }
 
-    const frames: LocMeshData[] = [];
+    const frames: T[] = [];
     let framesWithAnimation = 0;
     for (let i = 0; i < seqType.frameIds.length; i++) {
       const frameId = seqType.frameIds[i];
       const seqFrame = this.seqFrameLoader?.load(frameId);
 
+      // A single-model `baseModelData` shares faceAlphas with the cached raw model, and every frame
+      // shares them with `baseModelData`: deep-copy them when the frame animates alpha, or animate()
+      // fades the cached model and every later frame and load.
       const shallowAlphas = seqFrame ? !seqFrame.hasAlphaTransform : true;
       const modelCopy = ModelData.copyFrom(baseModelData, true, false, true, true, shallowAlphas);
 
@@ -497,21 +596,16 @@ export class LocModelLoader {
         modelCopy.rotate(256);
       }
 
-      const litColors = modelCopy.computeLitColors(ambient, contrast, -50, -10, -50);
-      const meshData = locModelDataToMesh(modelCopy, litColors, this.resolveTextureLayer, ANIMATED_FRAME_MESH);
-      frames.push(meshData);
+      frames.push(toFrame(modelCopy));
     }
 
     if (framesWithAnimation === 0) {
       log.warn(
         'LocLoader',
-        `No seqFrames loaded for locId ${locId}, seqId ${seqId} (seqFrameLoader: ${!!this.seqFrameLoader})`,
+        `No seqFrames loaded for locId ${locId}, seqId ${seqType.id} (seqFrameLoader: ${!!this.seqFrameLoader})`,
       );
     }
 
-    return {
-      frames,
-      seqType,
-    };
+    return frames;
   }
 }

@@ -457,14 +457,6 @@ export class NpcInstanceManager {
 
     const model = modelData.mergedModel;
     const modelBounds = this.computeModelBounds(modelData);
-    const mesh = modelDataToMesh(modelData.mergedModel, modelData.litColors ?? undefined, {
-      resolveTextureLayer: sharedModelTextureIndex.resolve,
-    });
-
-    const restVerticesX = new Int32Array(model.verticesX);
-    const restVerticesY = new Int32Array(model.verticesY);
-    const restVerticesZ = new Int32Array(model.verticesZ);
-    const restFaceAlphas = model.faceAlphas ? new Int8Array(model.faceAlphas) : null;
 
     let instanceRef: NpcRenderInstance | null = null;
     let animController: NpcAnimationController | null = null;
@@ -525,6 +517,22 @@ export class NpcInstanceManager {
         });
       }
     }
+
+    // Animated NPCs apply widthScale/heightScale on every committed pose via NpcModelAdapter.resize();
+    // static NPCs have no adapter, so apply their cache scale once before baking mesh and rest vertices.
+    // `modelBounds` was computed from unscaled vertices above so getNpcTypeOverlayHeights does not double-scale.
+    if (!animationSet && (modelData.widthScale !== 128 || modelData.heightScale !== 128)) {
+      model.resize(modelData.widthScale, modelData.heightScale, modelData.widthScale);
+    }
+
+    const mesh = modelDataToMesh(modelData.mergedModel, modelData.litColors ?? undefined, {
+      resolveTextureLayer: sharedModelTextureIndex.resolve,
+    });
+
+    const restVerticesX = new Int32Array(model.verticesX);
+    const restVerticesY = new Int32Array(model.verticesY);
+    const restVerticesZ = new Int32Array(model.verticesZ);
+    const restFaceAlphas = model.faceAlphas ? new Int8Array(model.faceAlphas) : null;
 
     const { position: initialPosition, size: initialSize } = this.getInitialModelPlacement(npcTypeId, modelData.size);
     const initialModelMatrix = new Float32Array(16);

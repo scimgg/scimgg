@@ -10,4 +10,11 @@
 export const CHAT_HIGHLIGHT_COLORS = {
   red: '#ff3045',
   green: '#229628',
+  /**
+   * `@mes_hl_blu@` (Great Olm's magic Prayer Sphere line). PROVISIONAL: RuneLite's `macroExpand`
+   * javadoc gives `<col=0000ff>` as the example expansion of `@mes_hl_blu@` / `@blu@`
+   * (runelite/runelite `runelite-api/src/main/java/net/runelite/api/Client.java`, commit 31bc6440);
+   * no capture shows the expanded colour.
+   */
+  blue: '#0000ff',
 } as const;
