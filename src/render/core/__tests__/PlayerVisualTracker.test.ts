@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Coordinate } from '../../../types/simulation';
-import { PlayerVisualTracker } from '../interpolation';
+import { forcedMoveLocomotion, PlayerVisualTracker } from '../interpolation';
 
 const CLIENT_CYCLE_MS = 20;
 
@@ -982,5 +982,43 @@ describe('PlayerVisualTracker - placement without walking (teleport)', () => {
     expect(feedTick(tracker, 2, [], [12, 10])).toBe(false);
     expect(tracker.advance(20, 1).position[0]).toBeGreaterThanOrEqual(midRun[0]);
     expect(tracker.advance(2000, 1).position).toEqual([12, 10]);
+  });
+});
+
+describe('PlayerVisualTracker forced moves', () => {
+  it('slides a push over about a tick without a turn or waiting on a blocking animation', () => {
+    const tracker = new PlayerVisualTracker(10, 10);
+    tracker.facingAngle = 0;
+    tracker.setPrimaryAnimBlocking(true, true);
+
+    tracker.enqueueTickMovement(1, [[9, 9]], false, true);
+    const mid = tracker.advance(10 * CLIENT_CYCLE_MS, 1);
+
+    expect(mid.position[0]).toBeLessThan(10);
+    expect(mid.position[0]).toBeGreaterThan(9);
+    expect(mid.locomotionState).toBe('walk'); // south-west while facing south: within 256 of ahead
+    expect(mid.facingAngle).toBe(0);
+    expect(tracker.advance(30 * CLIENT_CYCLE_MS, 1).position).toEqual([9, 9]);
+  });
+});
+
+describe('PlayerVisualTracker forced move (a push)', () => {
+  it('slides in the walk pose for its direction against the kept facing, without turning', () => {
+    const tracker = new PlayerVisualTracker(28, 35);
+    tracker.facingAngle = 1280; // north-east, towards the boss
+    tracker.enqueueTickMovement(1, [[27, 34]], false, true);
+    const state = tracker.advance(CLIENT_CYCLE_MS * 4, 1);
+    expect(state.simIsMoving).toBe(true);
+    expect(state.locomotionState).toBe('walkBack');
+    expect(state.facingAngle).toBe(1280);
+    expect(state.isRunning).toBe(false);
+  });
+
+  it('picks the directional pose from the slide against the facing (recorded 823 for a push away from the boss)', () => {
+    expect(forcedMoveLocomotion([28, 35], [27, 34], 1280)).toBe('walkBack');
+    expect(forcedMoveLocomotion([28, 35], [27, 34], 256)).toBe('walk');
+    // Facing north (1024), a step west (512) is to the left: 512 - 1024 = -512.
+    expect(forcedMoveLocomotion([28, 35], [27, 35], 1024)).toBe('turnLeft');
+    expect(forcedMoveLocomotion([28, 35], [29, 35], 1024)).toBe('turnRight');
   });
 });

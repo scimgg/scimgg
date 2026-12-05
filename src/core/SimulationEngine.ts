@@ -656,6 +656,7 @@ export class SimulationEngine {
       setProtectionPrayer,
       disableProtectionPrayersUntil: (untilTick: number): void => this.disableProtectionPrayersUntil(untilTick),
       teleportPlayer: (position: Coordinate, facing: number): void => this.teleportPlayer(position, facing),
+      pushPlayer: (position: Coordinate, animationId?: number): void => this.pushPlayer(position, animationId),
       lockPlayerActionsUntil: (unlockTick: number): void => this.lockPlayerActionsUntil(unlockTick),
       bindPlayerMovementUntil: (unbindTick: number): void => this.bindPlayerMovementUntil(unbindTick),
       releasePlayerMovementBind: (): void => this.releasePlayerMovementBind(),
@@ -700,6 +701,18 @@ export class SimulationEngine {
     player.facing = facing;
     // The player's turn reconciles collision flags before it steps; until then NPCs see the new tile.
     this.worldState.occupancy.reconcile(this.worldState.actors.values());
+  }
+
+  /** The tile a push this tick moved the player from, until their turn draws it as a step. */
+  private pushedFrom: Coordinate | null = null;
+
+  /** See {@link EncounterContext.pushPlayer}. */
+  private pushPlayer(position: Coordinate, animationId?: number): void {
+    const player = this.player();
+    this.pushedFrom = [...player.position] as Coordinate;
+    this.teleportPlayer(position, player.facing);
+    player.forcedMoveTick = this.worldState.tick;
+    if (animationId !== undefined) this.tickEvents.emit({ type: 'player_pushed', animationId });
   }
 
   /** See {@link EncounterContext.lockPlayerActionsUntil}. */
@@ -907,6 +920,7 @@ export class SimulationEngine {
       outgoingDamageMultiplier: resolveDynamic(rules?.outgoingDamageMultiplier, ctx),
       specDamageMultiplier: resolveDynamic(rules?.specialAttacks?.damageMultiplier, ctx),
       resolveTargetHitDamage: this.targetHitResolver(),
+      npcHitProtectionOverride: this.npcHitProtectionRule(),
       onDamageApplied: (info) => this.onCombatDamageApplied(info),
       onSourceSelfDamageApplied: () => this.tryRedemption(this.worldState.tick),
       ...overrides,
@@ -919,6 +933,12 @@ export class SimulationEngine {
    */
   private targetHitResolver(): CombatBridge['resolveTargetHitDamage'] {
     const rule = this.getEncounterRules()?.resolveTargetHitDamage;
+    return rule === undefined ? undefined : (hit) => rule(hit, this.buildEngineContext());
+  }
+
+  /** The encounter's {@link EncounterEngineRules.npcHitProtectionOverride}, reading the engine context at the check. */
+  private npcHitProtectionRule(): CombatBridge['npcHitProtectionOverride'] {
+    const rule = this.getEncounterRules()?.npcHitProtectionOverride;
     return rule === undefined ? undefined : (hit) => rule(hit, this.buildEngineContext());
   }
 
@@ -1472,6 +1492,7 @@ export class SimulationEngine {
     const specEnergyAtTickStart = player.specialAttack.energy;
     // Before anything that can return early or set it, so it only ever answers for this tick.
     this.walkTargetDiscarded = false;
+    this.pushedFrom = null;
 
     this.worldState.tick = nextTick;
     this.tickEvents.setTick(nextTick);
@@ -1714,6 +1735,14 @@ export class SimulationEngine {
   private applyPlayerMovement(player: PlayerActor, movementResult: MovementResult): boolean {
     const prevPlayerPos = player.position;
     const newPlayerPos = movementResult.position;
+    const pushedFrom = this.pushedFrom;
+    this.pushedFrom = null;
+    if (pushedFrom && newPlayerPos[0] === prevPlayerPos[0] && newPlayerPos[1] === prevPlayerPos[1]) {
+      // A push this tick (`pushPlayer`) is drawn as one step from the tile it left, as the client slides it.
+      player.previousPosition = pushedFrom;
+      player.movementPath = [[prevPlayerPos[0], prevPlayerPos[1]]];
+      return false;
+    }
 
     if (!isValidArenaCoordinate(newPlayerPos)) {
       player.position = prevPlayerPos;
@@ -2268,6 +2297,10 @@ export class SimulationEngine {
     this.syncVitalsToStats();
   }
 
+  private resetPlayerAttackDelay(playerId: ActorId, tick: number): void {
+    this.combatSystem.resetNextAttackTick(playerId, tick + 1);
+  }
+
   private pausePlayerAutoAttack(targetId: ActorId, resumeTick: number): void {
     const player = this.player();
     const current = player.autoAttackPause;
@@ -2288,6 +2321,7 @@ export class SimulationEngine {
       tickEvents: this.tickEvents,
       spawnNpc: (actor) => this.spawnEncounterNpc(actor),
       despawnNpc: (npcId) => this.despawnEncounterNpc(npcId),
+      resetPlayerAttackDelay: (): void => this.resetPlayerAttackDelay(this.player().id, this.worldState.tick),
     });
   }
 
@@ -2318,6 +2352,7 @@ export class SimulationEngine {
             tickEvents: this.tickEvents,
             spawnNpc: (actor) => this.spawnEncounterNpc(actor),
             despawnNpc: (npcId) => this.despawnEncounterNpc(npcId),
+            resetPlayerAttackDelay: (): void => this.resetPlayerAttackDelay(info.sourceId, info.tick),
             pausePlayerAutoAttack: (targetId, resumeTick): void => {
               this.pausePlayerAutoAttack(targetId, resumeTick);
             },
@@ -4298,6 +4333,7 @@ export class SimulationEngine {
     this.playerMovementUnbindTick = Number.NEGATIVE_INFINITY;
     this.walkTargetDiscarded = false;
     this.lastTickStunned = false;
+    this.pushedFrom = null;
     this.pendingNpcDefeats = [];
     // A command queued against the old run must not land in the new one.
     this.pendingEncounterCommands = [];

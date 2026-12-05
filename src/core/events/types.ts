@@ -213,6 +213,14 @@ export type CoreGameEvent =
       delayCycles?: number;
     } & BaseGameEvent)
   | ({
+      /**
+       * An encounter pushed the player a tile ({@link EncounterContext.pushPlayer}): the renderer slides them from
+       * their previous tile over the tick and plays `animationId` on them.
+       */
+      type: 'player_pushed';
+      animationId: number;
+    } & BaseGameEvent)
+  | ({
       type: 'spell_self_cast';
       animationId: number;
       spotAnimId: number;

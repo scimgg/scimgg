@@ -319,6 +319,8 @@ export interface SimulationState {
   playerPosition: Coordinate;
   playerPreviousPosition: Coordinate;
   playerMovementPath: Coordinate[];
+  /** This tick's step is a forced move (a push): drawn as a slide, not a walk. */
+  playerForcedMove?: boolean;
   playerFacingAngle: number;
   playerIsMoving: boolean;
   playerIsRunning: boolean;

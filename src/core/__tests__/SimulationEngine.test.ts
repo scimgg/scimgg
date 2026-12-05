@@ -2597,6 +2597,7 @@ type LockPhase = 'tickStart' | 'npcBand' | 'postTick' | 'damage';
  */
 class ScriptedPlayerEncounter extends YamaEncounter {
   readonly teleports = new Map<number, { position: Coordinate; facing: number }>();
+  readonly pushes = new Map<number, { position: Coordinate; animationId: number }>();
   readonly locks: { tick: number; phase: LockPhase; unlockTick: number }[] = [];
   readonly binds: { tick: number; phase: LockPhase; unbindTick: number }[] = [];
 
@@ -2631,6 +2632,8 @@ class ScriptedPlayerEncounter extends YamaEncounter {
   prepareNpcBand(ctx: EncounterContext): void {
     const teleport = this.teleports.get(ctx.tick);
     if (teleport) ctx.teleportPlayer(teleport.position, teleport.facing);
+    const push = this.pushes.get(ctx.tick);
+    if (push) ctx.pushPlayer(push.position, push.animationId);
     this.controlFrom('npcBand', ctx.tick, ctx);
   }
 
@@ -2673,6 +2676,25 @@ describe('SimulationEngine scripted player control', () => {
     }
     return ticks;
   }
+
+  it('pushes the player as a forced move: placed at once, the previous tile kept for the slide, and the stumble announced', () => {
+    const { engine, encounter } = makeScriptedEngine();
+    encounter.pushes.set(2, { position: [32, 36], animationId: 15114 });
+    engine.advanceTick(START);
+    engine.advanceTick(TARGET);
+    expect(player(engine).position).toEqual([32, 36]);
+    // Drawn as one step from the tile it left.
+    expect(player(engine).previousPosition).toEqual(START);
+    expect(player(engine).movementPath).toEqual([[32, 36]]);
+    expect(engine.didLastTickDiscardWalkTarget()).toBe(true);
+    expect(engine.getLastTickEvents()).toContainEqual(
+      expect.objectContaining({ type: 'player_pushed', animationId: 15114 }),
+    );
+    // The snapshot marks that tick's step as a forced move, so it is drawn as a slide, not a walk.
+    expect(engine.getState().playerForcedMove).toBe(true);
+    engine.advanceTick([32, 36]);
+    expect(engine.getState().playerForcedMove).toBeUndefined();
+  });
 
   it('ends the walk in progress on a teleport, keeping the tick’s other inputs, and walks a fresh click', () => {
     const { engine, encounter } = makeScriptedEngine();

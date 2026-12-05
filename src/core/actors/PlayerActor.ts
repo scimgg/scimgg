@@ -28,6 +28,8 @@ export interface PlayerAutoAttackPause {
 export interface PlayerActor extends ActorBase {
   kind: 'player';
   movementPath: Coordinate[];
+  /** The tick an encounter last pushed the player (`EncounterContext.pushPlayer`): that tick's step is a forced move. */
+  forcedMoveTick?: TickNumber;
   isMoving: boolean;
   isRunning: boolean;
   history: Map<TickNumber, Coordinate>;

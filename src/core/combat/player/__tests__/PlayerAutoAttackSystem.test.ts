@@ -13,6 +13,7 @@ import { createDefaultSpecialAttack } from '../../../../types/playerState';
 import { type NpcActor, submergeNpc } from '../../../actors/NpcActor';
 import type { PlayerActor } from '../../../actors/PlayerActor';
 import type { DamageType } from '../../../actors/types';
+import type { EncounterEngineRules, EncounterPlayerAttackRef } from '../../../encounters/types';
 import { TickEvents } from '../../../events/TickEvents';
 import { type AttackKind, isCoreEvent } from '../../../events/types';
 import { recordNpcLethalTransition, startNpcDeath } from '../../../npcDeath';
@@ -21,6 +22,7 @@ import { BURN_PERIOD_TICKS } from '../../burnStacks';
 import { CombatSystem } from '../../CombatSystem';
 import type { CombatFormulaStyle } from '../../formulas';
 import type { EffectiveCombatParams } from '../../weaponCombatData';
+import { projectFirstPartyPlayerAttack } from '../firstPartyPlayerAttack';
 import { AMULET_OF_BLOOD_FURY } from '../onHitPassives';
 import type { PlayerAutoAttackDeps } from '../PlayerAutoAttackSystem';
 import { processPlayerAutoAttack } from '../PlayerAutoAttackSystem';
@@ -2076,6 +2078,91 @@ describe('processPlayerAutoAttack — spec drain timing', () => {
     expect(damageOf(true, 0.5)).toEqual([6]);
   });
 
+  describe('an encounter rule that guarantees accuracy per attack', () => {
+    const hitsplats = (
+      rules: EncounterEngineRules,
+      sample: number,
+      overrides: Partial<PlayerAutoAttackDeps> = {},
+    ): number[] => {
+      const world = makeWorld(10);
+      const deps = {
+        ...makeDeps(world, new CombatSystem({ defaultAttackSpeedTicks: 4 })),
+        encounterRules: rules,
+        random: vi.fn(() => sample),
+        ...overrides,
+      };
+      deps.tickEvents.setTick(10);
+      processPlayerAutoAttack(getRequiredPlayer(world), deps);
+      return deps.tickEvents
+        .flush()
+        .filter((event) => isCoreEvent(event, 'hit_applied'))
+        .map((event) => event.damage);
+    };
+
+    it('lands the style it names on the target it names, and leaves other styles to roll', () => {
+      const playerAttackAlwaysAccurate = vi.fn((attack: EncounterPlayerAttackRef) => attack.style === 'melee');
+
+      expect(hitsplats({ playerAttackAlwaysAccurate }, 0.999_999)).toEqual([11]);
+      expect(playerAttackAlwaysAccurate).toHaveBeenCalledWith(
+        { style: 'melee', targetId: 'yama' },
+        expect.objectContaining({ tick: 10 }),
+      );
+      expect(hitsplats({ playerAttackAlwaysAccurate: (attack) => attack.style === 'magic' }, 0.999_999)).toEqual([0]);
+    });
+
+    it('still rolls damage below the maximum', () => {
+      expect(hitsplats({ playerAttackAlwaysAccurate: () => true }, 0.5)).toEqual([6]);
+    });
+
+    it('loses to a forced miss and to an immunity', () => {
+      const always = { playerAttackAlwaysAccurate: () => true };
+
+      expect(hitsplats({ ...always, validateAttack: () => false }, 0)).toEqual([0]);
+      // The engine binds the rule's `resolveTargetHitDamage` into the deps.
+      expect(hitsplats(always, 0.999_999, { resolveTargetHitDamage: () => ({ kind: 'damage', damage: 0 }) })).toEqual([
+        0,
+      ]);
+    });
+
+    it('agrees with the projection, which reads the same rule', () => {
+      const world = makeWorld(10);
+      const player = getRequiredPlayer(world);
+      const target = world.getNpc('yama') as NpcActor;
+      const project = (rules: EncounterEngineRules) =>
+        projectFirstPartyPlayerAttack({
+          player,
+          target,
+          formulaStyle: 'melee_slash',
+          resources: { kind: 'none', source: 'none' },
+          attackSpeedTicks: 4,
+          delivery: { style: 'melee', attackKind: 'melee_crush', impactDelayTicks: 0 },
+          application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+          manualCast: false,
+          isSpecialAttack: false,
+          standardAccuracyMode: 'single_roll',
+          encounterRules: rules,
+          encounterContext: { tick: 10, player, world },
+        });
+
+      const plain = project({});
+      const certain = project({
+        playerAttackAlwaysAccurate: () => true,
+        playerMinimumHit: (maxHit) => Math.floor(maxHit * 0.5),
+      });
+
+      expect(plain?.accuracy).toBeLessThan(1);
+      expect(certain?.accuracy).toBe(1);
+      // A roll of 0..11 floored at 5: six fives, then 6..11.
+      expect(certain?.expectedRolledDamagePerAttack).toBeCloseTo((6 * 5 + 6 + 7 + 8 + 9 + 10 + 11) / 12);
+      expect(
+        hitsplats(
+          { playerAttackAlwaysAccurate: () => true, playerMinimumHit: (maxHit) => Math.floor(maxHit * 0.5) },
+          0,
+        ),
+      ).toEqual([5]);
+    });
+  });
+
   it('floors every multi-hit hitsplat against its own maximum, not the first one', () => {
     const world = makeWorld(10);
     const player = getRequiredPlayer(world);
@@ -2096,6 +2183,23 @@ describe('processPlayerAutoAttack — spec drain timing', () => {
 
     const hitEvents = deps.tickEvents.flush().filter((event) => isCoreEvent(event, 'hit_applied'));
     expect(hitEvents.map((event) => event.damage)).toEqual([5, 2, 1]);
+  });
+
+  it("names the swing's style and target to the minimum rule", () => {
+    const world = makeWorld(10);
+    const playerMinimumHit = vi.fn(() => 0);
+    const deps = {
+      ...makeDeps(world, new CombatSystem({ defaultAttackSpeedTicks: 4 })),
+      encounterRules: { playerMinimumHit },
+    };
+    deps.tickEvents.setTick(10);
+
+    processPlayerAutoAttack(getRequiredPlayer(world), deps);
+
+    expect(playerMinimumHit).toHaveBeenCalledWith(11, expect.objectContaining({ tick: 10 }), {
+      style: 'melee',
+      targetId: 'yama',
+    });
   });
 
   it('floors a single hit against its maximum', () => {

@@ -970,6 +970,10 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         .then(() => {
           if (cancelled || sceneLoadVersionRef.current !== loadVersion) return;
           log.info('Renderer', 'Locs loaded successfully');
+          // Floor LOCs (`EncounterRenderConfig.floorLocs`) lift the height grid once the locs load: pick tiles on it.
+          if (sceneBuilder.isTerrainLoaded()) {
+            projection3DRef.current.setTerrainHeights(sceneBuilder.getTerrainHeights?.() ?? null);
+          }
           tryFireSceneReadyRef.current();
         })
         .catch((error: Error) => {
@@ -1875,7 +1879,12 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
 
       let teleported = false;
       if (currentState.currentTick !== tracker.lastProcessedTick) {
-        tracker.enqueueTickMovement(currentState.currentTick, movementPath, currentState.playerIsRunning);
+        tracker.enqueueTickMovement(
+          currentState.currentTick,
+          movementPath,
+          currentState.playerIsRunning,
+          currentState.playerForcedMove === true,
+        );
         teleported = tracker.snapToUnwalkedPlacement(currentState.playerPosition, currentState.playerFacingAngle);
         if (movementPath.length === 0) {
           tracker.setTargetAngle(currentState.playerFacingAngle);

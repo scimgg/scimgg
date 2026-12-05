@@ -42,9 +42,30 @@ interface PathEntry {
   x: number;
   y: number;
   isRunning: boolean;
+  /** A forced move (a push): never held back by an animation and no turn towards it. */
+  forced?: boolean;
 }
 
 export type PlayerLocomotionState = 'walk' | 'turnRight' | 'turnLeft' | 'walkBack';
+
+/** The directional walk pose for moving towards `moveAngle` while facing `facingAngle`. */
+function locomotionFor(moveAngle: number, facingAngle: number): PlayerLocomotionState {
+  const angleDiff = (moveAngle - facingAngle) & ANGLE_MASK;
+  const signedDiff = angleDiff > ANGLE_HALF ? angleDiff - ANGLE_FULL : angleDiff;
+  if (signedDiff >= -256 && signedDiff <= 256) return 'walk';
+  if (signedDiff > 256 && signedDiff < 768) return 'turnRight';
+  if (signedDiff < -256 && signedDiff >= -768) return 'turnLeft';
+  return 'walkBack';
+}
+
+/**
+ * The walk pose of a forced move (a push) from `from` to `to`: the actor keeps its facing and slides, so the pose is
+ * the direction of the slide against that facing. Recorded (R3 ticks 184 and 205, 2026-12-01 ticks 113 and 486): a
+ * push away from the boss plays the walk-backwards pose (823) throughout the slide.
+ */
+export function forcedMoveLocomotion(from: Coordinate, to: Coordinate, facingAngle: number): PlayerLocomotionState {
+  return locomotionFor(calculateAngleFromDelta(to[0] - from[0], to[1] - from[1], facingAngle), facingAngle);
+}
 
 export interface PlayerVisualState {
   position: [number, number];
@@ -73,6 +94,8 @@ export class PlayerVisualTracker {
   private _targetAngle: number;
   private _renderAngle: number;
   private _forcedFacingAngle: number | null;
+  /** The direction of the forced move (push) at the head of the route. */
+  private _forcedStepAngle = 0;
   private _isInteracting: boolean;
   private _pendingInteractionClear: boolean;
   private turnSpeed: number;
@@ -150,11 +173,17 @@ export class PlayerVisualTracker {
     this._primaryAnimBlocksWalking = blocksWalking;
   }
 
-  enqueueTickMovement(tick: number, stepTiles: readonly Coordinate[] = [], isRunning: boolean): void {
+  enqueueTickMovement(tick: number, stepTiles: readonly Coordinate[] = [], isRunning: boolean, forced = false): void {
     if (tick === this.lastProcessedTick) {
       return;
     }
     this.lastProcessedTick = tick;
+    if (forced) {
+      for (const [tileX, tileY] of stepTiles)
+        this.pathQueue.push({ x: tileX, y: tileY, isRunning: false, forced: true });
+      this.retargetToPathHead();
+      return;
+    }
     this.enqueueSteps(stepTiles, isRunning);
   }
 
@@ -214,8 +243,12 @@ export class PlayerVisualTracker {
 
       const dx = targetSubX - this.worldXFloat;
       const dy = targetSubY - this.worldYFloat;
-      this._targetAngle = calculateAngleFromDelta(dx, dy, this._targetAngle);
-      this._isRunning = this.computeMovementSpeed(entry) >= 8;
+      if (!entry.forced) {
+        this._targetAngle = calculateAngleFromDelta(dx, dy, this._targetAngle);
+        this._isRunning = this.computeMovementSpeed(entry) >= 8;
+      } else {
+        this._forcedStepAngle = calculateAngleFromDelta(dx, dy, this._renderAngle);
+      }
 
       const chebyshev = Math.max(Math.abs(dx), Math.abs(dy));
       if (chebyshev > SNAP_THRESHOLD) {
@@ -266,6 +299,7 @@ export class PlayerVisualTracker {
       this.interpolateAlongPath(cycles);
     }
 
+    // A forced move slides the actor in its walk pose, without turning (`forcedMoveLocomotion`).
     this._isMoving = this.pathLength > 0;
     if (!this._isMoving) {
       this._isRunning = false;
@@ -281,6 +315,7 @@ export class PlayerVisualTracker {
   private isMovementBlockedByAnim(): boolean {
     if (this.pathLength === 0) return false;
     const entry = this.pathQueue[this.pathHead];
+    if (entry.forced) return false;
     if (entry.isRunning && this._primaryAnimBlocksRunning) return true;
     if (!entry.isRunning && this._primaryAnimBlocksWalking) return true;
     return false;
@@ -383,6 +418,7 @@ export class PlayerVisualTracker {
   }
 
   private computeMovementSpeed(entry: PathEntry): number {
+    if (entry.forced) return BASE_WALK_SPEED;
     let speed = BASE_WALK_SPEED;
     if (this.currentTurnTarget() !== this._renderAngle && this.turnSpeed !== 0 && !this.isEffectivelyInteracting()) {
       speed = TURNING_WALK_SPEED;
@@ -440,20 +476,8 @@ export class PlayerVisualTracker {
     if (this.pathLength === 0) {
       return null;
     }
-
-    const angleDiff = (this.currentTurnTarget() - this._renderAngle) & ANGLE_MASK;
-    const signedDiff = angleDiff > ANGLE_HALF ? angleDiff - ANGLE_FULL : angleDiff;
-
-    if (signedDiff >= -256 && signedDiff <= 256) {
-      return 'walk';
-    }
-    if (signedDiff > 256 && signedDiff < 768) {
-      return 'turnRight';
-    }
-    if (signedDiff < -256 && signedDiff >= -768) {
-      return 'turnLeft';
-    }
-    return 'walkBack';
+    if (this.pathQueue[this.pathHead].forced) return locomotionFor(this._forcedStepAngle, this._renderAngle);
+    return locomotionFor(this.currentTurnTarget(), this._renderAngle);
   }
 }
 

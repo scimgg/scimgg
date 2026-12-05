@@ -63,7 +63,7 @@ const YAMA_VARIANT_KINDS = [
 ] as const;
 
 /** Every kind that owns a descriptor, i.e. is selectable in the picker in its own right. */
-const BASE_KINDS = ['yama_p3', 'lobby', 'sol_heredit', 'inferno', 'duke', 'zulrah', 'vardorvis'] as const;
+const BASE_KINDS = ['yama_p3', 'lobby', 'sol_heredit', 'inferno', 'duke', 'zulrah', 'leviathan', 'vardorvis'] as const;
 const BETA_ENCOUNTERS = [{ kind: 'sol_heredit', displayName: 'Fortis Colosseum', actorId: 'lobby-npc-2' }] as const;
 
 describe('encounter registration invariants', () => {
@@ -112,7 +112,7 @@ describe('encounter registration invariants', () => {
     const beta = ENCOUNTER_CORE_MODULES.flatMap((module) =>
       module.descriptor.isWorkInProgress ? [module.kind] : [],
     ).sort();
-    expect(beta).toEqual(['duke', 'sol_heredit', 'vardorvis', 'zulrah']);
+    expect(beta).toEqual(['duke', 'leviathan', 'sol_heredit', 'vardorvis', 'zulrah']);
     for (const variant of encounterRegistry.getDescriptor(YAMA_BASE_KIND)?.variants ?? []) {
       expect(variant.isWorkInProgress, variant.encounterKind).toBeUndefined();
     }
@@ -564,6 +564,7 @@ describe('encounter catalog invariants', () => {
         ['inferno', 'inferno'],
         ['awakened-duke', 'duke'],
         ['zulrah', 'zulrah'],
+        ['awakened-leviathan', 'leviathan'],
         ['awakened-vardorvis', 'vardorvis'],
       ]),
     );
@@ -693,7 +694,7 @@ describe('encounter catalog invariants', () => {
       expect(pitch, module.kind).toBeLessThanOrEqual(0);
       expect(span, module.kind).toBeGreaterThan(0);
     }
-    expect(portrayed.sort()).toEqual(['duke', 'inferno', 'sol_heredit', 'vardorvis', 'yama_p3', 'zulrah']);
+    expect(portrayed.sort()).toEqual(['duke', 'inferno', 'leviathan', 'sol_heredit', 'vardorvis', 'yama_p3', 'zulrah']);
   });
 
   it('collects every npc clip a render config declares', () => {

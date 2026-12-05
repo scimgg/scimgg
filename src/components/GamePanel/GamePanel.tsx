@@ -685,7 +685,8 @@ export const GamePanel: React.FC<GamePanelProps> = ({
   const [highlightSettings, setHighlightSettings] = useState(false);
   const [ownPrayerReordering, setPrayerReordering] = useState(false);
   const [ownSpellReordering, setSpellReordering] = useState(false);
-  const [ownSpellFiltering, setSpellFiltering] = useState(false);
+  // On by default, so the spellbook shows its Filters button as on an account with spell filtering enabled.
+  const [ownSpellFiltering, setSpellFiltering] = useState(true);
   const [ownPrayerFiltering, setPrayerFiltering] = useState(false);
   const [ownPickerStyleIndex, setPickerStyleIndex] = useState<number | null>(null);
   const [ownEquipmentView, setEquipmentView] = useState<EquipmentPanelView>('equipment');
@@ -1060,8 +1061,9 @@ export const GamePanel: React.FC<GamePanelProps> = ({
             onClick: () => setSpellReordering((v) => !v),
           },
           {
+            // The client's tab op (clientscript 907): "Enable spell filtering" / "Disable spell filtering".
             action: spellFiltering ? 'Disable' : 'Enable',
-            target: 'spellbook filtering',
+            target: 'spell filtering',
             onClick: () => setSpellFiltering((v) => !v),
           },
           { action: 'Cancel' },

@@ -38,7 +38,7 @@ import {
 } from '../core/splitMeshByAlpha';
 import type { NpcDeathClipRenderConfig, NpcRenderConfig } from '../scene/encounterRenderConfig';
 import type { ModelBounds, NpcHitTestData } from '../scene/types';
-import { getLocCenterHeight } from '../shared/renderUtils';
+import { getTerrainHeightInterpolated } from '../shared/renderUtils';
 import {
   type AnimClipRef,
   type AnimPlayMode,
@@ -113,6 +113,8 @@ export interface NpcTypeLoadConfig {
   walkSeqId?: number;
   idlePlayMode?: AnimPlayMode;
   attackClips?: Record<string, number>;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.interruptClips}. */
+  interruptClips?: readonly string[];
   deathSeqId?: number;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.spawnSeqId}. */
   spawnSeqId?: number;
@@ -1088,13 +1090,13 @@ export class NpcInstanceManager {
       }
 
       const typeData = this.typeRegistry.get(instance.npcTypeId);
-      const attackClips = typeData?.animationSet?.attackClips;
+      const animationSet = typeData?.animationSet;
 
       const triggers = attackTriggersByActor.get(actorId) ?? this.pendingAttackTriggersByActor.get(actorId);
       if (triggers) {
         this.pendingAttackTriggersByActor.delete(actorId);
         for (const trigger of triggers) {
-          this.applyAttackTrigger(instance, attackClips, trigger);
+          this.applyAttackTrigger(instance, animationSet ?? undefined, trigger);
         }
       }
 
@@ -1145,6 +1147,7 @@ export class NpcInstanceManager {
                 ? undefined
                 : trigger.durationGameTicks * CLIENT_TICKS_PER_GAME_TICK,
             delayClientTicks: trigger.delayClientTicks,
+            interrupts: trigger.clipId !== undefined && animationSet.interruptClips?.has(trigger.clipId) === true,
           })
         : undefined;
     });
@@ -1166,7 +1169,7 @@ export class NpcInstanceManager {
     if (!controller || !animationSet) return false;
     const result = timeline.sample(destination, animationSet, (clipId) => {
       const clip = animationSet.attackClips?.[clipId];
-      return clip ? npcPrimarySpec(clip) : null;
+      return clip ? npcPrimarySpec(clip, { interrupts: animationSet.interruptClips?.has(clipId) === true }) : null;
     });
     const spawnPrimary = this.sampleSpawnPrimary(instance, destination.cycle);
     if (result.firstCycle === undefined) {
@@ -1268,9 +1271,10 @@ export class NpcInstanceManager {
 
   private applyAttackTrigger(
     instance: NpcRenderInstance,
-    attackClips: Record<string, AnimClipRef> | undefined,
+    animationSet: NpcAnimationSet | undefined,
     trigger: NpcAnimationTrigger,
   ): void {
+    const attackClips = animationSet?.attackClips;
     const triggerTick = trigger.tick;
     if (triggerTick !== undefined) {
       const previousTriggers = this.appliedAttackTriggers.get(instance);
@@ -1288,7 +1292,12 @@ export class NpcInstanceManager {
       trigger.durationGameTicks !== undefined ? trigger.durationGameTicks * CLIENT_TICKS_PER_GAME_TICK : undefined;
     const delayClientTicks = trigger.delayClientTicks;
     if (clipId && attackClips?.[clipId]) {
-      instance.animController!.triggerAttack({ clip: attackClips[clipId], durationClientTicks, delayClientTicks });
+      instance.animController!.triggerAttack({
+        clip: attackClips[clipId],
+        durationClientTicks,
+        delayClientTicks,
+        interrupts: animationSet?.interruptClips?.has(clipId) === true,
+      });
     } else {
       instance.animController!.triggerAttack({ durationClientTicks, delayClientTicks });
     }
@@ -1702,9 +1711,11 @@ export class NpcInstanceManager {
     const SCALE = 1 / 128;
     const tx = position[0] + size / 2;
     const ty = position[1] + size / 2;
+    // An NPC stands on the ground height at its centre, as the client does (`Perspective.getTileHeight` at its local
+    // point), not on its footprint's corner average as a LOC does: for the Leviathan, whose corners lie on its pool's rim,
+    // the two differ by 56 units (burst capture, 2026-12-01: ground -88 at its centre against -144 at the corners).
     const tz =
-      getLocCenterHeight(this.terrainHeights, position[0], position[1], size, size) +
-      (modelLift + heightOffset) * MODEL_SCALE;
+      -getTerrainHeightInterpolated(this.terrainHeights, tx, ty) / 128 + (modelLift + heightOffset) * MODEL_SCALE;
     const theta = (facingAngle / 2048) * 2 * Math.PI;
     const cos = Math.cos(theta);
     const sin = Math.sin(theta);
@@ -2571,6 +2582,7 @@ export class NpcInstanceManager {
         animationSet.attackClips = attackClips;
         animationSet.attack = attackClips.default;
       }
+      if (config?.interruptClips?.length) animationSet.interruptClips = new Set(config.interruptClips);
 
       this.loadLifecycleClips(animSystem, config, animationSet);
       return animationSet;
@@ -2616,6 +2628,7 @@ export class NpcInstanceManager {
       animationSet.attackClips = attackClips;
       animationSet.attack = attackClips.default;
     }
+    if (config?.interruptClips?.length) animationSet.interruptClips = new Set(config.interruptClips);
   }
 
   /** The one-shot clips bracketing an instance's life: spawn, the default death and per-cause deaths. */

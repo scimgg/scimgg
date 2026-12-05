@@ -1,5 +1,6 @@
 import type { DukeState, DukeVisuals } from '../../encounters/duke/snapshot';
 import type { InfernoPublicState, InfernoVisuals } from '../../encounters/inferno/snapshot';
+import type { LeviathanState, LeviathanVisuals } from '../../encounters/leviathan/snapshot';
 import type { SolHereditPublicState, SolHereditVisuals } from '../../encounters/solHeredit/snapshot';
 import type { VardorvisState, VardorvisVisuals } from '../../encounters/vardorvis/snapshot';
 import type { YamaEncounterKind } from '../../encounters/yamaP3/contracts';
@@ -46,6 +47,7 @@ export type EncounterSnapshot =
       readonly visuals: DukeVisuals;
     }
   | { readonly kind: 'zulrah'; readonly state: ZulrahPublicState; readonly visuals: ZulrahVisuals }
+  | { readonly kind: 'leviathan'; readonly state: LeviathanState; readonly visuals: LeviathanVisuals }
   | {
       readonly kind: 'vardorvis';
       readonly state: VardorvisState;

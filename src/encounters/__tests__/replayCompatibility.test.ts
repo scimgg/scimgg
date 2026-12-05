@@ -16,6 +16,7 @@ import { BOOK_OF_THE_DEAD_ITEM_ID } from '../../core/thralls/thrallData';
 import { ARDER_MUSCA_POISON_ITEM_ID } from '../../data/itemIds';
 import { RUNE } from '../../data/spellRunes';
 import { DUKE_NPC_ID, WARDEN_ID } from '../../npcs/duke/duke';
+import { LEVIATHAN_ID } from '../../npcs/leviathan/leviathan';
 import { VARDORVIS_ID } from '../../npcs/vardorvis/vardorvis';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
 import { DUKE_START_PHASE_KEY } from '../../types/duke';
@@ -32,6 +33,10 @@ import {
 import { DEFAULT_SPELLBOOK, type SpellbookType } from '../../types/spellbook';
 import { VARDORVIS_AUDIO_EVENT, VARDORVIS_SEED_KEY, VARDORVIS_START_PHASE_KEY } from '../../types/vardorvis';
 import { baseEncounterKind, ENCOUNTER_CATALOG, encounterReplayVersion, REGISTERED_CATALOG_KINDS } from '../catalog';
+import { START_TILE as LEVIATHAN_START } from '../leviathan/arena';
+import { LEVIATHAN_START_PHASE_KEY } from '../leviathan/controls';
+import { PATHFINDER_NPC_ID } from '../leviathan/pathfinder';
+import { TORNADO_DAMAGE_SOURCE, TORNADO_NPC_ID } from '../leviathan/tornado';
 import {
   createSimulationEngineForNewRun,
   createSimulationEngineFromRunConfig,
@@ -799,6 +804,61 @@ const SCENARIOS: readonly Scenario[] = [
       expect(run.states[0].npcs[0]?.npcTypeId).not.toBe(DUKE_NPC_ID);
       expect(last(run).npcs.find((npc) => npc.id === WARDEN_ID)?.npcTypeId).toBe(DUKE_NPC_ID);
       expectExchange(run, WARDEN_ID);
+    },
+  },
+  {
+    // A full volley lands, then the roar drops a "+" of blockers where the player stood.
+    id: 'leviathan/volley-and-debris',
+    kind: 'leviathan',
+    mechanics: { infiniteHealth: true },
+    seeds: { leviathanSeed: 0x1e51 },
+    combatSeed: 0x1e52,
+    startPosition: LEVIATHAN_START,
+    equipment: { weapon: TUMEKENS_SHADOW },
+    ticks: 50,
+    script: {
+      1: { actions: [attack(LEVIATHAN_ID)] },
+      12: { actions: [protect(PrayerType.ProtectRange)] },
+      40: { walk: [LEVIATHAN_START[0] + 3, LEVIATHAN_START[1]] },
+    },
+    verify(run) {
+      expectExchange(run, LEVIATHAN_ID);
+      const encounter = last(run).encounter;
+      expect(encounter?.kind).toBe('leviathan');
+      if (encounter?.kind === 'leviathan') expect(encounter.visuals.blockers.length).toBeGreaterThan(0);
+    },
+  },
+  {
+    // Started at the enrage: the tornado walks in, the pathfinder is up, its orbs pierce the prayer outside its
+    // area, and the continual debris drops every 8 ticks.
+    id: 'leviathan/enrage-start',
+    kind: 'leviathan',
+    mechanics: { infiniteHealth: true, [LEVIATHAN_START_PHASE_KEY]: 'enrage' },
+    seeds: { leviathanSeed: 0x1e53 },
+    combatSeed: 0x1e54,
+    startPosition: LEVIATHAN_START,
+    equipment: { weapon: TUMEKENS_SHADOW },
+    ticks: 30,
+    script: {
+      1: { actions: [attack(LEVIATHAN_ID), protect(PrayerType.ProtectMagic)] },
+    },
+    verify(run) {
+      expectExchange(run, LEVIATHAN_ID);
+      const npcTypes = new Set(last(run).npcs.map((npc) => npc.npcTypeId));
+      expect(npcTypes.has(PATHFINDER_NPC_ID), 'the pathfinder is up').toBe(true);
+      expect(npcTypes.has(TORNADO_NPC_ID), 'the tornado is up').toBe(true);
+      expect(
+        taken(run).some((hit) => hit.source === 'Leviathan orb' && hit.prayedCorrectly && hit.effectiveDamage > 0),
+        'an orb pierced the prayer',
+      ).toBe(true);
+      expect(
+        taken(run).some((hit) => hit.source === TORNADO_DAMAGE_SOURCE),
+        'the tornado hit',
+      ).toBe(true);
+      expect(
+        taken(run).some((hit) => hit.source === 'Falling debris'),
+        'the continual debris landed',
+      ).toBe(true);
     },
   },
   {

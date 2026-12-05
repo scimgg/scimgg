@@ -30,12 +30,15 @@ commitment (e.g. Yama ranged/magic commit at release, melee at its cue).
 
 | Seam | Side | Effect |
 |---|---|---|
-| `EncounterEngineRules.playerMinimumHit` | player | floors an accurate roll; maximum unchanged |
+| `EncounterEngineRules.playerMinimumHit` | player | floors an accurate roll; maximum unchanged. Its optional third argument names the attack's style and target |
+| `EncounterEngineRules.playerAttackAlwaysAccurate` | player | per attack (style and target), ORed with the target's `alwaysAccuratePlayerHit`; a forced miss or an immunity still wins |
 | `NpcAttackRequest.damageBonusPercent` | NPC | `roll + floor(roll × pct / 100)` on an accurate roll, before prayer |
 
 Current consumer: Yama Bloodied Blows' Wretched Strength uses both off one quantity
 ([`wretchedStrength.ts`](../../src/npcs/yama/wretchedStrength.ts)). They are two measured shapes,
 not one mechanic wired twice: [contract mechanics §2.5](../encounters/yama-facts-spec.md#25-bloodied-blows).
+
+Both player seams are read at launch, so the DPS projection reads them too and agrees with the live roll. The Awakened Leviathan uses them for ranged inside its pathfinder's area and at its wound ([policy](../encounters/leviathan-policy.md)).
 
 ## Known gaps
 

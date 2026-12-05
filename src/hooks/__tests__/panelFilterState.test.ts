@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_SPELL_CATEGORIES, PRAYER_FILTER_DEFAULTS, SPELL_FILTER_DEFAULTS } from '../../types/panelFilters';
+import {
+  ALL_SPELL_CATEGORIES,
+  PRAYER_FILTER_DEFAULTS,
+  SPELL_FILTER_DEFAULTS,
+  SPELL_FILTER_PLAYER_DEFAULTS,
+} from '../../types/panelFilters';
 import { normalizePanelFilterSettings } from '../panelFilterState';
 
 /**
@@ -42,7 +47,7 @@ describe('normalizePanelFilterSettings', () => {
       hidden: {},
       order: {},
       activeCategories: ALL_SPELL_CATEGORIES,
-      filterOptions: SPELL_FILTER_DEFAULTS,
+      filterOptions: SPELL_FILTER_PLAYER_DEFAULTS,
     });
   });
 

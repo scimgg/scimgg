@@ -33,6 +33,7 @@ type CachedSquare = SceneSurfaceTerrainSquare & {
 export class SceneSurfaceHeightResolver {
   private squares: readonly CachedSquare[] = [];
   private readonly raises = new Map<string, number>();
+  private floors: ReadonlyMap<string, number> = new Map();
 
   get hasTerrain(): boolean {
     return this.squares.length > 0;
@@ -40,6 +41,11 @@ export class SceneSurfaceHeightResolver {
 
   setTerrain(squares: readonly SceneSurfaceTerrainSquare[]): void {
     this.squares = squares.map((square) => ({ ...square, tiles: new Map<number, CachedTile>() }));
+  }
+
+  /** Absolute surface heights for whole tiles (`x,y`, ground plane), such as a floor LOC's top; they win over the terrain. */
+  setFloorOverrides(heights: ReadonlyMap<string, number>): void {
+    this.floors = heights;
   }
 
   setGroundDecorations(decorations: readonly SceneSurfaceGroundDecoration[]): void {
@@ -52,6 +58,10 @@ export class SceneSurfaceHeightResolver {
     const localY = Math.trunc(worldY * TILE_SIZE);
     const tileX = Math.floor(localX / TILE_SIZE);
     const tileY = Math.floor(localY / TILE_SIZE);
+    if (plane === 0) {
+      const floor = this.floors.get(`${tileX},${tileY}`);
+      if (floor !== undefined) return floor;
+    }
     const square = this.squares.find(
       ({ tileOffsetX, tileOffsetY }) =>
         tileX >= tileOffsetX &&
@@ -104,5 +114,6 @@ export class SceneSurfaceHeightResolver {
   clear(): void {
     this.squares = [];
     this.raises.clear();
+    this.floors = new Map();
   }
 }

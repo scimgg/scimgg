@@ -82,3 +82,9 @@ export const SPELL_FILTER_DEFAULTS: SpellFilterOptions = {
   showUnsimulated: true,
   iconResizing: true,
 };
+
+/**
+ * A player's spell filters before they change any: the client's initial state, but hiding the spells they lack the
+ * runes for, with icon resizing on. Replays keep `SPELL_FILTER_DEFAULTS`, the state their recordings assume.
+ */
+export const SPELL_FILTER_PLAYER_DEFAULTS: SpellFilterOptions = { ...SPELL_FILTER_DEFAULTS, showLackRunes: false };
