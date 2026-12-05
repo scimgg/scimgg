@@ -622,8 +622,35 @@ export class TutorialDirector {
     this.setState({ phase: 'awaiting-user' });
   }
 
-  private runInfo(_step: InfoStep): void {
-    this.setState({ phase: 'awaiting-user' });
+  private runInfo(step: InfoStep): void {
+    if (!step.setup || step.setup.length === 0) {
+      this.setState({ phase: 'awaiting-user' });
+      return;
+    }
+    let cancelled = false;
+    let setupWaitTickUnsub: (() => void) | null = null;
+    this.activeRunner = {
+      cancel: () => {
+        cancelled = true;
+        setupWaitTickUnsub?.();
+      },
+    };
+    this.runStepSetup(
+      step.setup,
+      () => cancelled,
+      (u) => {
+        setupWaitTickUnsub = u;
+      },
+      true,
+    )
+      .then(() => {
+        if (!cancelled) this.setState({ phase: 'awaiting-user' });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error('TutorialDirector: info setup failed', err);
+        this.fail('Step failed. Exit and retry.');
+      });
   }
 
   private runVideo(_step: VideoStep): void {
@@ -1079,6 +1106,8 @@ export class TutorialDirector {
         throw new TutorialEncounterCommandSetupError(commandId);
       }
     }
+    // Last, so the seek replays the mechanics and commands above. Queued commands land on its first tick.
+    if (seed.fastForwardToTick !== undefined) this.adapter.fastForwardTicks(seed.fastForwardToTick);
   }
 
   /** Run inline `setup` actions in order before the step's main behavior subscribes. */

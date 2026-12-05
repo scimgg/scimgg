@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { type NpcActor, submergeNpc } from '../../core/actors/NpcActor';
 import type { ArenaConfig } from '../../core/arena/ArenaConfig';
+import type { EncounterCommand } from '../../core/encounters/commands';
 import { ACTIVE_ENCOUNTER_OUTCOME, type EncounterOutcome } from '../../core/encounters/outcome';
 import type { EncounterSnapshotContext, ZulrahSnapshot } from '../../core/encounters/snapshot';
 import type {
   Encounter,
+  EncounterCommandResult,
   EncounterCompletionOwnership,
   EncounterContext,
   EncounterEngineRules,
@@ -24,7 +26,13 @@ import {
   snakelingDefinition,
   snakelingExpireTick,
 } from '../../npcs/zulrah/snakeling';
-import { createZulrahActor, getZulrahState, transformZulrah, zulrahDefinition } from '../../npcs/zulrah/zulrah';
+import {
+  createZulrahActor,
+  getZulrahState,
+  transformZulrah,
+  type ZulrahStyle,
+  zulrahDefinition,
+} from '../../npcs/zulrah/zulrah';
 import { getBoundsFromRegion } from '../../rs/collision/WalkabilityAnalyzer';
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import {
@@ -148,6 +156,8 @@ export class ZulrahEncounter implements Encounter {
   private snakelingCounter = 0;
   /** The setup's rotation pin; null picks each rotation at random. */
   private rotationPin: ZulrahRotationNumber | null = null;
+  /** Tanzanite's next attack styles, forced by a practice aid (`force-tanzanite-styles`), front first. */
+  private forcedTanzaniteStyles: ZulrahStyle[] = [];
   private phase: PhaseRuntime;
   private outcome: EncounterOutcome = ACTIVE_ENCOUNTER_OUTCOME;
   private attacksEnabled = true;
@@ -235,6 +245,7 @@ export class ZulrahEncounter implements Encounter {
     this.cloudRandom = mulberry32(this.encounterSeed ^ CLOUD_STREAM_SALT);
     this.snakelingRandom = mulberry32(this.encounterSeed ^ SNAKELING_STREAM_SALT);
     this.pendingSnakelings = [];
+    this.forcedTanzaniteStyles = [];
     this.snakelingCounter = 0;
     this.clouds = [];
     this.phase = this.initialPhase();
@@ -393,6 +404,13 @@ export class ZulrahEncounter implements Encounter {
 
   getNpcDamageSourceLabel(): string {
     return 'ZulrahAttack';
+  }
+
+  executeCommand(command: EncounterCommand): EncounterCommandResult | undefined {
+    if (command.encounter !== 'zulrah') return undefined;
+    // `force-tanzanite-styles`, the only Zulrah command.
+    this.forcedTanzaniteStyles = [...command.styles];
+    return {};
   }
 
   /**
@@ -556,6 +574,7 @@ export class ZulrahEncounter implements Encounter {
     return new NpcDefinitionCollection([
       zulrahDefinition.register({
         tanzaniteMagicChance: TANZANITE_MAGIC_CHANCE,
+        takeForcedTanzaniteStyle: () => this.forcedTanzaniteStyles.shift() ?? null,
         attacksEnabled: () => this.attacksEnabled,
         venomEnabled: () => this.venomEnabled,
         stunPlayer: (untilTick) => {

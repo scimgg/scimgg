@@ -352,6 +352,45 @@ describe('completion modal "Back to training"', () => {
   });
 });
 
+describe('completion modal exits from training', () => {
+  function renderWithExits() {
+    const props = makeProps({ phase: 'complete', tutorial: stubTutorial, stepIndex: 0, currentStep: null });
+    const exits = { fightLabel: 'Fight Zulrah', onFight: vi.fn(), onExitToLobby: vi.fn() };
+    render(<TutorialOverlay {...props} completionExits={exits} />);
+    return { props, exits };
+  }
+
+  it('offers a fresh fight and the lobby above the training action, which stays primary and last', () => {
+    renderWithExits();
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('.tutorial-completion-foot-btn')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Fight Zulrah', 'Exit to lobby', 'Back to training']);
+    expect(buttons.at(-1)?.classList.contains('tutorial-completion-foot-btn--primary')).toBe(true);
+  });
+
+  it('routes each exit to its own handler', () => {
+    const { props, exits } = renderWithExits();
+    const byText = (text: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>('.tutorial-completion-foot-btn')].find(
+        (b) => b.textContent === text,
+      );
+    act(() => byText('Fight Zulrah')?.click());
+    act(() => byText('Exit to lobby')?.click());
+    expect(exits.onFight).toHaveBeenCalledTimes(1);
+    expect(exits.onExitToLobby).toHaveBeenCalledTimes(1);
+    expect(props.onBackToTraining).not.toHaveBeenCalled();
+  });
+
+  it('shows no exits for a lesson without a fight', () => {
+    render(
+      <TutorialOverlay
+        {...makeProps({ phase: 'complete', tutorial: stubTutorial, stepIndex: 0, currentStep: null })}
+      />,
+    );
+    const labels = [...document.querySelectorAll('.tutorial-completion-foot-btn')].map((b) => b.textContent);
+    expect(labels).toEqual(['Back to training']);
+  });
+});
+
 describe('completion modal course standing', () => {
   const multiLessonCourse = TRAINING_COURSES.find((c) => getStartableTutorials(c).length >= 2);
   // Picked by shape off the REAL manifest, so adding or promoting a tutorial cannot silently turn these into no-ops.

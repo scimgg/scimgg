@@ -61,6 +61,23 @@ export const TRAINING_COURSES: readonly TrainingCourse[] = Object.freeze([
       },
     ],
   },
+
+  {
+    id: 'zulrah',
+    slug: 'zulrah',
+    title: 'Zulrah',
+    description: 'The snake boss of the poison swamp, with green, blue and red forms, venom clouds and snakelings.',
+    surface: 'encounter',
+    eyebrow: 'Boss · Solo',
+    encounterKind: 'zulrah',
+    tracks: [
+      {
+        id: 'walkthrough',
+        label: 'Walkthroughs',
+        tutorialIds: ['zulrah-basics'],
+      },
+    ],
+  },
 ]);
 
 export function getCourseById(id: string): TrainingCourse | undefined {

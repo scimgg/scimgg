@@ -62,6 +62,13 @@ export interface GuidedDrillConfig {
   mechanics: Partial<MechanicsConfig>;
   activatePresetId?: string;
   openingCommandId?: TutorialEncounterCommandId;
+  /** Seeks the ready checkpoint to this tick, so its card shows the state the practice starts from. */
+  practiceStartTick?: number;
+  /**
+   * Sets up the drill's encounter and seeks it to this tick when the explain card opens, so the card
+   * shows (and an NPC highlight marks) the drilled state instead of what the previous step left.
+   */
+  previewTick?: number;
   explain: GuidedDrillExplain;
   demo?: GuidedDrillDemo;
   ready: GuidedDrillReady;
@@ -69,7 +76,9 @@ export interface GuidedDrillConfig {
 }
 
 export function buildGuidedDrill(config: GuidedDrillConfig): TutorialStep[] {
-  const steps: TutorialStep[] = [buildExplainStep(config.explain)];
+  const explain = buildExplainStep(config.explain);
+  if (config.previewTick !== undefined) explain.setup = drillSetup(config, config.previewTick);
+  const steps: TutorialStep[] = [explain];
 
   if (config.demo) {
     steps.push(buildDemoStep(config, config.demo));
@@ -95,8 +104,8 @@ function buildExplainStep(explain: GuidedDrillExplain): InfoStep {
   return info;
 }
 
-/** The demo setup owns its reset before the ready checkpoint, so resetBefore must stay false. */
-function buildDemoStep(config: GuidedDrillConfig, demo: GuidedDrillDemo): DemoStep {
+/** The drill's encounter from a fresh run: reset, mechanics, opening command, preset, then the seek. */
+function drillSetup(config: GuidedDrillConfig, toTick: number | undefined): EncounterControlAction[] {
   const setup: EncounterControlAction[] = [{ type: 'reset' }, { type: 'set-mechanics', mechanics: config.mechanics }];
   if (config.openingCommandId) {
     setup.push({ type: 'encounter-command', commandId: config.openingCommandId });
@@ -104,11 +113,16 @@ function buildDemoStep(config: GuidedDrillConfig, demo: GuidedDrillDemo): DemoSt
   if (config.activatePresetId) {
     setup.push({ type: 'activate-tile-preset', presetId: config.activatePresetId });
   }
-
   // Fast-forward must be last so reset, mechanics, command, and preset run first.
-  if (demo.fastForwardToTick !== undefined) {
-    setup.push({ type: 'fast-forward-ticks', toTick: demo.fastForwardToTick });
+  if (toTick !== undefined) {
+    setup.push({ type: 'fast-forward-ticks', toTick });
   }
+  return setup;
+}
+
+/** The demo setup owns its reset before the ready checkpoint, so resetBefore must stay false. */
+function buildDemoStep(config: GuidedDrillConfig, demo: GuidedDrillDemo): DemoStep {
+  const setup = drillSetup(config, demo.fastForwardToTick);
 
   const step: DemoStep = {
     kind: 'demo',
@@ -132,6 +146,7 @@ function buildReadyStep(config: GuidedDrillConfig): CheckpointStep {
   };
   if (config.activatePresetId) seed.activatePresetId = config.activatePresetId;
   if (config.openingCommandId) seed.encounterCommandIds = [config.openingCommandId];
+  if (config.practiceStartTick !== undefined) seed.fastForwardToTick = config.practiceStartTick;
 
   const checkpoint: CheckpointStep = {
     kind: 'checkpoint',

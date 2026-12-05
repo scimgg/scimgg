@@ -75,6 +75,11 @@ export interface InfoStep {
   continueLabel?: string;
   /** Optional world-space highlight (e.g. gold outline around an NPC) drawn behind the codex panel. */
   highlight?: WorldHighlightTarget;
+  /**
+   * Runs each time the card opens, with the sim paused, so the card can show the state it explains
+   * (e.g. a boss form at the spot it surfaces) rather than whatever the previous step left.
+   */
+  setup?: readonly EncounterControlAction[];
 }
 
 export interface VideoStep {
@@ -196,6 +201,11 @@ export interface CheckpointStep {
     mechanics?: Partial<MechanicsConfig>;
     activatePresetId?: string;
     encounterCommandIds?: readonly TutorialEncounterCommandId[];
+    /**
+     * Seeks the engine to this tick last, after the commands, so the checkpoint card already shows
+     * the state the next step starts from (e.g. a boss form that surfaces mid-fight).
+     */
+    fastForwardToTick?: number;
   };
   /** Label for the advance button. Defaults to "Continue". */
   continueLabel?: string;

@@ -75,6 +75,8 @@ export type ZulrahActorState = {
 export type ZulrahDefinitionConfig = {
   /** Tanzanite's chance to pick magic on each attack; the encounter's `TANZANITE_MAGIC_CHANCE`, from the captures. */
   readonly tanzaniteMagicChance: number;
+  /** A practice aid's forced style for this tanzanite attack (`force-tanzanite-styles`), consumed; null to roll. */
+  readonly takeForcedTanzaniteStyle: () => ZulrahStyle | null;
   readonly attacksEnabled: () => boolean;
   /** Whether attacks may envenom (`ZULRAH_VENOM`). */
   readonly venomEnabled: () => boolean;
@@ -214,6 +216,13 @@ function takeAttack(
   // are still drawn from the encounter's stream, so turning attacks back on mid-fight continues with the
   // rolls an all-on run would make. Only the attack, its damage, venom and visual are dropped.
   if (!config.attacksEnabled()) return EMPTY;
+  // The player's overhead as the attack is generated, which is when its protection is decided.
+  context.tickEvents.emit({
+    type: 'zulrah_attack',
+    form: state.form,
+    style,
+    prayer: player.activePrayer ?? null,
+  });
   // Every ranged or magic attack that does not miss envenoms, prayer or not (`ZULRAH_VENOM`).
   const venom = config.venomEnabled() && attack.accuracySucceeded;
   emitEncounterVisual(context.tickEvents, {
@@ -237,13 +246,16 @@ function selectStyle(
       const other: ZulrahStyle = state.jadOpening === 'range' ? 'magic' : 'range';
       return state.attacksMade % 2 === 0 ? state.jadOpening : other;
     }
-    case 'mixed':
-      return contextDecisions(context).chance(
+    case 'mixed': {
+      // Drawn even when forced, so the rolls after a practice aid's forced styles match an unforced run.
+      const rolled: ZulrahStyle = contextDecisions(context).chance(
         { site: 'zulrah.tanzanite.style', tick: context.tick, actorId: actor.id },
         config.tanzaniteMagicChance,
       )
         ? 'magic'
         : 'range';
+      return config.takeForcedTanzaniteStyle() ?? rolled;
+    }
     case 'tail':
     case 'idle':
       throw new TypeError(`A ${state.mode} Zulrah phase has no ranged or magic attack`);
@@ -292,15 +304,14 @@ function landTail(
   delete actor.actionFacing;
   scheduleNpcAction(actor.combat, context.tick, ZULRAH_TAIL.recoveryTicks);
   const player = context.world.getPlayer();
-  if (
-    !actor.alive ||
-    !player ||
-    !canReceiveNewAttack(player) ||
-    !config.attacksEnabled() ||
-    !isInTailArea(player.position, pending.target) ||
-    isTailSafeTile(actor.position, player.position)
-  )
-    return [];
+  if (!actor.alive || !player || !canReceiveNewAttack(player) || !config.attacksEnabled()) return [];
+  const hitPlayer = isInTailArea(player.position, pending.target) && !isTailSafeTile(actor.position, player.position);
+  context.tickEvents.emit({
+    type: 'zulrah_tail_slam',
+    target: [pending.target[0], pending.target[1]],
+    hitPlayer,
+  });
+  if (!hitPlayer) return [];
   config.stunPlayer(context.tick + ZULRAH_TAIL.stunTicks);
   context.tickEvents.emit({ type: 'player_graphic_applied', spotAnimId: PLAYER_STUNNED_SPOTANIM_ID });
   return [

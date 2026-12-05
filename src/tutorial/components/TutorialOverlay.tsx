@@ -39,6 +39,11 @@ export interface TutorialOverlayProps {
   onExit: () => void;
   /** Return to the training hub, staying in Tutorial Mode; onExit leaves training entirely. */
   onBackToTraining: () => void;
+  /**
+   * An encounter lesson's ways out of training from its completion card: a fresh fight of the
+   * encounter on the player's own setup, or the lobby. Absent for app lessons, which have no fight.
+   */
+  completionExits?: { fightLabel: string; onFight: () => void; onExitToLobby: () => void };
   /** Routes through App's shared start-a-tutorial path (scene switch, Tutorial Mode, equipment preset), the same one the Training picker uses. */
   onStartNextLesson: (tutorialId: string) => void;
   onJumpToStep: (index: number) => void;
@@ -147,6 +152,7 @@ function OverlayShell(props: TutorialOverlayProps) {
     onResume,
     onExit,
     onBackToTraining,
+    completionExits,
     onStartNextLesson,
     onJumpToStep,
     uiScale,
@@ -269,6 +275,7 @@ function OverlayShell(props: TutorialOverlayProps) {
           tutorial={tutorial}
           onDismiss={onBackToTraining}
           onStartNextLesson={onStartNextLesson}
+          exits={completionExits}
         />
       )}
 
@@ -1138,11 +1145,12 @@ interface CompletionProps {
   tutorial: NonNullable<DirectorState['tutorial']>;
   onDismiss: () => void;
   onStartNextLesson: (tutorialId: string) => void;
+  exits?: TutorialOverlayProps['completionExits'];
 }
 
 // No stat block: steps / difficulty / estimated duration are static Tutorial fields,
 // identical before and after the run, so they report nothing the player earned.
-function TutorialCompletionModal({ tutorial, onDismiss, onStartNextLesson }: CompletionProps) {
+function TutorialCompletionModal({ tutorial, onDismiss, onStartNextLesson, exits }: CompletionProps) {
   const standing = useMemo(() => readCourseStanding(tutorial.id), [tutorial.id]);
   const next = standing?.next ?? null;
 
@@ -1230,6 +1238,18 @@ function TutorialCompletionModal({ tutorial, onDismiss, onStartNextLesson }: Com
         )}
 
         <footer className="tutorial-completion-foot">
+          {/* Leaving training: the lesson's fight was a drill (its own mechanics, partway through), so
+              both start somewhere real. Above the training actions, which keep the primary last. */}
+          {exits && (
+            <>
+              <button type="button" className="tutorial-completion-foot-btn" onClick={exits.onFight}>
+                {exits.fightLabel}
+              </button>
+              <button type="button" className="tutorial-completion-foot-btn" onClick={exits.onExitToLobby}>
+                Exit to lobby
+              </button>
+            </>
+          )}
           {next ? (
             <>
               <button type="button" className="tutorial-completion-foot-btn" onClick={onDismiss}>

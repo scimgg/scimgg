@@ -2471,13 +2471,29 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     [hasRunModifiers, modifiersPicker, openModifiersPicker],
   );
 
+  // Leaving Tutorial Mode starts a fresh fight on the player's own setup: the lesson's fight was a drill
+  // (its own mechanics, a seeded rotation, partway through), not one to carry on.
   const handleTutorialExit = useCallback(() => {
     if (tutorialMode) {
       exitTutorialMode();
+      handleReset();
     } else {
       tutorialDirector.exitTutorial();
     }
-  }, [tutorialMode, exitTutorialMode, tutorialDirector]);
+  }, [tutorialMode, exitTutorialMode, tutorialDirector, handleReset]);
+
+  const handleTutorialExitToLobby = useCallback(() => {
+    if (tutorialMode) exitTutorialMode();
+    else tutorialDirector.exitTutorial();
+    if (settledEncounterKind !== 'lobby') enterLobby();
+  }, [tutorialMode, exitTutorialMode, tutorialDirector, settledEncounterKind, enterLobby]);
+
+  const tutorialCompletionExits = useMemo(() => {
+    if (!tutorialMode || !tutorialModeKind) return undefined;
+    const name = encounterRegistry.getDescriptorForKind(tutorialModeKind)?.displayName;
+    if (!name) return undefined;
+    return { fightLabel: `Fight ${name}`, onFight: handleTutorialExit, onExitToLobby: handleTutorialExitToLobby };
+  }, [tutorialMode, tutorialModeKind, handleTutorialExit, handleTutorialExitToLobby]);
 
   // Opening the Training hub leaves any active spotlight tutorial behind.
   // Exiting first tears down the Driver.js overlay so the picker never stacks
@@ -2700,7 +2716,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                 type="button"
                 className="controls-toggle-open controls-toggle-open--tutorial-exit controls-toggle-open--split-right"
                 onClick={handleTutorialExit}
-                title={navTitle(tutorialMode ? 'Exit Training (restore normal mechanics)' : 'Exit tutorial')}
+                title={navTitle(tutorialMode ? 'Exit Training (fresh fight on your own setup)' : 'Exit tutorial')}
                 aria-label={tutorialMode ? 'Exit Training' : 'Exit tutorial'}
               >
                 <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
@@ -2932,7 +2948,12 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
               ? tutorialDirector.directorState.tutorial.id
               : null
           }
-          onClose={closeTutorialPicker}
+          onClose={() => {
+            closeTutorialPicker();
+            // Closed with no lesson running (e.g. after "Back to training"): there is nothing left to
+            // train, so leave Training for a fresh fight instead of the lesson's paused drill.
+            if (tutorialMode && tutorialDirector.directorState.phase === 'idle') handleTutorialExit();
+          }}
           onStart={startTutorialById}
         />
 
@@ -3769,6 +3790,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
           onResume={tutorialDirector.resumeTutorial}
           onExit={handleTutorialExit}
           onBackToTraining={handleBackToTraining}
+          completionExits={tutorialCompletionExits}
           onStartNextLesson={handleStartNextLesson}
           onJumpToStep={tutorialDirector.goToStep}
           uiScale={effectiveUiScale}

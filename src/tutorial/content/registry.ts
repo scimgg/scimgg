@@ -8,6 +8,7 @@ import { yamaPerfectDodgeTutorial } from './yama-perfect-dodge';
 import { yamaRotationTutorial } from './yama-rotation';
 import { yamaVoidFlaresTutorial } from './yama-voidflares';
 import { yamaWavesTutorial } from './yama-waves';
+import { zulrahBasicsTutorial } from './zulrah-basics';
 
 /** Registry order is the fallback for helpers and persistence when courses are not consulted. */
 export const TUTORIAL_REGISTRY: readonly Tutorial[] = Object.freeze([
@@ -20,6 +21,7 @@ export const TUTORIAL_REGISTRY: readonly Tutorial[] = Object.freeze([
   yamaPerfectDodgeTutorial,
   yamaVoidFlaresTutorial,
   yamaRotationTutorial,
+  zulrahBasicsTutorial,
 ]);
 
 const REGISTRY_BY_ID: ReadonlyMap<string, Tutorial> = new Map(

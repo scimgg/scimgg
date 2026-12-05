@@ -492,8 +492,16 @@ describe('App tutorial setup isolation', () => {
     expect(localStorage.getItem('osrs-yama-settings')).toBe(settingsBefore);
     expect(JSON.stringify(loadSetting('osrs-encounter-equipment'))).toBe(gearBefore);
 
+    // Play into the lesson's fight, so leaving it can be told apart from staying in it.
+    act(() => {
+      for (let i = 0; i < 3; i++) harness().engine.advanceTick(harness().engine.getState().playerPosition);
+    });
+    expect(harness().engine.getState().currentTick).toBe(3);
+
     fireEvent.click(screen.getByRole('button', { name: 'Exit Training' }));
     await waitFor(() => expect(harness().engine.getState().mechanicsConfig.infiniteHealth).toBe(false));
+    // A fresh fight on the saved setup, not the lesson's drill carried on.
+    expect(harness().engine.getState().currentTick).toBe(0);
     expect(harness().engine.getState().mechanicsConfig.infiniteSpecialAttack).toBe(true);
     expect(harness().engine.playerEquipment).toEqual(savedGear);
     expect(localStorage.getItem('osrs-yama-settings')).toBe(settingsBefore);

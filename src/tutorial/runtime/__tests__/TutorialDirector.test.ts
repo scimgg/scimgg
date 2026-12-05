@@ -151,6 +151,107 @@ describe('TutorialDirector encounter transitions', () => {
 
     expect(executeEncounterCommand).toHaveBeenCalledWith(YAMA_SET_OPENING_RANGE_COMMAND);
   });
+
+  it("runs an info card's setup when it opens, then waits for the user", async () => {
+    const calls: string[] = [];
+    const adapter: TutorialDirectorAdapter = {
+      enterEncounter: vi.fn(),
+      enterLobby: vi.fn(),
+      resetEncounter: vi.fn(() => calls.push('reset')),
+      setMechanics: vi.fn(() => calls.push('mechanics')),
+      activateTilePreset: vi.fn(),
+      deactivateTilePresets: vi.fn(),
+      pauseSim: vi.fn(() => calls.push('pause')),
+      resumeSim: vi.fn(),
+      setTickScale: vi.fn(),
+      injectAction: vi.fn(),
+      setTargetTile: vi.fn(),
+      castMarkOfDarkness: vi.fn(),
+      executeEncounterCommand: vi.fn(() => true),
+      getSettledEncounterKind: () => 'yama_p3',
+      getState: () => demoState(),
+      getPlayerPosition: () => [31, 37],
+      fastForwardTicks: vi.fn((tick: number) => calls.push(`seek ${tick}`)),
+      subscribeTickAdvance: () => () => undefined,
+    };
+    const director = new TutorialDirector(adapter);
+    director.start({
+      id: 'test-info-setup',
+      title: 'Test',
+      description: 'An info card previews its state.',
+      surface: 'encounter',
+      steps: [
+        {
+          kind: 'info',
+          title: 'Preview',
+          body: 'b',
+          setup: [
+            { type: 'reset' },
+            { type: 'set-mechanics', mechanics: {} },
+            { type: 'fast-forward-ticks', toTick: 30 },
+          ],
+        },
+        { kind: 'info', title: 'Next', body: 'done.' },
+      ],
+    });
+    await wait();
+
+    // The card pauses first (a read step), then previews its state.
+    expect(calls).toEqual(['pause', 'reset', 'mechanics', 'seek 30']);
+    expect(director.getState().phase).toBe('awaiting-user');
+  });
+
+  it('seeks a checkpoint seed last, after its mechanics and commands', async () => {
+    const calls: string[] = [];
+    const adapter: TutorialDirectorAdapter = {
+      enterEncounter: vi.fn(),
+      enterLobby: vi.fn(),
+      resetEncounter: vi.fn(() => calls.push('reset')),
+      setMechanics: vi.fn(() => calls.push('mechanics')),
+      activateTilePreset: vi.fn(),
+      deactivateTilePresets: vi.fn(),
+      pauseSim: vi.fn(),
+      resumeSim: vi.fn(),
+      setTickScale: vi.fn(),
+      injectAction: vi.fn(),
+      setTargetTile: vi.fn(),
+      castMarkOfDarkness: vi.fn(),
+      executeEncounterCommand: vi.fn(() => {
+        calls.push('command');
+        return true;
+      }),
+      getSettledEncounterKind: () => 'yama_p3',
+      getState: () => demoState(),
+      getPlayerPosition: () => [31, 37],
+      fastForwardTicks: vi.fn((tick: number) => calls.push(`seek ${tick}`)),
+      subscribeTickAdvance: () => () => undefined,
+    };
+    const director = new TutorialDirector(adapter);
+    director.start({
+      id: 'test-checkpoint-seek',
+      title: 'Test',
+      description: 'Checkpoint seeds a seek.',
+      surface: 'encounter',
+      steps: [
+        {
+          kind: 'checkpoint',
+          title: 'Ready',
+          body: 'seed',
+          seed: {
+            encounterKind: 'yama_p3',
+            mechanics: { yamaMageRange: true },
+            encounterCommandIds: ['yama-opening-range'],
+            fastForwardToTick: 29,
+          },
+          autoAdvance: false,
+        },
+        { kind: 'info', title: 'Next', body: 'done.' },
+      ],
+    });
+    await wait();
+
+    expect(calls).toEqual(['reset', 'mechanics', 'command', 'seek 29']);
+  });
 });
 
 describe('TutorialDirector.goToStep', () => {

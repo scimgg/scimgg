@@ -95,6 +95,40 @@ describe('DemoCursorLayer ms-cue pause behavior', () => {
   });
 });
 
+describe('DemoCursorLayer panel-tab cues', () => {
+  const openPrayerTrack: DemoCursorTrack = {
+    blockInput: false,
+    cues: [{ time: { kind: 'ms', ms: 100 }, target: { kind: 'panel-tab', tab: 'prayer' }, moveMs: 0, click: true }],
+  };
+
+  function mountPrayerTab(open: boolean): () => number {
+    document.body.innerHTML = `<button data-tab="prayer"${open ? ' data-active="true"' : ''}>Prayer</button>`;
+    let count = 0;
+    document.querySelector('[data-tab="prayer"]')?.addEventListener('click', () => {
+      count += 1;
+    });
+    return () => count;
+  }
+
+  it('clicks a closed tab open', () => {
+    const clicks = mountPrayerTab(false);
+    render(<DemoCursorLayer session={makeSession(openPrayerTrack)} phase="running" uiScale={1} />);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(clicks()).toBe(1);
+  });
+
+  it('does not click a tab that is already open, which would close it', () => {
+    const clicks = mountPrayerTab(true);
+    render(<DemoCursorLayer session={makeSession(openPrayerTrack)} phase="running" uiScale={1} />);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(clicks()).toBe(0);
+  });
+});
+
 describe('DemoCursorLayer resting place', () => {
   it('rests centered in the room the open sidebars leave', () => {
     const session = makeSession({ blockInput: false, cues: [] });

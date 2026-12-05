@@ -23,10 +23,14 @@ Not simulated: the random out-of-pattern phases the wiki describes after the fir
 | [`clouds.ts`](./clouds.ts) | The 9 cloud sites, the captured barrage sequences and the fill, the random fallback (for discussion: [open questions](../../../docs/encounters/zulrah-open-questions.md#clouds)) |
 | [`snakelingOrbs.ts`](./snakelingOrbs.ts) | The snakeling orb sites, the captured orb sequences, the random fallback (for discussion: [open questions](../../../docs/encounters/zulrah-open-questions.md#snakelings)) |
 | [`controls.ts`](./controls.ts) | Rotation choice and mechanic toggles |
+| [`commands.ts`](./commands.ts) | Practice aid: `force-tanzanite-styles` fixes blue's next styles, for the [Basics tutorial](../../tutorial/content/zulrah-basics.ts) demo |
 | [`renderConfig.ts`](./renderConfig.ts), [`ZulrahSceneObjectController.ts`](./ZulrahSceneObjectController.ts) | Form clips and the cloud locs, drawn by the common scene from `encounter_visual` cues |
 | [`../../npcs/zulrah/zulrah.ts`](../../npcs/zulrah/zulrah.ts) | The Zulrah actor: attack queue and its line-of-sight wait, tail, cloud and snakeling spits, transformation |
 | [`../../npcs/zulrah/snakeling.ts`](../../npcs/zulrah/snakeling.ts) | Snakeling definition |
 | [`../../npcs/zulrah/constants.ts`](../../npcs/zulrah/constants.ts) | Ids and mechanic constants, each with its source |
+
+Events for tutorials: `zulrah_attack` (form, style, and the player's overhead as the attack is
+generated, which is when protection is decided) and `zulrah_tail_slam` (the locked tile, and whether it hit).
 
 Shared engine support it relies on: the island's second map square (the descriptor's `mapSquareOffsets`), hidden NPCs
 (`NpcActor.hidden`), the attack lock that keeps Zulrah clickable but not attackable while it surfaces

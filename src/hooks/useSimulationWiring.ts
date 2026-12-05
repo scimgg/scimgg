@@ -2064,10 +2064,10 @@ export function useSimulationWiring({
    * `setSimulationState` flips React `introActive` false, which restarts the
    * intro-gated RAF tick loop from `toTick`.
    *
-   * Used by tutorial demos to skip the dead lead-up before the first scripted
-   * beat. No-op in replay mode. Runs even while graphics are held: the tutorial
-   * treats the seek as done, so dropping it would desync the demo script.
-   * Guarded at 1000 iterations.
+   * Used by tutorial demos and practices to skip the dead lead-up before the first scripted
+   * beat. No-op in replay mode. Runs even while graphics are held or the tutorial has paused the
+   * sim: the director runs step setup during its pre-step countdown pause, and treats the seek as
+   * done, so dropping it would desync the demo script. Guarded at 1000 iterations.
    */
   const fastForwardTicks = useCallback(
     (toTick: number) => {
@@ -2081,7 +2081,6 @@ export function useSimulationWiring({
       while (
         engine.getState().currentTick < toTick &&
         engine.canAdvance() &&
-        !engine.isTutorialPaused() &&
         guard < 1000
       ) {
         const moveTarget = engine.getState().playerPosition;

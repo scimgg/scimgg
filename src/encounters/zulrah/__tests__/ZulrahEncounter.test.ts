@@ -58,6 +58,7 @@ import {
   isInTailArea,
   isTailSafeTile,
   transformZulrah,
+  type ZulrahStyle,
   zulrahDefinition,
   zulrahTailSide,
 } from '../../../npcs/zulrah/zulrah';
@@ -376,6 +377,72 @@ describe('ZulrahEncounter', () => {
     const a = styles(42);
     expect(a).toHaveLength(4);
     expect(styles(42)).toEqual(a);
+  });
+
+  describe('force-tanzanite-styles (practice aid)', () => {
+    const middleTanzaniteStyles = (run: Run) => {
+      runToPhase(run, 2); // Middle tanzanite: 4 mixed.
+      const picked: { style: unknown; form: unknown }[] = [];
+      while (phaseIndexOf(run) === 2) {
+        run.tick();
+        for (const event of run.engine.getLastTickEvents()) {
+          if (event.type === 'zulrah_attack') picked.push({ style: event.style, form: event.form });
+        }
+      }
+      return picked;
+    };
+
+    it('fixes the next styles in order, then rolls as an unforced run would', () => {
+      const unforced = middleTanzaniteStyles(startRun(42)).map((a) => a.style);
+      expect(unforced).toHaveLength(4);
+      const run = startRun(42);
+      const forced: ZulrahStyle[] = unforced[0] === 'magic' ? ['range', 'range'] : ['magic', 'magic'];
+      expect(
+        run.engine.queueEncounterCommand({ encounter: 'zulrah', type: 'force-tanzanite-styles', styles: forced }),
+      ).toBe(true);
+      const picked = middleTanzaniteStyles(run);
+      expect(picked.every((a) => a.form === 'tanzanite')).toBe(true);
+      expect(picked.map((a) => a.style)).toEqual([...forced, ...unforced.slice(2)]);
+    });
+
+    it('leaves green alone and is dropped by a reset', () => {
+      const run = startRun(42);
+      run.engine.queueEncounterCommand({ encounter: 'zulrah', type: 'force-tanzanite-styles', styles: ['magic'] });
+      run.tick();
+      expect(run.encounter['forcedTanzaniteStyles']).toEqual(['magic']);
+      run.encounter.reset({ encounterSeed: 42 });
+      expect(run.encounter['forcedTanzaniteStyles']).toEqual([]);
+    });
+
+    it('is refused by another encounter', () => {
+      const yamaCommand = { encounter: 'yama_p3', type: 'spawn-fireball' } as const;
+      expect(startRun(1).engine.queueEncounterCommand(yamaCommand)).toBe(false);
+    });
+  });
+
+  it('emits zulrah_attack with the form, style and the prayer up as the attack is generated', () => {
+    const run = startRun(42);
+    runToPhase(run, 2);
+    run.engine.queueProtectionPrayer(PrayerType.ProtectMagic);
+    const seen: unknown[] = [];
+    while (phaseIndexOf(run) === 2) {
+      run.tick();
+      for (const event of run.engine.getLastTickEvents()) {
+        if (event.type === 'zulrah_attack') seen.push([event.form, event.prayer, event.tick === run.world.tick]);
+      }
+    }
+    expect(seen).toHaveLength(4);
+    for (const entry of seen) expect(entry).toEqual(['tanzanite', PrayerType.ProtectMagic, true]);
+  });
+
+  it('emits no zulrah_attack with attacks off', () => {
+    const run = startRun(42, { zulrahAttacks: false });
+    let attacks = 0;
+    while (phaseIndexOf(run) < 3) {
+      run.tick();
+      attacks += run.engine.getLastTickEvents().filter((event) => event.type === 'zulrah_attack').length;
+    }
+    expect(attacks).toBe(0);
   });
 
   describe('seeds', () => {
@@ -724,6 +791,37 @@ describe('Zulrah magma tail', () => {
     }
     throw new Error('Magma never stared twice');
   }
+
+  it('emits zulrah_tail_slam on each landing: a hit on a player who stays, a miss on one two tiles away', () => {
+    const slamsOf = (run: Run) =>
+      run.engine.getLastTickEvents().flatMap((event) => (event.type === 'zulrah_tail_slam' ? [event] : []));
+
+    const stays = startRun(5, { zulrahClouds: false });
+    const pending = runToStare(stays);
+    while (stays.world.tick < pending.landTick - 1) stays.tick();
+    stays.tick();
+    expect(slamsOf(stays)).toEqual([
+      expect.objectContaining({ target: [...pending.target], hitPlayer: true, tick: pending.landTick }),
+    ]);
+
+    const moves = startRun(5, { zulrahClouds: false });
+    const locked = runToStare(moves);
+    const away: Coordinate = [locked.target[0] + 2, locked.target[1]];
+    while (moves.world.tick < locked.landTick) moves.engine.advanceTick(away);
+    expect(moves.world.getPlayer()?.position).toEqual(away);
+    expect(slamsOf(moves)).toEqual([expect.objectContaining({ target: [...locked.target], hitPlayer: false })]);
+  });
+
+  it('emits no zulrah_tail_slam with attacks off', () => {
+    const run = startRun(5, { zulrahClouds: false, zulrahAttacks: false });
+    const pending = runToStare(run);
+    let slams = 0;
+    while (run.world.tick <= pending.landTick) {
+      run.tick();
+      slams += run.engine.getLastTickEvents().filter((event) => event.type === 'zulrah_tail_slam').length;
+    }
+    expect(slams).toBe(0);
+  });
 
   it('locks the tile the player stood on and lands ZULRAH_TAIL.stareTicks later', () => {
     const run = startRun(5, { infiniteHealth: false, zulrahClouds: false });

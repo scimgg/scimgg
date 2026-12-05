@@ -1,5 +1,5 @@
 import { runSyntheticInput } from '../../input/inputProvenance';
-import { panelTabSelector, prayerSelector } from '../targetSelectors';
+import { panelTabSelector, prayerSelector, TUTORIAL_TARGET_ATTR } from '../targetSelectors';
 import type { DemoCursorTarget } from '../types';
 
 export interface CursorPoint {
@@ -17,6 +17,15 @@ export function resolveCursorElement(target: DemoCursorTarget): HTMLElement | nu
     case 'selector':
       return document.querySelector<HTMLElement>(target.selector);
   }
+}
+
+/**
+ * Whether a cue's click should be skipped because it would undo what it is for: a panel-tab cue on a
+ * tab that is already open (`data-active`) would close it, since clicking the open tab closes the
+ * panel. An earlier demo or the player may have left it open.
+ */
+export function isAlreadyOpenPanelTab(target: DemoCursorTarget, el: HTMLElement): boolean {
+  return target.kind === 'panel-tab' && el.hasAttribute(TUTORIAL_TARGET_ATTR.active);
 }
 
 export function elementCenter(el: HTMLElement): CursorPoint {

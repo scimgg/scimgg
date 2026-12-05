@@ -72,6 +72,27 @@ describe('buildGuidedDrill', () => {
       expect(ready.seed.encounterCommandIds).toBeUndefined();
     });
 
+    it('previews the drill on the explain card when previewTick is set, and not otherwise', () => {
+      const [previewed] = buildGuidedDrill({ ...BASE, openingCommandId: 'yama-opening-magic', previewTick: 12 }) as [
+        InfoStep,
+      ];
+      expect(previewed.setup).toEqual([
+        { type: 'reset' },
+        { type: 'set-mechanics', mechanics: BASE.mechanics },
+        { type: 'encounter-command', commandId: 'yama-opening-magic' },
+        { type: 'fast-forward-ticks', toTick: 12 },
+      ]);
+      const [plain] = buildGuidedDrill(BASE) as [InfoStep];
+      expect(plain.setup).toBeUndefined();
+    });
+
+    it('seeks the seed to the practice start tick when configured, and not otherwise', () => {
+      const seeded = buildGuidedDrill({ ...BASE, practiceStartTick: 29 });
+      expect((seeded.find((s) => s.kind === 'checkpoint') as CheckpointStep).seed.fastForwardToTick).toBe(29);
+      const plain = buildGuidedDrill(BASE);
+      expect((plain.find((s) => s.kind === 'checkpoint') as CheckpointStep).seed.fastForwardToTick).toBeUndefined();
+    });
+
     it('threads a custom continueLabel onto the checkpoint (e.g. "Start")', () => {
       const steps = buildGuidedDrill({ ...BASE, ready: { title: 'Ready', body: 'b', continueLabel: 'Start' } });
       const ready = steps.find((s) => s.kind === 'checkpoint') as CheckpointStep;

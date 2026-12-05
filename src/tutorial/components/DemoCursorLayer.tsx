@@ -3,7 +3,7 @@ import type { DemoPlayheadStore } from '../runtime/demoPlayheadStore';
 import { tickBus } from '../runtime/tickBus';
 import type { DemoCursorSession, DirectorPhase } from '../runtime/types';
 import type { DemoCursorCue } from '../types';
-import { dispatchSyntheticClick, elementCenter, resolveCursorElement } from './cursorTargets';
+import { dispatchSyntheticClick, elementCenter, isAlreadyOpenPanelTab, resolveCursorElement } from './cursorTargets';
 import { cursorStateAt } from './cursorTimeline';
 import './DemoCursorLayer.css';
 import { CursorArrow } from '../../components/cursors/PointerCursor';
@@ -133,7 +133,7 @@ export function DemoCursorLayer({
     // Arrive + click (re-resolve so a moved/late-mounted target is still hit).
     const doClick = (cue: DemoCursorCue) => {
       if (cancelled) return;
-      const wantsClick = cue.click ?? true;
+      let wantsClick = cue.click ?? true;
       // B1 (pause-aware): a click must LAND while the demo is actually running.
       // ms-anchored cues fire on wall-clock, so if the user paused before this
       // cue's time the click would otherwise be silently dropped — stranding
@@ -154,6 +154,8 @@ export function DemoCursorLayer({
         }
         return;
       }
+      // The cursor still arrives on an already-open tab, but clicking it would close the panel.
+      if (isAlreadyOpenPanelTab(cue.target, el)) wantsClick = false;
       const c = elementCenter(el);
       setVis((v) => {
         // If the cursor is already gliding to this exact spot, DON'T restart the

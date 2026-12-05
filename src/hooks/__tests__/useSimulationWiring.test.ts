@@ -1029,6 +1029,16 @@ describe('useSimulationWiring focus suspension', () => {
     expect(engine.getCombatSupplies()).toMatchObject({ quiverAmmo: null, equippedAmmo: null });
   });
 
+  it('fast-forwards while the tutorial holds the sim, as step setup runs during the pre-step countdown', () => {
+    const { result, engine } = renderWithYama();
+    act(() => result.current.setTutorialPaused(true));
+    act(() => result.current.fastForwardTicks(5));
+    expect(engine.getState().currentTick).toBe(5);
+    // The hold still stops the live loop afterwards.
+    advanceFrame(5000);
+    expect(engine.getState().currentTick).toBe(5);
+  });
+
   it('freezes the tick during a tutorial hold and finishes it, with inputs from the resume, afterwards', () => {
     const { result, engine } = renderWithYama();
     advanceFrame(580);
