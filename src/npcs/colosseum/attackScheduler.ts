@@ -1,17 +1,16 @@
 import type { Coordinate } from '../../types/simulation';
 import {
   FAST_PHASE_COOLDOWN_REDUCTION,
-  FIRST_SPECIAL_CHANCE,
   GRAPPLE_COOLDOWN_TICKS,
   GRAPPLE_SHARE_OF_SPECIALS,
   SHIELD_COOLDOWN_TICKS,
   SHORT_FAST_TRIPLE_COOLDOWN_TICKS,
   SPEAR_COOLDOWN_TICKS,
   SPEAR_SELECTION_CHANCE,
-  SPECIAL_CHANCE_AFTER_REFRACTORY,
+  SPECIAL_BASE_CHANCE,
   SPECIAL_CHANCE_CAP,
   SPECIAL_CHANCE_STEP,
-  SPECIAL_REFRACTORY_REGULARS,
+  SPECIAL_MIN_REGULARS,
   TELEGRAPH_TO_GROUND_TICKS,
   TRIPLE_COOLDOWN_TICKS,
   TRIPLE_DAMAGE_LONG,
@@ -126,12 +125,12 @@ export interface SolAttackState {
   nextAttackTick: number;
   pendingGround: PendingGround | null;
   pendingTriple: { readonly tick: number; readonly damage: number; readonly index: number }[];
-  /** Regular attacks since the last triple or grapple; null until the fight's first special. */
+  /** Regular attacks since the last triple or grapple, or since the fight's first attack; null before both. */
   regularsSinceSpecial: number | null;
 }
 
 // Capture analysis sections 2/4: cadence, T+3 ground, short/long triple offsets.
-// Special selection is the MODEL documented at `SPECIAL_REFRACTORY_REGULARS`, not a measured rule.
+// Special selection is the MODEL documented at `SPECIAL_MIN_REGULARS`, not a measured rule.
 export function cooldownAfter(style: SolAttackStyle, phase: SolAttackPhase): number {
   const base = style === 'spear' ? SPEAR_COOLDOWN_TICKS : SHIELD_COOLDOWN_TICKS;
   return base - (regularsAreFast(phase) ? FAST_PHASE_COOLDOWN_REDUCTION : 0);
@@ -149,13 +148,12 @@ export function createSolAttackState(firstAttackTick: number): SolAttackState {
   };
 }
 
-/** The chance that an unforced slot is a special, before the HP unlocks are applied. */
-export function specialChance(regularsSinceSpecial: number | null): number {
-  if (regularsSinceSpecial === null) return FIRST_SPECIAL_CHANCE;
-  if (regularsSinceSpecial < SPECIAL_REFRACTORY_REGULARS) return 0;
-  const ramp =
-    SPECIAL_CHANCE_AFTER_REFRACTORY + SPECIAL_CHANCE_STEP * (regularsSinceSpecial - SPECIAL_REFRACTORY_REGULARS);
-  return Math.min(SPECIAL_CHANCE_CAP, ramp);
+/** The chance that an unforced slot is a special. */
+export function specialChance(regularsSinceSpecial: number | null, phase: SolAttackPhase): number {
+  if (regularsSinceSpecial === null) return 0;
+  const beyondMinimum = regularsSinceSpecial - SPECIAL_MIN_REGULARS[phase];
+  if (beyondMinimum < 0) return 0;
+  return Math.min(SPECIAL_CHANCE_CAP, SPECIAL_BASE_CHANCE + SPECIAL_CHANCE_STEP * beyondMinimum);
 }
 
 export function clearSolAttacks(state: SolAttackState): void {
@@ -193,7 +191,7 @@ export function launchSolAttack(state: SolAttackState, input: SolAttackInput): S
   const forced = forceSpear ? null : readyForcedSpecial(state, input.grappleAvailable);
   if (forced !== null) return launchSolSpecial(state, forced, input);
   // Every special needs the triple's 90% unlock; the grapple's 75% unlock only adds it as a choice.
-  const chance = forceSpear || !tripleUnlocked(phase) ? 0 : specialChance(state.regularsSinceSpecial);
+  const chance = forceSpear || !tripleUnlocked(phase) ? 0 : specialChance(state.regularsSinceSpecial, phase);
   if (chance > 0 && random() < chance) {
     const grapple = grappleUnlocked(phase) && input.grappleAvailable && random() < GRAPPLE_SHARE_OF_SPECIALS;
     return launchSolSpecial(state, grapple ? 'grapple' : 'triple', input);
@@ -203,7 +201,7 @@ export function launchSolAttack(state: SolAttackState, input: SolAttackInput): S
   const style: SolAttackStyle = input.stylePin ?? (rolledSpear ? 'spear' : 'shield');
   const variant = selectSolVariant(state.memory, style);
   state.memory = rememberSolAction(style, variant);
-  if (state.regularsSinceSpecial !== null) state.regularsSinceSpecial += 1;
+  state.regularsSinceSpecial = state.regularsSinceSpecial === null ? 0 : state.regularsSinceSpecial + 1;
   state.nextAttackTick = tick + cooldownAfter(style, phase);
   const groundTick = tick + TELEGRAPH_TO_GROUND_TICKS;
   state.pendingGround = { style, variant, resolveTick: groundTick };

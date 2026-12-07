@@ -159,12 +159,27 @@ picked in these captures (**WIKI-ONLY**):
   safespotted" and routefinds around obstacles (W-Mod, W-NPC Minotaur); other NPCs can move into its
   tiles (W-Strat). Same stats row as 12812; cache param 26 is 4 where 12812 has 2 (meaning unknown).
 
+**Turn order.** The game processes NPCs in server index order, and the initial NPCs' indices follow
+species, not the table's order: in all 28 captured wave starts (A, B, C) the warband (Quartet
+included) has the lowest, then the manticores, the shaman, the javelins and the shockwave. The
+manticore is the lowest non-warband index in 21/21 starts with one, the shaman is below every javelin
+in 11/11 starts with both, and the shockwave is last in 8/8. Replaying the captured steps of NPCs
+next to one another, the two orders predict different steps on 53 ticks: all 35 steps taken and the
+2 holds out of reach fit this order, none contradicts it, and 16 holds within reach could be either
+(an NPC in reach may stop anyway). For example B:2221 (the manticore at (28,42) steps south to
+(28,41), blocked west by the shaman at (27,42), which only steps after it) and A:3877–3890 (a javelin
+stepping each tick into the tiles a manticore has just left).
+**VERIFIED** (index rank); which of two of a species is lower is not established, and Dynamic Duo's
+partner was never captured (**UNVERIFIED**). Issue #77; the simulator's order is
+`COLOSSEUM_INITIAL_TURN_ORDER` (`waveTable.ts`).
+
 ### 2.2 Reinforcements
 
 | Fact | Value | Evidence | Status |
 |---|---|---|---|
 | Timing | **T0+66**, not kill-dependent | 38/38 adds in the 25 waves that reached +66 (A 3–11, B 2–7, C 2–11); every one arrived with initial NPCs still alive, e.g. C:1600 (wave 2, the javelin dies at +75) | VERIFIED |
 | Tiles | y = 48, x ∈ {31, 32, 33} (inside the north gate), `spawnangle=south`; two together take distinct x; no type↔x mapping (jaguar, shaman and minotaur each seen at all three) | 38 adds, e.g. A:1193 shaman (32,48) + jaguar (31,48); A:3627 shaman (33,48) + minotaur (31,48) | VERIFIED (selection rule UNVERIFIED) |
+| Turn order | every reinforcement has a higher NPC index than its wave's initial NPCs, and a jaguar or minotaur added with a shaman is below it | 13/13 pairs (issue #77); C:1864 | VERIFIED |
 | First step | T0+67, one tile per tick south / south-west | 35/38 (serpents C:1864 +76, A:4311 and C:3511 +68) | VERIFIED |
 | Gates | no gate or door loc changes at the north entrance around T0+66 | A:898–906 and the other reinforcement ticks | VERIFIED (absence) |
 | South gate | "from either the north or south gates, depending on which one they are closest to" | W-Main; every captured reinforcement entered north; the third-party encounter recordings have south adds (next row) | WIKI-ONLY in the captures; OBSERVED (third-party) |
@@ -373,7 +388,7 @@ existing queued-death rule ([npc-hit-queue-and-death.md](../architecture/npc-hit
 
 | Fact | Value | Evidence | Status |
 |---|---|---|---|
-| Gate | ready, in range (box distance 1..range to the player's **start-of-tick** tile) and in line of sight, evaluated from the NPC's **post-movement** position that tick; it may move and attack on one tick | Javelin 444/444 attacks, shockwave 63/63, manticore 191/191 throws, shaman 241/241 casts; no attack on ready ticks failing the gate except ticks where the NPC or player was already dying (javelin 6, shockwave 1) and one shaman step-out tick (B:2254) | CAPTURE-FIT |
+| Gate | ready, in range (box distance 1..range to the player's **start-of-tick** tile) and in line of sight, evaluated from the NPC's **post-movement** position that tick; it may move and attack on one tick, except that an NPC whose footprint overlapped the player at the **start of its turn** does not attack that tick even after stepping out into reach, and attacks on the next (javelin, manticore, shaman; shockwave by extension) | Javelin 444/444 attacks, shockwave 63/63, manticore 191/191 throws, shaman 241/241 casts; no attack on ready ticks failing the gate except ticks where the NPC or player was already dying (javelin 6, shockwave 1) and one shaman step-out tick (B:2254, cast B:2255); 76 moves into reach from a non-overlapping start attacked that tick. Step-out: the contributor recordings in [issue #77](https://github.com/scimgg/scimgg/issues/77), a javelin stepping out at t271 throws t272 (the gate reproduces every launch and artillery impact in that recording), a manticore stepping out at t1276 throws t1277 and recharges t1281 | CAPTURE-FIT; step-out OBSERVED in issue #77's recordings (n=1 each) for javelin and manticore, UNVERIFIED for shockwave (never captured) |
 | Line of sight | a ray traced **from the player's tile to the NPC** (the footprint tile nearest the player for 3×3 NPCs), RuneLite tile stepping, pillar tiles block. This is the existing target-to-attacker contract of `hasNpcAttackReach` (`src/core/combat/npcAttackRequest.ts`) | the fits above; the reverse ray or a center ray misses dozens. Decisive: A:3637–3718 shaman at (25,44) never casts at the player at (22,42–43) (the player→NPC ray hits (24,43)), then moves to (24,44) and casts on the same tick, A:3719 | CAPTURE-FIT |
 | Projectile target | the player's start-of-tick tile; source the NPC's tile (3×3: center SW+(1,1)) after movement | 370 javelin, 63 shockwave, 572 orbs, 241 shaman | VERIFIED |
 | Prayer | decided by the protection prayer active **after the launch/cast tick's input**, not at landing; protected damage is 0 | shaman 186/186 prayed-at-cast zeros (incl. off before landing), 5 unprayed-at-cast hits that were prayed later (e.g. C:1867→1871 = 28); javelin 25/25 prayed at launch, off at landing, zero, 3/3 the reverse damaged (A:2651→2654 35); manticore 489/489 orbs; shockwave 9/9 on-at-launch, off-at-landing zeros (no reverse witness) | VERIFIED (shockwave consistent) |
@@ -381,6 +396,7 @@ existing queued-death rule ([npc-hit-queue-and-death.md](../architecture/npc-hit
 | Spawn step | every non-warband NPC steps once on add+1, even when the gate already passes | colossi 42/42 (A:838 (29,31)→(28,32)), manticore 27/27, shaman 8/8 | VERIFIED |
 | Movement | walk one tile per tick, never run; only while the gate fails; stops on the first tile where it passes; the standard greedy step toward the player (diagonal, else x, else y), blocked by pillars and by the other wave NPCs' footprints (not the warband's, Solarflare orbs', thralls', bees' or totems'), so NPCs stall behind pillars | shaman 1588/1594 scored decisions; minotaur 606/615; jaguar 564/595 (misses are the player under its 2×2 footprint and some diagonals); javelin and shockwave 7,572/7,581 ticks replayed through `standardNpcCombatMove` from add+2 (misses: the player under the footprint, deaths, stalls B:2742, C:3367); manticores follow the same step but were not replayed separately | CAPTURE-FIT |
 | Hits in flight | a released javelin, shockwave or shaman projectile still lands after its source dies, including one cast on its killing tick. Manticore orbs are the exception (§6.8) | javelin B:1995→1998, C:2732→2735; shockwave B:3293→3298, C:3480→3484; shaman A:1967→1970, C:3226→3229, in flight at death A:1171, C:1474 | VERIFIED |
+| Melee and death | a melee swing (Berserker, Minotaur, Jaguar) lands if and only if the NPC was alive when it swung: a swing on K−1 still hits on K, and a swing on its killing tick K, at 0 HP, plays and lands nothing (`persist-if-alive-at-attack`, [NPC hit queue §4](../architecture/npc-hit-queue-and-death.md#4-committed-hits-vs-windups)) | K−1: Minotaur A:4485→4486 (a prayed 0); six Berserker swings in contributor recordings ([issue #77](https://github.com/scimgg/scimgg/issues/77)), hit on K for 18, 10, 23, 16, 8 and 21. K: Berserker B:3356, Jaguar A:1443, A:1908, C:1626 (4/4 without a splat), and a Minotaur in issue #77 with no splat on K+1. No captured Berserker swings on K−1 (28 lives, 3 swings) | OBSERVED |
 | No melee | javelin, shockwave, manticore and shaman never melee; at d=1 they use their normal attack; nothing attacks at d=0 | javelin 76 ranged at d=1 (A), shaman 45 casts at d=1 | VERIFIED |
 
 The warband is different: breadth-first routing that ignores NPCs, a slot formation and a fixed
@@ -411,7 +427,7 @@ Waves need no new warband behavior (28/28 waves). **VERIFIED.**
 | Hits | **three splats on the attack tick itself**; W-NPC: "each hit having its own independent accuracy and strength roll", max 47 each | 65/65 attacks not on its own killing tick | VERIFIED timing; rolls WIKI-ONLY |
 | Gate | ready (5 ticks) and **cardinally** adjacent (footprint gap (0,1) or (1,0)) from its post-move tile to the player's start tile; diagonal adjacency and the player underneath never attack | 70/70; diagonal A:1407, C:1763; underneath C:1610 | CAPTURE-FIT |
 | Move and attack | same tick allowed | 4/70, e.g. C:1732 walk (42,40)→(43,41) and attack | VERIFIED |
-| Killing tick | the attack animation can play on the tick it is killed, with no splats | A:1443, A:1908, C:1626 | VERIFIED (n=3) |
+| Killing tick | the attack animation can play on the tick it is killed, with no splats (§6.2 "Melee and death") | A:1443, A:1908, C:1626 | VERIFIED (n=3) |
 | No extras | no leap, bleed or staggered splats | 150/150 one-tile walks; no bleed splat | VERIFIED (absence) |
 | Prayer | Protect from Melee at attack and landing: 0 in 195 splats; timing not discriminated | 65 attacks | VERIFIED |
 | Damage | one unprayed attack, 0/0/0 (C:1732) | — | UNVERIFIED |
@@ -421,6 +437,7 @@ Waves need no new warband behavior (28/28 waves). **VERIFIED.**
 | Fact | Value | Evidence | Status |
 |---|---|---|---|
 | Melee | seq 10843, one splat at **attack+1**; cardinal adjacency from the post-move tile; 5-tick cycle | 66/66 (A 42, B 6, C 18), e.g. C:2488→2489 | CAPTURE-FIT |
+| Killing tick | a swing the tick before still lands on the killing tick; a swing on the killing tick plays and lands nothing (§6.2 "Melee and death") | A:4485→4486; issue #77 | OBSERVED |
 | Movement | moves on add+1 ("will immediately move upon spawning", W-NPC); greedy, stalls behind pillars (C:3143–3195, A:2274–2334 at d=2, no attack) | 606/615 | CAPTURE-FIT |
 | Drawn during its spawn clip | the server walks it from add+1, but the game draws it on its spawn tile while spawn seq 10845 plays (150 cycles, add to add+5), facing as usual, then catches it up along its path. Seq 10845 has `priority` 0 (seq opcode 10, RuneLite cache `SequenceDefinition.priority`), the value the renderer already reads as "walking waits for this animation" for the player. Every wave spawn seq has it (10861, 10862 and 10871 too), but those run 30 cycles and end before the first step, so only the minotaur lags. The renderer's catch-up speed (a tile every 16 cycles, the player tracker's) is not measured | maintainer's in-game observation (2026-11-30); seq fields from the golden and pinned test caches | OBSERVED (maintainer, in game); the field's meaning and the catch-up speed UNVERIFIED |
 | **Passive regeneration** | **+5 HP every 20 ticks from the spawn tick**, capped at max, no hitsplat: the pulse lands at the end of its own turn on add+20k (k ≥ 1), i.e. ahead of the hits of add+20k+1 | one zero-mismatch fit across 11/11 lives (9 different add residues mod 20; 340/340 headbars, every life closes at exactly 0); the order is fixed by B:3062, C:2748 and the final hits B:3082, A:2389; without regeneration 217 headbar mismatches; visible rises C:2497, C:2952, C:3173, A:4412 | CAPTURE-FIT |

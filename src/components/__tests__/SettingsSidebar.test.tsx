@@ -119,6 +119,8 @@ function makeProps(): SettingsSidebarProps {
       mobileHotkeys: [6, 8, 9, 21, 23],
       onMobileHotkeysChange: vi.fn(),
       mobileHotkeysOpenOnLeft: false,
+      mobileMinimapHidden: false,
+      onMobileMinimapHiddenChange: vi.fn(),
       onMobileHotkeysOpenOnLeftChange: vi.fn(),
     },
   };

@@ -52,7 +52,12 @@ import { healingTotemDefinition, healingTotemSpawnTile } from '../../modifiers/t
 import { waveCompletedMessage } from '../ColosseumWaveRun';
 import { colosseumStreams, isSpawnPointClearOfPlayer, planColosseumWave } from '../layout';
 import { colosseumRunState, DIRECT_SOL_RUN_STATE } from '../snapshot';
-import { COLOSSEUM_MODIFIER_CONFIRMED_EVENT, SOL_CONTROL_DELAY_TICKS } from '../waveTable';
+import {
+  COLOSSEUM_MODIFIER_CONFIRMED_EVENT,
+  COLOSSEUM_REINFORCEMENT_DELAY_TICKS,
+  colosseumWave,
+  SOL_CONTROL_DELAY_TICKS,
+} from '../waveTable';
 import { CAPTURED_SOL_HANDOFFS, CAPTURED_WAVE_SOLARFLARE } from './fixtures/waveLayoutCapture';
 import {
   advanceTo,
@@ -438,8 +443,8 @@ describe('a practice wave start', () => {
     confirmAndStart(custom);
     confirmAndStart(random);
     expect(initial(custom)).toEqual([
-      ['serpentShaman', [44, 32]],
       ['manticore', [19, 37]],
+      ['serpentShaman', [44, 32]],
     ]);
     expect(initial(random)).not.toEqual(initial(custom));
     for (const run of [custom, random]) {
@@ -460,8 +465,8 @@ describe('a practice wave start', () => {
     for (const run of [plain, other, edited]) confirmAndStart(run);
     expect(initial(other)).toEqual(initial(plain));
     expect(initial(edited)).toEqual([
-      ['serpentShaman', [32, 27]],
       ['manticore', [29, 37]],
+      ['serpentShaman', [32, 27]],
     ]);
   });
 
@@ -510,7 +515,7 @@ describe('where a wave starts its NPCs', () => {
   const WARBAND = /_(berserker|archer|seer|quartet)_/;
   /**
    * Wave 6 from seed `seed`, walking toward `before` until T0 and toward `onT0` on it: the tile the
-   * player starts T0 on and the initial NPCs' SW tiles, in spawn order.
+   * player starts T0 on and the initial NPCs' SW tiles, in composition order (their ids').
    */
   const startFor = (seed: number, before?: Coordinate, onT0?: Coordinate) => {
     const run = startRun(6, seed);
@@ -521,8 +526,10 @@ describe('where a wave starts its NPCs', () => {
     while (run.engine.currentTick < t0 - 1) step(run, before);
     const tile = [...run.engine.getState().playerPosition] as Coordinate;
     step(run, onT0);
+    const spawnNumber = (npc: NpcActor) => Number(npc.id.slice(npc.id.lastIndexOf('_') + 1));
     const initial = waveFighters(run)
       .filter((npc) => npc.spawnTick === t0 && !WARBAND.test(npc.id))
+      .sort((left, right) => spawnNumber(left) - spawnNumber(right))
       .map((npc) => [...npc.position]);
     const quartet = Boolean(snapshotState(run).modifiers.quartet);
     return { tile, initial, quartet };
@@ -1141,6 +1148,96 @@ describe('spawning', () => {
       ['jaguarWarrior', 10862],
       ['serpentShaman', 10861],
     ]);
+  });
+});
+
+describe('turn order (issue #77)', () => {
+  const WARBAND = /_(berserker|archer|seer|quartet)_/;
+  const speciesOf = (npc: NpcActor) => npc.id.replace(/^colosseum_w\d+_|_\d+$/g, '');
+  const spawnNumber = (npc: NpcActor) => Number(npc.id.slice(npc.id.lastIndexOf('_') + 1));
+  const inTurnOrder = (npcs: readonly NpcActor[]) =>
+    [...npcs].sort((left, right) => left.processingOrder! - right.processingOrder!);
+  const M = 'manticore';
+  const S = 'serpentShaman';
+  const JV = 'javelinColossus';
+  const SW = 'shockwaveColossus';
+  /** The captured server index rank after the warband: manticores, shaman, javelins, shockwave (facts spec §2.1). */
+  const TURNS: Readonly<Record<number, readonly string[]>> = {
+    1: [S],
+    2: [S, JV],
+    3: [S, JV, JV],
+    4: [M, S],
+    5: [M, S, JV],
+    6: [M, S, JV, JV],
+    7: [M, JV, SW],
+    8: [M, JV, JV, SW],
+    9: [M, M, JV],
+    10: [M, M, JV, JV],
+    11: [M, M, JV, SW],
+  };
+
+  /** The wave's fighters in turn order, checking the warband (Quartet included) comes first. */
+  function initialTurns(run: Run): NpcActor[] {
+    const turns = inTurnOrder(waveFighters(run));
+    const warband = turns.filter((npc) => WARBAND.test(npc.id)).length;
+    expect(turns.slice(0, warband).every((npc) => WARBAND.test(npc.id))).toBe(true);
+    return turns.slice(warband);
+  }
+
+  it.each(
+    Object.keys(TURNS).map(Number),
+  )('runs wave %i after the warband in index rank, its ids and draw order unchanged', (wave) => {
+    const run = startRun(wave, wave);
+    confirmAndStart(run, unrelatedPick(run, ['dynamicDuo']));
+    const turns = initialTurns(run);
+    expect(turns.map(speciesOf)).toEqual(TURNS[wave]);
+    // Created in composition order, so the ids (and the points) are those of the draw...
+    const byId = [...turns].sort((left, right) => spawnNumber(left) - spawnNumber(right));
+    expect(byId.map(speciesOf)).toEqual(colosseumWave(wave).initial);
+    // ...and two of a species keep it in turn order (the game's own order between them is unknown).
+    for (let index = 1; index < turns.length; index++) {
+      if (speciesOf(turns[index]!) === speciesOf(turns[index - 1]!))
+        expect(spawnNumber(turns[index]!)).toBeGreaterThan(spawnNumber(turns[index - 1]!));
+    }
+  });
+
+  it("puts Dynamic Duo's partner right after its primary, and reinforcements after every initial NPC", () => {
+    const run = startRun(11, 3, {}, { dynamicDuo: 1 });
+    const t0 = confirmAndStart(run, unrelatedPick(run, ['dynamicDuo']));
+    const turns = initialTurns(run);
+    expect(turns.map(speciesOf)).toEqual([M, M, JV, SW, SW]);
+    expect(spawnNumber(turns[4]!)).toBe(spawnNumber(turns[3]!) + 1);
+    bindFighters(run);
+    advanceTo(run, t0 + COLOSSEUM_REINFORCEMENT_DELAY_TICKS);
+    // C:1864 and the 13 captured pairs: the minotaur (or jaguar) below the shaman, both above the wave's start.
+    expect(initialTurns(run).map(speciesOf)).toEqual([M, M, JV, SW, SW, 'minotaur', S]);
+  });
+
+  it('lets a javelin trail a manticore that has stepped first (A:3877-3890)', () => {
+    // Wave 5 (shaman, javelin, manticore in composition order), the others bound in place.
+    const run = startRun(5, 7);
+    const t0 = confirmAndStart(run);
+    const fighters = waveFighters(run);
+    const manticore = fighters.find(manticoreDefinition.isActor)!;
+    const javelin = fighters.find(javelinColossusDefinition.isActor)!;
+    for (const npc of fighters)
+      if (npc !== manticore && npc !== javelin)
+        npc.debuffs = { ...npc.debuffs, boundFromTick: 0, boundUntilTick: 100_000 };
+    expect(manticore.processingOrder!).toBeLessThan(javelin.processingOrder!);
+    // Side by side, east of the player on (23,36) and out of their reach: both close in north-west.
+    const place = (npc: NpcActor, tile: Coordinate) => {
+      (npc as { position: Coordinate }).position = [...tile];
+      (npc as { previousPosition: Coordinate }).previousPosition = [...tile];
+    };
+    place(manticore, [40, 35]);
+    place(javelin, [43, 35]);
+    expect(run.engine.getState().playerPosition).toEqual([23, 36]);
+    step(run);
+    expect(run.engine.currentTick).toBe(t0 + 1);
+    expect(manticore.position).toEqual([39, 36]);
+    // Into the tiles the manticore left this tick. Taking its turn first, the javelin would find
+    // (42,36) still covered and step north to (43,36).
+    expect(javelin.position).toEqual([42, 36]);
   });
 });
 

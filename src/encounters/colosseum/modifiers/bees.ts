@@ -5,7 +5,7 @@ import {
   emitEncounterVisual,
   type NpcProjectileCue,
 } from '../../../core/events/encounterVisual';
-import { reviveNpc } from '../../../core/npcDeath';
+import { canNpcActThisTurn, reviveNpc } from '../../../core/npcDeath';
 import { isArenaFootprintWalkable } from '../../../core/npcMovementCollision';
 import { findNpcTileRoute, isCoordinateInsideFootprint } from '../../../core/npcRouteFinding';
 import { createNpcDefinition, type DefinedNpcActor } from '../../../core/npcs';
@@ -19,9 +19,12 @@ export const BEE_STEP_INTERVAL_TICKS = 2;
 export const BEE_WINDOW_TICKS = 12;
 /** MODEL: smallest SW-centered square covering reached-window offsets, including B's +6 X. */
 export const BEE_DESTINATION_RADIUS = 6;
-/** MODEL: killing-hit -> teleport spans 3–6 in B; +5 fits B:3117->3122 and 4 other samples. */
-export const BEE_DEATH_TELEPORT_TICKS = 5;
-/** VERIFIED: every complete teleport -> first crawl interval in B is +55 (10 samples). */
+/**
+ * VERIFIED in all 21 A/B kills: the death sequence (10824) -> teleport is +3. The sequence itself follows
+ * the queued-death rule (`deathPolicy`), so killing-hit -> teleport spans +3..+6.
+ */
+export const BEE_DEATH_SEQUENCE_TELEPORT_TICKS = 3;
+/** VERIFIED: every complete teleport -> first crawl interval is +55 (14 samples: A 4, B 10). */
 export const BEE_RESPAWN_PAUSE_TICKS = 55;
 
 /**
@@ -68,16 +71,22 @@ function chooseDestination(player: Coordinate, size: number, random: () => numbe
 
 export const beesDefinition = createNpcDefinition<BeeState, undefined>({
   id: 'colosseum-bees',
+  // The death sequence starts at max(K+1, last crawl+3), or on K when the hit queue promotes the death
+  // (B:3200, a 1 then a 0 splat): 21/21 A/B kills. A swarm killed in its hit queue still crawls on K
+  // (7 of them, e.g. B:2741).
+  deathPolicy: 'queued',
   onDefeated: ({ actor, defeat }) => {
-    actor.state.teleportAt = defeat.tick + BEE_DEATH_TELEPORT_TICKS;
     actor.state.defeatedTick = defeat.tick;
     actor.state.resumeAt = null;
     actor.state.destination = null;
-    // The cache-backed death clip is 10824. Keep the actor for its own respawn, not a new swarm.
+  },
+  // The cache-backed death clip is 10824. Keep the actor for its own respawn, not a new swarm.
+  onDeathAnimation: ({ actor, context }) => {
+    actor.state.teleportAt = context.tick + BEE_DEATH_SEQUENCE_TELEPORT_TICKS;
   },
   move: ({ actor, context }) => {
     const player = context.world.getPlayer();
-    if (!actor.alive || !player?.alive) return [];
+    if (!canNpcActThisTurn(actor, context.tick) || !player?.alive) return [];
     const state = actor.state;
     if (context.tick >= state.nextWindowTick) {
       const start =

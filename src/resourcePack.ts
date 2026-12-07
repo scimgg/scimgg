@@ -704,6 +704,9 @@ export const MOBILE = {
   get showMore() {
     return mobileSprite('show_more.png');
   },
+  get compassRing() {
+    return mobileSprite('compass_ring.png');
+  },
   get mapCompassFrame() {
     return mobileSprite('map_compass_frame.png');
   },

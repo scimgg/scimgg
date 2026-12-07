@@ -44,6 +44,7 @@ export interface MobileToolWindowProps {
   readonly frame: OsmFrame;
   readonly viewport: Size;
   readonly sidePanelOnLeft?: boolean;
+  readonly minimapHidden?: boolean;
   readonly state: MobileToolWindowState;
   readonly onStateChange: (next: MobileToolWindowState) => void;
   readonly tutorialTarget: Element | null;
@@ -129,6 +130,7 @@ export const MobileToolWindow: React.FC<MobileToolWindowProps> = (props) => {
     open: true,
     collapsed: view.collapsed,
     sidePanelOnLeft: props.sidePanelOnLeft,
+    minimapHidden: props.minimapHidden,
     devicePixelRatio,
   });
   const win = layout.window!;

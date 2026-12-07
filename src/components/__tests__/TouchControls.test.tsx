@@ -23,6 +23,8 @@ function props(overrides: Partial<TouchControlsProps> = {}): TouchControlsProps 
     mobileHotkeys: [6, 8, 9, 21, 23],
     onMobileHotkeysChange: vi.fn(),
     mobileHotkeysOpenOnLeft: false,
+    mobileMinimapHidden: false,
+    onMobileMinimapHiddenChange: vi.fn(),
     onMobileHotkeysOpenOnLeftChange: vi.fn(),
     ...overrides,
   };
@@ -122,6 +124,16 @@ describe('TouchControls', () => {
     rerender(<TouchControls {...p} mobileLayout={false} />);
     expect(screen.queryByText('Slot 1')).toBeNull();
     expect(screen.getByRole('slider', { name: 'Long Tap Delay' })).toBeTruthy();
+  });
+
+  it('offers Hide minimap in the Mobile layout only', () => {
+    const p = props();
+    const { rerender } = render(<TouchControls {...p} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hide minimap' }));
+    expect(p.onMobileMinimapHiddenChange).toHaveBeenCalledWith(true);
+
+    rerender(<TouchControls {...p} mobileLayout={false} />);
+    expect(screen.queryByRole('checkbox', { name: 'Hide minimap' })).toBeNull();
   });
 
   it('offers Interface scaling from 175% to 400% in the Mobile layout only', () => {

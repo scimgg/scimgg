@@ -15,7 +15,7 @@ import type { WorldState } from '../../core/WorldState';
 import { getMonsterFormulaStats, getMonsterHp } from '../../data/monsterData';
 import type { Coordinate } from '../../types/simulation';
 import { actorVisualTarget, npcProjectileSource } from '../projectileCue';
-import { COLOSSUS_ATTACK_RANGE, hasColossusReach, moveColossus } from './colossusReach';
+import { COLOSSUS_ATTACK_RANGE, canColossusStartAttack, hasColossusReach, moveColossus } from './colossusReach';
 import { COLOSSEUM_SPOTANIMS, type ColosseumRelentlessRank } from './constants';
 import { applyRelentless } from './relentless';
 import { COLOSSEUM_NPC_DEATH_EVENT, emitColosseumNpcSound } from './soundEvents';
@@ -349,7 +349,8 @@ export const manticoreDefinition = createNpcDefinition<ManticoreState, undefined
         if (tick >= cycle.spotTick + MANTICORE_SPOT_TO_CHARGE_TICKS) charge();
         break;
       case 'charged': {
-        if (tick >= earliestThrowTick(actor, cycle.chargeTick, world, tick) && hasColossusReach(actor, player)) {
+        // Not from a turn it started over the player (issue #77, t1276 → t1277); spotting keeps plain reach.
+        if (tick >= earliestThrowTick(actor, cycle.chargeTick, world, tick) && canColossusStartAttack(actor, player)) {
           launch = launchOrb(actor, player, 0, context);
           state.cycle = { phase: 'throwing', throwTick: tick, launched: 1 };
           state.lastThrowTick = tick;

@@ -583,6 +583,8 @@ export interface PersistedSettings {
    * Mobile layout: "Hotkeys open side panels on the left". See `osmSidePanelOnLeft`.
    */
   mobileHotkeysOpenOnLeft: boolean;
+  /** Mobile layout: hide the minimap, keeping the compass and orbs. */
+  mobileMinimapHidden: boolean;
   /**
    * Mobile layout: the native "Interface scaling" slider, in percent (175-400 in steps of
    * 25). One input to the chrome's scale; see `osmChromeScale`.
@@ -857,6 +859,7 @@ export const PERSISTED_SETTINGS_DEFAULTS: PersistedSettings = {
   touchHapticsEnabled: DEFAULT_TOUCH_PREFS.hapticsEnabled,
   mobileHotkeys: [...JAGEX_BOSSING_HOTKEYS],
   mobileHotkeysOpenOnLeft: false,
+  mobileMinimapHidden: false,
   mobileInterfaceScaling: OSM_INTERFACE_SCALING_DEFAULT,
   mobileLayoutPlacement: {},
 };
@@ -1408,6 +1411,7 @@ const PersistedSettingsShape = {
   touchHapticsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.touchHapticsEnabled),
   mobileHotkeys: z.unknown().transform(normalizeMobileHotkeys),
   mobileHotkeysOpenOnLeft: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.mobileHotkeysOpenOnLeft),
+  mobileMinimapHidden: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.mobileMinimapHidden),
   // Only the slider's own stops; anything else is the default, as the native client resets a
   // mobile value below its range to 400.
   mobileInterfaceScaling: z

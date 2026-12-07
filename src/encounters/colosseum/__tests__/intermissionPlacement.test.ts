@@ -35,6 +35,13 @@ describe('intermissionSheetPlacement', () => {
     expect(sheet.maxHeight).toBe(390 - 6 - sheet.top);
   });
 
+  it('takes the space a hidden minimap leaves', () => {
+    const shown = intermissionSheetPlacement(frameFor(390, 844));
+    const hidden = intermissionSheetPlacement(frameFor(390, 844), true);
+    expect(hidden.top).toBeLessThan(shown.top);
+    expect(hidden.maxHeight).toBeGreaterThan(shown.maxHeight);
+  });
+
   it('drops below the minimap and spans the frame in portrait, where the top band is too narrow', () => {
     const frame = frameFor(390, 844);
     const map = osmCssRect(frame, osmChromeLayout(frame.size, false).mapContainer);

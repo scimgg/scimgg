@@ -9,6 +9,7 @@ export interface OsmToolWindowInput {
   readonly collapsed?: boolean;
   /** The actual side of the game panel, not merely the user's hotkey preference. */
   readonly sidePanelOnLeft?: boolean;
+  readonly minimapHidden?: boolean;
   readonly devicePixelRatio?: number;
 }
 
@@ -30,6 +31,7 @@ export function osmToolWindowLayout({
   open,
   collapsed,
   sidePanelOnLeft = false,
+  minimapHidden = false,
   devicePixelRatio = 1,
 }: OsmToolWindowInput): OsmToolWindowLayout {
   const safe: Rect = {
@@ -79,7 +81,7 @@ export function osmToolWindowLayout({
   };
   if (!open) return { dock: entry, occupied: [entry], window: null };
 
-  const chrome = osmChromeLayout(frame.size, false);
+  const chrome = osmChromeLayout(frame.size, false, false, minimapHidden);
   const right = nativeBounds(sidePanelOnLeft ? chrome.tabRail : chrome.sidePanel);
   const x = Math.max(nativeWindow.x, ...hotkeys.map((rect) => rect.x + rect.width));
   const width = Math.max(0, Math.min(nativeWindow.x + nativeWindow.width, right.x) - x);

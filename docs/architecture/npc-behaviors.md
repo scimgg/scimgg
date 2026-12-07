@@ -77,8 +77,8 @@ range. Zuk's ranger and mager weights: [set melee policy](../encounters/zuk-poli
 The game gives every NPC a server index and processes NPCs in index order within a tick. The
 simulator also runs ordered per-NPC turns (`processingOrder`,
 [hit queue section 2](npc-hit-queue-and-death.md#2-per-npc-interleaved-turns)), but server index
-allocation is not reproduced: live turns use registration order. A rule that depends on the
-server index is therefore a model:
+allocation is not reproduced: live turns use registration order, which an encounter may arrange to
+follow a captured index rank. A rule that depends on the server index is therefore a model:
 
 | Behavior | What the order decides | Model | Evidence |
 | --- | --- | --- | --- |
@@ -86,6 +86,7 @@ server index is therefore a model:
 | Healing totem heal landing ([`totemic.ts`](../../src/encounters/colosseum/modifiers/totemic.ts)) | Whether a heal lands at launch +5 or +6 | Always +6 | +6 on all 16 heals where the totem's index was above its target's; +5 on 3 heals, all from one totem (A:1599/1605/1611) whose index was below its Javelin Colossus's. Not size or distance: every heal was from 1 tile, and another 3x3 Javelin took +6 |
 | Inferno split children's add-tick turn ([`waveNpcs.ts`](../../src/npcs/inferno/waveNpcs.ts)) | Whether a child added during the NPC turns steps that tick | Every child added in the band takes its turn that tick, after every earlier registration | The allocator wraps, so a child can take a lower index than its parent and miss the add-tick turn: P t6752 and Q t4300 children stayed on their birth tiles, unlike the other 64 splits ([D10](../encounters/inferno-open-questions.md)); Q t4300 is a declared divergence in `inferno/__tests__/captureConformance.test.ts` |
 | Sol beam crystals ([`beams.ts`](../../src/encounters/solHeredit/beams.ts)) | Whether a crystal steps on a warning tick, and whether it despawns on Sol's death tick | Every crystal holds on the warning tick, despawns on the death tick and is removed after the cleanup delay | Crystals indexed above Sol skipped the warning-tick step in all 66 due cases; the 3 indexed below took it 8/8 (L beam 4 and two in A). The lower-index L crystal despawns and is removed a tick late (`solHeredit/__tests__/beamTimeline.test.ts`) |
+| Fortis Colosseum wave turns ([`ColosseumWaveRun.ts`](../../src/encounters/colosseum/waves/ColosseumWaveRun.ts)) | Which wave NPC moves first, e.g. into tiles another leaves that tick | A wave's initial NPCs register after the warband in the captured index rank: manticores, shaman, javelins, shockwave (`COLOSSEUM_INITIAL_TURN_ORDER`). Two of a species keep their draw order and Dynamic Duo's partner follows its primary (both UNVERIFIED); reinforcements register after them, the jaguar or minotaur before the shaman | All 28 captured wave starts (A, B, C) index the warband first, then manticore lowest of the rest 21/21, shaman below javelin 11/11, shockwave last 8/8; 13/13 reinforcement pairs. Replayed movement: all 35 steps where the two orders differ fit this order, none contradicts it, e.g. B:2221, A:3877–3890 ([issue #77](https://github.com/scimgg/scimgg/issues/77); [facts spec §2.1](../encounters/fortis-colosseum-facts-spec.md#21-per-wave)) |
 | Yama void flare detonations (capture conformance test only) | Pairing of two flares detonating on the same tick | Test pairs by capture index order | `yamaP3/__tests__/captureConformance.test.ts` |
 
 Index allocation itself is not sequential with spawn time: in Run A, beam crystals spawned after

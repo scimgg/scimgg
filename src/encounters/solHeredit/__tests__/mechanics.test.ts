@@ -21,7 +21,7 @@ import {
   GRAPPLE_FAIL_MAX_HIT,
   GRAPPLE_WINDOW_TICKS,
   SOL_ACTOR_ID,
-  SPECIAL_REFRACTORY_REGULARS,
+  SPECIAL_MIN_REGULARS,
   TRIPLE_DAMAGE_LONG,
   TRIPLE_DAMAGE_SHORT,
   TRIPLE_HIT_OFFSETS_LONG,
@@ -183,6 +183,7 @@ describe('variant alternation', () => {
     takeSolGroundLanding(state, 13, AIM);
     expect(first.kind === 'regular' && first.variant).toBe(1);
     expect(second.kind === 'regular' && second.variant).toBe(2);
+    state.regularsSinceSpecial = 9;
     // A triple takes the next slot, then the following spear is back to variant 1.
     expect(launch(state, 20, 3, rolls(0.01)).kind).toBe('triple');
     clearSolAttacks(state);
@@ -195,6 +196,7 @@ describe('triple attack', () => {
   it('uses the short offsets and damage above 50% HP', () => {
     const state = createSolAttackState(0);
     state.forceSpearNext = false; // Exercise a non-opener attack.
+    state.regularsSinceSpecial = 9;
     const triple = launch(state, 100, 2, rolls(0.01));
     if (triple.kind !== 'triple') throw new Error('expected a triple');
     expect(triple.long).toBe(false);
@@ -207,6 +209,7 @@ describe('triple attack', () => {
   it('slips the third hit a tick and hits harder at and below 50% HP', () => {
     const state = createSolAttackState(0);
     state.forceSpearNext = false;
+    state.regularsSinceSpecial = 9;
     const triple = launch(state, 100, 3, rolls(0.01));
     if (triple.kind !== 'triple') throw new Error('expected a triple');
     expect(triple.long).toBe(true);
@@ -311,28 +314,33 @@ describe('special attack spacing', () => {
   const launchWithGrapple = (state: SolAttackState, tick: number) =>
     launchSolAttack(state, { tick, phase: 3, random: rolls(0), grappleAvailable: true }).kind;
 
-  it('allows the first special as soon as it is unlocked after the spear opener', () => {
+  it('counts the first special from the fight opener, which itself does not count', () => {
     const state = createSolAttackState(0);
-    expect(launchWithGrapple(state, 0)).toBe('regular');
-    clearSolAttacks(state);
-    expect(launchWithGrapple(state, 10)).toBe('grapple');
+    const kinds = Array.from({ length: 5 }, (_, slot) => {
+      const kind = launchWithGrapple(state, slot * 20);
+      clearSolAttacks(state);
+      return kind;
+    });
+    expect(kinds).toEqual(['regular', 'regular', 'regular', 'regular', 'grapple']);
   });
 
-  it(`uses ${SPECIAL_REFRACTORY_REGULARS} regular attacks between specials even when every roll picks one`, () => {
+  it.each([1, 2, 3, 4, 5] as const)('keeps the phase %i spacing even when every roll picks a special', (phase) => {
     const state = createSolAttackState(0);
     state.forceSpearNext = false;
+    state.regularsSinceSpecial = SPECIAL_MIN_REGULARS[phase];
     const kinds: string[] = [];
-    for (let slot = 0; slot < 2 + 2 * SPECIAL_REFRACTORY_REGULARS; slot++) {
-      kinds.push(launchSolAttack(state, { tick: slot * 20, phase: 1, random: rolls(0), grappleAvailable: true }).kind);
+    for (let slot = 0; slot < 2 * (SPECIAL_MIN_REGULARS[phase] + 1); slot++) {
+      kinds.push(launchSolAttack(state, { tick: slot * 20, phase, random: rolls(0), grappleAvailable: false }).kind);
       clearSolAttacks(state);
     }
-    const regulars = Array.from({ length: SPECIAL_REFRACTORY_REGULARS }, () => 'regular');
+    const regulars = Array.from({ length: SPECIAL_MIN_REGULARS[phase] }, () => 'regular');
     expect(kinds).toEqual(['triple', ...regulars, 'triple', ...regulars]);
   });
 
   it('counts a grapple as a special for the spacing', () => {
     const state = createSolAttackState(0);
     state.forceSpearNext = false;
+    state.regularsSinceSpecial = SPECIAL_MIN_REGULARS[3];
     // Special roll hits, then the type roll picks the grapple.
     expect(launchWithGrapple(state, 0)).toBe('grapple');
     expect(launchWithGrapple(state, 20)).toBe('regular');

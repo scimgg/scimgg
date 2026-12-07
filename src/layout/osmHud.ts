@@ -66,15 +66,15 @@ const MOBILE_DODGER_TOP = 2;
  * Where the XP drops' container (122:4) has its top-right corner, gameframe-local.
  *
  * - 601:15 XP_DROPS sits at (0,0) in the HUD, size MINUS (181, 0) while the minimap is shown
- *   (the simulator never hides it).
+ *   and MINUS (84, 0) while it is hidden.
  * - Its 122:3 CONTAINERDODGER dodges only things that do not apply here: one rule applies only
  *   off mobile, the other dodges a minigame overlay only minigame HUDs register. What is left
  *   is the mobile 2-row top.
  * - The container then sits right 2, top 0 inside the dodger.
  */
-export function osmXpDropsTopRight(frame: Size): { readonly x: number; readonly y: number } {
+export function osmXpDropsTopRight(frame: Size, minimapHidden = false): { readonly x: number; readonly y: number } {
   const hud = osmHudRect(frame);
-  const slotWidth = Math.max(0, hud.width - osmXpDropRightInset(false));
+  const slotWidth = Math.max(0, hud.width - osmXpDropRightInset(minimapHidden));
   return { x: hud.x + slotWidth - 2, y: hud.y + MOBILE_DODGER_TOP };
 }
 
@@ -230,6 +230,7 @@ export interface OsmHudInput {
   readonly frame: OsmFrame;
   readonly side: OsmSidePanelState;
   readonly hotkeysCollapsed: boolean;
+  readonly minimapHidden?: boolean;
   /** The XP drops overlay's painted box, CSS pixels. */
   readonly xpDrops: Size;
   /** The boss health bar's painted box, CSS pixels. */
@@ -400,9 +401,11 @@ function placeLeastCovering(
 }
 
 /** The native chrome in the Mobile layout, viewport CSS pixels. */
-export function osmChromeRects(input: Pick<OsmHudInput, 'frame' | 'side' | 'hotkeysCollapsed'>): Rect[] {
-  const { frame, side, hotkeysCollapsed } = input;
-  const layout = osmChromeLayout(frame.size, side.tabsCollapsed, side.panelOnLeft);
+export function osmChromeRects(
+  input: Pick<OsmHudInput, 'frame' | 'side' | 'hotkeysCollapsed' | 'minimapHidden'>,
+): Rect[] {
+  const { frame, side, hotkeysCollapsed, minimapHidden } = input;
+  const layout = osmChromeLayout(frame.size, side.tabsCollapsed, side.panelOnLeft, minimapHidden);
   const rects: Rect[] = [
     layout.mapContainer,
     layout.tabRail,
@@ -477,7 +480,7 @@ export function placeOsmHud(input: OsmHudInput): OsmHudPlacement {
 
   // After the buff bar: where a portrait frame has room for only one of them, the timers keep it
   // and the transient drops move.
-  const xpCorner = osmCssRect(frame, { ...osmXpDropsTopRight(frame.size), width: 0, height: 0 });
+  const xpCorner = osmCssRect(frame, { ...osmXpDropsTopRight(frame.size, input.minimapHidden), width: 0, height: 0 });
   const xpDrops = placeNear(
     { x: xpCorner.x - input.xpDrops.width, y: xpCorner.y, ...input.xpDrops },
     bounds,

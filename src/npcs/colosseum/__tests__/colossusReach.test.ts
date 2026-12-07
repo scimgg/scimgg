@@ -89,6 +89,24 @@ describe.each(SPECIES)('$name colossus shared turn', ({ create, registration }) 
     expect(launches(registration, colossus, definitionContext(world, SPAWN_TICK + 3))).toBe(false);
   });
 
+  // Issue #77 (javelin t271 → t272); the shockwave inherits it unverified. The engine sets the flag before movement.
+  it.each([
+    { startedOverlapping: true, launchedOn: [SPAWN_TICK + 4] },
+    { startedOverlapping: false, launchedOn: [SPAWN_TICK + 3] },
+  ])('ready beside the player, started its turn over it: $startedOverlapping, launches on $launchedOn', ({
+    startedOverlapping,
+    launchedOn,
+  }) => {
+    // Its post-move footprint (28..30, 41..43) beside the player at (27, 42).
+    const { world, colossus } = setup(EAST_OF_PILLAR, [27, 42]);
+    const launched: number[] = [];
+    for (const tick of [SPAWN_TICK + 3, SPAWN_TICK + 4]) {
+      colossus.combat.startedTurnOverlappingTarget = startedOverlapping && tick === SPAWN_TICK + 3;
+      if (launches(registration, colossus, definitionContext(world, tick))) launched.push(tick);
+    }
+    expect(launched).toEqual(launchedOn);
+  });
+
   it.each([
     { promoted: false, why: 'its turn still runs (A:2249, death sequence A:2250)' },
     { promoted: true, why: 'its death is processed at once (A:918)' },

@@ -9,7 +9,7 @@ import {
   type SolAttackPhase,
   specialChance,
 } from '../attackScheduler';
-import { SPECIAL_REFRACTORY_REGULARS } from '../constants';
+import { SPECIAL_MIN_REGULARS } from '../constants';
 import { octantToward, solAimToward } from '../solAttacks';
 
 describe('Sol footprint-aware spear aim', () => {
@@ -127,10 +127,15 @@ describe('triple cooldown', () => {
 });
 
 describe('special selection', () => {
-  it('ramps the special chance with the regular attacks since the last special', () => {
-    expect([null, 0, 1, 2, 3, 4, 6, 9, 10, 20].map((g) => specialChance(g))).toEqual(
-      [0.25, 0, 0, 0.02, 0.095, 0.17, 0.32, 0.545, 0.6, 0.6].map((chance) => expect.closeTo(chance, 10)),
-    );
+  it.each([
+    { phase: 1, chances: [0, 0, 0, 0, 0.18, 0.23, 0.28, 0.32, 0.32] },
+    { phase: 2, chances: [0, 0, 0, 0, 0.18, 0.23, 0.28, 0.32, 0.32] },
+    { phase: 3, chances: [0, 0, 0, 0.18, 0.23, 0.28, 0.32, 0.32, 0.32] },
+    { phase: 4, chances: [0, 0, 0.18, 0.23, 0.28, 0.32, 0.32, 0.32, 0.32] },
+    { phase: 5, chances: [0, 0, 0.18, 0.23, 0.28, 0.32, 0.32, 0.32, 0.32] },
+  ] as const)('ramps the phase $phase special chance from its minimum spacing', ({ phase, chances }) => {
+    expect(specialChance(null, phase)).toBe(0);
+    expect(chances.map((_, g) => specialChance(g, phase))).toEqual(chances.map((x) => expect.closeTo(x, 10)));
   });
 
   /** Seeded slot stream through the production launcher, recording each slot's spacing and kind. */
@@ -154,28 +159,16 @@ describe('special selection', () => {
   const rate = (records: readonly { readonly kind: string }[]) =>
     records.filter(({ kind }) => isSpecial(kind)).length / records.length;
 
-  it('matches the captures: about 15% of slots, the refractory and the spacing ramp', () => {
-    const records = simulate(2, 40_000, 0x5011);
-    // L/K/M/N: 15.3% (P1, n=98) and 14.6% (P2-5, n=260); the fitted ramp sits at about 14.5%.
-    expect(rate(records)).toBeGreaterThan(0.135);
-    expect(rate(records)).toBeLessThan(0.155);
-    // Never within two regular attacks of the previous special (0/98 captured slots).
-    expect(records.filter(({ g, kind }) => g !== null && g < SPECIAL_REFRACTORY_REGULARS && isSpecial(kind))).toEqual(
-      [],
-    );
-    const bin = (min: number, max: number) => rate(records.filter(({ g }) => g !== null && g >= min && g <= max));
-    // Captured 5/97, 21/101 and 23/46; Wilson 95% intervals 2-12%, 14-30% and 36-64%.
-    expect(bin(2, 3)).toBeGreaterThan(0.03);
-    expect(bin(2, 3)).toBeLessThan(0.09);
-    expect(bin(4, 6)).toBeGreaterThan(0.18);
-    expect(bin(4, 6)).toBeLessThan(0.28);
-    expect(bin(7, Number.POSITIVE_INFINITY)).toBeGreaterThan(0.4);
-    expect(bin(7, Number.POSITIVE_INFINITY)).toBeLessThan(0.52);
-    // Captured 10 grapples of 38 specials below 75%.
-    const specials = records.filter(({ kind }) => isSpecial(kind));
+  it.each([1, 2, 3, 4, 5] as const)('reaches but never undercuts the minimum spacing in phase %i', (phase) => {
+    const specials = simulate(phase, 4_000, 0x5011 + phase).filter(({ kind }) => isSpecial(kind));
+    expect(Math.min(...specials.map(({ g }) => g ?? -1))).toBe(SPECIAL_MIN_REGULARS[phase]);
+  });
+
+  it('splits specials evenly between grapples and triples below 75%', () => {
+    const specials = simulate(2, 40_000, 0x5011).filter(({ kind }) => isSpecial(kind));
     const grappleShare = specials.filter(({ kind }) => kind === 'grapple').length / specials.length;
-    expect(grappleShare).toBeGreaterThan(0.23);
-    expect(grappleShare).toBeLessThan(0.3);
+    expect(grappleShare).toBeGreaterThan(0.47);
+    expect(grappleShare).toBeLessThan(0.53);
   });
 
   it('uses no specials above 90% HP and only triples above 75%', () => {

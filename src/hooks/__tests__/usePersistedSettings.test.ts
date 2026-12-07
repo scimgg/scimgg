@@ -297,6 +297,7 @@ const MALFORMED_SETTINGS = {
   touchHapticsEnabled: 'false',
   mobileHotkeys: [6, 8],
   mobileHotkeysOpenOnLeft: 'true',
+  mobileMinimapHidden: 'true',
   mobileInterfaceScaling: '300',
   mobileLayoutPlacement: 'nowhere',
   mobileOverrides: null,

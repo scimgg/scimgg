@@ -13,7 +13,8 @@ below.
 | Burn kills always process death at K+1, even with an incoming hit pending, and the NPC still acts on K. | 23/23 burn kills; Inferno 1-68: 7288 and 7694 | OBSERVED |
 | The death animation starts at `max(deathProcessTick, lastStepTick + 3)`. | All 89 warband deaths in the three wave captures; Inferno ranger 3590; B:2210 | OBSERVED (ordinary NPCs) |
 | Hits from a dead or dying NPC that are already released (projectiles) still land on the player. | Inferno 1-68: 1312→1313 (9), 5091→5093 (14) | OBSERVED |
-| Unreleased windups and some delayed melee are canceled by the source's death. | B:3356 (no splat at 3357); Jad 5173→5174 | OBSERVED |
+| Unreleased windups are canceled by the source's death. | Jad 5173→5174 | OBSERVED |
+| Fortis Colosseum melee lands if and only if the NPC was alive when it swung: a swing on K-1 still hits on K, and a swing on K at 0 HP lands nothing. | K-1: Minotaur A:4485→4486, six Berserker recordings in [issue #77](https://github.com/scimgg/scimgg/issues/77). K: Berserker B:3356, Jaguar A:1443, A:1908, C:1626, a Minotaur recording in issue #77 | OBSERVED |
 | Accepted hits landing on a zero-HP victim render as 0 and have no further effect. | 10 episodes, e.g. Inferno 1-68: 7288→7289, 7694→7695 | OBSERVED |
 | Same-tick hits on one victim apply in enqueue order. Multi-hit splats are separate ordered entries. | C:1606 `45,0,0`; B:2210 older Shadow `48` then newer thrall `0` | OBSERVED |
 | On K, a manual spell and a Burst/Barrage area still reach the zero-HP NPC, and a Blood spell heals off it ("phantom barrage"). | Inferno 35-68: t1219, t1196, t294, t756, t3082 (see [Phantom barrage](#phantom-barrage-kill-tick-spells)) | OBSERVED |
@@ -182,14 +183,23 @@ but it routes autocast through the same spell trigger
 which would let autocast phantom, and predates Ancient Magicks.
 
 ### 4. Committed hits vs windups
-- A narrow `sourceDeathPolicy: 'persist' | 'cancel-before-impact'` runs through `AttackPlan`,
-  `NpcAttackRequest`, `AttackResolution` and `PendingHit`.
-- Player attacks and released NPC projectiles `persist`. The warband berserker's delayed melee is
-  `cancel-before-impact`. Classify other NPC melee per profile, never by inferring from style.
-- A `cancel-before-impact` hit on the player from an NPC already dead this tick lands nothing, even on the
-  swing tick its queued death still allows (`CombatSystem.commitAttack`): no melee swing at the player on
-  an NPC's killing tick shows a splat (Inferno P t959 and 13 more, B:3356). A swing at another NPC still
-  lands (15/15 Jal-Nib swings on their killing tick damage the pillar, P t1503).
+- A narrow `sourceDeathPolicy: 'persist' | 'cancel-before-impact' | 'persist-if-alive-at-attack'` runs
+  through `AttackPlan`, `NpcAttackRequest`, `AttackResolution` and `PendingHit`.
+- Player attacks and released NPC projectiles `persist`. Classify NPC melee per profile, never by
+  inferring from style.
+- A `cancel-before-impact` or `persist-if-alive-at-attack` hit on the player from an NPC already dead
+  this tick lands nothing, even on the swing tick its queued death still allows
+  (`CombatSystem.commitAttack`): no melee swing at the player on an NPC's killing tick shows a splat
+  (Inferno P t959 and 13 more; Colosseum B:3356, A:1443, A:1908, C:1626). The swing itself still plays.
+  A swing at another NPC still lands (15/15 Jal-Nib swings on their killing tick damage the pillar,
+  P t1503).
+- Once committed, a `persist-if-alive-at-attack` hit lands as `persist` does, though its source dies
+  before impact; a `cancel-before-impact` hit is dropped. The Fortis Colosseum melee (Berserker,
+  Minotaur, Jaguar Warrior) is `persist-if-alive-at-attack`: a swing on K-1 still hits on K (Minotaur
+  A:4485→4486, a prayed 0; six Berserker recordings in
+  [issue #77](https://github.com/scimgg/scimgg/issues/77), 8 to 23 damage), and a Minotaur swing on K
+  shows no splat on K+1 (issue #77). The Jaguar's hits land on the swing tick, so only the commit rule
+  applies to it.
 - Jad's pre-release attack stays in `JadState.pendingAttack`; its released hit `persist`s.
 - A windup due on the NPC's own death-animation tick may still launch there: the engine asks the
   definition's `releaseOnDeathAnimation` once, in that NPC's turn slot, when `isNpcDeathReleaseDue`
@@ -231,14 +241,15 @@ which would let autocast phantom, and predates Ancient Magicks.
 
 | NPC | Policy | Owner rules |
 |---|---|---|
-| Warband berserker, archer, seer | queued | Pursuit route cleared at death processing; berserker melee `cancel-before-impact` |
+| Warband berserker, archer, seer | queued | Pursuit route cleared at death processing; berserker melee `persist-if-alive-at-attack` |
 | Jal-Zek, Jal-Xil (ordinary and wave 69) | queued | Released projectiles persist (Inferno 1-68 1312→1313) |
 | Jal-Nib, Jal-MejRah, Jal-ImKot | queued | Removed at their per-species delay after the death animation (`INFERNO_REMOVAL_DELAY_TICKS`); a digging Jal-ImKot surfaces when its death starts |
 | Jal-Ak, Jal-AkRek-Mej, Jal-AkRek-Xil, Jal-AkRek-Ket | queued | A Jal-Ak read scheduled before death still releases on its death-animation tick (section 4); its children are added before its removal |
 | JalTok-Jad | queued | Unreleased `pendingAttack` canceled at death processing (5173→5174); removal 6 ticks after his death animation |
 | Yt-HurKot, Jal-MejJak | queued | A dying healer never heals and a dying NPC is never healed, even on its permitted turn |
 | Void flare (player kill) | queued | Detonation and `destroyVoidFlare` are scripted deaths at nonzero HP, whose queued hits are discarded |
-| Sol, Yama, TzKal-Zuk, glyph, crystals, Solarflare, Bees, healing totems, lobby/test actors | immediate | Custom lifecycles |
+| Bees | queued | Retained for their own respawn: the teleport home is scheduled from the death animation (sequence + 3, 21/21 kills) |
+| Sol, Yama, TzKal-Zuk, glyph, crystals, Solarflare, healing totems, lobby/test actors | immediate | Custom lifecycles |
 
 [`deathPolicy.test.ts`](../../src/npcs/__tests__/deathPolicy.test.ts) pins every row except the two
 ordinary-wave Inferno rows (Jal-Nib, Jal-MejRah, Jal-ImKot; Jal-Ak and its children) and the lobby/test

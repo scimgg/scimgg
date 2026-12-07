@@ -138,6 +138,23 @@ describe('Javelin Colossus artillery', () => {
     expect(javelin.state.artillery).toBeNull();
   });
 
+  it('casts it a tick late from a turn it started over the player, and lands it six ticks after that (issue #77)', () => {
+    const { javelin, turn, land } = setup();
+    const due = FIRST + 4 * 5;
+    for (let tick = FIRST; tick < due; tick++) turn(tick);
+    expect(javelin.state.attacksLaunched).toBe(4);
+    javelin.combat.startedTurnOverlappingTarget = true;
+    expect(clipsOf(turn(due).visuals)).toEqual([]);
+    javelin.combat.startedTurnOverlappingTarget = false;
+    expect(clipsOf(turn(due + 1).visuals)).toEqual(['artillery']);
+    const landed: number[] = [];
+    for (let tick = due + 2; tick <= due + 7; tick++) {
+      turn(tick);
+      if (land(tick).landing) landed.push(tick);
+    }
+    expect(landed).toEqual([due + 7]);
+  });
+
   it('hits the player standing on the tile at the start of T+6 for up to 40 typeless', () => {
     const { turn, land } = setup();
     const cast = castArtillery(turn);
@@ -199,6 +216,51 @@ describe('Javelin Colossus through the engine', () => {
         .filter((entry) => entry.targetId === 'player')
         .map((entry) => [entry.tick, entry.effectiveDamage]),
     ).toEqual([[COLOSSUS_FIRST_ATTACK_TICKS + 3, damage]]);
+  });
+
+  /** Runs the engine to `last`, the player kept on `tile` from `from`, and returns the ticks it launched on. */
+  function launchTicks(engine: ReturnType<typeof colossusEngine>, javelin: ReturnType<typeof createJavelinColossus>) {
+    return (from: number, last: number, tile: Coordinate): number[] => {
+      const player = engine['worldState'].getPlayer()!;
+      player.position = [...tile];
+      const ticks: number[] = [];
+      while (engine.currentTick < last) {
+        const before = javelin.state.attacksLaunched;
+        engine.advanceTick(tile);
+        if (javelin.state.attacksLaunched > before && engine.currentTick >= from) ticks.push(engine.currentTick);
+      }
+      return ticks;
+    };
+  }
+
+  it('steps out from over the player when ready and throws the next tick, not that tick (issue #77, t271 → t272)', () => {
+    const javelin = createJavelinColossus({ id: 'javelin', position: COLOSSUS_TILE, spawnTick: 0 });
+    // The engine's stream draws the overlap escape step: 0 picks south.
+    const engine = colossusEngine(
+      javelin,
+      PLAYER_TILE,
+      () => 0.5,
+      () => 0,
+    );
+    const run = launchTicks(engine, javelin);
+    const ready = COLOSSUS_FIRST_ATTACK_TICKS + 5;
+    expect(run(0, ready - 1, PLAYER_TILE)).toEqual([COLOSSUS_FIRST_ATTACK_TICKS]);
+    expect(javelin.position).toEqual([27, 40]);
+    // The player under its north edge: the step south leaves it adjacent, with reach, on the ready tick.
+    const under: Coordinate = [28, 42];
+    expect(run(ready, ready + 4, under)).toEqual([ready + 1]);
+    expect(javelin.position).toEqual([27, 39]);
+  });
+
+  it('still throws on the tick it walks into reach from outside it', () => {
+    const javelin = createJavelinColossus({ id: 'javelin', position: COLOSSUS_TILE, spawnTick: 0 });
+    const engine = colossusEngine(javelin, PLAYER_TILE, () => 0.5);
+    const run = launchTicks(engine, javelin);
+    const ready = COLOSSUS_FIRST_ATTACK_TICKS + 5;
+    run(0, ready - 1, PLAYER_TILE);
+    // Box distance 16 from (27, 40); its step to (28, 39) brings it to 15.
+    expect(run(ready, ready, [28, 24])).toEqual([ready]);
+    expect(javelin.position).toEqual([28, 39]);
   });
 
   it('lands its artillery through the wave owner’s hazards, ignoring Protect from Missiles', () => {

@@ -54,6 +54,7 @@ import {
   ricochetStartCycles,
   selectRicochetTargets,
 } from './ricochet';
+import { isScythe, selectScytheCleaveTargets } from './scythe';
 import { afterSoulreaperAttack, isSoulreaperAxe } from './soulreaper';
 import { getSpecialAttackDef } from './specialAttacks/registry';
 import type { SpecialAttackDef } from './specialAttacks/types';
@@ -366,7 +367,7 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     : 1;
   // The Obligator's Thrust strip, for its pierce and each target's large-target bonus (`obligator.ts`).
   const thrustStrip = weaponMotion === 'thrust' ? obligatorStrip(player.position, npc) : undefined;
-  const { targets, primaryOptions, secondaryOptions, sharesPrimaryAccuracy } = selectAttackTargets({
+  const { targets, sharesPrimaryAccuracy } = selectAttackTargets({
     player,
     npc,
     deps,
@@ -406,9 +407,9 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
   let primarySelectedBranchIndex: number | null = null;
   // Set from the primary's roll when the secondaries share it (`AttackTargets.sharesPrimaryAccuracy`).
   let sharedAccuracy: SharedAccuracy | undefined;
-  for (const target of targets) {
+  for (const { target, options } of targets) {
     const isPrimary = target.id === npc.id;
-    const firstPartyPlan = planTarget(target, impactDelayTicks, isPrimary ? primaryOptions : secondaryOptions);
+    const firstPartyPlan = planTarget(target, impactDelayTicks, options);
     if (firstPartyPlan?.kind === 'unsupported' || (firstPartyPlan === null && isSpecAttack)) {
       if (isPrimary) {
         if (special.kind !== 'held') player.isSpecialAttackActive = false;
@@ -525,9 +526,10 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
 
 /** Every NPC an attack hits, the primary first, and how the others roll. */
 interface AttackTargets {
-  readonly targets: readonly NpcActor[];
-  readonly primaryOptions: FirstPartyPlayerAttackOptions;
-  readonly secondaryOptions: FirstPartyPlayerAttackOptions;
+  readonly targets: readonly {
+    readonly target: NpcActor;
+    readonly options: FirstPartyPlayerAttackOptions;
+  }[];
   /**
    * A chinchompa's secondaries land exactly when the primary does, on its one accuracy roll, each
    * rolling its own damage up to the max hit planned against it. No target-specific max-hit boost
@@ -538,9 +540,7 @@ interface AttackTargets {
 }
 
 /**
- * The one place an attack's other targets are chosen, none in single combat: a Burst or Barrage's
- * area, a thrown chinchompa's explosion, the Obligator's Thrust pierce, or a halberd's Sweep. Their
- * geometry stays in each weapon's module.
+ * Chooses an attack's other targets in multicombat. Each attack's geometry stays in its own module.
  */
 function selectAttackTargets(input: {
   readonly player: PlayerActor;
@@ -556,10 +556,9 @@ function selectAttackTargets(input: {
 }): AttackTargets {
   const { player, npc, deps } = input;
   const encounterCtx = { tick: deps.world.tick, player, world: deps.world };
+  const primary = { target: npc, options: {} };
   const alone: AttackTargets = {
-    targets: [npc],
-    primaryOptions: {},
-    secondaryOptions: {},
+    targets: [primary],
     sharesPrimaryAccuracy: false,
   };
   if (deps.encounterRules?.multiCombat === false) return alone;
@@ -577,9 +576,9 @@ function selectAttackTargets(input: {
       guaranteedMaximum: deps.encounterRules?.consumePlayerGuaranteedMaxHit?.(encounterCtx) ?? false,
     };
     return {
-      targets: [npc, ...selectSecondarySpellTargets(npc, attackable(), multiTarget, canReceiveKillTickSpell)],
-      primaryOptions: options,
-      secondaryOptions: options,
+      targets: [npc, ...selectSecondarySpellTargets(npc, attackable(), multiTarget, canReceiveKillTickSpell)].map(
+        (target) => ({ target, options }),
+      ),
       sharesPrimaryAccuracy: false,
     };
   }
@@ -588,6 +587,27 @@ function selectAttackTargets(input: {
     canInitiateAttackOnNpc(candidate, deps.world.tick) &&
     canReceiveNewAttack(candidate) &&
     deps.encounterRules?.validateAttack?.(input.attackKind, candidate.id, encounterCtx) !== false;
+  // Like a ricochet hop, secondary targets leave the one-shot guaranteed maximum to the primary.
+  const secondaryOptions = { consumeGuaranteedMaximum: false, guaranteedMaximum: false };
+  if (
+    input.special === undefined &&
+    !input.manualCast &&
+    input.formulaStyle.startsWith('melee_') &&
+    isScythe(player.equipment.weapon)
+  ) {
+    const cleave = selectScytheCleaveTargets(player.position, npc, deps.world.getNpcs(), canTakeMeleeSecondary);
+    if (cleave === undefined) return alone;
+    return {
+      targets: cleave.map(({ target, maximumFractions }) => ({
+        target,
+        options: {
+          ...(target.id === npc.id ? {} : secondaryOptions),
+          scytheMaximumFractions: maximumFractions,
+        },
+      })),
+      sharesPrimaryAccuracy: false,
+    };
+  }
   const chinchompaArea =
     input.special !== undefined || input.manualCast || input.formulaStyle !== 'ranged'
       ? undefined
@@ -603,10 +623,7 @@ function selectAttackTargets(input: {
           : undefined;
   if (secondaries === undefined) return alone;
   return {
-    targets: [npc, ...secondaries],
-    primaryOptions: {},
-    // Like a ricochet hop: the one-shot guaranteed maximum belongs to the primary hit.
-    secondaryOptions: { consumeGuaranteedMaximum: false, guaranteedMaximum: false },
+    targets: [primary, ...secondaries.map((target) => ({ target, options: secondaryOptions }))],
     sharesPrimaryAccuracy: chinchompaArea !== undefined,
   };
 }

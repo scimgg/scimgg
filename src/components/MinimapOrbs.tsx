@@ -23,6 +23,7 @@ import {
   FIXED_ORBS_GEOMETRY,
   MOBILE_ORB_FRAME,
   MOBILE_ORBS_GEOMETRY,
+  MOBILE_ORBS_HIDDEN_GEOMETRY,
   ORB_CIRCLE_SIZE,
   ORB_FRAME_HEIGHT,
   type OrbFrameMetrics,
@@ -40,10 +41,11 @@ import type { TooltipAPIContextType } from './Tooltip/tooltipTypes';
  * - `fixed`: the vanilla fixed layout — four orbs in one vertical line down the
  *   minimap block's left stone band, under the compass.
  * - `mobile`: the mobile client's own orbs (group 897), on its wider frames.
+ * - `mobile-hidden`: those orbs in one column, as the mobile client stacks them without its minimap.
  * - anything else: a Compact Orbs layout — the minimap is hidden and the four
  *   orbs sit in the compact block described by COMPACT_ORBS_GEOMETRY.
  */
-type MinimapOrbsLayout = 'arc' | 'fixed' | 'mobile' | CompactOrbsLayout;
+type MinimapOrbsLayout = 'arc' | 'fixed' | 'mobile' | 'mobile-hidden' | CompactOrbsLayout;
 
 export interface MinimapOrbsProps {
   centerX: number;
@@ -443,14 +445,16 @@ export const MinimapOrbs: React.FC<MinimapOrbsProps> = ({
         ? FIXED_ORBS_GEOMETRY.centers
         : layout === 'mobile'
           ? MOBILE_ORBS_GEOMETRY.centers
-          : COMPACT_ORBS_GEOMETRY[layout].centers;
+          : layout === 'mobile-hidden'
+            ? MOBILE_ORBS_HIDDEN_GEOMETRY.centers
+            : COMPACT_ORBS_GEOMETRY[layout].centers;
 
   // The arc and fixed layouts are the vanilla OSRS arrangements, so they always
   // use the canonical order; only the compact layouts are re-orderable. A
   // malformed order would index past the four slots, so reject it wholesale
   // rather than repairing individual lookups into a silent orb pile-up.
-  const reorderable = layout !== 'arc' && layout !== 'fixed' && layout !== 'mobile';
-  const mobileFrame = layout === 'mobile';
+  const mobileFrame = layout === 'mobile' || layout === 'mobile-hidden';
+  const reorderable = layout !== 'arc' && layout !== 'fixed' && !mobileFrame;
   const slots = reorderable && isCompactOrbsOrder(orbOrder) ? orbOrder : DEFAULT_COMPACT_ORBS_ORDER;
   const positionOf = (orb: CompactOrbId) => positions[slots.indexOf(orb)];
 

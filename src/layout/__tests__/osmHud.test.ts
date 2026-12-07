@@ -6,7 +6,7 @@ import {
   type MobileScreen,
   replayedOsmFrame,
 } from '../../test/helpers/osmFrame';
-import { OSM_INTERFACE_SCALING_OPTIONS, osmSidePanelPlacement } from '../osmClientLayout';
+import { OSM_INTERFACE_SCALING_OPTIONS, osmChromeLayout, osmSidePanelPlacement } from '../osmClientLayout';
 import { type OsmFrame, osmCssRect } from '../osmFrame';
 import {
   OSM_BUFF_CAPACITY,
@@ -61,6 +61,12 @@ describe('native default positions', () => {
   it('puts the XP drops right 2 inside the 181-narrower slot, 2 rows down', () => {
     // HUD 58..942; slot 58..(58 + 884 - 181) = 761; right 2 => 759.
     expect(osmXpDropsTopRight(frame)).toEqual({ x: 759, y: 2 });
+  });
+
+  it('moves the XP drops right, clear of the smaller map block, with the minimap hidden', () => {
+    expect(osmXpDropsTopRight(frame, true)).toEqual({ x: 856, y: 2 });
+    const { mapContainer } = osmChromeLayout(frame, false, false, true);
+    expect(mapContainer).toEqual({ x: 863, y: 0, width: 137, height: 147 });
   });
 
   it('puts the boss bar at the HUD offset plus the mobile and XP-side margins, clear of no chat', () => {

@@ -146,7 +146,7 @@ describe('Minotaur', () => {
     expect(structuredClone(minotaur.state)).toEqual(minotaur.state);
   });
 
-  it('rolls a crush melee up to the Wiki 74 that lands the next tick and outlives its source (A:4485)', () => {
+  it('rolls a crush melee up to the Wiki 74 that lands the next tick if it swung alive (A:4485)', () => {
     const { minotaur, player, context } = fixture();
     const [attack] =
       registration.tick(
@@ -161,7 +161,7 @@ describe('Minotaur', () => {
       rolledDamage: 74,
       accuracySucceeded: false,
       impactDelayTicks: 1,
-      sourceDeathPolicy: 'persist',
+      sourceDeathPolicy: 'persist-if-alive-at-attack',
     });
   });
 
@@ -599,5 +599,55 @@ describe('Minotaur heal through the engine (C:2478)', () => {
       ['heal', 7],
     ]);
     expect(target.vitals.hp).toBe(220);
+  });
+});
+
+describe('Minotaur melee and its death through the engine', () => {
+  // Its melee lands only if it swung alive. A:4485: a swing the tick before its killing tick still hits
+  // at 4486. Issue #77: a swing on its killing tick at 0 HP plays but lands nothing the tick after.
+  it.each([
+    { case: 'swings on its killing tick (issue #77)', killTick: 13, landsOnPlayer: false },
+    { case: 'swings the tick before its killing tick (A:4485)', killTick: 14, landsOnPlayer: true },
+    { case: 'is not killed', killTick: null, landsOnPlayer: true },
+  ])('$case: its melee lands $landsOnPlayer', ({ killTick, landsOnPlayer }) => {
+    const swingTick = SPAWN_TICK + 3;
+    const minotaur = createMinotaur({ id: 'minotaur', position: [20, 21], spawnTick: SPAWN_TICK });
+    const engine = new SimulationEngine({ encounter: new MinotaurHealEncounter([minotaur]), startPos: [20, 20] });
+    setArenaConfig(OPEN_ARENA, true);
+    engine.setMechanicsConfig({ infiniteHealth: true });
+    if (killTick !== null) {
+      enqueueEnginePendingHit(engine, {
+        sourceId: 'player',
+        targetId: minotaur.id,
+        style: 'magic',
+        attackKind: 'magic_shadow',
+        launchTick: SPAWN_TICK,
+        impactTick: killTick,
+        rolledDamage: minotaur.vitals.hp,
+        accuracySucceeded: true,
+      });
+    }
+    let swingTickEvents: GameEvent[] = [];
+    while (engine.currentTick < swingTick) {
+      engine.advanceTick([20, 20]);
+      swingTickEvents = engine.getLastTickEvents();
+    }
+    engine.advanceTick([20, 20]);
+    const nextTickEvents = engine.getLastTickEvents();
+
+    expect(
+      swingTickEvents.some((event) => isCoreEvent(event, 'attack_started') && event.sourceId === minotaur.id),
+    ).toBe(true);
+    expect(
+      swingTickEvents.some(
+        (event) =>
+          isEncounterVisualEvent(event) &&
+          event.animations.some((cue) => cue.actorId === minotaur.id && cue.clipId === 'attack'),
+      ),
+    ).toBe(true);
+    expect(nextTickEvents.some((event) => isCoreEvent(event, 'hit_applied') && event.targetId === 'player')).toBe(
+      landsOnPlayer,
+    );
+    expect(minotaur.death?.killTick).toBe(killTick ?? undefined);
   });
 });

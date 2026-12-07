@@ -22,6 +22,7 @@ import type {
 import { getPoweredStaffBaseMaxHit } from '../poweredStaffData';
 import { obligatorMotion } from './obligator';
 import { selectPlayerAttackProfile } from './playerAttackProfileSelection';
+import type { ScytheMaximumFractions } from './scythe';
 import { soulreaperStackCount, soulreaperStrengthBonusPercent } from './soulreaper';
 import { getSpecialAttackDef } from './specialAttacks/registry';
 
@@ -84,6 +85,7 @@ export interface FirstPartyPlayerAttackOptions {
   readonly guaranteedMaximum?: boolean;
   /** Lowers the max hit before any guaranteed-maximum or minimum-hit rule applies to it. */
   readonly maximumHitScale?: FloorRatio;
+  readonly scytheMaximumFractions?: ScytheMaximumFractions;
 }
 
 export type FirstPartyPlayerAttackProjectionSummary = {
@@ -128,22 +130,10 @@ export type FirstPartyPlayerAttackProjectionSummary = {
   }[];
 };
 
-export function planFirstPartyPlayerAttack(
-  input: FirstPartyPlayerAttackInput,
-  options: FirstPartyPlayerAttackOptions = {},
-): PlayerAttackPlan | null {
-  return planFirstPartyPlayerAttackInternal(
-    input,
-    options.consumeGuaranteedMaximum ?? true,
-    options.guaranteedMaximum ?? false,
-    options.maximumHitScale,
-  );
-}
-
 export function projectFirstPartyPlayerAttack(
   input: FirstPartyPlayerAttackInput,
 ): FirstPartyPlayerAttackProjectionSummary | null {
-  const plan = planFirstPartyPlayerAttackInternal(input, false, false);
+  const plan = planFirstPartyPlayerAttack(input, { consumeGuaranteedMaximum: false });
   if (plan === null || plan.kind === 'unsupported') return null;
   const projection = projectPlayerAttack(plan);
   const weakness = input.target.formulaStats?.elementalWeakness;
@@ -186,11 +176,14 @@ export function projectFirstPartyPlayerAttack(
   };
 }
 
-function planFirstPartyPlayerAttackInternal(
+export function planFirstPartyPlayerAttack(
   input: FirstPartyPlayerAttackInput,
-  consumeGuaranteedMaximum: boolean,
-  guaranteedMaximumForCast: boolean,
-  maximumHitScale?: FloorRatio,
+  {
+    consumeGuaranteedMaximum = true,
+    guaranteedMaximum: guaranteedMaximumForCast = false,
+    maximumHitScale,
+    scytheMaximumFractions,
+  }: FirstPartyPlayerAttackOptions = {},
 ): PlayerAttackPlan | null {
   const profile = selectPlayerAttackProfile({
     weaponId: input.player.equipment.weapon,
@@ -217,6 +210,7 @@ function planFirstPartyPlayerAttackInternal(
     targetMeleeDefence: input.target.formulaStats?.defensive,
     weaponMotion: obligatorMotion(input.player.equipment.weapon, input.player.selectedAttackStyleIndex),
     obligatorRangeTiles: input.obligatorRangeTiles,
+    scytheMaximumFractions,
   });
   if (profile === null) return null;
 

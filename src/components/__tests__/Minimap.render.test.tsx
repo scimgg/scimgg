@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import { PlayerVisualTracker } from '../../render/core/interpolation';
-import { MINIMAP } from '../../resourcePack';
+import { MINIMAP, MOBILE } from '../../resourcePack';
 import type { CacheInfo } from '../../rs/cache/CacheInfo';
 import { OverlayType } from '../../rs/config/flotype/FloType';
 import type { OverlayTypeLoader } from '../../rs/config/flotype/FloTypeLoader';
@@ -241,6 +241,34 @@ describe('Minimap compact orbs in the fixed layout', () => {
   it('still hides them for compact orbs outside the fixed layout', () => {
     const { container } = renderMinimap(true, false);
     expect(minimapParts(container).mapContainer?.style.display).toBe('none');
+  });
+});
+
+describe('Minimap hidden in the Mobile layout', () => {
+  it('hides the map but keeps it mounted, and keeps the compass in its own ring', () => {
+    const { container } = render(
+      <TooltipProvider>
+        <ContextMenuProvider>
+          <Minimap
+            simulationState={simulationStateWithNpcs([])}
+            hasSpecialAttack
+            onRunToggle={() => {}}
+            onSpecialAttackToggle={() => {}}
+            mobileContainer={{
+              frame: { scale: 1, origin: { x: 0, y: 0 }, size: { width: 1000, height: 503 } },
+              rect: { x: 863, y: 0, width: 137, height: 147 },
+              minimapHidden: true,
+            }}
+          />
+        </ContextMenuProvider>
+      </TooltipProvider>,
+    );
+    const { mapContainer, canvas, compass } = minimapParts(container);
+
+    expect(mapContainer?.style.display).toBe('none');
+    expect(canvas).not.toBeNull();
+    expect(compass?.closest('div')?.style.display).toBe('');
+    expect(container.querySelector(`canvas[data-src="${MOBILE.compassRing}"]`)).not.toBeNull();
   });
 });
 

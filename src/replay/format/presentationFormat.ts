@@ -277,6 +277,8 @@ export const ReplayPresentationStateSchema = z
         fixedChatboxVisible: z.boolean().optional(),
         /** Optional and absent-as-`false`, like `fixedChatboxVisible`. */
         resizableChatboxVisible: z.boolean().optional(),
+        /** Optional and absent-as-`false`, like `fixedChatboxVisible`. */
+        mobileMinimapHidden: z.boolean().optional(),
         minimapZoom: z.number().positive().max(MAX_REPLAY_MINIMAP_ZOOM).optional(),
         panelPresentation: z
           .object({ filters: ReplayPanelFiltersSchema, modes: ReplayPanelModesSchema })

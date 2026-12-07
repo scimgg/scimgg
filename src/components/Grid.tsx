@@ -515,6 +515,7 @@ export interface GridProps {
   /** Mobile layout hotkeys bar; see `PersistedSettings.mobileHotkeys`. */
   mobileHotkeys?: readonly OsmHotkeySlot[];
   mobileHotkeysOpenOnLeft?: boolean;
+  mobileMinimapHidden?: boolean;
   /**
    * Mobile layout: the viewer's own chrome scale (`osmChromeScale`), which a recording's
    * replaces. App passes the one it records. Absent, the formula at the default setting and
@@ -1263,6 +1264,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     statusBarsEnabled = false,
     mobileHotkeys,
     mobileHotkeysOpenOnLeft = false,
+    mobileMinimapHidden = false,
     mobileChromeScale,
     liveSafeAreaInsets,
     mobileTools,
@@ -1510,10 +1512,14 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       mobileFrame
         ? {
             frame: mobileFrame,
-            rect: osmCssRect(mobileFrame, osmChromeLayout(mobileFrame.size, false).mapContainer),
+            rect: osmCssRect(
+              mobileFrame,
+              osmChromeLayout(mobileFrame.size, false, false, mobileMinimapHidden).mapContainer,
+            ),
+            minimapHidden: mobileMinimapHidden,
           }
         : undefined,
-    [mobileFrame],
+    [mobileFrame, mobileMinimapHidden],
   );
   // With the chatbox shown the scene is the cache's own viewport; with it hidden
   // the scene takes CHAT_CONTAINER's rows too. Everything else in the frame is
@@ -1666,6 +1672,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       frame: mobileFrame,
       side: mobileSide,
       hotkeysCollapsed: mobilePanelModes.hotkeysCollapsed,
+      minimapHidden: mobileMinimapHidden,
       ...mobileNativeSizes(mobileFrame),
       buffCount: mobileBuffCount,
       aids,
@@ -1702,6 +1709,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     mobileFrame,
     mobileSide,
     mobilePanelModes.hotkeysCollapsed,
+    mobileMinimapHidden,
     mobileBuffCount,
     showDetailedDps,
     detailedDpsHeight,
@@ -1769,6 +1777,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     replayViewportWidth,
     JSON.stringify(minimapPosition ?? null),
     showCompactOrbs,
+    mobileMinimapHidden,
   ].join('|');
   const topChromeReplay = useMemo<TopChromeProps['replay']>(
     () =>
@@ -1888,10 +1897,15 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       interfaceClearArea(
         visibleSceneRect,
         mobileFrame
-          ? { frame: mobileFrame, side: mobileSide, hotkeysCollapsed: mobilePanelModes.hotkeysCollapsed }
+          ? {
+              frame: mobileFrame,
+              side: mobileSide,
+              hotkeysCollapsed: mobilePanelModes.hotkeysCollapsed,
+              minimapHidden: mobileMinimapHidden,
+            }
           : null,
       ),
-    [visibleSceneRect, mobileFrame, mobileSide, mobilePanelModes.hotkeysCollapsed],
+    [visibleSceneRect, mobileFrame, mobileSide, mobilePanelModes.hotkeysCollapsed, mobileMinimapHidden],
   );
   // Reported in window pixels through the frame's measured placement, not measured again.
   useEffect(() => {
@@ -3461,6 +3475,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                             frame={toolsFrame}
                             viewport={toolsViewport}
                             sidePanelOnLeft={mobileSide.panelOnLeft}
+                            minimapHidden={mobileMinimapHidden}
                             state={mobileTools?.state ?? localMobileToolsState}
                             onStateChange={mobileTools?.onStateChange ?? setLocalMobileToolsState}
                             tutorialTarget={mobileTools?.tutorialTarget ?? null}

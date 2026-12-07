@@ -406,6 +406,7 @@
     {"path":"public/assets/ui/packs/pack-vanilla/mobile/hotkeys_accordion.png","size":[58,43],"layers":[{"sprite":5782,"frame":0,"at":[0,0]}]},
     {"path":"public/assets/ui/packs/pack-vanilla/mobile/hotkeys_hide.png","size":[33,36],"layers":[{"sprite":4802,"frame":0,"at":[6,13]}],"colourMap":{"d77926":"d67b27"}},
     {"path":"public/assets/ui/packs/pack-vanilla/mobile/hotkeys_show.png","size":[33,36],"layers":[{"sprite":4803,"frame":0,"at":[7,13]}],"colourMap":{"d77926":"d67b27"}},
+    {"path":"public/assets/ui/packs/pack-vanilla/mobile/compass_ring.png","size":[43,43],"layers":[{"sprite":5813,"frame":0,"at":[0,0]}]},
     {"path":"public/assets/ui/packs/pack-vanilla/mobile/map_compass_frame.png","size":[182,166],"layers":[{"sprite":5832,"frame":0,"at":[1,1]}]},
     {"path":"public/assets/ui/packs/pack-vanilla/mobile/orb_frame_hovered.png","size":[65,34],"layers":[{"sprite":5792,"frame":0,"at":[0,0]}]},
     {"path":"public/assets/ui/packs/pack-vanilla/mobile/orb_frame.png","size":[65,34],"layers":[{"sprite":5791,"frame":0,"at":[0,0]}]},

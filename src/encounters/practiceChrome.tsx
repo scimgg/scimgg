@@ -306,6 +306,7 @@ export function EncounterRunPrompt({
   execute,
   mobileLayout,
   mobileFrame,
+  mobileMinimapHidden,
   sceneRect,
   playSound,
 }: {
@@ -317,6 +318,7 @@ export function EncounterRunPrompt({
   readonly mobileLayout?: boolean;
   /** The Mobile layout's gameframe, which places a prompt clear of its native chrome. */
   readonly mobileFrame?: OsmFrame | null;
+  readonly mobileMinimapHidden?: boolean;
   /** A desktop's visible scene in window CSS pixels (Grid's), which a prompt centers on. */
   readonly sceneRect?: Rect | null;
   /** The client's interface sounds for the prompt's own presses; live fights only, never a replay. */
@@ -334,7 +336,9 @@ export function EncounterRunPrompt({
       currentTick={currentTick}
       execute={execute}
       mobileLayout={mobileLayout}
-      sheetPlacement={mobileLayout && mobileFrame ? intermissionSheetPlacement(mobileFrame) : undefined}
+      sheetPlacement={
+        mobileLayout && mobileFrame ? intermissionSheetPlacement(mobileFrame, mobileMinimapHidden) : undefined
+      }
       scenePlacement={!mobileLayout && sceneRect ? intermissionScenePlacement(sceneRect) : undefined}
       playSound={playSound}
     />

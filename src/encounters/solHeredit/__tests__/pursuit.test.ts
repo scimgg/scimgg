@@ -263,6 +263,7 @@ describe('Sol actual movement lock application', () => {
   ] as const)('$name holds until warning+$release', ({ phase, rolls, release }) => {
     const { sol, player, context, move } = setup([31, 33], [32, 32]);
     sol.state.scheduler.forceSpearNext = false; // Exercise each style's lock outside the forced opener.
+    sol.state.scheduler.regularsSinceSpecial = 9;
     const values: number[] = [...rolls];
     launchSolIfReady(sol, context, { phase, random: () => values.shift() ?? 0.5, enabled: true });
     player.position = [32, 30];

@@ -19,6 +19,7 @@ export interface MobileInterfaceChrome {
   readonly frame: OsmFrame;
   readonly side: OsmSidePanelState;
   readonly hotkeysCollapsed: boolean;
+  readonly minimapHidden?: boolean;
 }
 
 function intersect(a: Rect, b: Rect): Rect | null {

@@ -5,11 +5,14 @@ import type { ReplayClickType } from '../core/ReplayRecorder';
 import { DEFAULT_COMPACT_ORBS_POSITION, type UIPosition } from '../hooks/usePersistedSettings';
 import {
   OSM_COMPASS_MASK,
+  OSM_COMPASS_RING_HIDDEN,
   OSM_MAP_COMPASS_FRAME,
   OSM_MAP_CONTAINER,
+  OSM_MAP_CONTAINER_HIDDEN,
   OSM_MAP_MINIMAP,
   OSM_ORBS_ORIGIN,
   OSM_XP_ORB,
+  OSM_XP_ORB_HIDDEN,
 } from '../layout/osmClientLayout';
 import type { OsmFrame } from '../layout/osmFrame';
 import {
@@ -44,7 +47,12 @@ import { animationFrames } from '../util/animationFrames';
 import { log } from '../util/Logger';
 import { DraggablePanel } from './DraggablePanel';
 import { MinimapOrbs } from './MinimapOrbs';
-import { COMPACT_ORBS_GEOMETRY, FIXED_ORBS_GEOMETRY, MOBILE_ORBS_GEOMETRY } from './minimapOrbGeometry';
+import {
+  COMPACT_ORBS_GEOMETRY,
+  FIXED_ORBS_GEOMETRY,
+  MOBILE_ORBS_GEOMETRY,
+  MOBILE_ORBS_HIDDEN_GEOMETRY,
+} from './minimapOrbGeometry';
 import { blendUnderlays, buildOverlayMinimapHsls, computeTileLights, drawMapSquareTerrain } from './minimapTerrain';
 import { PackImage } from './PackImage';
 import { PixelSprite } from './PixelSprite';
@@ -102,7 +110,7 @@ interface MinimapProps {
    * gameframe space. Pins the minimap there, in the mobile client's own surround and
    * orbs; Compact Orbs does not apply, exactly as in fixed.
    */
-  mobileContainer?: { readonly frame: OsmFrame; readonly rect: Rect };
+  mobileContainer?: { readonly frame: OsmFrame; readonly rect: Rect; readonly minimapHidden?: boolean };
   onCompassClick?: () => void;
   /**
    * Compact Orbs plugin: hide the minimap, compass and frame, and pack the
@@ -726,6 +734,7 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
   const isMobileLayout = mobileContainer !== undefined;
   // Both pinned layouts ignore Compact Orbs: their blocks are sized by the client frame
   // rather than by the orbs.
+  const mobileMinimapHidden = mobileContainer?.minimapHidden ?? false;
   const pinnedLayout = fixedLayout || isMobileLayout;
   const effectiveCompactOrbs = compactOrbs && !pinnedLayout;
   // Fixed's block is a fixed-size slice of the right-hand column, so it cannot
@@ -733,14 +742,14 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
   const panelWidth = fixedLayout
     ? FIXED_MINIMAP_BLOCK.width
     : isMobileLayout
-      ? OSM_MAP_CONTAINER.width
+      ? (mobileMinimapHidden ? OSM_MAP_CONTAINER_HIDDEN : OSM_MAP_CONTAINER).width
       : effectiveCompactOrbs
         ? compactGeometry.width
         : TOTAL_WIDTH;
   const panelHeight = fixedLayout
     ? FIXED_MINIMAP_BLOCK.height
     : isMobileLayout
-      ? OSM_MAP_CONTAINER.height
+      ? (mobileMinimapHidden ? OSM_MAP_CONTAINER_HIDDEN : OSM_MAP_CONTAINER).height
       : effectiveCompactOrbs
         ? compactGeometry.height
         : TOTAL_HEIGHT;
@@ -761,7 +770,9 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
   // by the column rather than by the orbs, and the surround this hides is the only thing painting
   // the frame's box — the block has no backing fill, so dropping the guard leaves a black hole
   // where the map was.
-  const minimapDisplay = effectiveCompactOrbs ? ('none' as const) : undefined;
+  const minimapDisplay = effectiveCompactOrbs || mobileMinimapHidden ? ('none' as const) : undefined;
+  // Mobile keeps its compass when the minimap is hidden.
+  const compassDisplay = effectiveCompactOrbs ? ('none' as const) : undefined;
   // Everything inside the block is placed off the frame sprite's own corner, so
   // one origin moves the map, the compass and the clip together. Mobile's surround
   // (601:36) is the resizable frame's size with the same map opening, inside
@@ -794,10 +805,15 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
     : isMobileLayout
       ? OSM_COMPASS_MASK.width
       : COMPASS_CLIP_SIZE;
+  const compassInset = (OSM_COMPASS_RING_HIDDEN.width - compassClipSize) / 2;
+  const compassLeft = mobileMinimapHidden ? OSM_COMPASS_RING_HIDDEN.x + compassInset : frameLeft + compassClipLeft;
+  const compassTop = mobileMinimapHidden ? OSM_COMPASS_RING_HIDDEN.y + compassInset : frameTop + compassClipTop;
   const orbsLayout = fixedLayout
     ? ('fixed' as const)
     : isMobileLayout
-      ? ('mobile' as const)
+      ? mobileMinimapHidden
+        ? ('mobile-hidden' as const)
+        : ('mobile' as const)
       : effectiveCompactOrbs
         ? compactOrbsLayout
         : ('arc' as const);
@@ -805,7 +821,9 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
   const orbBlock = fixedLayout
     ? { origin: FIXED_MINIMAP_ORBS_ORIGIN, size: FIXED_ORBS_GEOMETRY, xpOrb: FIXED_XP_ORB }
     : isMobileLayout
-      ? { origin: OSM_ORBS_ORIGIN, size: MOBILE_ORBS_GEOMETRY, xpOrb: OSM_XP_ORB }
+      ? mobileMinimapHidden
+        ? { origin: { x: 0, y: 0 }, size: MOBILE_ORBS_HIDDEN_GEOMETRY, xpOrb: OSM_XP_ORB_HIDDEN }
+        : { origin: OSM_ORBS_ORIGIN, size: MOBILE_ORBS_GEOMETRY, xpOrb: OSM_XP_ORB }
       : null;
 
   const orbs = (
@@ -919,9 +937,9 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
         <div
           style={{
             position: 'absolute',
-            display: minimapDisplay,
-            left: frameLeft + compassClipLeft,
-            top: frameTop + compassClipTop,
+            display: compassDisplay,
+            left: compassLeft,
+            top: compassTop,
             width: compassClipSize,
             height: compassClipSize,
             borderRadius: '50%',
@@ -981,6 +999,23 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
           )}
         </div>
 
+        {mobileMinimapHidden && (
+          <PixelSprite
+            src={MOBILE.compassRing}
+            alt=""
+            aria-hidden
+            width={OSM_COMPASS_RING_HIDDEN.width}
+            height={OSM_COMPASS_RING_HIDDEN.height}
+            style={{
+              position: 'absolute',
+              left: OSM_COMPASS_RING_HIDDEN.x,
+              top: OSM_COMPASS_RING_HIDDEN.y,
+              pointerEvents: 'none',
+              zIndex: 10,
+              imageRendering: 'pixelated',
+            }}
+          />
+        )}
         {orbBlock ? (
           <div
             style={{

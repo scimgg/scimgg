@@ -123,20 +123,19 @@ export const RELENTLESS_DEFENCE_BYPASS_PERCENT = [0, 33, 66, 100] as const satis
 export const SPEAR_SELECTION_CHANCE = 0.5;
 
 /**
- * MODEL of whether a non-forced slot below 90% is a special (triple or grapple); phase 0 has none.
- * With g the regular attacks since the last special (forced openers count): never at g < 2, then
- * 2% rising 7.5% per further regular, capped at 60%. Before the fight's first special the chance
- * is a flat 25%. No phase or Relentless dependence. The cap is unconstrained by the captures.
- * Fit: docs/encounters/sol-heredit-capture-analysis.md#13-capture-l-long-fight-audit.
+ * CAPTURE-FIT: regular attacks Sol makes between specials, by attack phase (no specials in phase 0).
+ * Forced openers count, except the fight's first attack. No special came sooner in 1,111 slots.
+ * docs/encounters/sol-heredit-capture-analysis.md#14-special-selection-recount
  */
-export const SPECIAL_REFRACTORY_REGULARS = 2;
-export const SPECIAL_CHANCE_AFTER_REFRACTORY = 0.02;
-export const SPECIAL_CHANCE_STEP = 0.075;
-export const SPECIAL_CHANCE_CAP = 0.6;
-export const FIRST_SPECIAL_CHANCE = 0.25;
+export const SPECIAL_MIN_REGULARS = [Number.POSITIVE_INFINITY, 4, 4, 3, 2, 2] as const;
 
-/** MODEL: once the grapple is unlocked, its share of specials (10/38 observed; same fit doc). */
-export const GRAPPLE_SHARE_OF_SPECIALS = 10 / 38;
+/** MODEL: the chance at the minimum, its rise per further regular attack, and its cap (same section). */
+export const SPECIAL_BASE_CHANCE = 0.18;
+export const SPECIAL_CHANCE_STEP = 0.05;
+export const SPECIAL_CHANCE_CAP = 0.32;
+
+/** MODEL: an even triple/grapple choice once the grapple is unlocked (same section). */
+export const GRAPPLE_SHARE_OF_SPECIALS = 0.5;
 
 export const BEAM_CRYSTAL_NPC_ID = 12824; // COLOSSEUM_BEAM_CRYSTAL
 export const BEAM_CRYSTAL_SIZE = 1;

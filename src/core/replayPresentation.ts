@@ -211,6 +211,8 @@ export interface ReplayPresentationVariants {
    * `fixedChatboxVisible`.
    */
   readonly resizableChatboxVisible?: boolean;
+  /** Mobile layout only: the recorder's orbs and compass move with it. Absent means FALSE, like `fixedChatboxVisible`. */
+  readonly mobileMinimapHidden?: boolean;
   /**
    * Minimap pixels per tile. Transient `Minimap` state, persisted nowhere, and it
    * decides which stretch of map sits under a cursor recorded over the minimap.
@@ -423,6 +425,13 @@ export function resolveReplayChatboxVisible(
     (presentation.clientLayoutMode === 'fixed' ? variants.fixedChatboxVisible : variants.resizableChatboxVisible) ??
     false
   );
+}
+
+export function resolveReplayMobileMinimapHidden(
+  presentation: ReplayPresentationState | null,
+  viewerValue: boolean,
+): boolean {
+  return presentation ? (presentation.variants.mobileMinimapHidden ?? false) : viewerValue;
 }
 
 export function presentationStateAt(

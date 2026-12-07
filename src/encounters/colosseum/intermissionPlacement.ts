@@ -64,8 +64,8 @@ const SHEET_WIDTH = 380;
 const MIN_TOP_BAND = 320;
 const GAP = 6;
 
-export function intermissionSheetPlacement(frame: OsmFrame): IntermissionSheetPlacement {
-  const chrome = osmChromeLayout(frame.size, false);
+export function intermissionSheetPlacement(frame: OsmFrame, minimapHidden = false): IntermissionSheetPlacement {
+  const chrome = osmChromeLayout(frame.size, false, false, minimapHidden);
   const map = osmCssRect(frame, chrome.mapContainer);
   const frameLeft = frame.origin.x;
   const frameRight = frame.origin.x + Math.round(frame.size.width * frame.scale);

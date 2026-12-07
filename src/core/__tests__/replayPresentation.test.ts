@@ -13,6 +13,7 @@ import {
   replayPresentationStatesEqual,
   resolveReplayChatboxVisible,
   resolveReplayMobileChromeScale,
+  resolveReplayMobileMinimapHidden,
   resolveReplayMobilePanelModes,
   resolveReplaySafeAreaInsets,
   resolveReplayZukSetTimerPosition,
@@ -93,6 +94,16 @@ describe('resolveReplayChatboxVisible', () => {
       expect(resolveReplayChatboxVisible(stateWith(layout, { resizableChatboxVisible: true }), false)).toBe(true);
       expect(resolveReplayChatboxVisible(stateWith(layout, { resizableChatboxVisible: false }), true)).toBe(false);
     }
+  });
+});
+
+describe('resolveReplayMobileMinimapHidden', () => {
+  it('uses the viewer setting live, and the recording (absent as shown) in playback', () => {
+    expect(resolveReplayMobileMinimapHidden(null, true)).toBe(true);
+    const base = makeState();
+    expect(resolveReplayMobileMinimapHidden(base, true)).toBe(false);
+    const hidden = { ...base, variants: { ...base.variants, mobileMinimapHidden: true } };
+    expect(resolveReplayMobileMinimapHidden(hidden, false)).toBe(true);
   });
 });
 

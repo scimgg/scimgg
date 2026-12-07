@@ -28,6 +28,7 @@ import {
   CombatSystem,
   type DamageAppliedInfo,
   type PrayerReduction,
+  type SourceDeathPolicy,
   type TargetHitParams,
   type TargetHitResolution,
 } from '../CombatSystem';
@@ -469,7 +470,7 @@ describe('pending hit queue order', () => {
 
   describe('source death policy', () => {
     /** An NPC-sourced hit on the player, launched by `otherNpc` (a projectile or a melee swing). */
-    function npcHitOnPlayer(sourceDeathPolicy: 'persist' | 'cancel-before-impact') {
+    function npcHitOnPlayer(sourceDeathPolicy: SourceDeathPolicy) {
       const scenario = fixture();
       const { otherNpc, player, queue } = scenario;
       otherNpc.npcTypeId = 7692;
@@ -478,11 +479,14 @@ describe('pending hit queue order', () => {
     }
 
     it.each([
-      'killed',
-      'pruned',
-      'replaced by a new actor with its id',
-    ] as const)('lands a released projectile after its source is %s, still attributed to the launcher (Inferno 1-68: 1312→1313)', (fate) => {
-      const { world, otherNpc, player, system, bridge, landed } = npcHitOnPlayer('persist');
+      ['persist', 'killed'],
+      ['persist', 'pruned'],
+      ['persist', 'replaced by a new actor with its id'],
+      ['persist-if-alive-at-attack', 'killed'],
+      ['persist-if-alive-at-attack', 'pruned'],
+      ['persist-if-alive-at-attack', 'replaced by a new actor with its id'],
+    ] as const)('lands a %s hit after its source is %s, still attributed to the launcher (Inferno 1-68: 1312→1313)', (policy, fate) => {
+      const { world, otherNpc, player, system, bridge, landed } = npcHitOnPlayer(policy);
       const infos: DamageAppliedInfo[] = [];
       const onDamageApplied = bridge.onDamageApplied;
       bridge.onDamageApplied = (info) => {
@@ -527,6 +531,56 @@ describe('pending hit queue order', () => {
       expect(landed).toEqual([]);
       expect(player.vitals.hp).toBe(99);
       expect(bridge.events.flush()).toEqual([]);
+      expect(world.pendingHits).toEqual([]);
+    });
+
+    // Issue #77: a Colosseum melee swing at the player made at 0 HP, on the killing-tick turn its queued
+    // death allows, plays but lands nothing; the same swing made alive lands (the cases above).
+    it.each([
+      { policy: 'persist-if-alive-at-attack', impactDelayTicks: 1, lands: false },
+      { policy: 'persist-if-alive-at-attack', impactDelayTicks: 0, lands: false },
+      { policy: 'cancel-before-impact', impactDelayTicks: 0, lands: false },
+      { policy: 'persist', impactDelayTicks: 1, lands: true },
+      { policy: 'persist', impactDelayTicks: 0, lands: true },
+    ] as const)('a $policy swing with delay $impactDelayTicks from a source already at 0 HP lands $lands', ({
+      policy,
+      impactDelayTicks,
+      lands,
+    }) => {
+      const { world, otherNpc, player, system, landed } = fixture();
+      otherNpc.deathPolicy = 'queued';
+      otherNpc.vitals.hp = 0;
+      recordNpcLethalTransition(otherNpc, 1, 'hit-queue');
+      const bridge: CombatBridge = {
+        events: new TickEvents(),
+        enablePendingHits: true,
+        onDamageApplied: (info) => landed.push(`${info.sourceId}>${info.targetId}:${info.baseDamage}`),
+      };
+      world.tick = 1;
+
+      const accepted = system.processAttackRequest(
+        world,
+        {
+          attacker: otherNpc,
+          target: player,
+          attack: {
+            style: 'melee',
+            attackKind: 'melee_stab',
+            rolledDamage: 9,
+            accuracySucceeded: true,
+            impactDelayTicks,
+            sourceDeathPolicy: policy,
+          },
+        },
+        bridge,
+      );
+      world.tick = 2;
+      system.processPendingHits(world, bridge, 'player');
+
+      expect(accepted).toBe(true);
+      // The swing itself still plays.
+      expect(bridge.events.flush().some((event) => isCoreEvent(event, 'attack_started'))).toBe(true);
+      expect(landed).toEqual(lands ? ['other-npc>player:9'] : []);
       expect(world.pendingHits).toEqual([]);
     });
 

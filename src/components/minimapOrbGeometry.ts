@@ -1,6 +1,6 @@
-import { OSM_ORB_FRAME, OSM_ORB_FRAME_ORIGINS } from '../layout/osmClientLayout';
+import { OSM_ORB_FRAME, OSM_ORB_FRAME_ORIGINS, OSM_ORB_FRAME_ORIGINS_HIDDEN } from '../layout/osmClientLayout';
 import { FIXED_MINIMAP_ORB_FRAME_ORIGINS } from '../layout/osrsClientLayout';
-import type { CompactOrbsLayout } from '../types/compactOrbs';
+import type { CompactOrbId, CompactOrbsLayout } from '../types/compactOrbs';
 
 /**
  * Orb frame metrics — the single source of truth for the space one orb takes.
@@ -116,17 +116,18 @@ export const MOBILE_ORB_FRAME: OrbFrameMetrics = {
   textCentreY: DESKTOP_ORB_FRAME.textCentreY + (MOBILE_TEXT_BOX_CENTRE_Y - DESKTOP_TEXT_BOX_CENTRE_Y),
 };
 
+function mobileOrbs(origins: Record<CompactOrbId, { readonly x: number; readonly y: number }>): CompactOrbsGeometry {
+  return {
+    width: origins.special.x + MOBILE_ORB_FRAME.width,
+    height: origins.special.y + MOBILE_ORB_FRAME.height,
+    centers: [origins.hitpoints, origins.prayer, origins.run, origins.special].map((origin) => ({
+      x: origin.x + MOBILE_ORB_FRAME.circleLeft + ORB_CIRCLE_SIZE / 2,
+      y: origin.y + MOBILE_ORB_FRAME.circleTop + ORB_CIRCLE_SIZE / 2,
+    })),
+  };
+}
+
 /** Group 897's four frame origins, local to 601:37 ORBS. */
-export const MOBILE_ORBS_GEOMETRY: CompactOrbsGeometry = {
-  width: OSM_ORB_FRAME_ORIGINS.special.x + MOBILE_ORB_FRAME.width,
-  height: OSM_ORB_FRAME_ORIGINS.special.y + MOBILE_ORB_FRAME.height,
-  centers: [
-    OSM_ORB_FRAME_ORIGINS.hitpoints,
-    OSM_ORB_FRAME_ORIGINS.prayer,
-    OSM_ORB_FRAME_ORIGINS.run,
-    OSM_ORB_FRAME_ORIGINS.special,
-  ].map((origin) => ({
-    x: origin.x + MOBILE_ORB_FRAME.circleLeft + ORB_CIRCLE_SIZE / 2,
-    y: origin.y + MOBILE_ORB_FRAME.circleTop + ORB_CIRCLE_SIZE / 2,
-  })),
-};
+export const MOBILE_ORBS_GEOMETRY = mobileOrbs(OSM_ORB_FRAME_ORIGINS);
+/** The orbs with the minimap hidden, local to OSM_MAP_CONTAINER_HIDDEN. */
+export const MOBILE_ORBS_HIDDEN_GEOMETRY = mobileOrbs(OSM_ORB_FRAME_ORIGINS_HIDDEN);

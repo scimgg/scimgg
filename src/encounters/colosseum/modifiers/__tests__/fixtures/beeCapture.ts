@@ -1218,9 +1218,9 @@ export const BEE_CAPTURE_B_SPAWNS: readonly { readonly tick: number; readonly po
   { tick: 3352, position: [37, 32] },
 ];
 
-/** Each swarm's add, teleport and crawl updates, non-zero splats and death sequence (10824) in the B capture, in capture order. */
+/** Each swarm's add, teleport and crawl updates, non-zero (`damaged`) and zero (`blocked`, hitsplat 12) splats and death sequence (10824) in the B capture, in capture order. */
 // biome-ignore format: one extracted record per line keeps the fixture reviewable
-export const BEE_CAPTURE_B_LIFECYCLE: readonly (readonly [tick: number, index: number, kind: 'add' | 'teleport' | 'crawl' | 'damaged' | 'death_sequence'])[] = [
+export const BEE_CAPTURE_B_LIFECYCLE: readonly (readonly [tick: number, index: number, kind: 'add' | 'teleport' | 'crawl' | 'damaged' | 'blocked' | 'death_sequence'])[] = [
   [2366,63828,"add"],
   [2367,63828,"crawl"],
   [2369,63828,"crawl"],
@@ -1281,6 +1281,7 @@ export const BEE_CAPTURE_B_LIFECYCLE: readonly (readonly [tick: number, index: n
   [2658,34219,"crawl"],
   [2660,34219,"crawl"],
   [2660,34218,"crawl"],
+  [2661,34219,"blocked"],
   [2662,34219,"damaged"],
   [2662,34218,"crawl"],
   [2663,34219,"death_sequence"],
@@ -1305,6 +1306,8 @@ export const BEE_CAPTURE_B_LIFECYCLE: readonly (readonly [tick: number, index: n
   [2733,34219,"crawl"],
   [2735,34219,"crawl"],
   [2737,34219,"crawl"],
+  [2739,34219,"blocked"],
+  [2739,34219,"blocked"],
   [2741,34219,"crawl"],
   [2741,34219,"damaged"],
   [2744,34219,"death_sequence"],
@@ -1459,6 +1462,7 @@ export const BEE_CAPTURE_B_LIFECYCLE: readonly (readonly [tick: number, index: n
   [3199,37847,"crawl"],
   [3200,37846,"death_sequence"],
   [3200,37846,"damaged"],
+  [3200,37846,"blocked"],
   [3201,37847,"crawl"],
   [3203,37846,"teleport"],
   [3203,37847,"crawl"],

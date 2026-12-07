@@ -71,6 +71,7 @@ import {
   type ReplayPresentationState,
   resolveReplayChatboxVisible,
   resolveReplayMobileChromeScale,
+  resolveReplayMobileMinimapHidden,
   resolveReplaySafeAreaInsets,
   resolveReplayZukSetTimerPosition,
 } from './core/replayPresentation';
@@ -366,6 +367,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     touchHapticsEnabled,
     mobileHotkeys,
     mobileHotkeysOpenOnLeft,
+    mobileMinimapHidden,
     mobileInterfaceScaling,
     zukSetTimerPosition,
     compactOrbsEnabled,
@@ -1409,6 +1411,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     () => (tileGridEnabled ? { color: tileGridColor, opacity: tileGridOpacity, width: tileGridWidth } : null),
     [tileGridEnabled, tileGridColor, tileGridOpacity, tileGridWidth],
   );
+  const effectiveMobileMinimapHidden = resolveReplayMobileMinimapHidden(replayPresentation, mobileMinimapHidden);
   const effectiveChatboxVisible = resolveReplayChatboxVisible(replayPresentation, fixedChatboxVisible);
 
   /**
@@ -1539,6 +1542,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
           // One setting drives both; the field the recorded layout reads is the one that counts.
           fixedChatboxVisible,
           resizableChatboxVisible: fixedChatboxVisible,
+          ...(clientLayoutMode === 'mobile' && mobileMinimapHidden ? { mobileMinimapHidden } : {}),
           minimapZoom: reportedMinimapZoom,
           ...(reportedPanelPresentation === null ? {} : { panelPresentation: reportedPanelPresentation }),
         },
@@ -1560,6 +1564,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     infoboxPinTarget,
     infoboxPosition,
     minimapPosition,
+    mobileMinimapHidden,
     reportedMinimapZoom,
     showCoordinates,
     effectiveUiScale,
@@ -3078,6 +3083,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
               onMobileHotkeysChange: (slots) => updateSetting('mobileHotkeys', slots),
               mobileHotkeysOpenOnLeft,
               onMobileHotkeysOpenOnLeftChange: (value) => updateSetting('mobileHotkeysOpenOnLeft', value),
+              mobileMinimapHidden,
+              onMobileMinimapHiddenChange: (value) => updateSetting('mobileMinimapHidden', value),
             }}
             infoboxAppearance={{
               clientLayoutMode,
@@ -3388,6 +3395,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                             statusBarsShowValues={statusBarsShowValues}
                             mobileHotkeys={mobileHotkeys}
                             mobileHotkeysOpenOnLeft={mobileHotkeysOpenOnLeft}
+                            mobileMinimapHidden={effectiveMobileMinimapHidden}
                             mobileChromeScale={liveMobileChromeScale}
                             liveSafeAreaInsets={liveSafeAreaInsets}
                             mobileTools={mobileTools}
@@ -3423,6 +3431,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                     execute={handleExecuteEncounterCommand}
                     mobileLayout={isMobileLayout}
                     mobileFrame={mobileMenuFrame}
+                    mobileMinimapHidden={mobileMinimapHidden}
                     sceneRect={visibleSceneRect}
                     playSound={playInterfaceSound}
                   />

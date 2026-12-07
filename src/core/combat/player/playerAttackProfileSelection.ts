@@ -28,11 +28,11 @@ import {
   type OrdinaryModifierStages,
   ordinaryModifierStages,
 } from './ordinaryAttackModifiers';
+import { isolatedScytheMaximumFractions, isScythe, type ScytheMaximumFractions } from './scythe';
 import { SOULREAPER_MAX_STACKS } from './soulreaper';
 import { getSpecialAttackDef } from './specialAttacks/registry';
 import { isTwinflameDoubleCast, isTwinflameStaff, TWINFLAME_ACCURACY, TWINFLAME_SECOND_HIT } from './twinflame';
 
-const SCYTHE_IDS: ReadonlySet<number> = new Set([22325, 22486, 25736, 25738, 25739, 25741, 28543, 28545]);
 const DUAL_MACUAHUITL_IDS: ReadonlySet<number> = new Set([28997, 29850]);
 const SCORCHING_BOW_IDS: ReadonlySet<number> = new Set([29591]);
 /** Unmodeled dragonbane weapons that still fail closed against dragons (Dragon hunter wand spell passive). */
@@ -390,6 +390,8 @@ export type PlayerAttackProfileSelectionInput = {
   readonly weaponMotion?: WeaponMotion | undefined;
   /** The target's tiles in the Obligator Thrust's 3x1 range (`obligatorRangeTiles`); unknown is none. */
   readonly obligatorRangeTiles?: number | undefined;
+  /** This target's shares of a Scythe swing after secondary targets have been selected. */
+  readonly scytheMaximumFractions?: ScytheMaximumFractions | undefined;
 };
 
 export function selectPlayerAttackProfile(selection: PlayerAttackProfileSelectionInput): PlayerAttackProfile | null {
@@ -508,19 +510,16 @@ function selectBasePlayerAttackProfile(input: PlayerAttackProfileSelectionInput)
   if (input.weaponId === undefined) return ORDINARY_ATTACK_PROFILE;
   if (input.weaponId === TONALZTICS_ID) return tonalzticsProfile(input);
   if (input.weaponId === SULPHUR_BLADES_ID) return twinWeaponProfile(input);
-  if (!SCYTHE_IDS.has(input.weaponId) && !DUAL_MACUAHUITL_IDS.has(input.weaponId)) {
-    return ordinaryProfileWithModifiers(input);
-  }
-  if (SCYTHE_IDS.has(input.weaponId)) {
+  if (isScythe(input.weaponId)) {
     return {
       kind: 'independentMultiHit',
       maxHit: { kind: 'base' },
       accuracy: { kind: 'standard' },
-      maximumFractions: selectScytheMaximumFractions(input.targetSize),
+      maximumFractions: input.scytheMaximumFractions ?? isolatedScytheMaximumFractions(input.targetSize),
     };
   }
   if (DUAL_MACUAHUITL_IDS.has(input.weaponId)) return DUAL_MACUAHUITL_PROFILE;
-  return ORDINARY_ATTACK_PROFILE;
+  return ordinaryProfileWithModifiers(input);
 }
 
 /** The special's registry `profile`; a special without one is unsupported, and none at all is null. */
@@ -1155,10 +1154,4 @@ function singleHitSpecialProfile(attackRollStage: FormulaRatio, maxHitStage?: Fo
 
 function assertNever(value: never): never {
   throw new TypeError(`Unhandled player attack profile: ${JSON.stringify(value)}`);
-}
-
-function selectScytheMaximumFractions(targetSize: number): readonly [FormulaRatio, ...FormulaRatio[]] {
-  if (targetSize === 1) return [WHOLE];
-  if (targetSize === 2) return [WHOLE, HALF];
-  return [WHOLE, HALF, QUARTER];
 }

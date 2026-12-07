@@ -787,11 +787,10 @@ capture tests that.
   grid; two enrage placement attempts fit L's skips better (6/26 empty slots;
   one attempt predicts 11.8, P(≤6) = 0.014; two predict 5.6), but are not
   modeled. L:5628→5650 rules out a three-regular special minimum;
-  the escalating selection is a MODEL: first special 25%, then two regulars
-  refractory and `min(60%, 2% + 7.5% × (g−2))`, grapple share 10/38.
+  the selection model is now §14's.
   Solarflare route/timing matches,
   including post-death hit L:5838 and D+11 removal L:5844.
-- **Special-selection fit (MODEL):** 358 non-forced slots below 90% across
+- **Special-selection fit (superseded by §14):** 358 non-forced slots below 90% across
   L/K/M/N, 76% of them from L; phase 0 has none (0/104). With g the regulars
   since the last special (forced openers count), g 0–1 never specials (0/98;
   shortest gap 2, L:5628→5640, L:5645→5650). Observed 5/97 at g 2–3, 21/101 at
@@ -806,6 +805,50 @@ capture tests that.
   rank is confounded with run). More grapples later only reflects the
   grapple unlocking at 75%. Once unlocked, 10 of 38 specials were grapples
   (CI 15–42%).
+
+## 14. Special selection recount
+
+Sources: the telegraph ticks of K/M/N/L/A, and Blert's recorded wave-12 events for 111 completed
+runs. Blert is a third-party recorder, not a packet capture: its attack codes are 110 spear, 111
+shield, 112 grapple and 113 short triple, inferred from cadence. It does not label long triples, so
+117 were recovered from Protect from Melee flicks at +3/+6/+10 and the attack gap. A long triple
+with no flicks can be missed, which would raise the grapple share. 23 of the 111 runs were picked
+by hand; the rest are a random sample. L and A specials not listed in the fixtures were inferred
+from attack gaps.
+
+g counts regular attacks since the last special, forced openers included. Before the first special
+it counts from the fight's first attack, which itself is excluded. Forced opener slots are not counted.
+
+**Minimum spacing (CAPTURE-FIT).** Slots below the minimum, and specials in them:
+
+| Phase (HP) | Minimum | K/M/N/L/A slots | Blert slots | Specials |
+| --- | --- | --- | --- | --- |
+| 1 (90–75%) | 4 | 67 | 146 | 0 |
+| 2 (75–50%) | 4 | 61 | 351 | 0 |
+| 3 (50–25%) | 3 | 45 | 328 | 0 |
+| 4 (25–10%) | 2 | 7 | 72 | 0 |
+| 5 (below 10%) | 2 | 6 | 28 | 0 |
+
+The opener exclusion comes from first specials: none of 57 Blert slots with exactly four regulars
+made, opener included, was one. This also explains the g 0–1 gap and the rising rate in §13: its
+g 2–3 bucket pooled phases that cannot use a special there.
+
+**Chance (MODEL).** Specials by regulars beyond the minimum, all sources (436 in 1,648 slots):
+68/372, 74/319, 70/269, 79/220, 48/147, 28/102, 18/70, 16/53, then 35/96 from eight on. The best
+fit is 18% rising 5% to 32%, which beats a flat 26.5% by 13.8 log-likelihood units and the
+previous model by 97. Phase 5 runs lower (28/166) and is not modeled separately.
+
+**Type (MODEL).** Blert: 166 grapples of 334 specials below 75% (95% CI 44–55%), 0 of 45 above.
+By phase 57/108, 71/133, 28/69, 10/24. Consecutive pairs GG 57, GT 65, TG 50, TT 51 show no
+alternation. K/M/N/L: 10 of 38, about a 0.5% result under an even split, unexplained.
+
+**Agreement with other rules, Blert.** Cooldowns spear 7/6, shield 6/5, grapple 7, triple 12/11
+(phase 2)/12; every phase opener a spear (658/658); spears 49.2% of 2,188 regulars; variants
+alternate within a style in 1,239 of 1,240 cases.
+
+**Leads, not modeled.** Beam warnings come 21 ticks after a fire 14 times, below the modeled
+minimum of 22. Enrage sand singles follow the last transition batch by 5–13 ticks (101 runs), outside the
+modeled 6–8 range in 43, though the later ones may be skipped slots.
 
 ## Appendix A. Identical geometry, different graphic ids
 

@@ -166,6 +166,7 @@ describe('Sol launch presentation', () => {
     // The special roll hits, then the type roll picks the grapple.
     const random = [0.01, 0.01, 0.5];
     sol.state.scheduler.forceSpearNext = false; // Test a non-opener grapple.
+    sol.state.scheduler.regularsSinceSpecial = 9;
 
     const taunt = launchSolIfReady(
       sol,
@@ -185,6 +186,7 @@ describe('Sol launch presentation', () => {
   ] as const)('attaches warning $spotAnimId to Sol for phase $phase', ({ phase, spotAnimId, clipId }) => {
     const { sol, context, world } = setup();
     sol.state.scheduler.forceSpearNext = false; // Test a non-opener triple.
+    sol.state.scheduler.regularsSinceSpecial = 9;
     const player = world.getPlayer();
     if (!player) throw new Error('no player');
     player.position = [sol.position[0] + 2, sol.position[1] - 1];
@@ -335,6 +337,7 @@ describe('triple attack protection timing', () => {
     player.activePrayer = PrayerType.ProtectMelee;
     player.prayerState.prayerActivationTicks[PrayerType.ProtectMelee] = 0;
     sol.state.scheduler.forceSpearNext = false;
+    sol.state.scheduler.regularsSinceSpecial = 9;
 
     launchSolAttack(sol.state.scheduler, {
       tick: 10,
@@ -354,6 +357,7 @@ describe('triple attack protection timing', () => {
   it('is blocked when the overhead goes up on the landing tick', () => {
     const { encounter, world, sol, context } = setup();
     sol.state.scheduler.forceSpearNext = false;
+    sol.state.scheduler.regularsSinceSpecial = 9;
     const player = world.getPlayer();
     if (!player) throw new Error('no player');
     launchSolAttack(sol.state.scheduler, {
@@ -380,6 +384,7 @@ describe('triple hit consumption', () => {
   function launchTriple() {
     const state = createSolAttackState(0);
     state.forceSpearNext = false;
+    state.regularsSinceSpecial = 9;
     launchSolAttack(state, {
       tick: 10,
       phase: 2,
@@ -696,6 +701,7 @@ describe('named HP presets', () => {
   it('re-arms the spear opener when entering a training preset', () => {
     const { engine, sol } = setup();
     sol.state.scheduler.forceSpearNext = false;
+    sol.state.scheduler.regularsSinceSpecial = 9;
     engine.applyBossHpPreset(150);
     expect(sol.state.scheduler.forceSpearNext).toBe(true);
     expect(
@@ -816,6 +822,7 @@ describe('phase transitions wait for the attack slot', () => {
     encounter.syncBossHp(previousHp, { world });
     encounter['random'] = () => values.shift() ?? 0;
     sol.state.scheduler.forceSpearNext = false;
+    sol.state.scheduler.regularsSinceSpecial = 9;
     sol.state.scheduler.memory = { lastAction: 'spear', lastVariant: 1 };
     sol.state.scheduler.nextAttackTick = 10;
     // Far enough past a special that any roll below 0.5 would pick another.
@@ -940,6 +947,7 @@ describe('failed triple hit prayer lockout', () => {
     engine.setMechanicsConfig({ solHereditAttacks: false, solHereditBeams: false, solHereditSand: false });
     sol.state.scheduler = createSolAttackState(0);
     sol.state.scheduler.forceSpearNext = false;
+    sol.state.scheduler.regularsSinceSpecial = 9;
     launchSolAttack(sol.state.scheduler, { tick: 0, phase, random: () => 0.01, grappleAvailable: false });
     while (engine.getState().currentTick < ticks.at(-1)!) engine.advanceTick(engine.getState().playerPosition);
     const hits = engine.getDamageHistory().filter((hit) => hit.source === 'SolTripleAttack');
@@ -956,6 +964,7 @@ describe('failed triple hit prayer lockout', () => {
     const inReach: Coordinate = [33, 35];
     sol.state.scheduler = createSolAttackState(Number.POSITIVE_INFINITY);
     sol.state.scheduler.forceSpearNext = false;
+    sol.state.scheduler.regularsSinceSpecial = 9;
     launchSolAttack(sol.state.scheduler, { tick: 10, phase: 2, random: rolls(0.01), grappleAvailable: false });
     while (engine.getState().currentTick < 9) engine.advanceTick(inReach);
     engine.queueProtectionPrayer(PrayerType.ProtectMelee);

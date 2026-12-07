@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { TELEGRAPH_TO_GROUND_TICKS } from '../../../npcs/colosseum/constants';
+import type { SolAttackPhase } from '../../../npcs/colosseum/attackScheduler';
+import { SPECIAL_MIN_REGULARS, TELEGRAPH_TO_GROUND_TICKS } from '../../../npcs/colosseum/constants';
 import {
   type ArenaRect,
   INITIAL_SOL_VARIANT_MEMORY,
@@ -15,6 +16,8 @@ import {
   telegraphDelayCycles,
 } from '../../../npcs/colosseum/solAttacks';
 import { SOL_ARENA } from '../constants';
+import { SOL_PHASE_TRANSITIONS } from '../phases';
+import { SOL_BEAM_TIMELINES } from './fixtures/solBeamCapture';
 import { SOL_GROUND_ATTACK_BURSTS, SOL_SPECIAL_TELEGRAPH_TICKS } from './fixtures/solGroundAttackCapture';
 
 /**
@@ -151,5 +154,42 @@ describe.each(CAPTURES)('Sol Heredit ground attacks vs %s', (fileName) => {
       memory = rememberSolAction(recovered.style, recovered.variant);
       previousTelegraph = telegraph;
     }
+  });
+});
+
+describe('special spacing vs the captures', () => {
+  const taunts = new Set(SOL_PHASE_TRANSITIONS.map(({ taunt }) => taunt));
+
+  /** Each special's phase and the regular attacks before it; the fight's first attack does not count. */
+  function capturedSpacings(fileName: string) {
+    const timeline = SOL_BEAM_TIMELINES[fileName]!;
+    const specials = new Set(parseSpecialTelegraphTicks(fileName));
+    const spacings: { readonly tick: number; readonly phase: SolAttackPhase; readonly regulars: number }[] = [];
+    let regulars = -1;
+    for (const tick of timeline.telegraphs) {
+      if (!specials.has(tick)) {
+        regulars += 1;
+        continue;
+      }
+      const phase = timeline.taunts.filter(([at, text]) => taunts.has(text) && at <= tick).length as SolAttackPhase;
+      spacings.push({ tick, phase, regulars });
+      regulars = 0;
+    }
+    return spacings;
+  }
+
+  it.each(CAPTURES)('never undercuts the minimum in %s', (fileName) => {
+    const spacings = capturedSpacings(fileName);
+    expect(spacings).toHaveLength(parseSpecialTelegraphTicks(fileName).length);
+    expect(spacings.filter(({ phase, regulars }) => regulars < SPECIAL_MIN_REGULARS[phase])).toEqual([]);
+  });
+
+  it('reaches the minimum exactly in phases 2 and 3', () => {
+    expect(CAPTURES.flatMap(capturedSpacings)).toEqual(
+      expect.arrayContaining([
+        { tick: 4093, phase: 2, regulars: SPECIAL_MIN_REGULARS[2] },
+        { tick: 4124, phase: 3, regulars: SPECIAL_MIN_REGULARS[3] },
+      ]),
+    );
   });
 });

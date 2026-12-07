@@ -10,6 +10,7 @@ import { SOL_BEES_SPAWN_TICK } from '../constants';
 import { SolHereditEncounter } from '../SolHereditEncounter';
 import { BEE_SGS_RESTORATION } from './fixtures/beeSgsRestorationCapture';
 import { SOL_BEES_CAPTURE_TICKS } from './fixtures/solBeesSpawnCapture';
+import { SOL_SCYTHE_CLEAVE, SOL_SCYTHE_PLAYER_OFFSET } from './fixtures/solScytheCleaveCapture';
 
 const arena = getArenaConfig();
 const unbounded = getArenaAllowUnboundedFallback();
@@ -111,13 +112,14 @@ describe('Sol Bees! integration', () => {
     );
     expect(bee.alive).toBe(false);
     expect(bee.combat.animations.death).toBe(10824);
-    for (let tick = 9; tick < 68; tick++) {
+    for (let tick = 9; tick < 67; tick++) {
       advance();
       expect(world.getNpc(bee.id)).toBe(bee);
       expect(bee.alive).toBe(false);
-      expect(bee.position).toEqual(tick < 13 ? [36, 36] : home);
+      expect(bee.position).toEqual(tick < 12 ? [36, 36] : home);
     }
-    advance(); // Death 8 -> teleport 13 -> first resumed move 68.
+    expect(bee.deathAnimationTick).toBe(9);
+    advance(); // Kill 8 -> death sequence 9 (no crawl yet) -> teleport 12 -> first resumed move 67.
     expect(bee.alive).toBe(true);
     expect(bee.vitals.hp).toBe(1);
     expect(bee.position).not.toEqual(home);
@@ -199,6 +201,33 @@ describe('Sol Bees! integration', () => {
     );
     expect(player.vitals.hp).toBe(capture.hpAfter);
     expect(player.prayerState.points).toBe(restoredPrayer);
+  });
+
+  it.each(SOL_SCYTHE_CLEAVE)('assigns the captured cleave hits at $seconds seconds', (capture) => {
+    const { engine, world, bees, spawn, advance } = setup();
+    spawn();
+    const player = world.getPlayer()!;
+    const sol = world.getNpc(SOL_ACTOR_ID)!;
+    const bee = bees()[0]!;
+    bee.state.nextWindowTick = world.tick + 3;
+    bee.state.nextStepTick = world.tick + 3;
+    const [x, y] = sol.position;
+    bee.position = [x + capture.swarmOffset[0], y + capture.swarmOffset[1]];
+    player.position = [x + SOL_SCYTHE_PLAYER_OFFSET[0], y + SOL_SCYTHE_PLAYER_OFFSET[1]];
+    player.previousPosition = [...player.position];
+    engine.setEquipment({ weapon: 22325 });
+
+    engine.applyAction({ type: 'attackTarget', targetId: sol.id });
+    advance();
+    expect(bee.vitals.hp).toBe(1);
+    advance();
+
+    const splats = engine.getLastTickEvents().flatMap((event) => (event.type === 'hitsplat_spawned' ? [event] : []));
+    expect(splats.filter((event) => event.targetId === sol.id)).toHaveLength(capture.solSplats.length);
+    expect(splats.filter((event) => event.targetId === bee.id).map((event) => event.amount)).toEqual(
+      capture.swarmSplats,
+    );
+    expect(bee.alive).toBe(capture.swarmSplats.length === 0);
   });
 
   it.each([
@@ -321,6 +350,44 @@ describe('Sol Bees! integration', () => {
     expect(engine.getDamageHistory().filter((hit) => hit.source === 'Bees')).toEqual([]);
   });
 
+  it('crawls on the tick its hit queue kills it, and teleports at that crawl + 3 + 3 (issue #77)', () => {
+    const { engine, world, bees, spawn, advance } = setup();
+    spawn();
+    const bee = bees()[0]!;
+    bee.position = [30, 32];
+    bee.state.destination = [33, 32];
+    bee.state.nextWindowTick = 21; // A planned first window, independent of its random draw.
+    engine['combatSystem'].processAttackRequest(
+      world,
+      {
+        attacker: world.getPlayer()!,
+        target: bee,
+        attack: {
+          style: 'magic',
+          attackKind: 'magic_fire',
+          rolledDamage: 1,
+          accuracySucceeded: true,
+          impactDelayTicks: 1,
+        },
+      },
+      engine['buildCombatBridge']({ enablePendingHits: true }),
+    );
+    advance(); // 9: the hit lands in its queue, then it takes the turn its pending death still allows.
+    expect(bee.alive).toBe(false);
+    expect(bee.death).toMatchObject({ killTick: 9, processTick: 10 });
+    expect(bee.position).toEqual([31, 32]);
+    expect(bee.lastStepTick).toBe(9);
+    expect(bee.deathAnimationTick).toBe(12);
+    advance(); // 10: death processing ends its movement.
+    expect(bee.position).toEqual([31, 32]);
+    while (world.tick < 14) advance();
+    expect(bee.state.teleportAt).toBe(15);
+    expect(bee.position).toEqual([31, 32]);
+    advance();
+    expect(bee.position).toEqual(bee.state.spawnPosition);
+    expect(bee.state.resumeAt).toBe(70);
+  });
+
   it('resets seeded spawns, movement and dead-bee timers deterministically', () => {
     const { engine, world, bees, advance, snapshot } = setup(3);
     const config = engine.getRunConfig();
@@ -346,7 +413,10 @@ describe('Sol Bees! integration', () => {
       engine['buildCombatBridge'](),
     );
     advance();
-    expect(corpse.state.teleportAt).toBe(45);
+    // Killed at 40, last crawl 37: the death sequence is at max(41, 37 + 3) = 41, the teleport at 41 + 3.
+    expect(corpse.lastStepTick).toBe(37);
+    expect(corpse.deathAnimationTick).toBe(41);
+    expect(corpse.state.teleportAt).toBe(44);
     engine.reset(undefined, config);
     expect(snapshot().beeTiles).toEqual([]);
     for (let tick = 1; tick <= 40; tick++) {

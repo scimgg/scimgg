@@ -645,6 +645,13 @@ const SETTINGS_ENTRIES: SearchEntry[] = [
     availability: 'Mobile layout',
     layouts: ['mobile'],
   }),
+  setting('setting', ['Mobile', 'Hide minimap'], {
+    whenUnavailable: NEEDS_MOBILE,
+    description: 'Hides the minimap in the Mobile layout, keeping the compass and orbs.',
+    keywords: ['minimap', 'map', 'show minimap', 'remove minimap', 'compass', 'orbs'],
+    availability: 'Mobile layout',
+    layouts: ['mobile'],
+  }),
   setting('setting', ['Mobile', 'Hotkeys'], {
     resultTitle: 'Mobile hotkeys',
     whenUnavailable: NEEDS_MOBILE,

@@ -87,7 +87,10 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     slug: 'colosseum',
     registered: true,
     legacySlugs: ['sol-heredit'],
-    replayVersion: 2,
+    // 4: Colosseum NPCs take turns in server index order, bees teleport from their death sequence,
+    // colossi and the Manticore wait a tick after stepping out from under the player, and warband
+    // and Minotaur melee lands only if swung while alive. Version 3 plays back only.
+    replayVersion: 4,
   },
   {
     kind: 'inferno',

@@ -66,9 +66,12 @@ export interface TouchControlsProps {
   onMobileHotkeysChange: (slots: OsmHotkeySlot[]) => void;
   mobileHotkeysOpenOnLeft: boolean;
   onMobileHotkeysOpenOnLeftChange: (value: boolean) => void;
+  mobileMinimapHidden: boolean;
+  onMobileMinimapHiddenChange: (value: boolean) => void;
 }
 
 // Hints only where the label leaves something unclear; keep them to one short line.
+const HIDE_MINIMAP_HINT = 'Keeps the compass and orbs.';
 const ROW_HEIGHT_HINT = 'For menus opened by a long tap.';
 const HAPTICS_HINT = "iPhone browsers can't vibrate.";
 // The game warns on turning this on: "Warning! opening the popout panel will overlap
@@ -183,6 +186,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onMobileHotkeysChange,
   mobileHotkeysOpenOnLeft,
   onMobileHotkeysOpenOnLeftChange,
+  mobileMinimapHidden,
+  onMobileMinimapHiddenChange,
 }) => {
   const setSlot = (index: number, value: OsmHotkeySlot) => {
     const next = [...mobileHotkeys];
@@ -250,6 +255,19 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               ))}
             </select>
           </SettingRow>
+        </div>
+      )}
+
+      {mobileLayout && (
+        <div className="control-group">
+          <HintedCheckbox
+            searchId={settingsSearchId('Mobile', 'Hide minimap')}
+            label="Hide minimap"
+            hint={HIDE_MINIMAP_HINT}
+            checked={mobileMinimapHidden}
+            defaultValue={D.mobileMinimapHidden}
+            onChange={onMobileMinimapHiddenChange}
+          />
         </div>
       )}
 

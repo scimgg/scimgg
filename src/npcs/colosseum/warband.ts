@@ -82,15 +82,16 @@ export const WARBANDER_PROFILES: Readonly<Record<WarbanderRole, WarbanderProfile
     npcTypeId: WARBAND_BERSERKER_NPC_ID,
     attackPhase: 3,
     // CAPTURE-FIT: lands the tick after the swing in both swings with a hitsplat (C:1801 -> 1802,
-    // A:1788 -> 1789, 9 each); the third captured swing (B:3356) is on its killing tick and never
-    // lands (no splat at 3357), so the member's death cancels it.
+    // A:1788 -> 1789, 9 each). It lands only if the member was alive when it swung: the swing it
+    // makes on its killing tick at 0 HP never lands (B:3356, no splat at 3357), while one made the
+    // tick before still hits on the killing tick (six recordings in issue #77).
     plan: {
       formulaStyle: 'melee_stab',
       damageType: 'melee',
       attackKind: 'melee_stab',
       impactDelayTicks: 1,
       maxHit: 29,
-      sourceDeathPolicy: 'cancel-before-impact',
+      sourceDeathPolicy: 'persist-if-alive-at-attack',
     },
     weakness: 'magic',
     seqs: COLOSSEUM_SEQS.warband.berserker,
