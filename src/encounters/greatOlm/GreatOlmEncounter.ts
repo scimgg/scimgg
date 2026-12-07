@@ -489,7 +489,8 @@ export class GreatOlmEncounter implements Encounter {
 
     if (target.id === OLM_HEAD_ACTOR_ID) {
       const adjusted = style === 'range' ? damage : Math.floor(damage / 3);
-      // Outside the head phase the hit lands and heals back in full on the next tick.
+      // Outside the head phase the hit lands and heals back in full on the next tick. Blocking stat
+      // drains here is simulator policy (great-olm-policy.md): Olm's stats reset each phase.
       if (this.phase !== 'head') return { kind: 'damage', damage: adjusted, blockStatDrains: true };
       return { kind: 'damage', damage: adjusted };
     }
@@ -507,7 +508,7 @@ export class GreatOlmEncounter implements Encounter {
         return { kind: 'damage', damage: 0, blockStatDrains: true };
       }
       const adjusted = style === 'magic' ? damage : Math.floor(damage / 3);
-      return { kind: 'damage', damage: adjusted, blockStatDrains: true };
+      return { kind: 'damage', damage: adjusted };
     }
 
     return { kind: 'damage', damage };

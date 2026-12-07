@@ -13,9 +13,10 @@ Evidence sources:
   `sub-3282`, `sub-3285`, `sub-3389` at solo 600-HP claw scale; `sub-820` at high scale with
   10,200-HP claws; recorded on Grid Master worlds rev 234–235).
 
-Chambers of Xeric scaling changes Olm's offensive stats, max hit, and claw/head HP with party size
-(`weirdgloop/osrs-dps-calc` `src/lib/scaling/ChambersOfXeric.ts`), so damage magnitudes from scaled
-group raids do not give base-scale (solo) values. Timing, cadence, and message facts carry over.
+Chambers of Xeric scaling changes Olm's stats with the raid's party (OSRS Wiki
+[`Great_Olm`](https://oldschool.runescape.wiki/w/Great_Olm): "many of Olm's stats scale between its
+claws and head depending on the stats and amount of players in the raid"), so damage magnitudes from
+scaled group raids do not give base-scale (solo) values. Timing, cadence, and message facts carry over.
 
 ## Resolved on `olm-base`
 
@@ -152,8 +153,7 @@ group raids do not give base-scale (solo) values. Timing, cadence, and message f
 6. **Off-style damage (verified empirically as `floor(dmg / 3)`)**:
    - *Implemented*: `floor(dmg / 3)` on off-style hits against claws and head.
    - *Evidence*: Documented on OSRS Wiki ([`Great_Olm#Miscellaneous_Attacks/Traits`](https://oldschool.runescape.wiki/w/Great_Olm#Miscellaneous_Attacks/Traits):
-     "66% damage mitigation") and implemented as integer `divisionTransformer(3)` (`floor(dmg / 3)`) in
-     `weirdgloop/osrs-dps-calc` (`src/lib/PlayerVsNPCCalc.ts`). Verified directly in RuneLogs using
+     "66% damage mitigation"). The integer form `floor(dmg / 3)` fits the off-style maxima in RuneLogs
      same-player, same-weapon, same-fight attack-animation-matched hits:
      - Eclipse atlatl (`29000`, Ranged): on-style Head max `30` (`N = 36`, `floor(30 / 3) = 10`) vs
        off-style Left Claw max **`9`** (`N = 26`, fight `ac4c0d62`).
@@ -194,3 +194,29 @@ group raids do not give base-scale (solo) values. Timing, cadence, and message f
 9. **Group scaling**: only solo values are implemented: `800` head / `600` claw HP, `6t` sphere flight
    (group raids also show `4t` for a second sphere launched the same tick), solo clench threshold
    (`30` = `floor(600 / 20)`), and solo auto max hits (`27`/`28`/`29`).
+
+10. **Thralls and burns**: OSRS Wiki
+    [`Chambers_of_Xeric/Strategies#Great_Olm`](https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm)
+    says the head-turn rule "factors in all damage, such as thralls and burns".
+    - *Implemented*: thrall launches count as claw hits for head turning (the engine reports them to
+      `onPlayerAttackStarted`); burn damage does not, since turn flags come from attack launches only.
+    - *Unverified*: whether Olm's part damage rules (off-style `floor(dmg / 3)`, `0` while clenched or
+      unattackable) apply to thrall damage. The engine applies `resolveTargetHitDamage` to the
+      player's own hits only, so thrall hits currently deal full damage. Also unverified: whether
+      thrall or burn damage counts toward the clench threshold (melee thrall damage currently does).
+
+11. **Head regeneration ending at the head phase**: before the head phase, damage on the head lands
+    and is healed back in full on the next tick (implemented; recordings). OSRS Wiki
+    [`Great_Olm`](https://oldschool.runescape.wiki/w/Great_Olm) says the head "will automatically
+    recover any damage taken shortly afterwards in all but the final phase", so it is effectively
+    unkillable until then.
+    - *Unverified*: what happens at the switch into the head phase: whether a hit landing in the last
+      P3 ticks, or on the tick the second claw dies, is still healed, and whether the head enters the
+      head phase at full HP.
+    - *Implemented*: the head keeps its P3 actor and HP into the head phase (`enterHeadPhase` only
+      changes the phase). A hit resolved before the switch is still healed on the following tick,
+      since `completeNpcBand` applies pending head heals in every phase; a hit resolved after the
+      switch is not healed.
+    - *Practice note*: a head hit outside the head phase is lethal only if the practice HP slider or
+      presets put the head below that hit. The simulator does not guard against this, by choice: the
+      head cannot die there in a normal fight.

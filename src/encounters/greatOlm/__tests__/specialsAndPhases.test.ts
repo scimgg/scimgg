@@ -99,19 +99,20 @@ describe('Great Olm base combat rules, Prayer Spheres, and phase progression', (
       ),
     ).toEqual({ kind: 'damage', damage: 15 });
 
-    // Right Claw: full magic, 1/3 melee/ranged.
-    expect(
-      rules.resolveTargetHitDamage(
-        { target: rightNpc, style: 'magic', attackKind: 'magic_shadow', damage: 45, accurate: true },
-        fakeCtx,
-      ),
-    ).toEqual({ kind: 'damage', damage: 45, blockStatDrains: true });
+    // Right Claw: full magic, 1/3 melee/ranged. Stat drains apply to the part hit (Wiki Great_Olm), so
+    // a damaging hit on the active Right Claw does not block them.
+    const rightMagic = rules.resolveTargetHitDamage(
+      { target: rightNpc, style: 'magic', attackKind: 'magic_shadow', damage: 45, accurate: true },
+      fakeCtx,
+    );
+    expect(rightMagic).toEqual({ kind: 'damage', damage: 45 });
+    expect(rightMagic.kind === 'damage' && rightMagic.blockStatDrains).toBeFalsy();
     expect(
       rules.resolveTargetHitDamage(
         { target: rightNpc, style: 'melee', attackKind: 'melee_slash', damage: 45, accurate: true },
         fakeCtx,
       ),
-    ).toEqual({ kind: 'damage', damage: 15, blockStatDrains: true });
+    ).toEqual({ kind: 'damage', damage: 15 });
   });
 
   it('clenches the Left Claw on the next NULL step after >= 30 melee damage in 8 ticks and refuses attacks until it opens', () => {

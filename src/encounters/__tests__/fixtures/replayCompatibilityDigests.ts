@@ -194,5 +194,6 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
   },
   'great_olm/opening-and-turn': {
     'engine=22,great_olm=1': '2018a653',
+    'engine=23,great_olm=1': '2018a653',
   },
 };
