@@ -221,11 +221,14 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
       presets put the head below that hit. The simulator does not guard against this, by choice: the
       head cannot die there in a normal fight.
 
-12. **Head stat drains before the head phase (to do)**: stat drains on the head work in the phase
-    before the head phase and carry into the head phase.
+12. **Head stat drains before the head phase (to do)**: Olm's stat drains reset when it burrows
+    between phases (the fall and rise from P1 to P2 and P2 to P3), so they must be applied again
+    each phase. Olm does not burrow between P3 and the head phase, so drains on the head in P3 carry
+    into the head phase.
     - *Implemented (incorrect)*: every player hit on the head before the head phase blocks its stat
       drains (`blockStatDrains: true` in `resolvePlayerHitOnOlm`), so a Dragon warhammer, Elder maul
       or Bandos godsword special on the head in P3 has no effect on the head phase.
-    - *To do*: let drains land on the head before the head phase. The head keeps its P3 actor into the
+    - *To do*: let drains land on the head before the head phase. The burrow reset already holds in
+      the simulator, since every part is respawned at the rise; the head keeps its P3 actor into the
       head phase (`enterHeadPhase` only changes the phase), so drains taken in P3 would then carry
-      over; P1 and P2 heads are replaced at each rise, so their drains end with their phase.
+      over.
