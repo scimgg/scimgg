@@ -419,7 +419,7 @@ All shared primitives live in `src/components/ui/` and are themed entirely throu
 
 The in-fight chrome is a row along the top, not a stack in the scene. The contract, geometry ownership and verification scenarios are in [Workspace Docking](docs/architecture/workspace-docking.md); the geometry is `src/layout/topChromeLayout.ts`. Read both before changing them.
 
-- **One row, one anchor.** Menu · Practice · Actions · Modifiers · Replay sit at the top left as 28px stone buttons. Items drop off the end, never reorder.
+- **One row, one anchor.** Menu · Practice · Actions · Loadout · Modifiers · Replay sit at the top left as 28px stone buttons. Items drop off the end, never reorder.
 - **Labels or icons follow the viewport alone.** The row is all labeled or all icons, Menu included. Overlays never choose its form.
 - **One inset.** The row, panes and boss bar's default share `HUD_TOOL_GAP`, 4px scaled with the chrome, from the window's edges or Fixed's inner stone border.
 - **Boss bar default.** It places itself around the row and fixed chrome, never the reverse, with a compact form when space is tight. A bar the player placed keeps its place and full form.

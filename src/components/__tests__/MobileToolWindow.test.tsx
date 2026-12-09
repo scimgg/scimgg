@@ -348,6 +348,20 @@ describe('left-slot tools', () => {
     fireEvent.click(tab('Restart fight'));
     expect(onRestart).toHaveBeenCalledOnce();
   });
+  it('leads the overview with Loadout, which opens the configurer rather than a Practice page', () => {
+    const onOpenLoadout = vi.fn();
+    const rendered = render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
+    expect(screen.queryByRole('button', { name: 'Loadout' })).toBeNull();
+    rendered.rerender(<Harness onOpenLoadout={onOpenLoadout} />);
+    const rows = Array.from(document.querySelectorAll('.osm-tools__groups button'), (row) => row.textContent);
+    expect(rows[0]).toBe('Loadout');
+    expect(rows).toContain('Boss health');
+    fireEvent.click(screen.getByRole('button', { name: 'Loadout' }));
+    expect(onOpenLoadout).toHaveBeenCalledOnce();
+    // Still the overview: the configurer is App's sheet over the fight, not a group in this slot.
+    expect(screen.getByRole('heading', { name: 'Practice' })).toBeVisible();
+  });
   it('leads with the session when present and keeps Restart, Change and Clear reachable', () => {
     const controls = makeReplayPractice({ startTick: 8 });
     render(<Harness replayPractice={controls} />);

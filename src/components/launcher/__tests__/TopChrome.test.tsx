@@ -706,6 +706,69 @@ describe('the launcher row', () => {
       );
     });
   });
+
+  describe('Loadout', () => {
+    it('shows only where App offers it, after Actions and beside Modifiers, before Replay', () => {
+      const { rerender } = renderChrome({ fixed: false, layoutKey: 'modern' });
+      expect(within(row() as HTMLElement).queryByRole('button', { name: 'Loadout' })).toBeNull();
+      rerender({
+        fixed: false,
+        layoutKey: 'modern',
+        loadout: { open: false, onOpen: vi.fn() },
+        modifiers: { open: false, onOpen: vi.fn() },
+      });
+      // Six 70px labels take more than half of the 757px scene: the row is icons, named by its labels.
+      expect(forms()).toEqual(['icon', 'icon', 'icon', 'icon', 'icon', 'icon']);
+      expect(Array.from(row()?.querySelectorAll('button') ?? []).map((b) => b.getAttribute('aria-label'))).toEqual([
+        'Menu',
+        'Practice',
+        'Actions',
+        'Loadout',
+        'Modifiers',
+        'Replay',
+      ]);
+      expect(lefts()).toEqual(['4px', '36px', '68px', '100px', '132px', '164px']);
+    });
+
+    it('turns to its helm icon with the rest, named in the hover card', async () => {
+      renderChrome({ loadout: { open: false, onOpen: vi.fn() } });
+      expect(forms()).toEqual(['icon', 'icon', 'icon', 'icon', 'icon']);
+      expect(launcher('Loadout').querySelector('svg')?.dataset.glyph).toBe('loadout');
+      fireEvent.pointerEnter(launcher('Loadout'), { pointerType: 'mouse' });
+      expect((await waitFor(() => screen.getByRole('tooltip'))).textContent).toBe('Loadout');
+    });
+
+    it('asks App to open the configurer on a press, opening no pane of its own, and shows it open', () => {
+      const onOpen = vi.fn();
+      const { rerender } = renderChrome({ fixed: false, layoutKey: 'modern', loadout: { open: false, onOpen } });
+      fireEvent.click(launcher('Practice'));
+      fireEvent.click(launcher('Loadout'));
+      expect(onOpen).toHaveBeenCalledOnce();
+      // A modal over the fight, as the modifier picker is: the pane under it is left as it was.
+      expect(pane()?.dataset.pane).toBe('practice');
+      expect(launcher('Loadout')).toHaveAttribute('aria-expanded', 'false');
+      rerender({ fixed: false, layoutKey: 'modern', loadout: { open: true, onOpen } });
+      expect(launcher('Loadout')).toHaveAttribute('aria-expanded', 'true');
+      expect(launcher('Loadout')).toHaveClass('is-open');
+    });
+
+    it('is off during a replay, whose gear is the recording’s, and says why', async () => {
+      const onOpen = vi.fn();
+      renderChrome({
+        fixed: false,
+        layoutKey: 'modern',
+        loadout: { open: false, onOpen },
+        replay: { hasRecording: true, isReplaying: true, onEnter: vi.fn(), onExit: vi.fn(), notice: null },
+      });
+      expect(launcher('Loadout')).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(launcher('Loadout'));
+      expect(onOpen).not.toHaveBeenCalled();
+      fireEvent.pointerEnter(launcher('Loadout'), { pointerType: 'mouse' });
+      expect((await waitFor(() => screen.getByRole('tooltip'))).textContent).toBe(
+        'Loadout is off while you watch a replay.',
+      );
+    });
+  });
 });
 
 describe('the panes', () => {

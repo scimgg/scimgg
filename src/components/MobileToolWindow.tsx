@@ -40,6 +40,8 @@ export interface MobileToolWindowReplay extends Omit<ReplayControlsProps, 'compa
 
 export interface MobileToolWindowProps {
   readonly onRestart?: () => void;
+  /** Opens App's encounter configurer on the running fight (Practice's Loadout row). */
+  readonly onOpenLoadout?: () => void;
   readonly replayPractice?: ReplayPracticeControls;
   readonly frame: OsmFrame;
   readonly viewport: Size;
@@ -185,6 +187,7 @@ export const MobileToolWindow: React.FC<MobileToolWindowProps> = (props) => {
       onSetBossHp={props.onSetBossHp}
       onApplyBossHpPreset={props.onApplyBossHpPreset}
       onRestart={props.onRestart}
+      onOpenLoadout={props.onOpenLoadout}
       replayPractice={props.replayPractice}
       encounterSession={props.encounterSession}
     />

@@ -2,7 +2,7 @@ import type React from 'react';
 
 /**
  * The launcher icons ("Glyph 12"): three bars (Menu), a bullseye (Practice), a bolt (Actions),
- * horizontal sliders (Modifiers) and a rewind (Replay), plus the sidebar headers' magnifier (Search), keyboard and close X,
+ * a full helm (Loadout), horizontal sliders (Modifiers) and a rewind (Replay), plus the sidebar headers' magnifier (Search), keyboard and close X,
  * and the Discord and GitHub marks of the community links, drawn from bitmaps (`#` is ink). The row shows them together in its icon form;
  * in its labeled form every launcher is its label.
  *
@@ -36,7 +36,7 @@ export const LAUNCHER_GLYPH_CELL = 16;
 export const LAUNCHER_ICON_BUTTON = 28;
 
 // Ink-box margins in the 28px button, shadow excluded (left/right, top/bottom):
-// bars 9/9, 10/10; bullseye 8/8, 8/8; bolt 9/9, 8/8; sliders 8/8, 8/9; rewind 7/8, 8/8.
+// bars 9/9, 10/10; bullseye 8/8, 8/8; bolt 9/9, 8/8; helm 9/9, 8/8; sliders 8/8, 8/9; rewind 7/8, 8/8.
 // The 16x16 cell starts at (6,6); odd ink sizes leave one extra pixel right or below.
 export const LAUNCHER_GLYPHS = {
   // 10x8: three 2px bars 1px apart, trimmed to their ink and inset a pixel each side of the
@@ -88,6 +88,26 @@ export const LAUNCHER_GLYPHS = {
       '..###.....',
       '.##.......',
       '#.........',
+    ],
+  },
+  // 10x12: a full helm, face on: a domed crown, the eye slit across it and the face opening running
+  // down between two cheek guards to the chin, so the outline reads as a helm and not a jar with a
+  // T on it. Solid, as the bolt is.
+  loadout: {
+    origin: [3, 2],
+    rows: [
+      '...####...',
+      '.########.',
+      '##########',
+      '##########',
+      '#........#',
+      '###....###',
+      '####..####',
+      '####..####',
+      '####..####',
+      '####..####',
+      '.###..###.',
+      '..##..##..',
     ],
   },
   // 12x11: three horizontal sliders, the usual "tune" mark: 1px tracks the full width, each through

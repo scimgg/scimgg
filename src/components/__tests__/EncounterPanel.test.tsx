@@ -1208,6 +1208,18 @@ describe('EncounterPanel setup notes', () => {
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 
+  it('names Start as a restart over the fight it configures, with the same action', () => {
+    const onStart = vi.fn();
+    const { rerender } = render(<EncounterPanel {...solProps({ onStart, restartsRunningFight: true })} />);
+    const footer = document.querySelector('.encounter-panel-footer') as HTMLElement;
+    expect(within(footer).queryByRole('button', { name: 'Start Encounter' })).toBeNull();
+    fireEvent.click(within(footer).getByRole('button', { name: 'Restart fight' }));
+    expect(onStart).toHaveBeenCalledOnce();
+    // Unavailable still says so, whatever is running.
+    rerender(<EncounterPanel {...solProps({ onStart, restartsRunningFight: true, isAvailable: false })} />);
+    expect(within(footer).getByRole('button', { name: 'Unavailable' })).toBeDisabled();
+  });
+
   it('shows notes that name no modifier in the same place, in rule order', () => {
     render(
       <EncounterPanel {...solProps({ setupNotes: [halberdWithoutMyopia, emptyInventory], inventory: undefined })} />,

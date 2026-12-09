@@ -122,6 +122,7 @@ const arenaProps = vi.hoisted(() => ({
     onRenderStatusChange?: (status: RenderStatus) => void;
     graphicsHeld?: boolean;
     graphicsHeldActivity?: 'fight' | 'replay' | null;
+    loadout?: TopChromeProps['loadout'];
   } | null,
 }));
 
@@ -145,6 +146,7 @@ vi.mock('../components/Grid', async () => {
       onRenderStatusChange?: (status: RenderStatus) => void;
       graphicsHeld?: boolean;
       graphicsHeldActivity?: 'fight' | 'replay' | null;
+      loadout?: TopChromeProps['loadout'];
     }) => {
       const simulation = useSimulationContext();
       const settings = useSettingsContext();
@@ -637,6 +639,31 @@ describe('App preserves edited encounter loadouts', () => {
     expect(loadSetting('osrs-custom-equipment-presets')).toEqual(namedPresets);
   }, 30000);
 
+  it('opens the running fight’s configurer from Loadout, whose Restart fight re-enters it with the edit', async () => {
+    const harness = renderHarness();
+    // No fight in the lobby, so nothing to configure from the chrome.
+    expect(arenaProps.current?.loadout).toBeNull();
+    openSolPicker();
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    await waitFor(() => expect(harness().sceneKind).toBe('encounter'));
+    expect(harness().engine.playerEquipment).toEqual(stripped);
+    expect(arenaProps.current?.loadout?.open).toBe(false);
+
+    act(() => arenaProps.current?.loadout?.onOpen());
+    expect(arenaProps.current?.loadout?.open).toBe(true);
+    // The fight it was opened over: its primary action restarts it, and Close is still a plain close.
+    expect(screen.queryByRole('button', { name: 'Start Encounter' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Weapon:/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear slot' }));
+    await waitFor(() => expect((storedLoadout() as { equipment?: unknown } | undefined)?.equipment).toEqual({}));
+    const loadId = harness().sceneLoadId;
+    fireEvent.click(screen.getByRole('button', { name: 'Restart fight' }));
+    await waitFor(() => expect(harness().sceneLoadId).not.toBe(loadId));
+    await waitFor(() => expect(harness().sceneKind).toBe('encounter'));
+    expect(harness().engine.playerEquipment).toEqual({});
+    expect(arenaProps.current?.loadout?.open).toBe(false);
+  }, 30000);
+
   it('uses sparse saved gear on direct Enter without rewriting the saved loadout', async () => {
     const harness = renderHarness();
     const savedMap = loadSetting('osrs-encounter-equipment');
@@ -821,9 +848,10 @@ describe('App encounter modifier selection', () => {
     expect(screen.getByRole('button', { name: 'Doom tier II' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Blasphemy off' }));
     fireEvent.click(screen.getByRole('button', { name: 'Doom off' }));
-    expect(screen.queryByRole('button', { name: 'Start Encounter' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Restart fight' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Return to setup' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Start Encounter' }));
+    // Configured over the Sol fight already running, so its Start restarts that fight.
+    fireEvent.click(screen.getByRole('button', { name: 'Restart fight' }));
     await waitFor(() => expect(source.ref?.current?.sceneKind).toBe('encounter'));
     expect(runModifiers()).toBeUndefined();
     expect(storedSettings().modifiersPerEncounter).toEqual({ sol_heredit: {} });
@@ -847,7 +875,7 @@ describe('App encounter modifier selection', () => {
     await waitFor(() => expect(storedSettings().modifiersPerEncounter).toEqual({ sol_heredit: {} }));
     fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
     await waitFor(() => expect(storedSettings().modifiersPerEncounter).toEqual({}));
-    fireEvent.click(screen.getByRole('button', { name: 'Start Encounter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restart fight' }));
     await waitFor(() => expect(runModifiers()).toEqual({ modifiersFollowSetup: true }));
   }, 30000);
 });

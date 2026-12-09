@@ -60,6 +60,27 @@ their tiles. Their groups stay owned by the one preset listbox, so the arrow-key
 walks only open sections. Desktop Change, phone Change and the standalone picker share this; an
 encounter whose sets name no section draws no section heading. Names are data, never hard-coded.
 
+## Opened over a fight
+
+Mid-fight, the configurer is one press away: the desktop row's **Loadout** launcher, or the
+**Loadout** row that leads Mobile Practice's overview ([Workspace docking](./workspace-docking.md)).
+Both open this same panel through App's `handleConfigureEncounter`, on the running scene's own kind:
+a contract or other variant is configured as itself, and an alias kind is already resolved (a Zuk
+statue start runs as the `inferno` kind). It is named as the picker's Configure names it, by the
+running variant. Practice keeps no gear editing of its own.
+
+Whenever the kind on screen is the fight already running (from Loadout, or the picker's Configure on
+that encounter), Start reads **Restart fight**, as the Modifiers picker's does. It is still the
+ordinary Start: a fresh entry (`enterEncounter`) with the saved setup and loadout, as the Modifiers
+picker's restart is, not Practice's in-place reset. Choosing another contract in the panel turns it
+back into Start Encounter. Close keeps every edit, as always: the open panel holds the fight like any
+covering modal (`modalCoversFight`), the fight resumes as it was on Close, and Practice's Restart
+fight, Ctrl+R and the death and victory restarts then play the saved changes.
+
+Tutorial Mode offers no Loadout: its gear and options are the lesson's, never saved, while this
+panel edits the saved setup, and its Start would leave the lesson. Opened there from the picker it
+keeps Start Encounter. Replays disable Loadout; there is no fight of the viewer's to change.
+
 ## Setup persistence
 
 `useEncounterManager` owns it; `SetupContextControls`
@@ -237,7 +258,8 @@ expanded desktop Options overflows, using the zoom-correct scroll navigation.
 Desktop Practice has Setup / Stats tabs, with Restart fight outside its settings scroller.
 Mobile has no second tab strip and no Stats: native HP orbs and the boss bar own health readouts,
 and the DPS overlay plugin covers damage for players who want it. The tool window's Practice tab
-(`MobilePracticeControls`) is paged: a group list (session, boss health, phase jumps, the
+(`MobilePracticeControls`) is paged: a group list (led by the Loadout row and any editing
+workbench, which open their own surfaces, then session, boss health, phase jumps, the
 encounter's own setup control, each setup family, its Options contribution, mechanics, named
 sections, practice aids, actions, restart), and one group at a time behind a "‹ Practice" header
 that returns to the list. The session page shows replay practice while it is active, otherwise the

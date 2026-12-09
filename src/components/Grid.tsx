@@ -714,6 +714,11 @@ export interface GridProps {
   /** Practice tool: set the primary boss NPC's current HP (encounter-agnostic). */
   onSetBossHp: (hp: number) => void;
   onRestart?: () => void;
+  /**
+   * The running fight's gear and options in App's encounter configurer: the desktop row's Loadout
+   * launcher and Mobile Practice's Loadout row (`TopChromeProps.loadout`). Null where there is none.
+   */
+  loadout?: TopChromeProps['loadout'];
   /** Practice tool: apply a named boss-HP preset as a phase jump (may rebuild phase actors). */
   onApplyBossHpPreset: (hp: number) => void;
   tileIndicatorConfig?: TileIndicatorConfig;
@@ -1377,6 +1382,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     onEncounterToolOpenChange,
     onSetBossHp,
     onRestart,
+    loadout,
     onApplyBossHpPreset,
     tileIndicatorConfig,
     cameraPluginEnabled = false,
@@ -3279,6 +3285,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           menu={topChrome.menu}
                           plugins={topChrome.plugins}
                           modifiers={topChrome.modifiers}
+                          loadout={loadout}
                           showFps={topChrome.showFps}
                           replaySuppressed={topChrome.replaySuppressed}
                           engine={engine}
@@ -3472,6 +3479,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         {toolsFrame && (
                           <MobileToolWindow
                             onRestart={onRestart}
+                            onOpenLoadout={loadout?.onOpen}
                             frame={toolsFrame}
                             viewport={toolsViewport}
                             sidePanelOnLeft={mobileSide.panelOnLeft}

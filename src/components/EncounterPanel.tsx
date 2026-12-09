@@ -79,6 +79,12 @@ interface EncounterPanelProps {
   mechanicsToggles: readonly MechanicsToggleInfo[];
   onStart: () => void;
   /**
+   * The kind on screen is the fight already running (opened over it from the Loadout launcher or the
+   * picker): Start reads "Restart fight", as the Modifiers picker's does. It is still `onStart`, a
+   * fresh entry with the saved setup; only the words change.
+   */
+  restartsRunningFight?: boolean;
+  /**
    * Enter Tutorial Mode for this encounter. When provided and the encounter has
    * tutorials, the footer offers it alongside Start Encounter.
    */
@@ -146,6 +152,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   keybindingsReadOnly,
   mechanicsToggles,
   onStart,
+  restartsRunningFight = false,
   onTutorialMode,
   onClose,
   inventory,
@@ -570,7 +577,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               give, so it stays truly disabled and inert. An unsaved loadout starts: it is this
               encounter's stored loadout already. */}
               <OsrsButton variant="primary" className="encounter-start-btn" onClick={onStart} disabled={!isAvailable}>
-                {isAvailable ? 'Start Encounter' : 'Unavailable'}
+                {!isAvailable ? 'Unavailable' : restartsRunningFight ? 'Restart fight' : 'Start Encounter'}
               </OsrsButton>
             </>
           )}

@@ -2470,6 +2470,28 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     () => (hasRunModifiers ? { open: modifiersPicker !== null, onOpen: openModifiersPicker } : null),
     [hasRunModifiers, modifiersPicker, openModifiersPicker],
   );
+  // The Loadout launcher (desktop row) and Mobile Practice's Loadout row: the configurer on the
+  // running fight's own kind, variant included, whose Start restarts it with the saved setup. None
+  // outside a fight, and none in Tutorial Mode, whose gear and options are the lesson's, not the
+  // saved setup the configurer edits. A replay keeps it, for the row's form; the launcher says why
+  // it is off.
+  const runningEncounterKind = sceneState.kind === 'encounter' ? sceneState.encounterKind : null;
+  const openRunningConfigurer = useCallback(() => {
+    if (!runningEncounterKind || replay.replayMode) return;
+    const descriptor = encounterRegistry.getDescriptorForKind(runningEncounterKind);
+    // Named as the picker's Configure names it: the contract where one is running.
+    const variant = descriptor?.variants?.find((entry) => entry.encounterKind === runningEncounterKind);
+    handleConfigureEncounter(
+      runningEncounterKind,
+      variant?.name ?? descriptor?.displayName ?? runningEncounterKind,
+      variant?.subtitle ?? descriptor?.description ?? '',
+    );
+  }, [runningEncounterKind, replay.replayMode, handleConfigureEncounter]);
+  const configurerOpen = selectedLobbyEncounter !== null;
+  const runningLoadout = useMemo(
+    () => (runningEncounterKind && !tutorialMode ? { open: configurerOpen, onOpen: openRunningConfigurer } : null),
+    [runningEncounterKind, tutorialMode, configurerOpen, openRunningConfigurer],
+  );
 
   const handleTutorialExit = useCallback(() => {
     if (tutorialMode) {
@@ -2816,6 +2838,9 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                   enterEncounter(setupKind);
                   setSelectedLobbyEncounter(null);
                 }}
+                // Opened over this very fight (the Loadout launcher, or the picker's Configure on it).
+                // Not in Tutorial Mode: Start leaves the lesson for the saved setup, a new fight.
+                restartsRunningFight={!tutorialMode && !replay.replayMode && runningEncounterKind === setupKind}
                 onTutorialMode={(kind) => {
                   // Same route as the picker's Start Tutorial: load the encounter in a tutorial
                   // setup, enter Tutorial Mode (paused + infinite health), and open the tutorial
@@ -3252,6 +3277,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                         >
                           <Grid
                             onRestart={handleReset}
+                            loadout={runningLoadout}
                             exportEncounterGear={exportEncounterGear}
                             onEncounterToolOpenChange={handleEncounterToolOpenChange}
                             replayPractice={replay.replayPractice}

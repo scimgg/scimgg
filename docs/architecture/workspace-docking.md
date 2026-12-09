@@ -32,7 +32,7 @@ Keep combat controls one press away while covering as little of the fight as pos
 
 | Piece | Owner | Where |
 | --- | --- | --- |
-| Launcher row: Menu · Practice · Actions · Modifiers · Replay | `components/launcher/TopChrome.tsx` | Top-left corner, past the open Settings drawer |
+| Launcher row: Menu · Practice · Actions · Loadout · Modifiers · Replay | `components/launcher/TopChrome.tsx` | Top-left corner, past the open Settings drawer |
 | Menu, Practice and Actions panes, one at a time | `TopChrome.tsx`, `launcher/PracticePane.tsx` | Under the row, or the right-side column |
 | Plugins with the community links beside it, and the FPS readout | `TopChrome.tsx`, `CommunityLinks.tsx` | The window's top-right corner |
 | Boss bar default slot | `BossHealthBarOverlay.tsx` (`defaultSlot`) | Scene's top inset |
@@ -53,9 +53,16 @@ border (`launcherRowPosition`). Fixed 1× puts the row at 8,8; fitted 1024×640 
 room around it at the window's corner, in the margin.
 
 **The launcher row** is one row of 28px stone buttons, one gap apart, in the order Menu · Practice ·
-Actions · Modifiers · Replay. Actions appears only where the encounter has commands; Modifiers only
+Actions · Loadout · Modifiers · Replay. Actions appears only where the encounter has commands; Modifiers only
 where it offers run modifiers. Modifiers opens the modifier picker, which restarts the fight with
-the chosen set, and is disabled during playback. Replay appears only once there is a recording.
+the chosen set, and is disabled during playback. Loadout appears in every fight outside Tutorial
+Mode and opens the encounter configurer on the running fight's own kind, for its gear and every
+option Practice does not carry; the configurer's primary action then reads Restart fight
+([encounter-configurer.md](./encounter-configurer.md#opened-over-a-fight)). Tutorial Mode has none:
+the lesson's gear and options are its own, not the saved setup the configurer edits. During
+playback it stays in the row, disabled, with the hover reason "Loadout is off while you watch a
+replay." The two sit together because each opens a chooser that restarts the fight; neither opens a
+pane or closes one. Replay appears only once there is a recording.
 Unavailable items are omitted without reordering the rest; Replay joins and leaves the end.
 
 **Encounter editing workbench.** An encounter may provide one editor through `EncounterTool` in
@@ -113,9 +120,12 @@ every launcher, Menu too, as its icon. It is labeled where the labeled row cover
 the scene from where it starts to the scene's right inset, and icons otherwise. The measured
 examples here use Menu, Practice, Actions and Replay: 282px labeled at 1×, 124px as icons. Fixed
 1× has 504px of room, so those icons start at 8, 40, 72 and 104 (8..132); with the drawer open 188px,
-at 324, 356, 388 and 420 (324..448). Modern keeps its labels at every desktop size with the drawers
-closed, and below 892px with the Settings drawer open turns to icons; Fixed fitted to the window
-stays labeled down to a fit of about 1.12×. The form is decided on every launcher the encounter can
+at 324, 356, 388 and 420 (324..448). Modern keeps that row's labels at every desktop size with the
+drawers closed, and below 892px with the Settings drawer open turns to icons; Fixed fitted to the
+window stays labeled down to a fit of about 1.12×. A fight adds Loadout (75px labeled): Yama's five
+launchers stay labeled in Modern 765, while a row that also carries Modifiers or Edit layout (the
+Colosseum, 450px labeled; the Inferno, 458px) is past half of that scene and takes its icons below a
+window of about 910 to 925px. The form is decided on every launcher the encounter can
 show, with Replay counted wherever it can appear (not in a combat tutorial, which hides it) and
 before there is a recording, so the recording that arrives a tick into each fight (and goes on
 reset) only adds Replay at the end in the form already chosen. Overlays never
@@ -126,7 +136,7 @@ starts at 236), and with both drawers open on a narrow window Plugins gives way 
 (`pluginsClearOfRow`).
 
 **Icons and hover cards.** "Glyph 12" monochrome pixel glyphs (three bars 10×8 for Menu;
-bullseye 12×12, bolt 10×12, horizontal sliders 12×11, rewind 13×12) in the
+bullseye 12×12, bolt 10×12, full helm 10×12 for Loadout, horizontal sliders 12×11, rewind 13×12) in the
 label color with the labels' 1px shadow, so every state and pack recolors them like text. The
 fixed cell and ink-box offsets are documented beside the glyph data in `launcher/launcherIcons.tsx`;
 `launcherIcons.test.tsx` asserts the margins. At a fractional chrome zoom times device-pixel ratio,
@@ -265,8 +275,8 @@ The chrome is the viewer's own: it is drawn in the window-level chrome host
 (`.workspace-chrome-host`), never inside the recording's scaled presentation surface, and nothing
 about it is recorded.
 
-During playback Practice shows Stats from the recording; Setup and Actions are disabled and say why
-on hover. The live tab and state return on exit. While a Mobile recording plays on a desktop, the
+During playback Practice shows Stats from the recording; Setup, Actions, Loadout and Modifiers are
+disabled and say why on hover. The live tab and state return on exit. While a Mobile recording plays on a desktop, the
 Mobile tool window replaces the top chrome, as it does live.
 
 `ReplayPresentationState.frame` describes the game frame. The workspace is the frame itself:
@@ -344,7 +354,10 @@ no animated translation, opacity or delayed layout (including under reduced moti
 Practice shows one group at a time: health, phase jumps, an encounter-owned setup control and
 its Options contribution, each setup choice family, mechanics, named sections, practice aids,
 actions, full restart, or a practice session (replay practice while active, otherwise the
-encounter's own). Pages follow the run's current stage, as desktop Practice does (see
+encounter's own). The overview leads with the surfaces of their own, in the desktop row's order:
+Loadout, wherever the desktop row offers it (it opens the encounter configurer as a sheet over the
+fight and the tool window, and the overview stays as it was under it), then the encounter's
+editing workbench. Replay turns Practice off, so Loadout needs no disabled form here. Pages follow the run's current stage, as desktop Practice does (see
 [Encounter-owned setup controls](./encounter-configurer.md#encounter-owned-setup-controls)).
 Health opens directly by default. The full group header returns to the Practice overview, whose destination rows open
 individual groups within the same slot. The overview has a static title, not another toggle.
