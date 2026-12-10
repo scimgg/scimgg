@@ -7,6 +7,8 @@ import { MobilePracticeControls } from '../../../components/MobilePracticeContro
 import type { EncounterSnapshot } from '../../../core/encounters/snapshot';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import type { Coordinate, MechanicsConfig } from '../../../types/simulation';
+import { deleteSetting, loadSetting, saveSetting } from '../../../util/storage';
+import { INFERNO_MAP_ROTATION_SETTING } from '../../inferno/InfernoSpawnSetup';
 import { encounterControlsForKind } from '../../modules';
 import {
   type EncounterSetupRun,
@@ -28,7 +30,7 @@ import {
 import { SolHereditEncounter } from '../../solHeredit/SolHereditEncounter';
 import { ColosseumLayoutTool } from '../ColosseumLayoutTool';
 import { colosseumSetupSummary } from '../ColosseumSetup';
-import { colosseumLayoutWarningText } from '../ColosseumSpawnSetup';
+import { COLOSSEUM_MAP_ROTATION_SETTING, colosseumLayoutWarningText } from '../ColosseumSpawnSetup';
 import { colosseumOwnedModifiers, colosseumWaveText } from '../runChrome';
 import type { ColosseumRunPublicState, ColosseumRunSetupState } from '../waves/snapshot';
 import { colosseumSpawnLayoutWarnings } from '../waves/spawnLayout';
@@ -186,6 +188,8 @@ describe('Colosseum spawn layout editor', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    deleteSetting(COLOSSEUM_MAP_ROTATION_SETTING);
+    deleteSetting(INFERNO_MAP_ROTATION_SETTING);
   });
 
   /** The rail's control over a saved setup, re-rendered with each change it saves, as the configurer does. */
@@ -293,6 +297,52 @@ describe('Colosseum spawn layout editor', () => {
     expect(spot('West, inner').getAttribute('aria-label')).toBe('West, inner: Javelin, on your start');
     expect(document.querySelector('.colosseum-layout-warning')?.textContent).toContain(
       'You also start inside the javelin colossus.',
+    );
+  });
+
+  it('turns its own map, remembered apart from the Inferno, and taps the same tiles turned', () => {
+    saveSetting(INFERNO_MAP_ROTATION_SETTING, 180);
+    const { changes } = renderEditor({ [COLOSSEUM_START_WAVE_KEY]: '3' });
+    open();
+    // The Inferno's turn is its own.
+    const north = within(screen.getByTestId('arena-map')).getByRole('img', { name: 'North is up' });
+    expect(north).toHaveTextContent('N');
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate map left' }));
+    expect(north).toHaveAccessibleName('North is left');
+    expect(loadSetting(COLOSSEUM_MAP_ROTATION_SETTING)).toBe(270);
+    expect(loadSetting(INFERNO_MAP_ROTATION_SETTING)).toBe(180);
+    expect(changes).toHaveLength(0);
+    // North on the left: east is up, so the plane is 34 tiles wide and 33 tall.
+    const map = screen.getByTestId('arena-map');
+    const plane = map.querySelector<HTMLElement>('.spawn-map__plane')!;
+    expect(parseFloat(plane.style.width) / Number(plane.dataset.tileSize)).toBe(34);
+    expect(parseFloat(plane.style.height) / Number(plane.dataset.tileSize)).toBe(33);
+    vi.spyOn(map.querySelector('.spawn-map__plane')!, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 340,
+      bottom: 330,
+      width: 340,
+      height: 330,
+    } as DOMRect);
+    // East up and south on the right: columns count south from the north edge (y 51), rows count
+    // west from the east edge (x 48).
+    fireEvent.click(map, { clientX: (51 - 31 + 0.5) * 10, clientY: (48 - 33 + 0.5) * 10 });
+    expect(changes.at(-1)?.[COLOSSEUM_START_TILE_KEY]).toBe('33,31');
+  });
+
+  it('turns every open map of the encounter together', () => {
+    render(
+      <div>
+        {controls?.render({ config: mechanics('3'), onChange: vi.fn(), surface: 'rail' })}
+        {controls?.render({ config: mechanics('3'), onChange: vi.fn(), surface: 'rail' })}
+      </div>,
+    );
+    for (const summary of document.querySelectorAll<HTMLButtonElement>('.colosseum-layout-summary'))
+      fireEvent.click(summary);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Rotate map right' })[0]!);
+    expect(screen.getAllByRole('img', { name: /^North is / }).map((north) => north.getAttribute('aria-label'))).toEqual(
+      ['North is right', 'North is right'],
     );
   });
 

@@ -1,0 +1,153 @@
+/* The pipe runs lower left to upper right. The dart sits in the empty lower-right
+   corner; it is part of the sprite, not a separately framed or clickable control. */
+.blowpipe-dart-badge {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.blowpipe-dart-choices {
+  display: grid;
+  gap: 8px;
+  background: var(--color-surface);
+}
+
+.blowpipe-dart-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(max-content, 1fr));
+  gap: 4px;
+}
+
+.blowpipe-dart-options button,
+.slot-picker__loaded-darts {
+  box-sizing: border-box;
+  min-height: 44px;
+  color: var(--color-secondary);
+  background: var(--color-bg-solid);
+  border: 1px solid var(--color-border);
+  border-radius: 2px;
+  cursor: pointer;
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+}
+
+.blowpipe-dart-options button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 38px;
+  padding: 0 8px 0 0;
+  white-space: nowrap;
+  contain: paint;
+}
+
+.blowpipe-dart-options .slot-picker__name {
+  color: inherit;
+}
+
+.blowpipe-dart-check {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  color: var(--color-accent-text);
+}
+
+.blowpipe-dart-options button:hover,
+.slot-picker__loaded-darts:hover {
+  border-color: var(--color-primary-structure);
+  background: var(--color-surface-hover);
+}
+
+.blowpipe-dart-options button[aria-selected="true"],
+.blowpipe-dart-options button[aria-selected="true"]:hover {
+  border-color: var(--color-primary);
+  background: var(--primary-dim);
+  color: var(--color-heading);
+}
+
+.blowpipe-dart-loaded {
+  flex: 1;
+  color: var(--color-secondary);
+  font:
+    16px / 16px "RuneScape Plain 11",
+    sans-serif;
+}
+
+.blowpipe-dart-choices p {
+  margin: 0;
+  font:
+    16px / 18px "RuneScape Plain 11",
+    sans-serif;
+  color: var(--color-text-muted);
+}
+
+.slot-picker__loaded-darts {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 7px;
+  text-align: left;
+  contain: paint;
+}
+
+.slot-picker__pipe-sprite {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 36px;
+}
+
+.slot-picker__pipe-name {
+  display: grid;
+  color: var(--color-text-body);
+}
+
+.slot-picker__pipe-name strong {
+  font:
+    16px / 18px "RuneScape Bold 12",
+    sans-serif;
+}
+
+.slot-picker__loaded-label {
+  color: var(--color-secondary);
+  font:
+    16px / 18px "RuneScape Plain 11",
+    sans-serif;
+}
+
+.slot-picker__loaded-darts .disclosure-chevron {
+  margin-left: auto;
+}
+
+.slot-picker.slot-picker--darts {
+  padding-inline: 8px;
+  container-type: inline-size;
+  height: auto;
+  display: flex;
+}
+
+@container (width < 318px) {
+  .blowpipe-dart-options {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  }
+}
+
+@media (pointer: coarse), (max-width: 720px), (max-height: 540px) {
+  .blowpipe-dart-options button {
+    min-height: 44px;
+  }
+}
+
+.slot-picker--darts .blowpipe-dart-choices {
+  min-height: 0;
+  overflow-y: auto;
+}

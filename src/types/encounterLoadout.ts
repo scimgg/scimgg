@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { carriesBlowpipe, DEFAULT_BLOWPIPE_DART_ID, isBlowpipeDart } from '../data/blowpipeDarts';
 import { getSpellCastInfo } from '../data/spellCatalog';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
 import type { Inventory } from './inventory';
@@ -25,7 +26,10 @@ export type CombatSupplies = {
   readonly equippedAmmo: SupplyItem | null;
   readonly quiverAmmo: SupplyItem | null;
   readonly runePouch: RunePouch | null;
-  /** Dart loaded in the toxic blowpipe. */
+  /**
+   * Dart loaded in the toxic or blazing blowpipe. A loadout carrying either one always names a
+   * loadable dart ({@link withBlowpipeDart}); without one it is left as stored.
+   */
   readonly blowpipe: SupplyItem | null;
   /** Must belong to {@link spellbook}. */
   readonly selectedSpell: string | null;
@@ -110,6 +114,18 @@ export function normalizeCombatSupplies(raw: unknown): CombatSupplies {
     selectedSpell,
     spellbook,
   };
+}
+
+/**
+ * The loadout with its blowpipe loaded: a kit that wears or carries a blowpipe and names no loadable
+ * dart gets dragon darts, so the default is stored and shown rather than implied. Returns `loadout`
+ * itself when nothing changes, and leaves a stored dart alone once the blowpipe is gone.
+ */
+export function withBlowpipeDart(loadout: EncounterLoadout): EncounterLoadout {
+  if (isBlowpipeDart(loadout.supplies.blowpipe?.id) || !carriesBlowpipe(loadout.equipment, loadout.inventory)) {
+    return loadout;
+  }
+  return { ...loadout, supplies: { ...loadout.supplies, blowpipe: { id: DEFAULT_BLOWPIPE_DART_ID } } };
 }
 
 function cloneItem(item: SupplyItem | null): SupplyItem | null {

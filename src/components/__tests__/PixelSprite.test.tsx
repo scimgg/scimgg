@@ -231,6 +231,26 @@ describe('PixelSprite source region', () => {
   });
 });
 
+describe('PixelSprite mirroring', () => {
+  it('mirrors the pixels in the paint, not with a CSS transform on the canvas', () => {
+    const calls: string[] = [];
+    const context = {
+      clearRect: () => {},
+      imageSmoothingEnabled: true,
+      save: () => calls.push('save'),
+      setTransform: (...matrix: number[]) => calls.push(`setTransform(${matrix.join(',')})`),
+      drawImage: () => calls.push('drawImage'),
+      restore: () => calls.push('restore'),
+    };
+    defineGetContext(() => context);
+    const { container } = render(<PixelSprite src={SRC} flipX />);
+
+    // A 27px sprite at dpr 1: flipped about its own width.
+    expect(calls).toEqual(['save', 'setTransform(-1,0,0,1,27,0)', 'drawImage', 'restore']);
+    expect(canvasOf(container)?.style.transform).toBe('');
+  });
+});
+
 describe('PixelSprite context loss', () => {
   it('repaints when a lost 2D context is restored', () => {
     const drawImage = mockContext();

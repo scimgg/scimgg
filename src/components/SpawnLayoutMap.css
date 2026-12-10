@@ -65,7 +65,7 @@
   gap: 12px;
   min-height: 44px;
 }
-.spawn-map__tools button {
+.spawn-map__tools > button {
   min-height: 44px;
   padding: 0;
   border: 0;
@@ -78,17 +78,48 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.spawn-map__tools button:hover {
+.spawn-map__tools > button:hover {
   color: var(--color-accent-text);
 }
-.spawn-map__tools button:disabled {
+.spawn-map__tools > button:disabled {
   color: var(--color-text-dim);
   cursor: default;
   text-decoration: none;
 }
+.spawn-map__view {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  color: var(--color-text-muted);
+  font:
+    16px / 16px "RuneScape Bold 12",
+    sans-serif;
+}
+.spawn-map__view > span {
+  margin-right: 4px;
+}
+.spawn-map__turn {
+  width: 32px;
+  height: 28px;
+  padding: 0;
+}
+@media (any-pointer: coarse) {
+  .spawn-map__turn {
+    width: 44px;
+    height: 44px;
+  }
+  .spawn-map__tools {
+    padding-block: 3px;
+  }
+}
 .spawn-map {
   position: relative;
   width: 100%;
+  /* Fit the long side once. The rectangular tile plane turns inside this stationary frame. */
+  aspect-ratio: 1;
   box-sizing: border-box;
   border: 0;
   outline: 1px solid var(--color-border);
@@ -98,6 +129,46 @@
 .spawn-map__plane {
   position: absolute;
   background: var(--color-surface-inset);
+}
+/* A marginal direction label, not a tile or a control. Only its position turns. */
+.spawn-map__north {
+  position: absolute;
+  width: 7px;
+  height: 16px;
+  background: var(--color-surface-inset);
+  color: var(--color-text-muted);
+  font:
+    16px / 16px "RuneScape Plain 11",
+    sans-serif;
+  pointer-events: none;
+}
+.spawn-map__north[data-edge="up"],
+.spawn-map__north[data-edge="down"] {
+  left: calc(50% - 3px);
+}
+.spawn-map__north[data-edge="left"],
+.spawn-map__north[data-edge="right"] {
+  top: calc(50% - 8px);
+}
+.spawn-map__north[data-edge="up"] {
+  top: 1px;
+}
+.spawn-map__north[data-edge="right"] {
+  right: 4px;
+}
+.spawn-map__north[data-edge="down"] {
+  bottom: 1px;
+}
+.spawn-map__north[data-edge="left"] {
+  left: 4px;
+}
+/* The terrain's north-up layer, turned whole onto the plane (`spawnMapLayerTransform`). Text-free. */
+.spawn-map__terrain-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
 }
 .spawn-map__grid {
   position: absolute;
@@ -199,6 +270,15 @@ button.spawn-map__pillar::after {
   bottom: calc(100% + 2px);
   white-space: nowrap;
 }
+/* Turned, the small monster's corner may be the spot's top or right: its label stays inside the spot. */
+.spawn-map__plane:is([data-rotation="90"], [data-rotation="180"]) .spawn-map__slot.is-small .spawn-map__npc-label {
+  top: calc(100% + 2px);
+  bottom: auto;
+}
+.spawn-map__plane:is([data-rotation="180"], [data-rotation="270"]) .spawn-map__slot.is-small .spawn-map__npc-label {
+  left: auto;
+  right: 0;
+}
 .spawn-map__pillar-label {
   position: relative;
   /* Only the text keeps a backing when the footprint is down and unfilled. */
@@ -208,10 +288,14 @@ button.spawn-map__pillar::after {
     sans-serif;
   pointer-events: none;
 }
-.spawn-map__plane[data-compact="true"] .spawn-map__pillar-label {
+.spawn-map__plane[data-compact="true"][data-rotation="0"] .spawn-map__pillar-label {
   /* Native text can exceed a 3-tile footprint at 8px/tile. Keep its east edge inside
      the pillar so the touching west spawn's drawn border stays unobstructed. */
   justify-self: end;
+}
+/* Upside down, that spawn is on the pillar's right. */
+.spawn-map__plane[data-compact="true"][data-rotation="180"] .spawn-map__pillar-label {
+  justify-self: start;
 }
 .spawn-map__pillar.is-down {
   border: 1px dotted var(--color-text-dim);

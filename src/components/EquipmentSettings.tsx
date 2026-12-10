@@ -1,12 +1,14 @@
 import type React from 'react';
-import { getGearCatalog } from '../data/customEquipmentPresets';
+import { isBlowpipe } from '../data/blowpipeDarts';
+import { getAmmoCatalog, getGearCatalog } from '../data/customEquipmentPresets';
 import { findEquipmentCatalogItem } from '../data/equipmentCatalog';
-import { describeWeaponVerificationGaps } from '../data/equipmentSupport';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
 import { getItemSpriteUrl } from '../services/ItemSpriteService';
 import type { PlayerConfig } from '../types/player';
+import { BlowpipeDartBadge } from './BlowpipeDarts';
 import { UnlimitedSlotMark } from './GamePanel/UnlimitedMark';
-import { LoadoutUnverifiedBadge, LoadoutUnverifiedTooltipTrigger, verifiedItemNotes } from './LoadoutUnverifiedBadge';
+import { describeLoadoutItem, LoadoutItemCard } from './LoadoutItemCard';
+import { LoadoutUnverifiedBadge } from './LoadoutUnverifiedBadge';
 import type { GridCellProps } from './loadoutGridNavigation';
 import { PixelSprite } from './PixelSprite';
 import './EquipmentSettings.css';
@@ -73,6 +75,7 @@ export function equipmentSlotCells(showQuiverAmmo: boolean): readonly EquipmentS
 interface EquipmentSettingsProps {
   playerConfig: PlayerConfig;
   ammo?: EquipmentAmmo;
+  loadedDart: { id: number; hint: string };
   /** Slot the picker currently holds, drawn as the one committed state in the diagram. */
   selectedSlot: EquipmentSlotId | null;
   /**
@@ -101,16 +104,6 @@ function slotItemId(slot: EquipmentSlotCell, equipment: PlayerEquipment, ammo: E
   }
 }
 
-function slotItemName(slot: EquipmentSlotCell, itemId: number): string | undefined {
-  switch (slot.id) {
-    case 'ammo':
-    case 'quiverAmmo':
-      return findEquipmentCatalogItem(itemId)?.name;
-    default:
-      return getGearCatalog(slot.id).find((item) => item.id === itemId)?.name;
-  }
-}
-
 // RuneLite item icons are a 36x32 canvas with the item drawn ~2px left of center, so centering
 // the canvas reads as off-center. Nudge it back by the same 2px.
 const SPRITE_STYLE: React.CSSProperties = {
@@ -129,6 +122,7 @@ const SPRITE_STYLE: React.CSSProperties = {
 export const EquipmentSettings: React.FC<EquipmentSettingsProps> = ({
   playerConfig,
   ammo,
+  loadedDart,
   selectedSlot,
   onEquipmentSlotClick,
   cellProps,
@@ -142,26 +136,30 @@ export const EquipmentSettings: React.FC<EquipmentSettingsProps> = ({
         const itemId = slotItemId(slot, playerConfig.equipment, ammo);
         const isAmmunition = slot.id === 'ammo' || slot.id === 'quiverAmmo';
         const isEquipped = itemId !== undefined;
+        const blowpipe = slot.id === 'weapon' && isBlowpipe(itemId);
         const isSelected = selectedSlot === slot.id;
-        const isUnverified =
-          slot.id !== 'ammo' &&
-          slot.id !== 'quiverAmmo' &&
-          itemId !== undefined &&
-          getGearCatalog(slot.id).find((item) => item.id === itemId)?.verified === false;
-        const notes = isUnverified || itemId === undefined ? undefined : verifiedItemNotes(itemId);
-        const notice = isUnverified ? 'unverified' : notes ? 'note' : undefined;
+        const catalog = isAmmunition ? getAmmoCatalog() : getGearCatalog(slot.id);
+        const item = isEquipped ? catalog.find((piece) => piece.id === itemId) : undefined;
+        const description = describeLoadoutItem({
+          id: itemId,
+          // Imported ammunition can sit outside the pickable ammo catalog; it still has a name.
+          name: item?.name ?? (isEquipped ? (findEquipmentCatalogItem(itemId)?.name ?? 'unsupported item') : 'empty'),
+          verified: item?.verified,
+          dartHint: blowpipe ? loadedDart.hint : undefined,
+          unlimited: isAmmunition,
+        });
         const className = [
           'equip-slot',
           'equip-slot--editable',
           isEquipped ? 'equip-slot--filled' : '',
           isSelected ? 'equip-slot--selected' : '',
-          isUnverified ? 'equip-slot--unverified' : '',
+          description.notice === 'unverified' ? 'equip-slot--unverified' : '',
         ]
           .filter(Boolean)
           .join(' ');
         const sprite =
           isEquipped &&
-          (slot.id === 'quiverAmmo' ? (
+          (slot.id === 'quiverAmmo' || blowpipe ? (
             // Canvas resampling is the rule for item icons; the cells around it still draw an
             // <img>, and are not the pattern to copy.
             <PixelSprite src={getItemSpriteUrl(itemId)} alt={slot.label} style={SPRITE_STYLE} />
@@ -177,24 +175,8 @@ export const EquipmentSettings: React.FC<EquipmentSettingsProps> = ({
             />
           ));
 
-        const name = isEquipped ? slotItemName(slot, itemId) : undefined;
-        // The button's own label names the slot AND what is in it, so the diagram
-        // reads the same to a screen reader as it does on screen.
-        const itemName = name ?? (isEquipped ? 'unsupported item' : 'empty');
-        // A note reads as what it is, after the item, never as "unverified".
-        const described = `${slot.label}: ${itemName}${isUnverified ? ', unverified and may not work correctly' : ''}`;
-        const label = [notes ? `${described}. ${notes.join(' ')}` : described, isAmmunition ? 'Never runs out' : '']
-          .filter(Boolean)
-          .join('. ');
-
         return (
-          <LoadoutUnverifiedTooltipTrigger
-            key={slot.id}
-            active={notice !== undefined}
-            itemName={itemName}
-            notice={notice}
-            reasons={isUnverified && itemId !== undefined ? describeWeaponVerificationGaps(itemId) : notes}
-          >
+          <LoadoutItemCard key={slot.id} item={description} cell>
             <button
               type="button"
               className={className}
@@ -202,17 +184,22 @@ export const EquipmentSettings: React.FC<EquipmentSettingsProps> = ({
               {...cellProps(index)}
               aria-pressed={isSelected}
               aria-haspopup="dialog"
-              aria-label={label}
+              aria-label={`${slot.label}: ${description.label}`}
               onClick={(event) => onEquipmentSlotClick(slot.id, event.currentTarget)}
             >
               <span className="equip-slot-label">{slot.label}</span>
-              {notice ? <LoadoutUnverifiedBadge notice={notice}>{sprite}</LoadoutUnverifiedBadge> : sprite}
+              {description.notice ? (
+                <LoadoutUnverifiedBadge notice={description.notice}>{sprite}</LoadoutUnverifiedBadge>
+              ) : (
+                sprite
+              )}
+              {blowpipe && <BlowpipeDartBadge id={loadedDart.id} />}
               {/* Only when there is nothing to show: with a sprite in the cell the glyph would
                 compete with the identity the slot exists to carry, so the fact it states
                 moves into the label above. */}
               {isAmmunition && !isEquipped && <UnlimitedSlotMark className="equip-slot-unlimited" />}
             </button>
-          </LoadoutUnverifiedTooltipTrigger>
+          </LoadoutItemCard>
         );
       })}
     </div>

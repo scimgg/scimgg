@@ -365,7 +365,7 @@ The spot picker has a muted header naming the selected spot. A small NPC keeps a
 4x4 spot boundary behind its true-size footprint, and the entire spot stays selectable. Expanded
 44px invisible targets use nearest-target arbitration rather than DOM stacking order.
 
-The map has north up, true 3×3 labeled Pillar/Down terrain, and a true 1×1 player frame with attached You.
+The map opens north up, with true 3×3 labeled Pillar/Down terrain and a true 1×1 player frame with attached You.
 Its drawing bounds include a two-tile margin on every side (x15..47, y15..48), keeping the west pillar
 away from the frame without changing its position. Pointer projection uses these drawing bounds;
 the start-tile validator rejects the decorative margin outside the playable arena.
@@ -403,6 +403,18 @@ and draws new ones for another. Practice's start-wave control says a saved chang
 restart whenever the start wave, the layout or a moved start tile differs from the run's own
 (`colosseumRunSetupKey`, from `runSetup.startSpawnLayout` and `startPlayerTile`). Restart fight and
 Ctrl+R start the saved setup with new seeds: a saved layout and tile repeat, random spawns stay random.
+
+The map also owns its view turn. Rotate map left and right, at the trailing end of the tools row,
+turn it in quarter turns. The square frame fits the plane's longer side at one integer tile size for
+all four views; only the plane's width and height swap. An upright N marks the map's north edge.
+Each encounter remembers its own turn in a setting (`inferno-layout-map-rotation`,
+`colosseum-layout-map-rotation`), and every map open on that setting, the rail's and a retained
+workbench's, follows a change. The turn is a view only: the terrain draws on a north-up layer turned
+whole by whole-tile translations, every spot, pillar and start frame is projected onto the turned
+plane (`spawnMapTileBox` with a rotation), and labels stay upright. A small monster keeps to its
+spot's southwest corner wherever the turn puts it, with its label inside the spot. Floor taps map
+back through `spawnMapTileAt`, so stored layouts, start tiles, setup links and replays are always in
+the encounter's own tiles and never turned.
 
 `hasFooterActions` reserves a single `actionFooter` destination in the configurer. The encounter portals
 Include gear and Copy link there; shared hosts have no Inferno switches. Copy link immediately copies

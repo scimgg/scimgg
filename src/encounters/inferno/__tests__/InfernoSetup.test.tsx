@@ -5,10 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PracticePane, type PracticePaneProps } from '../../../components/launcher/PracticePane';
 import { MechanicsSettings } from '../../../components/MechanicsSettings';
 import { MobilePracticeControls } from '../../../components/MobilePracticeControls';
-import { nearestMapTarget } from '../../../components/SpawnLayoutMap';
+import { nearestMapTarget, type SpawnMapRotation } from '../../../components/SpawnLayoutMap';
+import { spawnMapTileBox } from '../../../components/spawnMapGeometry';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import type { Coordinate, MechanicsConfig } from '../../../types/simulation';
 import { deleteSetting, loadSetting } from '../../../util/storage';
+import { COLOSSEUM_MAP_ROTATION_SETTING } from '../../colosseum/ColosseumSpawnSetup';
 import { encounterControlsForKind } from '../../modules';
 import { type EncounterSetupRun, encounterPracticeSession, encounterSetupControlsForKind } from '../../practiceChrome';
 import { INFERNO_ARENA_MAP_IMAGE } from '../arenaMapImage';
@@ -21,6 +23,8 @@ import {
 import { InfernoEncounter } from '../InfernoEncounter';
 import { InfernoLayoutTool } from '../InfernoLayoutTool';
 import { INFERNO_SETUP_KEYS, InfernoSetup, type InfernoSetupProps, infernoSetupSummary } from '../InfernoSetup';
+import { INFERNO_MAP_ROTATION_SETTING } from '../InfernoSpawnSetup';
+import { INFERNO_PILLARS } from '../pillars';
 import { dismissInfernoSetupLinkNotice, showInfernoSetupLinkNotice } from '../setupLinkNotice';
 import { buildInfernoSetupUrl, parseInfernoSetupParams, parseSpawnLayout } from '../spawnLayout';
 import { waveCompositionText } from '../waveInfo';
@@ -30,7 +34,13 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
-  for (const key of ['inferno-practice-shortcuts-expanded', 'inferno-rail-shortcuts-expanded']) deleteSetting(key);
+  for (const key of [
+    'inferno-practice-shortcuts-expanded',
+    'inferno-rail-shortcuts-expanded',
+    INFERNO_MAP_ROTATION_SETTING,
+    COLOSSEUM_MAP_ROTATION_SETTING,
+  ])
+    deleteSetting(key);
   dismissInfernoSetupLinkNotice();
 });
 
@@ -526,7 +536,6 @@ describe('terrain and player share the same map', () => {
     expect(parseFloat(pillar.style.width) / parseFloat(player.style.width)).toBeCloseTo(3);
     expect(parseFloat(pillar.style.height) / parseFloat(player.style.height)).toBeCloseTo(3);
     expect(parseFloat(pillar.style.left)).toBe(16);
-    expect(screen.getByTestId('arena-map').style.aspectRatio).toBe('33 / 34');
     const underlay = document.querySelector<HTMLImageElement>('.spawn-map__terrain')!;
     expect(underlay.getAttribute('src')).toBe(INFERNO_ARENA_MAP_IMAGE.url);
     expect(underlay).toHaveAttribute('width', '264');
@@ -554,7 +563,8 @@ describe('terrain and player share the same map', () => {
     expect(path.getAttribute('d')).toContain('M29 0V30');
     expect(path.getAttribute('d')).toContain('M0 30H29');
     expect(grid.previousElementSibling).toHaveClass('spawn-map__terrain-wash');
-    expect(grid.nextElementSibling).toHaveAttribute('data-spawn-hit', '0');
+    expect(grid.parentElement).toHaveClass('spawn-map__terrain-layer');
+    expect(grid.parentElement!.nextElementSibling).toHaveAttribute('data-spawn-hit', '0');
   });
   it.each([
     [17, 46],
@@ -579,6 +589,86 @@ describe('terrain and player share the same map', () => {
       fireEvent.change(waveField(), { target: { value: String(wave) } });
       expect(entry()).toBeEnabled();
     }
+  });
+});
+
+describe('the map turns in quarter turns as a remembered view', () => {
+  const { bounds } = INFERNO_ARENA_MAP_IMAGE;
+  const north = () => within(screen.getByTestId('arena-map')).getByRole('img', { name: /^North is / });
+  const turnRight = () => fireEvent.click(screen.getByRole('button', { name: 'Rotate map right' }));
+  const turnLeft = () => fireEvent.click(screen.getByRole('button', { name: 'Rotate map left' }));
+  /** A tap at the middle of `tile` as the turned map draws it, with the plane at 10px a tile. */
+  function turnedFloor(tile: Coordinate, rotation: SpawnMapRotation) {
+    const map = screen.getByTestId('arena-map');
+    const quarter = rotation % 180 !== 0;
+    const [width, height] = quarter ? [340, 330] : [330, 340];
+    vi.spyOn(map.querySelector('.spawn-map__plane')!, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: width,
+      bottom: height,
+      width,
+      height,
+    } as DOMRect);
+    const box = spawnMapTileBox(bounds, tile, 1, 10, 1, rotation);
+    fireEvent.click(map, { clientX: box.left + 5, clientY: box.top + 5 });
+  }
+
+  it('starts north up, turns both ways, and remembers the turn for the next open', () => {
+    const host = setupArena();
+    expect(north()).toHaveAccessibleName('North is up');
+    expect(north()).toHaveTextContent('N');
+    const plane = screen.getByTestId('arena-map').querySelector<HTMLElement>('.spawn-map__plane')!;
+    const { width, height } = plane.style;
+    turnRight();
+    expect(north()).toHaveAccessibleName('North is right');
+    expect([plane.style.width, plane.style.height]).toEqual([height, width]);
+    turnRight();
+    expect(north()).toHaveAccessibleName('North is down');
+    expect([plane.style.width, plane.style.height]).toEqual([width, height]);
+    expect(loadSetting(INFERNO_MAP_ROTATION_SETTING)).toBe(180);
+    expect(loadSetting(COLOSSEUM_MAP_ROTATION_SETTING)).toBeNull();
+    // A view only: turning saves nothing to the setup.
+    expect(host.changed).not.toHaveBeenCalled();
+    host.reopen();
+    fireEvent.click(screen.getByRole('button', { name: /^Edit layout / }));
+    expect(north()).toHaveAccessibleName('North is down');
+    turnLeft();
+    turnLeft();
+    turnLeft();
+    expect(north()).toHaveAccessibleName('North is left');
+    expect(loadSetting(INFERNO_MAP_ROTATION_SETTING)).toBe(270);
+  });
+
+  it.each([0, 90, 180, 270] as const)('at %s degrees, places pillars and taps floor on the same tiles', (rotation) => {
+    const host = setupArena();
+    for (let turn = 0; turn < rotation / 90; turn++) turnRight();
+    const plane = document.querySelector<HTMLElement>('.spawn-map__plane')!;
+    const tile = Number(plane.dataset.tileSize);
+    expect(plane.dataset.rotation).toBe(String(rotation));
+    for (const pillar of INFERNO_PILLARS) {
+      const drawn = document.querySelector<HTMLElement>(`[data-pillar="${pillar.key}"]`)!;
+      const box = spawnMapTileBox(bounds, pillar.position, 3, tile, 3, rotation);
+      expect([drawn.style.left, drawn.style.top]).toEqual([`${box.left}px`, `${box.top}px`]);
+    }
+    for (const start of [
+      [25, 39],
+      [17, 46],
+      [45, 17],
+    ] as Coordinate[]) {
+      turnedFloor(start, rotation);
+      expect(host.config().infernoStartTile).toBe(start.join());
+    }
+  });
+
+  it('keeps a small monster in its spot’s southwest corner, and its label inside the spot', () => {
+    setupArena({ infernoSpawnLayout: '52:grb-----b' });
+    turnRight();
+    turnRight();
+    const tile = Number(document.querySelector<HTMLElement>('.spawn-map__plane')!.dataset.tileSize);
+    // South-west's 4x4 spot holds a 2x2 bat: upside down, its southwest corner is the spot's top right.
+    expect([slot(2).style.left, slot(2).style.top]).toEqual([`${2 * tile}px`, '0px']);
+    expect(slot(2).style.width).toBe(`${2 * tile}px`);
   });
 });
 

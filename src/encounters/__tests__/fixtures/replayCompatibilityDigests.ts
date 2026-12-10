@@ -19,6 +19,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=22,lobby=3': '5cf5d845',
     'engine=23,lobby=3': '5cf5d845',
     'engine=24,lobby=3': '5cf5d845',
+    'engine=25,lobby=3': '5cf5d845',
   },
   'inferno/wave1': {
     'engine=17,inferno=1': '9208b313',
@@ -29,12 +30,14 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=22,inferno=1': '9208b313',
     'engine=23,inferno=1': '9208b313',
     'engine=24,inferno=1': '9208b313',
+    'engine=25,inferno=1': '9208b313',
   },
   'inferno/wave1-greater-ghost-thrall': {
     'engine=21,inferno=1': '8d0c69c6',
     'engine=22,inferno=1': '8d0c69c6',
     'engine=23,inferno=1': '8d0c69c6',
     'engine=24,inferno=1': '8d0c69c6',
+    'engine=25,inferno=1': '8d0c69c6',
   },
   'inferno/wave61': {
     'engine=17,inferno=1': 'ba546cf1',
@@ -45,6 +48,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=22,inferno=1': 'dd45e38f',
     'engine=23,inferno=1': 'dd45e38f',
     'engine=24,inferno=1': 'dd45e38f',
+    'engine=25,inferno=1': 'dd45e38f',
   },
   'inferno/wave67-jad': {
     'engine=17,inferno=1': '09f83926',
@@ -55,6 +59,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=22,inferno=1': '09f83926',
     'engine=23,inferno=1': '09f83926',
     'engine=24,inferno=1': '09f83926',
+    'engine=25,inferno=1': '09f83926',
   },
   'inferno/wave69': {
     'engine=17,inferno=1': 'af6f9eca',
@@ -65,6 +70,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=22,inferno=1': 'af6f9eca',
     'engine=23,inferno=1': 'af6f9eca',
     'engine=24,inferno=1': 'af6f9eca',
+    'engine=25,inferno=1': 'af6f9eca',
   },
   'yama_p3/no-contract': {
     'engine=17,yama_p3=1': '51f528fe',
@@ -77,6 +83,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=23,yama_p3=1': '51f528fe',
     'engine=24,yama_p3=1': '51f528fe',
     'engine=24,yama_p3=2': '51f528fe',
+    'engine=25,yama_p3=1': '51f528fe',
+    'engine=25,yama_p3=2': '51f528fe',
   },
   'yama_p3/divine-severance': {
     'engine=17,yama_p3=1': '34ad0f2f',
@@ -89,6 +97,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=23,yama_p3=1': '34ad0f2f',
     'engine=24,yama_p3=1': '34ad0f2f',
     'engine=24,yama_p3=2': '34ad0f2f',
+    'engine=25,yama_p3=1': '34ad0f2f',
+    'engine=25,yama_p3=2': '34ad0f2f',
   },
   'yama_p3/forfeit-breath': {
     'engine=17,yama_p3=1': '704eb408',
@@ -101,6 +111,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=23,yama_p3=1': '704eb408',
     'engine=24,yama_p3=1': '704eb408',
     'engine=24,yama_p3=2': '704eb408',
+    'engine=25,yama_p3=1': '704eb408',
+    'engine=25,yama_p3=2': '704eb408',
   },
   'yama_p3/sensory-clouding': {
     'engine=17,yama_p3=1': 'ab83b27c',
@@ -113,6 +125,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=23,yama_p3=1': 'ab83b27c',
     'engine=24,yama_p3=1': 'ab83b27c',
     'engine=24,yama_p3=2': 'ab83b27c',
+    'engine=25,yama_p3=1': 'ab83b27c',
+    'engine=25,yama_p3=2': 'ab83b27c',
   },
   'yama_p3/bloodied-blows': {
     'engine=17,yama_p3=1': 'd3aa8b58',
@@ -125,6 +139,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=23,yama_p3=1': 'd3aa8b58',
     'engine=24,yama_p3=1': 'd3aa8b58',
     'engine=24,yama_p3=2': 'd3aa8b58',
+    'engine=25,yama_p3=1': 'd3aa8b58',
+    'engine=25,yama_p3=2': 'd3aa8b58',
   },
   'yama_p3/glyphic-attenuation': {
     'engine=17,yama_p3=1': '2072ed75',
@@ -137,6 +153,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=23,yama_p3=1': '2072ed75',
     'engine=24,yama_p3=1': '2072ed75',
     'engine=24,yama_p3=2': '2072ed75',
+    'engine=25,yama_p3=1': '2072ed75',
+    'engine=25,yama_p3=2': '2072ed75',
   },
   'sol_heredit/no-modifiers': {
     'engine=17,sol_heredit=1': 'b891d3f8',
@@ -151,6 +169,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Unchanged: none of the version 4 rules alters this short run.
     'engine=23,sol_heredit=4': 'eac86462',
     'engine=24,sol_heredit=4': 'eac86462',
+    'engine=25,sol_heredit=4': 'eac86462',
   },
   'sol_heredit/colosseum-modifiers': {
     'engine=17,sol_heredit=1': '6bf76cc7',
@@ -165,6 +184,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Unchanged: none of the version 4 rules alters this short run.
     'engine=23,sol_heredit=4': '1e444d01',
     'engine=24,sol_heredit=4': '1e444d01',
+    'engine=25,sol_heredit=4': '1e444d01',
   },
   'duke/feed-and-opening': {
     'engine=17,duke=1': '8b346f41',
@@ -179,6 +199,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=22,duke=4': '8b346f41',
     'engine=23,duke=4': '8b346f41',
     'engine=24,duke=4': '8b346f41',
+    'engine=25,duke=4': '8b346f41',
   },
   'duke/off-row-bolts-and-orbs': {
     'engine=20,duke=3': 'e517db09',
@@ -187,6 +208,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=22,duke=4': 'e517db09',
     'engine=23,duke=4': 'e517db09',
     'engine=24,duke=4': 'e517db09',
+    'engine=25,duke=4': 'e517db09',
   },
   'zulrah/rotation4-recoil-and-anti-venom': {
     'engine=17,zulrah=1': '2ec7f8fb',
@@ -198,6 +220,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=22,zulrah=2': '8c44e94f',
     'engine=23,zulrah=2': '8c44e94f',
     'engine=24,zulrah=2': '8c44e94f',
+    'engine=25,zulrah=2': '8c44e94f',
   },
   'zulrah/rotation1-suffering-and-venom': {
     'engine=17,zulrah=1': '2906dc52',
@@ -209,6 +232,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=22,zulrah=2': 'fe2788ca',
     'engine=23,zulrah=2': 'fe2788ca',
     'engine=24,zulrah=2': 'fe2788ca',
+    'engine=25,zulrah=2': 'fe2788ca',
   },
   'vardorvis/heads-start': {
     'engine=20,vardorvis=1': '94e557d6',
@@ -216,6 +240,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=22,vardorvis=1': '94e557d6',
     'engine=23,vardorvis=1': '94e557d6',
     'engine=24,vardorvis=1': '94e557d6',
+    'engine=25,vardorvis=1': '94e557d6',
   },
   'vardorvis/enrage-start': {
     'engine=20,vardorvis=1': '9928de71',
@@ -223,12 +248,15 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=22,vardorvis=1': '9928de71',
     'engine=23,vardorvis=1': '9928de71',
     'engine=24,vardorvis=1': '9928de71',
+    'engine=25,vardorvis=1': '9928de71',
   },
   'great_olm/opening-and-turn': {
     'engine=22,great_olm=1': '2018a653',
     'engine=23,great_olm=1': '2018a653',
     'engine=24,great_olm=1': '2018a653',
+    'engine=25,great_olm=1': '2018a653',
     // Head stat drains now persist into head phase; this opening has no draining special.
     'engine=24,great_olm=2': '2018a653',
+    'engine=25,great_olm=2': '2018a653',
   },
 };

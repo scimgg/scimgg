@@ -226,7 +226,7 @@ const INFERNO_PRESETS: Record<string, EncounterPreset> = {
       equippedAmmo: { id: 22947 }, // Rada's blessing 4
       quiverAmmo: null,
       runePouch: INFERNO_DIVINE_RUNE_POUCH,
-      blowpipe: { id: 25849 }, // Amethyst dart
+      blowpipe: { id: 11230 }, // Dragon dart
       selectedSpell: 'Ice Barrage',
       spellbook: 'ancient',
     },
@@ -304,7 +304,7 @@ const INFERNO_PRESETS: Record<string, EncounterPreset> = {
       equippedAmmo: { id: 9242 }, // Ruby bolts (e)
       quiverAmmo: null,
       runePouch: INFERNO_BURST_RUNE_POUCH,
-      blowpipe: { id: 25849 }, // Amethyst dart
+      blowpipe: { id: 11230 }, // Dragon dart
       selectedSpell: 'Ice Burst',
       spellbook: 'ancient',
     },
@@ -374,7 +374,7 @@ const INFERNO_PRESETS: Record<string, EncounterPreset> = {
       equippedAmmo: { id: 9242 }, // Ruby bolts (e)
       quiverAmmo: null,
       runePouch: INFERNO_BURST_RUNE_POUCH,
-      blowpipe: { id: 25849 }, // Amethyst dart
+      blowpipe: { id: 11230 }, // Dragon dart
       selectedSpell: 'Ice Burst',
       spellbook: 'ancient',
     },
@@ -1239,7 +1239,7 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         quiverAmmo: null,
         // A standard pouch has three slots; plain Death Charge runes, no aether, for the ironman set.
         runePouch: { kind: 'standard', slots: [{ id: RUNE.blood }, { id: RUNE.soul }, { id: RUNE.death }] },
-        blowpipe: { id: 25849 }, // Amethyst dart
+        blowpipe: { id: 11230 }, // Dragon dart
         selectedSpell: null,
         spellbook: 'arceuus',
       },

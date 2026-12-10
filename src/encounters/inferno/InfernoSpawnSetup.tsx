@@ -42,6 +42,9 @@ import {
 import { WAVE_NPC_NAMES } from './waveInfo';
 import './InfernoSpawnSetup.css';
 
+/** The Inferno map's view turn, remembered apart from the Colosseum's. */
+export const INFERNO_MAP_ROTATION_SETTING = 'inferno-layout-map-rotation';
+
 const EMPTY_SLOTS: readonly (SlotKind | null)[] = INFERNO_SPAWN_SLOTS.map(() => null);
 
 const SLOT_NAMES = [
@@ -268,6 +271,7 @@ export function InfernoSpawnSetup({
       <SpawnLayoutMap
         key={startWave}
         bounds={INFERNO_ARENA_MAP_IMAGE.bounds}
+        rotationSetting={INFERNO_MAP_ROTATION_SETTING}
         terrain={arenaTerrain}
         spots={SPAWN_SPOTS}
         spotSize={SPOT_SIZE}

@@ -37,42 +37,36 @@
   background: var(--color-limited-notice);
 }
 
-/* Narrower than the card's own 124px default and well short of 236px: the card is anchored to a
-   ~38px cell in a grid and centered under it, so every pixel of width is spread half each side
-   over the slots either hand. At 236 it would reach across the equipment cross; the copy above
-   it is kept short so this can stay narrow. */
-.loadout-unverified-card {
-  max-width: 208px;
+.hover-card.loadout-item-card {
+  z-index: 100101; /* Also reads the current item inside the portalled picker. */
+  max-width: min(208px, calc(100vw - 16px));
+  transition: none;
 }
 
-/* The item, in the warning color, at the card's own bilevel size. 16px is not a choice here:
-   it is the only em the RuneScape faces rasterize cleanly (see .hover-card), and 14px would leave
-   the heading soft while the sentence under it stayed crisp. */
-.loadout-unverified-card-title {
+/* Keep the caret and border. Painting the shared shadow layer on this fixed card
+   lost LCD text on the item title and every reason in the two-browser check. */
+.loadout-item-card::before {
+  display: none;
+}
+
+.loadout-item-card strong {
   display: block;
-  color: var(--color-warning);
-  font-family: "RuneScape Bold 12", sans-serif;
-  font-size: 16px;
-  line-height: 16px;
+  font:
+    16px / 16px "RuneScape Bold 12",
+    sans-serif;
   overflow-wrap: anywhere;
 }
 
-/* A note is information, not a warning, so the item keeps the card's ordinary text color. */
-.loadout-unverified-card--note .loadout-unverified-card-title {
-  color: var(--color-text-body);
+.loadout-item-card--warning strong {
+  color: var(--color-warning);
 }
 
-.loadout-unverified-card-body {
+.loadout-item-card ul {
   margin: 6px 0 0;
-}
-
-/* One reason per line, on the card's own 16px rhythm. No bullets: a marker glyph in these faces is
-   another thing to land on the pixel grid, and the line breaks already separate the reasons. */
-.loadout-unverified-card-reasons {
   padding: 0;
   list-style: none;
 }
 
-.loadout-unverified-card-reasons li + li {
+.loadout-item-card li + li {
   margin-top: 4px;
 }

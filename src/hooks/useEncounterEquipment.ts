@@ -12,7 +12,12 @@ import { canonicalEncounterKind } from '../encounters/catalog';
 import { encounterControlsForKind } from '../encounters/modules';
 import { encounterRegistry } from '../encounters/registry';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
-import { type CombatSupplies, cloneCombatSupplies, type EncounterLoadout } from '../types/encounterLoadout';
+import {
+  type CombatSupplies,
+  cloneCombatSupplies,
+  type EncounterLoadout,
+  withBlowpipeDart,
+} from '../types/encounterLoadout';
 import type { Inventory } from '../types/inventory';
 import { type MechanicsConfig, mergeMechanicsConfig } from '../types/simulation';
 import { cloneEquipment, cloneInventory } from '../util/loadoutUtils';
@@ -33,11 +38,12 @@ type SetupDefaultPresets = Readonly<Record<string, string>>;
 
 const NO_SAVED_MECHANICS: SavedMechanics = {};
 
+/** Every saved loadout is read and written through this, so each edit also loads a blowpipe's darts. */
 function loadoutForUse(loadout: EncounterLoadout): EncounterLoadout {
-  return {
+  return withBlowpipeDart({
     ...cloneEncounterLoadout(loadout),
     equipment: sanitizeEquipmentAgainstCatalog(loadout.equipment),
-  };
+  });
 }
 
 /**
@@ -203,10 +209,7 @@ export function useEncounterEquipment(savedMechanics: SavedMechanics = NO_SAVED_
       const encounterKind = canonicalEncounterKind(requestedKind);
       setMap((previous) => ({
         ...previous,
-        [encounterKind]: {
-          ...(previous[encounterKind] ?? defaultLoadout(encounterKind)),
-          equipment: sanitizeEquipmentAgainstCatalog(equipment),
-        },
+        [encounterKind]: loadoutForUse({ ...(previous[encounterKind] ?? defaultLoadout(encounterKind)), equipment }),
       }));
     },
     [defaultLoadout],
@@ -217,10 +220,7 @@ export function useEncounterEquipment(savedMechanics: SavedMechanics = NO_SAVED_
       const encounterKind = canonicalEncounterKind(requestedKind);
       setMap((previous) => ({
         ...previous,
-        [encounterKind]: {
-          ...loadoutForUse(previous[encounterKind] ?? defaultLoadout(encounterKind)),
-          inventory: cloneInventory(inventory),
-        },
+        [encounterKind]: loadoutForUse({ ...(previous[encounterKind] ?? defaultLoadout(encounterKind)), inventory }),
       }));
     },
     [defaultLoadout],
@@ -231,10 +231,7 @@ export function useEncounterEquipment(savedMechanics: SavedMechanics = NO_SAVED_
       const encounterKind = canonicalEncounterKind(requestedKind);
       setMap((previous) => ({
         ...previous,
-        [encounterKind]: {
-          ...loadoutForUse(previous[encounterKind] ?? defaultLoadout(encounterKind)),
-          supplies: cloneCombatSupplies(supplies),
-        },
+        [encounterKind]: loadoutForUse({ ...(previous[encounterKind] ?? defaultLoadout(encounterKind)), supplies }),
       }));
     },
     [defaultLoadout],

@@ -157,6 +157,82 @@ describe('useEncounterEquipment combat supplies', () => {
   });
 });
 
+describe('useEncounterEquipment blowpipe darts', () => {
+  const TOXIC_BLOWPIPE = 12926;
+  const BLAZING_BLOWPIPE = 28688;
+  const DRAGON_DART = { id: 11230 };
+  const AMETHYST_DART = { id: 25849 };
+
+  beforeEach(() => {
+    storageMocks.loadSetting.mockReturnValue({});
+  });
+
+  function unarmed(): EncounterLoadout {
+    return { equipment: {}, inventory: createEmptyInventory(), supplies: createEmptyCombatSupplies() };
+  }
+
+  async function savedDart(kind: string) {
+    await waitFor(() => expect(storageMocks.saveSetting).toHaveBeenCalled());
+    const map = storageMocks.saveSetting.mock.lastCall?.[1] as Record<string, EncounterLoadout>;
+    return map[kind]?.supplies.blowpipe;
+  }
+
+  it('loads dragon darts into a stored blowpipe that names none', () => {
+    storageMocks.loadSetting.mockReturnValue({
+      inferno: { equipment: { weapon: BLAZING_BLOWPIPE }, inventory: [], supplies: { blowpipe: null } },
+      yama_p3: { equipment: { weapon: 20997 }, inventory: [], supplies: { blowpipe: null } },
+    });
+    const { result } = renderHook(() => useEncounterEquipment());
+
+    expect(result.current.getSupplies('inferno').blowpipe).toEqual(DRAGON_DART);
+    // No blowpipe, no dart.
+    expect(result.current.getSupplies('yama_p3').blowpipe).toBeNull();
+  });
+
+  it('saves dragon darts once an edit wears a blowpipe, then the dart the player picks', async () => {
+    const { result } = renderHook(() => useEncounterEquipment());
+    act(() => result.current.setLoadout('yama_p3', unarmed()));
+    expect(await savedDart('yama_p3')).toBeNull();
+
+    act(() => result.current.setEquipment('yama_p3', { weapon: TOXIC_BLOWPIPE }));
+    expect(await savedDart('yama_p3')).toEqual(DRAGON_DART);
+    expect(result.current.getSupplies('yama_p3').blowpipe).toEqual(DRAGON_DART);
+
+    act(() =>
+      result.current.setSupplies('yama_p3', { ...result.current.getSupplies('yama_p3'), blowpipe: AMETHYST_DART }),
+    );
+    expect(await savedDart('yama_p3')).toEqual(AMETHYST_DART);
+
+    // A cleared dart cannot stand while the blowpipe is worn.
+    act(() => result.current.setSupplies('yama_p3', { ...result.current.getSupplies('yama_p3'), blowpipe: null }));
+    expect(await savedDart('yama_p3')).toEqual(DRAGON_DART);
+  });
+
+  it('saves dragon darts once an edit carries a blowpipe, and keeps the dart after it goes', async () => {
+    const { result } = renderHook(() => useEncounterEquipment());
+    const inventory = createEmptyInventory();
+    inventory[3] = { id: BLAZING_BLOWPIPE };
+
+    act(() => result.current.setLoadout('yama_p3', unarmed()));
+    act(() => result.current.setInventory('yama_p3', inventory));
+    expect(await savedDart('yama_p3')).toEqual(DRAGON_DART);
+
+    act(() => result.current.setInventory('yama_p3', createEmptyInventory()));
+    expect(result.current.getInventory('yama_p3').every((slot) => slot === null)).toBe(true);
+    expect(await savedDart('yama_p3')).toEqual(DRAGON_DART);
+  });
+
+  it('keeps a preset carrying a blowpipe identical to the preset once saved', () => {
+    const preset = EQUIPMENT_PRESETS.inferno.max_tbow;
+    const loadout = { equipment: preset.equipment, inventory: preset.inventory, supplies: preset.supplies };
+    const { result } = renderHook(() => useEncounterEquipment());
+
+    act(() => result.current.setLoadout('inferno', loadout as EncounterLoadout));
+
+    expect(result.current.getLoadout('inferno')).toEqual(loadout);
+  });
+});
+
 vi.mock('../../util/storage', () => ({
   loadSetting: storageMocks.loadSetting,
   saveSetting: storageMocks.saveSetting,

@@ -401,6 +401,21 @@ describe('SlotPickerPopover', () => {
     expect(onDismiss).toHaveBeenCalledWith(true);
   });
 
+  it('opens darts for the held blowpipe without choosing another item; Escape keeps the loaded dart', () => {
+    const { props } = renderPopover({
+      currentItemId: TOXIC_BLOWPIPE,
+      blowpipeDarts: { loadedId: 811, shared: false, onChoose: vi.fn() },
+    });
+    expect(search()).toBe(document.activeElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Change blowpipe darts: Rune dart' }));
+    expect(screen.getByRole('dialog', { name: 'Choose blowpipe darts' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Rune dart' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(props.onDismiss).toHaveBeenCalledWith(true);
+    expect(props.onChoose).not.toHaveBeenCalled();
+    expect(props.blowpipeDarts?.onChoose).not.toHaveBeenCalled();
+  });
+
   it('shows an empty current state when the slot is empty', () => {
     renderPopover();
 
@@ -576,7 +591,9 @@ describe('SlotPickerPopover scope', () => {
     expect(cudgel.querySelector('.slot-picker__item-note')).toBeNull();
   });
 
-  it('notes that both verified blowpipes always use dragon darts, and nothing on their other variants', () => {
+  // The darts are the loadout's choice now (the Blowpipe darts row), so no fixed fact about them
+  // belongs on the item.
+  it('offers both verified blowpipes with no note and no warning', () => {
     renderPopover();
 
     fireEvent.change(search(), { target: { value: 'blowpipe' } });
@@ -586,20 +603,11 @@ describe('SlotPickerPopover scope', () => {
         option.querySelector('.slot-picker__name')?.firstChild?.textContent,
         option.querySelector('.slot-picker__item-note')?.textContent ?? null,
       ]);
-    // Offered by default, so both are verified; the gray `i`, never the amber warning.
     expect(notes).toEqual([
-      ['Blazing blowpipe', 'Always uses dragon darts.'],
-      ['Toxic blowpipe', 'Always uses dragon darts.'],
+      ['Blazing blowpipe', null],
+      ['Toxic blowpipe', null],
     ]);
-    expect(screen.getByRole('listbox').querySelectorAll('.loadout-slot-note')).toHaveLength(2);
-    expect(screen.getByRole('listbox').querySelector('.loadout-slot-unverified')).toBeNull();
-
-    // The empty and other-wood blowpipes are unverified: marked as such, and given no note.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show unverified items' }));
-    for (const option of within(screen.getByRole('listbox')).getAllByRole('option')) {
-      const unverified = option.textContent?.includes('Unverified') ?? false;
-      expect(option.querySelector('.slot-picker__item-note') === null).toBe(unverified);
-    }
+    expect(screen.getByRole('listbox').querySelector('.loadout-slot-note, .loadout-slot-unverified')).toBeNull();
   });
 
   it('carries the same limitation note on the Current row when the slot holds the item', () => {
@@ -611,12 +619,49 @@ describe('SlotPickerPopover scope', () => {
     expect(held).not.toHaveTextContent('Unverified');
   });
 
-  it('carries the blowpipe note on the Current row', () => {
+  it('shows the current icon’s item name and warning on mouse enter without requiring focus', () => {
+    renderPopover({ currentItemId: 11920 });
+    const held = screen.getByRole('group', { name: 'Current item' });
+    const icon = held.querySelector<HTMLElement>('.slot-picker__current-icon');
+    if (!icon) throw Error('Missing current item icon');
+    fireEvent.pointerEnter(icon, { pointerType: 'mouse' });
+    const card = screen.getByRole('tooltip');
+    expect(card).toHaveClass('hover-card', 'loadout-item-card--warning');
+    expect([...card.querySelectorAll('strong, li')].map((line) => line.textContent)).toEqual([
+      'Dragon pickaxe',
+      'Unverified. May not work correctly.',
+      'Special attack not implemented.',
+    ]);
+    expect(held).toHaveAccessibleDescription(
+      'Dragon pickaxe. Unverified. May not work correctly. Special attack not implemented.',
+    );
+    fireEvent.pointerLeave(icon, { pointerType: 'mouse' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('does not let a dart hint suppress item verification in the header tooltip', () => {
+    renderPopover({
+      currentItemId: TOXIC_BLOWPIPE,
+      catalog: [{ id: TOXIC_BLOWPIPE, name: 'Toxic blowpipe', verified: false }],
+      blowpipeDarts: { loadedId: 811, shared: false, onChoose: vi.fn() },
+      dartHint: 'Using rune darts. Click to change.',
+    });
+    fireEvent.pointerEnter(screen.getByRole('button', { name: 'Change blowpipe darts: Rune dart' }), {
+      pointerType: 'mouse',
+    });
+    expect([...screen.getByRole('tooltip').querySelectorAll('strong, li')].map((line) => line.textContent)).toEqual([
+      'Toxic blowpipe',
+      'Using rune darts. Click to change.',
+      'Unverified. May not work correctly.',
+    ]);
+  });
+
+  it('carries no blowpipe note on the Current row', () => {
     renderPopover({ currentItemId: TOXIC_BLOWPIPE });
 
     const held = screen.getByRole('group', { name: 'Current item' });
-    expect(held.querySelector('.slot-picker__item-note')).toHaveTextContent(/^Always uses dragon darts\.$/);
-    expect(held.querySelector('.loadout-slot-note')).not.toBeNull();
+    expect(held.querySelector('.slot-picker__item-note')).toBeNull();
+    expect(held.querySelector('.loadout-slot-note')).toBeNull();
   });
 
   it('adds no note to a fully verified item with nothing to say on the Current row', () => {

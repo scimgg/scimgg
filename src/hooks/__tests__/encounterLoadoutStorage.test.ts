@@ -31,6 +31,21 @@ describe('normalizeLoadoutMap', () => {
 
     expect(normalized.map.yama_p3?.inventory[0]).toEqual({ id: 11959 });
   });
+
+  it('loads dragon darts into a saved blowpipe that names none, and leaves a loaded one', () => {
+    const preset = EQUIPMENT_PRESETS.inferno.max_tbow;
+    const saved = (blowpipe: unknown) => ({ ...preset, supplies: { ...preset.supplies, blowpipe } });
+
+    const normalized = normalizeLoadoutMap({
+      inferno: saved(null),
+      zulrah: saved({ id: 28991 }), // Atlatl dart: no blowpipe loads it
+      sol_heredit: saved({ id: 25849 }),
+    });
+
+    expect(normalized.map.inferno?.supplies.blowpipe).toEqual({ id: 11230 });
+    expect(normalized.map.zulrah?.supplies.blowpipe).toEqual({ id: 11230 });
+    expect(normalized.map.sol_heredit?.supplies.blowpipe).toEqual({ id: 25849 });
+  });
 });
 
 describe('retired-kind loadout consolidation', () => {
