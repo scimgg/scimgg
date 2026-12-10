@@ -374,7 +374,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
       displayName: 'Great Olm',
       description: 'Solo the Great Olm in the Chambers of Xeric across all phases.',
       credits: {
-        authors: [{ name: 'Gorzoid', github: 'Gorzoid' }, { name: 'Mango' }],
+        authors: [{ name: 'Gorzoid', github: 'Gorzoid' }, { name: 'Mango', github: 'Mangodrink' }],
       },
       mapSquare: OLM_MAP_SQUARE,
       playerStart: [...OLM_PLAYER_START],

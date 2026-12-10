@@ -159,7 +159,7 @@ describe('encounter registration invariants', () => {
     expect(isEncounterListed('great_olm')).toBe(false);
     expect(encounterRegistry.getDescriptor('great_olm')).toMatchObject({
       displayName: 'Great Olm',
-      credits: { authors: [{ name: 'Gorzoid', github: 'Gorzoid' }, { name: 'Mango' }] },
+      credits: { authors: [{ name: 'Gorzoid', github: 'Gorzoid' }, { name: 'Mango', github: 'Mangodrink' }] },
       isWorkInProgress: true,
       loadsMapLocs: true,
       playerStart: [32, 38],
