@@ -67,10 +67,11 @@ describe('the displaced-learner certificate reads the fight as the judge does', 
   const violationsOf = async (subject: Tech) =>
     (await playDisplaced(subject, 0, null, { label: 'one tile north', to: [x, y + 1], from: 2, before: 3 }, null, null))
       .violations;
+  const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const clicked = (name: string) =>
     expect.stringMatching(
       new RegExp(
-        `'${name.replace(/[[\]]/g, '\\$&')}' went against the learner after they clicked \\[3[02],26\\] on the hold of tick 3`,
+        `'${escapeRegExp(name)}' went against the learner after they clicked \\[3[02],26\\] on the hold of tick 3`,
       ),
     );
 

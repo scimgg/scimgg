@@ -241,17 +241,26 @@ function decode(text: string): string {
   return text.replace(/&(amp|lt|gt|quot|#x27|#39);/g, (entity) => ENTITIES[entity] ?? entity);
 }
 
+/**
+ * Removes markup tags. Static markup escapes `<` and `>` in text as entities, so any left after the tags are gone are
+ * fragments of markup, not text, and are dropped too.
+ */
+function stripTags(html: string): string {
+  return html.replace(/<[^>]+>/g, '').replace(/[<>]/g, '');
+}
+
 /** Static markup as its text, one entry per block element. */
 function textBlocks(html: string): string[] {
   return decode(
-    html
-      .replace(/<svg[\s\S]*?<\/svg>/g, '')
-      .replace(/<button[^>]*>([\s\S]*?)<\/button>/g, (_, inner: string) => {
-        const label = inner.replace(/<[^>]+>/g, '').trim();
-        return label === '' ? '' : `\n[${label}]\n`;
-      })
-      .replace(/<\/?(h2|h3|h4|p|div|small|section|header|pre)[^>]*>/g, '\n')
-      .replace(/<[^>]+>/g, ''),
+    stripTags(
+      html
+        .replace(/<svg[\s\S]*?<\/svg>/g, '')
+        .replace(/<button[^>]*>([\s\S]*?)<\/button>/g, (_, inner: string) => {
+          const label = stripTags(inner).trim();
+          return label === '' ? '' : `\n[${label}]\n`;
+        })
+        .replace(/<\/?(h2|h3|h4|p|div|small|section|header|pre)[^>]*>/g, '\n'),
+    ),
   )
     .split('\n')
     .map((line) => line.replace(/\s+/g, ' ').trim())

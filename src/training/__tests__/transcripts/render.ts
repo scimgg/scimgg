@@ -33,7 +33,7 @@ const PERSONA_TITLES: Record<Persona, string> = {
 };
 
 function cell(text: string): string {
-  return text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+  return text.replace(/[\\|]/g, '\\$&').replace(/\s+/g, ' ').trim();
 }
 
 function verdictText(verdict: ExampleVerdict | null): string {

@@ -2219,10 +2219,21 @@ function failureView(failure: Extract<Verdict, { passed: false }>): VerdictView 
   };
 }
 
-/** A uniform pick of one of `count` worlds from the platform's crypto source: unpredictable, and no engine randomness. */
-function randomVariation(count: number): number {
-  const [value] = crypto.getRandomValues(new Uint32Array(1));
-  return value % count;
+/**
+ * A uniform pick of one of `count` worlds from the platform's crypto source: unpredictable, and no engine randomness.
+ * Draws are masked to the smallest power of two that covers `count` and redrawn when out of range, because a modulo
+ * of the raw value would favor the low indices.
+ */
+export function randomVariation(count: number): number {
+  if (!Number.isInteger(count) || count < 1)
+    throw new RangeError(`randomVariation needs a positive count, got ${count}`);
+  if (count === 1) return 0;
+  const mask = 2 ** Math.ceil(Math.log2(count)) - 1;
+  const draw = new Uint32Array(1);
+  for (;;) {
+    const value = crypto.getRandomValues(draw)[0] & mask;
+    if (value < count) return value;
+  }
 }
 
 /** The first decision beat a world's span asks for, if any. */

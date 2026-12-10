@@ -14,6 +14,7 @@ import {
   PREVIEW_HOLD_MS,
   REARM_DELAY_MS,
   REVIEW_FRAME_LIMIT,
+  randomVariation,
   rearmDelayMs,
 } from '../session';
 import {
@@ -935,6 +936,35 @@ describe('views for the UI', () => {
     expect(topicOrder(techs, 'lobby')).toEqual(['Standing', 'Stepping', 'Turning', 'Extras']);
     expect(topicOrder(techs, 'yama_p3')).toEqual([]);
     expect(Object.isFrozen(topicOrder(techs, 'lobby'))).toBe(true);
+  });
+});
+
+describe('randomVariation', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function drawing(values: number[]) {
+    const getRandomValues = vi.fn((array: Uint32Array) => {
+      array[0] = values.shift() ?? 0;
+      return array;
+    });
+    vi.stubGlobal('crypto', { getRandomValues });
+    return getRandomValues;
+  }
+
+  it('redraws a value past the count instead of folding it onto a low index', () => {
+    // 3 is masked to 3 and redrawn; 0xffff_fffe is masked to 2.
+    const getRandomValues = drawing([3, 0xffff_fffe]);
+    expect(randomVariation(3)).toBe(2);
+    expect(getRandomValues).toHaveBeenCalledTimes(2);
+  });
+
+  it('needs no draw for one world, and refuses no worlds', () => {
+    const getRandomValues = drawing([]);
+    expect(randomVariation(1)).toBe(0);
+    expect(getRandomValues).not.toHaveBeenCalled();
+    expect(() => randomVariation(0)).toThrow(RangeError);
   });
 });
 
