@@ -242,11 +242,19 @@ function decode(text: string): string {
 }
 
 /**
- * Removes markup tags. Static markup escapes `<` and `>` in text as entities, so any left after the tags are gone are
- * fragments of markup, not text, and are dropped too.
+ * Removes markup tags in one pass: everything from a `<` to the next `>` is dropped, and so is every bracket. Static
+ * markup escapes `<` and `>` in text as entities, so no text is lost, and a single scan leaves no tag behind for a
+ * second one to find.
  */
 function stripTags(html: string): string {
-  return html.replace(/<[^>]+>/g, '').replace(/[<>]/g, '');
+  let text = '';
+  let inTag = false;
+  for (const char of html) {
+    if (char === '<') inTag = true;
+    else if (char === '>') inTag = false;
+    else if (!inTag) text += char;
+  }
+  return text;
 }
 
 /** Static markup as its text, one entry per block element. */
