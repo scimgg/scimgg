@@ -2,11 +2,14 @@
 
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { baseEncounterKind } from '../../encounters/catalog';
+import { baseEncounterKind, ENCOUNTER_CATALOG, isEncounterListed } from '../../encounters/catalog';
 import { encounterRegistry } from '../../encounters/registry';
 import { TECHS } from '../../training/catalog';
 import { TutorialPickerModal } from '../TutorialPickerModal';
 import { hasTrainingForEncounter, trainingCourseForEncounterKind, trainingFights } from '../trainingCourses';
+
+/** An unlisted encounter's lessons wait, unlisted with it, until it is released. */
+const LISTED_TECHS = TECHS.filter((tech) => isEncounterListed(tech.situation.encounter));
 
 afterEach(() => {
   cleanup();
@@ -14,8 +17,8 @@ afterEach(() => {
 });
 
 describe('the Training picker’s courses', () => {
-  it('lists just the fights with lessons, once each in the Encounters order', () => {
-    const trained = new Set(TECHS.map((t) => baseEncounterKind(t.situation.encounter)));
+  it('lists just the listed fights with lessons, once each in the Encounters order', () => {
+    const trained = new Set(LISTED_TECHS.map((t) => baseEncounterKind(t.situation.encounter)));
     const fights = trainingFights();
     expect(fights.map((f) => f.id)).toEqual(encounterRegistry.getRegisteredKinds().filter((k) => trained.has(k)));
     expect(new Set(fights.map((f) => f.id))).toEqual(trained);
@@ -41,16 +44,24 @@ describe('the Training picker’s courses', () => {
     expect(trainingCourseForEncounterKind('duke')).toBeUndefined();
     expect(trainingFights().map((f) => f.id)).toEqual(['yama_p3']);
   });
-  it('puts every Tech in exactly one fight, without reading another fight’s lessons', () => {
+  it('puts every listed Tech in exactly one fight, without reading another fight’s lessons', () => {
     const ids = trainingFights().flatMap((f) => f.lessons().map((t) => t.id));
-    expect(ids.sort()).toEqual(TECHS.map((t) => t.id).sort());
-    for (const tech of TECHS) {
+    expect(ids.sort()).toEqual(LISTED_TECHS.map((t) => t.id).sort());
+    for (const tech of LISTED_TECHS) {
       expect(hasTrainingForEncounter(tech.situation.encounter)).toBe(true);
       expect(
         trainingCourseForEncounterKind(tech.situation.encounter)
           ?.lessons()
           .some((t) => t.id === tech.id),
       ).toBe(true);
+    }
+  });
+  it('offers no course or Train action for an unlisted encounter', () => {
+    for (const entry of ENCOUNTER_CATALOG.filter((candidate) => candidate.unlisted)) {
+      for (const kind of [entry.kind, ...entry.variantKinds]) {
+        expect(hasTrainingForEncounter(kind), kind).toBe(false);
+        expect(trainingCourseForEncounterKind(kind), kind).toBeUndefined();
+      }
     }
   });
 });

@@ -1,4 +1,4 @@
-import { baseEncounterKind } from '../encounters/catalog';
+import { baseEncounterKind, isEncounterListed } from '../encounters/catalog';
 import { encounterPresentationModuleForKind } from '../encounters/presentationModules';
 import { encounterRegistry } from '../encounters/registry';
 import { TECHS } from '../training/catalog';
@@ -18,11 +18,15 @@ export interface TrainingFight {
 }
 
 let catalog: readonly TrainingFight[] | undefined;
-/** One row per trained base fight, in the same descriptor order as Encounters. Never index untrained contracts. */
+/**
+ * One row per trained base fight, in the same descriptor order as Encounters. Never index untrained
+ * contracts, nor an unlisted encounter (`catalog.ts`), which offers no training until it is listed.
+ */
 export function trainingFights(): readonly TrainingFight[] {
   if (catalog) return catalog;
   const byKind = new Map<string, Tech[]>();
   for (const tech of TECHS) {
+    if (!isEncounterListed(tech.situation.encounter)) continue;
     const kind = baseEncounterKind(tech.situation.encounter);
     if (!byKind.has(kind)) byKind.set(kind, []);
     byKind.get(kind)!.push(tech);
@@ -67,10 +71,11 @@ export function trainingCourseForEncounterKind(kind: string | null | undefined) 
 
 /**
  * Whether an encounter offers training: a Tech for exactly this kind. A contract stays distinct:
- * the base fight's lessons do not teach a selected contract.
+ * the base fight's lessons do not teach a selected contract. An unlisted encounter has no course, so
+ * no Train action either.
  */
 export function hasTrainingForEncounter(kind: string): boolean {
-  return TECHS.some((tech) => tech.situation.encounter === kind);
+  return isEncounterListed(kind) && TECHS.some((tech) => tech.situation.encounter === kind);
 }
 
 /** A player's problem is the index entry. Only the layered path is a sequence, never a prerequisite. */

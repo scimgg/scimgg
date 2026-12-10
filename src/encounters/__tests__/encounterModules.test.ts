@@ -17,6 +17,7 @@ import {
   baseEncounterKind,
   canonicalEncounterKind,
   ENCOUNTER_CATALOG,
+  isEncounterListed,
   REGISTERED_CATALOG_KINDS,
   RETIRED_ENCOUNTER_KINDS,
 } from '../catalog';
@@ -148,14 +149,17 @@ describe('encounter registration invariants', () => {
     }
   });
 
-  it('registers Great Olm as a beta encounter routed at /olm', () => {
+  it('registers Great Olm as an unlisted beta encounter routed at /olm', () => {
+    // Unlisted until release: /olm enters it, but no picker, search, lesson or statue offers it.
     expect(ENCOUNTER_CATALOG.find((entry) => entry.kind === 'great_olm')).toMatchObject({
       registered: true,
+      unlisted: true,
       slug: 'olm',
     });
+    expect(isEncounterListed('great_olm')).toBe(false);
     expect(encounterRegistry.getDescriptor('great_olm')).toMatchObject({
       displayName: 'Great Olm',
-      credits: { authors: [{ name: 'Gorzoid', github: 'Gorzoid' }] },
+      credits: { authors: [{ name: 'Gorzoid', github: 'Gorzoid' }, { name: 'Mango' }] },
       isWorkInProgress: true,
       loadsMapLocs: true,
       playerStart: [32, 38],
@@ -578,6 +582,37 @@ describe('encounter catalog invariants', () => {
     }
   });
 
+  it('keeps every unlisted entry registered and routed, but offered by no lobby statue or portal', () => {
+    for (const entry of ENCOUNTER_CATALOG.filter((candidate) => candidate.unlisted)) {
+      // Unlisting hides a shipped fight; withholding one is `registered: false`.
+      expect(entry.registered, `unlisted '${entry.kind}' is not registered`).toBe(true);
+      if (entry.slug !== null) expect(SLUG_TO_KIND.get(entry.slug), entry.slug).toBe(entry.kind);
+      for (const kind of [entry.kind, ...entry.variantKinds]) {
+        expect(encounterRegistry.hasKind(kind), kind).toBe(true);
+        expect(isEncounterListed(kind), kind).toBe(false);
+      }
+      for (const { kind } of entry.retiredKinds ?? []) expect(isEncounterListed(kind), kind).toBe(false);
+      // The lobby's statues and portals are hand-placed, so they are pinned here rather than filtered.
+      expect(
+        LOBBY_PORTALS.filter((portal) => baseEncounterKind(portal.encounterKind) === entry.kind),
+        `unlisted '${entry.kind}' has a lobby portal`,
+      ).toEqual([]);
+      expect(
+        Object.values(LOBBY_NPC_ENCOUNTERS).filter((card) => baseEncounterKind(card.encounterKind) === entry.kind),
+        `unlisted '${entry.kind}' has a lobby card`,
+      ).toEqual([]);
+    }
+  });
+
+  it('lists every kind of every other entry, and a kind the catalog does not know', () => {
+    for (const entry of ENCOUNTER_CATALOG.filter((candidate) => !candidate.unlisted)) {
+      for (const kind of [entry.kind, ...entry.variantKinds, ...(entry.retiredKinds ?? []).map(({ kind }) => kind)]) {
+        expect(isEncounterListed(kind), kind).toBe(true);
+      }
+    }
+    expect(isEncounterListed('unknown_kind')).toBe(true);
+  });
+
   it("matches the yama entry to YAMA_CONTRACTS' declared kinds exactly", () => {
     const entry = ENCOUNTER_CATALOG.find((candidate) => candidate.kind === 'yama_p3');
     const catalogKinds = [entry?.kind, ...(entry?.variantKinds ?? [])].sort();
@@ -965,6 +1000,48 @@ describe('core import boundary', () => {
     visit(join(srcDir, directory));
 
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('encounter listing ratchet', () => {
+  /**
+   * Every runtime module that enumerates the encounters, and why it may. A list a player chooses from
+   * must leave unlisted encounters out (`isEncounterListed`); a new enumeration fails here until it is
+   * reviewed for that and added.
+   */
+  const REVIEWED_ENUMERATIONS: Readonly<Record<string, string>> = {
+    'components/EncounterPicker.tsx': 'the picker rail (encounterRailDescriptors) leaves unlisted kinds out',
+    'components/trainingCourses.ts': 'training courses leave unlisted kinds out',
+    'core/encounters/encounterFactory.ts': 'defines getRegisteredKinds',
+    'encounters/catalog.ts': 'defines the catalog',
+    'encounters/modules.ts': 'defines the core manifest',
+    'encounters/presentationModules.ts': 'defines the presentation manifest',
+    'encounters/registry.ts': 'builds the registry from the manifest',
+    'encounters/routeQuery.ts': 'route query keys, not a list',
+    'encounters/slugs.ts': 'routes: an unlisted kind stays routable',
+    'harness/ui/UiHarnessApp.tsx': 'dev-only UI harness, never built for production',
+    'harness/ui/harnessControls.ts': 'dev-only UI harness, never built for production',
+    'hooks/useEncounterEquipment.ts': 'per-kind default presets, not a list',
+    'services/AssetPreloader.ts': 'preloads picker art, shows nothing',
+  };
+  const ENUMERATION =
+    /\bgetRegisteredKinds\s*\(|\b(?:ALL_ENCOUNTER_KINDS|ENCOUNTER_CORE_MODULES|ENCOUNTER_PRESENTATION_MODULES|ENCOUNTER_CATALOG|REGISTERED_CATALOG_KINDS)\b/;
+
+  it('enumerates encounters only in modules reviewed for unlisted encounters', () => {
+    const srcDir = resolve(process.cwd(), 'src');
+    const found: string[] = [];
+    const visit = (dir: string): void => {
+      for (const dirent of readdirSync(dir, { withFileTypes: true })) {
+        if (dirent.name === '__tests__' || dirent.name === 'test') continue;
+        const filePath = join(dir, dirent.name);
+        if (dirent.isDirectory()) visit(filePath);
+        else if (SOURCE_EXTENSIONS.some((extension) => dirent.name.endsWith(extension))) {
+          if (ENUMERATION.test(readFileSync(filePath, 'utf8'))) found.push(relative(srcDir, filePath));
+        }
+      }
+    };
+    visit(srcDir);
+    expect(found.sort()).toEqual(Object.keys(REVIEWED_ENUMERATIONS).sort());
   });
 });
 

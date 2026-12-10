@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { type ComponentProps, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EncounterRegistry } from '../../core/encounters/encounterFactory';
+import { isEncounterListed } from '../../encounters/catalog';
 import { ENCOUNTER_CORE_MODULES } from '../../encounters/modules';
 import { encounterRegistry } from '../../encounters/registry';
 import { YAMA_CONTRACTS } from '../../encounters/yamaP3/contracts';
@@ -27,6 +28,14 @@ vi.mock('../settingsReveal', () => ({
   revealSetting: vi.fn(() => ({ ok: true })),
   useSettingsRevealListener: vi.fn(),
 }));
+
+// A fixture kind the catalog treats as unlisted, so the search's filter stays covered whatever ships
+// unlisted today. Every other kind keeps the real answer.
+const UNLISTED_KIND = vi.hoisted(() => 'unlisted_fixture');
+vi.mock('../../encounters/catalog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../encounters/catalog')>();
+  return { ...actual, isEncounterListed: (kind: string) => kind !== UNLISTED_KIND && actual.isEncounterListed(kind) };
+});
 
 // The real encounters' picker data, so the words the quick search indexes are the shipped ones.
 const SOURCES = [
@@ -67,7 +76,7 @@ describe('encounter entries', () => {
     const ids = new Set(encounterSearchEntries(encounterSearchSources(encounterRegistry)).map((entry) => entry.id));
     const expected: string[] = [];
     for (const { kind, descriptor } of ENCOUNTER_CORE_MODULES) {
-      if (kind === 'lobby') continue;
+      if (kind === 'lobby' || !isEncounterListed(kind)) continue;
       expected.push(`encounter.${kind}`);
       for (const variant of descriptor.variants ?? []) {
         // The base row is the encounter itself; a contract not yet playable is a "Soon" row.
@@ -76,8 +85,24 @@ describe('encounter entries', () => {
     }
     expect(expected.length).toBeGreaterThanOrEqual(3);
     expect(expected.filter((id) => !ids.has(id))).toEqual([]);
-    // Nothing else: no lobby, no stale or hand-added encounter rows.
+    // Nothing else: no lobby, no unlisted encounter, no stale or hand-added encounter rows.
     expect([...ids].filter((id) => !expected.includes(id))).toEqual([]);
+  });
+
+  it('never offers an unlisted encounter', () => {
+    const registry = new EncounterRegistry();
+    for (const kind of ['listed_fixture', UNLISTED_KIND]) {
+      registry.register(kind, () => ({}) as never, {
+        kind,
+        displayName: kind,
+        description: 'A fixture encounter',
+        mapSquare: { x: 1, y: 1 },
+        playerStart: [1, 1],
+      });
+    }
+    expect(encounterSearchEntries(encounterSearchSources(registry)).map((entry) => entry.id)).toEqual([
+      'encounter.listed_fixture',
+    ]);
   });
 
   it('finds the Inferno as one encounter, TzKal-Zuk included', () => {

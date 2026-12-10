@@ -7,6 +7,7 @@ import type {
   EncounterRegistry,
 } from '../core/encounters/encounterFactory';
 import type { EncounterVariant } from '../core/encounters/types';
+import { isEncounterListed } from '../encounters/catalog';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { ReportIssues } from './CommunityLinks';
 import { EncounterCredits } from './EncounterCredits';
@@ -71,6 +72,18 @@ interface BossCard {
 
 const LOBBY_KIND = 'lobby';
 
+/**
+ * The fights the rail offers, in registry order; the quick search indexes the same list. The lobby
+ * is the "Return to Lobby" footer link instead, and an unlisted encounter (`catalog.ts`) is reached
+ * by its URL only.
+ */
+export function encounterRailDescriptors(registry: EncounterRegistry): EncounterDescriptor[] {
+  return registry
+    .getRegisteredKinds()
+    .map((kind) => registry.getDescriptor(kind))
+    .filter((desc): desc is EncounterDescriptor => !!desc && desc.kind !== LOBBY_KIND && isEncounterListed(desc.kind));
+}
+
 /** Neutral glyph for contracts that grant no reward (e.g. "No Contract"). */
 function RewardGlyph() {
   return (
@@ -123,17 +136,10 @@ export function EncounterPicker({
 
   useEscapeLayer(ESC_PRIORITY.ENCOUNTER_PICKER, isOpen, onClose);
 
-  // The lobby is excluded here and surfaced as the picker's "Return to Lobby" footer
-  // link instead.
   // An encounter group's stages fold into one card, where the first of them would sit.
   const bosses = useMemo<BossCard[]>(() => {
     const cards: BossCard[] = [];
-    const descriptors = encounterRegistry
-      .getRegisteredKinds()
-      .map((kind) => encounterRegistry.getDescriptor(kind))
-      .filter((desc): desc is EncounterDescriptor => !!desc)
-      .filter((desc) => desc.kind !== LOBBY_KIND);
-    for (const desc of descriptors) {
+    for (const desc of encounterRailDescriptors(encounterRegistry)) {
       const presentation = encounterPresentationModuleForKind(desc.kind)?.presentation ?? {};
       const variants = desc.variants ?? [];
       cards.push({

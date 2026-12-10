@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { EncounterDescriptor, EncounterRegistry } from '../core/encounters/encounterFactory';
+import type { EncounterRegistry } from '../core/encounters/encounterFactory';
 import { isAppShortcut } from '../hooks/useAppHotkeys';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { useIsTouchOnly } from '../hooks/useIsTouchOnly';
@@ -13,6 +13,7 @@ import { SETTINGS_SEARCH_ENTRIES } from '../settingsSearch/entries';
 import { search, suggest } from '../settingsSearch/match';
 import type { SearchEntry, SearchLayout, SearchResult } from '../settingsSearch/types';
 import { TUTORIAL_QUICK_SEARCH_OPENED_EVENT } from '../tutorial/events';
+import { encounterRailDescriptors } from './EncounterPicker';
 import { encounterPresentationModuleForKind } from './encounterPickerMeta';
 import {
   ChevronGlyph,
@@ -59,8 +60,6 @@ export interface EncounterSelection {
  */
 const ENCOUNTER_LEAD = 6;
 
-const LOBBY_KIND = 'lobby';
-
 export function quickSearchType(entry: QuickSearchEntry): QuickSearchType {
   if (entry.kind === 'encounter') return 'Encounter';
   // The game panel holds the keybind editor and the Audio page: only the first is a keybind.
@@ -68,14 +67,10 @@ export function quickSearchType(entry: QuickSearchEntry): QuickSearchType {
   return entry.panel === 'plugins' ? 'Plugin' : 'Setting';
 }
 
-/** The picker's rail, as the quick search indexes it: every registered fight but the lobby. */
+/** The picker's rail, as the quick search indexes it. */
 export function encounterSearchSources(registry: EncounterRegistry): EncounterSearchSource[] {
   const sources: EncounterSearchSource[] = [];
-  const descriptors = registry
-    .getRegisteredKinds()
-    .map((kind) => registry.getDescriptor(kind))
-    .filter((desc): desc is EncounterDescriptor => !!desc && desc.kind !== LOBBY_KIND);
-  for (const desc of descriptors) {
+  for (const desc of encounterRailDescriptors(registry)) {
     const presentation = encounterPresentationModuleForKind(desc.kind)?.presentation ?? {};
     sources.push({
       kind: desc.kind,

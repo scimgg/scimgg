@@ -6,6 +6,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { type EncounterCredits, EncounterRegistry } from '../../core/encounters/encounterFactory';
 import { EncounterPicker } from '../EncounterPicker';
 
+// A fixture kind the catalog treats as unlisted, so the rail's filter stays covered whatever ships
+// unlisted today. Every other kind keeps the real answer.
+const UNLISTED_KIND = vi.hoisted(() => 'unlisted_fixture');
+vi.mock('../../encounters/catalog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../encounters/catalog')>();
+  return { ...actual, isEncounterListed: (kind: string) => kind !== UNLISTED_KIND && actual.isEncounterListed(kind) };
+});
+
 // Use fixture presentation data so this test verifies the picker's RENDERING
 // behavior independent of which encounters have actually shipped.
 vi.mock('../encounterPickerMeta', () => {
@@ -339,6 +347,27 @@ describe('EncounterPicker', () => {
   it('falls back when the current encounter is not a selectable rail entry', () => {
     renderPicker({ currentEncounterKind: 'lobby' });
     expect(within(rail()).getByText('Yama').closest('.picker-boss')).toHaveClass('active');
+  });
+
+  it('never lists an unlisted encounter, and falls back while the player is in one', () => {
+    const registry = createRegistry();
+    registry.register(UNLISTED_KIND, () => ({}) as never, {
+      kind: UNLISTED_KIND,
+      displayName: 'Unlisted Fight',
+      description: 'Reached by its URL only',
+      mapSquare: { x: 1, y: 1 },
+      playerStart: [1, 1],
+    });
+    // Its route open, a quick search naming it anyway, or a search for its name: none shows it.
+    renderPicker({
+      encounterRegistry: registry,
+      currentEncounterKind: UNLISTED_KIND,
+      initialSelection: { kind: UNLISTED_KIND },
+    });
+    expect(screen.queryByText('Unlisted Fight')).toBeNull();
+    expect(within(rail()).getByText('Yama').closest('.picker-boss')).toHaveClass('active');
+    fireEvent.change(screen.getByPlaceholderText('Search encounters...'), { target: { value: 'unlisted' } });
+    expect(within(rail()).queryAllByRole('button')).toEqual([]);
   });
 
   it('selects the parent boss when the current encounter is a contract variant', () => {

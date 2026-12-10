@@ -110,6 +110,11 @@ Every other declaration is a checked projection of the catalog:
   `src/core` keeps only the `EncounterRegistry` class and never imports a concrete encounter.
 - [`slugs.ts`](../../src/encounters/slugs.ts) derives routes; `registered: false` withholds an entry
   from routing.
+- `unlisted: true` on a catalog entry keeps a registered encounter that is not ready for release
+  reachable by its URL only: its route, replays, saved setups and loadouts work, but
+  `isEncounterListed` leaves it out of the encounter picker, the quick search and the training
+  courses, and `encounterModules.test.ts` keeps it off the lobby's statues and portals. Releasing it
+  is deleting the key.
 
 [`encounterModules.test.ts`](../../src/encounters/__tests__/encounterModules.test.ts) pins catalog,
 registry, presentation, slug and lobby agreement, opening cameras, and an
