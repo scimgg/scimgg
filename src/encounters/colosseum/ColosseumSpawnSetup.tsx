@@ -32,6 +32,9 @@ import {
 import { SOL_WAVE } from './waves/waveTable';
 import './ColosseumSpawnSetup.css';
 
+/** The Colosseum map's view turn, remembered apart from the Inferno's. */
+export const COLOSSEUM_MAP_ROTATION_SETTING = 'colosseum-layout-map-rotation';
+
 /** The waves floor and its edge (x 16-48, y 18-51), the plane the map draws. */
 const FLOOR = colosseumWaveFloorTiles();
 const FLOOR_TILES = [...FLOOR].map((key) => key.split(',').map(Number) as Coordinate);
@@ -212,6 +215,7 @@ export function ColosseumSpawnSetup({ config, onChange, surface, onStart }: Colo
     <SpawnLayoutMap
       key={startWave}
       bounds={BOUNDS}
+      rotationSetting={COLOSSEUM_MAP_ROTATION_SETTING}
       terrain={floorTerrain}
       spots={SPOTS}
       spotSize={SPOT_SIZE}

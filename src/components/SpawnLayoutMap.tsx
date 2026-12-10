@@ -1,15 +1,55 @@
 import type React from 'react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useEscapeLayer } from '../hooks/useEscapeLayer';
+import { RESET_BUTTON } from '../resourcePack';
 import type { Coordinate } from '../types/simulation';
-import { fitSpawnMapTileSize, type SpawnMapBounds, type SpawnMapBox, spawnMapTileBox } from './spawnMapGeometry';
+import { loadSetting, saveSetting } from '../util/storage';
+import { PixelSprite } from './PixelSprite';
+import {
+  fitSpawnMapTileSize,
+  type SpawnMapBounds,
+  type SpawnMapBox,
+  type SpawnMapRotation,
+  spawnMapLayerTransform,
+  spawnMapPlaneTiles,
+  spawnMapRotation,
+  spawnMapTileAt,
+  spawnMapTileBox,
+} from './spawnMapGeometry';
+import { HoverHintButton } from './ui/HoverHintControl';
 import './SpawnLayoutMap.css';
 
-export type { SpawnMapBounds } from './spawnMapGeometry';
+export type { SpawnMapBounds, SpawnMapRotation } from './spawnMapGeometry';
 
 /** A footprint's box on the plane, from its southwest tile. */
 export type SpawnMapTileBox = (position: Readonly<Coordinate>, size: number, height?: number) => SpawnMapBox;
+
+/**
+ * The view turn each encounter's map remembers, by setting key. Every map open on the same key
+ * (the setup rail's and a retained layout tool's) follows one change.
+ */
+const rotationListeners = new Set<() => void>();
+function subscribeRotation(listener: () => void) {
+  rotationListeners.add(listener);
+  return () => rotationListeners.delete(listener);
+}
+function useSpawnMapRotation(settingKey: string) {
+  const rotation = useSyncExternalStore(
+    subscribeRotation,
+    () => spawnMapRotation(loadSetting(settingKey)),
+    () => 0 as SpawnMapRotation,
+  );
+  const turn = (quarterTurns: 1 | -1) => {
+    // From the stored turn, not this render's: two presses before a re-render are two turns.
+    const current = spawnMapRotation(loadSetting(settingKey));
+    saveSetting(settingKey, (current + quarterTurns * 90 + 360) % 360);
+    for (const listener of rotationListeners) listener();
+  };
+  return [rotation, turn] as const;
+}
+
+const NORTH_ON: Readonly<Record<SpawnMapRotation, string>> = { 0: 'up', 90: 'right', 180: 'down', 270: 'left' };
 
 /** Drawn boxes win over expanded targets. In overlapping touch margins, choose the nearest box. */
 export function nearestMapTarget(
@@ -74,6 +114,8 @@ export interface SpawnLayoutMapProps<K extends string> {
   readonly flaggedSpots?: ReadonlyMap<number, string>;
   readonly actions?: React.ReactNode;
   readonly caption?: React.ReactNode;
+  /** The setting that remembers this encounter's map turn, so each encounter keeps its own. */
+  readonly rotationSetting: string;
 }
 
 /**
@@ -81,6 +123,10 @@ export interface SpawnLayoutMapProps<K extends string> {
  * place/replace/remove (`kinds`, armed from the progress chips or picked per spot), pressable
  * obstacles toggle, and bare floor sets the start. The encounter supplies the plane, spots,
  * obstacles and terrain; the map owns the interaction.
+ *
+ * The map turns in quarter turns (`rotationSetting`), as a view only: the terrain layer turns whole,
+ * every footprint is projected onto the turned plane, and labels stay upright. Positions in and out
+ * are always the encounter's own tiles.
  */
 export function SpawnLayoutMap<K extends string>({
   bounds,
@@ -100,9 +146,10 @@ export function SpawnLayoutMap<K extends string>({
   flaggedSpots,
   actions,
   caption,
+  rotationSetting,
 }: SpawnLayoutMapProps<K>) {
-  const mapWidth = bounds.maxX - bounds.minX + 1;
-  const mapHeight = bounds.maxY - bounds.minY + 1;
+  const [rotation, turn] = useSpawnMapRotation(rotationSetting);
+  const { columns, rows } = spawnMapPlaneTiles(bounds, rotation);
   const [picker, setPicker] = useState<{ index: number; left: number; top: number } | null>(null);
   const [armedKind, setArmedKind] = useState<K | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -115,12 +162,14 @@ export function SpawnLayoutMap<K extends string>({
     const fit = { minX, maxX, minY, maxY };
     const measure = () => {
       if (!map.clientWidth || !map.clientHeight) return;
-      const tileSize = fitSpawnMapTileSize(fit, map.clientWidth, map.clientHeight);
+      const frameSide = Math.min(map.clientWidth, map.clientHeight);
+      const tileSize = fitSpawnMapTileSize(fit, frameSide, frameSide);
+      const planeTiles = spawnMapPlaneTiles(fit, rotation);
       const rect = map.getBoundingClientRect();
       // Bias toward the leading edge: a half-pixel centered host must not gain a
       // trailing overflow pixel when the integer plane exactly fills its width.
-      const left = Math.floor(rect.left + (map.clientWidth - (maxX - minX + 1) * tileSize) / 2) - rect.left;
-      const top = Math.floor(rect.top + (map.clientHeight - (maxY - minY + 1) * tileSize) / 2) - rect.top;
+      const left = Math.floor(rect.left + (map.clientWidth - planeTiles.columns * tileSize) / 2) - rect.left;
+      const top = Math.floor(rect.top + (map.clientHeight - planeTiles.rows * tileSize) / 2) - rect.top;
       setPlane((old) =>
         old.tileSize === tileSize && old.left === left && old.top === top ? old : { tileSize, left, top },
       );
@@ -129,9 +178,13 @@ export function SpawnLayoutMap<K extends string>({
     const observer = new ResizeObserver(measure);
     observer.observe(map);
     return () => observer.disconnect();
-  }, [minX, maxX, minY, maxY]);
-  const tileBox: SpawnMapTileBox = (position, size, height = size) =>
+  }, [minX, maxX, minY, maxY, rotation]);
+  // The terrain draws on a north-up layer that turns whole; everything else is projected turned.
+  const northUpBox: SpawnMapTileBox = (position, size, height = size) =>
     spawnMapTileBox(bounds, position, size, plane.tileSize, height);
+  const tileBox: SpawnMapTileBox = (position, size, height = size) =>
+    spawnMapTileBox(bounds, position, size, plane.tileSize, height, rotation);
+  const playerBox = tileBox(playerTile, 1);
   useEscapeLayer(1400, picker !== null, () => setPicker(null));
   useEffect(() => {
     if (!picker) return;
@@ -217,14 +270,40 @@ export function SpawnLayoutMap<K extends string>({
         })}
       </fieldset>
       <div className="spawn-map-frame">
-        <div className="spawn-map__tools">{actions}</div>
+        <div className="spawn-map__tools">
+          {actions}
+          <fieldset className="spawn-map__view" aria-label="Rotate map">
+            <span aria-hidden="true">Rotate</span>
+            {(['left', 'right'] as const).map((direction) => (
+              <HoverHintButton
+                key={direction}
+                type="button"
+                tabIndex={-1}
+                className="osrs-btn spawn-map__turn"
+                aria-label={`Rotate map ${direction}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => turn(direction === 'left' ? -1 : 1)}
+              >
+                <PixelSprite
+                  src={RESET_BUTTON.enabled}
+                  width={15}
+                  height={14}
+                  // Rail and workbench are unscaled chrome, even when the mobile game panel opened the portal.
+                  scale={1}
+                  flipX={direction === 'right'}
+                  alt=""
+                  aria-hidden="true"
+                />
+              </HoverHintButton>
+            ))}
+          </fieldset>
+        </div>
         {caption}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: pointer/touch map; game hotkeys must not become keyboard navigation. */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: project keyboard policy, floor picking uses pointer/touch only. */}
         <div
           ref={mapRef}
           className="spawn-map"
-          style={{ aspectRatio: `${mapWidth} / ${mapHeight}` }}
           data-testid="arena-map"
           onClick={(event) => {
             const box = planeRef.current!.getBoundingClientRect();
@@ -256,10 +335,14 @@ export function SpawnLayoutMap<K extends string>({
               return;
             }
             if (!inside || !startMovable) return;
-            onStartChange([
-              minX + Math.floor(((event.clientX - box.left) / box.width) * mapWidth),
-              maxY - Math.floor(((event.clientY - box.top) / box.height) * mapHeight),
-            ]);
+            onStartChange(
+              spawnMapTileAt(
+                bounds,
+                rotation,
+                (event.clientX - box.left) / box.width,
+                (event.clientY - box.top) / box.height,
+              ),
+            );
           }}
         >
           <div
@@ -267,32 +350,50 @@ export function SpawnLayoutMap<K extends string>({
             className="spawn-map__plane"
             data-compact={plane.tileSize <= 9}
             data-tile-size={plane.tileSize}
+            data-rotation={rotation}
             style={{
               left: plane.left,
               top: plane.top,
-              width: mapWidth * plane.tileSize,
-              height: mapHeight * plane.tileSize,
+              width: columns * plane.tileSize,
+              height: rows * plane.tileSize,
             }}
           >
-            {terrain(tileBox)}
+            <div
+              className="spawn-map__terrain-layer"
+              style={{
+                width: (maxX - minX + 1) * plane.tileSize,
+                height: (maxY - minY + 1) * plane.tileSize,
+                transform: spawnMapLayerTransform(bounds, rotation, plane.tileSize),
+              }}
+            >
+              {terrain(northUpBox)}
+            </div>
             {kinds.length > 0 &&
               spots.map(({ name, position }, index) => {
                 const kind = slots[index];
                 const size = kind ? kindSize(kind) : spotSize;
                 const note = flaggedSpots?.get(index);
+                const spotBox = tileBox(position, spotSize);
+                // A smaller monster keeps to the spot's southwest corner, wherever the turn puts it.
+                const npcBox = tileBox(position, size);
                 return (
                   <span
                     key={name}
                     className={`spawn-map__spot${size < spotSize ? ' has-small-npc' : ''}${note ? ' is-flagged' : ''}`}
                     data-spawn-hit={index}
-                    style={tileBox(position, spotSize)}
+                    style={spotBox}
                   >
                     <button
                       type="button"
                       tabIndex={-1}
                       data-spawn-slot={index}
                       className={`spawn-map__slot${kind ? ` is-filled spawn-kind--${kind}` : ''}${size < spotSize ? ' is-small' : ''}`}
-                      style={{ left: 0, bottom: 0, width: size * plane.tileSize, height: size * plane.tileSize }}
+                      style={{
+                        left: npcBox.left - spotBox.left,
+                        top: npcBox.top - spotBox.top,
+                        width: npcBox.width,
+                        height: npcBox.height,
+                      }}
                       aria-label={`${name}: ${kind ? kindLabel(kind) : 'empty spawn'}${note ? `, ${note}` : ''}`}
                       aria-expanded={picker?.index === index}
                       onMouseDown={(event) => event.preventDefault()}
@@ -332,13 +433,24 @@ export function SpawnLayoutMap<K extends string>({
             )}
             <span
               className="spawn-map__player"
-              style={tileBox(playerTile, 1)}
+              style={playerBox}
               role="img"
               aria-label={`Your start: ${playerTile[0]}, ${playerTile[1]}${startMovable ? '. Tap floor to move.' : ' (fixed)'}`}
             >
-              <span className={`spawn-map__player-label${playerTile[1] >= maxY - 3 ? ' is-below' : ''}`}>You</span>
+              {/* Above the start, unless that is within the plane's top rows. */}
+              <span className={`spawn-map__player-label${playerBox.top <= 3 * plane.tileSize ? ' is-below' : ''}`}>
+                You
+              </span>
             </span>
           </div>
+          <span
+            className="spawn-map__north"
+            data-edge={NORTH_ON[rotation]}
+            role="img"
+            aria-label={`North is ${NORTH_ON[rotation]}`}
+          >
+            N
+          </span>
         </div>
         {picker &&
           createPortal(

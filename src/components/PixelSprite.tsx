@@ -19,6 +19,8 @@ export type { SpriteSourceRect } from '../util/pixelSprite';
 export type PixelSpriteProps = Omit<CanvasHTMLAttributes<HTMLCanvasElement>, 'width' | 'height'> & {
   src: string;
   alt?: string;
+  /** Mirror the pixels when painting, without a composited CSS transform on the canvas. */
+  flipX?: boolean;
   scale?: number;
   /**
    * Layout size in CSS px, as the `width`/`height` attributes meant on the `<img>` this
@@ -55,7 +57,7 @@ export type PixelSpriteProps = Omit<CanvasHTMLAttributes<HTMLCanvasElement>, 'wi
  * in a device-resolution bitmap can never change layout.
  */
 export const PixelSprite = forwardRef<HTMLCanvasElement, PixelSpriteProps>(
-  ({ src, alt = '', style, scale, width, height, sourceRect, ...props }, ref) => {
+  ({ src, alt = '', flipX = false, style, scale, width, height, sourceRect, ...props }, ref) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     useImperativeHandle(ref, () => canvasRef.current as HTMLCanvasElement);
 
@@ -105,21 +107,23 @@ export const PixelSprite = forwardRef<HTMLCanvasElement, PixelSpriteProps>(
       ctx.clearRect(0, 0, deviceW, deviceH);
 
       ctx.imageSmoothingEnabled = false;
+      if (flipX) {
+        ctx.save();
+        ctx.setTransform(-1, 0, 0, 1, deviceW, 0);
+      }
       if (!sourceRect) {
         ctx.drawImage(getResampled(src, image, deviceW, deviceH), 0, 0);
-        return;
+      } else {
+        const region = getResampledRegion(src, image, {
+          sourceRect,
+          target: { width: deviceW, height: deviceH },
+        });
+        if (region) ctx.drawImage(region, 0, 0);
+        else
+          ctx.drawImage(image, sourceRect.x, sourceRect.y, sourceRect.width, sourceRect.height, 0, 0, deviceW, deviceH);
       }
-
-      const region = getResampledRegion(src, image, {
-        sourceRect,
-        target: { width: deviceW, height: deviceH },
-      });
-      if (region) {
-        ctx.drawImage(region, 0, 0);
-        return;
-      }
-      ctx.drawImage(image, sourceRect.x, sourceRect.y, sourceRect.width, sourceRect.height, 0, 0, deviceW, deviceH);
-    }, [image, src, deviceW, deviceH, sourceRect]);
+      if (flipX) ctx.restore();
+    }, [image, src, deviceW, deviceH, sourceRect, flipX]);
 
     // Layout effect, so the bitmap is on the canvas in the same frame the element appears —
     // there is no intermediate state where the sprite is missing or the wrong size.
