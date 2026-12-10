@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BLOWPIPE_DART_IDS } from '../blowpipeDarts';
 import { EQUIPMENT_COMBAT_FAMILIES } from '../equipmentCombatFamilies';
 import { isVerifiedEquipmentPiece } from '../equipmentSupport';
 import { getWeaponCombatVisuals } from '../weaponCombatVisuals';
@@ -124,18 +125,44 @@ describe('packet-backed weapon visuals', () => {
     expect(visuals).toEqual(getWeaponCombatVisuals(25867));
   });
 
-  it.each([
-    [806, 226],
-    [11230, 1122],
-    [25849, 1936],
-  ])('uses actual dart %i in the Blazing blowpipe', (ammoId, projectileId) => {
-    const visuals = getWeaponCombatVisuals(28688, ammoId);
+  // Each loadable dart fires its own hand-thrown projectile (generated rows) from either blowpipe.
+  const BLOWPIPE_DART_PROJECTILES: Readonly<Record<number, number>> = {
+    806: 226,
+    807: 227,
+    808: 228,
+    3093: 32,
+    809: 229,
+    810: 230,
+    811: 231,
+    25849: 1936,
+    11230: 1122,
+  };
+  const BLOWPIPES = [
+    { weaponId: 12926, attackAnimation: 5061, specialProjectileId: 1043 },
+    { weaponId: 28688, attackAnimation: 10656, specialProjectileId: 2599 },
+  ] as const;
 
-    expect(visuals).toMatchObject({
-      attackAnimation: 10656,
-      projectileId,
+  it('maps every loadable blowpipe dart to a projectile', () => {
+    expect(Object.keys(BLOWPIPE_DART_PROJECTILES).map(Number).sort()).toEqual([...BLOWPIPE_DART_IDS].sort());
+  });
+
+  it.each(
+    BLOWPIPES.flatMap((blowpipe) => BLOWPIPE_DART_IDS.map((ammoId) => ({ ...blowpipe, ammoId }))),
+  )('fires dart $ammoId from blowpipe $weaponId, and its special', ({
+    weaponId,
+    attackAnimation,
+    specialProjectileId,
+    ammoId,
+  }) => {
+    expect(getWeaponCombatVisuals(weaponId, ammoId)).toMatchObject({
+      attackAnimation,
+      projectileId: BLOWPIPE_DART_PROJECTILES[ammoId],
       projectileStartHeight: 142,
       projectileEndHeight: 146,
+    });
+    expect(getWeaponCombatVisuals(weaponId, ammoId, true)).toMatchObject({
+      attackAnimation,
+      projectileId: specialProjectileId,
     });
   });
 });

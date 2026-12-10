@@ -7,6 +7,7 @@ import {
   createEmptyCombatSupplies,
   type EncounterLoadout,
   normalizeCombatSupplies,
+  withBlowpipeDart,
 } from '../types/encounterLoadout';
 import type { Inventory, InventorySlot } from '../types/inventory';
 import { createEmptyInventory, INVENTORY_SIZE } from '../types/inventory';
@@ -79,11 +80,11 @@ export function getDefaultLoadout(encounterKind: string, presetKey?: string): En
 export function normalizeEncounterLoadout(raw: unknown): EncounterLoadout {
   const parsed = recordSchema.safeParse(raw);
   const value = parsed.success ? parsed.data : {};
-  return {
+  return withBlowpipeDart({
     equipment: normalizeEquipment(value.equipment),
     inventory: normalizeInventory(value.inventory),
     supplies: normalizeCombatSupplies(value.supplies),
-  };
+  });
 }
 
 export function normalizeLoadoutMap(rawMap: unknown): NormalizedLoadoutMap {

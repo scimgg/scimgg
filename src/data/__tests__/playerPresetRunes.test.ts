@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { canCastSpell, hasRune, type RuneSourceContext } from '../../core/combat/runeAvailability';
+import { createEmptyCombatSupplies, withBlowpipeDart } from '../../types/encounterLoadout';
+import { isBlowpipeDart } from '../blowpipeDarts';
 import { EQUIPMENT_PRESETS } from '../playerPresets';
 import { COMBINATION_RUNE, RUNE } from '../spellRunes';
 
@@ -53,6 +55,25 @@ describe('rune pouch contents', () => {
 
   it.each(PRESETS_WITHOUT_POUCH)('$encounter/$key declares no rune pouch it does not carry', ({ preset }) => {
     expect(preset.supplies?.runePouch ?? null).toBeNull();
+  });
+});
+
+/**
+ * The engine silently fires dragon darts for a blowpipe dart it cannot load, so a mistyped id here
+ * would quietly change the set's damage rather than fail. A set carrying a blowpipe also names its
+ * dart, as every saved loadout does (`withBlowpipeDart`): otherwise wearing it would save a dart the
+ * set lacks, and the set would read as edited.
+ */
+describe('blowpipe darts', () => {
+  it.each(ALL_PRESETS)('$encounter/$key loads its blowpipe with a loadable dart, or none', ({ preset }) => {
+    const dart = preset.supplies?.blowpipe ?? null;
+    expect(dart === null || isBlowpipeDart(dart.id)).toBe(true);
+    const loadout = {
+      equipment: preset.equipment,
+      inventory: preset.inventory,
+      supplies: preset.supplies ?? createEmptyCombatSupplies(),
+    };
+    expect(withBlowpipeDart(loadout)).toBe(loadout);
   });
 });
 

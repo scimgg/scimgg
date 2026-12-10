@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import type { EncounterLoadout } from '../types/encounterLoadout';
-import { createEmptyCombatSupplies, type RunePouch, type SupplyItem } from '../types/encounterLoadout';
+import {
+  createEmptyCombatSupplies,
+  type RunePouch,
+  type SupplyItem,
+  withBlowpipeDart,
+} from '../types/encounterLoadout';
 import type { Inventory, StackableLookup } from '../types/inventory';
 import { createEmptyInventory, isStackableItem } from '../types/inventory';
 import type { SpellbookType } from '../types/spellbook';
@@ -211,7 +216,8 @@ export function importInventorySetup(input: string): InventorySetupImportResult 
     name: parsed.data.setup.name,
     unsupportedEquipmentIds,
     verificationIssues: [...issuesById.values()],
-    loadout: {
+    // No field read here holds a blowpipe's darts, so an imported blowpipe is loaded with the default.
+    loadout: withBlowpipeDart({
       equipment,
       inventory: toInventory(parsed.data.setup.inv),
       supplies: {
@@ -221,7 +227,7 @@ export function importInventorySetup(input: string): InventorySetupImportResult 
         runePouch,
         spellbook,
       },
-    },
+    }),
   };
 }
 

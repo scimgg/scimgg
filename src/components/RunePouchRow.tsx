@@ -3,7 +3,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { findSupportedRune, RUNE_GROUPS, type RuneCatalogItem } from '../data/runePouch';
 import { getItemSpriteUrl } from '../services/ItemSpriteService';
 import type { RunePouch, SupplyItem } from '../types/encounterLoadout';
-import { LoadoutUnverifiedBadge, LoadoutUnverifiedTooltipTrigger } from './LoadoutUnverifiedBadge';
+import { describeLoadoutItem, LoadoutItemCard } from './LoadoutItemCard';
+import { LoadoutUnverifiedBadge } from './LoadoutUnverifiedBadge';
 import { PixelSprite } from './PixelSprite';
 import './RunePouchRow.css';
 
@@ -194,7 +195,11 @@ export const RunePouchRow: React.FC<RunePouchRowProps> = ({ runePouch, openSlotI
             const rune = runePouch.slots[index] ?? null;
             const face = runeFace(rune);
             const slotOpen = openSlotIndex === index;
-            const label = `Rune pouch slot ${index + 1}: ${face.name}`;
+            const description = describeLoadoutItem({
+              id: rune?.id,
+              name: face.name,
+              verified: face.unsupported ? undefined : true,
+            });
             const className = [
               'inventory-slot',
               'rune-pouch-slot',
@@ -215,13 +220,13 @@ export const RunePouchRow: React.FC<RunePouchRowProps> = ({ runePouch, openSlotI
             );
 
             return (
-              <LoadoutUnverifiedTooltipTrigger key={slotKey} active={face.unsupported} itemName={face.name}>
+              <LoadoutItemCard key={slotKey} item={description} cell>
                 <button
                   type="button"
                   className={className}
                   aria-expanded={slotOpen}
                   aria-controls={trayId}
-                  aria-label={label}
+                  aria-label={`Rune pouch slot ${index + 1}: ${description.label}`}
                   onClick={() => {
                     setCursor(null);
                     onSelectSlot(slotOpen ? null : index);
@@ -229,7 +234,7 @@ export const RunePouchRow: React.FC<RunePouchRowProps> = ({ runePouch, openSlotI
                 >
                   {face.unsupported ? <LoadoutUnverifiedBadge>{sprite}</LoadoutUnverifiedBadge> : sprite}
                 </button>
-              </LoadoutUnverifiedTooltipTrigger>
+              </LoadoutItemCard>
             );
           })}
         </div>

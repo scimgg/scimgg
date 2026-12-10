@@ -171,7 +171,7 @@ describe('Sol Heredit loadouts', () => {
     // Ironman tier: no blood fury (irons are "limited on blood shards"), no late-game fang, and no
     // zenyte jewellery (98 Crafting): the worn Amulet of glory serves every style.
     for (const lateGame of [24780, 26219, 19547, 19553, 19544, 19550, 29804]) expect(ids).not.toContain(lateGame);
-    expect(preset.supplies?.blowpipe).toEqual({ id: 25849 });
+    expect(preset.supplies?.blowpipe).toEqual({ id: 11230 });
     expect(preset.supplies?.equippedAmmo).toEqual({ id: 22945 });
   });
 

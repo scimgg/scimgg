@@ -1,3 +1,4 @@
+import { resolveBlowpipeDartId } from '../../data/blowpipeDarts';
 import { getEquipmentCombatBaseId } from '../../data/equipmentCombatFamilies';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
 import type { CombatSupplies, SupplyItem } from '../../types/encounterLoadout';
@@ -9,7 +10,6 @@ import { checkSpellCast } from './runeAvailability';
 const ECLIPSE_ATLATL_ID = 29000;
 const ATLATL_DART_ID = 28991;
 const TOXIC_BLOWPIPE_ID = 12926;
-const DRAGON_DART_ID = 11230;
 
 export type AttackResourceSource = 'equipped' | 'quiver' | 'blowpipe' | 'none';
 
@@ -77,8 +77,9 @@ export function resolveAttackResources(context: AttackResourceContext): Resolved
         ? { kind: 'ammo', source: 'equipped', ammoId: ATLATL_DART_ID }
         : { kind: 'unavailable', source: 'none' };
     case TOXIC_BLOWPIPE_ID:
-      // The blowpipe is modeled as permanently charged and loaded with infinite dragon darts.
-      return { kind: 'ammo', source: 'blowpipe', ammoId: DRAGON_DART_ID };
+      // The blowpipe (and its blazing variant) is modeled as permanently charged and loaded with
+      // infinite darts of the loadout's chosen type; a missing or unloadable dart means dragon darts.
+      return { kind: 'ammo', source: 'blowpipe', ammoId: resolveBlowpipeDartId(context.supplies.blowpipe?.id) };
     default: {
       const weaponId = context.weaponId;
       if (weaponId !== undefined && isCompatible(weaponId, context.supplies.equippedAmmo)) {

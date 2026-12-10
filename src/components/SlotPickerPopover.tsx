@@ -1,15 +1,20 @@
 import type React from 'react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { isBlowpipe } from '../data/blowpipeDarts';
 import type { InventoryItemCategory } from '../data/inventoryItemCatalog';
+import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { getItemSpriteUrl } from '../services/ItemSpriteService';
 import { loadSetting, saveSetting } from '../util/storage';
 import { getGameViewportBounds, type ViewportBounds } from '../util/viewportBounds';
 import './SlotPickerPopover.css';
+import { BlowpipeDartBadge, BlowpipeDartChoices, type BlowpipeDartEditor, dartName } from './BlowpipeDarts';
+import { describeLoadoutItem, LoadoutItemCard } from './LoadoutItemCard';
 import { LoadoutNoticeMark, verifiedItemNotes } from './LoadoutUnverifiedBadge';
 import { PixelSprite } from './PixelSprite';
 import { type LayerSprite, PixelSpriteLayer } from './PixelSpriteLayer';
 import { PanelContentScaleProvider } from './panelContentScale';
+import { DisclosureChevron } from './ui/DisclosureChevron';
 import { InfoHint } from './ui/InfoHint';
 import { sheet } from './ui/mobileSheet';
 import { OsrsCheckbox } from './ui/OsrsCheckbox';
@@ -267,7 +272,7 @@ interface SlotCandidate {
   readonly itemId: number;
   /** In the catalog, but the simulator does not run it correctly. Marked, still choosable. */
   readonly unverified?: boolean;
-  /** A verified item's gray note, e.g. "Special attack unavailable." or "Always uses dragon darts." */
+  /** A verified item's gray note, e.g. "Special attack unavailable." */
   readonly notes?: readonly string[];
 }
 
@@ -283,6 +288,10 @@ export interface SlotPickerPopoverProps {
   readonly catalog: readonly SlotPickerItem[];
   /** Current contents, shown separately from the results. */
   readonly currentItemId: number | undefined;
+  /** Weapon and inventory slots can edit the loadout's shared blowpipe ammunition. */
+  readonly blowpipeDarts?: BlowpipeDartEditor;
+  readonly dartHint?: string;
+  readonly unlimited?: boolean;
   /** The gear slot silhouette, shown when empty. */
   readonly emptyIcon?: React.ReactNode;
   /**
@@ -314,12 +323,21 @@ export const SlotPickerPopover: React.FC<SlotPickerPopoverProps> = ({
   catalogNoun,
   catalog,
   currentItemId,
+  blowpipeDarts,
+  dartHint,
+  unlimited,
   emptyIcon,
   showItemEffectsNote = true,
   onChoose,
   onDismiss,
 }) => {
   const [query, setQuery] = useState('');
+  const [choosingDarts, setChoosingDarts] = useState(false);
+  const dartEditor = isBlowpipe(currentItemId) ? blowpipeDarts : undefined;
+  const dartStep = choosingDarts && dartEditor !== undefined;
+  // The search input unmounts on the dart step. Escape still belongs to this picker,
+  // not to the encounter dialog beneath it, even if the keyboard event targets body.
+  useEscapeLayer(ESC_PRIORITY.ENCOUNTER_PICKER + 1, dartStep, () => onDismiss(true));
   const [category, setCategory] = useState<InventoryItemCategory | 'all'>('all');
   /** The cursor the player moved it to, or null while it still sits where a fresh query put it. */
   const [manualActive, setManualActive] = useState<number | null>(null);
@@ -395,7 +413,13 @@ export const SlotPickerPopover: React.FC<SlotPickerPopoverProps> = ({
   // survived its group — a lookup in the raw catalog would find it under its unlabeled name
   // and pin a row whose text disagrees with the identical-looking one in the list below.
   const held = currentItemId === undefined ? undefined : distinguished.find((item) => item.id === currentItemId);
-  const heldNotes = held?.verified ? verifiedItemNotes(held.id) : undefined;
+  const current = describeLoadoutItem({
+    id: currentItemId,
+    name: held?.name ?? (currentItemId === undefined ? 'Empty' : 'Unsupported item'),
+    verified: held?.verified,
+    dartHint: isBlowpipe(currentItemId) ? dartHint : undefined,
+    unlimited,
+  });
   // The keys matter while the query is being typed, when rows arrive and leave under a
   // focused row; a choice ends the surface, so it never re-orders one.
   const candidates: readonly SlotCandidate[] = shown.map((item) => ({
@@ -444,10 +468,13 @@ export const SlotPickerPopover: React.FC<SlotPickerPopoverProps> = ({
       return;
     }
     const reposition = () => {
+      const bounds = getGameViewportBounds();
+      // This short step can flip above a low inventory slot instead of covering Start/Restart.
+      const footer = dartStep && anchor.closest('.encounter-panel-card')?.querySelector('.encounter-panel-footer');
       const { left, top, placement } = computeAnchoredPosition(
         anchor.getBoundingClientRect(),
         { width: root.offsetWidth, height: root.offsetHeight },
-        getGameViewportBounds(),
+        footer ? { ...bounds, bottom: Math.min(bounds.bottom, footer.getBoundingClientRect().top) } : bounds,
       );
       root.style.left = `${left}px`;
       root.style.top = `${top}px`;
@@ -463,7 +490,7 @@ export const SlotPickerPopover: React.FC<SlotPickerPopoverProps> = ({
       window.removeEventListener('resize', reposition);
       window.removeEventListener('scroll', reposition, true);
     };
-  }, [anchor, candidates.length, showUnverified, trimmed, category]);
+  }, [anchor, candidates.length, showUnverified, trimmed, category, dartStep]);
 
   // A press outside closes without taking focus back: the press itself is going
   // somewhere, and yanking the caret out of it would be worse than losing the slot.
@@ -520,6 +547,15 @@ export const SlotPickerPopover: React.FC<SlotPickerPopoverProps> = ({
   };
 
   /** Take the option under the cursor. A row the catalog cannot name states, it does not offer. */
+  const chooseItem = (itemId: number) => {
+    onChoose(itemId);
+    if (blowpipeDarts && isBlowpipe(itemId)) {
+      setChoosingDarts(true);
+    } else {
+      onDismiss(true);
+    }
+  };
+
   const chooseActive = (event: React.KeyboardEvent) => {
     // Enter belongs to the list only while the caret is in the search field. The switch under
     // the list is a tab stop of its own, and letting its Enter through here would pick a row
@@ -532,8 +568,7 @@ export const SlotPickerPopover: React.FC<SlotPickerPopoverProps> = ({
       return;
     }
     event.preventDefault();
-    onChoose(candidate.itemId);
-    onDismiss(true);
+    chooseItem(candidate.itemId);
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -542,10 +577,10 @@ export const SlotPickerPopover: React.FC<SlotPickerPopoverProps> = ({
       onDismiss(true);
     } else if (event.key === 'Tab') {
       trapTab(event);
-    } else if (event.key === 'ArrowDown') {
+    } else if (!dartStep && event.key === 'ArrowDown') {
       event.preventDefault();
       moveActive(1);
-    } else if (event.key === 'ArrowUp') {
+    } else if (!dartStep && event.key === 'ArrowUp') {
       event.preventDefault();
       moveActive(-1);
     } else if (event.key === 'Enter') {
@@ -556,14 +591,15 @@ export const SlotPickerPopover: React.FC<SlotPickerPopoverProps> = ({
   return createPortal(
     <div
       ref={rootRef}
-      className="slot-picker"
+      className={`slot-picker${dartStep ? ' slot-picker--darts' : ''}`}
       {...sheet.popover}
       role="dialog"
-      aria-label={dialogLabel}
+      aria-label={dartStep ? 'Choose blowpipe darts' : dialogLabel}
       onKeyDown={onKeyDown}
     >
       <div className="slot-picker__heading">
-        <span>{dialogLabel}</span>
+        <span>{dartStep ? 'Blowpipe darts' : dialogLabel}</span>
+        {dartStep && <span className="blowpipe-dart-loaded">{dartName(dartEditor.loadedId)} loaded</span>}
         <button
           type="button"
           className="slot-picker__close"
@@ -575,152 +611,193 @@ export const SlotPickerPopover: React.FC<SlotPickerPopoverProps> = ({
           </svg>
         </button>
       </div>
-      <fieldset className="slot-picker__current" aria-label="Current item">
-        <span className="slot-picker__current-icon" aria-hidden="true">
-          {currentItemId === undefined ? (
-            emptyIcon
-          ) : (
-            <PixelSprite src={getItemSpriteUrl(currentItemId)} alt="" style={ITEM_SPRITE_BOX} />
-          )}
-        </span>
-        <span className="slot-picker__current-name">
-          <span className="slot-picker__current-label">Current{held?.verified === false ? ' / Unverified' : ''}</span>
-          {currentItemId === undefined ? 'Empty' : (held?.name ?? 'Unsupported item')}
-          {heldNotes && (
-            <span className="slot-picker__item-note">
-              <LoadoutNoticeMark notice="note" />
-              {heldNotes.join(' ')}
-            </span>
-          )}
-        </span>
-        <button
-          type="button"
-          className="slot-picker__clear"
-          aria-label="Clear slot"
-          disabled={currentItemId === undefined}
-          onClick={() => {
-            onChoose(undefined);
-            onDismiss(true);
-          }}
-        >
-          Clear
-        </button>
-      </fieldset>
-      <input
-        ref={searchRef}
-        className="slot-picker__search"
-        type="text"
-        value={query}
-        placeholder={
-          hasCategories ? (category === 'all' ? 'Search all inventory items' : `Search ${category}`) : 'Search items'
-        }
-        autoComplete="off"
-        spellCheck={false}
-        aria-label={searchLabel}
-        // The caret never leaves this field: up and down move a cursor through the list
-        // without taking the focus, so left, right and every other key stay text editing and
-        // the query can be corrected mid-search without ever leaving the list behind.
-        role="combobox"
-        aria-expanded
-        aria-controls={listId}
-        aria-autocomplete="list"
-        aria-activedescendant={activeIndex === -1 ? undefined : optionId(activeIndex)}
-        onChange={(event) => {
-          setQuery(event.currentTarget.value);
-          setManualActive(null);
-        }}
-      />
-
-      {hasCategories && (
-        <fieldset className="slot-picker__filters" aria-label="Item categories">
-          {INVENTORY_FILTERS.map((filter) => (
-            <button
-              key={filter.key}
-              type="button"
-              aria-pressed={category === filter.key}
-              onClick={() => {
-                setCategory(filter.key);
-                setManualActive(null);
-              }}
-            >
-              {filter.label}
-            </button>
-          ))}
-        </fieldset>
-      )}
-
-      <div className="slot-picker__results">
-        <div className="slot-picker__list" role="listbox" aria-label={listLabel} id={listId} ref={listRef}>
-          {candidates.map((candidate, index) => {
-            const isSelected = candidate.itemId === currentItemId;
-            const isActive = index === activeIndex;
-            return (
+      {!dartStep && (
+        <fieldset className="slot-picker__current" aria-label="Current item" aria-description={current.label}>
+          {dartEditor && currentItemId !== undefined ? (
+            <LoadoutItemCard item={current}>
               <button
-                key={candidate.key}
-                id={optionId(index)}
+                className="slot-picker__loaded-darts"
+                aria-label={`Change blowpipe darts: ${dartName(dartEditor.loadedId)}`}
                 type="button"
-                role="option"
                 tabIndex={-1}
-                aria-selected={isSelected}
-                className={`slot-picker__option${isSelected ? ' slot-picker__option--selected' : ''}${
-                  isActive ? ' slot-picker__option--active' : ''
-                }`}
-                onClick={() => {
-                  onChoose(candidate.itemId);
-                  onDismiss(true);
-                }}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setChoosingDarts(true)}
               >
-                <span className="slot-picker__icon" aria-hidden="true" />
-                {/* The mark rides inside the name rather than beside it: a third column would
-                  squeeze names that already wrap at this width. */}
-                <span className="slot-picker__name">
-                  {candidate.name}
-                  {candidate.unverified && <span className="slot-picker__unverified">Unverified</span>}
-                  {candidate.notes && (
-                    <span className="slot-picker__item-note">
-                      <LoadoutNoticeMark notice="note" />
-                      {candidate.notes.join(' ')}
-                    </span>
+                <span className="slot-picker__pipe-sprite">
+                  <PixelSprite src={getItemSpriteUrl(currentItemId)} alt="" style={ITEM_SPRITE_BOX} />
+                  <BlowpipeDartBadge id={dartEditor.loadedId} />
+                </span>
+                <span className="slot-picker__pipe-name">
+                  <strong>{held?.name}</strong>
+                  <span className="slot-picker__loaded-label">Loaded: {dartName(dartEditor.loadedId)}</span>
+                </span>
+                <DisclosureChevron />
+              </button>
+            </LoadoutItemCard>
+          ) : (
+            <>
+              <LoadoutItemCard item={current}>
+                <span className="slot-picker__current-icon" aria-hidden="true">
+                  {currentItemId === undefined ? (
+                    emptyIcon
+                  ) : (
+                    <PixelSprite src={getItemSpriteUrl(currentItemId)} alt="" style={ITEM_SPRITE_BOX} />
                   )}
                 </span>
-              </button>
-            );
-          })}
-        </div>
-        <ResultSprites listRef={listRef} items={shown} />
-      </div>
+              </LoadoutItemCard>
+              <span className="slot-picker__current-name">
+                <span className="slot-picker__current-label">
+                  Current
+                  {held?.verified === false ? ' / Unverified' : ''}
+                </span>
+                {currentItemId === undefined ? 'Empty' : (held?.name ?? 'Unsupported item')}
+                {current.notes && (
+                  <span className="slot-picker__item-note">
+                    <LoadoutNoticeMark notice="note" />
+                    {current.notes.join(' ')}
+                  </span>
+                )}
+              </span>
+            </>
+          )}
+          <button
+            type="button"
+            className="slot-picker__clear"
+            aria-label="Clear slot"
+            disabled={currentItemId === undefined}
+            onClick={() => {
+              onChoose(undefined);
+              onDismiss(true);
+            }}
+          >
+            Clear
+          </button>
+        </fieldset>
+      )}
+      {dartStep ? (
+        <BlowpipeDartChoices editor={dartEditor} onDismiss={() => onDismiss(false)} />
+      ) : (
+        <>
+          <input
+            ref={searchRef}
+            className="slot-picker__search"
+            type="text"
+            value={query}
+            placeholder={
+              hasCategories
+                ? category === 'all'
+                  ? 'Search all inventory items'
+                  : `Search ${category}`
+                : 'Search items'
+            }
+            autoComplete="off"
+            spellCheck={false}
+            aria-label={searchLabel}
+            // The caret never leaves this field: up and down move a cursor through the list
+            // without taking the focus, so left, right and every other key stay text editing and
+            // the query can be corrected mid-search without ever leaving the list behind.
+            role="combobox"
+            aria-expanded
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={activeIndex === -1 ? undefined : optionId(activeIndex)}
+            onChange={(event) => {
+              setQuery(event.currentTarget.value);
+              setManualActive(null);
+            }}
+          />
 
-      <div className="slot-picker__notes">
-        {shown.length === 0 && (
-          <p className="slot-picker__note">{`No supported ${catalogNoun} matches "${query.trim()}".`}</p>
-        )}
-        {hiddenUnverified > 0 && (
-          <p className="slot-picker__note">
-            {`${hiddenUnverified} unverified ${hiddenUnverified === 1 ? 'match' : 'matches'} hidden.`}
-          </p>
-        )}
-        {matches.length > shown.length && (
-          <p className="slot-picker__note">{`${shown.length} of ${matches.length.toLocaleString()} shown. Type to narrow.`}</p>
-        )}
-      </div>
-      {/* Everything above the footer answers the current query and comes and goes with it;
+          {hasCategories && (
+            <fieldset className="slot-picker__filters" aria-label="Item categories">
+              {INVENTORY_FILTERS.map((filter) => (
+                <button
+                  key={filter.key}
+                  type="button"
+                  aria-pressed={category === filter.key}
+                  onClick={() => {
+                    setCategory(filter.key);
+                    setManualActive(null);
+                  }}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </fieldset>
+          )}
+
+          <div className="slot-picker__results">
+            <div className="slot-picker__list" role="listbox" aria-label={listLabel} id={listId} ref={listRef}>
+              {candidates.map((candidate, index) => {
+                const isSelected = candidate.itemId === currentItemId;
+                const isActive = index === activeIndex;
+                return (
+                  <button
+                    key={candidate.key}
+                    id={optionId(index)}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={isSelected}
+                    className={`slot-picker__option${isSelected ? ' slot-picker__option--selected' : ''}${
+                      isActive ? ' slot-picker__option--active' : ''
+                    }`}
+                    onClick={() => chooseItem(candidate.itemId)}
+                  >
+                    <span className="slot-picker__icon" aria-hidden="true" />
+                    {/* The mark rides inside the name rather than beside it: a third column would
+                  squeeze names that already wrap at this width. */}
+                    <span className="slot-picker__name">
+                      {candidate.name}
+                      {candidate.unverified && <span className="slot-picker__unverified">Unverified</span>}
+                      {candidate.notes && (
+                        <span className="slot-picker__item-note">
+                          <LoadoutNoticeMark notice="note" />
+                          {candidate.notes.join(' ')}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <ResultSprites listRef={listRef} items={shown} />
+          </div>
+
+          <div className="slot-picker__notes">
+            {shown.length === 0 && (
+              <p className="slot-picker__note">{`No supported ${catalogNoun} matches "${query.trim()}".`}</p>
+            )}
+            {hiddenUnverified > 0 && (
+              <p className="slot-picker__note">
+                {`${hiddenUnverified} unverified ${hiddenUnverified === 1 ? 'match' : 'matches'} hidden.`}
+              </p>
+            )}
+            {matches.length > shown.length && (
+              <p className="slot-picker__note">{`${shown.length} of ${matches.length.toLocaleString()} shown. Type to narrow.`}</p>
+            )}
+          </div>
+          {/* Everything above the footer answers the current query and comes and goes with it;
           nothing here does, which is why the divider sits where it does. It is left out
           entirely when both halves are, so the divider never rules off an empty box. */}
-      {(hasUnverified || showItemEffectsNote) && (
-        <div className="slot-picker__footer">
-          {hasUnverified && (
-            <div className="slot-picker__scope info-hint-region" ref={unverifiedRef}>
-              <OsrsCheckbox checked={showUnverified} onChange={rememberShowUnverified} label="Show unverified items" />
-              <InfoHint
-                label="Show unverified items"
-                hoverRegionRef={unverifiedRef}
-                placement="above"
-                cardClassName="slot-picker-support-card"
-                text="Unverified items are not fully implemented. We have not checked them end to end, so their animations, sounds, projectiles or special attacks may be missing or wrong."
-              />
-            </div>
-          )}
-          {/* Verification is a claim about combat, and only about combat. The line has to give back
+          {(hasUnverified || showItemEffectsNote) && (
+            <div className="slot-picker__footer">
+              {hasUnverified && (
+                <div className="slot-picker__scope info-hint-region" ref={unverifiedRef}>
+                  <OsrsCheckbox
+                    checked={showUnverified}
+                    onChange={rememberShowUnverified}
+                    label="Show unverified items"
+                  />
+                  <InfoHint
+                    label="Show unverified items"
+                    hoverRegionRef={unverifiedRef}
+                    placement="above"
+                    cardClassName="slot-picker-support-card"
+                    text="Unverified items are not fully implemented. We have not checked them end to end, so their animations, sounds, projectiles or special attacks may be missing or wrong."
+                  />
+                </div>
+              )}
+              {/* Verification is a claim about combat, and only about combat. The line has to give back
               as much as it takes away: stats come from the catalog for every piece AND the combat
               engine implements the armour set effects players actually build around (Void,
               Dharok's, Verac's, Justiciar, Obsidian, Karil's, black mask, crystal), so saying only
@@ -731,19 +808,21 @@ export const SlotPickerPopover: React.FC<SlotPickerPopoverProps> = ({
               It stays a blanket statement rather than a per-row tag because nothing in the catalog
               or the cache says which items carry an effect, only which ones we implement. A tag
               would quietly promise that every untagged item has none. */}
-          {showItemEffectsNote && (
-            <span className="slot-picker__support info-hint-region" ref={supportRef}>
-              Item support
-              <InfoHint
-                label="Item support"
-                hoverRegionRef={supportRef}
-                placement="above"
-                cardClassName="slot-picker-support-card"
-                text="Stats and most set effects are simulated. Many item effects are not."
-              />
-            </span>
+              {showItemEffectsNote && (
+                <span className="slot-picker__support info-hint-region" ref={supportRef}>
+                  Item support
+                  <InfoHint
+                    label="Item support"
+                    hoverRegionRef={supportRef}
+                    placement="above"
+                    cardClassName="slot-picker-support-card"
+                    text="Stats and most set effects are simulated. Many item effects are not."
+                  />
+                </span>
+              )}
+            </div>
           )}
-        </div>
+        </>
       )}
     </div>,
     document.body,

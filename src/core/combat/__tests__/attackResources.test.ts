@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BLOWPIPE_DART_IDS } from '../../../data/blowpipeDarts';
 import { EQUIPMENT_COMBAT_FAMILIES } from '../../../data/equipmentCombatFamilies';
 import { importInventorySetup } from '../../../data/inventorySetupIO';
 import { RUNE } from '../../../data/spellRunes';
@@ -209,15 +210,27 @@ describe('resolveAttackResources', () => {
     });
   });
 
-  it('always uses dragon darts for the toxic blowpipe', () => {
+  it.each(BLOWPIPE_DART_IDS)('fires the loaded dart %i from the toxic and blazing blowpipes', (dartId) => {
     const combatSupplies = supplies({
       equippedAmmo: { id: 11212 },
-      blowpipe: { id: 25849 },
+      blowpipe: { id: dartId },
     });
 
-    const result = resolve(12926, combatSupplies, 'ranged');
+    for (const weaponId of [12926, 28688]) {
+      expect(resolve(weaponId, combatSupplies, 'ranged')).toEqual({ kind: 'ammo', source: 'blowpipe', ammoId: dartId });
+    }
+  });
 
-    expect(result).toEqual({ kind: 'ammo', source: 'blowpipe', ammoId: 11230 });
+  it.each([
+    ['an atlatl dart', 28991],
+    ['an arrow', 11212],
+    ['an unknown item', 999_999],
+  ])('falls back to dragon darts when the blowpipe holds %s', (_label, itemId) => {
+    const combatSupplies = supplies({ blowpipe: { id: itemId } });
+
+    for (const weaponId of [12926, 28688]) {
+      expect(resolve(weaponId, combatSupplies, 'ranged')).toEqual({ kind: 'ammo', source: 'blowpipe', ammoId: 11230 });
+    }
   });
 
   it('keeps a blowpipe launch available without imported dart metadata', () => {
@@ -228,7 +241,7 @@ describe('resolveAttackResources', () => {
     expect(result).toEqual({ kind: 'ammo', source: 'blowpipe', ammoId: 11230 });
   });
 
-  it('fires dragon darts from an imported blowpipe setup with no contained-ammo field', () => {
+  it('fires the dragon darts an imported blowpipe setup is loaded with', () => {
     const equipment = new Array(14).fill(null);
     equipment[3] = { id: 12926 };
     const imported = importInventorySetup(
@@ -238,7 +251,8 @@ describe('resolveAttackResources', () => {
       throw new Error(imported.message);
     }
 
-    expect(imported.loadout.supplies.blowpipe).toBeNull();
+    // The export names no dart, so the import loads the default.
+    expect(imported.loadout.supplies.blowpipe).toEqual({ id: 11230 });
     expect(
       resolveAttackResources({
         weaponId: imported.loadout.equipment.weapon,
@@ -332,7 +346,7 @@ describe('resolveAttackResources', () => {
  * thing that decides a ranged max hit.
  */
 describe('which ammunition supplies ranged strength', () => {
-  it('draws only dragon darts when a blowpipe is equipped, ignoring stored supplies', () => {
+  it('draws only the loaded dart when a blowpipe is equipped, ignoring equipped and quiver ammo', () => {
     const combatSupplies = supplies({
       blowpipe: { id: 811 },
       equippedAmmo: { id: 11212 },
@@ -341,7 +355,7 @@ describe('which ammunition supplies ranged strength', () => {
 
     const result = resolve(12926, combatSupplies, 'ranged');
 
-    expect(result).toEqual({ kind: 'ammo', source: 'blowpipe', ammoId: 11230 });
+    expect(result).toEqual({ kind: 'ammo', source: 'blowpipe', ammoId: 811 });
   });
 
   it('reports no ammunition for a thrown weapon, so its strength is never counted twice', () => {

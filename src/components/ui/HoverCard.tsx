@@ -185,7 +185,8 @@ export function useHoverCard({
       // pointer is the same as having no pointer path at all; touch takes the press below, or the
       // caller's own trigger under `regionTouch: false`.
       if (!hovers(event)) return;
-      dwellRef.current = window.setTimeout(() => setHovered(true), dwellMs);
+      if (dwellMs === 0) setHovered(true);
+      else dwellRef.current = window.setTimeout(() => setHovered(true), dwellMs);
     };
     const leave = (event: PointerEvent) => {
       cancelDwell();
@@ -247,13 +248,12 @@ export function useHoverCard({
       // Touch gets the opposite rule from `dismissOnPress` whatever that is set to, because a
       // tap is the only way a touch pointer can open one of these at all — unless the caller
       // has given touch a trigger of its own (`regionTouch`).
-      if (hovers(event)) {
+      if (hovers(event) || !regionTouch) {
         if (!dismissOnPress) return;
         setHovered(false);
         setFocused(false);
         return;
       }
-      if (!regionTouch) return;
       setHovered((wasOpen) => !wasOpen);
       // The tap now owns the card: a keyboard focus that opened it must not hold it open through
       // the tap that toggles it shut.

@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { isQuiverStorableAmmo } from '../core/combat/ammoCompatibility';
+import { carriesBlowpipe, DEFAULT_BLOWPIPE_DART_ID, isBlowpipe, resolveBlowpipeDartId } from '../data/blowpipeDarts';
 import {
   type CustomizableGearSlot,
   findMatchingCustomEquipmentPreset,
@@ -10,7 +11,6 @@ import {
   isTwoHandedWeapon,
 } from '../data/customEquipmentPresets';
 import { isDizanasQuiver } from '../data/dizanasQuiver';
-import { describeWeaponVerificationGaps } from '../data/equipmentSupport';
 import { findInventoryItem, getInventoryCatalog } from '../data/inventoryItemCatalog';
 import { exportInventorySetup, importInventorySetup } from '../data/inventorySetupIO';
 import { EQUIPMENT_PRESETS } from '../data/playerPresets';
@@ -35,6 +35,7 @@ import { PLAYER_STAT_DISPLAY_NAMES, PLAYER_STAT_KEYS, type PlayerStats } from '.
 import { SPELLBOOK_DISPLAY_NAMES, type SpellbookType } from '../types/spellbook';
 import { loadoutsEqual } from '../util/loadoutUtils';
 import { copyToClipboard, readFromClipboard } from '../util/tilePackIO';
+import { BlowpipeDartBadge, dartStackName } from './BlowpipeDarts';
 import {
   CUSTOM_PRESET_KEY,
   computePresetGating,
@@ -52,6 +53,7 @@ import {
 } from './EquipmentSettings';
 import { SELECTABLE_SPELLBOOKS } from './GamePanel/spellbookFilterUtils';
 import { useInventorySlotDrag } from './inventorySlotDrag';
+import { describeLoadoutItem, LoadoutItemCard } from './LoadoutItemCard';
 import {
   type BlockedLoadoutOption,
   type LoadoutOption,
@@ -60,7 +62,7 @@ import {
   type RequirementChip,
   RequirementChipList,
 } from './LoadoutPicker';
-import { LoadoutUnverifiedBadge, LoadoutUnverifiedTooltipTrigger, verifiedItemNotes } from './LoadoutUnverifiedBadge';
+import { LoadoutUnverifiedBadge } from './LoadoutUnverifiedBadge';
 import { type GridCell, useGridRovingFocus } from './loadoutGridNavigation';
 import { PackImage } from './PackImage';
 import { PixelSprite } from './PixelSprite';
@@ -420,6 +422,8 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
   const showQuiverAmmo =
     isDizanasQuiver(encounterEquipment.cape) || shownInventory.some((slot) => isDizanasQuiver(slot?.id));
   const equipmentCells = equipmentSlotCells(showQuiverAmmo);
+  const loadedDartId = resolveBlowpipeDartId(supplies?.blowpipe?.id);
+  const dartHint = `Using ${dartStackName(loadedDartId)}.${supplies && onLoadoutChange ? ' Click to change.' : ''}`;
   const inventoryCellOffset = equipmentCells.length;
   const loadoutGrid = useGridRovingFocus([...equipmentCells, ...INVENTORY_GRID_CELLS]);
   const { deletePreset, getPresets, savePreset, updatePreset } = useCustomEquipmentPresets();
@@ -484,6 +488,7 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
    */
   const selectSlot = (target: SlotTarget, anchor: HTMLElement) => {
     setNamingSave(false);
+    setOpenRuneSlot(null);
     setSlotSelection((current) => (current && isSameSlot(current.target, target) ? null : { target, anchor }));
   };
 
@@ -1061,6 +1066,14 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
   const limitingRequirements =
     Object.keys(desiredUnmet).length > 0 ? desiredUnmet : inFallbackState ? firstRealUnmet : selectedUnmet;
 
+  // A search result commits a first blowpipe and dragon darts together, replacing any dart left
+  // from an earlier blowpipe. Every blowpipe shares the loaded darts, so adding or swapping one
+  // while another is carried keeps them. Dragging never goes through this path.
+  const suppliesForChoice = (itemId: number | undefined) =>
+    isBlowpipe(itemId) && !carriesBlowpipe(currentLoadout.equipment, currentLoadout.inventory)
+      ? { ...currentLoadout.supplies, blowpipe: { id: DEFAULT_BLOWPIPE_DART_ID } }
+      : currentLoadout.supplies;
+
   const applyGear = (slot: CustomizableGearSlot, itemId: number | undefined) => {
     const equipment: PlayerEquipment = { ...encounterEquipment };
     if (itemId === undefined) {
@@ -1075,7 +1088,7 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
       delete equipment.weapon;
     }
     clearFeedback();
-    applyLoadout({ ...currentLoadout, equipment });
+    applyLoadout({ ...currentLoadout, equipment, supplies: suppliesForChoice(itemId) });
   };
 
   /** Set or clear an inventory slot. Loadout stacks never deplete, so a slot holds only an id. */
@@ -1094,8 +1107,11 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
       ...currentLoadout,
       inventory: next,
       supplies: touchesPouch
-        ? { ...currentLoadout.supplies, runePouch: syncRunePouchWithInventory(next, currentLoadout.supplies.runePouch) }
-        : currentLoadout.supplies,
+        ? {
+            ...suppliesForChoice(itemId),
+            runePouch: syncRunePouchWithInventory(next, currentLoadout.supplies.runePouch),
+          }
+        : suppliesForChoice(itemId),
     });
   };
 
@@ -1142,6 +1158,14 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
     });
   };
 
+  /** Loading the dart already fired writes nothing, so looking at the tray never drafts a preset. */
+  const applyBlowpipeDart = (itemId: number) => {
+    const supplies = currentLoadout.supplies;
+    if (itemId === resolveBlowpipeDartId(supplies.blowpipe?.id)) return;
+    clearFeedback();
+    applyLoadout({ ...currentLoadout, supplies: { ...supplies, blowpipe: { id: itemId } } });
+  };
+
   /**
    * Ammunition is committed to supplies, which is why it cannot ride `applyGear`:
    * PlayerEquipment has no ammo key to write. The worn slot and the quiver hold two
@@ -1154,17 +1178,6 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
     applyLoadout({ ...currentLoadout, supplies: { ...currentLoadout.supplies, quiverAmmo: supplyItem(itemId) } });
   };
 
-  const inventoryItemName = (itemId: number | undefined): string =>
-    itemId === undefined ? 'empty' : (findInventoryItem(itemId)?.name ?? 'unsupported item');
-
-  /**
-   * The same fact cased for a heading rather than for the middle of the slot's aria sentence,
-   * which is where {@link inventoryItemName} is read and why its fallback is lowercase. Only the
-   * fallback differs — a catalog name arrives already cased.
-   */
-  const inventoryItemTitle = (itemId: number | undefined): string =>
-    (itemId === undefined ? undefined : findInventoryItem(itemId)?.name) ?? 'Unsupported item';
-
   /**
    * The picker for the slot in hand, in a layer above the panel. Keyed by the slot so
    * moving to another one replays the entrance from its cell: the change of subject is
@@ -1175,6 +1188,17 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
       return null;
     }
     const { target, anchor } = slotSelection;
+    const blowpipeDarts =
+      supplies && onLoadoutChange
+        ? {
+            loadedId: loadedDartId,
+            shared:
+              Number(isBlowpipe(encounterEquipment.weapon)) +
+                shownInventory.filter((item) => isBlowpipe(item?.id)).length >
+              1,
+            onChoose: applyBlowpipeDart,
+          }
+        : undefined;
     switch (target.kind) {
       case 'gear': {
         const label = GEAR_SLOT_LABELS[target.slot];
@@ -1188,6 +1212,8 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
             catalogNoun={`${label.toLowerCase()} gear`}
             catalog={getGearCatalog(target.slot)}
             currentItemId={encounterEquipment[target.slot]}
+            blowpipeDarts={target.slot === 'weapon' ? blowpipeDarts : undefined}
+            dartHint={dartHint}
             emptyIcon={<PackImage className="slot-picker__silhouette" src={EQUIPMENT_SLOTS[target.slot]} alt="" />}
             onChoose={(itemId) => applyGear(target.slot, itemId)}
             onDismiss={dismissSlot}
@@ -1204,6 +1230,7 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
             listLabel="Ammunition"
             catalogNoun="ammunition"
             catalog={getAmmoCatalog()}
+            unlimited
             currentItemId={supplies?.equippedAmmo?.id}
             emptyIcon={<PackImage className="slot-picker__silhouette" src={EQUIPMENT_SLOTS.ammo} alt="" />}
             onChoose={applyAmmo}
@@ -1220,6 +1247,7 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
             listLabel="Quiver ammunition"
             catalogNoun="ammunition"
             catalog={QUIVER_AMMO_CATALOG}
+            unlimited
             currentItemId={supplies?.quiverAmmo?.id}
             emptyIcon={<PackImage className="slot-picker__silhouette" src={EQUIPMENT_SLOTS.ammo} alt="" />}
             onChoose={applyQuiverAmmo}
@@ -1239,6 +1267,8 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
             catalogNoun="inventory item"
             catalog={getInventoryCatalog()}
             currentItemId={shownInventory[target.index]?.id}
+            blowpipeDarts={blowpipeDarts}
+            dartHint={dartHint}
             onChoose={(itemId) => applyInventoryItem(target.index, itemId)}
             onDismiss={dismissSlot}
           />
@@ -1408,6 +1438,7 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
             <h3 className="section-label loadout-grid-heading">Equipment</h3>
             <EquipmentSettings
               playerConfig={encounterConfig}
+              loadedDart={{ id: loadedDartId, hint: dartHint }}
               ammo={{
                 worn: supplies?.equippedAmmo?.id,
                 quiver: showQuiverAmmo ? { stored: supplies?.quiverAmmo?.id } : undefined,
@@ -1435,17 +1466,21 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
                   {INVENTORY_SLOT_KEYS.map((slotKey, i) => {
                     const item = shownInventory[i];
                     const isSelected = slotSelection?.target.kind === 'inventory' && slotSelection.target.index === i;
-                    const catalogVerified = item === null ? undefined : findInventoryItem(item.id)?.verified;
-                    const isUnverified = item !== null && catalogVerified !== true;
-                    const notes = item && !isUnverified ? verifiedItemNotes(item.id) : undefined;
-                    const notice = isUnverified ? 'unverified' : notes ? 'note' : undefined;
+                    const piece = item && findInventoryItem(item.id);
+                    const blowpipe = isBlowpipe(item?.id);
+                    const description = describeLoadoutItem({
+                      id: item?.id,
+                      name: piece?.name ?? (item ? 'unsupported item' : 'empty'),
+                      verified: piece?.verified,
+                      dartHint: blowpipe ? dartHint : undefined,
+                    });
                     const isCarried = inventoryDrag.carrying === i;
                     const isDropTarget = inventoryDrag.carrying !== null && inventoryDrag.over === i && !isCarried;
                     const className = [
                       'inventory-slot',
                       item ? 'inventory-slot--filled' : '',
                       isSelected ? 'inventory-slot--selected' : '',
-                      isUnverified ? 'inventory-slot--unverified' : '',
+                      description.notice === 'unverified' ? 'inventory-slot--unverified' : '',
                       isCarried ? 'inventory-slot--carried' : '',
                       isDropTarget ? 'inventory-slot--drop' : '',
                     ]
@@ -1455,22 +1490,8 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
                       <PixelSprite src={getItemSpriteUrl(item.id)} alt="" style={INVENTORY_SPRITE_BOX} />
                     );
 
-                    // The label names the position AND what is in it, because the cell itself
-                    // only ever shows a sprite.
-                    const itemName = inventoryItemName(item?.id);
-                    const label = `Inventory slot ${i + 1}: ${itemName}${
-                      isUnverified ? ', unverified and may not work correctly' : ''
-                    }${notes ? `. ${notes.join(' ')}` : ''}`;
                     return (
-                      <LoadoutUnverifiedTooltipTrigger
-                        key={slotKey}
-                        active={notice !== undefined}
-                        itemName={inventoryItemTitle(item?.id)}
-                        notice={notice}
-                        // Only a catalog weapon has reasons; an item the catalog cannot list is
-                        // unverified simply by being unknown.
-                        reasons={item && catalogVerified === false ? describeWeaponVerificationGaps(item.id) : notes}
-                      >
+                      <LoadoutItemCard key={slotKey} item={description} cell>
                         <button
                           type="button"
                           className={className}
@@ -1478,12 +1499,17 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
                           {...inventoryDrag.slotProps(i)}
                           aria-pressed={isSelected}
                           aria-haspopup="dialog"
-                          aria-label={label}
+                          aria-label={`Inventory slot ${i + 1}: ${description.label}`}
                           onClick={(event) => selectSlot({ kind: 'inventory', index: i }, event.currentTarget)}
                         >
-                          {notice ? <LoadoutUnverifiedBadge notice={notice}>{sprite}</LoadoutUnverifiedBadge> : sprite}
+                          {description.notice ? (
+                            <LoadoutUnverifiedBadge notice={description.notice}>{sprite}</LoadoutUnverifiedBadge>
+                          ) : (
+                            sprite
+                          )}
+                          {blowpipe && <BlowpipeDartBadge id={loadedDartId} />}
                         </button>
-                      </LoadoutUnverifiedTooltipTrigger>
+                      </LoadoutItemCard>
                     );
                   })}
                 </div>
@@ -1494,6 +1520,7 @@ export const EncounterLoadoutSection: React.FC<EncounterLoadoutSectionProps> = (
               {carriedItem && (
                 <div className="inventory-drag-ghost" ref={inventoryDrag.ghostRef} aria-hidden="true">
                   <PixelSprite src={getItemSpriteUrl(carriedItem.id)} alt="" style={INVENTORY_SPRITE_BOX} />
+                  {isBlowpipe(carriedItem.id) && <BlowpipeDartBadge id={loadedDartId} />}
                 </div>
               )}
             </div>

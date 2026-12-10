@@ -8,6 +8,7 @@ import { findEquipmentCatalogItem } from '../../data/equipmentCatalog';
 import { exportInventorySetup, importInventorySetup } from '../../data/inventorySetupIO';
 import { EQUIPMENT_PRESETS } from '../../data/playerPresets';
 import { SUPPORTED_RUNES } from '../../data/runePouch';
+import { useEncounterEquipment } from '../../hooks/useEncounterEquipment';
 import { ESC_PRIORITY, useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { __resetKeyStateForTest, isKeyHeld } from '../../input/keyState';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
@@ -565,9 +566,11 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     expect(equipmentSpy).toHaveBeenLastCalledWith(expect.objectContaining({ weapon: 12926 }));
     // The rule is not a message: the shield comes off in the picture.
     expect(screen.getByRole('button', { name: 'Shield: empty' })).toBeInTheDocument();
-    // And the slot is put back down: the question was which item, and it has been answered.
-    // The cell it opened from takes the focus back, so the keyboard is never left nowhere.
+    // The weapon is committed before the ammunition prompt. Keyboard dismissal
+    // puts the slot down and returns focus to its cell, with Dragon already loaded.
     expect(screen.queryByRole('listbox', { name: 'Weapon gear' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'Dragon dart' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(document.activeElement).toBe(slotCell('Weapon'));
   });
 
@@ -1745,7 +1748,9 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     const loadoutSpy = vi.fn<(loadout: EncounterLoadout) => void>();
     renderPouch(withPouch({ kind: 'standard', slots: [{ id: 999_999 }, { id: FIRE }, null] }), loadoutSpy);
 
-    expect(runeSlot(1)).toHaveAccessibleName('Rune pouch slot 1: Unsupported item');
+    expect(runeSlot(1)).toHaveAccessibleName(
+      'Rune pouch slot 1: Unsupported item. Unverified. May not work correctly.',
+    );
     // The inventory's own badge, not a sentence typeset into the cell: the same condition two
     // inches away already had a designed answer.
     expect(runeSlot(1)).toHaveClass('inventory-slot--unverified');
@@ -1761,7 +1766,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     // `aria-controls`, not `aria-haspopup`: the runes open inside this row now, so a slot points
     // at a region it expands rather than announcing a dialog that arrives over the panel.
     expect(runeSlot(1)).toHaveAttribute('aria-expanded', 'false');
-    expect(runeSlot(1).getAttribute('aria-controls')).toBe(document.querySelector('.rune-pouch-tray')?.id);
+    expect(runeSlot(1).getAttribute('aria-controls')).toBe(row().querySelector('.rune-pouch-tray')?.id);
     expect(runeSlot(1)).not.toHaveAttribute('aria-haspopup');
 
     fireEvent.click(runeSlot(1));
@@ -2495,27 +2500,19 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     expect(inventoryTrigger?.querySelector('canvas')).not.toBeNull();
     expect(inventoryTrigger?.querySelector('.loadout-slot-unverified')).not.toBeNull();
 
-    // The import resolved outside act, so the passive effect that binds the card's pointer
-    // listeners has not flushed yet. Hovering before it does silently fires into nothing.
-    await act(async () => {});
-
-    // The shared card opens on a pointer dwell, not on the first mouse event over the slot: a
-    // mouseOver alone is the pointer merely passing, which is what the dwell exists to ignore.
-    fireEvent.pointerEnter(weaponSlot, { pointerType: 'mouse' });
-    expect(screen.queryByRole('tooltip')).toBeNull();
-    const tooltip = await screen.findByRole('tooltip', {}, { timeout: 2000 });
-    expect(tooltip).toHaveClass('hover-card', 'loadout-unverified-card');
-    // The item leads. Which item is the only thing the badge on the slot cannot already say, so
-    // a generic heading above it spends the card's first line saying nothing.
-    expect(tooltip.querySelector('.loadout-unverified-card-title')).toHaveTextContent(unverifiedWeapon.name);
-    // What is known to be wrong with it, one reason a line, rather than a generic warning.
-    expect(
-      [...tooltip.querySelectorAll('.loadout-unverified-card-reasons li')].map((reason) => reason.textContent),
-    ).toEqual(['Special attack not implemented.']);
-    expect(tooltip).not.toHaveTextContent('Unverified item');
-    expect(tooltip.querySelector('.hover-card-caret')).not.toBeNull();
-    fireEvent.pointerLeave(weaponSlot, { pointerType: 'mouse' });
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    for (const slot of [weaponSlot, inventorySlot]) {
+      fireEvent.pointerEnter(slot, { pointerType: 'mouse' });
+      const tip = screen.getByRole('tooltip');
+      expect(tip).toHaveClass('hover-card', 'loadout-item-card--warning');
+      expect([...tip.querySelectorAll('strong, li')].map((line) => line.textContent)).toEqual([
+        unverifiedWeapon.name,
+        'Unverified. May not work correctly.',
+        'Special attack not implemented.',
+      ]);
+      expect(slot).toHaveAccessibleName(/Unverified\. May not work correctly\. Special attack not implemented\./);
+      fireEvent.pointerLeave(slot, { pointerType: 'mouse' });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    }
     // A partial success does not open its own card — it waits to be asked — so what it left out
     // reaches a reader through the live region rather than by being forced on screen.
     expect(document.querySelector('.loadout-io-sr-status')).toHaveTextContent('1 unsupported item was left out');
@@ -2551,56 +2548,315 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     const cudgelSlot = screen.getByRole('button', { name: 'Inventory slot 2: Sarachnis cudgel' });
     expect(cudgelSlot.querySelector('.loadout-slot-note, .loadout-slot-unverified')).toBeNull();
 
-    await act(async () => {});
-
-    // Keyboard focus opens the same card the pointer does, and says only the limitation.
     act(() => weaponSlot.focus());
-    const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip).toHaveClass('loadout-unverified-card', 'loadout-unverified-card--note');
-    expect(tooltip.querySelector('.loadout-unverified-card-title')).toHaveTextContent('Eclipse atlatl');
-    expect(
-      [...tooltip.querySelectorAll('.loadout-unverified-card-reasons li')].map((reason) => reason.textContent),
-    ).toEqual(['Special attack unavailable.']);
-    expect(tooltip).not.toHaveTextContent(/verified/i);
-    // Still the same button: the card did not remount the slot out from under the focus.
+    expect([...screen.getByRole('tooltip').querySelectorAll('strong, li')].map((line) => line.textContent)).toEqual([
+      'Eclipse atlatl',
+      'Special attack unavailable.',
+    ]);
+    fireEvent.pointerEnter(cudgelSlot, { pointerType: 'mouse' });
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/^Sarachnis cudgel$/);
     expect(document.activeElement).toBe(weaponSlot);
   });
 
-  it('notes in gray that both verified blowpipes always use dragon darts', async () => {
+  it('shows the shared dart on both imported blowpipes without an unverified or limitation mark', async () => {
     const portable = JSON.parse(inventorySetupString());
     portable.setup.eq[3] = { id: 12926 }; // Toxic blowpipe
     portable.setup.inv[0] = { id: 28688 }; // Blazing blowpipe
-    portable.setup.inv[1] = { id: 30374 }; // Drygore blowpipe: unverified
     const readText = vi.fn<() => Promise<string>>().mockResolvedValue(JSON.stringify(portable));
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
 
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
     fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
 
-    const weaponSlot = await screen.findByRole('button', { name: 'Weapon: Toxic blowpipe. Always uses dragon darts.' });
+    const weaponSlot = await screen.findByRole('button', {
+      name: 'Weapon: Toxic blowpipe. Using dragon darts. Click to change.',
+    });
     const inventorySlot = screen.getByRole('button', {
-      name: 'Inventory slot 1: Blazing blowpipe. Always uses dragon darts.',
+      name: 'Inventory slot 1: Blazing blowpipe. Using dragon darts. Click to change.',
     });
     for (const slot of [weaponSlot, inventorySlot]) {
-      expect(slot.querySelector('.loadout-slot-note')).not.toBeNull();
-      expect(slot.querySelector('.loadout-slot-unverified')).toBeNull();
+      expect(slot.querySelector('.loadout-slot-note, .loadout-slot-unverified')).toBeNull();
+      expect(slot.querySelector('.blowpipe-dart-badge canvas')).not.toBeNull();
     }
-    // Another blowpipe keeps the amber warning, and gets no gray note beside it.
-    const otherSlot = screen.getByRole('button', { name: /^Inventory slot 2: Drygore blowpipe.*unverified/i });
-    expect(otherSlot.querySelector('.loadout-slot-unverified')).not.toBeNull();
-    expect(otherSlot.querySelector('.loadout-slot-note')).toBeNull();
-    expect(otherSlot).not.toHaveAccessibleName(/dragon darts/);
+  });
+});
 
-    await act(async () => {});
+describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const TOXIC_BLOWPIPE = 12926;
+  const BLAZING_BLOWPIPE = 28688;
+  const DRAGON_DART = 11230;
+  const AMETHYST_DART = 25849;
+  const RUNE_DART = 811;
+  const maxTbow = EQUIPMENT_PRESETS.zuk.max_tbow;
+  const BLOWPIPE_INDEX = maxTbow.inventory.findIndex((slot) => slot?.id === TOXIC_BLOWPIPE);
 
-    act(() => inventorySlot.focus());
-    const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip).toHaveClass('loadout-unverified-card--note');
-    expect(tooltip.querySelector('.loadout-unverified-card-title')).toHaveTextContent('Blazing blowpipe');
+  function tbowWith(blowpipe: CombatSupplies['blowpipe']): EncounterLoadout {
+    const loadout = presetLoadout(maxTbow);
+    return { ...loadout, supplies: { ...loadout.supplies, blowpipe } };
+  }
+
+  function renderDarts(initialLoadout: EncounterLoadout, loadoutSpy?: (loadout: EncounterLoadout) => void) {
+    return render(
+      <Harness stats={allLevels(99)} presetsKey="zuk" initialLoadout={initialLoadout} loadoutSpy={loadoutSpy} />,
+    );
+  }
+
+  function dartCell(): HTMLElement {
+    return screen.getByRole('button', { name: /(?:Weapon|Inventory slot \d+): .*blowpipe\. Using/ });
+  }
+
+  function openDartPicker() {
+    fireEvent.click(dartCell());
+    fireEvent.click(screen.getByRole('button', { name: /^Change blowpipe darts:/ }));
+    return screen.getByRole('listbox', { name: 'Blowpipe darts' });
+  }
+
+  it('puts the loaded dart on the carried blowpipe as a canvas, not a separate button', () => {
+    renderDarts(tbowWith({ id: AMETHYST_DART }));
+
+    expect(dartCell()).toHaveAccessibleName(/Using amethyst darts\. Click to change\.$/);
+    expect(dartCell().querySelector('.blowpipe-dart-badge canvas')?.getAttribute('data-src')).toBe(
+      `/assets/items/${AMETHYST_DART}.png`,
+    );
+    expect(dartCell().querySelector('img')).toBeNull();
+    expect(dartCell().querySelector('button')).toBeNull();
+  });
+
+  it.each([
+    ['no dart stored', null],
+    ['an item a blowpipe cannot load', { id: 28991 }], // Atlatl dart
+  ])('shows dragon darts, the darts it fires, when the loadout has %s', (_label, blowpipe) => {
+    renderDarts(tbowWith(blowpipe));
+
+    expect(dartCell()).toHaveAccessibleName(/Using dragon darts\. Click to change\.$/);
+    expect(dartCell().querySelector('.blowpipe-dart-badge canvas')?.getAttribute('data-src')).toBe(
+      `/assets/items/${DRAGON_DART}.png`,
+    );
+  });
+
+  it('appears only while a blowpipe is carried, worn or in the inventory', () => {
+    const withoutBlowpipe = tbowWith(null);
+    const inventory = withoutBlowpipe.inventory.map((slot, index) => (index === BLOWPIPE_INDEX ? null : slot));
+    const { unmount } = renderDarts({ ...withoutBlowpipe, inventory });
+    expect(document.querySelector('.blowpipe-dart-badge')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Weapon:/ }));
+    expect(screen.queryByRole('button', { name: /^Change blowpipe darts/ })).toBeNull();
+    unmount();
+
+    // Worn, and as the blazing variant through the blowpipe's equipment family.
+    renderDarts({
+      ...withoutBlowpipe,
+      inventory,
+      equipment: { ...withoutBlowpipe.equipment, weapon: BLAZING_BLOWPIPE },
+    });
+    expect(dartCell().querySelector('.blowpipe-dart-badge canvas')).not.toBeNull();
+    const choices = openDartPicker();
+    fireEvent.click(within(choices).getByRole('option', { name: 'Amethyst dart' }));
+    expect(dartCell()).toHaveAccessibleName('Weapon: Blazing blowpipe. Using amethyst darts. Click to change.');
+  });
+
+  it('does not offer a dart editor when supplies cannot be persisted', () => {
+    render(
+      <EncounterLoadoutSection
+        encounterKind="zuk"
+        presetsKey="zuk"
+        appearance={DEFAULT_PLAYER_CONFIG.appearance}
+        stats={allLevels(99)}
+        encounterEquipment={maxTbow.equipment}
+        inventory={maxTbow.inventory}
+        supplies={maxTbow.supplies}
+        onEquipmentChange={vi.fn()}
+        onInventoryChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(dartCell());
+    expect(screen.queryByRole('button', { name: /^Change blowpipe darts/ })).toBeNull();
+  });
+
+  it('opens the nine loadable darts, weakest first, with the loaded one selected', () => {
+    renderDarts(tbowWith(null));
+
+    const tray = openDartPicker();
     expect(
-      [...tooltip.querySelectorAll('.loadout-unverified-card-reasons li')].map((reason) => reason.textContent),
-    ).toEqual(['Always uses dragon darts.']);
-    expect(document.activeElement).toBe(inventorySlot);
+      within(tray)
+        .getAllByRole('option')
+        .map((option) => option.getAttribute('aria-label')),
+    ).toEqual([
+      'Bronze dart',
+      'Iron dart',
+      'Steel dart',
+      'Black dart',
+      'Mithril dart',
+      'Adamant dart',
+      'Rune dart',
+      'Amethyst dart',
+      'Dragon dart',
+    ]);
+    expect(within(tray).getByRole('option', { name: 'Dragon dart' })).toHaveAttribute('aria-selected', 'true');
+    for (const option of within(tray).getAllByRole('option')) {
+      expect(option.querySelector('canvas[data-src]')).not.toBeNull();
+    }
+
+    expect(screen.queryByRole('button', { name: /^Keep / })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close item picker' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('names every dart material before a tap, without requiring hover or taking focus', () => {
+    renderDarts(tbowWith(null));
+    for (const option of within(openDartPicker()).getAllByRole('option')) {
+      expect(`${option.textContent} dart`).toBe(option.getAttribute('aria-label'));
+      expect(option).toHaveAttribute('tabindex', '-1');
+      expect(fireEvent.mouseDown(option)).toBe(false);
+    }
+  });
+
+  it('writes the chosen dart to the loadout supplies and closes the tray', () => {
+    const loadoutSpy = vi.fn<(loadout: EncounterLoadout) => void>();
+    renderDarts(tbowWith({ id: DRAGON_DART }), loadoutSpy);
+
+    fireEvent.click(within(openDartPicker()).getByRole('option', { name: 'Rune dart' }));
+
+    expect(loadoutSpy.mock.lastCall?.[0].supplies.blowpipe).toEqual({ id: RUNE_DART });
+    expect(dartCell()).toHaveAccessibleName(/Using rune darts\. Click to change\.$/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // A changed dart is a changed kit, so the set no longer matches its preset.
+    expect(document.querySelector('.loadout-section--drafting')).not.toBeNull();
+  });
+
+  it('immediately shows the cell’s dart hint on mouse enter, and a tap opens the picker without a hover card', () => {
+    renderDarts(tbowWith({ id: AMETHYST_DART }));
+    fireEvent.pointerEnter(dartCell(), { pointerType: 'mouse' });
+    const tip = screen.getByRole('tooltip');
+    expect(tip).toHaveTextContent('Using amethyst darts. Click to change.');
+    expect(dartCell().getAttribute('aria-label')).toContain('Using amethyst darts. Click to change.');
+    fireEvent.pointerLeave(dartCell(), { pointerType: 'mouse' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.pointerDown(dartCell(), { pointerType: 'touch' });
+    fireEvent.click(dartCell());
+    expect(screen.getByRole('button', { name: 'Change blowpipe darts: Amethyst dart' })).toBeInTheDocument();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('writes nothing when the dart already loaded is chosen again', () => {
+    const loadoutSpy = vi.fn<(loadout: EncounterLoadout) => void>();
+    renderDarts(tbowWith(null), loadoutSpy);
+
+    fireEvent.click(within(openDartPicker()).getByRole('option', { name: 'Dragon dart' }));
+
+    expect(loadoutSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps one tray open at a time with the rune pouch', () => {
+    renderDarts(tbowWith(null));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Rune pouch slot 1: / }));
+    fireEvent.click(dartCell());
+    expect(screen.getByRole('button', { name: /^Rune pouch slot 1: / })).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Rune pouch slot 2: / }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('prompts for dragon on a newly chosen blowpipe; dismissing keeps that default, not the removed dart', () => {
+    renderDarts(tbowWith({ id: AMETHYST_DART }));
+    fireEvent.click(dartCell());
+
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear slot' }));
+    expect(document.querySelector('.blowpipe-dart-badge')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: `Inventory slot ${BLOWPIPE_INDEX + 1}: empty` }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported inventory items' }), {
+      target: { value: 'toxic blowpipe' },
+    });
+    fireEvent.click(presetOption(/^Toxic blowpipe/));
+
+    expect(screen.getByRole('option', { name: 'Dragon dart' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(dartCell()).toHaveAccessibleName(/Using dragon darts\. Click to change\.$/);
+  });
+
+  it('keeps the shared darts when a second blowpipe is searched in, then updates both blowpipe badges', () => {
+    const loadoutSpy = vi.fn<(loadout: EncounterLoadout) => void>();
+    renderDarts(tbowWith({ id: AMETHYST_DART }), loadoutSpy);
+    fireEvent.click(screen.getByRole('button', { name: /^Weapon:/ }));
+    const search = screen.getByRole('combobox', { name: 'Search supported weapon gear' });
+    fireEvent.change(search, { target: { value: 'blazing blowpipe' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+
+    // The carried toxic blowpipe already holds amethyst darts; adding a blazing one must not reset them.
+    expect(loadoutSpy.mock.lastCall?.[0]).toMatchObject({
+      equipment: { weapon: BLAZING_BLOWPIPE },
+      supplies: { blowpipe: { id: AMETHYST_DART } },
+    });
+    expect(screen.getByText('Shared by all blowpipes in this loadout.')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Amethyst dart' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('option', { name: 'Rune dart' }));
+    expect(screen.getAllByRole('button', { name: /blowpipe\. Using rune darts\. Click to change\.$/ })).toHaveLength(2);
+  });
+
+  describe('saved through the loadout store', () => {
+    const STORAGE_KEY = 'osrs-encounter-equipment';
+    afterEach(() => window.localStorage.removeItem(STORAGE_KEY));
+
+    /** The App's wiring: the panel reads the saved loadout and writes every edit back to it. */
+    function StoreHarness() {
+      const store = useEncounterEquipment();
+      return (
+        <EncounterLoadoutSection
+          encounterKind="inferno"
+          presetsKey="inferno"
+          appearance={DEFAULT_PLAYER_CONFIG.appearance}
+          stats={allLevels(99)}
+          encounterEquipment={store.getEquipment('inferno')}
+          inventory={store.getInventory('inferno')}
+          supplies={store.getSupplies('inferno')}
+          onEquipmentChange={(equipment) => store.setEquipment('inferno', equipment)}
+          onInventoryChange={(inventory) => store.setInventory('inferno', inventory)}
+          onLoadoutChange={(loadout) => store.setLoadout('inferno', loadout)}
+        />
+      );
+    }
+
+    function savedDart(): unknown {
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
+      return saved.inferno?.supplies?.blowpipe;
+    }
+
+    it('saves dragon darts for a blowpipe added to the kit, then the dart the player picks', async () => {
+      // The max Tbow set with its blowpipe taken out, and no dart.
+      const withoutBlowpipe = tbowWith(null);
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          inferno: {
+            ...withoutBlowpipe,
+            inventory: withoutBlowpipe.inventory.map((slot, index) => (index === BLOWPIPE_INDEX ? null : slot)),
+          },
+        }),
+      );
+      render(<StoreHarness />);
+      expect(document.querySelector('.blowpipe-dart-badge')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: `Inventory slot ${BLOWPIPE_INDEX + 1}: empty` }));
+      fireEvent.change(screen.getByRole('combobox', { name: 'Search supported inventory items' }), {
+        target: { value: 'toxic blowpipe' },
+      });
+      fireEvent.click(presetOption(/^Toxic blowpipe/));
+
+      expect(dartCell()).toHaveAccessibleName(/Using dragon darts\. Click to change\.$/);
+      await waitFor(() => expect(savedDart()).toEqual({ id: DRAGON_DART }));
+      // The set is back to the shipped max Tbow, dart and all, so it reads as that preset.
+      expect(document.querySelector('.loadout-section--drafting')).toBeNull();
+
+      fireEvent.click(screen.getByRole('option', { name: 'Amethyst dart' }));
+
+      expect(dartCell()).toHaveAccessibleName(/Using amethyst darts\. Click to change\.$/);
+      await waitFor(() => expect(savedDart()).toEqual({ id: AMETHYST_DART }));
+    });
   });
 });
 

@@ -89,6 +89,23 @@ describe('RuneLite Inventory Setups interchange', () => {
     expect(result.kind).toBe('error');
   });
 
+  it.each([
+    { label: 'a worn toxic blowpipe', worn: 12926, carried: undefined, blowpipe: { id: 11230 } },
+    { label: 'a carried blazing blowpipe', worn: undefined, carried: 28688, blowpipe: { id: 11230 } },
+    { label: 'no blowpipe', worn: 20997, carried: 11230, blowpipe: null },
+  ])('loads dragon darts for $label, as the export names no dart', ({ worn, carried, blowpipe }) => {
+    const inventory = new Array(28).fill(null);
+    if (carried !== undefined) inventory[4] = { id: carried };
+    const equipment = new Array(14).fill(null);
+    if (worn !== undefined) equipment[3] = { id: worn };
+
+    const result = importInventorySetup(
+      JSON.stringify({ setup: { name: 'Blowpipe', inv: inventory, eq: equipment }, layout: [] }),
+    );
+
+    expect(result.kind === 'success' ? result.loadout.supplies.blowpipe : 'error').toEqual(blowpipe);
+  });
+
   it('rejects malformed exports without creating a partial loadout', () => {
     expect(importInventorySetup('not json')).toEqual({
       kind: 'error',

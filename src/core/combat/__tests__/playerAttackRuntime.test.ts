@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { BLOWPIPE_DART_IDS } from '../../../data/blowpipeDarts';
 import { ObjType } from '../../../rs/config/objtype/ObjType';
 import { WIKI_TIERED_PRAYER_ROWS } from '../../../types/__tests__/fixtures/wikiPrayerTable';
 import { createEmptyCombatSupplies } from '../../../types/encounterLoadout';
@@ -541,6 +542,55 @@ describe('planPlayerAttackFromRuntime', () => {
     const plan = ready(planPlayerAttackFromRuntime(input));
 
     expect(plan.diagnostics?.baseDefenceRoll).toBe((80 + 9) * (bonus + 64));
+  });
+
+  // Each dart's ranged strength as the pinned cache (OpenRS2 2772) gives it in param 12.
+  const DART_RANGED_STRENGTH: Readonly<Record<number, number>> = {
+    806: 1,
+    807: 2,
+    808: 3,
+    3093: 6,
+    809: 9,
+    810: 17,
+    811: 26,
+    25849: 28,
+    11230: 35,
+  };
+
+  it.each([12926, 28688])('adds the loaded dart’s ranged strength to blowpipe %i', (weaponId) => {
+    const maxHits = BLOWPIPE_DART_IDS.map((dartId) => {
+      const resources = resolveAttackResources({
+        weaponId,
+        equipment: { weapon: weaponId },
+        inventory: createEmptyInventory(),
+        formulaStyle: 'ranged',
+        supplies: { ...createEmptyCombatSupplies(), blowpipe: { id: dartId } },
+      });
+      const plan = ready(
+        planPlayerAttackFromRuntime(
+          runtimeInput({
+            player: {
+              ...runtimeInput().player,
+              equipment: { weapon: weaponId },
+              // The blowpipe's own bonuses; the dart adds only ranged strength on top.
+              equipmentStats: equipment({ attackRanged: 30, rangedStrength: 20, attackSpeed: 3, attackRange: 5 }),
+            },
+            formulaStyle: 'ranged',
+            resources,
+            delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 2 },
+            lookupItemStats: (itemId) => equipment({ rangedStrength: DART_RANGED_STRENGTH[itemId] ?? 0 }),
+          }),
+        ),
+      );
+      return plan.diagnostics?.baseMaxHit;
+    });
+
+    // Ranged 99, accurate stance: effective level 110, max hit floor(0.5 + 110 x (20 + dart + 64) / 640).
+    const expected = BLOWPIPE_DART_IDS.map((dartId) =>
+      Math.floor(0.5 + (110 * (20 + DART_RANGED_STRENGTH[dartId] + 64)) / 640),
+    );
+    expect(maxHits).toEqual(expected);
+    expect(new Set(maxHits).size).toBeGreaterThan(1);
   });
 
   it('fails closed when resolved ammo has no stat lookup', () => {
