@@ -376,6 +376,28 @@ describe('useViewportInteraction', () => {
     expect(replay.recordAction).not.toHaveBeenCalled();
   });
 
+  it('dispatches npcInteraction for Douse when claimed and ignores it when rejected', () => {
+    const engine = makeEngine(false);
+    vi.mocked(engine.acceptsEncounterInput).mockReturnValue(true);
+    const { result, replay, setArmedSpell } = renderInteraction(engine, { armedSpell: 'Water Surge' });
+
+    act(() => result.current.handleTileClick([32, 45], false, 'olm-fire-1', 'Douse'));
+
+    const action = { type: 'npcInteraction', targetId: 'olm-fire-1' };
+    expect(setArmedSpell).not.toHaveBeenCalled();
+    expect(engine.applyAction).toHaveBeenCalledExactlyOnceWith(action);
+    expect(replay.recordAction).toHaveBeenLastCalledWith(action);
+
+    vi.mocked(engine.acceptsEncounterInput).mockReturnValue(false);
+    vi.mocked(engine.applyAction).mockClear();
+    vi.mocked(replay.recordAction).mockClear();
+
+    act(() => result.current.handleTileClick([32, 45], false, 'olm-fire-1', 'Douse'));
+
+    expect(engine.applyAction).not.toHaveBeenCalled();
+    expect(replay.recordAction).not.toHaveBeenCalled();
+  });
+
   it('shows a walk destination immediately while movement remains buffered', () => {
     const engine = makeEngine(false);
     const pendingInputs: Array<() => void> = [];

@@ -4,10 +4,10 @@ import type { NpcTypeLoader } from '../rs/config/npctype/NpcTypeLoader';
 import { log } from '../util/Logger';
 
 /** NPC actions supported by the viewport's actor-click path. */
-export type NpcClickAction = 'Attack' | 'Feed';
+export type NpcClickAction = 'Attack' | 'Feed' | 'Douse';
 
 export function isNpcClickAction(action: string | null | undefined): action is NpcClickAction {
-  return action === 'Attack' || action === 'Feed';
+  return action === 'Attack' || action === 'Feed' || action === 'Douse';
 }
 
 export function hasNpcClickAction(npcType: Pick<NpcType, 'actions'>): boolean {

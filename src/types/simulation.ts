@@ -63,6 +63,8 @@ export interface MechanicsConfig {
   olmStartPhase?: string;
   /** Great Olm: opening wall ('east' | 'west' | 'random'). */
   olmSide?: string;
+  /** Great Olm: opening phase element ('random' | 'acid' | 'flame' | 'crystal'). */
+  olmElement?: string;
   olmAttacks?: boolean;
   olmSpecials?: boolean;
   olmMageHandDead?: boolean;

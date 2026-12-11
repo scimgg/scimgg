@@ -154,7 +154,10 @@ export function buildSpecialAttackTooltip(): TooltipContent {
  * color, so the left-click target reads as tagged before the menu is ever opened.
  */
 export function buildNpcTooltip(npcType: NpcType, targetColor?: string): TooltipContent | null {
-  const name = npcType.name || 'NPC';
+  const rawName = npcType.name || 'NPC';
+  const tagged = /^<col=([0-9a-f]{6})>([^<>]+)<\/col>$/i.exec(rawName);
+  const name = tagged?.[2] !== undefined ? tagged[2] : rawName;
+  const color = tagged?.[1] ? `#${tagged[1]}` : (targetColor ?? TOOLTIP_COLORS.npc);
   const action = npcType.actions.find((a): a is string => a !== undefined && a !== null);
   if (!action) return null;
   const levelSuffix = npcType.combatLevel > 0 ? `  (level-${npcType.combatLevel})` : '';
@@ -163,7 +166,7 @@ export function buildNpcTooltip(npcType: NpcType, targetColor?: string): Tooltip
       {
         spans: [
           { text: `${action} `, color: TOOLTIP_COLORS.action },
-          { text: name + levelSuffix, color: targetColor ?? TOOLTIP_COLORS.npc },
+          { text: name + levelSuffix, color },
         ],
       },
     ],

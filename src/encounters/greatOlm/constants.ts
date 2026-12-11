@@ -27,6 +27,7 @@ export const OLM_EXIT_CRYSTAL_EVENT = 'olm_exit_crystal';
 export const OLM_MAGIC_SPLASH_EVENT = 'olm_magic_splash';
 /** A P1/P2 transition's crystal wave launching (its sound, from `position`). */
 export const OLM_TRANSITION_WAVE_EVENT = 'olm_transition_wave';
+export const OLM_FLAME_WALL_EXPIRED_EVENT = 'olm_flame_wall_expired';
 /** Where a transition wave's launch sound plays from (recordings: every one of 600). */
 export const OLM_TRANSITION_WAVE_SOUND_ORIGIN: Coordinate = [33, 43];
 /**
@@ -75,6 +76,8 @@ export const OLM_EXCLUDED_STATIC_LOC_IDS: ReadonlySet<number> = new Set([
 export type OlmSide = 'east' | 'west';
 export type OlmSidePreference = 'east' | 'west' | 'random';
 export type OlmHeadDirection = 'LEFT' | 'MIDDLE' | 'RIGHT';
+export type OlmElement = 'acid' | 'flame' | 'crystal';
+export type OlmElementState = OlmElement | 'empowered';
 export type OlmPhase = 1 | 2 | 3 | 'head';
 export type PrayerSphereType = 'magic' | 'range' | 'melee';
 
@@ -122,6 +125,22 @@ export const OLM_PLAYER_START: Coordinate = [32, 38];
 /** Walkable 1-tile wall alcoves used in Tumeken's shadow 12:0 East and 8:1 West cycles. */
 export const OLM_WEST_ALCOVE: Coordinate = [27, 40];
 export const OLM_EAST_ALCOVE: Coordinate = [38, 48];
+
+/**
+ * Valid Flame Wall corridor Y-rows (`37..50`, i.e. `[minY + 2 .. maxY - 2]`).
+ * Standing on the southernmost 2 main-floor rows (`y <= 36`, including entrance `y = 34` and
+ * East 4:1 Flame Skip `[36, 36]`) or northernmost 2 rows (`y >= 51`, including West 4:1 Flame
+ * Skip `[29, 51]`) leaves insufficient north/south clearance for both 10-tile fire walls and
+ * outer leap rows, so Olm's Flame Wall fails ("Flame Skip").
+ */
+export const OLM_FLAME_WALL_MIN_CORRIDOR_Y = OLM_ARENA_RECT.minY + 2;
+export const OLM_FLAME_WALL_MAX_CORRIDOR_Y = OLM_ARENA_RECT.maxY - 2;
+
+/** Returns true when Olm has enough north/south room clearance to spawn a Flame Wall around `playerPos`. */
+export function canSpawnOlmFlameWallAt(playerPos: Readonly<Coordinate>): boolean {
+  const y = playerPos[1];
+  return y >= OLM_FLAME_WALL_MIN_CORRIDOR_Y && y <= OLM_FLAME_WALL_MAX_CORRIDOR_Y;
+}
 
 /** Returns true for the 183 contiguous walkable floor tiles of OpenRS2 cache 2772 map `50,89`. */
 export function isOlmMainFloorTile(x: number, y: number): boolean {
@@ -252,20 +271,24 @@ export function olmHeadAttackSeq(direction: OlmHeadDirection, empowered: boolean
  * Builds Great Olm's walkable arena configuration: all 183 walkable floor tiles of map `50,89`
  * (`x in [28..37], y in [35..52]` minus `(37, 52)` rock, plus entrance `x in [31..34], y = 34`),
  * plus the active wall's opposite Shadow alcove (`[27, 40]` when Olm is East, `[38, 48]` when Olm
- * is West).
+ * is West), minus any currently burning Flame Wall tiles.
  */
-export function buildOlmArenaConfig(side: OlmSide | null): ArenaConfig {
+export function buildOlmArenaConfig(side: OlmSide | null, blockedFireTiles?: ReadonlySet<string>): ArenaConfig {
   const walkableTiles = new Set<string>();
   for (let x = OLM_ARENA_RECT.minX; x <= OLM_ARENA_RECT.maxX; x++) {
     for (let y = OLM_ENTRANCE_Y; y <= OLM_ARENA_RECT.maxY; y++) {
       if (!isOlmMainFloorTile(x, y)) continue;
-      walkableTiles.add(`${x},${y}`);
+      const key = `${x},${y}`;
+      if (blockedFireTiles?.has(key)) continue;
+      walkableTiles.add(key);
     }
   }
   if (side === 'east') {
-    walkableTiles.add(`${OLM_WEST_ALCOVE[0]},${OLM_WEST_ALCOVE[1]}`);
+    const key = `${OLM_WEST_ALCOVE[0]},${OLM_WEST_ALCOVE[1]}`;
+    if (!blockedFireTiles?.has(key)) walkableTiles.add(key);
   } else if (side === 'west') {
-    walkableTiles.add(`${OLM_EAST_ALCOVE[0]},${OLM_EAST_ALCOVE[1]}`);
+    const key = `${OLM_EAST_ALCOVE[0]},${OLM_EAST_ALCOVE[1]}`;
+    if (!blockedFireTiles?.has(key)) walkableTiles.add(key);
   }
   return {
     bounds: {

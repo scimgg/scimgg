@@ -1,6 +1,8 @@
 import {
+  OLM_ACID_POOL_LOC_ID,
   OLM_ANCIENT_CHEST_LOC_ID,
   OLM_CHEST_CRYSTAL_LOC_ID,
+  OLM_CRYSTAL_BOMB_LOC_ID,
   OLM_EXIT_CRYSTAL_LOC_ID,
   OLM_HEAD_ACTIVE_LOC_ID,
   OLM_HEAD_EMPTY_LOC_ID,
@@ -15,6 +17,7 @@ import {
   OLM_SEQS,
   OLM_SMALL_CRYSTALS_LOC_ID,
 } from '../../npcs/olm/constants';
+import { FLOOR_EFFECT_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
 import type { SceneObjectLocData } from '../../render/graphics/SceneObjectRenderer';
 import type {
   SceneObjectClassification,
@@ -103,7 +106,8 @@ function buildEmptyWallSpecs(side: OlmSide): SceneObjectSpec<SceneObjectLocData>
 
 /**
  * Drives Great Olm's 6 animated wall pockets (Head + Left/Right claws on the active wall, empty
- * caves on the opposite wall) directly from the encounter snapshot.
+ * caves on the opposite wall) and persistent floor LOC hazards (Acid Pools, Crystal Bursts,
+ * Crystal Bombs) directly from the encounter snapshot.
  */
 export class OlmSceneObjectController implements SceneObjectController<SimulationState, SceneObjectLocData> {
   private readonly emptyEast = buildEmptyWallSpecs('east');
@@ -169,6 +173,19 @@ export class OlmSceneObjectController implements SceneObjectController<Simulatio
       ),
     );
 
+    for (const pool of s.acidPools) {
+      specs.push(
+        makeLocSpec(
+          `olm-acid-${pool.x}-${pool.y}`,
+          OLM_ACID_POOL_LOC_ID,
+          pool.x,
+          pool.y,
+          Math.abs(pool.x * 3 + pool.y * 7) % 4,
+          { classification: 'groundDecal', style: { depthBias: FLOOR_EFFECT_DEPTH_BIAS } },
+        ),
+      );
+    }
+
     for (const burst of s.crystalBursts) {
       specs.push(
         makeLocSpec(
@@ -179,6 +196,10 @@ export class OlmSceneObjectController implements SceneObjectController<Simulatio
           0,
         ),
       );
+    }
+
+    for (const bomb of s.crystalBombs) {
+      specs.push(makeLocSpec(`olm-cbomb-${bomb.x}-${bomb.y}`, OLM_CRYSTAL_BOMB_LOC_ID, bomb.x, bomb.y, 0));
     }
 
     return specs;

@@ -540,7 +540,7 @@ describe('Great Olm specials against the recordings', () => {
         engine.advanceTick([...pace[Math.floor(t / 2) % pace.length]]);
         const events = engine.getLastTickEvents();
         shatters.set(tick(engine), graphicsOf(events, OLM_SPOTANIMS.fallingCrystalShatter));
-        const projectiles = projectilesOf(events, OLM_SPOTANIMS.fallingCrystal);
+        const projectiles = projectilesOf(events, OLM_SPOTANIMS.fallingCrystal).filter((p) => p.startHeight === 1000);
         if (projectiles.length > 0) {
           waves.push({
             tick: tick(engine),
@@ -788,7 +788,7 @@ describe('Great Olm specials against the recordings', () => {
         const [events] = k === 0 ? [engine.getLastTickEvents()] : walk(engine, at, 1);
         byOffset.push({
           message: messagesOf(events).includes(HEAD_PHASE_MESSAGE),
-          crystals: projectilesOf(events, OLM_SPOTANIMS.fallingCrystal).length,
+          crystals: projectilesOf(events, OLM_SPOTANIMS.fallingCrystal).filter((p) => p.startHeight === 1000).length,
           headPhase: olmState(engine).phase === 'head',
           lifeSiphon: messagesOf(events).includes(LIFE_SIPHON_CAST_MESSAGE),
         });
