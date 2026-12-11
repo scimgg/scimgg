@@ -75,6 +75,8 @@ export const OLM_EXCLUDED_STATIC_LOC_IDS: ReadonlySet<number> = new Set([
 export type OlmSide = 'east' | 'west';
 export type OlmSidePreference = 'east' | 'west' | 'random';
 export type OlmHeadDirection = 'LEFT' | 'MIDDLE' | 'RIGHT';
+export type OlmElement = 'acid';
+export type OlmElementState = OlmElement | 'empowered';
 export type OlmPhase = 1 | 2 | 3 | 'head';
 export type PrayerSphereType = 'magic' | 'range' | 'melee';
 

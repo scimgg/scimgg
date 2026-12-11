@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import {
+  OLM_ACID_POOL_LOC_ID,
   OLM_HEAD_ACTIVE_LOC_ID,
   OLM_HEAD_EMPTY_LOC_ID,
   OLM_LARGE_CRYSTALS_LOC_ID,
@@ -58,7 +59,7 @@ describe('OlmSceneObjectController', () => {
     expect(byId.get('olm-wall-west-right')?.data?.locId).toBe(OLM_RIGHT_CLAW_EMPTY_LOC_ID);
   });
 
-  it('emits Crystal Burst (30033->30034) floor LOCs', () => {
+  it('emits Acid Pool (30032) and Crystal Burst (30033->30034) floor LOCs', () => {
     const controller = new OlmSceneObjectController();
     const engine = new SimulationEngine({
       encounter: new GreatOlmEncounter(456),
@@ -67,6 +68,7 @@ describe('OlmSceneObjectController', () => {
       combatSeed: 456,
     });
 
+    engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-acid-drip' });
     engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-crystal-burst' });
 
     const beforeErupt = controller.update({
@@ -75,6 +77,7 @@ describe('OlmSceneObjectController', () => {
       state: engine.getState(),
       terrainHeights: null,
     });
+    expect(beforeErupt.some((s) => s.data?.locId === OLM_ACID_POOL_LOC_ID)).toBe(true);
     expect(beforeErupt.some((s) => s.data?.locId === OLM_SMALL_CRYSTALS_LOC_ID)).toBe(true);
 
     // Crystal Burst erupts from 30033 -> 30034 on tick 4.

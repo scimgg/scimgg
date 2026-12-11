@@ -17,6 +17,7 @@ const OLM_SPHERE_PROJECTILES = new Set<number>([
   OLM_SPOTANIMS.magicSphere,
   OLM_SPOTANIMS.rangeSphere,
   OLM_SPOTANIMS.meleeSphere,
+  OLM_SPOTANIMS.acidSpit,
 ]);
 
 /** Sound `id` from the event's `position`, heard within `range` tiles (unplaced without a position). */

@@ -224,7 +224,7 @@ export const SOUND_NAMES: Record<number, string> = {
   3403: 'Jal-Ak Ranged Impact',
   3528: 'Jal-Ak Magic Impact',
   179: 'Duke: Orb Contact',
-  1784: 'Duke: Bile Warning / Great Olm Ranged / Prayer Sphere',
+  1784: 'Duke: Bile Warning / Great Olm Ranged / Elemental Attack',
   2707: 'Duke: Icicles Rise',
   3052: 'Duke: Active Vent',
   5002: 'Duke: Gas Flare Warning',

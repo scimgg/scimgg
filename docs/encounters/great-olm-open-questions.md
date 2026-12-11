@@ -525,12 +525,9 @@ small recurring gains, separate from the pre-final head damage restoration in it
     graphic, sequence, projectile, LOC change and chat line in the 33 Olm recording views (22 full
     group views, one partial solo P1 view; counts are per view, not per raid) against full simulated
     runs left these gaps:
-    - **Elemental phase attacks (follow-up PRs)**: the largest gap. Recorded head projectiles:
-      acid `1354` (204 cast ticks, 10 of them solo), flame wall `1347` with the delayed `1348`
-      (82 casts of two projectiles each), burn `1349` (77 casts), crystal bomb `1357` (107 casts,
-      171 projectiles) and the separate targeted-crystal stream `1352` → `1353` with launch sound
-      `324`. The simulator has none of them: an eligible elemental slot uses the shared cooldown
-      and fires a standard auto instead (`GreatOlmEncounter.ts`, head attack selection).
+    - **Elemental phase attacks (follow-up PRs)**: Acid (`1354`, Acid Drip/Spray) is implemented;
+      Flame (Flame Wall `1347`/`1348`, Deep Burn `1349`) and Crystal (Crystal Bomb `1357`,
+      Targeted Falling Crystals `1352` → `1353` with launch sound `324`) remain for follow-up PRs.
     - **Armour-dependent block sounds (shared, pending a decision)**: 298 of 355 isolated
       zero-damage head autos played an equipment-specific block sound, not `511`
       (`LkQFdwRQ@3433`: `2843`; `NnQw7JNV@3937`: `2767`). With no shield, an Oathplate chest gave
