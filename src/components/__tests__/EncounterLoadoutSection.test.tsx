@@ -2548,7 +2548,13 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     const cudgelSlot = screen.getByRole('button', { name: 'Inventory slot 2: Sarachnis cudgel' });
     expect(cudgelSlot.querySelector('.loadout-slot-note, .loadout-slot-unverified')).toBeNull();
 
-    act(() => weaponSlot.focus());
+    // The note turns on the cell's open-on-focus, whose listener an effect attaches after the renamed
+    // cell is already in the DOM, so a slow runner can focus it first: refocus until the card opens.
+    await waitFor(() => {
+      weaponSlot.blur();
+      weaponSlot.focus();
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    });
     expect([...screen.getByRole('tooltip').querySelectorAll('strong, li')].map((line) => line.textContent)).toEqual([
       'Eclipse atlatl',
       'Special attack unavailable.',
