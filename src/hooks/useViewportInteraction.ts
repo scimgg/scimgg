@@ -204,10 +204,11 @@ export function useViewportInteraction({
 
       const interaction = { kind: 'npcInteraction', targetId: hoveredNpcActorId } as const;
       const npcInteraction = engineRef.current.acceptsEncounterInput(interaction);
-      if (npcAction === 'Feed' && !npcInteraction) return;
+      const isEncounterNpcAction = npcAction !== undefined && npcAction !== 'Attack';
+      if (isEncounterNpcAction && !npcInteraction) return;
       if (npcAction === 'Attack' && npcInteraction) return;
-      const manualSpell = npcAction === 'Feed' ? null : armedSpell;
-      // Keep the spell armed when the clicked NPC only offers Feed.
+      const manualSpell = isEncounterNpcAction ? null : armedSpell;
+      // Keep the spell armed when the clicked NPC only offers an encounter interaction (Feed, Douse).
       if (manualSpell && npcInteraction) return;
       const dispatch = admitLearnerIntent(() => ({
         kind: 'action',

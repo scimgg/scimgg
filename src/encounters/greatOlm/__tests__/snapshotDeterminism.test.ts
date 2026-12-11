@@ -15,6 +15,7 @@ function runSeededOlm(seed: number, ticks = 60) {
       olmAttacks: true,
       olmSpecials: true,
       olmSide: 'random',
+      olmElement: 'random',
     },
     combatSeed: seed,
   });
@@ -45,13 +46,13 @@ describe('Great Olm snapshot cloneability and seeded determinism', () => {
     const engineA = new SimulationEngine({
       encounter: first,
       startPos: [32, 44],
-      mechanics: { infiniteHealth: true, olmSide: 'random' },
+      mechanics: { infiniteHealth: true, olmSide: 'random', olmElement: 'random' },
       combatSeed: 9001,
     });
     const engineB = new SimulationEngine({
       encounter: second,
       startPos: [32, 44],
-      mechanics: { infiniteHealth: true, olmSide: 'random' },
+      mechanics: { infiniteHealth: true, olmSide: 'random', olmElement: 'random' },
       combatSeed: 9001,
     });
 

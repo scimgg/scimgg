@@ -971,7 +971,7 @@ const SCENARIOS: readonly Scenario[] = [
     // Attacks Left Claw from Thumb, crosses to LHS to turn Olm's head, eats, and moves to Pinky.
     id: 'great_olm/opening-and-turn',
     kind: 'great_olm',
-    mechanics: { olmSide: 'east', olmStartPhase: '1', olmAttacks: true, olmSpecials: true },
+    mechanics: { olmSide: 'east', olmStartPhase: '1', olmElement: 'flame', olmAttacks: true, olmSpecials: true },
     seeds: { encounterSeed: 0x0110 },
     combatSeed: 0x0111,
     startPosition: [37, 41],

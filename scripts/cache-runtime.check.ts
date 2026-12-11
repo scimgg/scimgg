@@ -1337,6 +1337,19 @@ const ENCOUNTER_COMMANDS: Readonly<Record<string, readonly CommandCase[]>> = {
       produced: (session) => hasEvent(session, 'encounter_visual'),
     },
     {
+      command: { encounter: 'great_olm', type: 'trigger-acid-drip' },
+      outcome: 'acid pool spawned',
+      produced: (session) => {
+        const snap = session.engine.getEncounterSnapshot();
+        return isGreatOlmSnapshot(snap) && snap.state.acidPools.length > 0;
+      },
+    },
+    {
+      command: { encounter: 'great_olm', type: 'trigger-flame-wall' },
+      outcome: 'flame wall fire NPCs spawned',
+      produced: archetypeAdded('olm_fire_wall'),
+    },
+    {
       command: { encounter: 'great_olm', type: 'trigger-life-siphon' },
       outcome: 'life siphon pools spawned',
       produced: (session) => {

@@ -4,6 +4,7 @@ import type { EncounterGraphicCue } from '../../core/events/encounterVisual';
 import {
   buildOlmArenaConfig,
   isInOlmFov,
+  isOlmMainFloorTile,
   OLM_ARENA_RECT,
   OLM_EAST_ALCOVE,
   OLM_ENTRANCE_Y,
@@ -119,10 +120,12 @@ function overlayColor(hex: string, alpha: number) {
 }
 
 const OVERLAY_COLORS = {
+  acid: overlayColor('#4ADE80', 0.28),
   crystal: overlayColor('#38BDF8', 0.28),
   lightning: overlayColor('#FACC15', 0.36),
   portal: overlayColor('#C084FC', 0.34),
   siphon: overlayColor('#2DD4BF', 0.34),
+  flame: overlayColor('#EF4444', 0.24),
   fov: overlayColor('#38BDF8', 0.11),
 };
 const FOV_BORDER = {
@@ -133,8 +136,9 @@ const FOV_BORDER = {
 
 /**
  * Great Olm's scene compositor: combines animated wall-pocket LOCs (via `OlmSceneObjectController`),
- * invisible 5×5 clickbox NPCs (`7553`/`7554`/`7555`), shared one-shot cues (`encounter_visual`, which
- * carry every hazard graphic as the game re-sends it), 2D hazard tiles, and the Head FOV overlay.
+ * invisible 5×5 clickbox NPCs (`7553`/`7554`/`7555`), Fire Wall NPCs (`7558`), shared one-shot cues
+ * (`encounter_visual`, which carry every hazard graphic as the game re-sends it), 2D hazard tiles,
+ * and the Head FOV overlay.
  */
 export class OlmSceneCompositor extends SceneCompositor {
   private currentOlmState: GreatOlmPublicState | null = null;
@@ -360,12 +364,22 @@ export class OlmSceneCompositor extends SceneCompositor {
 
     if (is2D) {
       const toCoord = (p: { readonly x: number; readonly y: number }): Coordinate => [p.x, p.y];
+      const flameCorridorTiles: Coordinate[] = [];
+      for (const fw of state.flameWalls) {
+        for (let x = OLM_ARENA_RECT.minX; x <= OLM_ARENA_RECT.maxX; x++) {
+          if (isOlmMainFloorTile(x, fw.corridorY)) {
+            flameCorridorTiles.push([x, fw.corridorY]);
+          }
+        }
+      }
       const hazardLayers = [
+        [state.acidPools.map(toCoord), OVERLAY_COLORS.acid, 'olm-acid', 0.006],
         [state.crystalBursts.map(toCoord), OVERLAY_COLORS.crystal, 'olm-cburst', 0.008],
         [state.lightningBolts.map(toCoord), OVERLAY_COLORS.lightning, 'olm-lightning', 0.01],
         [state.portals.map(toCoord), OVERLAY_COLORS.portal, 'olm-portal', 0.011],
         [state.fallingCrystals.map(toCoord), OVERLAY_COLORS.crystal, 'olm-fcrystal', 0.01],
         [state.lifeSiphons.map(toCoord), OVERLAY_COLORS.siphon, 'olm-siphon', 0.011],
+        [flameCorridorTiles, OVERLAY_COLORS.flame, 'olm-flame', 0.007],
       ] as const;
       for (const [tiles, color, meshKey, lift] of hazardLayers) {
         this.paintOverlayTiles(queue, projection, is2D, tiles, color.fill, color.hsl, meshKey, lift);

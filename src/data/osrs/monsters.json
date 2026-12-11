@@ -2199,5 +2199,49 @@
       "venom": 0,
       "freeze": 0
     }
+  },
+  {
+    "ids": [
+      7558
+    ],
+    "name": "Fire",
+    "size": 1,
+    "levels": {
+      "hitpoints": 1,
+      "attack": 1,
+      "strength": 1,
+      "defence": 1,
+      "magic": 1,
+      "ranged": 1
+    },
+    "offensive": {
+      "attack": 0,
+      "strength": 0,
+      "magic": 0,
+      "magicDamage": 0,
+      "ranged": 0,
+      "rangedStrength": 0
+    },
+    "defensive": {
+      "stab": 0,
+      "slash": 0,
+      "crush": 0,
+      "magic": 0,
+      "ranged": 0,
+      "rangedLight": 0,
+      "rangedStandard": 0,
+      "rangedHeavy": 0,
+      "flatArmour": 0
+    },
+    "attributes": [],
+    "attackSpeed": 4,
+    "immunities": {
+      "burn": "Immune",
+      "cannon": true,
+      "thrall": true,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 100
+    }
   }
 ]

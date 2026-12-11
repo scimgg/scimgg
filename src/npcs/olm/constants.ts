@@ -3,13 +3,14 @@
  *
  * Citations:
  * - OSRS Wiki: /w/Great_Olm, /w/Chambers_of_Xeric/Strategies#Great_Olm
- * - OpenRS2 cache 2772 (build 242): Map square 50,89 (region 12889), NPCs 7520/7553-7555,
- *   LOCs 29880-29888 and 30033-30034, Sequences 7334-7383, SpotAnims 1339-1346/1355-1359/1363/1447.
+ * - OpenRS2 cache 2772 (build 242): Map square 50,89 (region 12889), NPCs 7520/7553-7558,
+ *   LOCs 29880-29888 and 30032-30034, Sequences 7334-7383, SpotAnims 85/1338-1351/1354-1359/1363/1447.
  */
 
 export const OLM_RIGHT_CLAW_NPC_ID = 7553;
 export const OLM_HEAD_NPC_ID = 7554;
 export const OLM_LEFT_CLAW_NPC_ID = 7555;
+export const OLM_FIRE_WALL_NPC_ID = 7558;
 /** Olmlet pet NPC (visible model 32697) used for the encounter picker portrait since 7554 is an invisible clickbox. */
 export const OLMLET_NPC_ID = 7520;
 
@@ -25,6 +26,7 @@ export const OLM_LEFT_CLAW_ACTOR_ID = 'olm-left-claw';
 export const OLM_RIGHT_CLAW_ACTOR_ID = 'olm-right-claw';
 export const OLM_LEFT_CLAW_REGEN_ACTOR_ID = 'olm-left-claw-regen';
 export const OLM_RIGHT_CLAW_REGEN_ACTOR_ID = 'olm-right-claw-regen';
+export const OLM_FIRE_WALL_ACTOR_PREFIX = 'olm-fire-';
 
 export const OLM_SIZE = 5;
 
@@ -42,6 +44,7 @@ export const OLM_RIGHT_CLAW_ACTIVE_LOC_ID = 29887;
 export const OLM_RIGHT_CLAW_EMPTY_LOC_ID = 29888;
 
 /** Floor hazard LOCs placed dynamically during the encounter. */
+export const OLM_ACID_POOL_LOC_ID = 30032;
 export const OLM_SMALL_CRYSTALS_LOC_ID = 30033;
 /** The crystal blocking the exit north of the room, which shatters at the Great Olm's death. */
 export const OLM_EXIT_CRYSTAL_LOC_ID = 30018;
@@ -139,6 +142,8 @@ export const OLM_SPOTANIMS = {
    * (cache 2772: model 27229, seq 7502).
    */
   crystalBurstShatter: 1338,
+  /** Water spell splash shown when dousing a Flame Wall tile (NPC 7558). */
+  douseSplash: 85,
   magicAuto: 1339,
   rangeAuto: 1340,
   magicSphere: 1341,
@@ -147,6 +152,12 @@ export const OLM_SPOTANIMS = {
   rangeSphereHit: 1344,
   meleeSphere: 1345,
   meleeSphereHit: 1346,
+  fireWallTravel1: 1347,
+  fireWallTravel2: 1348,
+  burnProjectile: 1349,
+  burnSpread: 1350,
+  burnSpot: 1351,
+  acidSpit: 1354,
   healSpit: 1355,
   lightning: 1356,
   /** Projectile spotanim for ambient/transition ceiling crystals. */
@@ -163,4 +174,4 @@ export const OLM_SPOTANIMS = {
   exitCrystalShatter: 1337,
 } as const;
 
-export const OLM_SPOT_ANIM_IDS: readonly number[] = Object.values(OLM_SPOTANIMS);
+export const OLM_SPOT_ANIM_IDS: readonly number[] = [...new Set(Object.values(OLM_SPOTANIMS))];

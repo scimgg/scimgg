@@ -34,6 +34,11 @@ describe('hasNpcClickAction', () => {
 
     expect(hasNpcClickAction({ actions })).toBe(true);
   });
+
+  it('accepts an NPC exposing Feed or Douse encounter actions', () => {
+    expect(hasNpcClickAction({ actions: ['Feed'] })).toBe(true);
+    expect(hasNpcClickAction({ actions: ['Douse'] })).toBe(true);
+  });
 });
 
 function makePick(actorId: string, npcTypeId: number, distance: number): PickedNpc {

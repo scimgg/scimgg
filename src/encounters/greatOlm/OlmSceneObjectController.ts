@@ -1,4 +1,5 @@
 import {
+  OLM_ACID_POOL_LOC_ID,
   OLM_ANCIENT_CHEST_LOC_ID,
   OLM_CHEST_CRYSTAL_LOC_ID,
   OLM_EXIT_CRYSTAL_LOC_ID,
@@ -15,6 +16,7 @@ import {
   OLM_SEQS,
   OLM_SMALL_CRYSTALS_LOC_ID,
 } from '../../npcs/olm/constants';
+import { FLOOR_EFFECT_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
 import type { SceneObjectLocData } from '../../render/graphics/SceneObjectRenderer';
 import type {
   SceneObjectClassification,
@@ -168,6 +170,19 @@ export class OlmSceneObjectController implements SceneObjectController<Simulatio
         0,
       ),
     );
+
+    for (const pool of s.acidPools) {
+      specs.push(
+        makeLocSpec(
+          `olm-acid-${pool.x}-${pool.y}`,
+          OLM_ACID_POOL_LOC_ID,
+          pool.x,
+          pool.y,
+          Math.abs(pool.x * 3 + pool.y * 7) % 4,
+          { classification: 'groundDecal', style: { depthBias: FLOOR_EFFECT_DEPTH_BIAS } },
+        ),
+      );
+    }
 
     for (const burst of s.crystalBursts) {
       specs.push(

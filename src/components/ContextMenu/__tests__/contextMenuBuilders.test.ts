@@ -288,6 +288,22 @@ describe('resolveViewportLeftClickSwap', () => {
     expect(actions(content)).not.toContain('Attack');
   });
 
+  it('routes Douse on an Olm Fire Wall NPC to the clicked actor', () => {
+    const onNpcActionByTarget = vi.fn();
+    const content = buildViewportContextMenu({
+      tile: TILE,
+      entityContext: npcEntityContext(['Douse']),
+      ray: RAY,
+      screenPx: SCREEN_PX,
+      onNpcActionByTarget,
+    });
+    const douse = content?.entries.find(({ action }) => action === 'Douse');
+    expect(douse?.clickType).toBe('red');
+    douse?.onClick?.();
+    expect(onNpcActionByTarget).toHaveBeenCalledWith('npc-1', TILE, 'Douse');
+    expect(actions(content)).not.toContain('Attack');
+  });
+
   it('returns nothing when no rule promotes an entry', () => {
     expect(
       resolveViewportLeftClickSwap({
