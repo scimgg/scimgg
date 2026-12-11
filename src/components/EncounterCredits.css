@@ -11,6 +11,10 @@
 }
 .credit-line + .credit-line {
   margin-top: 2px;
+  /* The thanks line one step below the authors (DESIGN.md hint), so the authors read first. */
+  font:
+    16px / 18px "RuneScape Plain 11",
+    sans-serif;
 }
 .credit-label {
   color: var(--color-text-muted);

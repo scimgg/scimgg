@@ -1068,7 +1068,7 @@ export class VardorvisEncounter implements Encounter {
         wave.tendrilIds.push(tendril.id);
       }
       emitVardorvisAudio(ctx.tickEvents, 'tendrilSpawn');
-      // Appearing on the player deals damage without a bleed (Wiki, Awakened).
+      // Appearing deals damage without a bleed (Wiki, Awakened) to a player in the 3×3 around path[0], which reaches a tile inward of the tendril's footprint (A2 216); one hit a wave.
       if (wave.routes.some((route) => tendrilHits(route, ctx.playerPos))) {
         this.axeHitsDue.push(this.axeHit(ctx));
         emitVardorvisAudio(ctx.tickEvents, 'axeSpawnHit');

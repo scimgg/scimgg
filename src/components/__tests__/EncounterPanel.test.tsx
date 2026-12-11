@@ -96,7 +96,7 @@ describe('EncounterPanel', () => {
     fireEvent.click(more);
     const roster = screen.getByRole('region', { name: 'Encounter credits' });
     expect(roster.parentElement).toHaveClass('encounter-panel-card');
-    expect(within(roster).queryByRole('heading', { name: 'By' })).toBeNull();
+    expect(within(roster).queryByRole('heading', { name: 'Built by' })).toBeNull();
     expect(within(roster).getAllByRole('listitem')).toHaveLength(5);
     fireEvent.click(screen.getByRole('heading', { name: 'Yama' }));
     expect(roster).not.toBeInTheDocument();

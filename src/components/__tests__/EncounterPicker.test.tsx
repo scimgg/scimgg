@@ -472,7 +472,7 @@ describe('EncounterPicker', () => {
         thanks: [{ name: 'example-helper' }, { name: 'another-helper', github: 'another-helper' }],
       });
       expect(credits.previousElementSibling).toHaveClass('picker-hero-title');
-      expect(credits).toHaveTextContent('By example-author and Second Author');
+      expect(credits).toHaveTextContent('Built by example-author and Second Author');
       expect(credits).toHaveTextContent('With thanks to example-helper and another-helper');
       expect(within(credits).queryByRole('button')).toBeNull();
     });
@@ -483,7 +483,7 @@ describe('EncounterPicker', () => {
         thanks: [{ name: 'example-helper' }, { name: 'another-helper' }],
       });
       const more = within(credits).getByRole('button', { name: 'View all 5 encounter credits' });
-      expect(credits).toHaveTextContent('By Alex');
+      expect(credits).toHaveTextContent('Built by Alex');
       expect(credits).not.toHaveTextContent('third');
       expect(credits).not.toHaveTextContent('With thanks to');
       fireEvent.click(more);
@@ -493,7 +493,7 @@ describe('EncounterPicker', () => {
         within(within(roster).getByRole('region', { name: role }))
           .getAllByRole('listitem')
           .map((li) => li.textContent);
-      expect(names('By')).toEqual(['Alex', 'Alex', 'third']);
+      expect(names('Built by')).toEqual(['Alex', 'Alex', 'third']);
       expect(names('With thanks to')).toEqual(['example-helper', 'another-helper']);
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(roster).not.toBeInTheDocument();
@@ -518,7 +518,7 @@ describe('EncounterPicker', () => {
 
     it('omits the thanks line when nobody is thanked', () => {
       const credits = renderCredited({ authors: [{ name: 'example-author' }], thanks: [] });
-      expect(credits).toHaveTextContent('By example-author');
+      expect(credits).toHaveTextContent('Built by example-author');
       expect(credits).not.toHaveTextContent('With thanks to');
       expect(within(credits).queryByRole('button')).toBeNull();
     });
@@ -533,7 +533,7 @@ describe('EncounterPicker', () => {
       const credits = renderCredited({
         authors: [{ name: 'Alex' }, { name: 'Alex', github: 'example-alex' }, { name: 'Alex' }],
       });
-      expect(credits).toHaveTextContent('By Alex, Alex and Alex');
+      expect(credits).toHaveTextContent('Built by Alex, Alex and Alex');
       expect(within(credits).getByRole('link', { name: 'Alex on GitHub' })).toHaveAttribute(
         'href',
         'https://github.com/example-alex',

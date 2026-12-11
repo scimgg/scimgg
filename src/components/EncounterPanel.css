@@ -68,6 +68,8 @@
 }
 /* The same close target as every sibling dialog. */
 .encounter-panel-header > .close-button {
+  /* Top-aligned: the header centers its children, and a credits byline would push the X down beside it. */
+  align-self: flex-start;
   flex: none;
   width: 44px;
   height: 44px;

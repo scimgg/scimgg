@@ -39,7 +39,7 @@ export function EncounterCredits({
   const rosterRef = useRef<HTMLElement>(null);
   const rosterId = useId();
   const groups = [
-    { label: 'By', people: credits?.authors ?? [] },
+    { label: 'Built by', people: credits?.authors ?? [] },
     { label: 'With thanks to', people: credits?.thanks ?? [] },
   ].filter(({ people }) => people.length > 0);
   const total = groups.reduce((sum, group) => sum + group.people.length, 0);

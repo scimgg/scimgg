@@ -122,7 +122,7 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     replayVersion: 4,
   },
   { kind: 'zulrah', variantKinds: [], slug: 'zulrah', registered: true, replayVersion: 2 },
-  { kind: VARDORVIS_KIND, variantKinds: [], slug: 'awakened-vardorvis', registered: true, replayVersion: 1 },
+  { kind: VARDORVIS_KIND, variantKinds: [], slug: 'awakened-vardorvis', registered: true, replayVersion: 2 },
   { kind: 'great_olm', variantKinds: [], slug: 'olm', registered: true, unlisted: true, replayVersion: 2 },
 ];
 

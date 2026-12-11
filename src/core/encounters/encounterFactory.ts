@@ -71,7 +71,7 @@ export interface EncounterDescriptor {
  * See CONTRIBUTING.md (Crediting your work).
  */
 export interface EncounterCredits {
-  /** Shown under "By": people who built the encounter or a substantial part of it. */
+  /** Shown under "Built by": people who built the encounter or a substantial part of it. */
   readonly authors?: readonly EncounterContributor[];
   /** Shown as "With thanks to …": a specific contribution, such as a diagnosed bug or a smaller fix. */
   readonly thanks?: readonly EncounterContributor[];

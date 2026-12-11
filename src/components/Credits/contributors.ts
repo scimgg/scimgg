@@ -88,4 +88,5 @@ export const CONTRIBUTORS: readonly Contributor[] = [
   { name: 'JustGeoffs' },
   { name: 'Businessman' },
   { name: 'Goose' },
+  { name: 'Swelly' },
 ];

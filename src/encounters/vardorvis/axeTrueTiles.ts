@@ -9,7 +9,7 @@ import { VARDORVIS_AXE_TRUE_TILES_KEY } from '../../types/vardorvis';
 export const AXE_TRUE_TILE_COLOR = '#ffd400';
 
 /**
- * The NPCs whose footprint is the axe hit check's (`tendrilHits`, `axeHits`): the Large Tendril and the travelling axe, size 3 (docs/encounters/vardorvis-facts-spec.md), the two the Wiki's Plugins section (https://oldschool.runescape.wiki/w/Vardorvis/Strategies) suggests. The static axe (12229), the tendril sinking after its throw, is left out: play reports from the contributor who recorded the attempts say that in game its outline is gone once the axe travels, and drawing it showed both at once. The head (12226) is left out too: its hit is a projectile that prayer decides, not its tile. Names are panel labels only; nothing reads them here.
+ * The NPCs whose true tiles mark the axe hit checks: the travelling axe's is `axeHits`' footprint, and the Large Tendril's floor tiles lie inside the 3×3 around `path[0]` that `tendrilHits` reads, which also reaches the row or column inward of it (docs/encounters/vardorvis-policy.md#known-limitations). Both are size 3 (docs/encounters/vardorvis-facts-spec.md), the two the Wiki's Plugins section (https://oldschool.runescape.wiki/w/Vardorvis/Strategies) suggests. The static axe (12229), the tendril sinking after its throw, is left out: play reports from the contributor who recorded the attempts say that in game its outline is gone once the axe travels, and drawing it showed both at once. The head (12226) is left out too: its hit is a projectile that prayer decides, not its tile. Names are panel labels only; nothing reads them here.
  */
 const AXE_NPCS = [
   { npcTypeId: VARDORVIS_TENDRIL_NPC_ID, npcName: 'Large Tendril' },

@@ -18,7 +18,7 @@ import { BOOLEAN_MECHANICS_KEY_SET, type Coordinate, type NpcSnapshot } from '..
 import { VARDORVIS_AXE_TRUE_TILES_KEY } from '../../../types/vardorvis';
 import { VARDORVIS_KIND } from '../../catalog';
 import { encounterPresentationModuleForKind } from '../../presentationModules';
-import { AXE_ROUTES, BESIDE_BOSS_TILE } from '../arena';
+import { AXE_ROUTES, BESIDE_BOSS_TILE, isInnerFloorTile } from '../arena';
 import { AXE_TRUE_TILE_COLOR, vardorvisNpcHighlights } from '../axeTrueTiles';
 import { VARDORVIS_NPC_IDS } from '../constants';
 import { VARDORVIS_CONTROLS } from '../controls';
@@ -182,8 +182,16 @@ describe('Axe true tiles: the outline is the hit check footprint', () => {
           for (const tile of hit) expect(outlineTiles(npc)).toContain(tile);
           seen.travelling++;
         } else {
-          // The tendril stands on the footprint tendrilHits tests.
-          expect(outlineTiles(npc)).toEqual(tilesWhere(route.tendril, (tile) => tendrilHits(route, tile)));
+          // The outline is the tendril's own footprint, as in game. Its spawn hit reaches the 3×3 around path[0], which holds every floor tile of the outline plus the tiles inward of it that no outline draws (policy, Known limitations).
+          const outline = outlineTiles(npc);
+          expect(outline).toEqual(tilesWhere(route.tendril, (tile) => inFootprint(route.tendril, tile)));
+          const spawnArea = tilesWhere(route.path[0], (tile) => tendrilHits(route, tile));
+          expect(
+            tilesWhere(route.tendril, (tile) => inFootprint(route.tendril, tile) && isInnerFloorTile(tile)),
+          ).toEqual(outline.filter((tile) => spawnArea.includes(tile)));
+          expect(spawnArea.filter((tile) => !outline.includes(tile))).toEqual(
+            tilesWhere(route.path[0], (tile) => inFootprint(route.path[0], tile) && !inFootprint(route.tendril, tile)),
+          );
           seen.tendril++;
         }
       }

@@ -20,6 +20,7 @@ import {
   axeTrueTileAt,
   bleedRunHitTick,
   bleedTicks,
+  inFootprint,
   TENDRIL_THROW_CLIP,
   tendrilHits,
 } from '../../../npcs/vardorvis/axe';
@@ -326,18 +327,30 @@ describe('Swinging Axes: wave clock', () => {
 });
 
 describe('Swinging Axes: contact', () => {
-  it('fits the recorded spawn hits to the tendril footprint and travelling hits to newly covered tiles', () => {
-    const tileAt = (attempt: 'A1' | 'A2', tick: number) =>
-      VARDORVIS_PLAYER_HITS[attempt].find((hit) => hit.tick === tick)?.tile as Coordinate;
-    // Spawn hits A1 29 and A2 22: the player's tile is in a tendril's footprint on the tendril tick.
-    for (const [attempt, tick] of [
-      ['A1', 29],
-      ['A2', 22],
-    ] as const) {
+  it("fits the recorded spawn hits to path[0]'s 3×3 and travelling hits to newly covered tiles", () => {
+    // Every recorded spawn hit (A1 29 and 187, A2 22, 54 and 216): the player's tile is in the 3×3 around a new tendril's path[0] on the tendril tick.
+    const spawnHits = (['A1', 'A2'] as const).flatMap((attempt) =>
+      VARDORVIS_PLAYER_HITS[attempt].filter((hit) => hit.cause === 'axe-spawn').map((hit) => ({ attempt, ...hit })),
+    );
+    expect(spawnHits.map(({ attempt, tick }) => `${attempt} ${tick}`)).toEqual([
+      'A1 29',
+      'A1 187',
+      'A2 22',
+      'A2 54',
+      'A2 216',
+    ]);
+    for (const { attempt, tick, tile } of spawnHits) {
       const wave = VARDORVIS_AXE_WAVES[attempt].find((w) => w.tendrilTick === tick);
-      const player = toLocal(tileAt(attempt, tick));
-      expect(wave?.axes.some((axe) => tendrilHits(routeFrom(toLocal(axe.tendril)), player))).toBe(true);
+      const player = toLocal(tile);
+      expect(
+        wave?.axes.some((axe) => tendrilHits(routeFrom(toLocal(axe.tendril)), player)),
+        `${attempt} ${tick}`,
+      ).toBe(true);
     }
+    // A2 216 is one tile south of the 1134,3423 tendril's own footprint, inside its path[0]'s 3×3.
+    const northEast = routeFrom(toLocal([1134, 3423]));
+    expect(inFootprint(northEast.tendril, toLocal([1133, 3421]))).toBe(false);
+    expect(tendrilHits(northEast, toLocal([1133, 3421]))).toBe(true);
     // A2 42: the second tile of the 1134,3423 route newly covers the player's tile.
     const route = routeFrom(toLocal([1134, 3423]));
     expect(axeHits(route, 1, toLocal([1133, 3420]))).toBe(true);
@@ -459,6 +472,100 @@ describe('Swinging Axes: contact', () => {
     // A1 32's 14 through Protect from Melee is a roll of 28 or 29, the lowest recorded.
     expect(Math.min(...lowest)).toBe(AXE_MIN_HIT);
   });
+});
+
+describe('Swinging Axes: the spawn hit reaches inward of the tendril', () => {
+  // A2 216 and play reports: a player on the row or column just inward of a new tendril's footprint, inside path[0]'s 3×3, is hit as it appears, with no bleed, and the throw check hits them again on the axe tick. One who steps there on the tendril tick is not hit by its appearance.
+  const waves = new Map<number, ReturnType<typeof firstWave>>();
+  const waveOf = (seed: number) => {
+    const wave = waves.get(seed) ?? firstWave(seed);
+    waves.set(seed, wave);
+    return wave;
+  };
+  const around = ([x, y]: Coordinate) =>
+    [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx): Coordinate => [x + dx, y + dy]));
+  /** The floor tiles the 3×3 around path[0] adds to the tendril's own footprint. */
+  const inward = (route: AxeRoute) =>
+    around(route.path[0]).filter((tile) => isInnerFloorTile(tile) && !inFootprint(route.tendril, tile));
+  /** A seed whose first wave sends `route` and no other axe that touches `tiles`. */
+  function seedFor(route: AxeRoute, tiles: readonly Coordinate[]) {
+    for (let seed = 1; seed <= 200; seed++) {
+      const { routes } = waveOf(seed);
+      if (!routes.includes(route)) continue;
+      const others = routes.filter((r) => r !== route);
+      const touched = others.some((r) =>
+        tiles.some((t) => tendrilHits(r, t) || [0, 1, 2, 3, 4, 5].some((k) => axeHits(r, k, t))),
+      );
+      if (!touched) return seed;
+    }
+    throw new Error(`No seed sent ${route.tendril} alone`);
+  }
+  const bleedStarted = (engine: SimulationEngine) =>
+    engine
+      .getLastTickEvents()
+      .some((event) => event.type === 'game_message' && JSON.stringify(event).includes('started bleeding'));
+  const playerTile = (engine: SimulationEngine) => world(engine).getPlayer()?.position as Coordinate;
+
+  it('adds the row or column inward of the tendril on every route: 5 tiles on a corner, 3 on an edge', () => {
+    expect(AXE_ROUTES.map((route) => inward(route).length)).toEqual([5, 3, 5, 3, 3, 5, 3, 5]);
+    for (const route of AXE_ROUTES) {
+      // Every floor tile of the tendril's own footprint is still in the spawn area.
+      for (const tile of around(route.tendril).filter(isInnerFloorTile)) expect(tendrilHits(route, tile)).toBe(true);
+    }
+  });
+
+  for (const route of AXE_ROUTES) {
+    const label = `${route.tendril[0] + 1088},${route.tendril[1] + 3392}`;
+    it(`hits a player standing inward of the ${label} tendril as it appears, with no bleed, then on the throw`, () => {
+      const tiles = inward(route);
+      const seed = seedFor(route, tiles);
+      const { waveTick } = waveOf(seed);
+      const axeTick = waveTick + AXE_DELAY_AFTER_TENDRIL_TICKS;
+      for (const tile of tiles) {
+        const engine = createRun(seed);
+        wake(engine);
+        while (engine.currentTick < waveTick - 1) engine.advanceTick(tile);
+        expect(playerTile(engine)).toEqual(tile);
+        engine.advanceTick(tile);
+        expect(bleedStarted(engine)).toBe(false);
+        const snapshot = engine.getEncounterSnapshot();
+        expect(snapshot.kind === 'vardorvis' && snapshot.state.bleedHitsLeft).toBe(0);
+        while (engine.currentTick < axeTick) engine.advanceTick(tile);
+        expect(bleedStarted(engine)).toBe(true);
+        const hits = hitsOn(engine, AXE_DAMAGE_SOURCE).filter((hit) => hit.tick >= waveTick);
+        expect(
+          hits.map((hit) => hit.tick),
+          `${tile}`,
+        ).toEqual([waveTick, axeTick]);
+      }
+    });
+
+    it(`does not hit a player who steps inward of the ${label} tendril on its tick, until the throw`, () => {
+      const tiles = inward(route);
+      const seed = seedFor(route, tiles);
+      const { waveTick, routes } = waveOf(seed);
+      const axeTick = waveTick + AXE_DELAY_AFTER_TENDRIL_TICKS;
+      for (const tile of tiles) {
+        // Step in from a neighbouring floor tile that no axe of the wave reaches as it appears.
+        const from = around(tile).find(
+          (t) => !same(t, tile) && isInnerFloorTile(t) && !routes.some((r) => tendrilHits(r, t)),
+        );
+        if (!from) throw new Error(`No tile to step in from for ${tile}`);
+        const engine = createRun(seed);
+        wake(engine);
+        while (engine.currentTick < waveTick - 1) engine.advanceTick(from);
+        expect(playerTile(engine)).toEqual(from);
+        engine.advanceTick(tile);
+        expect(playerTile(engine)).toEqual(tile);
+        while (engine.currentTick < axeTick) engine.advanceTick(tile);
+        const hits = hitsOn(engine, AXE_DAMAGE_SOURCE).filter((hit) => hit.tick >= waveTick);
+        expect(
+          hits.map((hit) => hit.tick),
+          `${tile} from ${from}`,
+        ).toEqual([axeTick]);
+      }
+    });
+  }
 });
 
 describe('Swinging Axes: a reported dodge', () => {

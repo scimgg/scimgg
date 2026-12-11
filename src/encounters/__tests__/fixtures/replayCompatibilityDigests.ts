@@ -266,6 +266,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=24,vardorvis=1': '94e557d6',
     'engine=25,vardorvis=1': '94e557d6',
     'engine=26,vardorvis=1': '94e557d6',
+    // The tendril's spawn hit now reaches path[0]'s 3×3; this run never stands inward of a tendril as it appears.
+    'engine=26,vardorvis=2': '94e557d6',
   },
   'vardorvis/enrage-start': {
     'engine=20,vardorvis=1': '9928de71',
@@ -275,6 +277,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=24,vardorvis=1': '9928de71',
     'engine=25,vardorvis=1': '9928de71',
     'engine=26,vardorvis=1': '9928de71',
+    // The tendril's spawn hit now reaches path[0]'s 3×3; this run never stands inward of a tendril as it appears.
+    'engine=26,vardorvis=2': '9928de71',
   },
   'great_olm/opening-and-turn': {
     'engine=22,great_olm=1': '2018a653',
