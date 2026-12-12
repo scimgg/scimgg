@@ -1,5 +1,10 @@
 import type { PrayerFilterOptions, SpellCategory, SpellFilterOptions } from '../types/panelFilters';
-import { ALL_SPELL_CATEGORIES, PRAYER_FILTER_DEFAULTS, SPELL_FILTER_DEFAULTS } from '../types/panelFilters';
+import {
+  ALL_SPELL_CATEGORIES,
+  PRAYER_FILTER_DEFAULTS,
+  SPELL_FILTER_DEFAULTS,
+  SPELL_FILTER_PLAYER_DEFAULTS,
+} from '../types/panelFilters';
 
 export const PANEL_FILTER_STORAGE_KEY = 'osrs-panel-filters';
 
@@ -62,7 +67,7 @@ function normalizeSpellFilterOptions(raw: unknown): SpellFilterOptions {
   const stored = asRecord(raw);
   return {
     showLackLevel: storedFlag(stored, 'showLackLevel') ?? SPELL_FILTER_DEFAULTS.showLackLevel,
-    showLackRunes: storedFlag(stored, 'showLackRunes') ?? SPELL_FILTER_DEFAULTS.showLackRunes,
+    showLackRunes: storedFlag(stored, 'showLackRunes') ?? SPELL_FILTER_PLAYER_DEFAULTS.showLackRunes,
     showLackRequirements: storedFlag(stored, 'showLackRequirements') ?? SPELL_FILTER_DEFAULTS.showLackRequirements,
     showUnsimulated: storedFlag(stored, 'showUnsimulated') ?? SPELL_FILTER_DEFAULTS.showUnsimulated,
     iconResizing: storedFlag(stored, 'iconResizing') ?? SPELL_FILTER_DEFAULTS.iconResizing,

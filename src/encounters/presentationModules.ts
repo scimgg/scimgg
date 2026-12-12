@@ -16,6 +16,7 @@
 import type { ComponentType } from 'react';
 import { dukeAudioRules } from '../audio/dukeAudio';
 import type { SoundRules } from '../audio/EventAudioPlayer';
+import { leviathanAudioRules } from '../audio/leviathanAudioRules';
 import { olmAudioRules } from '../audio/olmAudioRules';
 import { solHereditAudioRules } from '../audio/solHereditAudioRules';
 import { vardorvisAudioRules } from '../audio/vardorvisAudioRules';
@@ -28,12 +29,14 @@ import type { InterfaceClearArea } from '../layout/interfaceClearArea';
 import { SOL_NPC_ID } from '../npcs/colosseum/constants';
 import { DUKE_NPC_ID } from '../npcs/duke/duke';
 import { ZUK_NPC_ID, ZUK_SEQS } from '../npcs/inferno/constants';
+import { LEVIATHAN_NPC_ID } from '../npcs/leviathan/leviathan';
 import { OLMLET_NPC_ID } from '../npcs/olm/constants';
 import { VARDORVIS_NPC_ID } from '../npcs/vardorvis/vardorvis';
 import { ZULRAH_RANGED_NPC_ID, ZULRAH_SEQS } from '../npcs/zulrah/constants';
 import type { BossPortraitConfig } from '../render/preview/bossPortraitFraming';
 import { OSRS_DEFAULT_PITCH } from '../render/projections/Projection3D';
 import { createDukeSceneBuilder, DUKE_ASLEEP_MENU_TYPE } from '../render/scene/dukeSceneBuilder';
+import { createLeviathanSceneBuilder } from '../render/scene/leviathanSceneBuilder';
 import { createLobbySceneBuilder } from '../render/scene/lobbySceneBuilder';
 import { createOlmSceneBuilder } from '../render/scene/olmSceneBuilder';
 import type { SceneBuilderFactory } from '../render/scene/sceneBuilderFactory';
@@ -45,12 +48,13 @@ import type { NpcType } from '../rs/config/npctype/NpcType';
 import { YAMA_NPC_ID } from '../rs/model/NpcModelLoader';
 import type { NpcHighlightEntry } from '../types/npcHighlight';
 import type { Coordinate, MechanicsConfig } from '../types/simulation';
-import { DUKE_KIND, VARDORVIS_KIND } from './catalog';
+import { DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from './catalog';
 import { FIRST_COLOSSEUM_WAVE, LAST_COLOSSEUM_WAVE } from './colosseum/waves/waveTable';
 import { DUKE_SEQS } from './duke/constants';
 import { OLM_SIDE_KEY } from './greatOlm/controls';
 import { FIRST_INFERNO_WAVE, INFERNO_PRACTICE_START_TILE, WAVE_67_JAD_TILE, ZUK_WAVE } from './inferno/constants';
 import { INFERNO_START_WAVE_KEY } from './inferno/controls';
+import { LEVIATHAN_SEQS } from './leviathan/constants';
 import { ENCOUNTER_CORE_MODULES, encounterKindsOf } from './modules';
 import { COLOSSEUM_START_WAVE_KEY } from './solHeredit/controls';
 import { vardorvisNpcHighlights } from './vardorvis/axeTrueTiles';
@@ -173,6 +177,8 @@ export interface EncounterPresentationModule {
    * NPC highlights the encounter's own display options call for, from the saved setup. The scene draws them beside the player's NPC Highlights entries without storing them, so the player's tags are never added to or removed (`sceneNpcHighlights`).
    */
   readonly npcHighlights?: (mechanics: Readonly<Partial<MechanicsConfig>>) => readonly NpcHighlightEntry[];
+  /** Leave the encounter's NPCs untagged at first sight instead of giving each a true tile outline (`useSeedBossHighlights`), where the outline tells the player nothing. */
+  readonly noDefaultNpcHighlights?: boolean;
 }
 
 /**
@@ -358,6 +364,30 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
         // height, so the head is near the top of the pose: aim just under it, with the wings'
         // roots as shoulders and the neck running into the fade.
         framing: { yaw: -30, pitch: -12, focusHeight: 0.88, span: 0.36 },
+      },
+    },
+  },
+  {
+    // The common scene plus the pathfinder's area outline: orbs, the roar and the stun are `encounter_visual`
+    // cues, and the render config brings the clips and the rubble locs.
+    kind: LEVIATHAN_KIND,
+    noDefaultNpcHighlights: true,
+    audioRules: leviathanAudioRules,
+    sceneBuilder: createLeviathanSceneBuilder,
+    // Facing north from the platform's south side, toward the pool. Simulator policy.
+    defaultCamera: { yaw: 0, pitch: -45, zoom: 260 },
+    presentation: {
+      title: 'The Leviathan',
+      tagline: 'The Leviathan · Awakened',
+      setupContext: 'Awakened',
+      entryName: 'Awakened',
+      blurb: 'An early version: volleys, falling debris, the shadow-spell stun and enrage.',
+      wikiUrl: 'https://oldschool.runescape.wiki/w/The_Leviathan/Strategies#Awakened_mode',
+      // Framing not yet tuned: the model rises about nine tiles out of the pool.
+      portrait: {
+        npcTypeId: LEVIATHAN_NPC_ID,
+        idleSeqId: LEVIATHAN_SEQS.idle,
+        framing: { yaw: -30, pitch: -12, focusHeight: 0.85, span: 0.35 },
       },
     },
   },

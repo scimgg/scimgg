@@ -1,6 +1,6 @@
 # Webweaver bow
 
-Not implemented yet; removed from the simulator pending a better implementation.
+Implemented: the charged bow, its ordinary shot and Swarm. The Wilderness passive and revenant ether are not.
 
 Covers the charged Webweaver bow (`ItemID.WILD_CAVE_WEBWEAVER_CHARGED = 27655`); the uncharged bow
 (`WILD_CAVE_WEBWEAVER_UNCHARGED = 27652`) cannot fire. Gameval names are from RuneLite
@@ -44,6 +44,17 @@ attack roll doubled.
 
   No hit exceeds the computed max, all four max-hit splats (28, 35, 35, 37) equal it, and 23 of the
   28 are above 40% of it rounded up (12 to 15). The observations contradict the wiki's 40% cap.
+- **At the Awakened Leviathan.** Five more specs by the recording's player, in the pathfinder's area, from the two Awakened packet logs (P1 7134 and 7138, P2 2856 and 2859) and one recording (30 November 2026, tick 495). Gear: Masori (f), Dizana's max cape, Necklace of rupture, Zaryte vambraces, Avernic treads (max), Venator ring, Rigour, Ranged 112, Rapid. This repository's ordinary max hit for that gear is 35.
+
+  | Source | Hits |
+  |---|---|
+  | P1 7134 | 15, 37 (max-hit splat), 35, 16 |
+  | P1 7138 | 36, 33, 25, 32 |
+  | P2 2856 | 19, 28, 11, 26 |
+  | P2 2859 | 25, 35, 32, 31 |
+  | Recording, 30 November | 19, 33, 32, 18 |
+
+  Every hit landed, none below 11 (the area's 20% minimum is 7), and the first hit came 2 ticks after the cast and the other three a tick later, as above. P1's 37, shown as a max hit, and 36 are above 35. The same player's Twisted bow, outside the area, showed max-hit splats of 83 (recording 1 December 2026, twice) where this repository computes 81, so the gap may be in the max-hit inputs rather than the area. Unsettled; the area adds no damage here.
 - **Poison.** "Each hit also has a chance to inflict poison, starting at four damage." Severity 20
   starts at 4, since poison damage is `floor((severity + 4) / 5)`
   ([/w/Poison](https://oldschool.runescape.wiki/w/Poison), rev 15409179). The page gives no chance;

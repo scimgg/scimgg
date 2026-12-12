@@ -350,6 +350,22 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     postHitEffects: [DIVISION_DRAIN],
   },
 
+  // Webweaver bow: Swarm, 50% energy, four hits that "can inflict poison, starting at four damage"
+  // (/w/Webweaver_bow § Special attack, rev 15309891); its damage is `playerAttackProfileSelection.ts`'s.
+  // Severity 20 starts at 4 (/w/Poison § Weapon poisoning, rev 15409179). The wiki gives no chance, so
+  // each damaging hit takes the page's ranged one, "1/8 for ranged" (Mod Ash), a simulator policy.
+  // Visuals: RuneLite gameval AnimationID.HUMAN_SPECIAL01_WEBWEAVER = 9964 and
+  // SpotanimID.FX_WEBWEAVER01_LAUNCH_SPOTANIM = 2354 (commit 31bc6440); observed in game (community
+  // encounter recordings) on 7/7 specs, the graphic at height 0, with no projectile and no sound.
+  27655: {
+    energyCost: 50,
+    attackType: 'range',
+    profile: 'swarm',
+    animationId: 9964,
+    graphicId: 2354,
+    postHitEffects: [{ effect: 'poison', severity: 20, chancePercent: 12.5 }],
+  },
+
   12926: {
     energyCost: 50,
     attackType: 'range',

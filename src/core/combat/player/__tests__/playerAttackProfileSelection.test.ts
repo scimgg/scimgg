@@ -1935,8 +1935,44 @@ describe("the Fractured Archive's weapons", () => {
   });
 });
 
-describe('Twinflame staff profiles', () => {
+describe('Webweaver bow and Twinflame staff profiles', () => {
   const NO_PRAYER = { attack: 1, strength: 1, defence: 1, ranged: 1, rangedStrength: 1, magic: 1, magicDamage: 1 };
+
+  it('plans Swarm as four doubled-accuracy hits to the full max hit, three of them a tick later', () => {
+    const profile = selectPlayerAttackProfile({
+      weaponId: 27655,
+      formulaStyle: 'ranged',
+      targetSize: 1,
+      isSpecialAttack: true,
+      resources: { kind: 'none', source: 'none' },
+    });
+    const doubled = { kind: 'standard', attackRollStages: [{ numerator: 2, denominator: 1 }] };
+    expect(profile).toEqual({
+      kind: 'independentHits',
+      maxHit: { kind: 'base' },
+      hits: [
+        { accuracy: doubled, damage: { kind: 'uniformToMaxHit' } },
+        { impactDelayOffsetTicks: 1, accuracy: doubled, damage: { kind: 'uniformToMaxHit' } },
+        { impactDelayOffsetTicks: 1, accuracy: doubled, damage: { kind: 'uniformToMaxHit' } },
+        { impactDelayOffsetTicks: 1, accuracy: doubled, damage: { kind: 'uniformToMaxHit' } },
+      ],
+    });
+    if (profile === null) throw new TypeError('Expected a profile');
+    const plan = planPlayerAttack({
+      attacker: { ...ATTACKER, stance: 'Accurate' },
+      target: TARGET,
+      formulaStyle: 'ranged',
+      equipmentStats: { ...createEmptyStats(), attackRanged: 85, rangedStrength: 65 },
+      prayerMultipliers: NO_PRAYER,
+      attackSpeedTicks: 4,
+      delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 2 },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      profile,
+      rangedDefenceType: 'standard',
+    });
+    if (plan.kind !== 'ready') throw new TypeError('Expected a ready plan');
+    expect(plan.hits.map((hit) => hit.impactDelayTicks)).toEqual([2, 3, 3, 3]);
+  });
 
   const cast = (weaponId: number, spellId: string) =>
     selectPlayerAttackProfile({

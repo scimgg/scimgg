@@ -78,6 +78,7 @@ const YAMA_VARIANT_KINDS = [
 
 export const DUKE_KIND = 'duke';
 export const LEGACY_DUKE_KIND = 'duke_practice';
+export const LEVIATHAN_KIND = 'leviathan';
 export const VARDORVIS_KIND = 'vardorvis';
 
 export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
@@ -122,6 +123,7 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     replayVersion: 4,
   },
   { kind: 'zulrah', variantKinds: [], slug: 'zulrah', registered: true, replayVersion: 2 },
+  { kind: LEVIATHAN_KIND, variantKinds: [], slug: 'awakened-leviathan', registered: true, replayVersion: 45 },
   { kind: VARDORVIS_KIND, variantKinds: [], slug: 'awakened-vardorvis', registered: true, replayVersion: 2 },
   { kind: 'great_olm', variantKinds: [], slug: 'olm', registered: true, unlisted: true, replayVersion: 3 },
 ];

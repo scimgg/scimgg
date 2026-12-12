@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReplayPresentationProvider } from '../../contexts/ReplayPresentationContext';
 import type { ReplayPanelPresentation, ReplayPresentationState } from '../../core/replayPresentation';
 import { ReplayPresentationStateSchema } from '../../replay/format/presentationFormat';
-import { ALL_SPELL_CATEGORIES } from '../../types/panelFilters';
+import { ALL_SPELL_CATEGORIES, SPELL_FILTER_PLAYER_DEFAULTS } from '../../types/panelFilters';
 import { PrayerType } from '../../types/simulation';
 import { PRAYER_FILTER_DEFAULTS, SPELL_FILTER_DEFAULTS, usePanelFilters } from '../usePanelFilters';
 
@@ -44,7 +44,7 @@ describe('usePanelFilters', () => {
     expect(result.current.spellbookFilter.hidden).toEqual({});
     expect(result.current.spellbookFilter.order).toEqual({});
     expect(result.current.spellbookFilter.activeCategories).toEqual(ALL_SPELL_CATEGORIES);
-    expect(result.current.spellbookFilter.filterOptions).toEqual(SPELL_FILTER_DEFAULTS);
+    expect(result.current.spellbookFilter.filterOptions).toEqual(SPELL_FILTER_PLAYER_DEFAULTS);
   });
 
   it('toggles a prayer filter option and persists updated settings', () => {
@@ -74,7 +74,10 @@ describe('usePanelFilters', () => {
     });
 
     expect(result.current.spellbookFilter.activeCategories).toEqual(['teleport', 'utility']);
-    expect(result.current.spellbookFilter.filterOptions).toEqual({ ...SPELL_FILTER_DEFAULTS, showLackRunes: false });
+    expect(result.current.spellbookFilter.filterOptions).toEqual({
+      ...SPELL_FILTER_PLAYER_DEFAULTS,
+      showLackRunes: true,
+    });
     expect(storageMocks.saveSetting).toHaveBeenLastCalledWith(
       'osrs-panel-filters',
       expect.objectContaining({
@@ -82,7 +85,7 @@ describe('usePanelFilters', () => {
           hidden: {},
           order: {},
           activeCategories: ['teleport', 'utility'],
-          filterOptions: { ...SPELL_FILTER_DEFAULTS, showLackRunes: false },
+          filterOptions: { ...SPELL_FILTER_PLAYER_DEFAULTS, showLackRunes: true },
         },
       }),
     );
@@ -141,7 +144,7 @@ describe('usePanelFilters', () => {
         hidden: {},
         order: {},
         activeCategories: ['combat', 'teleport', 'utility'],
-        filterOptions: { ...SPELL_FILTER_DEFAULTS, iconResizing: false },
+        filterOptions: { ...SPELL_FILTER_PLAYER_DEFAULTS, iconResizing: false },
       },
     });
   });

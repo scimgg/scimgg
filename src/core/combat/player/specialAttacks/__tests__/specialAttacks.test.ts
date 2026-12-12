@@ -4,9 +4,15 @@ import { getEquipmentCombatBaseId } from '../../../../../data/equipmentCombatFam
 import { findWeaponCategoryKey } from '../../../../../types/attackStyles';
 import { createEmptyStats } from '../../../../../types/equipmentStats';
 import { createDefaultTimers } from '../../../../../types/playerState';
+import type { EncounterEngineContext } from '../../../../encounters/types';
+import { ordinaryPoisonDamage } from '../../../../timers';
 import { BURN_PERIOD_TICKS } from '../../../burnStacks';
 import { hitChance } from '../../../formulas';
-import { projectFirstPartyPlayerAttack } from '../../firstPartyPlayerAttack';
+import {
+  planFirstPartyPlayerAttack,
+  projectFirstPartyPlayerAttack,
+  resolveFirstPartyPlayerAttack,
+} from '../../firstPartyPlayerAttack';
 import { getSpecialAttackDef, hasSpecialAttack, SPECIAL_ATTACK_REGISTRY } from '../registry';
 import type { SpecialAttackDef, SpecialAttackEffect } from '../types';
 
@@ -697,5 +703,89 @@ describe('ranged specials: Armadyl Eye, Evoke and Division', () => {
       graphicId,
       postHitEffects: [{ effect: 'drain_defence_by_magic', targetMagicLevelRatio: { numerator: 1, denominator: 8 } }],
     });
+  });
+});
+
+describe('Webweaver bow (27655) — Swarm', () => {
+  it('costs 50%, plays its own clip and graphic, and may poison each hit from 4 damage', () => {
+    // RuneLite gameval AnimationID.HUMAN_SPECIAL01_WEBWEAVER and SpotanimID.FX_WEBWEAVER01_LAUNCH_SPOTANIM.
+    const swarm = getSpecialAttackDef(27655);
+    expect(swarm).toEqual({
+      energyCost: 50,
+      attackType: 'range',
+      profile: 'swarm',
+      animationId: 9964,
+      graphicId: 2354,
+      postHitEffects: [{ effect: 'poison', severity: 20, chancePercent: 12.5 }],
+    });
+    const poison = swarm?.postHitEffects?.[0];
+    expect(poison?.effect === 'poison' && ordinaryPoisonDamage(poison.severity)).toBe(4);
+    // Uncharged, the bow cannot fire, so it has no special.
+    expect(hasSpecialAttack(27652)).toBe(false);
+  });
+});
+
+describe("Swarm under an encounter that guarantees ranged accuracy and a minimum (the Leviathan's pathfinder area)", () => {
+  // Recorded in both Awakened packet logs (P1 7134 and 7138, P2 2856 and 2859): all four hits of every Swarm fired
+  // inside the pathfinder's area landed, none below 11.
+  it('lands all four hits, each at least the minimum of the full max hit', () => {
+    const input = {
+      player: {
+        stats: {
+          attack: { current: 99, max: 99 },
+          strength: { current: 99, max: 99 },
+          defence: { current: 99, max: 99 },
+          ranged: { current: 112, max: 99 },
+          magic: { current: 99, max: 99 },
+          prayer: { current: 99, max: 99 },
+          hitpoints: { current: 99, max: 99 },
+          agility: { current: 99, max: 99 },
+        },
+        equipment: { weapon: 27655 },
+        equipmentStats: { ...createEmptyStats(), rangedAttack: 200, rangedStrength: 91 },
+        activePrayer: null,
+        boostPrayers: [],
+        selectedAttackStyleIndex: 1,
+        combatTimers: createDefaultTimers(),
+      },
+      target: {
+        id: 'boss',
+        size: 7,
+        npcTypeId: 1,
+        formulaStats: {
+          levels: { attack: 1, strength: 1, defence: 400, ranged: 1, magic: 1 },
+          offensive: { atk: 0, str: 0, ranged: 0, rangedStr: 0, magic: 0, magicStr: 0 },
+          defensive: { stab: 0, slash: 0, crush: 0, rangedLight: 300, rangedStandard: 300, rangedHeavy: 300, magic: 0 },
+        },
+      },
+      formulaStyle: 'ranged',
+      resources: { kind: 'none', source: 'none' },
+      attackSpeedTicks: 3,
+      delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 2 },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      manualCast: false,
+      isSpecialAttack: true,
+      standardAccuracyMode: 'single_roll',
+      encounterRules: {
+        playerAttackAlwaysAccurate: (attack) => attack.style === 'range',
+        playerMinimumHit: (maxHit) => Math.floor((maxHit * 20) / 100),
+      },
+      encounterContext: {} as EncounterEngineContext,
+    } as Parameters<typeof planFirstPartyPlayerAttack>[0];
+    const plan = planFirstPartyPlayerAttack(input);
+    if (plan === null || plan.kind === 'unsupported') throw new Error('Swarm has no plan');
+    const maxHit = projectFirstPartyPlayerAttack(input)?.profileMaxHit ?? 0;
+    expect(maxHit).toBeGreaterThan(20);
+    // Each hit rolls up to the full max hit, not 40% of it.
+    const highest = resolveFirstPartyPlayerAttack(plan, () => 0.999999);
+    expect(highest.hits.map((hit) => hit.damage)).toEqual([maxHit, maxHit, maxHit, maxHit]);
+    for (const random of [() => 0, () => 0.999999]) {
+      const { hits } = resolveFirstPartyPlayerAttack(plan, random);
+      expect(hits.map((hit) => hit.impactDelayTicks)).toEqual([2, 3, 3, 3]);
+      for (const hit of hits) {
+        expect(hit.accurate).toBe(true);
+        expect(hit.damage).toBeGreaterThanOrEqual(Math.floor((maxHit * 20) / 100));
+      }
+    }
   });
 });

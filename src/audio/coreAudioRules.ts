@@ -433,6 +433,11 @@ const TRIDENT_WEAPONS = weaponFamily(11905, 11907, 22288, 12899, 22292);
 const SANGUINESTI_CAST = MAGIC_SHADOW;
 const SANGUINESTI_IMPACT = 1460;
 const SANGUINESTI_WEAPONS = weaponFamily(22323);
+/**
+ * Swarm sends no server sound of its own, observed in game (community encounter recordings), so it
+ * must not fall through to the bow's shot sound. docs/research/webweaver-bow.md#visuals-and-sounds.
+ */
+const WEBWEAVER_BOW_WEAPONS = weaponFamily(27655);
 const DRAGON_CLAWS_WEAPONS = weaponFamily(13652, 20784);
 const SPEC_SOUND_GODSWORD_WEAPONS = weaponFamily(11802, 20368, 11804, 20370, 11806, 20372, 11808, 20374);
 const WHIP_WEAPONS = weaponFamily(4151, 12773, 12774, 26482, 12006, 26484);
@@ -760,6 +765,7 @@ function resolvePlayerAttackSound(event: GameEvent): SoundRuleValue | null {
       if (DRAGON_DAGGER_WEAPONS.has(weaponId)) return DRAGON_DAGGER_SPEC;
       if (BONE_DAGGER_WEAPONS.has(weaponId)) return BONE_DAGGER_SPEC;
       if (SILENT_SPEC_WEAPONS.has(weaponId)) return null;
+      if (WEBWEAVER_BOW_WEAPONS.has(weaponId)) return null;
     }
 
     // Specs replace the normal swing; style mappings precede weapon-only mappings.

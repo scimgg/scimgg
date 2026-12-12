@@ -41,7 +41,7 @@ export type FirstPartyPlayerAttackInput = {
   > &
     Readonly<Partial<Pick<PlayerActor, 'id' | 'vitals' | 'soulreaper'>>>;
   readonly target: Readonly<Pick<NpcActor, 'size' | 'npcTypeId' | 'formulaStats' | 'debuffs'>> &
-    Readonly<Partial<Pick<NpcActor, 'vitals' | 'defenceDrainFloor' | 'lastDamagedBy' | 'incomingHitCap'>>>;
+    Readonly<Partial<Pick<NpcActor, 'id' | 'vitals' | 'defenceDrainFloor' | 'lastDamagedBy' | 'incomingHitCap'>>>;
   readonly formulaStyle: CombatFormulaStyle;
   readonly resources: ResolvedAttackResources;
   readonly attackSpeedTicks: number;
@@ -264,12 +264,21 @@ export function planFirstPartyPlayerAttack(
     (consumeGuaranteedMaximum &&
       encounterContext !== undefined &&
       (input.encounterRules?.consumePlayerGuaranteedMaxHit?.(encounterContext) ?? false));
+  // The encounter's per-attack rules name the swing by its style and target; a target with no id has none.
+  const attack = input.target.id === undefined ? undefined : { style: deliveryStyle, targetId: input.target.id };
+  const encounterGuaranteesAccuracy =
+    attack !== undefined &&
+    encounterContext !== undefined &&
+    (input.encounterRules?.playerAttackAlwaysAccurate?.(attack, encounterContext) ?? false);
   return transformPlayerAttackPlan(plan, {
-    guaranteedAccuracy: input.target.formulaStats?.alwaysAccuratePlayerHit === true,
+    guaranteedAccuracy: targetStats?.alwaysAccuratePlayerHit === true || encounterGuaranteesAccuracy,
     guaranteedMaximum,
     ...(minimumDamageRule === undefined || encounterContext === undefined
       ? {}
-      : { minimumDamage: (maximumRolledDamage: number) => minimumDamageRule(maximumRolledDamage, encounterContext) }),
+      : {
+          minimumDamage: (maximumRolledDamage: number) =>
+            minimumDamageRule(maximumRolledDamage, encounterContext, attack),
+        }),
   });
 }
 

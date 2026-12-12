@@ -15,9 +15,7 @@ Use [GitHub issues](https://github.com/scimgg/scimgg/issues/new/choose) for bugs
 
 ## What is in it
 
-- **Encounters:** Yama phase 3, including the Forfeit Breath, Glyphic Attenuation, Sensory
-  Clouding, Divine Severance and Bloodied Blows contracts; Sol Heredit (Fortis Colosseum wave 12)
-  with its modifiers; the Inferno, with TzKal-Zuk on wave 69; and a practice lobby.
+- **Encounters:** Yama phase 3, including the Forfeit Breath, Glyphic Attenuation, Sensory Clouding, Divine Severance and Bloodied Blows contracts; Sol Heredit (Fortis Colosseum wave 12) with its modifiers; the Inferno, with TzKal-Zuk on wave 69; the Awakened Leviathan, with its volleys, falling debris, Shadow-spell stuns, both special attacks, the tornado and the enraged pathfinder, and its sounds; and a practice lobby.
 - An equipment and inventory loadout planner with presets.
 - Prayers, quick prayers and a flicking metronome.
 - Tile markers, NPC highlights, anti-drag and other RuneLite-style plugins.

@@ -423,9 +423,32 @@ Every frame sound the captures show on the fight's NPCs (34 ids, all `area_sound
 
 Not played: 65535, an `area_sound` range 10 (28 plays, mostly on a head's tile the tick after it spawns), is sound id -1, no sound. The rest of the captures' unsourced sounds are the player's: prayers, the scythe, food, equipment, hitsplats (509/510 here, body type B, §1) and the thrall (211, 5054, 5063).
 
+## 8a. The Leviathan
+
+Live in [`leviathanAudioRules.ts`](../../src/audio/leviathanAudioRules.ts), through the encounter's `leviathan_audio` cues ([`audioCues.ts`](../../src/encounters/leviathan/audioCues.ts)). Read off two Awakened packet logs (P1, a full kill, and P2, which names each sound), whose `synth_sound` and `sound_area` packets are all server-sent; the frame sounds the client plays off clips are not in them. The facts the tests need are in [`leviathanSoundCapture.ts`](../../src/encounters/leviathan/__tests__/fixtures/leviathanSoundCapture.ts); names are RuneLite's gameval `SoundEffectID` (BSD-2-Clause, commit `5d515bc6bc2dc3b1d79629088858ecb48b5a3ae4`). Counts are P1's unless P2 is named.
+
+| Cause | Sound | Shape | Evidence |
+|---|---|---|---|
+| It rises (spawn clip 10291) | 7037 `SPAWN_03` | synth | 1 of 1 |
+| Orb launch, magic / ranged / melee | 7030 / 7041 / 7040 `*_LAUNCH_SOUND_01` | synth | 24/24, 20/20, 6/6 |
+| An orb that hurts the player, magic / ranged | 7023 / 7026 `*_IMPACT_SOUND_01` | synth | P2 6/6 and 1/1, with graphic 2492 / 2490 on the player; a blocked orb plays none |
+| A hit on it, zeros included | 7031 `HIT_IMPACT_01` | area, range 15, its centre | once on each of the 86 ticks it took a hit |
+| Its death | 7034 `DEATH_02` `delay=9` | area, range 15, its centre | the kill tick |
+| Its roar clip on a wound, and the enrage roar | 7043 `STUN_CRY_01` `delay=5` | synth | 14 plays: every 10282, and twice on the wound that brought the enrage (P1 7129, P2 2852) |
+| A wound that starts a Lightning Barrage | 7486 `LIGHTNING_START_01` `delay=10` | synth | 6 of 6 |
+| Spin start (10285) | 7051 `360_START_01` `delay=41` | synth | 6 of 6 |
+| Each beam tick | 7050 `LIGHTNING_ATTACK_01` `delay=4` | synth | 210 of 210 |
+| A lightning orb lands | 7039 `LIGHTNING_IMPACT_02` | area, range 3, its tile | 305 of 305 |
+| Spit start (10288) / each spit | 7032 `SPIT_START_01` `delay=9` / 7028 `SPIT_SINGLESHOT_04` `delay=2` | synth | 5/5, 50/50 |
+| Explosion start (10290) / the blast | 7044 `EXPLOSION_START_01` `delay=17` / 7045 `EXPLOSION_01` | synth | 5/5, 5/5 |
+| A rock lands, or the first spit at a tile | 3308 `BARBASSAULT_SPLAT` + 7035 `BRAIN_IMPACT_01` | area, range 5, its tile | 93 of 93 rocks before the kill, 6/7/8 ticks after a 20/50/80 cycle graphic; 31 of 31 first spits, 0 of 19 later ones |
+| The pathfinder's arrival | 1678 `RUMBLING`, `loops=5` | synth | 1 of 1 in each log; played once (Policy) |
+
+7035 is also the frame sound of the crumble graphic 2474 after the kill, so it is in `extracted-frame-sounds.json` too; the landing's is the server's. No melee orb hurt the player in either log, so a melee impact plays nothing. Not played: the player's own sounds (weapons, prayers, potions, the 2766–2770 and 2841–2845 block sets).
+
 ## 9. Deliberately silent
 
-Every remaining id in the 255-id inventory belongs to something outside the simulation: fire walls and the stepping-stone approach (10215, 2461), the Inferno captures' remaining player-spell ids (104–106, 170/171) and the Leviathan (7028–7051). The thralls' ids moved to §3 when they were wired. When one of those is added, its ids are here. Vardorvis's 7139, 7078, 7145 and 7109 were here until the fight was simulated; they play now (§8).
+Every remaining id in the 255-id inventory belongs to something outside the simulation: fire walls and the stepping-stone approach (10215, 2461) and the Inferno captures' remaining player-spell ids (104–106, 170/171). The thralls' ids moved to §3 when they were wired. When one of those is added, its ids are here. Vardorvis's 7139, 7078, 7145 and 7109 were here until the fight was simulated; they play now (§8), as do the Leviathan's 7028–7051 (§8a).
 The Colosseum captures add only player-side ids outside its rules: weapon, prayer, equip,
 potion and hitsplat sounds (§1–§3), the gear block sets 2841–2845, potion-timer warnings (4195
 divine expiring, 3120 venom resistance expiring, 1792 and 3424 timers ending, 2607 a potion effect ending),

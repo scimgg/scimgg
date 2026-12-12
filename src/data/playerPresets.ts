@@ -2068,6 +2068,58 @@ EQUIPMENT_PRESETS.duke = {
   naked: { ...NO_EQUIPMENT_FALLBACK, inventory: unarmedDukeInventory },
 };
 
+// Community replica: Crecket's Awakened Leviathan setup, shared 2026-11-30 (worn gear and rune pouch
+// from the "DT2 - Leviathan" Inventory Setups export; inventory as listed). Twisted bow worn, fed from the
+// quiver; Shadow Rush (2 chaos, 2 death, 1 soul, 1 air) for the stun.
+const leviathanEquipment = {
+  head: 27235, // Masori mask (f)
+  cape: 28906, // Dizana's max cape (l)
+  amulet: 33639, // Necklace of rupture
+  weapon: 20997, // Twisted bow
+  body: 27238, // Masori body (f)
+  legs: 27241, // Masori chaps (f)
+  hands: 26235, // Zaryte vambraces
+  boots: 31097, // Avernic treads (max)
+  ring: 28310, // Venator ring
+};
+const leviathanInventory = parseInventoryFromSetup([
+  { id: 3024 }, // Super restore(4)
+  { id: 3024 }, // Super restore(4)
+  { id: 3024 }, // Super restore(4)
+  { id: 12625 }, // Stamina potion(4)
+  { id: 23733 }, // Divine ranging potion(4)
+  { id: 27655 }, // Webweaver bow: two specs to open the enrage
+  { id: 34681 }, // Ascension crossbows
+  ...Array.from({ length: 5 }, () => ({ id: 13441 })), // Anglerfish
+  ...Array.from({ length: 4 }, () => ({ id: HALIBUT_ITEM_ID })),
+  ...Array.from({ length: 4 }, () => ({ id: 13441 })), // Anglerfish
+  ...Array.from({ length: 4 }, () => ({ id: HALIBUT_ITEM_ID })),
+  null, // Awakener's orb, left empty
+  { id: 28327 }, // Ring of shadows
+  { id: 13441 }, // Anglerfish
+  { id: 27281 }, // Divine rune pouch (exported: 27509, the locked variant, which the catalog lacks)
+]);
+
+EQUIPMENT_PRESETS.leviathan = {
+  crecket_tbow: {
+    name: 'Crecket (Twisted bow)',
+    equipment: leviathanEquipment,
+    inventory: leviathanInventory,
+    supplies: {
+      equippedAmmo: { id: 34696 }, // Diamond ascension bolts (e), for the crossbows
+      quiverAmmo: { id: 33595 }, // Seeking dragon arrow, for the twisted bow
+      runePouch: {
+        kind: 'divine',
+        slots: [{ id: RUNE.chaos }, { id: RUNE.death }, { id: RUNE.soul }, { id: RUNE.air }],
+      },
+      blowpipe: null,
+      selectedSpell: 'Shadow Rush',
+      spellbook: 'ancient',
+    },
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
 // Awakened Vardorvis, a chosen single-style melee practice setup, cited against https://oldschool.runescape.wiki/w/Vardorvis/Strategies?oldid=15404623. Worn, from the melee equipment table: Infernal cape (Back), Amulet of rancour (Neck; the Equipment section strongly recommends it in Awakened), Ferocious gloves (Hands), Avernic treads (max) (Feet), Bellator ring (Ring) and the Soulreaper axe (Weapon; the Equipment section calls it the best weapon). The helm, chest and legs are the Radiant oathplate shared with the Duke preset, where the table lists the plain Oathplate pieces. Inventory, from the Inventory section's Awakened list: Dragon claws (its special attack weapon), 2 Super combat potions and 1 Divine super combat potion (the list has 1 Super combat), 3 Super restores (2-3 listed), 4 Saradomin brews, 9 Anglerfish (7-9 listed) and 4 Halibut as the combo food in place of the listed Cooked karambwan, the Ring of shadows to teleport out, the Book of the dead and the Divine rune pouch, whose thralls come from YAMA_SUPPLIES. Rows of four: the special weapon and combat potions; the restores and an Anglerfish; four Anglerfish; the brews; four Anglerfish with four Halibut directly below them, so a double eat clicks an Anglerfish and then the Halibut under it; and the utilities bottom-right, beside the free slot the listed Awakener's orb takes. There is no switch cluster.
 const vardorvisEquipment = {
   ...dukeEquipment,

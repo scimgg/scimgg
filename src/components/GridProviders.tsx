@@ -473,6 +473,7 @@ export function GridProviders({
   // for encounters only; the lobby is excluded inside the hook.
   useSeedBossHighlights({
     encounterKind: activeEncounterKind,
+    disabled: presentationModule?.noDefaultNpcHighlights,
     npcs: effectiveDisplayState.npcs,
     npcTypeLoader: npcTypeLoader ?? undefined,
     seedBossDefault,

@@ -588,6 +588,8 @@ function selectSpecialAttackProfile(input: PlayerAttackProfileSelectionInput): P
       return tonalzticsProfile(input);
     case 'backstab':
       return backstabProfile(input.targetLastDamagedByPlayer === true);
+    case 'swarm':
+      return swarmProfile(input);
     case 'sweep':
       return sweepProfile(input.targetSize);
     case 'pulsate':
@@ -829,6 +831,31 @@ function sanguinestiLeech(input: PlayerAttackProfileSelectionInput): Pick<HitRol
     input.resources?.kind !== 'spell'
     ? { accurateHitBonus: { chance: SANGUINESTI_PROC_CHANCE, damage: SANGUINESTI_PROC_DAMAGE } }
     : {};
+}
+
+/**
+ * Swarm: "hits an enemy four times in succession with doubled accuracy" (/w/Webweaver_bow § Special
+ * attack, rev 15309891), each roll separate ("It doubles the value used for the accuracy roll on all
+ * four. Yes, they're rolled separately", Mod Ash, 8 April 2023, cited there). The page's "each
+ * dealing up to 40%, rounded up, of the player's max hit" is NOT followed: observed in game
+ * (community encounter recordings), each hit rolls up to the ordinary max hit. On 7/7 specs the
+ * hits were all at most our own max for the recorded gear and Ranged level, 23 of the 28 above 40%
+ * of it, and all four max-hit splats (28, 35, 35, 37) equal it. The first hit lands with the
+ * ordinary shot and the other three a tick later (7/7, distance 4-5); other distances are assumed
+ * to keep that spacing. docs/research/webweaver-bow.md.
+ */
+function swarmProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  const hit = (impactDelayOffsetTicks: number): HitRollProfile => ({
+    ...(impactDelayOffsetTicks === 0 ? {} : { impactDelayOffsetTicks }),
+    accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, DOUBLE] },
+    damage: { kind: 'uniformToMaxHit' },
+  });
+  return {
+    kind: 'independentHits',
+    maxHit: toMaxHitProfile(stages.maxHitStages),
+    hits: [hit(0), hit(1), hit(1), hit(1)],
+  };
 }
 
 /**

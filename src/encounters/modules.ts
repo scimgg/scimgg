@@ -21,7 +21,7 @@ import type { EncounterDescriptor } from '../core/encounters/encounterFactory';
 import type { Encounter, EncounterControls, MechanicsToggleInfo } from '../core/encounters/types';
 import { COLOSSEUM_DEFAULT_PRESETS } from '../data/playerPresets';
 import type { MechanicsConfig } from '../types/simulation';
-import { DUKE_KIND, LEGACY_DUKE_KIND, VARDORVIS_KIND } from './catalog';
+import { DUKE_KIND, LEGACY_DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from './catalog';
 import { colosseumDefaultModifiers } from './colosseum/modifiers/defaults';
 import { SOL_WAVE } from './colosseum/waves/waveTable';
 import { START_TILE as DUKE_START } from './duke/arena';
@@ -35,6 +35,10 @@ import { INFERNO_LANDING_TILE, INFERNO_MAP_SQUARE, INFERNO_MAP_SQUARE_OFFSETS, Z
 import { buildInfernoControls, INFERNO_START_WAVE_KEY, resolveInfernoRunSetup } from './inferno/controls';
 import { InfernoEncounter } from './inferno/InfernoEncounter';
 import { INFERNO_PILLAR_COLLISION_LOCS } from './inferno/pillars';
+import { START_TILE as LEVIATHAN_START } from './leviathan/arena';
+import { LEVIATHAN_MAP_SQUARE } from './leviathan/constants';
+import { LEVIATHAN_CONTROLS } from './leviathan/controls';
+import { LeviathanEncounter } from './leviathan/LeviathanEncounter';
 import { LobbyEncounter } from './lobby/LobbyEncounter';
 import { LEGACY_SLUG_TO_KIND } from './slugs';
 import { SOL_MAP_SQUARE, SOL_PLAYER_START } from './solHeredit/constants';
@@ -343,6 +347,27 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
       },
     },
     controls: buildZulrahControls(),
+  },
+  {
+    kind: LEVIATHAN_KIND,
+    factory: () => new LeviathanEncounter(),
+    descriptor: {
+      kind: LEVIATHAN_KIND,
+      displayName: 'The Leviathan',
+      description: 'An early Awakened Leviathan: its volleys, falling debris, stun and enrage.',
+      mapSquare: LEVIATHAN_MAP_SQUARE,
+      playerStart: [...LEVIATHAN_START],
+      loadsMapLocs: true,
+      isWorkInProgress: true,
+      collision: { mode: 'custom' },
+      victory: {
+        eyebrow: 'Triumphant',
+        title: 'VICTORY',
+        narrative: 'THE LEVIATHAN DEFEATED',
+        accent: 'gold',
+      },
+    },
+    controls: LEVIATHAN_CONTROLS,
   },
   {
     kind: VARDORVIS_KIND,
