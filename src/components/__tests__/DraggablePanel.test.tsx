@@ -6,6 +6,7 @@ import { type ComponentProps, useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLiveSetting } from '../../hooks/useLiveSetting';
 import type { UIPosition } from '../../hooks/usePersistedSettings';
+import { recordInlineStyleWrites } from '../../test/helpers/inlineStyleWrites';
 import { stubMaxTouchPoints } from '../../test/helpers/maxTouchPoints';
 import { ALT_WHEEL_GESTURE_IDLE_MS } from '../altWheelResize';
 import { DraggablePanel, stepScale } from '../DraggablePanel';
@@ -14,12 +15,17 @@ import { PANEL_SCALE_STOPS } from '../panelScale';
 import { type PanelRect, PanelSnapRegistryProvider, usePanelSnapRegistry } from '../snap/PanelSnapRegistry';
 import { TooltipProvider } from '../Tooltip/TooltipContext';
 
+let styles: ReturnType<typeof recordInlineStyleWrites>;
 beforeEach(() => {
+  styles = recordInlineStyleWrites(['transform', 'width', 'height', 'zoom']);
   fireEvent.keyUp(window, { key: 'Alt' });
   fireEvent.blur(window);
   // jsdom doesn't implement elementFromPoint; DraggablePanel's drag-end
   // hover-restore path calls it inside a rAF after mouseup.
   document.elementFromPoint = () => null;
+});
+afterEach(() => {
+  styles.restore();
 });
 
 function renderDraggablePanel(props: Partial<ComponentProps<typeof DraggablePanel>> = {}) {
@@ -46,16 +52,19 @@ function renderDraggablePanel(props: Partial<ComponentProps<typeof DraggablePane
   };
 }
 
-/** Solver geometry is unquantized; the wrapper's width/height are paint-only. */
+/**
+ * Solver geometry is unquantized; the wrapper's width/height are paint-only. Read from the values
+ * the panel wrote, not their six-digit CSS serialization.
+ */
 function logicalRect(element: HTMLElement) {
-  const [left, top] = /translate3d\(([-\d.e]+)px, ([-\d.e]+)px/.exec(element.style.transform)?.slice(1).map(Number) ?? [
-    NaN,
-    NaN,
-  ];
+  const [left, top] = /translate3d\(([-\d.e]+)px, ([-\d.e]+)px/
+    .exec(styles.read(element, 'transform'))
+    ?.slice(1)
+    .map(Number) ?? [NaN, NaN];
   const content = element.firstElementChild as HTMLElement;
-  const zoom = Number(content.style.zoom);
-  const width = Number.parseFloat(content.style.width) * zoom;
-  const height = Number.parseFloat(content.style.height) * zoom;
+  const zoom = Number(styles.read(content, 'zoom'));
+  const width = Number.parseFloat(styles.read(content, 'width')) * zoom;
+  const height = Number.parseFloat(styles.read(content, 'height')) * zoom;
   return { left, top, right: left + width, bottom: top + height, width, height };
 }
 
@@ -133,7 +142,7 @@ describe('DraggablePanel scaling system', () => {
     it('keeps transform origin anchored to top-left', () => {
       const { transformDiv } = renderDraggablePanel({ scale: 1.7 });
 
-      expect(transformDiv.style.transformOrigin).toBe('0 0');
+      expect(transformDiv.style.transformOrigin).toBe('0px 0px');
     });
   });
 
@@ -185,19 +194,19 @@ describe('DraggablePanel scaling system', () => {
 
     it.each(EXPECTED_STOPS)('produces correct CSS at scale stop %f', (stop) => {
       const { zoomDiv, transformDiv } = renderDraggablePanel({ scale: stop });
-      expect(zoomDiv.style.zoom).toBe(String(stop));
+      expect(styles.read(zoomDiv, 'zoom')).toBe(String(stop));
       expect(transformDiv.style.transform).toBe('none');
     });
 
     it('uses direct zoom for 4/3 scale (best non-integer)', () => {
       const { zoomDiv, transformDiv } = renderDraggablePanel({ scale: 4 / 3 });
-      expect(zoomDiv.style.zoom).toBe(String(4 / 3));
+      expect(styles.read(zoomDiv, 'zoom')).toBe(String(4 / 3));
       expect(transformDiv.style.transform).toBe('none');
     });
 
     it('uses direct zoom for 5/3 scale', () => {
       const { zoomDiv, transformDiv } = renderDraggablePanel({ scale: 5 / 3 });
-      expect(zoomDiv.style.zoom).toBe(String(5 / 3));
+      expect(styles.read(zoomDiv, 'zoom')).toBe(String(5 / 3));
       expect(transformDiv.style.transform).toBe('none');
     });
   });
@@ -220,7 +229,7 @@ describe('DraggablePanel scaling system', () => {
       });
 
       expect(childRenderCount).toBe(1);
-      expect(outer.style.transform).toBe('translate3d(590px, 280px, 0)');
+      expect(outer.style.transform).toBe('translate3d(590px, 280px, 0px)');
 
       const pos2 = { ...pos };
       rerender(
@@ -242,7 +251,7 @@ describe('DraggablePanel scaling system', () => {
       await waitFor(() => {
         expect(childRenderCount).toBe(2);
       });
-      expect(outer.style.transform).toBe('translate3d(590px, 280px, 0)');
+      expect(outer.style.transform).toBe('translate3d(590px, 280px, 0px)');
     });
 
     it('updates when controlled position values change', async () => {
@@ -250,7 +259,7 @@ describe('DraggablePanel scaling system', () => {
       const next = { x: 40, y: 60, anchorX: 'right' as const, anchorY: 'bottom' as const };
 
       const { rerender, outer } = renderDraggablePanel({ position: initial, viewportWidth: 800, viewportHeight: 600 });
-      expect(outer.style.transform).toBe('translate3d(590px, 280px, 0)');
+      expect(outer.style.transform).toBe('translate3d(590px, 280px, 0px)');
 
       rerender(
         <DraggablePanel
@@ -269,7 +278,7 @@ describe('DraggablePanel scaling system', () => {
       );
 
       await waitFor(() => {
-        expect(outer.style.transform).toBe('translate3d(560px, 240px, 0)');
+        expect(outer.style.transform).toBe('translate3d(560px, 240px, 0px)');
       });
     });
   });
@@ -338,7 +347,7 @@ describe('DraggablePanel scaling system', () => {
         viewportHeight: 600,
       });
 
-      expect(outer.style.transform).toBe('translate3d(0px, 0px, 0)');
+      expect(outer.style.transform).toBe('translate3d(0px, 0px, 0px)');
     });
   });
 
@@ -353,7 +362,7 @@ describe('DraggablePanel scaling system', () => {
         exclusionRects: [{ left: 0, top: 0, right: 60, bottom: 80 }],
       });
 
-      expect(outer.style.transform).toBe('translate3d(60px, 0px, 0)');
+      expect(outer.style.transform).toBe('translate3d(60px, 0px, 0px)');
     });
 
     it('renders correctly with an empty exclusionRects array', () => {
@@ -364,7 +373,7 @@ describe('DraggablePanel scaling system', () => {
         exclusionRects: [],
       });
 
-      expect(outer.style.transform).toBe('translate3d(0px, 0px, 0)');
+      expect(outer.style.transform).toBe('translate3d(0px, 0px, 0px)');
     });
   });
 
@@ -1102,7 +1111,7 @@ describe('proportional layout on UI-scale change', () => {
     // = 474 (the owner's x, un-rescaled). The 600px-tall box no longer fits
     // above y=250, so displayPos clamps the top edge to 0 for painting only.
     const outer = container.firstElementChild as HTMLDivElement;
-    expect(outer.style.transform).toBe('translate3d(474px, 0px, 0)');
+    expect(outer.style.transform).toBe('translate3d(474px, 0px, 0px)');
   });
 
   it('never moves a panel that renders at a fixed size, whatever the global UI scale does', async () => {
@@ -1355,7 +1364,7 @@ describe('persisted position across size-only vs viewport commits', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     // The 600x900 box has no free space to take a fraction of: the offset is kept and
     // only the paint is clamped, so nothing is written.
-    expect(outer.style.transform).toBe('translate3d(0px, 0px, 0)');
+    expect(outer.style.transform).toBe('translate3d(0px, 0px, 0px)');
     expect(onPositionChange).not.toHaveBeenCalled();
 
     rerender(panel(1));
@@ -1482,7 +1491,7 @@ describe('placement projection with controlled-position feedback', () => {
     const panel = feedbackPanel(original, { edgeInset: 8 });
     const originalTransform = panel.outer.style.transform;
     await panel.resize({ ...initialGeometry, viewportWidth: 100, viewportHeight: 100 });
-    expect(panel.outer.style.transform).toBe('translate3d(8px, 8px, 0)');
+    expect(panel.outer.style.transform).toBe('translate3d(8px, 8px, 0px)');
     expect(panel.stored()).toEqual(original);
     expect(panel.writes).not.toHaveBeenCalled();
     await panel.resize(initialGeometry);
@@ -1496,14 +1505,14 @@ describe('placement projection with controlled-position feedback', () => {
     // 312x150 box: 1608 x 930 of free space at 1920x1080, 88 x 100 at 400x250.
     await panel.resize({ ...initialGeometry, viewportWidth: 400, viewportHeight: 250 });
     const [left, top] = /translate3d\(([-\d.]+)px, ([-\d.]+)px/
-      .exec(panel.outer.style.transform)
+      .exec(styles.read(panel.outer, 'transform'))
       ?.slice(1)
       .map(Number) ?? [Number.NaN, Number.NaN];
     expect(left).toBeCloseTo((1308 / 1608) * 88, 9);
     expect(top).toBeCloseTo((730 / 930) * 100, 9);
     await panel.resize(initialGeometry);
     expect(panel.stored()).toEqual(original);
-    expect(panel.outer.style.transform).toBe('translate3d(1308px, 730px, 0)');
+    expect(panel.outer.style.transform).toBe('translate3d(1308px, 730px, 0px)');
   });
 
   it.each(anchors)('does not accumulate error over 50 mixed-order round trips ($anchorX/$anchorY)', async (anchor) => {
@@ -1525,7 +1534,7 @@ describe('placement projection with controlled-position feedback', () => {
     const original = { x: 300, y: 200, anchorX: 'left', anchorY: 'top' } as const;
     const panel = feedbackPanel(original, extra);
     await panel.resize(enlargedGeometry);
-    expect(panel.outer.style.transform).toBe('translate3d(300px, 200px, 0)');
+    expect(panel.outer.style.transform).toBe('translate3d(300px, 200px, 0px)');
     expect(panel.writes).not.toHaveBeenCalled();
   });
 
@@ -1547,11 +1556,11 @@ describe('placement projection with controlled-position feedback', () => {
     );
     const view = render(panel(initialGeometry, original));
     await act(async () => view.rerender(panel(enlargedGeometry, moved)));
-    expect((view.container.firstElementChild as HTMLElement).style.transform).toBe('translate3d(450px, 250px, 0)');
+    expect((view.container.firstElementChild as HTMLElement).style.transform).toBe('translate3d(450px, 250px, 0px)');
     expect(writes).not.toHaveBeenCalled();
     await act(async () => view.rerender(panel(initialGeometry, moved)));
     await act(async () => view.rerender(panel(enlargedGeometry, moved)));
-    expect((view.container.firstElementChild as HTMLElement).style.transform).toBe('translate3d(450px, 250px, 0)');
+    expect((view.container.firstElementChild as HTMLElement).style.transform).toBe('translate3d(450px, 250px, 0px)');
     expect(writes).not.toHaveBeenCalled();
   });
 
@@ -1635,7 +1644,7 @@ describe('shift-drag snapping against passive targets', () => {
 
     dragWithShift(outer, { x: 350, y: 560 });
 
-    expect(outer.style.transform).toBe('translate3d(300px, 500px, 0)');
+    expect(outer.style.transform).toBe('translate3d(300px, 500px, 0px)');
     await waitFor(() =>
       expect(onPositionChange).toHaveBeenCalledWith({ x: 300, y: 500, anchorX: 'left', anchorY: 'top' }),
     );
@@ -1651,7 +1660,7 @@ describe('shift-drag snapping against passive targets', () => {
 
     dragWithShift(outer, { x: 350, y: 560 });
 
-    expect(outer.style.transform).toBe('translate3d(310px, 500px, 0)');
+    expect(outer.style.transform).toBe('translate3d(310px, 500px, 0px)');
   });
 
   it('refuses a snap that would land the panel inside an exclusion zone', () => {
@@ -1663,7 +1672,7 @@ describe('shift-drag snapping against passive targets', () => {
 
     dragWithShift(outer, { x: 560, y: 300 });
 
-    expect(outer.style.transform).toBe('translate3d(400px, 250px, 0)');
+    expect(outer.style.transform).toBe('translate3d(400px, 250px, 0px)');
   });
 });
 
@@ -1738,7 +1747,7 @@ describe('fast Alt+scroll bursts with controlled-scale feedback and a delayed st
     }
     const view = render(<Workspace />);
     const root = (id: string) => view.container.querySelector<HTMLElement>(`[data-tutorial="${id}"]`) as HTMLElement;
-    const zoom = () => Number((root('gamePanel').firstElementChild as HTMLElement).style.zoom);
+    const zoom = () => Number(styles.read(root('gamePanel').firstElementChild as HTMLElement, 'zoom'));
     const rect = (id: string) => {
       return logicalRect(root(id));
     };
@@ -1859,12 +1868,12 @@ describe('defaults, crisp steps and the device-pixel grid', () => {
     loaded.unmount();
 
     const grown = render(panelAt(1, { onPositionChange }));
-    expect(outerOf(grown.container).style.transform).toBe('translate3d(104px, 88px, 0)');
+    expect(outerOf(grown.container).style.transform).toBe('translate3d(104px, 88px, 0px)');
     await act(async () => grown.rerender(panelAt(2, { onPositionChange })));
     expect(logicalRect(outerOf(grown.container)).left).toBeCloseTo(expectedX, 9);
     expect(logicalRect(outerOf(grown.container)).top).toBeCloseTo(expectedY, 9);
     await act(async () => grown.rerender(panelAt(1, { onPositionChange })));
-    expect(outerOf(grown.container).style.transform).toBe('translate3d(104px, 88px, 0)');
+    expect(outerOf(grown.container).style.transform).toBe('translate3d(104px, 88px, 0px)');
     await new Promise((resolve) => setTimeout(resolve, 0));
     // Still on its default: nothing to save, so the next load places it the same way.
     expect(onPositionChange).not.toHaveBeenCalled();
@@ -1932,7 +1941,7 @@ describe('defaults, crisp steps and the device-pixel grid', () => {
   it('paints on whole device pixels while its placement stays exact', () => {
     const view = render(panelAt(1, { position: { x: 100.4, y: 50.7, anchorX: 'left', anchorY: 'top' } }));
     const outer = outerOf(view.container);
-    expect(outer.style.transform).toBe('translate3d(100.4px, 50.7px, 0)');
+    expect(outer.style.transform).toBe('translate3d(100.4px, 50.7px, 0px)');
     const [dx, dy] = outer.style.translate.split(' ').map((value) => Number.parseFloat(value));
     expect(100.4 + dx).toBeCloseTo(100, 9);
     expect(50.7 + dy).toBeCloseTo(51, 9);

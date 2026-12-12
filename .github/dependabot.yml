@@ -21,6 +21,12 @@ updates:
     # build, which a test checks. Changing it takes a deliberate change to both.
     ignore:
       - dependency-name: "@foxglove/wasm-bz2"
+      # pako 3 no longer ships lib/zlib/README, the Zlib half of its (MIT AND Zlib) license, which
+      # scripts/licenseNotices.ts reproduces. It also drops the default export Gzip.ts imports.
+      - dependency-name: "pako"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/pako"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]

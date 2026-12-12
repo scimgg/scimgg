@@ -265,7 +265,7 @@ describe('Practice console', () => {
   it('glides the playhead toward the next tick from the published offset, and re-arms per snapshot', () => {
     const { rerender } = mount(fakeTrainingView({ phase: 'live', actions: LIVE_ACTIONS, cycle: rhythm(2, 10) }));
     const head = strip().querySelector('.ts-bar__head') as HTMLElement;
-    expect(head.style.transform).toBe('translateX(27.500000000000004%)');
+    expect(head.style.transform).toBe('translateX(27.5%)');
     expect(head.style.transition).toContain('600ms');
     rerender(
       <TrainingStrip
@@ -285,7 +285,7 @@ describe('Practice console', () => {
       mount(fakeTrainingView({ phase: 'live', actions: LIVE_ACTIONS, cycle: rhythm(2, 10) }));
       const head = strip().querySelector('.ts-bar__head') as HTMLElement;
       const fill = strip().querySelector('.ts-bar__fill') as HTMLElement;
-      expect(head.style.transform).toBe('translateX(27.500000000000004%)');
+      expect(head.style.transform).toBe('translateX(27.5%)');
       expect(head.style.transition).toContain('600ms');
       expect(fill.style.transition).toContain('600ms');
       expect(matchMedia.mock.calls.filter(([query]) => query.includes('reduced-motion'))).toEqual([]);
