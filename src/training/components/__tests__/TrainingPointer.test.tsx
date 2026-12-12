@@ -112,7 +112,7 @@ describe('TrainingPointer', () => {
     tick.now = 3.5;
     flushFrames();
     expect(pointer()).toHaveAttribute('data-placement', 'on');
-    expect(pointer().style.transform).toBe('translate3d(200px, 150px, 0)');
+    expect(pointer().style.transform).toBe('translate3d(200px, 150px, 0px)');
     expect(pointer()).toHaveAttribute('data-pressed', 'true');
   });
 
@@ -164,7 +164,7 @@ describe('TrainingPointer', () => {
       const tick = { now: (start + 3.1) / 2 };
       const { pointer } = mount(() => track(), tick);
       flushFrames();
-      expect(pointer().style.transform).toBe('translate3d(350px, 403px, 0)');
+      expect(pointer().style.transform).toBe('translate3d(350px, 403px, 0px)');
       tick.now = 3.6;
       flushFrames();
       const ring = pointer().querySelector('.training-pointer__ring') as HTMLElement;
@@ -185,7 +185,7 @@ describe('TrainingPointer', () => {
     flushFrames();
     // The root sits on the point; the pointer's own scale applies inside it, about its origin, and
     // does not follow the UI scale.
-    expect(pointer().style.transform).toBe('translate3d(200px, 150px, 0)');
+    expect(pointer().style.transform).toBe('translate3d(200px, 150px, 0px)');
     expect((pointer().querySelector('.training-pointer__scale') as HTMLElement).style.zoom).toBe('1.25');
   });
 
@@ -232,14 +232,14 @@ describe('TrainingPointer', () => {
       const { openPanel, pointer, play } = mountPanels({ now: 1 }, open);
       play(1.5, 2.0, 2.5, 2.7);
       expect(openPanel).not.toHaveBeenCalled();
-      expect(pointer().style.transform).toBe('translate3d(300px, 400px, 0)');
+      expect(pointer().style.transform).toBe('translate3d(300px, 400px, 0px)');
       play(2.85);
       expect(openPanel).toHaveBeenCalledExactlyOnceWith('prayer');
       // Decided once: the tab now open does not undo the click it is making.
       play(2.9);
-      expect(pointer().style.transform).toBe('translate3d(300px, 400px, 0)');
+      expect(pointer().style.transform).toBe('translate3d(300px, 400px, 0px)');
       play(3.0, 3.1, 3.2, 3.3);
-      expect(pointer().style.transform).toBe('translate3d(320px, 450px, 0)');
+      expect(pointer().style.transform).toBe('translate3d(320px, 450px, 0px)');
       expect(pointer()).toHaveAttribute('data-pressed', 'true');
       expect(openPanel).toHaveBeenCalledOnce();
     });
@@ -248,7 +248,7 @@ describe('TrainingPointer', () => {
       const { openPanel, pointer, play } = mountPanels({ now: 1 }, { panel: 'prayer' });
       play(2.0, 2.5, 2.85, 3.3);
       expect(openPanel).not.toHaveBeenCalled();
-      expect(pointer().style.transform).toBe('translate3d(320px, 450px, 0)');
+      expect(pointer().style.transform).toBe('translate3d(320px, 450px, 0px)');
     });
 
     it('opens no tab when a seek jumps past its press, and opens it again when played through again', () => {
