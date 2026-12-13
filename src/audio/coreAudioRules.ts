@@ -513,7 +513,8 @@ const BLUE_MOON_SPEAR_WEAPONS = weaponFamily(28988);
  */
 const SLASH_SWORD_STYLE_SOUNDS: Partial<Record<AttackKind, number>> = { melee_stab: 2501 };
 const BONE_DAGGER_STYLE_SOUNDS: Partial<Record<AttackKind, number>> = { melee_stab: 2549, melee_slash: 2548 };
-const BLUE_MOON_SPEAR_STYLE_SOUNDS: Partial<Record<AttackKind, number>> = {
+/** Zamorakian spear, 726-738. */
+const ZAMORAKIAN_SPEAR_STYLE_SOUNDS: Partial<Record<AttackKind, number>> = {
   melee_stab: 2562,
   melee_slash: 2556,
   melee_crush: 2555,
@@ -537,7 +538,7 @@ const STYLE_ATTACK_SOUNDS: Record<number, Partial<Record<AttackKind, number>>> =
   23995: SLASH_SWORD_STYLE_SOUNDS,
   24551: SLASH_SWORD_STYLE_SOUNDS,
   22978: { melee_stab: 2562, melee_slash: 2524, melee_crush: 2555 }, // Dragon hunter lance, 703-715
-  11824: { melee_stab: 2562, melee_slash: 2556, melee_crush: 2555 }, // Zamorakian spear, 726-738
+  11824: ZAMORAKIAN_SPEAR_STYLE_SOUNDS,
   11920: { melee_stab: 2498, melee_crush: 2497 }, // Dragon pickaxe, 1074-1089
   // The soulreaper/fang/warhammer/axe/halberd/trident capture's, by tick.
   28338: { melee_slash: 1321, melee_crush: 1316 }, // Soulreaper axe, 440-467
@@ -563,12 +564,12 @@ const STYLE_ATTACK_SOUNDS: Record<number, Partial<Record<AttackKind, number>>> =
   // Sulphur blades: no sound of theirs is observed, and the wiki names none. Assumed the slash-sword
   // set of their category, as the Blade of Saeldor's. docs/research/sulphur-blades.md.
   29084: SLASH_SWORD_STYLE_SOUNDS,
-  // Blue Moon spear and its LMS copy: Fend's `newstaff` (2555) is Break Shackles' sound, which plays the
-  // Fend clip (capture yama-bluemoonspear-full-session-packet-data.txt, tick 888). UNVERIFIED: Jab and
-  // Swipe are never observed; assumed the Zamorakian spear's stab and slash, as their clips are
-  // (`weaponAnimations.ts`).
-  28988: BLUE_MOON_SPEAR_STYLE_SOUNDS,
-  29849: BLUE_MOON_SPEAR_STYLE_SOUNDS,
+  // Blue Moon spear and its LMS copy: the Zamorakian spear's. Fend's `newstaff` (2555) is Break
+  // Shackles' sound, which plays the Fend clip (capture yama-bluemoonspear-full-session-packet-data.txt,
+  // tick 888). UNVERIFIED: Jab and Swipe are never observed; assumed the Zamorakian spear's stab and
+  // slash, as their clips are (`weaponAnimations.ts`).
+  28988: ZAMORAKIAN_SPEAR_STYLE_SOUNDS,
+  29849: ZAMORAKIAN_SPEAR_STYLE_SOUNDS,
 };
 
 /**

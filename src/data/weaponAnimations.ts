@@ -150,13 +150,8 @@ const CHINCHOMPA_ANIMS: WeaponAnimationSet = {
  */
 const HALBERD_ANIMS: WeaponAnimationSet = { ...STAFF_ANIMS, attack: 440, block: 430 };
 
-/**
- * The Blue Moon spear, the only bladed staff on that category (docs/research/blue-moon-spear.md):
- * poses on the Zamorakian spear's HUMAN_ZAMORAKSPEAR_* set, observed in game (community encounter
- * recordings) on 51 pose sets, and the block `human_staff_block` (415), 9 there. Its swings:
- * {@link BLUE_MOON_SPEAR_STYLE_ANIMATIONS}.
- */
-const BLADED_STAFF_ANIMS: WeaponAnimationSet = {
+/** The Zamorakian spear's HUMAN_ZAMORAKSPEAR_* poses; it is categorized as 'spear' but has its own set. */
+const ZAMORAKIAN_SPEAR_POSES: WeaponAnimationSet = {
   idle: 1713,
   walk: 1703,
   run: 1707,
@@ -164,6 +159,15 @@ const BLADED_STAFF_ANIMS: WeaponAnimationSet = {
   turnLeft: 1706,
   turnRight: 1705,
   turn180: 1702,
+};
+
+/**
+ * The Blue Moon spear, the only bladed staff on that category (docs/research/blue-moon-spear.md):
+ * the Zamorakian spear's poses, observed in game (community encounter recordings) on 51 pose sets,
+ * and the block `human_staff_block` (415), 9 there. Its swings: {@link BLUE_MOON_SPEAR_STYLE_ANIMATIONS}.
+ */
+const BLADED_STAFF_ANIMS: WeaponAnimationSet = {
+  ...ZAMORAKIAN_SPEAR_POSES,
   attack: 1712,
   block: 415,
 };
@@ -272,16 +276,7 @@ const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
 
   27275: TUMEKEN_SHADOW_ANIMS,
 
-  // Zamorakian spear — categorized as 'spear' but has unique set
-  11824: {
-    idle: 1713,
-    walk: 1703,
-    run: 1707,
-    walkBack: 1704,
-    turnLeft: 1706,
-    turnRight: 1705,
-    turn180: 1702,
-  },
+  11824: ZAMORAKIAN_SPEAR_POSES,
 
   // Dragon hunter lance — categorized as 'spear' but uses staff-like + unique run
   22978: { ...STAFF_ANIMS, run: 2563 },
@@ -330,18 +325,21 @@ const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
   },
 };
 
-/**
- * Blue Moon spear swings. Fend is `human_zamorakspear_lunge` (1710): Break Shackles "uses the Fend
- * animation" (/w/Blue_Moon_spear) and plays 1710 (capture yama-bluemoonspear-full-session-packet-data.txt,
- * tick 888; `blueMoonSpearCapture.ts`). UNVERIFIED: Jab and Swipe are never observed, in that session
- * or in the recordings; they are assumed to be the Zamorakian spear's stab and slash (1711, 1712), whose
- * poses the spear shares and whose Pound is that same 1710.
- */
-const BLUE_MOON_SPEAR_STYLE_ANIMATIONS: Partial<Record<AttackKind, number>> = {
+/** Zamorakian spear: zamorakspear stab / slash / lunge, the "lunge" clip on Pound (726-738). */
+const ZAMORAKIAN_SPEAR_STYLE_ANIMATIONS: Partial<Record<AttackKind, number>> = {
   melee_stab: 1711,
   melee_slash: 1712,
   melee_crush: 1710,
 };
+
+/**
+ * Blue Moon spear swings, the Zamorakian spear's. Fend is `human_zamorakspear_lunge` (1710): Break
+ * Shackles "uses the Fend animation" (/w/Blue_Moon_spear) and plays 1710 (capture
+ * yama-bluemoonspear-full-session-packet-data.txt, tick 888; `blueMoonSpearCapture.ts`). UNVERIFIED:
+ * Jab and Swipe are never observed, in that session or in the recordings; they are assumed to be the
+ * Zamorakian spear's stab and slash, whose poses the spear shares and whose Pound is that same 1710.
+ */
+const BLUE_MOON_SPEAR_STYLE_ANIMATIONS = ZAMORAKIAN_SPEAR_STYLE_ANIMATIONS;
 
 const GODSWORD_STYLE_ANIMATIONS: Partial<Record<AttackKind, number>> = { melee_crush: 7054 };
 const SLASH_SWORD_STYLE_ANIMATIONS: Partial<Record<AttackKind, number>> = { melee_stab: 386 };
@@ -404,8 +402,7 @@ const STYLE_ATTACK_ANIMATIONS: Record<number, Partial<Record<AttackKind, number>
   // Dragon hunter lance — lance attack / slash / crush (703-715).
   22978: { melee_stab: 8288, melee_slash: 8289, melee_crush: 8290 },
 
-  // Zamorakian spear — zamorakspear stab / slash / lunge, the "lunge" clip on Pound (726-738).
-  11824: { melee_stab: 1711, melee_slash: 1712, melee_crush: 1710 },
+  11824: ZAMORAKIAN_SPEAR_STYLE_ANIMATIONS,
 
   // Dragon pickaxe — human_blunt_pound on Spike, Impale and Block; human_blunt_spike on Smash (1074-1089).
   11920: { melee_stab: 401, melee_crush: 400 },
