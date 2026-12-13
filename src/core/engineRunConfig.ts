@@ -87,7 +87,9 @@ export interface EngineRunBootstrap {
 // carry it, which attacked as if unarmed before. Version 26 plays back only.
 // Version 28: a charged Dizana's quiver adds its Sunfire bonus to arrows and bolts fired from the
 // ammunition slot too, not only from the quiver's own slot. Version 27 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 28;
+// Version 29: a drain on one of the player's skills (a brew, Xeric's aid (+), an encounter drain)
+// stops at level 1 instead of 0. Version 28 plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 29;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;
