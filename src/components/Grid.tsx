@@ -18,7 +18,7 @@ import type { ReplayClickType, ReplayCursorTrack, ReplayViewportState } from '..
 import { resolveReplayMobileChromeScale, resolveReplaySafeAreaInsets } from '../core/replayPresentation';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import type { ItemActionOption } from '../data/itemEffects';
-import { weaponHasSpecialAttack } from '../data/specialAttacks';
+import { weaponHasSimulatedSpecialAttack } from '../data/specialAttacks';
 import { withProfile } from '../debug/renderProfiler';
 import { LOBBY_BOSS_NPCS } from '../encounters/lobby/metadata';
 import { type EncounterCameraConfig, encounterDefaultCamera } from '../encounters/presentationModules';
@@ -3264,7 +3264,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         arenaBlock={arenaBlock}
                         speedMultiplier={speedMultiplier}
                         arenaBounds={getArenaBounds()}
-                        hasSpecialAttack={weaponHasSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
+                        hasSpecialAttack={weaponHasSimulatedSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
                         soulreaperStacks={soulreaperDisplayedStacks(
                           playerEquipment?.weapon,
                           simulationState.soulreaperStacks,
@@ -3527,7 +3527,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         isSpecialAttackActive={displayedSpecialAttackActive}
                         pendingSpecialAttackToggles={displayedPendingSpecialAttackToggles}
                         onSpecialAttackToggle={onSpecialAttackToggle}
-                        hasSpecialAttack={weaponHasSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
+                        hasSpecialAttack={weaponHasSimulatedSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
                         quickPrayersActive={quickPrayersActive}
                         onQuickPrayerToggle={onQuickPrayerToggle}
                         onQuickPrayerSetup={onQuickPrayerSetup}

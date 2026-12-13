@@ -28,7 +28,10 @@ cast included) that eating, equipping or drinking has not canceled. A Take is th
 the NPC whatever the player attacked before. An attack or talk-to holds only its own target: an
 NPC the player stands under while attacking a different NPC is not held and steps off. A walk
 click ends every interaction. It gates every movement path through `isNpcMovementSuppressed`;
-Warband NPCs opt out with `movesWithAttackerUnder`.
+Warband NPCs opt out with `movesWithAttackerUnder`. A bind is either a timed window
+(`NpcDebuffs.boundFromTick`/`boundUntilTick`, from Ice spells and binding specials) or an
+encounter-owned open-ended bind (`NpcActor.indefinitelyBound`, phase-3 Yama:
+[Yama facts](../encounters/yama-facts-spec.md#bind-and-release)) that only `releaseNpcBinding` ends.
 
 Sources: the [Wiki][wiki-red-x] describes the hold as any red-X interaction, such as clicking a
 dropped item, while in combat with the monster, and maintainer observation in game confirms that
