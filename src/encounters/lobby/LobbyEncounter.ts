@@ -6,7 +6,7 @@ import type { Encounter, EncounterContext, EnvironmentalDamage } from '../../cor
 import { CollisionFlag } from '../../rs/collision/CollisionFlag';
 import type { ArenaBounds, CollisionMap } from '../../rs/collision/WalkabilityAnalyzer';
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
-import { LOBBY_BOSS_NPCS } from './metadata';
+import { LOBBY_BOSS_NPCS, LOBBY_CENTER, LOBBY_STATUE_SIZE } from './metadata';
 
 export class LobbyEncounter implements Encounter {
   public readonly kind = 'lobby';
@@ -63,8 +63,8 @@ export class LobbyEncounter implements Encounter {
   }
 }
 
-const ARENA_CENTER_X = 31.5;
-const ARENA_CENTER_Y = 25.5;
+const ARENA_CENTER_X = LOBBY_CENTER.x;
+const ARENA_CENTER_Y = LOBBY_CENTER.y;
 const ARENA_RADIUS = 16.0;
 const LOBBY_GRID_SIZE = 64;
 
@@ -72,8 +72,15 @@ const LOBBY_GRID_SIZE = 64;
 let _cachedLobbyArenaConfig: ArenaConfig | null = null;
 
 function buildLobbyArenaConfig(): ArenaConfig {
-  if (_cachedLobbyArenaConfig) return _cachedLobbyArenaConfig;
+  _cachedLobbyArenaConfig ??= createLobbyArenaConfig(LOBBY_BOSS_NPCS);
+  return _cachedLobbyArenaConfig;
+}
 
+/**
+ * The lobby floor with `statues` standing on it. The lobby itself uses `LOBBY_BOSS_NPCS`; layout tests pass
+ * rosters it does not have yet.
+ */
+export function createLobbyArenaConfig(statues: ReadonlyArray<{ position: readonly [number, number] }>): ArenaConfig {
   const walkableTiles = new Set<string>();
   const flags = new Int32Array(LOBBY_GRID_SIZE * LOBBY_GRID_SIZE);
 
@@ -113,18 +120,10 @@ function buildLobbyArenaConfig(): ArenaConfig {
     }
   };
 
-  // 8 braziers at radius 11.0, offset π/8
-  for (let k = 0; k < 8; k++) {
-    const angle = (k / 8) * Math.PI * 2 + Math.PI / 8;
-    const bx = ARENA_CENTER_X + Math.cos(angle) * 11.0;
-    const by = ARENA_CENTER_Y + Math.sin(angle) * 11.0;
-    blockCircle(bx, by, 0.7);
-  }
-
-  // Boss statues: each occupies a 3x3 footprint and blocks a circle around it.
-  for (const boss of LOBBY_BOSS_NPCS) {
-    const cx = boss.position[0] + 1.5;
-    const cy = boss.position[1] + 1.5;
+  // The statues are the lobby's only obstacles: each blocks a circle around its footprint.
+  for (const statue of statues) {
+    const cx = statue.position[0] + LOBBY_STATUE_SIZE / 2;
+    const cy = statue.position[1] + LOBBY_STATUE_SIZE / 2;
     blockCircle(cx, cy, 2.3);
   }
 
@@ -172,11 +171,9 @@ function buildLobbyArenaConfig(): ArenaConfig {
     height: maxY - minY + 1,
   };
 
-  _cachedLobbyArenaConfig = {
+  return {
     bounds,
     walkableTiles,
     collisionMap,
   };
-
-  return _cachedLobbyArenaConfig;
 }
