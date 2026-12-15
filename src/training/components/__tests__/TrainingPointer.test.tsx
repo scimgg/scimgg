@@ -159,9 +159,11 @@ describe('TrainingPointer', () => {
       vi.fn((query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener() {} })),
     );
     try {
-      // From where it first rests (500, 656) to the first target (200, 150), arriving 0.2 tick early.
-      const start = 3.1 - travelTicks(Math.hypot(300, 506));
-      const tick = { now: (start + 3.1) / 2 };
+      // From where it first rests (500, 656) to the first target (200, 150), arriving 0.45 tick before
+      // the press at 3.3; it shows 1.5 ticks before the press, and the travel may take all the rest.
+      const arrive = 2.85;
+      const start = arrive - Math.min(travelTicks(Math.hypot(300, 506)), arrive - 1.8);
+      const tick = { now: (start + arrive) / 2 };
       const { pointer } = mount(() => track(), tick);
       flushFrames();
       expect(pointer().style.transform).toBe('translate3d(350px, 403px, 0)');
@@ -342,7 +344,13 @@ describe('TrainingPointer', () => {
     });
 
     it('is none for a rest too short to read', () => {
-      const quick: readonly PointerCue[] = [CUES[0], { ...CUES[0], prompt: null }];
+      // A press a tick after another leaves little room to settle, and one in the same tick after it
+      // takes the pointer away at once.
+      const quick: readonly PointerCue[] = [
+        { ...CUES[0], tick: 3, tellTick: 2 },
+        CUES[0],
+        { ...CUES[0], prompt: null },
+      ];
       const read = mountHover(quick, { now: 3.3 });
       flushFrames();
       expect(read).not.toHaveBeenCalled();

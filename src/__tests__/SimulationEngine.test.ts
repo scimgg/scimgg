@@ -4066,6 +4066,7 @@ describe('SimulationEngine', () => {
       tick(eng);
 
       expect(eng.getAttackTarget()).toBe(YAMA_ACTOR_ID);
+      expect(eng.isAttackInteractionActive()).toBe(true);
     });
 
     it('eating food + clicking attack same tick preserves the attack target', () => {
@@ -4093,6 +4094,8 @@ describe('SimulationEngine', () => {
       expect(eng.getAttackTarget()).toBe(YAMA_ACTOR_ID);
       const player = getWorldState(eng).getPlayer()!;
       expect(player.attackInteractionActive).toBe(false);
+      // Read-only, as training samples it: the target is kept, the attack is not on.
+      expect(eng.isAttackInteractionActive()).toBe(false);
     });
 
     it('clicking attack with null target after equip clears the attack target', () => {

@@ -12,6 +12,7 @@ import type { NpcTypeLoader } from '../../rs/config/npctype/NpcTypeLoader';
 import { tickBus } from '../../tutorial/runtime/tickBus';
 import type { GroundItem } from '../../types/groundItems';
 import type { Coordinate, SimulationState } from '../../types/simulation';
+import type { LearnerIntentAdmission } from '../trainingHost';
 import type { UseReplayReturn } from '../useReplay';
 import type { SceneState } from '../useSimulationWiring';
 import { useViewportInteraction } from '../useViewportInteraction';
@@ -70,6 +71,7 @@ interface RenderInteractionOptions {
   setArmedSpell?: (value: SetStateAction<string | null>) => void;
   graphicsHeld?: boolean;
   isLearnerInputBlocked?: () => boolean;
+  admitLearnerIntent?: LearnerIntentAdmission;
   /** The attempt the click is rendered against, and the one now. */
   presentationAttempt?: number;
   getPresentationAttempt?: () => number;
@@ -113,6 +115,7 @@ function renderInteraction(engine: SimulationEngine, options: RenderInteractionO
         setArmedSpell,
         previewTargetTile,
         isLearnerInputBlocked: options.isLearnerInputBlocked,
+        ...(options.admitLearnerIntent === undefined ? {} : { admitLearnerIntent: options.admitLearnerIntent }),
         presentationAttempt,
         getPresentationAttempt: options.getPresentationAttempt,
       }),
@@ -251,6 +254,39 @@ describe('useViewportInteraction', () => {
       'attackTarget',
       'locInteraction',
     ]);
+  });
+
+  it('asks training about the object click itself, not the walk it causes, and lands it as one click', () => {
+    const engine = makeEngine(false);
+    Object.assign(engine, {
+      acceptsEncounterInput: vi.fn(() => true),
+      getLocInteractionDestination: vi.fn((): Coordinate | null => [54, 57]),
+    });
+    const intents: unknown[] = [];
+    let admit = true;
+    const admitLearnerIntent: LearnerIntentAdmission = (intent) => {
+      intents.push(intent());
+      return admit ? (apply) => apply() : null;
+    };
+    const { result, replay, targetTileRef } = renderInteraction(engine, { admitLearnerIntent });
+
+    act(() => result.current.handleLocInteraction('bandos-altar'));
+    expect(intents).toEqual([{ kind: 'action', action: { type: 'locInteraction', key: 'bandos-altar' } }]);
+    expect(targetTileRef.current).toEqual([54, 57]);
+    expect(vi.mocked(replay.recordAction).mock.calls.map(([action]) => action)).toEqual([
+      { type: 'ctrlClick', ctrlKey: false },
+      { type: 'attackTarget', targetId: null },
+      { type: 'locInteraction', key: 'bandos-altar' },
+    ]);
+
+    // Dropped at ingress (Guided's gate refused it): nothing reaches the engine or the recording.
+    vi.mocked(engine.applyAction).mockClear();
+    vi.mocked(replay.recordAction).mockClear();
+    admit = false;
+    act(() => result.current.handleLocInteraction('bandos-door'));
+    expect(intents.at(-1)).toEqual({ kind: 'action', action: { type: 'locInteraction', key: 'bandos-door' } });
+    expect(engine.applyAction).not.toHaveBeenCalled();
+    expect(replay.recordAction).not.toHaveBeenCalled();
   });
 
   it.each([

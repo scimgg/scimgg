@@ -114,7 +114,8 @@
      highlight suppresses LCD text in Blink, even with an opaque background. */
   overflow: hidden;
 }
-.osm-tools__dock-button {
+.osm-tools__dock-button,
+.osm-tools__training {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -131,15 +132,25 @@
     sans-serif;
   cursor: pointer;
 }
-.osm-tools__dock-button:hover {
+.osm-tools__dock-button:hover,
+.osm-tools__training:hover {
   background: var(--color-surface-hover);
   color: var(--color-heading);
 }
 .osm-tools__dock-button[aria-expanded="true"],
-.osm-tools__dock-button[aria-expanded="true"]:hover {
+.osm-tools__dock-button[aria-expanded="true"]:hover,
+.osm-tools__training[aria-expanded="true"],
+.osm-tools__training[aria-expanded="true"]:hover {
   background: var(--color-bg-solid);
   color: var(--color-heading);
   box-shadow: inset 0 -2px var(--color-primary);
+}
+/* The same control in the system column, below Restart and below the drawers. */
+.osm-tools__training {
+  position: fixed;
+  z-index: 67;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 .osm-tools__note {
   margin: 0;

@@ -105,7 +105,7 @@ vi.mock('../hooks/useCacheBootstrap', () => ({
 
 type GridTopChrome = Pick<
   TopChromeProps,
-  'menu' | 'settings' | 'plugins' | 'showFps' | 'elevated' | 'replaySuppressed'
+  'menu' | 'settings' | 'plugins' | 'training' | 'showFps' | 'elevated' | 'replaySuppressed'
 >;
 
 const arenaProps = vi.hoisted(() => ({
@@ -579,6 +579,7 @@ describe('App free practice ends with the scene it was started in', () => {
     expect(screen.getByRole('button', { name: 'Exit Training' })).toBeDefined();
     expect(arenaProps.current?.topChrome?.menu.pinned).toBe(true);
     expect(arenaProps.current?.topChrome?.replaySuppressed).toBe(true);
+    expect(arenaProps.current?.topChrome?.training).toBeNull();
     // Its gear and options are free practice's, not the saved setup the configurer edits.
     expect(arenaProps.current?.loadout).toBeNull();
     expect(harness().engine.isTutorialPaused()).toBe(true);
@@ -657,6 +658,7 @@ describe('App free practice ends with the scene it was started in', () => {
     // The drill's own chrome and hold now, not free practice's.
     expect(arenaProps.current?.topChrome?.menu.pinned).toBe(false);
     expect(arenaProps.current?.topChrome?.replaySuppressed).toBe(false);
+    expect(arenaProps.current?.topChrome?.training).toBeNull();
     // The drill fights in the lesson's gear, not the saved setup Loadout edits, and its Restart
     // fight would leave the lesson: no Loadout while training holds the run.
     expect(arenaProps.current?.loadout).toBeNull();

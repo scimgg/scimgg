@@ -21,9 +21,8 @@ import {
   helpOrder,
   holdWrong,
   missLine,
-  noteLine,
+  railNote,
   showsTrack,
-  skipLine,
   stripMessage,
   syncNote,
   variationLabel,
@@ -166,7 +165,7 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
   const guidedDone = mode === 'guided' && (view.guided?.playedThrough || view.guided?.state === 'done');
   // A reminder's advice, or what Guided says between decisions, in the line an issue takes.
   const miss = missLine(view);
-  const note = miss ?? (view.awaitsRestart ? null : (skipLine(view) ?? noteLine(view)));
+  const note = railNote(view);
   const finished = !!transport?.ended && !transport.playing;
   const watchEnded = mode === 'watch' && finished;
   const ready = phase === 'ready' && !guidedDone;
@@ -379,7 +378,7 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
                   {assist && <small>{assist.text}</small>}
                   {mode === 'review' && view.review && !finished && <p>{view.review.reason}</p>}
                   {variation && <small data-testid="training-variation">{variation}</small>}
-                  {endingText && (isDrill || view.awaitsRestart) && (
+                  {endingText && (isDrill || view.awaitsRestart || (guidedDone && !!view.guided?.handedOver)) && (
                     <p className="ts-ending">
                       {!view.ending && 'Last fight: '}
                       {endingText}

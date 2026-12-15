@@ -69,6 +69,8 @@ function tilePoint([x, y]: readonly [number, number]): { x: number; y: number } 
 const resolveControl = createPointerTargetResolver({
   worldToClient: () => null,
   sceneState: () => null,
+  sceneFraction: () => 0,
+  objects: () => [],
   root: document,
 });
 

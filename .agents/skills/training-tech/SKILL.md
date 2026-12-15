@@ -174,6 +174,12 @@ and [Endings](../../../docs/architecture/training.md#endings). For an author it 
 end is never a failure by itself, a miss already decided stands, and the cycle still open closes
 with no verdict and no count.
 
+Where the fight goes on after the fact and the learner should finish it (Graardor dies, his
+sergeants fight on), add `fightGoesOn: true` and say so in the `ending`. Guided then leaves the
+fight in their hands instead of setting it up again, and withdraws the `ending` once that fight
+ends too; without it, the ending is followed by a fresh setup, so never promise in the `ending`
+that the fight continues. A whole fight (`purpose: 'fight'`) cannot go on: `tech()` refuses it.
+
 Without `endsWhen`, training owns completion, so the boss's death does not end the fight: the
 judge waits out the cycle and then a start that cannot come. Do not paper over that by making
 outcomes pass once the boss is dead. "Nothing more is required" means the cycle is
@@ -189,10 +195,12 @@ How the chooser lists and suggests lessons from them is in
 [Finding a lesson](../../../docs/architecture/training.md#finding-a-lesson).
 
 - **`purpose`**: the Tech's section. The sections come in this order:
-  - `'learn'`, the learning path: builds the real fight one mechanic at a time;
+  - `'learn'`, the learning path: the encounter's one introductory path, building the real fight
+    one mechanic at a time;
   - `'fight'`, the full fight: the real thing, to its end;
   - `'drill'`, drills: one mechanic, short and repeatable, with only that mechanic live (below);
-  - `'method'`, methods: a named way of playing the fight (a melee method, a cycle).
+  - `'method'`, methods: a named way of playing the fight (a melee method, a cycle), each one built
+    up step by step on its own path (below).
 
   A Tech without a purpose is listed with the drills.
 
@@ -206,12 +214,13 @@ How the chooser lists and suggests lessons from them is in
   `goalVersion` when a change like this alters what counts: results stored under the old version
   then load as nothing.
 - **`topic`**: one short label for the mechanic or style the Tech is about ("Shadow Crash",
-  "Void flares", "Melee"), shown as a tag on a drill or method. Not blank, no newline.
+  "Void flares", "Melee"), shown as a tag on a drill. Not blank, no newline. On a method it is
+  required: it is the method's name and heading, and the binding must give it a line.
 - **`about`**: one line saying what the learner can do after it, shown when the player turns on
   the picker's descriptions. Every catalog Tech has one. Not blank, no newline.
 - **`buildsOn`**: the id of another Tech of the same encounter that this one adds to. Within a
-  section a path stays together, each Tech right after the one it builds on; the learning path's
-  steps are numbered. It may point into another section (a drill can build on a step of the
+  section a path stays together, each Tech right after the one it builds on; the steps of the
+  learning path and of each method are numbered. It may point into another section (a drill can build on a step of the
   learning path), where it orders nothing. The catalog test refuses an unknown id, another
   encounter's Tech and a cycle.
 
@@ -224,6 +233,50 @@ about: 'Kill both void flares of a pair in one cast each with Mark of Darkness, 
 ```ts
 buildsOn: 'yama-mage-prayers',
 ```
+
+### A method, step by step
+
+A method is the `method` Techs of one encounter kind with one `topic`, in `buildsOn` order. The
+picker lists each method under its topic, numbers its steps when there are more than one, and
+suggests its next step not yet attempted. Nothing else is registered: a three-step method is
+three ordinary Tech files and one line of binding copy. Graardor's door-altar is one:
+
+```ts
+// run-under.tech.ts: the first step builds on no step of the method.
+purpose: 'method',
+topic: 'Door-altar',
+
+// door-altar-lap.tech.ts
+purpose: 'method',
+topic: 'Door-altar',
+buildsOn: 'bandos-run-under',
+
+// door-altar.tech.ts
+purpose: 'method',
+topic: 'Door-altar',
+buildsOn: 'bandos-door-altar-lap',
+```
+
+```ts
+// The binding's trainingMenu: one line per topic, in the fight's teaching order.
+topics: {
+  'Door-altar': 'Shoot every four ticks and run under him at each end.',
+},
+```
+
+- Exactly one first step per method. It may build on a lesson of another group (a step of the
+  learning path) without joining that path or its numbering.
+- Each later step builds on the step before it, and only one step builds on each: a branch is
+  another method with its own topic.
+- A single `method` Tech is a method of one lesson, listed without a number.
+- The kind is exact: a contract's method is another method than the base fight's of the same
+  topic, so give each kind's steps their own chain.
+- A drill with the same topic stays a drill, even when it builds on a step of the method.
+- Turning lessons into a method's steps changes no progress: results are kept by Tech id and
+  `goalVersion`, so leave `goalVersion` alone unless what counts changes.
+
+`tech()` refuses a method without a topic or a binding line for it; the catalog test refuses a
+second first step, none, or a fork, naming the method, its Tech ids and the fix.
 
 ## Variations
 
@@ -342,7 +395,8 @@ only behind `import.meta.env.DEV`.
 ## Writing a take by hand
 
 The author helpers are in [`src/training/tech.ts`](../../../src/training/tech.ts):
-`beforeOffset`, `beforeTick`, `decision`, `walkTo`, `protect` and `clickSpawned`. Any other
+`beforeOffset`, `beforeTick`, `decision`, `walkTo`, `protect`, `clickSpawned` and
+`clickObject`. Any other
 player input is written as its action, with `ctrl: true` on a Ctrl-click:
 
 ```ts
@@ -419,6 +473,63 @@ voidFlares(): SpawnKind {
   };
 },
 ```
+
+**Scenery objects.** A click on an object the encounter declares (its
+`getLocInteractionTargets()`, by `key`) is `clickObject(key)`. It is not a ground click: the
+engine walks the player to the object and uses it on arrival, while a ground click onto the same
+tile uses nothing, and the fight can tell the two apart. So where the method is the object click,
+the take makes the object click, never a walk to its tile:
+
+```ts
+decision('Click the altar.', beforeOffset(1, clickObject('altar'))),
+```
+
+- `tech()` refuses a blank key and `ctrl` on an object click. Every place the take is played
+  applies it as the viewport does (run override cleared, attack target dropped, then the object),
+  and fails by name on an object the encounter does not declare or does not take the click on.
+- **Clickable on the tell**, as for NPCs: certification requires the object to be in the tell
+  sample's `usableLocInteractions` (declared, and accepted by the encounter), failing with
+  `…but that object cannot be clicked.` In the learner's fight Guided then does not hold it and
+  says so.
+- **Guided** holds an object decision exactly: only a click on that object answers it. A ground
+  click (even onto the tile the object is used from) and a click on another object are each
+  refused with a line that names what was clicked, followed by the prompt (`wrongLead` in
+  `guided.ts`).
+- **The recorder** keeps an object click as `clickObject(...)`.
+
+Two sample facts carry the click for a binding: `pendingLocInteraction`, the key of the object
+clicked and not yet used (null once it is used or another click replaces it), and
+`usableLocInteractions`. The object is used on the tick the player stands where it is used from,
+which can be the tick the click lands, so a sample never shows a click as pending on the tick it is
+used, and one made from where the object is used is never seen pending at all.
+
+- **To judge that the object was used**, read the encounter's own fact of the use (an event its
+  `onLocInteraction` emits), as for any other outcome.
+- **To judge that the learner crossed on the click** (the object click in force while they walk,
+  which is what holds an NPC back where the encounter rules so), read `pendingLocInteraction` on
+  the samples of the crossing. A sketch, not shipped code:
+
+```ts
+/** On each sample the learner moved, between offsets `from` and `to`, the object click was in force or just used. */
+function crossedOnObjectClick(key: string, from: number, to: number): Outcome {
+  return {
+    name: 'crossed on the object click',
+    observe: (sample, cycle) => {
+      if (cycle.offset < from) return null;
+      const [px, py] = sample.state.playerPreviousPosition;
+      const [x, y] = sample.state.playerPosition;
+      const moved = px !== x || py !== y;
+      if (moved && sample.pendingLocInteraction !== key && !usedIn(sample, key)) {
+        return { passed: false, reason: 'You walked there: click the object itself, and let it walk you over.' };
+      }
+      return cycle.offset >= to ? { passed: true } : null;
+    },
+  };
+}
+```
+
+`usedIn` stands for the encounter's own fact that the object was used on that sample. Add a walk
+to the object's tile as a failing control.
 
 ## Goals: evidence versus method checkpoints
 
@@ -534,6 +645,22 @@ Both are optional, both are binding code, and neither changes what the goal judg
   reports a divergence as soon as a set is aimed anywhere but where the example's was, and
   realigns at a loop start with the learner back home. An encounter whose patterns ignore the
   learner needs none.
+
+  Where the example can be shown again as soon as the learner's fight is back in a state it
+  demonstrates, give **`matchAt(context)`** instead (with `diverged: () => null`). It is asked on
+  every Drill and Guided sample, hidden or not, and its answer is for that sample alone:
+  `{ kind: 'aligned' }` (the ordinary cycle alignment), `{ kind: 'at', sectionId, cycle, offset }`
+  (that moment of the example, from this sample on), `{ kind: 'hidden', reason }`, or
+  `{ kind: 'reference', reason }`: the fight has left the method's rhythm, so the ghost goes on
+  playing the clean example on the ordinary alignment, labeled as a reference, as its body alone
+  (no lines, footprints or click crosses), and the rail says `reason` under "Example only."
+  instead of saying it is hidden; so write `reason` without that lead. The context
+  has the `sample`, the learner's `position` (`{ sectionId, cycle, offset }`, null between cycles),
+  the example's `aligned` frame for this sample (null where it has none) and `variation`. Return
+  the moment the learner's fight is at; never invent a route the example did not play. The
+  framework never shows a frame past the end of the named example cycle, and hides the ghost with
+  its own reason where there is none. Like `diverged`, it never decides a hold, a marker or the
+  judge.
 - Both are shared by every [variation](#variations). Each call says which world is playing:
   `variation` (`{ name, index }`, or null for a Tech without variations) on a beat's context,
   on `realigns`' start, and as `diverged`'s second argument. Read it there; do not infer the

@@ -78,26 +78,110 @@ export function hasTrainingForEncounter(kind: string): boolean {
   return isEncounterListed(kind) && TECHS.some((tech) => tech.situation.encounter === kind);
 }
 
-/** A player's problem is the index entry. Only the layered path is a sequence, never a prerequisite. */
-export function trainingIndex(techs: readonly TechListing[], order: readonly string[] = []) {
-  const learn = techs.filter((tech) => tech.purpose === 'learn');
-  const ids = new Set(learn.map((tech) => tech.id));
-  function descendants(tech: TechListing): TechListing[] {
-    return [tech, ...learn.filter((next) => next.buildsOn === tech.id).flatMap(descendants)];
-  }
-  const path = learn.filter((tech) => !tech.buildsOn || !ids.has(tech.buildsOn)).flatMap(descendants);
+/**
+ * One method of an exact encounter kind: its `method` Techs of one topic, built up step by step. A
+ * sequence to show, never a prerequisite: every step can be chosen.
+ */
+export interface MethodPath {
+  /** `${encounter}:${topic}`: stable and unique on a page. */
+  readonly key: string;
+  /** The exact encounter kind, not the base fight. */
+  readonly encounter: string;
+  /** The method's name, its heading. */
+  readonly topic: string;
+  /** The binding's line for the topic (`Situation.trainingMenu.topics`). */
+  readonly line?: string;
+  /** In `buildsOn` order; numbered only when there is more than one. */
+  readonly steps: readonly TechListing[];
+  /** The first step with no attempts (attempts, not successes); undefined once every step has one. */
+  readonly next?: TechListing;
+}
+
+export interface TrainingIndex {
+  /** The introductory `learn` path, in `buildsOn` order. */
+  readonly path: readonly TechListing[];
+  readonly fights: readonly TechListing[];
+  /** In the binding's topic order, then as first seen. */
+  readonly methods: readonly MethodPath[];
+  /** Drills and Techs without a purpose, by topic in the binding's order; never a method. */
+  readonly topics: ReadonlyMap<string, readonly TechListing[]>;
+  /** The one lesson the page suggests, if any. */
+  readonly suggested: TechListing | undefined;
+}
+
+const attempted = (tech: TechListing) => (tech.progress?.attempts ?? 0) > 0;
+
+/**
+ * A group's Techs in `buildsOn` order: each first step (building on nothing in the group) followed by
+ * what builds on it, depth first. Anything a broken catalog leaves unreached (a cycle, which the
+ * catalog test refuses) follows, so every Tech is still listed once.
+ */
+function inBuildsOnOrder(group: readonly TechListing[]): TechListing[] {
+  const ids = new Set(group.map((tech) => tech.id));
+  const ordered: TechListing[] = [];
+  const placed = new Set<string>();
+  const visit = (tech: TechListing) => {
+    if (placed.has(tech.id)) return;
+    placed.add(tech.id);
+    ordered.push(tech);
+    for (const next of group) if (next.buildsOn === tech.id) visit(next);
+  };
+  for (const tech of group) if (!tech.buildsOn || !ids.has(tech.buildsOn)) visit(tech);
+  for (const tech of group) visit(tech);
+  return ordered;
+}
+
+/**
+ * A player's problem is the index entry. The introductory path and each method are sequences, never
+ * prerequisites. `order` is the fight's topic order (`topicOrder`).
+ */
+export function trainingIndex(techs: readonly TechListing[], order: readonly string[] = []): TrainingIndex {
+  const path = inBuildsOnOrder(techs.filter((tech) => tech.purpose === 'learn'));
   const fights = techs.filter((t) => t.purpose === 'fight');
+  const methodGroups = new Map<string, TechListing[]>();
   const topics = new Map<string, TechListing[]>();
   for (const t of techs) {
     if (t.purpose === 'learn' || t.purpose === 'fight') continue;
-    const label = t.topic ?? '';
-    if (!topics.has(label)) topics.set(label, []);
-    topics.get(label)!.push(t);
+    // A method is grouped by its exact kind; a drill that shares its topic is not one of its steps.
+    const groups = t.purpose === 'method' ? methodGroups : topics;
+    const label = t.purpose === 'method' ? `${t.encounter}:${t.topic ?? ''}` : (t.topic ?? '');
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label)!.push(t);
   }
+  const rank = (topic: string) => {
+    const at = order.indexOf(topic);
+    return at < 0 ? order.length : at;
+  };
+  const methods = [...methodGroups]
+    .map(([key, group]): MethodPath => {
+      const steps = inBuildsOnOrder(group);
+      const line = group.find((t) => t.topicLine)?.topicLine;
+      const next = steps.find((t) => !attempted(t));
+      return {
+        key,
+        encounter: group[0].encounter,
+        topic: group[0].topic ?? '',
+        ...(line ? { line } : {}),
+        steps,
+        ...(next ? { next } : {}),
+      };
+    })
+    // Stable: methods of one rank (one topic on two kinds, or topics no binding orders) keep first-seen order.
+    .sort((a, b) => rank(a.topic) - rank(b.topic));
   const orderedTopics = new Map(
     [...new Set([...order, ...topics.keys()])]
       .filter((label) => topics.has(label))
       .map((label) => [label, topics.get(label)!]),
   );
-  return { path, fights, topics: orderedTopics, suggested: path.find((t) => !t.progress?.attempts) ?? fights[0] };
+  // One suggestion: the introductory path's next step, else its whole fight; else the method already
+  // started; else the first method with a step not yet tried.
+  const intro = path.find((t) => !attempted(t)) ?? fights[0];
+  const started = methods.find((m) => m.next && m.steps.some(attempted));
+  return {
+    path,
+    fights,
+    methods,
+    topics: orderedTopics,
+    suggested: intro ?? started?.next ?? methods.find((m) => m.next)?.next,
+  };
 }

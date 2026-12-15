@@ -128,6 +128,8 @@ export interface TopChromeProps {
    * (Tutorial Mode, or a lesson while training holds the run).
    */
   readonly loadout?: { readonly open: boolean; readonly onOpen: () => void } | null;
+  /** App offers the lesson chooser only for a live fight with lessons for this exact kind. */
+  readonly training?: { readonly open: boolean; readonly onToggle: () => void } | null;
   readonly showFps: boolean;
   readonly engine?: SimulationEngine;
   readonly simulationState: SimulationState;
@@ -305,6 +307,7 @@ const LauncherButton: React.FC<LauncherButtonProps> = ({
       <button
         ref={live ? setRef : undefined}
         type="button"
+        tabIndex={-1}
         className={`launcher-btn${icon ? ' launcher-btn--icon' : ''}${glyph === 'menu' ? ' launcher-btn--menu' : ''}${open ? ' is-open' : ''}`}
         aria-label={live && icon ? iconName : undefined}
         aria-describedby={live && tip && !icon ? cardId : undefined}
@@ -341,6 +344,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
   const { frameRef, fixed, zoom, layoutKey, menu, settings, plugins, replay, onRowChange, onPluginsChange } = props;
   const modifiers = props.modifiers ?? null;
   const loadout = props.loadout ?? null;
+  const training = props.training ?? null;
   // The open Settings drawer pushes the row right; one covering the whole window hides it.
   const leftInset = settings.open ? settings.inset : 0;
   const settingsTucked = settings.open && settings.inset === 0;
@@ -414,6 +418,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
   const hasPractice = practice.hasPracticeControls;
   const hasModifiers = modifiers !== null;
   const hasLoadout = loadout !== null;
+  const hasTraining = training !== null;
   const hasReplay = Boolean(replay?.hasRecording);
   // Replay is counted in the row's form wherever it can appear, before there is a recording: it
   // appears a tick into every fight and goes on reset, and must not flip the rest. Not where a combat
@@ -475,6 +480,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
     hasPractice,
     hasActions,
     hasLoadout,
+    hasTraining,
     hasModifiers,
     encounterTool.definition,
     replaySupported,
@@ -649,7 +655,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
   const zoomStyle = chromeZoomStyle(zoom);
   const at = (x: number, y: number): React.CSSProperties => ({ ...zoomStyle, left: x / zoom, top: y / zoom });
 
-  // The launchers, in order. Actions, Loadout and Modifiers come and go with the encounter, Replay
+  // The launchers, in order. Actions, Loadout, Modifiers and Training come and go with the encounter, Replay
   // with a recording; Replay is last, so the shown launchers are always a prefix of the probes'
   // (`withReplay` = supported). Loadout and Modifiers sit together: each opens a chooser that
   // restarts the fight.
@@ -661,6 +667,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
       ...(hasLoadout ? (['loadout'] as const) : []),
       ...(hasModifiers ? (['modifiers'] as const) : []),
       ...(encounterTool.definition ? [encounterTool.definition.icon] : []),
+      ...(hasTraining ? (['training'] as const) : []),
       ...(withReplay ? (['replay'] as const) : []),
     ];
   }
@@ -753,6 +760,17 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
               }}
             />
           );
+        case 'training':
+          return (
+            <LauncherButton
+              key={key}
+              {...common}
+              label="Training"
+              open={training?.open ?? false}
+              toggles={false}
+              onClick={() => training?.onToggle()}
+            />
+          );
         case 'replay':
           return (
             <LauncherButton
@@ -787,6 +805,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
     hasActions,
     loadout,
     modifiers,
+    training,
     replaySupported,
     replay,
     replaying,
@@ -795,7 +814,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
     encounterTool.disabledReason,
     encounterTool.open,
   ]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: launcherButtons reads exactly these; keys follows hasPractice, hasActions, loadout, modifiers and hasReplay.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: launcherButtons reads exactly these; keys follows hasPractice, hasActions, loadout, modifiers, training and hasReplay.
   const liveButtons = useMemo(
     () => launcherButtons(keys, icons, true),
     [
@@ -804,6 +823,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
       hasActions,
       loadout,
       modifiers,
+      training,
       hasReplay,
       replay,
       replaying,

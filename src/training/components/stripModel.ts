@@ -13,6 +13,7 @@ import {
   cycleName,
   type JudgedUnit,
   MISS_LEAD,
+  REFERENCE_LEAD,
   type RecentResult,
   type SectionNames,
   type SkippedBeatView,
@@ -204,6 +205,27 @@ export function noteLine(view: TrainingSessionView): StripMessage | null {
   return { tone: note.kind === 'reminder' ? 'neutral' : 'aside', lead: null, text: note.text, flashKey: null };
 }
 
+/**
+ * Why the ghost plays the example only (`view.referenceNote`), on the rail: under "Example only.", in
+ * the aside tone. The session sets it only while the rail's line is free of everything before it
+ * (`railNote`), and with the ghost on.
+ */
+export function referenceLine(view: TrainingSessionView): StripMessage | null {
+  const reason = view.referenceNote ?? null;
+  if (reason === null || view.phase !== 'live') return null;
+  return { tone: 'aside', lead: REFERENCE_LEAD, text: reason, flashKey: null };
+}
+
+/**
+ * The rail's one line between decisions, first claim first: a Drill's miss; nothing else under an
+ * ending that rests; then why a decision was skipped, the note, and last why the ghost is the
+ * example only. (A hold replaces the rail.) The session times the last by this order: it is
+ * read only while nothing before it holds the line.
+ */
+export function railNote(view: TrainingSessionView): StripMessage | null {
+  return missLine(view) ?? (view.awaitsRestart ? null : (skipLine(view) ?? noteLine(view) ?? referenceLine(view)));
+}
+
 /** The steps of a held beat of several inputs, in order, with their done state; null for a single input. */
 export function holdSteps(
   view: TrainingSessionView,
@@ -279,11 +301,12 @@ export function heldSkip(view: TrainingSessionView): SkippedBeatView | null {
  * When the example no longer matches the learner's fight: information, with what it changes. Shown
  * only where the example is something the learner sees: in Drill and Guided while the ghost is on,
  * and in Review, which compares the frame shown with the example. Never in Watch, which shows the
- * example itself.
+ * example itself. A reference is not hidden: its note says only that the ghost is the example.
  */
 export function syncNote(view: TrainingSessionView): { readonly lead: string; readonly text: string } | null {
   if (view.outOfSync === null || view.mode === 'watch') return null;
   if (view.mode !== 'review' && !view.help.ghost) return null;
+  if (view.outOfSync.reference === true) return { lead: REFERENCE_LEAD, text: view.outOfSync.reason };
   const ghost = view.help.ghost ? ' The ghost is hidden until they match again.' : '';
   return { lead: 'Example out of step.', text: `${view.outOfSync.reason}${ghost}` };
 }

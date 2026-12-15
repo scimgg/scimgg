@@ -120,7 +120,7 @@ import {
   ghostStandIn3D,
 } from '../ghost/ghostAnnotations';
 import { ghostClickCrosses, sampleGhostPose } from '../ghost/ghostSampling';
-import { StepArrowPops, stepArrow2D, stepArrow3D } from '../ghost/stepArrow';
+import { OBJECT_ARROW_LIFT, StepArrowPops, stepArrow2D, stepArrow3D } from '../ghost/stepArrow';
 import { stepMarkDrawing } from '../ghost/stepMarks';
 import {
   type SceneObjectLocData,
@@ -2863,8 +2863,9 @@ export class SceneCompositor {
 
     if (ctx.ghost) this.buildGhost(queue, projection, ctx, visualPosition, sorterCamera);
     else this.ghost.setSource(undefined);
-    if (ctx.stepMarks && ctx.stepMarks.marks.length > 0) this.buildStepMarks(queue, projection, ctx);
-    else if (this.stepArrowPops.size > 0) this.stepArrowPops.prune(performance.now());
+    if (ctx.stepMarks && (ctx.stepMarks.marks.length > 0 || (ctx.stepMarks.objects?.length ?? 0) > 0)) {
+      this.buildStepMarks(queue, projection, ctx);
+    } else if (this.stepArrowPops.size > 0) this.stepArrowPops.prune(performance.now());
 
     if (interaction.targetTile) {
       this.buildTargetTile(
@@ -3414,12 +3415,14 @@ export class SceneCompositor {
     // The wall clock, not the scene's: the arrow keeps bouncing while the fight is held or paused.
     const clock = performance.now();
     this.stepArrowPops.prune(clock);
-    for (const at of drawing.arrows) {
-      const scale = this.stepArrowPops.scale(`${at[0]},${at[1]}`, clock);
+    // Each arrow at a point in world coordinates: a step tile's centre, or an object footprint's.
+    const arrow = (key: string, cx: number, cy: number, target: 'tile' | 'object') => {
+      const scale = this.stepArrowPops.scale(key, clock);
       if (is2D) {
-        const center = projection.tileToScreen({ x: at[0], y: at[1] });
-        if (!center) continue;
-        const tilePx = this.getTileSize(projection, [at[0], at[1]]);
+        // The 2D view's tile coordinates name a tile's centre: world minus half a tile.
+        const center = projection.tileToScreen({ x: cx - 0.5, y: cy - 0.5 });
+        if (!center) return;
+        const tilePx = this.getTileSize(projection, [Math.floor(cx), Math.floor(cy)]);
         // Its shadow on the floor under the actors, the sprite over them.
         const layers = { shadowZ: Z_LAYERS.TILE_MARKERS + 0.15, spriteZ: Z_LAYERS.PLAYER + 1 };
         queue.commands.push(
@@ -3427,13 +3430,18 @@ export class SceneCompositor {
         );
       } else if (isCamera3D(projection)) {
         // It faces the camera it is drawn with; a projection that is no camera has none to face.
-        const cx = at[0] + 0.5;
-        const cy = at[1] + 0.5;
         // Without depth, after the tile's outline: over the tile, and over every model, effect and graphic.
         const layers = { shadowZ: Z_LAYERS.TILE_MARKERS + 0.15, spriteZ: Z_LAYERS.TILE_MARKERS + 0.2 };
-        queue.commands.push(...stepArrow3D(projection.viewMatrix(), [cx, cy, groundZ(cx, cy)], clock, scale, layers));
+        // Raise the anchor in world Z, not along the screen: looking down still points at the centre.
+        // Only a floor click gets a shadow. A flat shadow over scenery would float in midair.
+        const z = groundZ(cx, cy) + (target === 'object' ? OBJECT_ARROW_LIFT : 0);
+        const [shadow, sprite] = stepArrow3D(projection.viewMatrix(), [cx, cy, z], clock, scale, layers);
+        if (target === 'tile') queue.commands.push(shadow);
+        queue.commands.push(sprite);
       }
-    }
+    };
+    for (const at of drawing.arrows) arrow(`${at[0]},${at[1]}`, at[0] + 0.5, at[1] + 0.5, 'tile');
+    for (const at of drawing.objectArrows) arrow(`object:${at[0]},${at[1]}`, at[0], at[1], 'object');
   }
 
   /**
@@ -3472,7 +3480,7 @@ export class SceneCompositor {
       Math.hypot(visualPosition[0] - playerVisualPosition[0], visualPosition[1] - playerVisualPosition[1]) < 1;
     const opacity = overlapping ? baseOpacity * GHOST_OVERLAP_FADE : baseOpacity;
     const footprints = input.footprints ?? [];
-    const crosses = ghostClickCrosses(pose);
+    const crosses = input.clickCrosses === false ? [] : ghostClickCrosses(pose);
 
     // In 2D the marker's ring and label stand where the head is; the speech keeps above them.
     let markerTop: number | undefined;

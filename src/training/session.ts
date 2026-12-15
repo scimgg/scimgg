@@ -1,6 +1,7 @@
 import { OSRS_TICK_MS } from '../types/simulation';
 import type { Authoring, TakeRecorder } from './authoring';
 import { canonicalJson } from './canonicalJson';
+import { railNote } from './components/stripModel';
 import {
   clickedName,
   exampleTake,
@@ -36,8 +37,18 @@ import {
   type Slip,
   TechJudge,
 } from './judge';
-import type { AuthoredInput, Decision, OffsetInput, Sample, Tech, Tile, Verdict, WorldContext } from './model';
-import type { ExampleCycle, Performance } from './performance';
+import type {
+  AuthoredInput,
+  Comparability,
+  Decision,
+  OffsetInput,
+  Sample,
+  Tech,
+  Tile,
+  Verdict,
+  WorldContext,
+} from './model';
+import type { ActorFrame, ExampleCycle, Performance } from './performance';
 import { lastOf, type PointerCue, pointerCues } from './pointer';
 import { loadTechProgress, recordSoloVerdict, type TechProgress } from './progress';
 import { MIN_READ_TICKS, readingTicks } from './reading';
@@ -55,12 +66,14 @@ import {
   judgedUnit,
   missWords,
   type NoteView,
+  type ObjectMarkView,
   type PromptView,
   practiceRefsFor,
   practiceRefsOf,
   RECEIPT_LIMIT,
   RECEIPT_SLIPS,
   RECENT_RESULTS,
+  REFERENCE_LEAD,
   type RecentResult,
   type ResultReceipt,
   type ReviewAnchor,
@@ -142,6 +155,22 @@ export const NOTE_WAIT_TICKS = 8;
 
 const SETUP_FAILED = 'This lesson could not be set up, so nothing was counted. Try again, or pick another lesson.';
 
+/**
+ * Said when a per-sample match names a moment the example has no frame for: past the end of the
+ * example's cycle, or a part of it the example never played.
+ */
+export const NO_EXAMPLE_MOMENT = 'The example has no moment like this one to show.';
+
+/** Two alignments that show the same example tick for every learner tick, over the same frames. */
+function sameAlignment(a: TrackAlignment, b: TrackAlignment): boolean {
+  return (
+    a.exampleTick - a.learnerTick === b.exampleTick - b.learnerTick &&
+    a.sectionId === b.sectionId &&
+    a.cycle === b.cycle &&
+    a.through === b.through
+  );
+}
+
 /** The most learner frames kept for Review: a minute of play. */
 export const REVIEW_FRAME_LIMIT = 100;
 
@@ -153,6 +182,10 @@ interface Captured<Frame> {
   readonly entry: EntryState | null;
   /** Why the example no longer matched the learner's world on this sample; null while it did. */
   readonly diverged: string | null;
+  /** While it did not match, the ghost still played it as a reference only (`ExampleMatch` `reference`). */
+  readonly reference: boolean;
+  /** Where the example stood beside this sample, as the live ghost showed it: Review shows it the same. */
+  readonly alignment: TrackAlignment;
 }
 
 /** Where the demonstration stood on a frame: what the cue, cycle and prompt show while it is displayed. */
@@ -192,8 +225,8 @@ interface Run {
   readonly slips: Map<string, SlipView[]>;
   /** Solo: a one-shot attempt's settled cycle reports, in order, for its receipt; empty in an open-ended run. */
   readonly cycleReports: CycleReportView[];
-  /** Solo and Watch: the step marker of every tell seen so far, a new array on each change. */
-  marks: readonly StepMarkView[];
+  /** Solo and Watch: the step or object marker of every tell seen so far, a new array on each change. */
+  marks: readonly MarkView[];
   /** Solo: where the learner stood on each marked tell's read tick, by mark id, for Review alone. */
   readonly stood: Map<string, Tile>;
   /**
@@ -203,6 +236,13 @@ interface Run {
   told: { readonly tick: number; readonly prompt: string | null } | null;
   /** Solo: the cycle's decisions whose moment has not come in the learner's fight (`tellBeat`). */
   waiting: WaitingInputs | null;
+}
+
+/** One tell's marker: a step marker, or a marker on an object to click. The view carries them apart. */
+type MarkView = StepMarkView | ObjectMarkView;
+
+function isObjectMark(mark: MarkView): mark is ObjectMarkView {
+  return 'object' in mark;
 }
 
 /** Guided's hold on the current run. */
@@ -223,8 +263,8 @@ interface Guide {
   told: { readonly tick: number; readonly prompt: string | null } | null;
   /** The cycle being guided and the example inputs the learner's order has swapped in it (see `respond`). */
   order: { readonly sectionId: string; readonly cycle: number; readonly swaps: CycleOrder['swaps'] } | null;
-  /** The step marker of the hold's ground click, while it holds on one with an aim. */
-  stepMark: StepMarkView | null;
+  /** The marker of the hold's ground click with an aim, or of its click on an object, while it holds on one. */
+  stepMark: MarkView | null;
   /** The cycle's decisions whose moment has not come in the learner's fight (`tellBeat`). */
   waiting: WaitingInputs | null;
 }
@@ -327,10 +367,16 @@ export class TrainingSession<Frame = unknown> {
     /** The world that was played, and its example. */
     readonly world: Tech;
     readonly performance: Performance | null;
-    /** The missed run's step markers over those frames, with where the learner stood. */
-    readonly marks: readonly StepMarkView[];
+    /** The missed run's markers over those frames, with where the learner stood on each step marker. */
+    readonly marks: readonly MarkView[];
   } | null = null;
   private lastVerdict: VerdictView | null = null;
+  /** The last marks the view split into step and object markers (`markViews`), and the two lists. */
+  private splitMarks: {
+    readonly of: readonly MarkView[];
+    readonly stepMarks: readonly StepMarkView[];
+    readonly objectMarks: readonly ObjectMarkView[];
+  } | null = null;
   /** See `TrainingSessionView.ending`: set when the judge's ending signal stopped the run, cleared when the next begins. */
   private ending: string | null = null;
   /** See `GuidedView.playedThrough`: set when a Guided run is over, cleared by the learner's next start or switch. */
@@ -345,6 +391,11 @@ export class TrainingSession<Frame = unknown> {
     patience: NOTE_WAIT_TICKS,
     displaces: (next, waiting) => !(waiting.kind === 'miss' && next.kind !== 'miss'),
   });
+  /**
+   * Why the ghost is a reference, as the rail says it (`TrainingSessionView.referenceNote`): its reason,
+   * the ticks it has been on the rail, and the last of them. See {@link explained}.
+   */
+  private explanation: { readonly reason: string; shown: number; lastTick: number | null } | null = null;
   /** What a Drill says of a required check going against the learner, timed the same way (`TrainingSessionView.missed`). */
   /** How long the verdict showing now waits before the next attempt (`TrainingSessionView.verdictWaitMs`). */
   private verdictWaitMs: number | null = REARM_DELAY_MS;
@@ -375,10 +426,20 @@ export class TrainingSession<Frame = unknown> {
   private guide: Guide | null = null;
   /** Whether the host's fight audio is suspended (a Guided hold); every suspend is paired with a resume. */
   private audioSuspended = false;
-  /** Why the example stopped matching the live run's world; null while it matches. */
+  /** Why the example stopped matching the live run's world (`Comparability.diverged`); null while it matches. */
   private divergence: string | null = null;
   /** The live run's example alignment, re-anchored at each cycle start. */
   private anchor: TrackAlignment = { learnerTick: 0, exampleTick: 0, sectionId: null, cycle: null };
+  /**
+   * The latest sample's per-sample match (`Comparability.matchAt`): what the example shows beside it,
+   * and why nothing is shown, or null. Null with no per-sample matching, or before the run's first sample.
+   */
+  private matched: {
+    readonly alignment: TrackAlignment;
+    readonly reason: string | null;
+    /** With `reason`: the example is drawn as a reference only, not hidden. */
+    readonly reference: boolean;
+  } | null = null;
   private trackAttempt = 0;
   private track: ExampleTrack | null = null;
   private trackKey = '';
@@ -793,6 +854,7 @@ export class TrainingSession<Frame = unknown> {
     this.closeRun();
     this.endGuide();
     this.divergence = null;
+    this.matched = null;
     this.mode = mode;
     this.boundary = null;
     this.transport = null;
@@ -804,6 +866,7 @@ export class TrainingSession<Frame = unknown> {
     this.guidedPlayedThrough = false;
     this.notes.clear();
     this.misses.clear();
+    this.explanation = null;
     this.host.holdClock();
     this.host.setLearnerInput('blocked');
     this.host.presentLive();
@@ -836,9 +899,11 @@ export class TrainingSession<Frame = unknown> {
           }
         : null;
     this.divergence = null;
+    this.matched = null;
     // A restart's note is said into the run it set up.
     this.notes.begin(boundary.sample.tick);
     this.misses.clear();
+    this.explanation = null;
     this.anchorAtSeek(boundary);
     this.phase = 'live';
     this.markAssisted(this.run);
@@ -993,7 +1058,10 @@ export class TrainingSession<Frame = unknown> {
     // After a one-shot verdict the fight runs on until the re-arm; nothing more is judged.
     if (run.kind === 'solo' && this.phase !== 'live') return;
     // After Guided's attempt finished, likewise.
-    if (run.kind === 'guided' && this.guide?.done !== false) return;
+    if (run.kind === 'guided' && this.guide?.done !== false) {
+      if (this.guide?.done === true && this.fightGoesOn()) this.observeHandedOver(run, event);
+      return;
+    }
     if (run.kind === 'record' && this.recorder === null) return;
     let update: JudgeUpdate;
     if (event.type === 'tick') {
@@ -1009,9 +1077,16 @@ export class TrainingSession<Frame = unknown> {
       // Before the mode's own handling, so a miss on a read tick keeps where the learner stood for Review.
       if (run.kind === 'solo' || run.kind === 'watch') this.observeStepMarks(run, event.sample);
       if (run.kind === 'record') this.recorder!.observe(event.sample, update);
-      if (run.kind !== 'watch') this.followWorld(update, event.sample);
+      if (run.kind !== 'watch') this.followWorld(update, event.sample, run.judge.position);
       if (frame !== null) {
-        const captured = { tick: event.sample.tick, frame, entry: run.judge.entry, diverged: this.divergence };
+        const captured = {
+          tick: event.sample.tick,
+          frame,
+          entry: run.judge.entry,
+          diverged: this.liveDivergence(),
+          reference: this.liveReference(),
+          alignment: this.liveAlignment(),
+        };
         if (run.kind === 'solo') {
           this.soloFrames.push(captured);
           if (this.soloFrames.length > REVIEW_FRAME_LIMIT) this.soloFrames.shift();
@@ -1035,9 +1110,10 @@ export class TrainingSession<Frame = unknown> {
 
   /**
    * The learner's own world against the example's: the ghost re-aligns at each cycle start, and the
-   * Tech's comparability decides when the example stops matching and which start brings it back.
+   * Tech's comparability decides when the example stops matching and which start brings it back; a
+   * Tech that matches per sample is asked again on every sample, hidden or not.
    */
-  private followWorld(update: JudgeUpdate, sample: Sample): void {
+  private followWorld(update: JudgeUpdate, sample: Sample, position: CyclePosition | null): void {
     const { comparability } = this.tech;
     if (update.opened) {
       const { sectionId, cycle, startTick } = update.opened;
@@ -1048,6 +1124,94 @@ export class TrainingSession<Frame = unknown> {
       }
     }
     if (this.divergence === null) this.divergence = comparability?.diverged(sample, this.worldContext()) ?? null;
+    if (comparability?.matchAt !== undefined) this.matchSample(comparability.matchAt, sample, position);
+  }
+
+  /**
+   * Asks the Tech's per-sample match what the example shows beside `sample`, and keeps the answer for
+   * this sample alone. The ordinary cycle anchor is left as it is, so `aligned` always means it. An
+   * alignment equal to the one shown is kept as it is, so the track is not rebuilt for nothing.
+   */
+  private matchSample(
+    matchAt: NonNullable<Comparability['matchAt']>,
+    sample: Sample,
+    position: CyclePosition | null,
+  ): void {
+    const aligned = this.bounded(this.anchor);
+    const match = matchAt({
+      sample,
+      position:
+        position === null
+          ? null
+          : { sectionId: position.sectionId, cycle: position.cycle, offset: sample.tick - position.startTick },
+      aligned: this.frameOn(aligned, sample.tick),
+      ...this.worldContext(),
+    });
+    const previous = this.matched?.alignment ?? aligned;
+    const kept = (alignment: TrackAlignment) => (sameAlignment(alignment, previous) ? previous : alignment);
+    if (match.kind === 'hidden') {
+      this.matched = { alignment: previous, reason: match.reason, reference: false };
+    } else if (match.kind === 'reference') {
+      // The clean example on the ordinary cycle anchor, on across its own cycle starts to its end.
+      const shown = this.frameOn(this.anchor, sample.tick) !== null;
+      this.matched = { alignment: shown ? kept(this.anchor) : previous, reason: match.reason, reference: shown };
+    } else {
+      const alignment = match.kind === 'aligned' ? aligned : this.matchedMoment(match, sample.tick);
+      this.matched =
+        alignment === null || this.frameOn(alignment, sample.tick) === null
+          ? { alignment: previous, reason: NO_EXAMPLE_MOMENT, reference: false }
+          : { alignment: kept(alignment), reason: null, reference: false };
+    }
+  }
+
+  /**
+   * The example's moment `offset` ticks into its cycle `cycle` of `sectionId` (or that section's last
+   * recorded cycle), from `tick` on, bounded by that cycle; null for a section it never played, or an
+   * offset that is not a whole number of ticks from 0.
+   */
+  private matchedMoment(
+    at: { readonly sectionId: string; readonly cycle: number; readonly offset: number },
+    tick: number,
+  ): TrackAlignment | null {
+    if (!Number.isInteger(at.offset) || at.offset < 0) return null;
+    const alignment = this.alignmentAt(at.sectionId, at.cycle, tick - at.offset);
+    return alignment === null ? null : this.bounded(alignment);
+  }
+
+  /**
+   * `alignment` under per-sample matching: shown through the frame before the example's next cycle
+   * (or entry candidate) starts, or its last frame, so it never runs on into a part of the example
+   * the learner's fight has not reached.
+   */
+  private bounded(alignment: TrackAlignment): TrackAlignment {
+    const performance = this.performance;
+    if (performance === null) return alignment;
+    const next = performance.cycles.find((cycle) => cycle.startTick > alignment.exampleTick);
+    const last = performance.frames[performance.frames.length - 1]?.tick ?? alignment.exampleTick;
+    return { ...alignment, through: next === undefined ? last : next.startTick - 1 };
+  }
+
+  /** The example's frame `alignment` shows beside learner tick `tick`; null outside its frames or past its `through`. */
+  private frameOn(alignment: TrackAlignment, tick: number): ActorFrame | null {
+    const frames = this.performance?.frames ?? [];
+    const exampleTick = alignment.exampleTick + (tick - alignment.learnerTick);
+    if (frames.length === 0 || exampleTick > (alignment.through ?? Number.POSITIVE_INFINITY)) return null;
+    return frames[exampleTick - frames[0].tick] ?? null;
+  }
+
+  /** The alignment the live run shows the example on now. */
+  private liveAlignment(): TrackAlignment {
+    return this.matched?.alignment ?? this.anchor;
+  }
+
+  /** Why the example does not match the live run now (hidden, or shown as a reference); null while it matches. */
+  private liveDivergence(): string | null {
+    return this.divergence ?? this.matched?.reason ?? null;
+  }
+
+  /** The live run shows the example as a reference only: not hidden by the sticky divergence, nor by its match. */
+  private liveReference(): boolean {
+    return this.divergence === null && this.matched?.reference === true;
   }
 
   /** Which world is playing, for the Tech's shared binding code (guidance, comparability). */
@@ -1079,7 +1243,7 @@ export class TrainingSession<Frame = unknown> {
     const { tick } = sample;
     if (run.kind === 'solo') {
       const [x, y] = sample.state.playerPosition;
-      for (const mark of run.marks) if (mark.readTick === tick) run.stood.set(mark.id, [x, y]);
+      for (const mark of run.marks) if (mark.readTick === tick && !isObjectMark(mark)) run.stood.set(mark.id, [x, y]);
     }
     const position = run.judge.position;
     if (position === null) return;
@@ -1107,14 +1271,28 @@ export class TrainingSession<Frame = unknown> {
   }
 
   /**
-   * The step marker of a beat's ground click with an aim; null for any other beat. The tile is the
-   * one the click was held for (`BeatInput.aim.mark`, resolved with the hold on its tell): a tile
-   * whose plain click the hold takes. Never searched for a second time here.
+   * The marker of a beat's ground click with an aim, or of its click on a scenery object; null for
+   * any other beat. The tile is the one the click was held for (`BeatInput.aim.mark`, resolved with
+   * the hold on its tell): a tile whose plain click the hold takes. Never searched for a second time
+   * here. An object's marker shows from its tell through the tick the click lands.
    */
-  private stepMarkOf(beat: Beat | null, generation: number): StepMarkView | null {
+  private stepMarkOf(beat: Beat | null, generation: number): MarkView | null {
+    if (beat === null) return null;
     // The beat's one ground click with an aim, whatever else it holds for beside it.
-    const mark = beat?.required.find((input) => input.aim !== undefined)?.aim?.mark ?? null;
-    return mark === null ? null : { id: `${generation}:${mark.tellTick}`, ...mark, stood: null };
+    const mark = beat.required.find((input) => input.aim !== undefined)?.aim?.mark ?? null;
+    if (mark !== null) return { id: `${generation}:${mark.tellTick}`, ...mark, stood: null };
+    // An object click changes the player's path, so it is never held together with an aimed ground click.
+    for (const { input } of beat.required) {
+      if (input.kind === 'action' && input.action.type === 'locInteraction') {
+        return {
+          id: `${generation}:${beat.tick}`,
+          tellTick: beat.tick,
+          readTick: beat.tick + 1,
+          object: input.action.key,
+        };
+      }
+    }
+    return null;
   }
 
   /** Where the example stood, for a ground click's marker (`ExampleTiles`). */
@@ -1166,7 +1344,7 @@ export class TrainingSession<Frame = unknown> {
   }
 
   /** What the view draws: by mode, when its step-marker toggle is on (see `TrainingSessionView.stepMarks`). */
-  private stepMarksView(): readonly StepMarkView[] | null {
+  private stepMarksView(): readonly MarkView[] | null {
     if (this.recording) return null;
     const run = this.run;
     switch (this.mode) {
@@ -1181,6 +1359,25 @@ export class TrainingSession<Frame = unknown> {
       case 'solo':
         return this.help.drillStepMarkers && run?.kind === 'solo' ? run.marks : null;
     }
+  }
+
+  /**
+   * The markers the view draws, step and object markers apart. Each list stays the same array while
+   * the marks it comes from do, so a presenter memoized on it redraws only on a change.
+   */
+  private markViews(): Pick<TrainingSessionView, 'stepMarks' | 'objectMarks'> {
+    const marks = this.stepMarksView();
+    if (marks === null) return { stepMarks: null, objectMarks: null };
+    if (marks.every((mark): mark is StepMarkView => !isObjectMark(mark)))
+      return { stepMarks: marks, objectMarks: null };
+    if (this.splitMarks?.of !== marks) {
+      this.splitMarks = {
+        of: marks,
+        stepMarks: marks.filter((mark): mark is StepMarkView => !isObjectMark(mark)),
+        objectMarks: marks.filter(isObjectMark),
+      };
+    }
+    return { stepMarks: this.splitMarks.stepMarks, objectMarks: this.splitMarks.objectMarks };
   }
 
   /** A help shown in a drill that makes its units assisted: the ghost, or the drill's step markers. */
@@ -1235,9 +1432,11 @@ export class TrainingSession<Frame = unknown> {
         // The run is over at its authored end (played through, or the boss dead): the next step is the
         // learner's to choose, so the fight is set up again and waits on Guided's ready state with the handoff.
         this.guidedPlayedThrough = true;
-        // A whole fight rests on its ending, held; anything else is set up again to wait for the learner.
+        // A whole fight rests on its ending, held; a fight the ending leaves going on stays the learner's,
+        // live; anything else is set up again to wait for the learner.
         if (this.restsAtEnd) this.holdAtEnd(run.generation);
-        else this.scheduleRearm(run.generation, () => this.readyFor('guided', undefined, true));
+        else if (!this.fightGoesOn())
+          this.scheduleRearm(run.generation, () => this.readyFor('guided', undefined, true));
       } else {
         // Ended before its authored end (a start that never came, the fight's end): set up again and
         // guided from the first decision, with one line saying why, from now until the new run is under way.
@@ -1578,6 +1777,32 @@ export class TrainingSession<Frame = unknown> {
     else this.scheduleRearm(generation, hold);
   }
 
+  /**
+   * The run ended on the last section's `endsWhen` fact (the only ending such a section can have),
+   * and the Tech says the fight goes on after it (`EndsWhen.fightGoesOn`).
+   */
+  private fightGoesOn(): boolean {
+    const { sections } = this.tech;
+    return this.ending !== null && sections[sections.length - 1].endsWhen?.fightGoesOn === true;
+  }
+
+  /**
+   * The fight Guided handed over at a `fightGoesOn` ending, judged no further: a note said before it
+   * still gives way once read, and when this fight ends too (won or lost), its ending, which says it
+   * goes on, is no longer true and is withdrawn with anything still showing. The ending stays in the
+   * results, filed when it was said.
+   */
+  private observeHandedOver(run: Run, event: HostEvent): void {
+    if (event.type === 'tick') {
+      this.notes.turn(event.sample.tick);
+      run.lastTick = event.sample.tick;
+      return;
+    }
+    this.ending = null;
+    this.notes.clear();
+    this.explanation = null;
+  }
+
   /** Re-arms the situation after `delayMs`, unless something newer happened first. */
   private scheduleRearm(generation: number, then: () => void = () => this.rearm(), delayMs = REARM_DELAY_MS): void {
     const cancel = this.host.setTimer(delayMs, () => {
@@ -1784,7 +2009,7 @@ export class TrainingSession<Frame = unknown> {
       performance: this.performance,
       marks: run.marks
         .filter((mark) => mark.tellTick >= from && mark.tellTick <= tick)
-        .map((mark) => ({ ...mark, stood: run.stood.get(mark.id) ?? null })),
+        .map((mark) => (isObjectMark(mark) ? mark : { ...mark, stood: run.stood.get(mark.id) ?? null })),
     };
   }
 
@@ -1885,12 +2110,13 @@ export class TrainingSession<Frame = unknown> {
       return;
     }
     const reason = this.shownDivergence();
-    const alignment = this.mode === 'review' ? (this.reviewable?.alignment ?? this.anchor) : this.anchor;
+    const alignment = this.shownAlignment();
     // The help toggles stand while a take is recorded, but the old example shows nothing of itself.
     const ghost =
       !this.recording && this.help.ghost && (this.mode === 'solo' || this.mode === 'guided' || this.mode === 'review');
     const pointer = !this.recording && this.help.pointer && this.mode === 'watch';
-    const key = canonicalJson({ attempt: this.trackAttempt, alignment, reason, ghost, pointer });
+    const reference = reason !== null && this.shownReference();
+    const key = canonicalJson({ attempt: this.trackAttempt, alignment, reason, reference, ghost, pointer });
     if (this.track !== null && key === this.trackKey) return;
     if (this.cues?.performance !== performance) {
       this.cues = { performance, cues: pointerCues(this.tech, performance, this.builtOn) };
@@ -1903,6 +2129,7 @@ export class TrainingSession<Frame = unknown> {
       alignment,
       leadTicks: GHOST_LEAD_TICKS,
       comparable: reason === null,
+      ...(reference ? { reference: true as const } : {}),
       reason,
       ghost,
       pointer,
@@ -1912,11 +2139,26 @@ export class TrainingSession<Frame = unknown> {
   /** Why the example does not match what is shown: the live run's world, or Review's frame. Watch shows the example itself. */
   private shownDivergence(): string | null {
     if (this.mode === 'watch') return null;
-    if (this.mode === 'review') {
-      const shown = this.transport === null ? undefined : this.reviewable?.frames[this.transport.position];
-      return shown?.diverged ?? null;
-    }
-    return this.divergence;
+    if (this.mode === 'review') return this.reviewedFrame()?.diverged ?? null;
+    return this.liveDivergence();
+  }
+
+  /** The example shown is a reference only (with {@link shownDivergence}'s reason): live, or as Review's frame was. */
+  private shownReference(): boolean {
+    if (this.mode === 'watch') return false;
+    if (this.mode === 'review') return this.reviewedFrame()?.reference === true;
+    return this.liveReference();
+  }
+
+  /** Where the example stands for what is shown: the live run's, Review's frame's as it was live, or Watch's own. */
+  private shownAlignment(): TrackAlignment {
+    if (this.mode === 'review') return this.reviewedFrame()?.alignment ?? this.reviewable?.alignment ?? this.anchor;
+    if (this.mode === 'watch') return this.anchor;
+    return this.liveAlignment();
+  }
+
+  private reviewedFrame(): Captured<Frame> | undefined {
+    return this.transport === null ? undefined : this.reviewable?.frames[this.transport.position];
   }
 
   private build(): TrainingSessionView {
@@ -1994,7 +2236,7 @@ export class TrainingSession<Frame = unknown> {
           };
     const summarySpan = spanId === null || spanId === 'entry' ? null : this.span(spanId);
 
-    return {
+    const view: TrainingSessionView = {
       techId: tech.id,
       title: tech.title,
       summary: summarySpan?.summary ?? tech.sections[0].summary ?? null,
@@ -2013,7 +2255,7 @@ export class TrainingSession<Frame = unknown> {
       lastVerdict: this.lastVerdict,
       ending: this.ending,
       preview: this.preview,
-      stepMarks: this.stepMarksView(),
+      ...this.markViews(),
       slip: this.mode === 'solo' && this.run?.kind === 'solo' && this.phase === 'live' ? this.slip : null,
       note: this.notes.line,
       missed: run?.kind === 'solo' && (live || this.phase === 'verdict') ? this.misses.line : null,
@@ -2042,18 +2284,61 @@ export class TrainingSession<Frame = unknown> {
       tick: shown?.tick ?? run?.lastTick ?? null,
       guided:
         this.mode === 'guided'
-          ? { ...guidedView(this.guide, this.lesson), playedThrough: this.guidedPlayedThrough }
+          ? {
+              ...guidedView(this.guide, this.lesson),
+              playedThrough: this.guidedPlayedThrough,
+              handedOver: this.guidedPlayedThrough && this.guide?.done === true && this.fightGoesOn(),
+            }
           : null,
       outOfSync: (() => {
         const reason = this.shownDivergence();
-        return reason === null ? null : { reason };
+        if (reason === null) return null;
+        return this.shownReference() ? { reason, reference: true as const } : { reason };
       })(),
+      referenceNote: null,
       assisted: this.mode === 'solo' && !this.recording && this.shownAssisted(run),
       tickMs: OSRS_TICK_MS,
       authoring: this.authoringView(),
       variation: this.variationShown() ? this.variationView() : null,
       sectionNames: this.sectionNames,
     };
+    const reference =
+      live && (run.kind === 'solo' || run.kind === 'guided') && this.help.ghost && this.liveReference()
+        ? this.matched!.reason
+        : null;
+    return { ...view, referenceNote: this.explained(view, reference) };
+  }
+
+  /**
+   * Why the ghost is a reference, on the rail of `view` (built without it), while `reference` is the
+   * live reference's reason (null: none now, or the ghost is off). It takes the line only where
+   * nothing before it does (`railNote`), and is read only there: on while the reference lasts, and
+   * after it for the rest of its reading time (`readingTicks`, counted in ticks shown) unless
+   * something takes the line first. Never shown while its reference lasted, it is not said at all;
+   * shown, then displaced after its reference ended, it is not said again. Advanced once per tick
+   * shown; asked again on the same tick (another publish), it answers the same.
+   */
+  private explained(view: TrainingSessionView, reference: string | null): string | null {
+    let explanation = this.explanation;
+    if (reference !== null && explanation?.reason !== reference) {
+      explanation = this.explanation = { reason: reference, shown: 0, lastTick: null };
+    }
+    if (explanation === null) return null;
+    // A hold replaces the rail, and nothing else has it: only a live fight's line can be free.
+    const free = view.phase === 'live' && railNote(view) === null;
+    const reading = readingTicks(`${REFERENCE_LEAD} ${explanation.reason}`);
+    const counted = explanation.lastTick !== null && explanation.lastTick === view.tick;
+    const lingers = this.help.ghost && free && explanation.shown > 0 && (counted || explanation.shown <= reading);
+    if (reference === null && !lingers) {
+      this.explanation = null;
+      return null;
+    }
+    if (!free) return null;
+    if (view.tick !== null && !counted) {
+      explanation.shown += 1;
+      explanation.lastTick = view.tick;
+    }
+    return explanation.reason;
   }
 
   /** Watch says which world it shows, Review which was played, a recording which it records; a drill never says. */

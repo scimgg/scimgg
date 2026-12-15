@@ -3174,6 +3174,15 @@ export class SimulationEngine {
     return route[route.length - 1] ?? ([...from] as Coordinate);
   }
 
+  /**
+   * The object the player has clicked and is walking to use (`EncounterLocInteractionTarget.key`), or
+   * null when none is pending. A pure query; an object click still queued for the next tick is not
+   * pending until that tick's input band takes it.
+   */
+  public getPendingLocInteraction(): string | null {
+    return this.player().pendingLocInteraction ?? null;
+  }
+
   private getLocInteractionTarget(player: PlayerActor): EncounterLocInteractionTarget | null {
     const key = player.pendingLocInteraction;
     if (key === undefined) return null;
@@ -3209,6 +3218,14 @@ export class SimulationEngine {
 
   public getAttackTarget(): ActorId | null {
     return this.player().attackTarget;
+  }
+
+  /**
+   * Whether the player's attack on its target is still on: false once an interface action on the
+   * tick of the attack click (an equip) called the attack off while keeping the target to walk to.
+   */
+  public isAttackInteractionActive(): boolean {
+    return this.player().attackInteractionActive;
   }
 
   public setSelectedAttackStyleIndex(index: number): void {

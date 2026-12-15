@@ -373,7 +373,7 @@ function asSpawned(input: TakeInput, spawns: CycleSpawns): AuthoredInput {
 }
 
 /**
- * One take input as source: `walkTo`, `protect` and `clickSpawned` where they fit, otherwise the
+ * One take input as source: `walkTo`, `clickObject`, `protect` and `clickSpawned` where they fit, otherwise the
  * literal.
  */
 export function inputSource(input: AuthoredInput): string {
@@ -387,6 +387,7 @@ export function inputSource(input: AuthoredInput): string {
   }
   if (input.ctrl !== true) {
     if (input.kind === 'walk') return `walkTo([${input.to[0]}, ${input.to[1]}])`;
+    if (input.action.type === 'locInteraction') return `clickObject(${literal(input.action.key)})`;
     const style = PROTECTION_STYLES.find((candidate) => sameInput(input, protect(candidate)));
     if (style !== undefined) return `protect(${style === null ? 'null' : `'${style}'`})`;
   }

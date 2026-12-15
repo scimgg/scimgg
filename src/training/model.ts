@@ -8,6 +8,7 @@ import type { CombatSupplies } from '../types/encounterLoadout';
 import type { Inventory } from '../types/inventory';
 import type { PlayerStats } from '../types/playerState';
 import type { MechanicsConfig, PrayerType, SimulationState } from '../types/simulation';
+import type { ActorFrame } from './performance';
 
 /**
  * The training model. Vocabulary and time convention: `docs/architecture/training.md`.
@@ -41,6 +42,22 @@ export interface Sample {
    * which is not the same as a click on the tile the player stands on.
    */
   readonly walkTarget: Tile | null;
+  /**
+   * The scenery object the player clicked and is walking to use, by its key, until they use it or
+   * another click replaces it (`SimulationEngine.getPendingLocInteraction`); null when there is none.
+   */
+  readonly pendingLocInteraction: string | null;
+  /**
+   * The keys of the scenery objects a click would use on the next tick: those the encounter declares
+   * and accepts the click on now. An object click not among them changes nothing.
+   */
+  readonly usableLocInteractions: readonly string[];
+  /**
+   * The player is attacking `state.attackTarget`: it is set and the attack on it is still on
+   * (`SimulationEngine.isAttackInteractionActive`). An equip on the tick of the attack click keeps the
+   * target but calls the attack off, so a target alone does not mean the player is attacking.
+   */
+  readonly attacking: boolean;
 }
 
 /**
@@ -72,6 +89,8 @@ export const TAKE_ACTION_TYPES = [
   'selectedSpellChange',
   'dropItem',
   'pickupGroundItem',
+  /** A click on a scenery object the encounter declares, by its key: walk there and use it. Never with Ctrl. */
+  'locInteraction',
 ] as const satisfies readonly EngineAction['type'][];
 
 export type TakeAction = Extract<EngineAction, { type: (typeof TAKE_ACTION_TYPES)[number] }>;
@@ -84,7 +103,9 @@ export const WORLD_CLICK_ACTION_TYPES = [
 ] as const satisfies readonly (typeof TAKE_ACTION_TYPES)[number][];
 
 /**
- * A ground click (walk there, dropping any attack target) or one of the player's own actions.
+ * A ground click (walk there, dropping any attack target) or one of the player's own actions, a click
+ * on a scenery object (`locInteraction`) among them: the engine walks the player to it and uses it,
+ * which a ground click to the same tile does not.
  * `ctrl`: the world click was made with Ctrl held (the run override: walk when running, run when
  * walking). Only a walk or a world-click action (`WORLD_CLICK_ACTION_TYPES`) may carry it; `tech()`
  * refuses it anywhere else.
@@ -360,6 +381,13 @@ export interface EndsWhen {
   readonly signal: Signal;
   /** What the learner is told, in one line, when it ends the practice ("The boss is dead: the phase is over."). */
   readonly ending?: string;
+  /**
+   * The fight goes on after the fact, and is the learner's to play ("Graardor is dead. The sergeants
+   * are still fighting."): Guided, played through to it, leaves the fight running with their input,
+   * judged no further, until they restart, change mode or exit, instead of setting it up again. A
+   * Drill still repeats after its verdict, as its auto-repeat says. Absent: set up again either way.
+   */
+  readonly fightGoesOn?: true;
 }
 
 export interface Section {
@@ -430,6 +458,52 @@ export interface Comparability {
       readonly sample: Sample;
     } & WorldContext,
   ) => boolean;
+  /**
+   * Per-sample matching, for an encounter whose example can be shown again as soon as the learner's
+   * fight is back in a state it demonstrates: asked on every committed sample of a Drill or Guided
+   * run, hidden or not, and its answer stands for that sample alone (nothing is sticky). Presentation
+   * only: the judge, Guided's holds and the markers stay on the learner's own clock. Absent, only
+   * `diverged` and `realigns` decide. Both apply when given; a binding that matches only per sample
+   * gives `diverged: () => null`.
+   */
+  readonly matchAt?: (context: ExampleMatchContext) => ExampleMatch;
+}
+
+/**
+ * What the example shows beside one sample of the learner's fight (`Comparability.matchAt`):
+ * - `aligned`: the ordinary alignment, re-anchored at each cycle start;
+ * - `at`: the example's moment `offset` ticks after the start of its cycle `cycle` of `sectionId`
+ *   (that section's last cycle where the example played fewer), shown from this sample on, never
+ *   past the frame before the example's next cycle starts;
+ * - `hidden`: nothing of it, with a one-line reason in the player's terms;
+ * - `reference`: the learner's fight has left the method's rhythm, but the ghost goes on playing the
+ *   clean example on the ordinary cycle alignment (across the example's own cycle starts), labeled as
+ *   a reference only: its body is drawn, but not its lines or footprints, and `reason` is shown on the
+ *   rail in place of saying it is hidden.
+ * `aligned` and `at` are hidden, with a reason of the framework's, where the example has no frame for
+ * the moment; a reference is not drawn past the example's last frame.
+ */
+export type ExampleMatch =
+  | { readonly kind: 'aligned' }
+  | { readonly kind: 'at'; readonly sectionId: string; readonly cycle: number; readonly offset: number }
+  | { readonly kind: 'hidden'; readonly reason: string }
+  | { readonly kind: 'reference'; readonly reason: string };
+
+/** What `Comparability.matchAt` is asked with. Read it during the call: the sample is only valid then. */
+export interface ExampleMatchContext extends WorldContext {
+  /** The learner's committed sample. */
+  readonly sample: Sample;
+  /**
+   * The learner's open cycle (or entry candidate, `sectionId: 'entry'`) on this sample: its 1-based
+   * `cycle` and `offset` ticks since its start sample (0 on the start sample itself). Null while no
+   * cycle is open.
+   */
+  readonly position: { readonly sectionId: string; readonly cycle: number; readonly offset: number } | null;
+  /**
+   * The example's frame that `aligned` would show on this sample: its cycle's same offset, or before
+   * the first cycle the seek's same tick. Null where that cycle has no frame left.
+   */
+  readonly aligned: ActorFrame | null;
 }
 
 /**
@@ -657,9 +731,11 @@ export interface Variation {
 }
 
 /**
- * What the player wants from a Tech, in the order the picker groups them: `learn`, a path that builds
- * the real fight one mechanic at a time; `fight`, the real thing to its end; `drill`, one mechanic,
- * short and repeatable; `method`, a named way of playing the fight (a melee method, a cycle).
+ * What the player wants from a Tech, in the order the picker groups them: `learn`, the encounter's
+ * introductory path that builds the real fight one mechanic at a time; `fight`, the real thing to its
+ * end; `drill`, one mechanic, short and repeatable; `method`, a named way of playing the fight (a
+ * melee method, a cycle). The `method` Techs of one encounter kind and one `topic` are one method,
+ * built up step by step in `buildsOn` order (`trainingIndex`).
  */
 export const TECH_PURPOSES = ['learn', 'fight', 'drill', 'method'] as const;
 export type TechPurpose = (typeof TECH_PURPOSES)[number];
@@ -705,15 +781,17 @@ export interface Tech {
   readonly purpose?: TechPurpose;
   /**
    * One short label for the mechanic or style it is about ("Shadow Crash", "Void flares", "Melee"),
-   * shown with it. Techs of one topic are kept together within their group.
+   * shown with it. Techs of one topic are kept together within their group. On a `method` it is
+   * required and is the method's name: its binding gives it a line (`Situation.trainingMenu.topics`).
    */
   readonly topic?: string;
   /** One line: what the learner can do after it. */
   readonly about?: string;
   /**
-   * The id of a Tech of the same encounter this one adds to. Within a group it orders a path; across
-   * groups it is only the detail's "Builds on" / "Then" link. It never locks, gates or marks anything
-   * complete.
+   * The id of a Tech of the same encounter this one adds to. Within a group it orders a path (the
+   * `learn` path, or one method's steps); across groups it is only the detail's "Builds on" / "Then"
+   * link, so a method's first step may build on a lesson of another group. It never locks, gates or
+   * marks anything complete.
    */
   readonly buildsOn?: string;
   /**

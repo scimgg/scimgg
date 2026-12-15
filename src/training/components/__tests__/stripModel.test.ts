@@ -288,6 +288,17 @@ describe('Guided and the ghost', () => {
     // Watch shows the example itself.
     expect(syncNote(fakeTrainingView({ mode: 'watch', outOfSync, help: ghostOn }))).toBeNull();
     expect(syncNote(fakeTrainingView({ outOfSync: null, help: ghostOn }))).toBeNull();
+
+    // A reference is drawn, not hidden: its note never says the ghost is hidden.
+    const reference = { reason: 'Out of step. Restart to practice again.', reference: true } as const;
+    for (const mode of ['solo', 'guided', 'review'] as const) {
+      expect(syncNote(fakeTrainingView({ mode, outOfSync: reference, help: ghostOn }))).toEqual({
+        lead: 'Example only.',
+        text: reference.reason,
+      });
+    }
+    expect(syncNote(fakeTrainingView({ outOfSync: reference, help: ghostOff }))).toBeNull();
+    expect(syncNote(fakeTrainingView({ mode: 'watch', outOfSync: reference, help: ghostOn }))).toBeNull();
   });
 
   it('counts assisted results apart in words', () => {

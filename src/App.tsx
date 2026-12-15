@@ -52,7 +52,8 @@ import { HotkeyCustomizationProvider } from './components/TouchControls';
 import { TransitionOverlay } from './components/TransitionOverlay';
 import { TRAINING_PANEL_WIDTH_PX, TutorialPickerModal } from './components/TutorialPickerModal';
 import { resolveTerminalDialog } from './components/terminalDialog';
-import { trainingCourseForEncounterKind } from './components/trainingCourses';
+import { hasTrainingForEncounter, trainingCourseForEncounterKind } from './components/trainingCourses';
+import { HoverHintButton } from './components/ui/HoverHintControl';
 import { isMobileUi, useMobileUiRoot } from './components/ui/mobileSheet';
 import { VictoryModal } from './components/VictoryModal';
 import { ViewportSizeWarning } from './components/ViewportSizeWarning';
@@ -130,8 +131,8 @@ import { useViewportInteraction } from './hooks/useViewportInteraction';
 import { useWorkspaceDockLayout } from './hooks/useWorkspaceDockLayout';
 import { useXpDropSettings } from './hooks/useXpDropSettings';
 import { useZukSetTimer } from './hooks/useZukSetTimer';
-import { osmChromeScale } from './layout/osmClientLayout';
-import { osmFrame, osmFramePlaced } from './layout/osmFrame';
+import { osmChromeScale, osmSystemStoneRect } from './layout/osmClientLayout';
+import { osmCssRect, osmFrame, osmFramePlaced } from './layout/osmFrame';
 import { DEFAULT_MOBILE_TOOL_WINDOW, type MobileToolWindowState, toolWindowReducer } from './layout/osmToolWindowState';
 import { fixedFrameSizeAtScale, placeFixedFrame, type Rect } from './layout/osrsClientLayout';
 import { overlaySpacesForLayout } from './layout/overlayScale';
@@ -1787,7 +1788,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     setEncounterPickerOpen(false);
     setEncounterPickerSelection(null);
   };
-  const closeTutorialPicker = () => {
+  const closeTutorialPicker = useCallback(() => {
     setTutorialPickerOpen(false);
     setTrainingMenuPlayingPreview(false);
     setTutorialPickerInitialCourseId(null);
@@ -1795,7 +1796,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     // A preview lives only beside the chooser: closing it returns to a clean run. A start chosen
     // from it has already replaced the preview, and stays.
     training.endPreview();
-  };
+  }, [training.endPreview]);
   /**
    * The one handoff into the quick search (Ctrl+K and the menu's Quick search). It opens over
    * everything by closing what it would otherwise open behind, rather than by stacking order:
@@ -2545,6 +2546,33 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     setTutorialPickerOpen(true);
   }, [tutorialMode, tutorialModeKind]);
 
+  // Browse the current fight as Menu > Training does. Train (startTutorialMode) would reset
+  // the run before the chooser can ask the player whether to leave it.
+  const trainingLauncher = useMemo(
+    () =>
+      runningEncounterKind &&
+      !tutorialChromeActive &&
+      !replay.replayMode &&
+      hasTrainingForEncounter(runningEncounterKind)
+        ? { open: tutorialPickerOpen, onToggle: tutorialPickerOpen ? closeTutorialPicker : handleOpenTutorialPicker }
+        : null,
+    [
+      runningEncounterKind,
+      tutorialChromeActive,
+      replay.replayMode,
+      tutorialPickerOpen,
+      closeTutorialPicker,
+      handleOpenTutorialPicker,
+    ],
+  );
+  const restartSlot = mobileEntry.fullscreenControl ? 1 : 0;
+  const mobileTrainingRect =
+    mobileMenuFrame && trainingLauncher && !controlsVisible && !pluginsVisible
+      ? osmCssRect(mobileMenuFrame, osmSystemStoneRect(restartSlot + 1))
+      : null;
+  // Plain 11's "Training" takes 40px, plus the dock button's border and a pixel of space each side.
+  const mobileTrainingIcon = mobileTrainingRect && mobileTrainingRect.width < 44;
+
   // The hold each Train asks for (`startTutorialMode`), set once the render that brings its
   // encounter commits, on the engine the scene has then. Keyed on the request, not on Tutorial Mode
   // turning on: a Train pressed while it is already on starts a run that is held too. Only ever in
@@ -2915,11 +2943,32 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
         {mobileMenuFrame && (
           <MobileRestartStone
             frame={mobileMenuFrame}
-            slot={mobileEntry.fullscreenControl ? 1 : 0}
+            slot={restartSlot}
             onRestart={handleReset}
             disabled={simulationState.introActive}
             tucked={controlsVisible}
           />
+        )}
+        {mobileTrainingRect && trainingLauncher && (
+          <HoverHintButton
+            type="button"
+            tabIndex={-1}
+            className="osm-tools__training"
+            aria-label="Training"
+            aria-expanded={trainingLauncher.open}
+            hint={mobileTrainingIcon ? 'Training' : null}
+            hintPlacement="inline"
+            style={{
+              left: mobileTrainingRect.x,
+              top: mobileTrainingRect.y,
+              width: mobileTrainingRect.width,
+              height: mobileTrainingRect.height,
+            }}
+            onMouseDown={keepFocusOffMenuButtons}
+            onClick={trainingLauncher.onToggle}
+          >
+            {mobileTrainingIcon ? <LauncherIcon glyph="training" /> : 'Training'}
+          </HoverHintButton>
         )}
         {/* Mobile only: the menu's buttons in the tool window's Menu tab. The desktop menu is the top
             chrome's Menu pane. */}
@@ -3359,6 +3408,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                                         }
                                       : null,
                                     modifiers: topChromeModifiers,
+                                    training: trainingLauncher,
                                     showFps,
                                     settings: { open: controlsVisible, inset: uiInsets.left },
                                     elevated: tutorialDirector.spotlightActive,

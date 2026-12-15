@@ -659,6 +659,78 @@ describe('Practice console', () => {
     click('Play again');
     expect(c.restart).toHaveBeenCalledOnce();
   });
+  it('says a Guided ending the fight goes on after, with Restart still there and no Play again', () => {
+    const goesOn = 'Graardor is dead. The sergeants are still fighting.';
+    const handedOver = run([], {
+      mode: 'guided',
+      phase: 'live',
+      guided: { state: 'done', hold: null, playedThrough: true, handedOver: true },
+      ending: goesOn,
+      cycle: rhythm(1, 3),
+    });
+    const { c, rerender } = mount(handedOver);
+    expect(strip().querySelector('.ts-ending')).toHaveTextContent(goesOn);
+    expect(screen.queryByRole('button', { name: 'Play again' })).toBeNull();
+    click('Restart');
+    expect(c.restart).toHaveBeenCalledOnce();
+    // Once that fight ends too, the ending no longer says what is happening.
+    rerender(
+      <TrainingStrip
+        onLessons={vi.fn()}
+        controls={c}
+        view={{ ...handedOver, ending: null, guided: { ...handedOver.guided!, handedOver: false } }}
+      />,
+    );
+    expect(strip().querySelector('.ts-ending')).toBeNull();
+  });
+  it('says no Guided ending in the moment before a repeating lesson is set up again', () => {
+    // Too brief to read (the re-arm's wait): the ending stays in Results, under "Phase ended".
+    mount(
+      run([], {
+        mode: 'guided',
+        phase: 'live',
+        guided: { state: 'done', hold: null, playedThrough: true, handedOver: false },
+        ending: 'The boss is dead: the phase is over.',
+        cycle: rhythm(1, 3),
+      }),
+    );
+    expect(strip().querySelector('.ts-ending')).toBeNull();
+  });
+  it('says why the ghost is the example only on the rail, after a miss, a note or a hold', () => {
+    const reason = 'Graardor is out of step. Restart to practice the opening again.';
+    const drill = fakeTrainingView({
+      phase: 'live',
+      actions: LIVE_ACTIONS,
+      cycle: rhythm(6, 22),
+      help: GHOST_ON,
+      assisted: true,
+      outOfSync: { reason, reference: true },
+      referenceNote: reason,
+    });
+    const { c, rerender } = mount(drill);
+    const line = () => strip().querySelector('.ts-identity .ts-message');
+    expect(line()).toHaveTextContent(`Example only. ${reason}`);
+    expect(line()).not.toHaveTextContent('hidden');
+    const show = (view: TrainingSessionView) =>
+      rerender(<TrainingStrip onLessons={vi.fn()} controls={c} view={view} />);
+    // A Drill's miss comes first.
+    show({ ...drill, missed: { tick: 22, sectionId: 'lane', cycle: 6, name: 'hit', reason: REASON, tip: null } });
+    expect(line()).toHaveTextContent(`Missed. ${REASON}`);
+    expect(strip()).not.toHaveTextContent(reason);
+    // And Guided's note, and its hold, which replaces the rail.
+    const between = guided({ help: GHOST_ON, outOfSync: { reason, reference: true }, referenceNote: reason });
+    show(between);
+    expect(line()).toHaveTextContent(`Example only. ${reason}`);
+    show({ ...between, note: { kind: 'reminder', text: ADVICE } });
+    expect(line()).toHaveTextContent(ADVICE);
+    expect(strip()).not.toHaveTextContent(reason);
+    show({ ...between, phase: 'holding', cycle: window1(0), guided: { state: 'holding', hold: HOLD } });
+    expect(strip()).toHaveTextContent(HOLD.prompt);
+    expect(strip()).not.toHaveTextContent(reason);
+    // Nothing once the session stops saying it.
+    show({ ...drill, referenceNote: null });
+    expect(line()).toBeNull();
+  });
   it('keeps each tip with its own cause in Results, without repeating the deciding slip', () => {
     const slip = {
       sectionId: 'loop',

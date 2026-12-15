@@ -45,9 +45,10 @@ function verdictText(verdict: ExampleVerdict | null): string {
 }
 
 function markText(row: Row): string {
-  return row.marks
-    .map((mark) => `[${mark.tile[0]},${mark.tile[1]}]${mark.arrow ? ' + arrow' : ' (stood on, no arrow)'}`)
-    .join(', ');
+  return [
+    ...row.marks.map((mark) => `[${mark.tile[0]},${mark.tile[1]}]${mark.arrow ? ' + arrow' : ' (stood on, no arrow)'}`),
+    ...row.objectMarks.map((name) => `arrow over ${name}`),
+  ].join(', ');
 }
 
 function rowLine(row: Row): string {
@@ -93,7 +94,7 @@ const LEGEND = [
   '- **Rail (rendered)**: the text of the strip’s header exactly as `TrainingStrip` renders it for this view.',
   '- **Cue model**: `stripMessage(view)`. The strip renders it only while preparing or on an error, so during play it is a model the learner does not see.',
   '- **Overhead**: the line over the demonstrator’s head in Watch (the ghost’s in a drill with the ghost on; off by default).',
-  '- **Step mark**: the marked tile and its arrow, as the scene draws them for this tick.',
+  '- **Step mark**: the marked tile and its arrow, or the arrow over an object to click, as the scene draws them for this tick.',
   '- **Pointer**: Watch’s demonstration mouse: on screen, and what it presses during this tick.',
   '- **Held**: Guided’s hold: what the rail asks, and the explanation of a wrong answer.',
   '- **Notes**: a rendered note is marked so; everything else (`view only`) is in the session’s view but is not drawn anywhere.',
@@ -251,6 +252,7 @@ function unclearInstruction(family: string, instruction: string, marked: boolean
   if (family === 'prayer' || family === 'spell') {
     return CONTROL_NAMES.test(instruction) ? null : 'does not name the prayer or spell to press';
   }
+  if (family === 'object click' && marked) return null;
   if (family === 'NPC click') {
     return ACTION_WORDS.test(instruction) ? null : 'names a target but not what to do to it';
   }
@@ -265,6 +267,7 @@ function shownNothing(seen: DecisionSeen): boolean {
     row.held === null &&
     row.overhead === null &&
     row.marks.length === 0 &&
+    row.objectMarks.length === 0 &&
     row.pointer.presses.length === 0 &&
     row.noteShown === null
   );
@@ -414,7 +417,8 @@ export function summaryMarkdown(
       for (const seen of run.decisions) {
         const instruction = heldInstruction(run, seen);
         if (instruction === null) continue;
-        const why = unclearInstruction(seen.family, instruction, seen.row.marks.length > 0);
+        const marked = seen.family === 'object click' ? seen.row.objectMarks.length > 0 : seen.row.marks.length > 0;
+        const why = unclearInstruction(seen.family, instruction, marked);
         if (why === null) continue;
         const key = `"${instruction}" (${seen.family})`;
         const entry = unclear.get(key) ?? { why, total: 0, first: where(seen) };

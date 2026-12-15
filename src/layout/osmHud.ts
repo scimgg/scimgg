@@ -411,7 +411,7 @@ export function osmChromeRects(
     layout.tabRail,
     osmHotkeysPlacement(frame.size.height, hotkeysCollapsed),
     osmPopoutPlacement(frame.size.height),
-    // The system stones (full screen, Restart) stacked from Logout's slot, each the pop-out frame.
+    // The system slots (full screen, Restart, Training) stacked from Logout's slot, each the pop-out frame.
     {
       ...OSM_SYSTEM_STONE_ORIGIN,
       width: OSM_LEFT_COLUMN_WIDTH,

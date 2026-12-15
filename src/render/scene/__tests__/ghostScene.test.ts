@@ -298,6 +298,29 @@ describe('the scene’s ghost slot', () => {
     scene.dispose();
   });
 
+  it('draws no click cross for a body shown for reference, in 3D and 2D', async () => {
+    const { scene } = await loadedScene();
+    const input = ghostInput({ frames: [ghostFrame(10, { clicks: [{ tile: [22, 23] }] })], clickCrosses: false });
+    const three = scene.build(context({ ghost: input, interpolatedTick: 10.1 }), projection, viewport);
+    const ids = ghostCommands(three).map((command) => (command as NpcMesh3DCommand).meshId);
+    expect(ids.some((id) => id.startsWith('ghost-click-'))).toBe(false);
+    expect(ids.length).toBeGreaterThan(0);
+    const twoD = scene.build(
+      context({ ghost: input, interpolatedTick: 10.1, options: { ...context().options, renderMode: '2d' } }),
+      projection,
+      viewport,
+    );
+    const arms = twoD.commands.filter(
+      (command) =>
+        command.kind === 'poly2d' &&
+        command.closePath === false &&
+        command.points.every((p) => Math.abs(p.x - 225) <= 5.5 && Math.abs(p.y - 235) <= 5.5),
+    );
+    expect(arms).toEqual([]);
+    expect(twoD.commands.some((command) => command.kind === 'circle2d' && command.stroke?.dash)).toBe(true);
+    scene.dispose();
+  });
+
   it('in 2D draws its own dashed ring and label rather than the player’s dot, and loads no body', async () => {
     const { scene, loader } = await loadedScene();
     const queue = scene.build(
@@ -445,7 +468,8 @@ describe('the scene’s ghost slot', () => {
   });
 
   describe('speech', () => {
-    const frames = [10, 11, 12, 13, 14].map((tick) => ghostFrame(tick));
+    // Through tick 17: an example that has run out draws nothing, its speech included.
+    const frames = [10, 11, 12, 13, 14, 15, 16, 17].map((tick) => ghostFrame(tick));
     const speech = [
       { tick: 11, ticks: 2, text: 'Ranged tell: switch to Protect from Missiles.' },
       { tick: 14, ticks: 3, text: 'Now attack.' },
@@ -881,6 +905,81 @@ describe('the scene’s step marks slot', () => {
     const none = scene.build(twoD({ stepMarks: { marks: [] } }), projection, viewport);
     expect(outlined(none, STEP_TILE_HEX)).toEqual([]);
     scene.dispose();
+  });
+
+  describe('on an object', () => {
+    /** A 3x3 object whose footprint's centre is the centre of tile [32, 31], shown 9 through 10. */
+    const onObject: StepMarksInput = {
+      marks: [],
+      objects: [{ id: 'object', tellTick: 9, readTick: 10, footprint: { tile: [31, 30], sizeX: 3, sizeY: 3 } }],
+    };
+
+    it("in 3D draws the arrow over the footprint's centre and nothing on the floor, even with the player beside it", async () => {
+      const { scene } = await loadedScene();
+      flatTerrain(scene);
+      const standing = { ...baseState, playerPosition: [32, 31] as [number, number] };
+      const queue = scene.build(context({ stepMarks: onObject, simulationState: standing }), camera, viewport);
+      const [, raised] = stepArrow3D(VIEW, [32.5, 31.5, 2], wallMs, 0.4, LAYERS_3D);
+      expect(arrows(queue)).toEqual([raised]);
+      expect(meshesIn(scene, queue, STEP_TILE_HEX)).toEqual([]);
+      expect(meshesIn(scene, queue, STOOD_TILE_HEX)).toEqual([]);
+      scene.dispose();
+    });
+
+    it('bounces above a one-tile object on raised terrain, without a floor shadow', async () => {
+      const { scene } = await loadedScene();
+      scene['terrainHeights'] = Array.from({ length: 65 }, () => new Int32Array(65).fill(-64));
+      const side = new Float32Array([1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1]);
+      const sideways = { ...camera, viewMatrix: () => side };
+      const stepMarks: StepMarksInput = {
+        marks: [],
+        objects: [{ id: 'object', tellTick: 9, readTick: 10, footprint: { tile: [47, 42], sizeX: 1, sizeY: 1 } }],
+      };
+      for (wallMs of [0, 150, 300, 450]) {
+        const queue = scene.build(context({ stepMarks, frameDeltaMs: 0 }), sideways, viewport);
+        expect(arrows(queue)).toHaveLength(1);
+        expect(tipOf(sprite(queue)!)).toEqual([47.5, 42.5, expect.closeTo(0.5 + 2 + stepArrowRaise(wallMs))]);
+      }
+      scene.dispose();
+    });
+
+    it("in 2D draws the arrow over the footprint's centre and no tile, for an even footprint too", async () => {
+      const { scene } = await loadedScene();
+      const queue = scene.build(twoD({ stepMarks: onObject }), projection, viewport);
+      const center = projection.tileToScreen({ x: 32, y: 31 })!;
+      const tilePx = scene['getTileSize'](projection, [32, 31]);
+      expect(arrows2D(queue)).toEqual(
+        stepArrow2D(center, tilePx, (delta) => projection.tileDeltaToScreen(delta), wallMs, 0.4, LAYERS_2D),
+      );
+      expect(outlined(queue, STEP_TILE_HEX)).toEqual([]);
+      // A 2x2 footprint's centre is the corner its four tiles share.
+      const even: StepMarksInput = {
+        marks: [],
+        objects: [{ id: 'even', tellTick: 9, readTick: 10, footprint: { tile: [31, 30], sizeX: 2, sizeY: 2 } }],
+      };
+      const corner = projection.tileToScreen({ x: 31.5, y: 30.5 })!;
+      const [shadow] = arrows2D(scene.build(twoD({ stepMarks: even }), projection, viewport));
+      const middle = (points: readonly { x: number; y: number }[]) => ({
+        x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+        y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
+      });
+      expect(middle(shadow.points).x).toBeCloseTo(corner.x);
+      expect(middle(shadow.points).y).toBeCloseTo(corner.y);
+      scene.dispose();
+    });
+
+    it('draws nothing outside its tell and read tick', async () => {
+      const { scene } = await loadedScene();
+      for (const currentTick of [8, 11]) {
+        const queue = scene.build(
+          twoD({ stepMarks: onObject, simulationState: { ...baseState, currentTick } }),
+          projection,
+          viewport,
+        );
+        expect(arrows2D(queue)).toEqual([]);
+      }
+      scene.dispose();
+    });
   });
 
   it('leaves the rest of the scene and the state exactly as without it', async () => {

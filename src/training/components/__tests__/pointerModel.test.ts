@@ -4,6 +4,7 @@ import type { PointerCue, PointerPanel, PointerTarget } from '../../pointer';
 import type { ExampleTrack } from '../../track';
 import {
   EDGE_MARGIN,
+  HOVER_MIN_REST_TICKS,
   type PointerFrameInput,
   pointerFrameAt,
   pointerSchedule,
@@ -73,8 +74,8 @@ describe('pointerSchedule', () => {
 
 describe('the pointer’s movement', () => {
   const cues = [cue(4, NEAR, 'Switch prayer.'), cue(10, TILE)];
-  // The second press is at 9.3; the hand settles 0.2 tick before it, after a travel the distance sets.
-  const arrive = 9.1;
+  // The second press is at 9.3; the hand settles 0.45 tick before it, after a travel the distance sets.
+  const arrive = 8.85;
   const start = arrive - travelTicks(Math.hypot(100, 100));
 
   it('draws nothing without a track, with the pointer off, out of step, or before it first shows', () => {
@@ -92,7 +93,7 @@ describe('the pointer’s movement', () => {
       at(resting, 100, 100);
     }
     // Resting still, for as long as the next travel leaves it.
-    expect(frame(track(cues), 6).rest).toBeCloseTo(start - 3.1);
+    expect(frame(track(cues), 6).rest).toBeCloseTo(start - 2.85);
   });
 
   it('travels on a bell-shaped speed curve and settles on the target before the press lands on its tick', () => {
@@ -113,6 +114,43 @@ describe('the pointer’s movement', () => {
     expect(frame(track(cues), 12).rest).toBe(Number.POSITIVE_INFINITY);
   });
 
+  // Regression: an attack followed a tick later by another click (a lap's attack, then the altar)
+  // rested 0.35 tick on the boss, too short to raise "Attack …", however long the gap before it.
+  it('rests long enough on a target to raise its hover text when the next press follows a tick later', () => {
+    const lap = track([cue(4, NEAR), cue(7, TILE), cue(8, NEAR)]);
+    // On the second target, between its arrival and its press: the whole rest, readable.
+    const resting = frame(lap, 6.3);
+    at(resting, 200, 200);
+    expect(resting.rest).toBeGreaterThanOrEqual(HOVER_MIN_REST_TICKS);
+    // A press a tick after another has no room for it: the rest stays short rather than the press late.
+    const tight = frame(lap, 7.3);
+    at(tight, 100, 100);
+    expect(tight.press).toBe(0);
+  });
+
+  // Regression: the rest after the pointer's next step had begun was measured from a full settle,
+  // though a tight gap had squeezed it, so a short rest grew past the hover text's threshold at the
+  // handoff and flashed the card for a few frames.
+  it('measures a squeezed rest the same before and after its next step begins, presses unchanged', () => {
+    // Three presses a tick apart on targets 24 px apart.
+    const near = (target: PointerTarget) => (target.kind === 'tile' ? { x: 100 + 24 * target.tile[0], y: 300 } : null);
+    const tight = track([cue(4, NEAR), cue(5, TILE), cue(6, { kind: 'tile', tile: [3, 3] })]);
+    const schedule = pointerSchedule(tight.cues);
+    const sample = (time: number) => frame(tight, time, { resolve: near });
+    // Before the handoff (still the second step's own) and after it (the third's, not yet set off).
+    const before = sample(4.4);
+    const after = sample(4.5);
+    expect(before).toMatchObject({ step: 1, x: 148, y: 300 });
+    expect(after).toMatchObject({ step: 2, x: 148, y: 300 });
+    expect(after.rest).toBeCloseTo(before.rest!);
+    expect(before.rest!).toBeLessThan(HOVER_MIN_REST_TICKS);
+    // The presses keep their times and land on their targets.
+    expect(schedule.map((step) => step.pressAt)).toEqual([3.3, 4.3, 5.3].map((value) => expect.closeTo(value)));
+    for (const [index, step] of schedule.entries()) {
+      expect(sample(step.pressAt)).toMatchObject({ x: 124 + 24 * index, y: 300, press: 0 });
+    }
+  });
+
   it('takes longer the further it goes, as a hand does, and under a second across the window', () => {
     expect(travelTicks(0) * 600).toBeCloseTo(150);
     expect(travelTicks(100)).toBeGreaterThan(travelTicks(30));
@@ -121,9 +159,10 @@ describe('the pointer’s movement', () => {
   });
 
   it('first shows resting low in the window and travels in from there', () => {
-    const first = 3.1 - travelTicks(Math.hypot(REST.x - 100, REST.y - 100));
-    at(frame(track(cues), 1.85), REST.x, REST.y);
-    at(frame(track(cues), (first + 3.1) / 2), (REST.x + 100) / 2, (REST.y + 100) / 2);
+    // It shows 1.5 ticks before the press at 3.3 and settles 0.45 before it: the travel may take all between.
+    const first = 2.85 - Math.min(travelTicks(Math.hypot(REST.x - 100, REST.y - 100)), 2.85 - 1.8);
+    at(frame(track(cues), 1.8), REST.x, REST.y);
+    at(frame(track(cues), (first + 2.85) / 2), (REST.x + 100) / 2, (REST.y + 100) / 2);
   });
 
   it('is never late: in a tight gap it squeezes the settle and the travel, never the press', () => {
@@ -166,18 +205,18 @@ describe('the pointer’s movement', () => {
   it('hides rather than pointing at a stale place when a target cannot be placed', () => {
     // It stays on what it pressed while it would have rested there anyway, then hides.
     expect(frame(track([cue(4, NEAR), cue(8, LOST)]), 5.7)).toMatchObject({ placement: 'on', x: 100, y: 100 });
-    // One rest, however it is measured: from its arrival (3.1) until it hides.
-    expect(frame(track([cue(4, NEAR), cue(8, LOST)]), 3.2).rest).toBeCloseTo(2.7);
-    expect(frame(track([cue(4, NEAR), cue(8, LOST)]), 5).rest).toBeCloseTo(2.7);
+    // One rest, however it is measured: from its arrival (2.85) until it hides.
+    expect(frame(track([cue(4, NEAR), cue(8, LOST)]), 3.2).rest).toBeCloseTo(2.95);
+    expect(frame(track([cue(4, NEAR), cue(8, LOST)]), 5).rest).toBeCloseTo(2.95);
     expect(frame(track([cue(4, NEAR), cue(8, LOST)]), 7.4).placement).toBe('hidden');
     expect(frame(track([cue(4, { kind: 'none', why: 'No control.' })]), 3.4).placement).toBe('hidden');
   });
 
   it('travels on from the last target it can still place, not from where it first rested', () => {
     const gapped = track([cue(4, NEAR), cue(6, LOST), cue(10, TILE)]);
-    const from = 9.1 - travelTicks(Math.hypot(100, 100));
+    const from = 8.85 - travelTicks(Math.hypot(100, 100));
     at(frame(gapped, 7), 100, 100);
-    at(frame(gapped, (from + 9.1) / 2), 150, 150);
+    at(frame(gapped, (from + 8.85) / 2), 150, 150);
   });
 
   it('carries a drag from one slot to the other with the press held', () => {

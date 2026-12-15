@@ -2,6 +2,7 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { hasTrainingForEncounter } from '../../../components/trainingCourses';
 import { filterModifierSelection } from '../../../core/encounters/encounterFactory';
 import type { CoreGameEvent } from '../../../core/events/types';
 import { ReplayRecorder } from '../../../core/ReplayRecorder';
@@ -533,6 +534,30 @@ describe('UiHarnessApp', () => {
     expect(maxHit()).toBe(`Max hit${recorded.maxHit}`);
   }, 20000);
 
+  it('opens the current course from Training without resetting the fight', async () => {
+    installHarnessEnvironment();
+    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'bandos', ticks: 2 }} />);
+    await waitForHarnessBoot();
+    const row = screen.getByRole('navigation', { name: 'Game menu' });
+    fireEvent.click(within(row).getByRole('button', { name: 'Training' }));
+    expect(screen.getByRole('heading', { name: 'General Graardor training' })).toBeInTheDocument();
+    expect(window.uiHarness?.getState().currentTick).toBe(2);
+    expect(window.uiHarness?.getEngine().isTutorialPaused()).toBe(false);
+  }, 20000);
+
+  it.each([
+    'lobby',
+    'sol_heredit',
+    'yama_p3_forfeit_breath',
+  ])('gates Training on the exact kind, not its base course: %s', async (encounter) => {
+    installHarnessEnvironment();
+    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter }} />);
+    await waitForHarnessBoot();
+    const row = screen.getByRole('navigation', { name: 'Game menu' });
+    const shortcut = within(row).queryByRole('button', { name: 'Training' });
+    expect(shortcut !== null).toBe(hasTrainingForEncounter(encounter));
+  }, 20000);
+
   it('keeps the Replay launcher a two-way toggle, with Practice on playback Stats meanwhile', async () => {
     installHarnessEnvironment();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
@@ -549,6 +574,7 @@ describe('UiHarnessApp', () => {
     expect(replay).toBeInTheDocument();
     expect(replay).toHaveAttribute('aria-pressed', 'true');
     expect(replay).toHaveClass('is-open');
+    expect(document.querySelector('.launcher-row--live [data-launcher="training"]')).toBeNull();
     expect(screen.getByRole('toolbar', { name: 'Replay controls' })).toBeInTheDocument();
     // Practice stays open, on the recording's Stats, with Setup off.
     expect(screen.getByRole('dialog', { name: 'Practice' })).toBeInTheDocument();
@@ -560,6 +586,7 @@ describe('UiHarnessApp', () => {
     expect(screen.queryByRole('toolbar', { name: 'Replay controls' })).toBeNull();
     expect(replay).toHaveAttribute('aria-pressed', 'false');
     expect(replay).not.toHaveClass('is-open');
+    expect(document.querySelector('.launcher-row--live [data-launcher="training"]')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Setup' })).toHaveAttribute('aria-pressed', 'true');
   }, 20000);
 

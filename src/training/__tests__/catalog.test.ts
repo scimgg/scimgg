@@ -160,6 +160,118 @@ describe('the Tech catalog', () => {
       `across / section '${section}', check '${check}': expected a Tech of the same encounter (yama_p3), but 'in-the-lobby' is in lobby. Inspect its practicedIn.`,
     ]);
   });
+
+  describe('methods', () => {
+    const menu = {
+      summary: 'A fight.',
+      topics: { Lap: 'Run the lap.', Cycle: 'Run the cycle.', Pair: 'Kill both.', Solo: 'One lesson.' },
+    };
+    const lesson = (
+      id: string,
+      purpose: Tech['purpose'],
+      topic?: string,
+      buildsOn?: string,
+      encounter = prayerSwitch.situation.encounter,
+    ) =>
+      variant((definition) => ({
+        ...definition,
+        id,
+        purpose,
+        topic,
+        buildsOn,
+        situation: { ...definition.situation, encounter, trainingMenu: menu },
+      }));
+    const file = (tech: Tech): TechFile => ({ path: `src/training/content/x/${tech.id}.tech.ts`, exported: tech });
+    const lap = (problem: string) => `method 'Lap' (yama_p3) / buildsOn: ${problem}`;
+
+    it('accepts each method of a kind and topic as one chain, its first step free to build on another lesson', () => {
+      const catalog = [
+        lesson('cycle-2', 'method', 'Cycle', 'cycle-1'),
+        lesson('lap-3', 'method', 'Lap', 'lap-2'),
+        lesson('intro-2', 'learn', undefined, 'intro-1'),
+        // A first step may build on the introductory path without joining it.
+        lesson('lap-1', 'method', 'Lap', 'intro-2'),
+        lesson('cycle-1', 'method', 'Cycle'),
+        lesson('intro-1', 'learn'),
+        lesson('lap-2', 'method', 'Lap', 'lap-1'),
+        lesson('solo', 'method', 'Solo'),
+        // A drill sharing a method's topic, and building on one of its steps, is not one of them.
+        lesson('lap-drill', 'drill', 'Lap', 'lap-1'),
+        // Branches are fine outside methods: Yama's mage path forks from one lesson.
+        lesson('intro-branch', 'learn', undefined, 'intro-1'),
+        // The same topic on another kind is another method, with its own first step.
+        lesson('lobby-lap-1', 'method', 'Lap', undefined, 'lobby'),
+        lesson('lobby-lap-2', 'method', 'Lap', 'lobby-lap-1', 'lobby'),
+      ];
+      expect(validateCatalog(catalog.map(file), context)).toEqual([]);
+    });
+
+    it('refuses a second first step, a fork, a missing link and a method with no first step', () => {
+      expect(
+        validateCatalog(
+          [
+            lesson('lap-1', 'method', 'Lap'),
+            lesson('lap-2', 'method', 'Lap', 'lap-1'),
+            lesson('lap-again', 'method', 'Lap'),
+          ].map(file),
+          context,
+        ),
+      ).toEqual([
+        lap(
+          "expected one first step, but lap-1, lap-again each build on no step of the method. Inspect their buildsOn: each step after the first builds on the step of 'Lap' before it, and a separate method takes its own topic.",
+        ),
+      ]);
+      expect(
+        validateCatalog(
+          [
+            lesson('lap-1', 'method', 'Lap'),
+            lesson('lap-left', 'method', 'Lap', 'lap-1'),
+            lesson('lap-right', 'method', 'Lap', 'lap-1'),
+          ].map(file),
+          context,
+        ),
+      ).toEqual([
+        lap(
+          'expected one step after each, but lap-left, lap-right all build on lap-1. Inspect their buildsOn: chain them one after another, or give a branch its own topic.',
+        ),
+      ]);
+      // A step whose link names no Tech is cut off from the method: a second first step.
+      expect(
+        validateCatalog(
+          [lesson('lap-1', 'method', 'Lap'), lesson('lap-2', 'method', 'Lap', 'lap-one')].map(file),
+          context,
+        ),
+      ).toEqual([
+        "lap-2 / buildsOn: expected the id of a Tech in the catalog, got 'lap-one'. Inspect buildsOn.",
+        lap(
+          "expected one first step, but lap-1, lap-2 each build on no step of the method. Inspect their buildsOn: each step after the first builds on the step of 'Lap' before it, and a separate method takes its own topic.",
+        ),
+      ]);
+      expect(
+        validateCatalog(
+          [lesson('lap-a', 'method', 'Lap', 'lap-b'), lesson('lap-b', 'method', 'Lap', 'lap-a')].map(file),
+          context,
+        ),
+      ).toEqual([
+        'lap-a / buildsOn: expected a path that ends, but lap-a builds on lap-b, which builds on lap-a. Inspect buildsOn.',
+        'lap-b / buildsOn: expected a path that ends, but lap-b builds on lap-a, which builds on lap-b. Inspect buildsOn.',
+        lap(
+          "expected a first step, but lap-a, lap-b all build on steps of the method. Inspect their buildsOn: the first step builds on no step of 'Lap'.",
+        ),
+      ]);
+    });
+
+    it('names a method by its topic, which its binding describes', () => {
+      expect(() => lesson('nameless', 'method')).toThrow(
+        "nameless / topic: expected a method's name: the Techs of one method share it. Inspect topic.",
+      );
+      expect(() => lesson('unlisted', 'method', 'Unlisted')).toThrow(
+        "unlisted / topic: expected the binding to give method 'Unlisted' a line. Inspect the binding's trainingMenu.topics: add 'Unlisted' with one line saying what the method does.",
+      );
+      // Only a method needs one: a drill may name a topic its binding does not list.
+      expect(lesson('drill', 'drill', 'Unlisted').topic).toBe('Unlisted');
+    });
+  });
 });
 
 describe('a lesson owns its goal version', () => {

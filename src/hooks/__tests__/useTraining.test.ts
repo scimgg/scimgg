@@ -1494,6 +1494,9 @@ describe('the wiring training seam', () => {
             events: engine.getLastTickEvents(),
             walkHeld: false,
             walkTarget: null,
+            pendingLocInteraction: null,
+            usableLocInteractions: [],
+            attacking: false,
           },
           walkTarget: null,
         };

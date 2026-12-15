@@ -672,7 +672,7 @@ export interface GridProps {
    */
   topChrome?: Pick<
     TopChromeProps,
-    'menu' | 'settings' | 'plugins' | 'modifiers' | 'showFps' | 'elevated' | 'replaySuppressed'
+    'menu' | 'settings' | 'plugins' | 'modifiers' | 'training' | 'showFps' | 'elevated' | 'replaySuppressed'
   >;
   /** Compact Orbs plugin: hide the minimap and pack the orbs into a block. */
   compactOrbs?: boolean;
@@ -3471,6 +3471,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           menu={topChrome.menu}
                           plugins={topChrome.plugins}
                           modifiers={topChrome.modifiers}
+                          training={topChrome.training}
                           loadout={loadout}
                           showFps={topChrome.showFps}
                           replaySuppressed={topChrome.replaySuppressed}

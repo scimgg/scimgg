@@ -159,6 +159,11 @@
   flex-wrap: wrap;
   gap: 0 8px;
 }
+.tp-lesson-head:not(:first-child) {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
 .tp-path,
 .tp-topic,
 .tp-destination {
@@ -175,6 +180,7 @@
   align-items: baseline;
   gap: 0 10px;
   margin-bottom: 4px;
+  overflow-wrap: anywhere;
 }
 .tp-topic-head p {
   margin: 0;
@@ -189,9 +195,18 @@
 .tp-columns[data-compact] .tp-path {
   margin-top: 6px;
 }
+.tp-columns[data-compact] .tp-topic + .tp-topic:has(.tp-path),
+.tp-columns[data-compact] .tp-topic:has(.tp-path) + .tp-topic {
+  margin-top: 12px;
+  padding-top: 12px;
+}
 .tp-topic-label {
   flex: 0 0 30%;
+  max-width: 148px;
   overflow-wrap: anywhere;
+  color: var(--color-secondary);
+}
+.tp-next {
   color: var(--color-secondary);
 }
 .tp-watch {
@@ -221,6 +236,7 @@
 }
 .tp-choice-text {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .tp-topic-label + .tp-choice-text,
 .tp-choice[data-node] .tp-choice-text {
@@ -287,8 +303,12 @@
   background-position: calc(var(--tp-row-inset) + 12px) 100%;
 }
 .tp-choice[data-node="end"],
-.tp-path:not(:has(+ .tp-destination)) > .tp-choice[data-node]:last-child {
+.tp-path:not(:has(+ .tp-destination)) > .tp-choice[data-node]:last-of-type {
   background-size: 2px 50%;
+}
+/* A search can leave one numbered step with nothing to join it to. */
+.tp-path:not(:has(+ .tp-destination)) > .tp-choice[data-node]:only-of-type {
+  background-image: none;
 }
 .tp-node {
   flex: none;
@@ -432,8 +452,8 @@
 .tp-shell[data-presentation="panel"] .tp-body {
   flex: 1;
 }
-/* Once a lesson is chosen, it is the one filled row; the suggestion keeps its filled number. */
-.tp-shell:has(.tp-choice[data-selected]) .tp-choice[data-primary]:not([data-selected]) {
+/* Even when filtering hides the previewed lesson, only its row gets a fill. */
+.tp-shell:has(.tp-choice[data-selected], .tp-preview) .tp-choice[data-primary]:not([data-selected]) {
   border-color: transparent;
   background-color: transparent;
 }
@@ -553,6 +573,7 @@
   background: transparent;
   color: var(--color-text-body);
   text-align: left;
+  overflow-wrap: anywhere;
   font: inherit;
   cursor: pointer;
 }

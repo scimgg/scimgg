@@ -35,13 +35,14 @@ export function ghostFrameIndexAt(frames: readonly GhostFrame[], tick: number): 
  * player's own rule: the frame of `tick` plays its movement over the tick that follows it. The frame
  * is chosen by `tick` alone, so a presentation clock that has settled at the end of a held tick
  * (`tickProgress` 1) completes that tick's frame and never shows the next one before the scene
- * displays it. Null before the first frame.
+ * displays it. A gap holds the frame before it, finished. Null before the first frame and past the
+ * last: an example that has run out is not drawn, rather than left standing on its last frame.
  */
 export function sampleGhostPose(frames: readonly GhostFrame[], tick: number, tickProgress: number): GhostPose | null {
   if (!Number.isFinite(tick) || !Number.isFinite(tickProgress)) return null;
   const clamped = Math.min(1, Math.max(0, tickProgress));
   const frameIndex = ghostFrameIndexAt(frames, tick);
-  if (frameIndex < 0) return null;
+  if (frameIndex < 0 || tick > frames[frames.length - 1].tick) return null;
   const frame = frames[frameIndex];
   const progress = frame.tick === tick ? clamped : 1;
   const visual = recordedPlayerVisual(

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { getEncounterLocInteractions } from '../components/gridEncounterMapSquare';
 import type { ReplayFrame } from '../core/ReplayRecorder';
 import type { WorldToClient } from '../render/components/worldToClient';
 import type { GhostActorInput } from '../render/ghost/ghostActorInput';
@@ -361,7 +362,17 @@ export function useTraining({
 
   // The view is new each tick; the marks only change on a tell or a toggle.
   const shownMarks = view?.stepMarks ?? null;
-  const stepMarks = useMemo(() => stepMarksInput(shownMarks), [shownMarks]);
+  const shownObjectMarks = view?.objectMarks ?? null;
+  const markedEncounter = running?.tech.situation.encounter ?? null;
+  const stepMarks = useMemo(
+    () =>
+      stepMarksInput(
+        shownMarks,
+        shownObjectMarks,
+        markedEncounter === null ? [] : getEncounterLocInteractions(markedEncounter),
+      ),
+    [shownMarks, shownObjectMarks, markedEncounter],
+  );
 
   // The pause names the state, not the answer; it belongs to the learner even with every aid off.
   const playerSpeech =
@@ -378,19 +389,22 @@ export function useTraining({
       // Already published once per tick: asking the engine would clone its state every frame.
       return seam.ownsRun() ? liveStateRef.current : null;
     };
+    // Watch and Review show a frame; a drill shows the live fight.
+    const shownTick = () => displayedTickOf(sceneState()?.currentTick ?? null, tickProgressRef.current.getSnapshot());
     return {
       getTrack: () => runningRef.current?.session.getExampleTrack() ?? null,
-      getDisplayedTick: () => {
-        if (runningRef.current === null) return null;
-        // Watch and Review show a frame; a drill shows the live fight.
-        const frame = presentedFrameRef.current;
-        const shown =
-          frame !== null ? frame.state.currentTick : seam.ownsRun() ? liveStateRef.current.currentTick : null;
-        return displayedTickOf(shown, tickProgressRef.current.getSnapshot());
-      },
+      getDisplayedTick: () => (runningRef.current === null ? null : shownTick()),
       resolve: createPointerTargetResolver({
         worldToClient: () => worldToClientRef.current,
         sceneState,
+        sceneFraction: () => {
+          const tick = shownTick();
+          return tick === null ? 0 : tick - Math.floor(tick);
+        },
+        objects: () => {
+          const encounter = runningRef.current?.tech.situation.encounter;
+          return encounter === undefined ? [] : getEncounterLocInteractions(encounter);
+        },
         root: document,
       }),
       openPanel: (panel) => showGamePanelTabRef.current(panel),

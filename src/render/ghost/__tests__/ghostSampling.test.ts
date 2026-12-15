@@ -70,7 +70,11 @@ describe('ghost pose sampling', () => {
 
   it('runs while moving and stands once the step completes', () => {
     expect(sampleGhostPose([frame(50, RUN)], 50, 0.5)?.visual).toMatchObject({ isRunning: true, simIsMoving: true });
-    expect(sampleGhostPose([frame(50, RUN)], 51, 0.5)?.visual).toMatchObject({ isRunning: false, simIsMoving: false });
+    // Held, finished, over a gap before the next frame.
+    expect(sampleGhostPose([frame(50, RUN), frame(53)], 51, 0.5)?.visual).toMatchObject({
+      isRunning: false,
+      simIsMoving: false,
+    });
   });
 
   it('faces its recorded facing over the step direction while it holds an attack target', () => {
@@ -79,7 +83,7 @@ describe('ghost pose sampling', () => {
     expect(attacking?.visual.facingAngle).toBe(512);
   });
 
-  it('holds the frame before a gap or past the end, finished, and has nothing before the first frame', () => {
+  it('holds the frame before a gap, finished, and has nothing before the first frame or past the last', () => {
     const frames = [frame(10, RUN), frame(14, { tile: [3, 4], previousTile: [3, 4] })];
     expect(sampleGhostPose(frames, 9, 1)).toBeNull();
     expect(ghostFrameIndexAt(frames, 12)).toBe(0);
@@ -89,7 +93,10 @@ describe('ghost pose sampling', () => {
       visual: { position: [11, 11] },
     });
     expect(sampleGhostPose(frames, 14, 0.2)).toMatchObject({ frameIndex: 1, visual: { position: [3, 4] } });
-    expect(sampleGhostPose(frames, 99, 0)).toMatchObject({ frameIndex: 1, progress: 1 });
+    // An example that has run out is not left standing on its last frame.
+    expect(sampleGhostPose(frames, 14, 1)).toMatchObject({ frameIndex: 1 });
+    expect(sampleGhostPose(frames, 15, 0)).toBeNull();
+    expect(sampleGhostPose(frames, 99, 0)).toBeNull();
     expect(sampleGhostPose(frames, Number.NaN, 0)).toBeNull();
     expect(sampleGhostPose(frames, 10, Number.NaN)).toBeNull();
   });
@@ -138,7 +145,7 @@ describe('ghost click crosses', () => {
   });
 
   it('is not shown again by a frame held past its tick', () => {
-    expect(ghostClickCrosses(sampleGhostPose(clicked, 25, 0)!)).toEqual([]);
+    expect(ghostClickCrosses(sampleGhostPose([...clicked, frame(30)], 25, 0)!)).toEqual([]);
   });
 });
 

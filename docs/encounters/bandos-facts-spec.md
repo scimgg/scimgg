@@ -34,6 +34,7 @@ of four and by one tick on when Graardor disappears; both are in the open questi
 | C | Game cache, the pinned OpenRS2 archive entry 2772 (live, build 242). Every cache row below is asserted against it by `src/encounters/bandos/__tests__/bandosArena.cache.test.ts`, which runs after `npm run setup` and is skipped without it. The facts were first read from entry 2762 (the same build, a week older) and came out identical |
 | RL | RuneLite `runelite-api/src/main/java/net/runelite/api/gameval/{NpcID,AnimationID,SpotanimID,ObjectID}.java` at `ad6f3aa791099b9bca4447bd0cf86dd1fba6ae72` |
 | W-S | [General Graardor/Strategies](https://oldschool.runescape.wiki/w/General_Graardor/Strategies), section Altar-door, retrieved 2026-12-11 |
+| W-SG | [General Graardor/Strategies](https://oldschool.runescape.wiki/w/General_Graardor/Strategies), section General Strategy, retrieved 2026-12-15 |
 | W-TM | [`Module:Tile_markers/General_Graardor_altar-door.json`](https://oldschool.runescape.wiki/w/Module:Tile_markers/General_Graardor_altar-door.json), as shown on W-S, retrieved 2026-12-11 |
 | W-G | [General Graardor](https://oldschool.runescape.wiki/w/General_Graardor) infobox and text, retrieved 2026-12-10 |
 | W-H | [Hit delay](https://oldschool.runescape.wiki/w/Hit_delay), as cited by `src/core/combat/hitDelay.ts`: an attack onto an NPC lands one tick later than the same attack onto a player. |
@@ -384,3 +385,32 @@ the player's):
   regression). K12 shows how the lap is played: the door is clicked once, from Shoot-Door, and the
   floor after that; the one door click made from D (54, 51) ran to (51, 45), as the BFS route does
   (packet). Open question 2.
+
+## Killing the sergeants
+
+W-SG, the Strategies page's General Strategy section, gives the clean-up order after a kill:
+
+> When Graardor dies, his sergeants will all focus on a single player, typically the one who landed
+> the killing blow on Graardor. With most setups leaving players the most vulnerable to Magic, the
+> targeted player should first switch to Protect from Magic and focus on killing Steelwill. After
+> that, switch to Protect from Missiles so as to block Grimspike's powerful and accurate attacks,
+> leaving Strongstack - the least threatening of the three - for last.
+
+The community's solo guides kill them in the same order (Lunitar's
+[door-altar guide](https://www.youtube.com/watch?v=NN3teCQmFQk), 10Boot's
+[solo guide](https://www.youtube.com/watch?v=zCzKRoko9js)). The same page's Solo advice differs for
+other setups: its Altar-door steps end "Stack the minions and kill them with Blood Barrage", and its
+magic paragraph kills Steelwill first, then stacks the other two for Blood Barrage. The training
+lesson teaches neither: its ranged example kills them one at a time without casting Blood Barrage.
+
+| Order | Sergeant | His attack | Prayer while killing him |
+|---|---|---|---|
+| 1 | Steelwill | Magic | Protect from Magic (W-SG) |
+| 2 | Grimspike | Ranged | Protect from Missiles (W-SG) |
+| 3 | Strongstack | Melee | Protect from Melee (the lesson's: W-SG names no prayer for him) |
+
+The order and the first two prayers are W-SG's. Protect from Melee for Strongstack is the lesson's
+own, matching the prayer to his attack style as for the other two. This is a recommendation, not
+the only order that works: capture P's player killed Grimspike, then Strongstack, then Steelwill.
+The training lesson `bandos-sergeants` teaches this order and judges each sergeant's attacks by the
+prayer on the tick he launches them, which is what decides them in the simulator (policy 5).

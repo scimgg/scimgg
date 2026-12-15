@@ -713,6 +713,21 @@ describe('the launcher row', () => {
     });
   });
 
+  it('measures Training before Replay and toggles the chooser from its compact launcher', () => {
+    const onToggle = vi.fn();
+    const { rerender } = renderChrome();
+    expect(within(row() as HTMLElement).queryByRole('button', { name: 'Training' })).toBeNull();
+    rerender({ training: { open: false, onToggle } });
+    expect(launcher('Training').querySelector('svg')?.dataset.glyph).toBe('training');
+    expect(launcher('Training').parentElement?.nextElementSibling).toContainElement(launcher('Replay'));
+    expect(launcher('Training').tabIndex).toBe(-1);
+    fireEvent.click(launcher('Training'));
+    expect(onToggle).toHaveBeenCalledOnce();
+    expect(pane()).toBeNull();
+    rerender({ training: { open: true, onToggle } });
+    expect(launcher('Training')).toHaveAttribute('aria-expanded', 'true');
+  });
+
   describe('Loadout', () => {
     it('shows only where App offers it, after Actions and beside Modifiers, before Replay', () => {
       const { rerender } = renderChrome({ fixed: false, layoutKey: 'modern' });

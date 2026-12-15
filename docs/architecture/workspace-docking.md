@@ -32,7 +32,7 @@ Keep combat controls one press away while covering as little of the fight as pos
 
 | Piece | Owner | Where |
 | --- | --- | --- |
-| Launcher row: Menu · Practice · Actions · Loadout · Modifiers · Replay | `components/launcher/TopChrome.tsx` | Top-left corner, past the open Settings drawer |
+| Launcher row: Menu · Practice · Actions · Loadout · Modifiers · Training · Replay | `components/launcher/TopChrome.tsx` | Top-left corner, past the open Settings drawer |
 | Menu, Practice and Actions panes, one at a time | `TopChrome.tsx`, `launcher/PracticePane.tsx` | Under the row, or the right-side column |
 | Plugins with the community links beside it, and the FPS readout | `TopChrome.tsx`, `CommunityLinks.tsx` | The window's top-right corner |
 | Boss bar default slot | `BossHealthBarOverlay.tsx` (`defaultSlot`) | Scene's top inset |
@@ -53,7 +53,7 @@ border (`launcherRowPosition`). Fixed 1× puts the row at 8,8; fitted 1024×640 
 room around it at the window's corner, in the margin.
 
 **The launcher row** is one row of 28px stone buttons, one gap apart, in the order Menu · Practice ·
-Actions · Loadout · Modifiers · Replay. Actions appears only where the encounter has commands; Modifiers only
+Actions · Loadout · Modifiers · Training · Replay. Actions appears only where the encounter has commands; Modifiers only
 where it offers run modifiers. Modifiers opens the modifier picker, which restarts the fight with
 the chosen set, and is disabled during playback. Loadout appears in every fight outside Tutorial
 Mode and a lesson, and opens the encounter configurer on the running fight's own kind, for its gear
@@ -64,6 +64,13 @@ playback it stays in the row, disabled, with the hover reason "Loadout is off wh
 replay." The two sit together because each opens a chooser that restarts the fight; neither opens a
 pane or closes one. Replay appears only once there is a recording.
 Unavailable items are omitted without reordering the rest; Replay joins and leaves the end.
+
+**Training** opens the current fight's lessons like Menu → Training. Browsing does not reset the
+run: the chooser asks before leaving the fight. A second press closes the docked chooser.
+Only the exact running kind qualifies (`hasTrainingForEncounter`), not a contract whose base
+fight has lessons. The shortcut is absent during playback, Tutorial Mode, tours and lessons.
+On Mobile it uses the next system slot below Restart, in the Tools button's style, with the
+Training glyph instead of the label when the slot is narrower than 44px.
 
 **Encounter editing workbench.** An encounter may provide one editor through `EncounterTool` in
 `encounters/practiceChrome.tsx`. Its launcher sits before Replay; TopChrome does not branch on
@@ -122,8 +129,9 @@ examples here use Menu, Practice, Actions and Replay: 282px labeled at 1×, 124p
 1× has 504px of room, so those icons start at 8, 40, 72 and 104 (8..132); with the drawer open 188px,
 at 324, 356, 388 and 420 (324..448). Modern keeps that row's labels at every desktop size with the
 drawers closed, and below 892px with the Settings drawer open turns to icons; Fixed fitted to the
-window stays labeled down to a fit of about 1.12×. A fight adds Loadout (75px labeled): Yama's five
-launchers stay labeled in Modern 765, while a row that also carries Modifiers or Edit layout (the
+window stays labeled down to a fit of about 1.12×. A fight adds Loadout (75px labeled): a Yama contract's
+five launchers stay labeled in Modern 765, while base Yama with Training (439px labeled) takes icons
+there. A row that also carries Modifiers or Edit layout (the
 Colosseum, 450px labeled; the Inferno, 458px) is past half of that scene and takes its icons below a
 window of about 910 to 925px. The form is decided on every launcher the encounter can
 show, with Replay counted wherever it can appear (not in Tutorial Mode, which hides it) and

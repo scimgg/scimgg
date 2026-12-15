@@ -54,6 +54,8 @@ export type PointerTarget =
   | { readonly kind: 'panel-tab'; readonly panel: PointerPanel }
   /** An item on the ground. */
   | { readonly kind: 'ground-item'; readonly groundItemId: string }
+  /** A scenery object the encounter lets the player use, by its key (`EncounterLocInteractionTarget.key`). */
+  | { readonly kind: 'object'; readonly key: string }
   /** No control on screen makes this input alone (an attack target dropped without a click elsewhere). */
   | { readonly kind: 'none'; readonly why: string };
 
@@ -260,6 +262,8 @@ export function pointerTarget(input: TakeInput, before: ActorFrame | null): Poin
       return { kind: 'autocast', panel: 'combat', spell: action.spellName };
     case 'pickupGroundItem':
       return { kind: 'ground-item', groundItemId: action.groundItemId };
+    case 'locInteraction':
+      return { kind: 'object', key: action.key };
   }
 }
 

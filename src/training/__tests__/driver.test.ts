@@ -1,5 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { EncounterLocInteraction, EncounterLocInteractionTarget } from '../../core/encounters/types';
+import { SimulationEngine } from '../../core/SimulationEngine';
+import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import { createEmptyInventory } from '../../types/inventory';
+import type { Coordinate } from '../../types/simulation';
 import {
   exampleTake,
   runAttempt,
@@ -10,8 +14,8 @@ import {
 } from '../driver';
 import type { Sample, TakeInput, Tech, Tile } from '../model';
 import { performanceKey } from '../performance';
-import { beforeOffset, beforeTick, clickSpawned, tech, walkTo } from '../tech';
-import { clickMarkers, fakeNpc, prayerSwitch, waveLane } from './lessonFixtures';
+import { beforeOffset, beforeTick, clickObject, clickSpawned, decision, tech, walkTo } from '../tech';
+import { clickMarkers, fakeNpc, lobbyTech, prayerSwitch, waveLane } from './lessonFixtures';
 import { engineFor, saveArena } from './testEngine';
 
 let restoreArena: () => void = () => {};
@@ -274,6 +278,156 @@ describe('a take that picks up an item', () => {
     const { driver } = droppedAway();
     expect(() => driver.apply({ kind: 'action', action: { type: 'pickupGroundItem', groundItemId: 'gone' } })).toThrow(
       "no ground item 'gone' to take",
+    );
+  });
+});
+
+describe('a take that clicks a scenery object', () => {
+  const START: Coordinate = [31, 25];
+  /** A 3x1 object north of the start, usable from the three tiles along its south face. */
+  const SHRINE: EncounterLocInteractionTarget = {
+    key: 'shrine',
+    locId: 1,
+    position: [30, 34],
+    sizeX: 3,
+    sizeY: 1,
+    name: 'Shrine',
+    option: 'Pray',
+    approachTiles: [
+      [30, 33],
+      [31, 33],
+      [32, 33],
+    ],
+  };
+  const GATE: EncounterLocInteractionTarget = { ...SHRINE, key: 'gate', locId: 2, approachTiles: [[25, 25]] };
+
+  /** The lobby with two usable objects, the gate refusable, and a record of each use. */
+  class ObjectEncounter extends LobbyEncounter {
+    readonly used: { tick: number; key: string }[] = [];
+    refuses = new Set<string>();
+
+    override getIntroConfig(): null {
+      return null;
+    }
+
+    acceptsInput(input: { readonly kind: string; readonly key?: string }): boolean {
+      return input.kind === 'locInteraction' && !this.refuses.has(input.key ?? '');
+    }
+
+    getLocInteractionTargets(): readonly EncounterLocInteractionTarget[] {
+      return [SHRINE, GATE];
+    }
+
+    onLocInteraction(input: EncounterLocInteraction, ctx: { readonly tick: number }): void {
+      this.used.push({ tick: ctx.tick, key: input.key });
+    }
+  }
+
+  function objectEngine() {
+    const encounter = new ObjectEncounter();
+    const engine = new SimulationEngine({ encounter, startPos: START });
+    engine.setMechanicsConfig({ infiniteHealth: true });
+    return { engine, encounter };
+  }
+
+  it('walks to the object and uses it, as the live object click does, the object pending in each sample', () => {
+    const trained = objectEngine();
+    const driver = new TrainingDriver(trained.engine);
+    driver.apply(clickObject('shrine'));
+    const samples = Array.from({ length: 6 }, () => driver.advance()!);
+
+    // The live handler (`handleLocInteraction`): no run override, the walk target on the engine's
+    // destination, the attack target dropped, then the object.
+    const live = objectEngine();
+    const destination = live.engine.getLocInteractionDestination('shrine')!;
+    live.engine.setCtrlClickOverride(false);
+    live.engine.applyAction({ type: 'attackTarget', targetId: null });
+    live.engine.applyAction({ type: 'locInteraction', key: 'shrine' });
+    const played = samples.map(() => {
+      live.engine.advanceTick(destination);
+      return live.engine.getState().playerPosition;
+    });
+
+    expect(samples.map(({ state }) => state.playerPosition)).toEqual(played);
+    expect(trained.encounter.used).toEqual(live.encounter.used);
+    // Eight tiles, running.
+    expect(trained.encounter.used).toEqual([{ tick: 4, key: 'shrine' }]);
+    expect(samples[0]).toMatchObject({
+      walkTarget: destination,
+      pendingLocInteraction: 'shrine',
+      usableLocInteractions: ['shrine', 'gate'],
+    });
+    // Used on arrival: nothing pending from that sample on.
+    expect(samples.map(({ pendingLocInteraction }) => pendingLocInteraction)).toEqual([
+      'shrine',
+      'shrine',
+      'shrine',
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it('refuses an object the encounter does not declare or does not take, before anything reaches the engine', () => {
+    const { engine, encounter } = objectEngine();
+    encounter.refuses.add('gate');
+    const driver = new TrainingDriver(engine);
+    const applied = vi.spyOn(engine, 'applyAction');
+    expect(() => driver.apply(clickObject('well'))).toThrow("no object 'well' to click in this encounter");
+    expect(() => driver.apply(clickObject('gate'))).toThrow("the encounter does not take a click on object 'gate' now");
+    expect(() => driver.apply({ ...clickObject('shrine'), ctrl: true })).toThrow(
+      "'locInteraction' is not a world click; it cannot carry ctrl",
+    );
+    expect(applied).not.toHaveBeenCalled();
+    // What the sample says of them on the same engine.
+    expect(driver.advance()).toMatchObject({ pendingLocInteraction: null, usableLocInteractions: ['shrine'] });
+  });
+
+  it('reads whether the object can be clicked on a sample', () => {
+    const sample = { usableLocInteractions: ['shrine'] } as unknown as Sample;
+    expect(unclickableTarget(clickObject('shrine'), sample)).toBeNull();
+    expect(unclickableTarget(clickObject('gate'), sample)).toBe('never');
+  });
+
+  it('fails an example by name when certified on a tell where its object cannot be clicked', () => {
+    // The lobby declares no objects.
+    const pray = lobbyTech({
+      id: 'pray-at-shrine',
+      sections: [
+        {
+          id: 'pray',
+          start: { name: 'tick three', within: 5, matches: ({ tick }) => tick === 3 },
+          example: [decision('Click the shrine.', beforeOffset(1, clickObject('shrine')))],
+          goal: {
+            expect: [],
+            avoid: [{ name: 'nothing', observe: () => null }],
+            checkpoints: [],
+            within: 3,
+            timeout: '',
+          },
+        },
+      ],
+    });
+    const run = (check: boolean) =>
+      runAttempt(
+        engineFor(pray),
+        pray,
+        scriptedPerformer(exampleTake(pray), pray, check ? { clickableDecisions: true } : {}),
+      );
+    expect(() => run(true)).toThrow(
+      "pray-at-shrine / pray, cycle 1, offset 1: expected the decision's target to be clickable on its tell sample (tick 3), but that object cannot be clicked.",
+    );
+    expect(() => run(false)).toThrow("no object 'shrine' to click in this encounter");
+  });
+
+  it('is refused by tech() without a key, or with Ctrl', () => {
+    const example = (input: TakeInput) =>
+      tech({ ...clickMarkers, sections: [{ ...clickMarkers.sections[0], example: [beforeOffset(1, input)] }] });
+    expect(() => example(clickObject(' '))).toThrow(
+      `click-markers / click, offset 1: expected an object click to name the object's key, got " ". Inspect sections[0].example[0].`,
+    );
+    expect(() => example({ ...clickObject('shrine'), ctrl: true })).toThrow(
+      "click-markers / click, offset 1: expected ctrl only on a walk or a click on an NPC, got it on 'locInteraction'. Inspect sections[0].example[0].",
     );
   });
 });

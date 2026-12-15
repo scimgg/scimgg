@@ -1,12 +1,15 @@
 /**
  * The render-owned input for step markers: at a decision where the player must step, the tile to
- * step to, marked as a tile marker with an arrow floating over it. A sibling of the ghost and
- * drawn only: it never enters simulation state, input, picking, hover, audio, the camera or a
- * recording. Produced by an app adapter (training's step markers); the scene knows nothing of where
- * the tile came from.
+ * step to, marked as a tile marker with an arrow floating over it; at a decision where the player
+ * must click a scenery object, the arrow alone over the object. A sibling of the ghost and drawn
+ * only: it never enters simulation state, input, picking, hover, audio, the camera or a recording.
+ * Produced by an app adapter (training's step markers); the scene knows nothing of where the tile
+ * or the object came from.
  */
 export interface StepMarksInput {
   readonly marks: readonly GroundStepMark[];
+  /** Object markers, shown on the same ticks rule as {@link marks}; absent for none. */
+  readonly objects?: readonly ObjectStepMark[];
 }
 
 export type GroundStepTile = readonly [number, number];
@@ -23,4 +26,21 @@ export interface GroundStepMark {
   readonly step: GroundStepTile;
   /** Where the player stood when it was read (reviewing a miss), outlined in red; null for none. */
   readonly stood: GroundStepTile | null;
+}
+
+/**
+ * One decision's marker on a scenery object to click: the arrow over the centre of the object's
+ * footprint, with no tile marker (the object is the target, not a floor tile) and no outline of
+ * where the learner stood.
+ */
+export interface ObjectStepMark {
+  readonly id: string;
+  readonly tellTick: number;
+  readonly readTick: number;
+  /** The object's footprint: its south-west tile and its size in tiles. */
+  readonly footprint: {
+    readonly tile: GroundStepTile;
+    readonly sizeX: number;
+    readonly sizeY: number;
+  };
 }

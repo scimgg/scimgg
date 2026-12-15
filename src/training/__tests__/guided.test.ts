@@ -13,14 +13,25 @@ import {
   NOTHING_ANSWERS,
   ONLY_WITH_CTRL,
   promptOf,
+  resolveTell,
   respond,
   tellBeat,
 } from '../guided';
 import type { LearnerInputGate } from '../host';
-import type { GroundClickAim, Guidance, OffsetInput, Outcome, ProjectedMove, TakeInput, Tech, Tile } from '../model';
+import type {
+  GroundClickAim,
+  Guidance,
+  OffsetInput,
+  Outcome,
+  ProjectedMove,
+  Sample,
+  TakeInput,
+  Tech,
+  Tile,
+} from '../model';
 import { loadTechProgress } from '../progress';
 import { NOTE_TICKS, REARM_DELAY_MS } from '../session';
-import { beforeOffset, clickSpawned, decision, onTile, protect, tech, walkTo } from '../tech';
+import { beforeOffset, clickObject, clickSpawned, decision, onTile, protect, tech, walkTo } from '../tech';
 import columnDodge, { COLUMN_INSTRUCTION, ON_THE_COLUMN } from './fixtures/lobby/column-dodge.tech';
 import lineDodge from './fixtures/lobby/line-dodge.tech';
 import {
@@ -1847,5 +1858,52 @@ describe('Guided on NPCs the cycle produced', () => {
     expect(again.view().note?.text).toBe(
       'The example clicks marker 1 in Loop 1 here, but your fight has produced 0, so Guided does not hold it.',
     );
+  });
+});
+
+describe('Guided on a click on a scenery object', () => {
+  const PROMPT = 'Click the altar.';
+  const example = [decision(PROMPT, beforeOffset(1, clickObject('altar')))];
+  const where = { sectionId: 'pray', cycle: 1, offset: 1, tick: 10 };
+  const tellWith = (usable: readonly string[]): Sample =>
+    ({
+      tick: 10,
+      events: [],
+      walkHeld: false,
+      walkTarget: null,
+      pendingLocInteraction: null,
+      usableLocInteractions: usable,
+      attacking: false,
+      state: { currentTick: 10, playerPosition: [31, 25], npcs: [] },
+    }) as unknown as Sample;
+  const tellOn = (usable: readonly string[]) =>
+    resolveTell({ example, where, sample: tellWith(usable), waiting: null, guidance: undefined });
+
+  it('holds until that object is clicked, refusing a walk beside it and another object, each with its reason', () => {
+    const tell = tellOn(['altar', 'door']);
+    expect(tell).toMatchObject({ prompt: PROMPT, unclickable: null, decided: true });
+    const answer = { beat: tell.held!, staged: [] as TakeInput[], next: 0 };
+    expect(respond(answer, walkTo([31, 33]))).toEqual({
+      kind: 'wrong',
+      explanation: `You clicked the ground. ${PROMPT}`,
+    });
+    expect(respond(answer, clickObject('door'))).toEqual({
+      kind: 'wrong',
+      explanation: `You clicked a different object. ${PROMPT}`,
+    });
+    expect(answer.staged).toEqual([]);
+    expect(respond(answer, clickObject('altar'))).toEqual({ kind: 'stage', complete: true });
+    expect(answer.staged).toEqual([clickObject('altar')]);
+  });
+
+  it('does not hold an object the fight does not let the learner click on the tell, and says so', () => {
+    for (const usable of [[], ['door']]) {
+      expect(tellOn(usable)).toMatchObject({
+        held: null,
+        prompt: null,
+        decided: true,
+        unclickable: { input: { input: clickObject('altar') }, why: 'never' },
+      });
+    }
   });
 });

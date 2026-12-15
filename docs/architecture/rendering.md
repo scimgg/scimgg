@@ -53,7 +53,8 @@ per-tick facts beside the live player. Both viewports take it as the optional `g
   draw wrote nothing there. Drawing last keeps its depth from hiding later translucent content, but
   it may tint a translucent effect that is actually nearer the camera. Avoiding all of these would
   need private depth and color storage composited afterwards, which the ghost does not have.
-- It may carry click crosses and footprint marks, drawn by the scene.
+- It may carry click crosses and footprint marks, drawn by the scene. `clickCrosses: false` draws
+  the body without its crosses (training's reference ghost).
 - It may speak: the input's `speech` lines show over its head in the overhead text style, by the same
   displayed ghost tick as its frame, above its prayer icon (and in 2D above its label), faded with it.
   A line is drawn only; it is never chat, an event, a sound or a recording.

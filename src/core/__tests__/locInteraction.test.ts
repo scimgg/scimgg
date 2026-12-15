@@ -122,6 +122,19 @@ describe('using a scenery object', () => {
     expect(encounter.used).toHaveLength(1);
   });
 
+  it('answers which object is pending without changing it: none while the click is still queued', () => {
+    const { engine } = makeEngine();
+    expect(engine.getPendingLocInteraction()).toBeNull();
+    engine.applyAction({ type: 'locInteraction', key: 'shrine' });
+    expect(engine.getPendingLocInteraction()).toBeNull();
+    run(engine, 1);
+    expect(engine.getPendingLocInteraction()).toBe('shrine');
+    expect(engine.getPendingLocInteraction()).toBe('shrine');
+    expect(player(engine).pendingLocInteraction).toBe('shrine');
+    run(engine, 3);
+    expect(engine.getPendingLocInteraction()).toBeNull();
+  });
+
   it('routes by the object, not by a clicked tile: the approach tile depends on where the player stands', () => {
     const { engine, encounter } = makeEngine();
     player(engine).position = [35, 27];

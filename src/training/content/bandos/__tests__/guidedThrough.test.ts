@@ -1,0 +1,179 @@
+// @vitest-environment node
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ObjTypeLoader } from '../../../../rs/config/objtype/ObjTypeLoader';
+import { REAL_CACHE_TEST_TIMEOUT_MS } from '../../../../test/helpers/real-cache';
+import { setStorageNamespace } from '../../../../util/storage';
+import { type FakeFrame, FakeHost } from '../../../__tests__/fakeHost';
+import { asPlayed } from '../../../__tests__/lessonFixtures';
+import { memoryStorage } from '../../../__tests__/memoryStorage';
+import { engineFor, itemStatsAvailable, loadItemStats, plainEngineFor, saveArena } from '../../../__tests__/testEngine';
+import { TECHS } from '../../../catalog';
+import { TrainingDriver } from '../../../driver';
+import { practicesOpenEnded } from '../../../judge';
+import type { BeatContext, Sample, Tech } from '../../../model';
+import { TrainingSession } from '../../../session';
+import type { TrainingSessionView } from '../../../sessionView';
+import { sectionCycles, variationName, variationsOf, walkTo } from '../../../tech';
+import { GRAARDOR, SHOOT } from '../binding';
+import { APPEARS_ON, lapGuidance } from '../doorAltar';
+
+/**
+ * Every Graardor lesson in Guided, each world, played as a learner who answers each hold with what it
+ * asks and makes no other input: the example's own click, else the marked tile. Following the guidance
+ * is enough: no miss is said and no decision is given up on, through the run's end or, for open-ended
+ * practice, its authored cycles. The door-altar method is also played on to Graardor's death.
+ */
+
+const WITH_ITEM_STATS = itemStatsAvailable();
+let itemStats: ObjTypeLoader | null = null;
+beforeAll(async () => {
+  if (WITH_ITEM_STATS) itemStats = await loadItemStats();
+}, REAL_CACHE_TEST_TIMEOUT_MS);
+let restoreArena = () => {};
+beforeEach(() => {
+  restoreArena = saveArena();
+  vi.stubGlobal('localStorage', memoryStorage());
+  setStorageNamespace('');
+});
+afterEach(() => {
+  restoreArena();
+  vi.unstubAllGlobals();
+});
+
+const LESSONS = TECHS.filter((tech) => tech.situation.encounter === 'bandos');
+
+/**
+ * Guided in world `index` of `lesson`. Open-ended practice is played through its authored cycles unless
+ * `toTheEnd`, which plays on until the fight ends it.
+ */
+async function playGuided(lesson: Tech, index = 0, options: { readonly toTheEnd?: boolean } = {}) {
+  const world = variationsOf(lesson)[index];
+  const host = new FakeHost(engineFor(lesson, itemStats));
+  const session = new TrainingSession<FakeFrame>(lesson, host, 'guided', { pickVariation: () => index });
+  const views: TrainingSessionView[] = [];
+  session.subscribe(() => views.push(session.getSnapshot()));
+  const view = () => session.getSnapshot();
+  const last = world.sections[world.sections.length - 1];
+  const pastAuthored = () =>
+    options.toTheEnd !== true &&
+    practicesOpenEnded(world) &&
+    view().cycle?.sectionId === last.id &&
+    view().cycle!.number > sectionCycles(last);
+  let holds = 0;
+  await host.settle();
+  session.start();
+  for (;;) {
+    host.tickUntil(() => view().phase === 'holding' || view().guided?.state === 'done' || pastAuthored(), 2000);
+    if (view().guided?.state === 'done' || pastAuthored()) return { views, holds, host, view };
+    const hold = view().guided!.hold!;
+    holds += 1;
+    const example = world.sections.find((section) => section.id === hold.sectionId)!.example;
+    for (const step of hold.steps) {
+      if (view().phase !== 'holding' || step.done) continue;
+      // The example's input for this decision; one Guided held later than the example, by its prompt.
+      const authored =
+        example.find((input) => input.beforeOffset === hold.offset && input.decision === step.text) ??
+        example.find((input) => input.decision === step.text);
+      if (authored !== undefined) host.learner(asPlayed(authored.input));
+      const mark = view().stepMarks?.[0];
+      if (view().phase === 'holding' && mark !== undefined) host.learner(walkTo(mark.step));
+    }
+    expect(view().phase, `the hold on ${hold.tick} (${hold.prompt}) was never answered`).not.toBe('holding');
+  }
+}
+
+describe('Guided, answering only what each hold asks', () => {
+  it('covers every Graardor lesson', () => {
+    expect(LESSONS.map((lesson) => lesson.id)).toEqual(
+      expect.arrayContaining([
+        'bandos-door-altar',
+        'bandos-door-altar-lap',
+        'bandos-offtick-prayers',
+        'bandos-run-under',
+        'bandos-sergeants',
+      ]),
+    );
+  });
+
+  for (const lesson of LESSONS) {
+    for (const [index, world] of variationsOf(lesson).entries()) {
+      it.skipIf(!WITH_ITEM_STATS)(
+        `${lesson.id}, ${variationName(world) ?? 'its world'}: plays its authored cycles with no miss`,
+        async () => {
+          const { views, holds } = await playGuided(lesson, index);
+          const notes = views.flatMap((shown) => (shown.note === null ? [] : [shown.note]));
+          expect(notes.filter((note) => note.kind !== 'reminder')).toEqual([]);
+          if (!practicesOpenEnded(lesson)) {
+            expect(views.at(-1)!.guided).toMatchObject({ state: 'done', playedThrough: true });
+          }
+          expect(holds).toBeGreaterThan(0);
+        },
+      );
+    }
+  }
+
+  it.skipIf(!WITH_ITEM_STATS)(
+    "bandos-door-altar: leaves the fight with the sergeants in the learner's hands once Graardor is dead",
+    async () => {
+      const lesson = LESSONS.find((each) => each.id === 'bandos-door-altar')!;
+      const { host, view, views } = await playGuided(lesson, 0, { toTheEnd: true });
+      const notes = views.flatMap((shown) => (shown.note === null ? [] : [shown.note]));
+      expect(notes.filter((note) => note.kind !== 'reminder')).toEqual([]);
+      expect(view()).toMatchObject({ phase: 'live', ending: 'Graardor is dead. The sergeants are still fighting.' });
+      const sergeant = 'bandos-grimspike';
+      // Well past any pause: not set up again, not held, and their own clicks still land.
+      host.elapse(10_000);
+      await host.settle();
+      expect(host.prepares).toBe(1);
+      expect(host.clock).toBe('running');
+      expect(host.input).toBe('allowed');
+      const from = host.engine.currentTick;
+      host.learner({ kind: 'action', action: { type: 'attackTarget', targetId: sergeant } });
+      expect(host.ticks(3)).toBe(3);
+      expect(host.appliedLog.at(-1)).toMatchObject({ beforeTick: from + 1 });
+      expect(host.engine.getState().attackTarget).toBe(sergeant);
+      expect(view()).toMatchObject({ phase: 'live', mode: 'guided', guided: { state: 'done', playedThrough: true } });
+      expect(view().actions.restart).toBe(true);
+    },
+  );
+});
+
+describe("Guided's say on an attack an equip called off", () => {
+  const OCCULT_NECKLACE = 12002;
+
+  /** Run-under's fight to Graardor's appearance, then the shot clicked and the necklace worn on the same tick. */
+  function shotThenEquip(): Sample {
+    const lesson = TECHS.find((each) => each.id === 'bandos-run-under')!;
+    const driver = new TrainingDriver(plainEngineFor(lesson, itemStats));
+    let sample = driver.applySituation(lesson).sample;
+    while (sample.tick < APPEARS_ON) sample = driver.advance()!;
+    const necklace = sample.state.inventory.findIndex((slot) => slot?.id === OCCULT_NECKLACE);
+    driver.apply(SHOOT);
+    driver.apply({
+      kind: 'action',
+      action: { type: 'equipFromInventory', inventoryIndex: necklace, itemId: OCCULT_NECKLACE, slot: 'amulet' },
+    });
+    return driver.advance()!;
+  }
+
+  it.skipIf(!WITH_ITEM_STATS)('still asks for the shot: the target is kept, but the attack is not on', () => {
+    const sample = shotThenEquip();
+    expect(sample.state.attackTarget).toBe(GRAARDOR);
+    expect(sample.attacking).toBe(false);
+    const beat: BeatContext = {
+      sectionId: 'crossing',
+      cycle: 1,
+      offset: 5,
+      sample,
+      input: { beforeOffset: 5, input: SHOOT },
+      resolved: SHOOT,
+      variation: null,
+    };
+    expect(lapGuidance('crossing').applies?.(beat)).toBeUndefined();
+    // While the attack is on, it is already answered.
+    expect(lapGuidance('crossing').applies?.({ ...beat, sample: { ...sample, attacking: true } })).toMatchObject({
+      kind: 'satisfied',
+    });
+  });
+});

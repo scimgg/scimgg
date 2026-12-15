@@ -49,7 +49,49 @@ export type TrainingEngine = Pick<
   | 'getState'
   | 'getLastTickEvents'
   | 'currentTick'
+  | 'getPendingLocInteraction'
+  | 'getLocInteractionTargets'
+  | 'getLocInteractionDestination'
+  | 'acceptsEncounterInput'
+  | 'isAttackInteractionActive'
 >;
+
+/** The engine reads a {@link Sample} is made of. */
+export type SampledEngine = Pick<
+  TrainingEngine,
+  | 'getState'
+  | 'isWalkHeldNextTick'
+  | 'getPendingLocInteraction'
+  | 'getLocInteractionTargets'
+  | 'acceptsEncounterInput'
+  | 'isAttackInteractionActive'
+>;
+
+/**
+ * The committed sample the engine shows now, with its tick's `events` and the ground click still in
+ * force (`walkTarget`), which the engine does not keep: whoever advances it does. Read-only.
+ */
+export function sampleOf(engine: SampledEngine, events: Sample['events'], walkTarget: Tile | null): Sample {
+  const state = engine.getState();
+  return {
+    tick: state.currentTick,
+    state,
+    events,
+    walkHeld: engine.isWalkHeldNextTick(),
+    walkTarget: walkTarget === null ? null : [walkTarget[0], walkTarget[1]],
+    pendingLocInteraction: engine.getPendingLocInteraction(),
+    usableLocInteractions: usableLocInteractions(engine),
+    attacking: state.attackTarget !== null && engine.isAttackInteractionActive(),
+  };
+}
+
+/** The keys of the objects a click would use now: declared by the encounter and accepted by it. */
+function usableLocInteractions(engine: Pick<SampledEngine, 'getLocInteractionTargets' | 'acceptsEncounterInput'>) {
+  return engine
+    .getLocInteractionTargets()
+    .filter(({ key }) => engine.acceptsEncounterInput({ kind: 'locInteraction', key }))
+    .map(({ key }) => key);
+}
 
 const TAKE_ACTIONS: ReadonlySet<string> = new Set(TAKE_ACTION_TYPES);
 const WORLD_CLICKS: ReadonlySet<string> = new Set(WORLD_CLICK_ACTION_TYPES);
@@ -232,29 +274,22 @@ export class TrainingDriver {
   }
 
   private sampleNow(): Sample {
-    const state = this.engine.getState();
-    this.standingOn = [state.playerPosition[0], state.playerPosition[1]];
-    return {
-      tick: state.currentTick,
-      state,
-      events: this.engine.getLastTickEvents(),
-      walkHeld: this.engine.isWalkHeldNextTick(),
-      walkTarget: this.walkTarget === null ? null : [this.walkTarget[0], this.walkTarget[1]],
-    };
+    const sample = sampleOf(this.engine, this.engine.getLastTickEvents(), this.walkTarget);
+    const [x, y] = sample.state.playerPosition;
+    this.standingOn = [x, y];
+    return sample;
   }
 }
 
 /**
  * Applies one take input to the engine as the player's own: a walk is a ground click (attack target
  * dropped), clicking an NPC replaces the walk, each with its Ctrl run override (`ctrl`) set or
- * cleared as the live click handlers do, and a Take walks to the pile as the live Take click does.
- * Returns the new walk target, null when the walk ends, or undefined when the walk is unchanged; the
- * caller owns the target the next advances walk to, as the live click target does.
+ * cleared as the live click handlers do, and a Take walks to the pile, and an object click to the
+ * object, as the live clicks do. Returns the new walk target, null when the walk ends, or undefined
+ * when the walk is unchanged; the caller owns the target the next advances walk to, as the live click
+ * target does. An input it cannot apply throws before anything reaches the engine.
  */
-export function applyTakeInput(
-  engine: Pick<TrainingEngine, 'applyAction' | 'getState'>,
-  input: TakeInput,
-): Tile | null | undefined {
+export function applyTakeInput(engine: TakeInputEngine, input: TakeInput): Tile | null | undefined {
   if (input.kind === 'walk') {
     // A ground click, as the live click handler sends it.
     engine.applyAction({ type: 'ctrlClick', ctrlKey: input.ctrl === true });
@@ -269,6 +304,7 @@ export function applyTakeInput(
   const worldClick = WORLD_CLICKS.has(action.type);
   if (input.ctrl === true && !worldClick)
     throw new Error(`'${action.type}' is not a world click; it cannot carry ctrl`);
+  if (action.type === 'locInteraction') return applyObjectClick(engine, action.key);
   // An NPC click sets the run override as a ground click does. Only `ctrl` ever sets it, so for a take
   // without one this restates the engine's own state.
   if (worldClick) engine.applyAction({ type: 'ctrlClick', ctrlKey: input.ctrl === true });
@@ -281,7 +317,7 @@ export function applyTakeInput(
  * A Take, as `handleTakeGroundItem` sends it: no run override, the walk target on the pile's tile,
  * the attack target dropped (which drops a Take in flight), then the Take itself.
  */
-function applyTake(engine: Pick<TrainingEngine, 'applyAction' | 'getState'>, groundItemId: string): Tile {
+function applyTake(engine: TakeInputEngine, groundItemId: string): Tile {
   const pile = engine.getState().groundItems.find((item) => item.id === groundItemId);
   if (pile === undefined) throw new Error(`no ground item '${groundItemId}' to take`);
   engine.applyAction({ type: 'ctrlClick', ctrlKey: false });
@@ -289,6 +325,30 @@ function applyTake(engine: Pick<TrainingEngine, 'applyAction' | 'getState'>, gro
   engine.applyAction({ type: 'pickupGroundItem', groundItemId });
   return [pile.position[0], pile.position[1]];
 }
+
+/**
+ * An object click, as `handleLocInteraction` sends it: refused whole unless the encounter declares the
+ * object and accepts the click; then no run override, the attack target dropped (which drops an
+ * interaction in flight), then the object. The engine routes the walk to it; the returned tile is
+ * where that walk ends from here, for the walk target, as the live click target has it.
+ */
+function applyObjectClick(engine: TakeInputEngine, key: string): Tile {
+  const destination = engine.getLocInteractionDestination(key);
+  if (destination === null) throw new Error(`no object '${key}' to click in this encounter`);
+  if (!engine.acceptsEncounterInput({ kind: 'locInteraction', key })) {
+    throw new Error(`the encounter does not take a click on object '${key}' now`);
+  }
+  engine.applyAction({ type: 'ctrlClick', ctrlKey: false });
+  engine.applyAction({ type: 'attackTarget', targetId: null });
+  engine.applyAction({ type: 'locInteraction', key });
+  return [destination[0], destination[1]];
+}
+
+/** The engine surface {@link applyTakeInput} reads and writes. */
+export type TakeInputEngine = Pick<
+  TrainingEngine,
+  'applyAction' | 'getState' | 'getLocInteractionDestination' | 'acceptsEncounterInput'
+>;
 
 export interface PerformerContext {
   /** The last committed sample. */
@@ -365,12 +425,16 @@ export function scriptedPerformer(
 /**
  * Why the player could not click the NPC `input` targets on `sample`, as the game's own picker
  * decides it (`isNpcTargetable`, the rule the engine and the UI share): `gone` when it is not in the
- * fight, `dead`, `not-yet` targetable, or `never` targetable. Null when they could, or when `input`
- * is not a click on an NPC.
+ * fight, `dead`, `not-yet` targetable, or `never` targetable. A click on a scenery object is `never`
+ * when the object is not one the encounter declares and takes the click on now
+ * (`Sample.usableLocInteractions`). Null when they could, or when `input` clicks neither.
  */
 export type UnclickableTarget = 'gone' | 'dead' | 'not-yet' | 'never';
 
 export function unclickableTarget(input: TakeInput, sample: Sample): UnclickableTarget | null {
+  if (input.kind === 'action' && input.action.type === 'locInteraction') {
+    return sample.usableLocInteractions.includes(input.action.key) ? null : 'never';
+  }
   if (input.kind !== 'action' || !isWorldClick(input.action)) return null;
   const { targetId } = input.action;
   if (targetId === null) return null;
@@ -395,10 +459,14 @@ export function unclickableText(why: UnclickableTarget, name: string): string {
   }
 }
 
-/** The NPC an input clicks, for a sentence: "that void flare" for a cycle-produced one, else its id. */
+/**
+ * What an input clicks, for a sentence: "that void flare" for a cycle-produced NPC, an NPC's id, or
+ * "that object" for a scenery object.
+ */
 export function clickedName(input: AuthoredInput, owner?: Pick<Tech, 'spawns'>): string {
   if (input.kind === 'spawned') return `that ${owner?.spawns?.[input.target.spawned]?.name ?? input.target.spawned}`;
   if (input.kind === 'action' && isWorldClick(input.action)) return `'${input.action.targetId}'`;
+  if (input.kind === 'action' && input.action.type === 'locInteraction') return 'that object';
   return 'its target';
 }
 

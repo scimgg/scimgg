@@ -1,4 +1,4 @@
-import type { GroundStepMark, GroundStepTile, StepMarksInput } from './stepMarksInput';
+import type { GroundStepMark, GroundStepTile, ObjectStepMark, StepMarksInput } from './stepMarksInput';
 
 /**
  * A step marker is one tile marked as the player's own tile markers are drawn, with a gold pixel
@@ -12,20 +12,24 @@ export const STEP_TILE_FILL_ALPHA = 0.12;
 export const STOOD_TILE_HEX = '#FF0000';
 
 /** Whether a marker shows on displayed tick `tick`: from its tell through its read tick, then gone. */
-export function stepMarkShown(mark: GroundStepMark, tick: number): boolean {
+export function stepMarkShown(mark: GroundStepMark | ObjectStepMark, tick: number): boolean {
   return tick >= mark.tellTick && tick <= mark.readTick;
 }
 
-/** What the displayed tick draws: tile markers in draw order, and the tiles that carry an arrow. */
+/** What the displayed tick draws: tile markers in draw order, and where the arrows stand. */
 export interface StepMarkDrawing {
   readonly tiles: ReadonlyArray<{ readonly tile: GroundStepTile; readonly hex: string; readonly fillAlpha: number }>;
+  /** Step tiles that carry an arrow over their centre. */
   readonly arrows: readonly GroundStepTile[];
+  /** Arrows over an object, each at the centre of its footprint in world coordinates (a tile's centre is `tile + 0.5`). */
+  readonly objectArrows: readonly GroundStepTile[];
 }
 
 /**
  * The markers showing on displayed tick `tick` with the player's true tile `player`: each shown
  * mark's step tile (yellow, faintly filled) with an arrow over it unless the player already stands
  * there, and the tile the learner stood on when it was read (red, unfilled) unless that is the step.
+ * Each shown object mark is an arrow over its footprint's centre and nothing on the floor.
  */
 export function stepMarkDrawing(input: StepMarksInput, tick: number, player: GroundStepTile): StepMarkDrawing {
   const tiles: Array<StepMarkDrawing['tiles'][number]> = [];
@@ -38,7 +42,13 @@ export function stepMarkDrawing(input: StepMarksInput, tick: number, player: Gro
     // Standing on it, the job is done: the tile stays, the arrow goes.
     if (!sameTile(player, step)) arrows.push(step);
   }
-  return { tiles, arrows };
+  const objectArrows: GroundStepTile[] = [];
+  for (const mark of input.objects ?? []) {
+    if (!stepMarkShown(mark, tick)) continue;
+    const { tile, sizeX, sizeY } = mark.footprint;
+    objectArrows.push([tile[0] + sizeX / 2, tile[1] + sizeY / 2]);
+  }
+  return { tiles, arrows, objectArrows };
 }
 
 function sameTile(a: GroundStepTile, b: GroundStepTile): boolean {

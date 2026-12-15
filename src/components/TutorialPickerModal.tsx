@@ -77,6 +77,7 @@ function Choice({
   node,
   topic,
   watch = false,
+  next = false,
   selected = false,
 }: {
   label: string;
@@ -89,6 +90,7 @@ function Choice({
   node?: string;
   topic?: string;
   watch?: boolean;
+  next?: boolean;
   /** The lesson selected in the docked panel (its example plays, or waits for the leave confirm). */
   selected?: boolean;
 }) {
@@ -115,6 +117,7 @@ function Choice({
         {status && <small>{status}</small>}
         {detail && <span>{detail}</span>}
       </span>
+      {next && <span className="tp-next">Next</span>}
       <span className={watch ? 'tp-watch' : 'tp-arrow'} aria-hidden={watch ? undefined : true}>
         {watch ? 'Watch' : <TrainingChevron />}
       </span>
@@ -155,33 +158,30 @@ function matches(query: string, ...words: (string | null | undefined)[]) {
     .every((word) => text.includes(word));
 }
 
-type LessonRowOptions = { node?: string; topic?: string; descriptions: boolean };
+type LessonRowOptions = { node?: string; topic?: string; descriptions: boolean; recommended: boolean; next?: boolean };
 
 /** Browse the lesson index without owning or starting a session. Home's stage query follows only if it also names lessons here. */
 function LessonDirectory({
   course,
-  index,
+  lessons,
   library,
   homeQuery,
-  canCompare,
-  row,
+  row: renderRow,
   onBrowse,
 }: {
   course: TrainingFight;
-  index: ReturnType<typeof trainingIndex>;
+  lessons: readonly TechListing[];
   library: boolean;
   homeQuery: string;
-  canCompare: boolean;
   row: (t: TechListing, options: LessonRowOptions) => ReactNode;
   onBrowse: () => void;
 }) {
+  const index = useMemo(() => trainingIndex(lessons, course.topicOrder), [lessons, course]);
+  const canCompare = lessons.length > 1 && lessons.some((t) => t.about || t.summary);
   const matchesLesson = (query: string, t: TechListing) =>
-    matches(query, t.title, t.about ?? t.summary, t.topic, course.topicLines[t.topic ?? '']);
+    matches(query, t.title, t.about ?? t.summary, t.topic, t.topicLine ?? course.topicLines[t.topic ?? '']);
   const [lessonQuery, setLessonQuery] = useState(() =>
-    library &&
-    homeQuery &&
-    !matches(homeQuery, course.title) &&
-    [...index.path, ...index.fights, ...[...index.topics.values()].flat()].some((t) => matchesLesson(homeQuery, t))
+    library && homeQuery && !matches(homeQuery, course.title) && lessons.some((t) => matchesLesson(homeQuery, t))
       ? homeQuery
       : '',
   );
@@ -189,12 +189,20 @@ function LessonDirectory({
   const [descriptions, setDescriptions] = useState(false);
   const results = useRef<HTMLDivElement>(null);
   const groups = [
-    ...(index.path.length || index.fights.length
-      ? [{ id: 'path', name: index.path.length ? 'Step by step' : 'Whole fight' }]
-      : []),
-    ...Array.from(index.topics.keys(), (t) => ({ id: `topic:${t}`, name: t || 'Other lessons' })),
-  ];
-  const showIndex = library && groups.length > 1;
+    {
+      heading: null,
+      items:
+        index.path.length || index.fights.length
+          ? [{ id: 'path', name: index.path.length ? 'Step by step' : 'Whole fight' }]
+          : [],
+    },
+    { heading: 'Methods', items: index.methods.map((m) => ({ id: `method:${m.key}`, name: m.topic })) },
+    {
+      heading: 'Practice one mechanic',
+      items: Array.from(index.topics.keys(), (t) => ({ id: `topic:${t}`, name: t || 'Other lessons' })),
+    },
+  ].filter((section) => section.items.length);
+  const showIndex = library && (groups.length > 1 || groups[0]?.items.length > 1);
   function updateSearch(text: string) {
     setLessonQuery(text);
     setGroup('all');
@@ -210,12 +218,22 @@ function LessonDirectory({
   const visible = (t: TechListing) => matchesLesson(lessonQuery, t);
   const path = group === 'all' || group === 'path' ? index.path.filter(visible) : [];
   const fights = group === 'all' || group === 'path' ? index.fights.filter(visible) : [];
+  const methods = index.methods.flatMap((method) => {
+    if (group !== 'all' && group !== `method:${method.key}`) return [];
+    const steps = method.steps.filter(visible);
+    return steps.length ? [{ method, steps }] : [];
+  });
   const topics = new Map<string, TechListing[]>();
   for (const [topic, rows] of index.topics) {
     const found = rows.filter(visible);
     if (found.length && (group === 'all' || group === `topic:${topic}`)) topics.set(topic, found);
   }
-  const hasPath = path.length + fights.length > 0;
+  const hasIntro = path.length + fights.length > 0;
+  const hasPaths = hasIntro || methods.length > 0;
+  // A group selection limits the recommendation, but a text search only filters the existing rows.
+  const suggested = group.startsWith('method:') ? methods[0]?.method.next : index.suggested;
+  const row = (t: TechListing, options: Pick<LessonRowOptions, 'node' | 'topic' | 'next'>) =>
+    renderRow(t, { descriptions, recommended: t === suggested || lessons.length === 1, ...options });
   function heading(label: string, first: boolean) {
     return (
       <div className="tp-lesson-head">
@@ -237,25 +255,54 @@ function LessonDirectory({
   const lessonRows = (
     <div
       className="tp-columns"
-      data-paired={(!library && hasPath && topics.size > 0) || undefined}
+      data-paired={(!library && hasPaths && topics.size > 0) || undefined}
       data-compact={!descriptions || undefined}
     >
-      {hasPath && (
+      {hasPaths && (
         <section>
-          {heading(path.length ? 'Learn the fight' : 'Practice the whole fight', true)}
-          <div className="tp-path">
-            {path.map((t) => row(t, { node: String(index.path.indexOf(t) + 1), descriptions }))}
-          </div>
-          {fights.length > 0 && (
-            <div className="tp-destination">
-              {fights.map((t) => row(t, { node: path.length ? 'end' : undefined, descriptions }))}
-            </div>
+          {hasIntro && (
+            <>
+              {heading(path.length ? 'Learn the fight' : 'Practice the whole fight', true)}
+              <div className="tp-path">{path.map((t) => row(t, { node: String(index.path.indexOf(t) + 1) }))}</div>
+              {fights.length > 0 && (
+                <div className="tp-destination">
+                  {fights.map((t) => row(t, { node: path.length ? 'end' : undefined }))}
+                </div>
+              )}
+            </>
           )}
+          {methods.length > 0 && heading('Methods', !hasIntro)}
+          {methods.map(({ method, steps }) => {
+            const numbered = method.steps.length > 1;
+            const started = method.steps.some((t) => t.progress?.attempts);
+            return (
+              <section key={method.key} className="tp-topic" aria-label={method.topic}>
+                {(numbered || descriptions) && (
+                  <div className="tp-topic-head">
+                    <h3>{method.topic}</h3>
+                    {numbered && method.line && <p>{method.line}</p>}
+                  </div>
+                )}
+                {numbered ? (
+                  <div className="tp-path">
+                    {steps.map((t) =>
+                      row(t, {
+                        node: String(method.steps.indexOf(t) + 1),
+                        next: started && t === method.next && t !== suggested,
+                      }),
+                    )}
+                  </div>
+                ) : (
+                  row(steps[0], { topic: descriptions ? undefined : method.topic })
+                )}
+              </section>
+            );
+          })}
         </section>
       )}
       {topics.size > 0 && (
         <section>
-          {heading('Practice one mechanic', !hasPath)}
+          {heading('Practice one mechanic', !hasPaths)}
           {[...topics].map(([topic, rows]) => (
             <section key={topic} className="tp-topic" aria-label={topic || undefined}>
               {descriptions && topic && (
@@ -264,9 +311,7 @@ function LessonDirectory({
                   {rows.length > 1 && course.topicLines[topic] && <p>{course.topicLines[topic]}</p>}
                 </div>
               )}
-              {rows.map((t, i) =>
-                row(t, { topic: !descriptions && topic ? (i === 0 ? topic : '') : undefined, descriptions }),
-              )}
+              {rows.map((t, i) => row(t, { topic: !descriptions && topic ? (i === 0 ? topic : '') : undefined }))}
             </section>
           ))}
         </section>
@@ -280,12 +325,20 @@ function LessonDirectory({
           <button type="button" tabIndex={-1} aria-pressed={group === 'all'} onClick={() => chooseGroup('all')}>
             All lessons
           </button>
-          {groups.map((g, i) => (
-            <Fragment key={g.id}>
-              {g.id.startsWith('topic:') && (i === 0 || groups[i - 1].id === 'path') && <h2>Practice one mechanic</h2>}
-              <button type="button" tabIndex={-1} aria-pressed={group === g.id} onClick={() => chooseGroup(g.id)}>
-                {g.name}
-              </button>
+          {groups.map(({ heading, items }) => (
+            <Fragment key={heading ?? 'path'}>
+              {heading && <h2>{heading}</h2>}
+              {items.map(({ id, name }) => (
+                <button
+                  key={id}
+                  type="button"
+                  tabIndex={-1}
+                  aria-pressed={group === id}
+                  onClick={() => chooseGroup(id)}
+                >
+                  {name}
+                </button>
+              ))}
             </Fragment>
           ))}
         </nav>
@@ -301,17 +354,26 @@ function LessonDirectory({
               onChange={(e) => chooseGroup(e.target.value)}
             >
               <option value="all">All lessons</option>
-              {groups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
+              {groups.map(({ heading, items }) => {
+                const options = items.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ));
+                return heading ? (
+                  <optgroup key={heading} label={heading}>
+                    {options}
+                  </optgroup>
+                ) : (
+                  options
+                );
+              })}
             </select>
           )}
           <SearchField label="Search all lessons" value={lessonQuery} onChange={updateSearch} />
         </div>
         <div className="tp-results" ref={results}>
-          {path.length || fights.length || topics.size ? lessonRows : <p className="tp-empty">No lessons found.</p>}
+          {hasPaths || topics.size ? lessonRows : <p className="tp-empty">No lessons found.</p>}
         </div>
       </div>
     </div>
@@ -340,7 +402,6 @@ function Picker({
   const results = useRef<HTMLDivElement>(null);
   const homePosition = useRef(0);
   const lessons = useMemo(() => course?.lessons() ?? [], [course]);
-  const index = useMemo(() => trainingIndex(lessons, course?.topicOrder), [lessons, course]);
   // Six fights fit the short landscape home. At 21 lessons the mixed stress course's first
   // mechanic no longer fits below its path in the 900px dock; offer the index on every layout.
   const library = course ? lessons.length > 20 : fightList.length > 6;
@@ -417,10 +478,8 @@ function Picker({
     content: ReactNode,
     preview: ReactNode = null;
   if (course) {
-    const { suggested } = index;
     const shown = docked && armed === null ? lessons.find((t) => t.id === selected) : undefined;
-    const row = (t: TechListing, { node, topic, descriptions }: LessonRowOptions) => {
-      const recommended = t === suggested || lessons.length === 1;
+    const row = (t: TechListing, { node, topic, descriptions, recommended, next }: LessonRowOptions) => {
       const watch = recommended && !armed && !shown;
       const start = () => {
         if (docked) {
@@ -435,6 +494,7 @@ function Picker({
             node={node}
             topic={topic}
             watch={watch}
+            next={next && runningTechId !== t.id && shown !== t}
             label={t.title}
             detail={(descriptions || watch || armed === t.id) && t !== shown ? (t.about ?? t.summary) : undefined}
             primary={recommended}
@@ -452,10 +512,9 @@ function Picker({
       <LessonDirectory
         key={course.id}
         course={course}
-        index={index}
+        lessons={lessons}
         library={library}
         homeQuery={fightQuery}
-        canCompare={lessons.length > 1 && lessons.some((t) => t.about || t.summary)}
         onBrowse={() => setArmed(null)}
         row={row}
       />

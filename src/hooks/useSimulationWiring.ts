@@ -81,6 +81,7 @@ import { useBackgroundSuspended } from './useBackgroundSuspended';
 import { type FightStartCountdownDescriptor, useFightStartCountdown } from './useFightStartCountdown';
 import { type UseReplayReturn, useReplay } from './useReplay';
 import { useSentInputPreview, useSentInputPreviewRef } from './useSentInputPreview';
+import { usableLocDestination } from './useViewportInteraction';
 
 /** The actions a player makes themselves, which a training gate judges as such. */
 const PLAYER_ACTIONS: ReadonlySet<string> = new Set(TAKE_ACTION_TYPES);
@@ -2409,13 +2410,22 @@ export function useSimulationWiring({
         return null;
     }
     if (policy.applied === undefined) return dispatch;
-    // Heard as it reaches the engine (after input lag), before the effect and any step it takes.
+    // Heard as it reaches the engine (after input lag), before the effect and any step it takes; not
+    // when it no longer applies there (its effect then does nothing), so it is never recorded.
     return (apply) =>
       dispatch(() => {
-        policy.applied?.(decided, engineRef.current.currentTick + 1);
+        if (stillApplies(decided)) policy.applied?.(decided, engineRef.current.currentTick + 1);
         apply();
       });
   };
+  /**
+   * Whether an admitted intent still applies as it reaches the engine. Only an object click can stop
+   * applying meanwhile, and its effect rechecks the same (`usableLocDestination`) and does nothing.
+   */
+  const stillApplies = (intent: LearnerIntent): boolean =>
+    intent.kind !== 'action' ||
+    intent.action.type !== 'locInteraction' ||
+    usableLocDestination(engineRef.current, intent.action.key) !== null;
   const act = (action: TakeAction) => (): LearnerIntent => ({ kind: 'action', action });
 
   const handlePrayerChange = (prayer: PrayerType | null) => {

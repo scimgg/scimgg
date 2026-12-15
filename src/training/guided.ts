@@ -776,6 +776,8 @@ function family(input: LearnerIntent): string {
     case 'attackTarget':
     case 'npcInteraction':
       return 'target';
+    case 'locInteraction':
+      return 'object';
     default:
       return input.action.type;
   }
@@ -787,10 +789,13 @@ const SAME_FAMILY_LEAD: Readonly<Record<string, string>> = {
   item: 'Not that item.',
   spell: 'Not that spell.',
   target: 'Not that target.',
+  object: 'You clicked a different object.',
 };
 
 function wrongLead(expected: TakeInput, intent: LearnerIntent): string {
   const kind = family(intent);
+  // Walking next to an object does not use it, and the fight tells the two apart.
+  if (kind === 'walk' && family(expected) === 'object') return 'You clicked the ground.';
   if (kind !== family(expected) || kind === 'other') return 'That is not part of this beat.';
   return SAME_FAMILY_LEAD[kind] ?? 'Not that.';
 }

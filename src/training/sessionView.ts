@@ -47,6 +47,11 @@ export interface TrainingSessionView {
    */
   readonly stepMarks: readonly StepMarkView[] | null;
   /**
+   * The object markers to draw: the same markers as {@link stepMarks}, under the same toggles and on
+   * the same tells, for a decision that is a click on a scenery object rather than a ground click.
+   */
+  readonly objectMarks: readonly ObjectMarkView[] | null;
+  /**
    * The latest slip in the learner's open cycle of a live Drill, the first included, said as it
    * happens: a hazard firing, an outcome failing or a checkpoint missed, whether or not it decided
    * the cycle. A new object only when a new slip is observed (the strip can key on it); null when the
@@ -121,9 +126,19 @@ export interface TrainingSessionView {
   readonly guided: GuidedView | null;
   /**
    * The example no longer matches the learner's world (Drill, Guided, and the frame shown in Review),
-   * so the ghost and the pointer show nothing until it does again; null while it matches.
+   * so the ghost and the pointer show nothing until it does again, or the ghost plays it only as a
+   * reference (`OutOfSyncView.reference`); null while it matches.
    */
   readonly outOfSync: OutOfSyncView | null;
+  /**
+   * Why the ghost plays the example only (a reference's reason), for the rail of a live Drill or
+   * Guided run with the ghost on: set only on a tick the rail's line is free of everything before it
+   * (`railNote`: a miss, a skip, a note; a hold replaces the rail), on while the reference lasts and
+   * after it for the rest of its reading time in ticks shown. A reference that ends before its turn
+   * is never said. Null otherwise. The session always sets it; optional only so hand-built views
+   * compile.
+   */
+  readonly referenceNote?: string | null;
   /**
    * The drill's unit in progress counts as assisted, as it will be stored: the ghost was on in it, or is
    * on while its result can still change. Before a run, whether the ghost is on. Shown, never stored.
@@ -412,6 +427,9 @@ export function missWords(slip: Pick<SlipView, 'reason' | 'tip'>): string {
   return [MISS_LEAD, slip.reason, ...(slip.tip ? [slip.tip] : [])].join(' ');
 }
 
+/** The lead a reference's reason is said under (`referenceNote`, `OutOfSyncView.reference`): the ghost is not hidden. */
+export const REFERENCE_LEAD = 'Example only.';
+
 /** A missed required check and the Tech that practices its mechanic on its own. */
 export interface PracticeRef {
   /** The check's name, as the receipt's `evidence` and `slips` name it. */
@@ -528,6 +546,12 @@ export interface GuidedView {
    * session always sets it; optional only so hand-built views compile.
    */
   readonly playedThrough?: boolean;
+  /**
+   * Played through to an ending the fight goes on after (`EndsWhen.fightGoesOn`): the fight is the
+   * learner's, still running, and `ending` says so, until it ends too or is set up again. Optional
+   * only so hand-built views compile.
+   */
+  readonly handedOver?: boolean;
 }
 
 /**
@@ -602,6 +626,11 @@ export interface HoldView {
 export interface OutOfSyncView {
   /** One line, in player terms. */
   readonly reason: string;
+  /**
+   * The ghost still plays the example, as a reference only (`ExampleMatch` `reference`): nothing of it
+   * is hidden, but nothing is coached from it. Absent: the example is hidden.
+   */
+  readonly reference?: true;
 }
 
 export interface CycleView {
@@ -681,6 +710,7 @@ export function fakeTrainingView(overrides: Partial<TrainingSessionView> = {}): 
     ending: null,
     preview: false,
     stepMarks: null,
+    objectMarks: null,
     slip: null,
     missed: null,
     verdictWaitMs: null,
@@ -713,6 +743,11 @@ export function fakeTrainingView(overrides: Partial<TrainingSessionView> = {}): 
 /** One row of the Tech picker. */
 export interface TechListing {
   readonly id: string;
+  /**
+   * Its exact encounter kind (`Situation.encounter`), not the base fight: a contract's method is
+   * another path than the base fight's method of the same topic.
+   */
+  readonly encounter: string;
   readonly title: string;
   /** The first section's one-line summary. */
   readonly summary: string | null;
@@ -723,6 +758,8 @@ export interface TechListing {
   readonly purpose: TechPurpose | null;
   /** The mechanic or style it is about, one short label; null when it names none. */
   readonly topic: string | null;
+  /** Its encounter binding's line for `topic` (`Situation.trainingMenu.topics`); null when there is none. */
+  readonly topicLine: string | null;
   /** One line: what the learner can do after it. */
   readonly about: string | null;
   /** The id of the Tech it adds to: a path to show, never a lock. */
@@ -736,12 +773,14 @@ export function listTechs(techs: readonly Tech[], encounterKind: string): readon
   return deepFreeze(
     forKind.map((tech) => ({
       id: tech.id,
+      encounter: tech.situation.encounter,
       title: tech.title,
       summary: tech.sections[0].summary ?? null,
       unit: judgedUnit(tech),
       progress: progress.get(tech.id) ?? null,
       purpose: tech.purpose ?? null,
       topic: tech.topic ?? null,
+      topicLine: (tech.topic && tech.situation.trainingMenu?.topics[tech.topic]) || null,
       about: tech.about ?? null,
       buildsOn: tech.buildsOn ?? null,
     })),
@@ -785,4 +824,18 @@ export interface StepMarkView {
   readonly step: Tile;
   /** Review only: the tile the learner stood on at the read tick; null everywhere else. */
   readonly stood: Tile | null;
+}
+
+/**
+ * One tell's marker on a scenery object the decision asks the learner to click, in the tick space of
+ * the run it was seen in. Named by the encounter's key for it (`EncounterLocInteractionTarget.key`);
+ * the presenter finds the object's footprint. Nothing is recorded of where the learner stood.
+ */
+export interface ObjectMarkView {
+  /** Unique within the session, among step and object marks alike. */
+  readonly id: string;
+  readonly tellTick: number;
+  /** The tick the click lands on: the tick after the tell. */
+  readonly readTick: number;
+  readonly object: string;
 }

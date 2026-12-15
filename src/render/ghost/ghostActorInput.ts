@@ -38,6 +38,8 @@ export interface GhostActorInput {
   readonly appearance?: PlayerAppearance;
   /** Tiles to mark as the ghost's upcoming steps. */
   readonly footprints?: readonly GhostTile[];
+  /** False draws no click crosses for the frames' `clicks`: a body shown for reference, not to copy. */
+  readonly clickCrosses?: false;
   /**
    * What the ghost says over its head, like an actor's overhead chat, in the frames' ticks: the line
    * `speechLineAt` picks for the displayed ghost tick (the one that picks the frame). Presentation

@@ -6,7 +6,7 @@ import {
 } from '../render/ghost/ghostActorInput';
 import type { SpeechLine } from '../render/overlay/overheadSpeech';
 import type { ActorFrame } from '../training/performance';
-import { type ExampleTrack, upcomingFootprints } from '../training/track';
+import { type ExampleTrack, exampleOver, upcomingFootprints } from '../training/track';
 import { promptSpeech } from './trainingSpeech';
 
 /**
@@ -14,6 +14,8 @@ import { promptSpeech } from './trainingSpeech';
  * "Ghost on · not recorded", "the ghost is hidden"). "Example" names what it plays, not the figure.
  */
 export const GHOST_LABEL = 'Ghost';
+/** The ghost's name while it plays the example as a reference only (`ExampleTrack.reference`). */
+export const GHOST_REFERENCE_LABEL = 'Ghost: example only';
 /** How translucent the ghost is drawn. */
 export const GHOST_OPACITY = 0.5;
 
@@ -62,9 +64,13 @@ export function ghostFrame(frame: ActorFrame): GhostFrame {
  * - `tickOffset`: the alignment's, so the ghost is on the example's tick for whatever tick the scene
  *   presents (the live fight's, or Review's frame).
  * - `visible`: the track wants the ghost (the toggle is on in a drill, Guided or Review; never in Watch,
- *   where the learner's own character is the demonstrator) and the example still matches.
- * - `footprints`: the example's next steps after the displayed tick.
- * - `speech`: the decision prompts (`promptSpeech`); none while the ghost is hidden.
+ *   where the learner's own character is the demonstrator), the example still matches or is shown as
+ *   a reference, and it has a frame left for the shown tick (`exampleOver`): a ghost is never held on
+ *   the last one.
+ * - `footprints`: the example's next steps after the displayed tick; only while it matches.
+ * - `speech`: the decision prompts (`promptSpeech`); only while it matches and is drawn.
+ * - `label`: {@link GHOST_LABEL}, or {@link GHOST_REFERENCE_LABEL} for a reference.
+ * - `clickCrosses`: false for a reference, drawn as its body alone.
  */
 export class GhostInputSource {
   private last: GhostActorInput | null = null;
@@ -77,17 +83,24 @@ export class GhostInputSource {
       this.last = null;
       return null;
     }
-    const visible = track.ghost && track.comparable;
+    // Drawn and coached from are apart: a reference is drawn, but nothing is coached from it.
+    const drawn = track.comparable || track.reference === true;
+    const visible = track.ghost && drawn && !(tick !== null && exampleOver(track, tick));
+    const coached = visible && track.comparable;
     const identity = `${this.scope}:${track.attempt}`;
     const tickOffset = track.alignment.exampleTick - track.alignment.learnerTick;
-    const footprints = visible && tick !== null ? upcomingFootprints(track, tick) : NO_FOOTPRINTS;
-    const speech = visible ? promptSpeech(track.cues) : NO_SPEECH;
+    const footprints = coached && tick !== null ? upcomingFootprints(track, tick) : NO_FOOTPRINTS;
+    const speech = coached ? promptSpeech(track.cues) : NO_SPEECH;
+    const reference = visible && !track.comparable;
+    const label = reference ? GHOST_REFERENCE_LABEL : GHOST_LABEL;
     const last = this.last;
     if (
       last !== null &&
       last.identity === identity &&
       last.tickOffset === tickOffset &&
       last.visible === visible &&
+      last.label === label &&
+      (last.clickCrosses === false) === reference &&
       last.speech === speech &&
       sameTiles(last.footprints ?? NO_FOOTPRINTS, footprints)
     ) {
@@ -99,9 +112,11 @@ export class GhostInputSource {
       tickOffset,
       visible,
       opacity: GHOST_OPACITY,
-      label: GHOST_LABEL,
+      label,
       footprints: footprints.length === 0 ? NO_FOOTPRINTS : footprints,
       speech,
+      // A reference is the body alone: nothing in it is there to copy.
+      ...(reference ? { clickCrosses: false as const } : {}),
     });
     return this.last;
   }

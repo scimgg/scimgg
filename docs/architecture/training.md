@@ -122,6 +122,12 @@ A sample's state carries both `playerPreviousPosition` and `playerPosition`, bec
 read the player before the tick's movement: an impact on tick `I` reads the tile that sample
 `I - 1` shows.
 
+Beside the state, a sample carries what the engine knows of the player's clicks and nothing
+else holds: `walkHeld`, `walkTarget` (the ground click still in force, kept by whoever advances
+the engine), `pendingLocInteraction` (the object clicked and not yet used, by key) and
+`usableLocInteractions` (the objects a click would use now). The driver and the app build it the
+same way (`sampleOf` in `driver.ts`).
+
 ### Situation and baseline
 
 **What.** A `Situation` is the encounter kind, the encounter's constructor `options`, a `Baseline`,
@@ -184,7 +190,8 @@ uses an entry ([Known limits](#known-limits)).
 ### The example take and decisions
 
 **What.** A `Take` is the ordered inputs for each section, relative to the cycle's start. An input
-is a ground click or one of the player's own actions (`TAKE_ACTION_TYPES`); debug, reset and
+is a ground click or one of the player's own actions (`TAKE_ACTION_TYPES`, a click on a scenery
+object among them); debug, reset and
 encounter commands are not takeable, since a take must be something the player could do. An input
 wrapped in `decision(prompt, ...)` is a decision. A repeated section has one example, played in
 every cycle of it.
@@ -207,15 +214,32 @@ Guided's holds and certification are all derived from it, so they cannot disagre
   produced (`clickSpawned`, `SpawnedTarget`), by a `SpawnKind` the binding declares. Each consumer
   resolves it against its own run (`resolveInput`). Where the learner's cycle has not produced it,
   Guided says so and does not hold.
+- **Scenery objects.** A click on an object the encounter declares (`clickObject(key)`, the
+  `locInteraction` action) is its own input, not a ground click: the engine walks the player to
+  the object and uses it on arrival, and a ground click to the same tile uses nothing. Each
+  consumer applies it as the viewport's object click does (`applyTakeInput`), and refuses it
+  before anything reaches the engine when the encounter does not declare or accept it. It never
+  carries Ctrl.
 - **Clickable on the tell.** A scripted click bypasses the game's click picker, so certification
-  requires every decision's target to be clickable on its tell sample (`unclickableTarget`). In
-  the learner's own fight Guided declines a hold whose target cannot be clicked, and says so.
+  requires every decision's target to be clickable on its tell sample (`unclickableTarget`): an
+  NPC by the engine's targetable rule, an object by `Sample.usableLocInteractions`. In the
+  learner's own fight Guided declines a hold whose target cannot be clicked, and says so.
 - **The example beside the learner.** The session exposes a read-only `ExampleTrack` (`track.ts`)
   outside the tick-rate view, for consumers that sample every animation frame. Its alignment
   starts at the seek boundary and re-anchors at each cycle start onto the example's same cycle. A
   binding may declare when the example stops matching the learner's world (`Comparability`); the
   track is then not comparable, with a one-line reason, and nothing of it is drawn until a cycle
-  start the binding accepts. Comparability never decides a Guided hold.
+  start the binding accepts. A binding may instead match per sample (`Comparability.matchAt`):
+  asked on every live Drill and Guided sample, hidden or not, it answers `aligned`, `at` (a named
+  moment of an example cycle, resolved on the example's own cycle starts), `hidden` or `reference`
+  (drawn, but not coached from: see the ghost presenter below), for that
+  sample alone, so the ghost returns on the first sample the fight is back in a state the example
+  shows. Under it the alignment carries `through`, the frame before the example's next cycle, so
+  neither the ghost nor its footprints run on into a part of the example the learner has not
+  reached; a moment with no frame hides the ghost with `NO_EXAMPLE_MOMENT`. An unchanged effective
+  alignment keeps the track's identity. Each Review frame keeps the alignment and reason it was
+  shown with live. Comparability never decides a Guided hold, a marker or the judge, and Watch
+  never asks it.
 
 A Tech may also list `places`, the method's static tiles, and mark some as `cuePlaces`: tiles a
 hazard is on at the moment to act. They are never timed hints.
@@ -338,6 +362,11 @@ Clicks on NPCs of one spawn kind, with the same action and modifier, are one set
 in either order (`respond` in `guided.ts`). A lesson whose point is the order judges it in its
 goal.
 
+An object click is held exactly: only a click on that object answers it. A ground click, even
+onto the tile the object is used from, is refused as not using it, and a click on another object
+as the wrong object, each with a line that says so. An object the learner's fight does not let
+them click on the tell is not held ([Clickable on the tell](#the-example-take-and-decisions)).
+
 ### Tips
 
 **What.** A `Tip` is a rule of thumb for one mechanic: one short line (`tipTextProblem`) and the
@@ -396,6 +425,21 @@ A binding lists its topics in the fight's teaching order, with one line each
 (`Situation.trainingMenu.topics`); `topicOrder` in `sessionView.ts` gives that order to a chooser.
 A lesson with purpose `fight` is the one kind that does not start again by itself
 ([Endings](#endings)).
+
+**Paths.** An encounter has at most one introductory path: its `learn` Techs, in `buildsOn` order.
+Each method is a path of its own: the `method` Techs of one exact encounter kind (a contract is
+another kind than its base fight) and one `topic`, which is the method's name. Its steps follow
+`buildsOn`, so a method is built up step by step with no other field, registry or stored state; a
+one-lesson method is valid. A drill that shares a method's topic is not one of its steps.
+`buildsOn` across groups stays a link only: a method's first step may build on a step of the
+introductory path or of another method without joining its numbering. A path never locks, gates
+or completes anything, and a step's progress is its own Tech's (keyed by id and `goalVersion`).
+
+`tech()` refuses a method without a topic, or whose binding gives its topic no line. The catalog
+test (`validateCatalog`) refuses, for each method, more than one first step (a step building on
+no step of the method), none, and two steps building on one step. Each error names the method,
+its Tech ids and the fix. Outside a method a Tech may have several that build on it: a step of
+Yama's path and a Shadow Crash drill both build on `yama-mage-crash`.
 
 **Practice offers.** A required check may name the lesson that practices its mechanic alone
 (`practicedIn`). A miss's receipt then lists that lesson (`ResultReceipt.practice`, titled by
@@ -499,6 +543,14 @@ Nothing the framework says while the fight runs changes faster than it can be re
   is still being read waits its turn and then has its own full time. It is dropped if its turn has
   not come within `NOTE_WAIT_TICKS`. The session has two channels: the note between decisions
   (`NoteView`) and a Drill's miss. A note is never shown during a hold.
+- The rail has one line between decisions, first claim first (`railNote` in `stripModel.ts`): a
+  Drill's miss, nothing else under an ending that rests, why Guided skipped a decision, the note,
+  and last why the ghost is the example only (`referenceNote`). That last is timed by the session
+  against this order rather than by a channel of its own: it is read only on ticks the line is
+  free in a live fight (never in a hold), stays while its reference lasts, and after it for the
+  rest of its reading time counted in ticks shown. If its reference ends before it got the line,
+  or something takes the line after its reference ended, it is not said. Turning the ghost on
+  during a reference says it at once; turning it off drops it.
 - A line over a figure's head has a shorter time, its words' alone (`spokenTicks`), since the
   learner is already looking there. The fight is never slowed for one: `spokenLines` in
   `pointer.ts` says a decision's line only if it can stay up for that time from its tell. When two
@@ -513,6 +565,16 @@ Nothing the framework says while the fight runs changes faster than it can be re
 - **A whole fight** (`purpose: 'fight'`) does not start again by itself. When it ends, in a Drill
   or in Guided, it rests on its ending with the clock held and input blocked until the learner
   restarts (`awaitsRestart`, `holdAtEnd`).
+- **A fight that goes on** after its `endsWhen` fact (`fightGoesOn`, with an `ending` that says so:
+  "Graardor is dead. The sergeants are still fighting.") stays the learner's in Guided: played
+  through to the fact, the run is judged no further, but the fight keeps running with their input
+  until they restart, change mode or exit (`GuidedView.handedOver`). A note said before the handoff
+  is still read out and gives way; the strip shows the ending only while the fight it describes
+  runs, and once that fight ends too (won or lost) the session withdraws it, leaving it in the
+  results. `tech()` refuses `fightGoesOn` on a whole fight, which rests on its ending. A Drill
+  still repeats after its verdict. Any other Guided run played through is set up again after a
+  short pause and waits on its ready state, its ending in the results only: the pause is too short
+  to read it.
 - **An early end** (a start that never came, the fight's end, nothing judged) is reported as
   `JudgeResult.endedEarly`. A miss is never an early end by itself.
 - **Leaving** (`exit`) goes through `host.leave`, which restores the player's own setup and starts
@@ -564,9 +626,15 @@ simulator's tours and one row per trained base encounter. `trainingFights` in
 encounter registry's order, and is the one owner of which fight a Tech belongs to. Lesson rows
 read current progress when a fight's page opens (`listTechs`).
 
-- A fight's page is built by `trainingIndex`: the `learn` path in `buildsOn` order, the whole
-  fight, and the other lessons grouped by topic in the binding's order. It suggests the first
-  step of the path not yet attempted, then the whole fight. Any lesson can be chosen.
+- A fight's page is built by `trainingIndex`: the introductory `learn` path in `buildsOn` order,
+  the whole fight, each method (`MethodPath`: its steps in `buildsOn` order, its binding line and
+  its `next` step not yet attempted) in the binding's topic order, and the drills and Techs
+  without a purpose grouped by topic in the binding's order. A method of more than one step is
+  numbered like the path; a one-lesson method is not.
+- It suggests one lesson: the path's first step not yet attempted, else the whole fight; on a page
+  with neither, the next step of a method already started, else the first method with a step not
+  yet attempted. Attempts count, not successes. Any lesson can be chosen, every step of a method
+  among them.
 - Choosing a lesson starts Watch. Guided and Drill are then on the rail.
 - Past a threshold of fights, or of lessons on one fight, the chooser adds search and an index
   (`library` in `TutorialPickerModal`).
@@ -587,7 +655,7 @@ input, picking, audio, the camera or a recording.
 | **Rail** | The lesson's title, mode switch, prompt, rhythm of the current cycle, notes and misses | `TrainingSessionView` through `stripModel.ts` | `components/TrainingStrip.tsx`, `CycleBar.tsx`, `Transport.tsx` |
 | **Results** | One settled receipt: reason, tip, report, practice offers | `ResultReceipt` | `components/Results.tsx` |
 | **Marked tiles** | The Tech's static `places`; cue places in another color | `lessonPlaceMarkers` in `useTraining.ts` | The player's tile-marker renderer |
-| **Step markers** | One marked tile with an arrow over it, at a ground-click decision | `TrainingSessionView.stepMarks` through `src/hooks/trainingStepMarks.ts` | `src/render/ghost/stepMarks.ts`, `stepArrow.ts` |
+| **Step markers** | One marked tile with an arrow over it, at a ground-click decision; at a click on a scenery object, the arrow alone over the object | `TrainingSessionView.stepMarks` and `objectMarks` through `src/hooks/trainingStepMarks.ts` | `src/render/ghost/stepMarks.ts`, `stepArrow.ts` |
 | **Pointer** | The demonstration's visible mouse, in Watch and the preview | `pointerCues` in `pointer.ts`, resolved on screen by `src/hooks/trainingPointer.ts` | `components/TrainingPointer.tsx`, `pointerModel.ts` |
 | **Ghost** | The example as a translucent second player beside the learner | `ExampleTrack` through `src/hooks/trainingGhost.ts` | `src/render/ghost/GhostActor.ts` |
 | **Overhead lines** | A decision's line over the example's figure; a state label over the learner | `spokenLines` through `src/hooks/trainingSpeech.ts` | The overhead speech overlay |
@@ -601,12 +669,27 @@ input, picking, audio, the camera or a recording.
   on the held tell while Guided holds. A mark shows from its tell tick through its read tick
   (`stepMarkShown`). Review adds an outline on the tile the learner stood on at the read tick. In
   a Drill they are a separate toggle (`drillStepMarkers`) that makes the unit assisted.
+- **Object markers** (`objectMarks`) are the step markers of a decision that clicks a scenery
+  object (`locInteraction`): the same toggles, modes and tells, and the same arrow, standing over
+  the centre of the object's footprint. They have no floor tile and no Review outline, and show
+  from the tell through the tick the click lands (`readTick` is `tellTick + 1`). The session names
+  the object by its key; the adapter finds its footprint in the encounter's declared objects
+  (`EncounterDescriptor.locInteractions`) and draws nothing for a key the encounter does not declare.
 - **The pointer** names a semantic target for each input (`PointerTarget`), resolved to a point on
-  screen every frame. It illustrates and never clicks.
+  screen every frame. It illustrates and never clicks. A click on a scenery object is
+  `{ kind: 'object', key }`, resolved to the centre of the object's own footprint, not the tile it
+  is used from; an object the displayed encounter does not declare has no point.
 - **The ghost** is one presentation-only actor slot (`GhostActorInput`), described from the
   renderer's side in [Rendering](rendering.md). It is drawn when its toggle is on in a Drill, in
   Guided or in Review, and never in Watch, where the learner's own character is the demonstrator.
-  It hides while the example is not comparable.
+  It hides while the example is not comparable, and once the shown tick is past its last frame or
+  the alignment's `through` (`exampleOver`): it is never left standing on a last frame. A per-sample
+  `reference` (`ExampleTrack.reference`) is the exception to the first: the body goes on playing the
+  example on its ordinary alignment, labeled `Ghost: example only`, as its body alone (no lines,
+  footprints or click crosses: `GhostActorInput.clickCrosses`). The rail says why under "Example
+  only." (`referenceNote`, timed by the session as a note is, behind a miss, a note or a hold),
+  and so does the Visual aids page (`syncNote`). Review keeps each frame's presentation
+  (matching, reference or hidden) as it was shown live.
 - **Overhead lines.** The ghost says each decision's line; in Watch and its preview the
   demonstrator says the same lines. The learner's own character says one thing,
   `GUIDED_PAUSE_SPEECH`, while Guided holds. None of it is a chat entry.
@@ -733,7 +816,6 @@ what each kind of change touches.
 - **The rhythm bar shows the picked world.** It draws its decision cells from the picked world's
   example (`CycleView.beats`), so where worlds mark decisions on different offsets the bar can
   show which world was picked before the fight does.
-- **Yama is the only encounter with shipped lessons.**
 
 ## File map
 
@@ -742,9 +824,9 @@ what each kind of change touches.
 | File | Holds |
 |---|---|
 | `model.ts` | Every type of the Tech model |
-| `tech.ts` | `tech()` validation, the author helpers (`beforeOffset`, `decision`, `walkTo`, `protect`, `clickSpawned`, checkpoint helpers), variations |
+| `tech.ts` | `tech()` validation, the author helpers (`beforeOffset`, `decision`, `walkTo`, `protect`, `clickSpawned`, `clickObject`, checkpoint helpers), variations |
 | `catalog.ts` | Discovery by glob, `validateCatalog`, `MAX_TECH_TICKS` |
-| `driver.ts` | `TrainingDriver` (baseline and seek), performers, `runAttempt`, input resolution |
+| `driver.ts` | `TrainingDriver` (baseline and seek), `sampleOf`, `applyTakeInput`, performers, `runAttempt`, input resolution |
 | `judge.ts` | `TechJudge`, cycle reports, open-ended practice |
 | `performance.ts` | The pre-roll, `ActorFrame`, `PerformanceCache` |
 | `session.ts` | `TrainingSession`: the modes, timers, receipts |

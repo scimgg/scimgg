@@ -692,6 +692,45 @@ describe('useSimulationWiring interface click input', () => {
     );
   });
 
+  it('tells a listening gate of an object click as it arrives only while the object is still usable', () => {
+    params = { ...params, inputLagMs: 200 };
+    const { result, engine } = mount();
+    for (let tick = 1; tick <= 3; tick++) advanceFrame(tick * 600);
+    const heard: unknown[] = [];
+    act(() =>
+      result.current.training.setLearnerInput({ decide: () => 'pass', applied: (intent) => heard.push(intent) }),
+    );
+    let usable = true;
+    vi.spyOn(engine, 'getLocInteractionDestination').mockImplementation(() => (usable ? [5, 5] : null));
+    const accepts = engine.acceptsEncounterInput.bind(engine);
+    vi.spyOn(engine, 'acceptsEncounterInput').mockImplementation(
+      (input) => input.kind === 'locInteraction' || accepts(input),
+    );
+    const altar = { kind: 'action', action: { type: 'locInteraction', key: 'altar' } } as const;
+    const send = () => {
+      const effect = vi.fn();
+      result.current.admitLearnerIntent(() => altar)!(effect);
+      return effect;
+    };
+
+    // Clicked while usable; no longer usable when it lands: its effect runs (and drops it), unheard.
+    advanceFrame(3 * 600 + 500);
+    const gone = send();
+    usable = false;
+    for (let tick = 4; tick <= 6; tick++) advanceFrame(tick * 600);
+    expect(gone).toHaveBeenCalledOnce();
+    expect(heard).toEqual([]);
+
+    // Still usable when it lands: heard, before its effect.
+    usable = true;
+    const order: string[] = [];
+    act(() => result.current.training.setLearnerInput({ decide: () => 'pass', applied: () => order.push('heard') }));
+    const kept = send();
+    kept.mockImplementation(() => order.push('applied'));
+    for (let tick = 7; tick <= 9; tick++) advanceFrame(tick * 600);
+    expect(order).toEqual(['heard', 'applied']);
+  });
+
   it('keeps a press at its cycle at once, and records it on the press while the click waits out the lag', () => {
     params = { ...params, inputLagMs: 200 };
     const { result } = mount();

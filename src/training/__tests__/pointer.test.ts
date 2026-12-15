@@ -194,5 +194,10 @@ describe('pointer cues', () => {
     });
     expect(pointerTarget(action({ type: 'attackTarget', targetId: null }), before)).toMatchObject({ kind: 'none' });
     expect(pointerTarget(walkTo([3, 4]), before)).toEqual({ kind: 'tile', tile: [3, 4] });
+    // A scenery object is named by its key; the presenter finds it in the displayed encounter.
+    expect(pointerTarget(action({ type: 'locInteraction', key: 'shrine' }), before)).toEqual({
+      kind: 'object',
+      key: 'shrine',
+    });
   });
 });

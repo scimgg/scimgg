@@ -3,13 +3,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEmptyInventory } from '../../types/inventory';
 import { setStorageNamespace } from '../../util/storage';
-import { createAuthoring, takeSnippet } from '../authoring';
+import { createAuthoring, inputSource, takeSnippet } from '../authoring';
 import { exampleTake } from '../driver';
 import type { Take, TakeInput, Tech, TickInput } from '../model';
 import { performTake } from '../performance';
 import { loadTechProgress } from '../progress';
 import { TrainingSession } from '../session';
-import { beforeOffset, beforeTick, onTile, protect, techVariation, walkTo } from '../tech';
+import { beforeOffset, beforeTick, clickObject, onTile, protect, techVariation, walkTo } from '../tech';
 import { type FakeFrame, FakeHost } from './fakeHost';
 import { AWAY, clickMarkers, lobbyTech, open, prayerSwitch, SPOT, twoWays, waveLane } from './sessionFixtures';
 import { engineFor, saveArena } from './testEngine';
@@ -489,5 +489,11 @@ describe('authoring by playing: what the author did', () => {
     await host.settle();
     expect(view()).toMatchObject({ phase: 'ready', authoring: null });
     expect(host.input).toBe('blocked');
+  });
+});
+
+describe('a recorded object click as source', () => {
+  it('is written with its helper', () => {
+    expect(inputSource(clickObject('altar'))).toBe("clickObject('altar')");
   });
 });

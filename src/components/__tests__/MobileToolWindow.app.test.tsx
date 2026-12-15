@@ -51,6 +51,15 @@ async function mountMobile(
 }
 
 describe('MobileToolWindow in the app', () => {
+  it('opens the current course from the Training shortcut with Tools closed', async () => {
+    await mountMobile(0);
+    const shortcut = document.querySelector('.osm-tools__training') ?? expect.fail('Missing Training shortcut');
+    expect(shortcut).toHaveAccessibleName('Training');
+    fireEvent.click(shortcut);
+    expect(screen.getByRole('heading', { name: 'Yama training' })).toBeInTheDocument();
+    expect(document.querySelector('.osm-tools__window')).toHaveAttribute('hidden');
+  }, 30_000);
+
   it.each([false, true])('keeps every tab in the aligned left slot with left panels %s', async (left) => {
     vi.stubGlobal('innerWidth', 844);
     vi.stubGlobal('innerHeight', 390);
