@@ -10,7 +10,7 @@ A Tech teaches one skill inside the real fight. It is a `tech({...})` default ex
 command id. Its take (the `example` inputs) is the only demonstration you write. Watch, Guided,
 the ghost, the pointer, the drill's Review and CI all derive from it.
 
-Yama is the only encounter with shipped lessons. Read one before you write one:
+Read a shipped lesson before you write one. These Yama ones cover the main shapes:
 
 - [`shadow-waves.tech.ts`](../../../src/training/content/yama/shadow-waves.tech.ts) and its
   [controls](../../../src/training/content/yama/shadow-waves.controls.ts): one mechanic, two

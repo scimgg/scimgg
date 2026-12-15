@@ -305,6 +305,61 @@ describe('finding fights and lessons in a larger catalogue', () => {
   });
 });
 
+describe('a course’s intro', () => {
+  const INTRO = 'A stand-in intro for the whole course.';
+  const source = stressFights(12).find((fight) => fight.id === 'fixture-0')!;
+  /** A small course whose lessons share an intro, and one with none, whichever fights ship lessons. */
+  const withIntro = {
+    ...source,
+    id: 'fixture-intro',
+    subtitle: 'Stand-in subtitle',
+    intro: INTRO,
+    lessons: () => source.lessons().slice(0, 6),
+  };
+  const withoutIntro = { ...withIntro, id: 'fixture-no-intro', title: 'No intro', intro: undefined };
+  const intros = () => [...document.querySelectorAll('.tp-course-intro')];
+
+  it('shows once on its course page, under the first heading, with descriptions off or on', () => {
+    show({ fights: [withIntro, withoutIntro], initialCourseId: withIntro.id });
+    const check = () => {
+      expect(intros()).toHaveLength(1);
+      expect(intros()[0]).toHaveTextContent(INTRO);
+      expect(intros()[0].previousElementSibling).toBe(document.querySelector('.tp-lesson-head'));
+    };
+    check();
+    click('Show descriptions');
+    check();
+    click('Hide descriptions');
+    check();
+  });
+  it('is never in the fight row on All training, nor in the course header’s subtitle', () => {
+    show({ currentSceneKind: 'lobby', fights: [withIntro, withoutIntro] });
+    expect(screen.queryByText(INTRO)).toBeNull();
+    expect(intros()).toHaveLength(0);
+    click(/^The Inferno/);
+    expect(document.querySelector('.tp-subtitle')).toHaveTextContent('Stand-in subtitle');
+    expect(document.querySelector('.tp-subtitle')).not.toHaveTextContent(INTRO);
+    expect(intros()).toHaveLength(1);
+  });
+  it('shows under the Methods heading when the course has no introductory path', () => {
+    const methodsOnly = {
+      ...withIntro,
+      lessons: () => source.lessons().filter((t) => t.purpose === 'method' || t.purpose === 'drill'),
+    };
+    show({ fights: [methodsOnly], initialCourseId: methodsOnly.id });
+    expect(screen.queryByRole('heading', { name: 'Learn the fight' })).toBeNull();
+    expect(intros()).toHaveLength(1);
+    const head = intros()[0].previousElementSibling;
+    expect(head).toHaveClass('tp-lesson-head');
+    expect(head?.querySelector('h2')).toHaveTextContent('Methods');
+  });
+  it('renders nothing for a course without one', () => {
+    show({ fights: [withIntro, withoutIntro], initialCourseId: withoutIntro.id });
+    expect(intros()).toHaveLength(0);
+    expect(screen.queryByText(INTRO)).toBeNull();
+  });
+});
+
 describe('docked Training panel beside the live scene', () => {
   const DOCK = { right: 0 } as const;
   const selected = () =>

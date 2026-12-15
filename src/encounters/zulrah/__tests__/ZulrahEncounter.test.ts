@@ -61,8 +61,7 @@ import {
   zulrahDefinition,
   zulrahTailSide,
 } from '../../../npcs/zulrah/zulrah';
-import { CollisionFlag } from '../../../rs/collision/CollisionFlag';
-import { createCollisionMap, getBoundsFromRegion } from '../../../rs/collision/WalkabilityAnalyzer';
+import { getBoundsFromRegion } from '../../../rs/collision/WalkabilityAnalyzer';
 import { enqueueEnginePendingHit } from '../../../test/helpers/pendingHits';
 import { createEmptyStats } from '../../../types/equipmentStats';
 import { parseInventoryFromSetup } from '../../../types/inventory';
@@ -126,6 +125,7 @@ import {
   ZULRAH_CAPTURE_TAIL_STUN,
   ZULRAH_CAPTURE_TAILS,
 } from './fixtures/zulrahCapture';
+import { zulrahPillarArena } from './fixtures/zulrahPillars';
 
 type Run = {
   readonly engine: SimulationEngine;
@@ -2245,12 +2245,6 @@ describe('Zulrah clickable while it surfaces and sinks, without an attack (simul
 });
 
 describe('Zulrah line of sight, against private gameplay captures', () => {
-  /** The island's projectile blockers in the pinned cache: one pillar tile each side of the base. */
-  const PILLARS: readonly Coordinate[] = [
-    [25, 63],
-    [31, 63],
-  ];
-
   const originalArena = getArenaConfig();
   const originalFallback = getArenaAllowUnboundedFallback();
   afterEach(() => {
@@ -2259,13 +2253,7 @@ describe('Zulrah line of sight, against private gameplay captures', () => {
   });
 
   function installPillars(run: Run): void {
-    const collisionMap = createCollisionMap(64, 128);
-    const walkableTiles = zulrahIslandTiles();
-    for (const [x, y] of PILLARS) {
-      collisionMap.flag(x, y, CollisionFlag.OBJECT | CollisionFlag.OBJECT_PROJECTILE_BLOCKER);
-      walkableTiles.delete(`${x},${y}`);
-    }
-    setResolvedArenaConfig('zulrah', { bounds: getBoundsFromRegion(walkableTiles), walkableTiles, collisionMap });
+    setResolvedArenaConfig('zulrah', zulrahPillarArena());
     run.engine.reapplyArenaConfig();
   }
 

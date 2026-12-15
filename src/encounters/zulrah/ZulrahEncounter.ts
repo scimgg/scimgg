@@ -17,7 +17,7 @@ import { markNpcDead } from '../../core/npcDeath';
 import { NpcDefinitionCollection, type NpcDefinitionContext } from '../../core/npcs';
 import { mulberry32 } from '../../core/rng';
 import { getMonsterHp } from '../../data/monsterData';
-import { SNAKELING, ZULRAH_CLOUD, ZULRAH_RANGED_NPC_ID, zulrahCloudOrbLandTicks } from '../../npcs/zulrah/constants';
+import { SNAKELING, ZULRAH_CLOUD, ZULRAH_RANGED_NPC_ID } from '../../npcs/zulrah/constants';
 import {
   createSnakeling,
   type SnakelingStyle,
@@ -33,6 +33,7 @@ import {
   liveClouds,
   randomCloudBarrage,
   type ZulrahCloud,
+  zulrahBarrageClouds,
   zulrahCloudSequence,
 } from './clouds';
 import { zulrahIslandTiles } from './constants';
@@ -49,17 +50,17 @@ import {
   nextZulrahPosition,
   ZULRAH_DIVE_TICKS,
   ZULRAH_EMERGE_TICKS,
-  ZULRAH_FORM_CHANGE_TICKS,
-  ZULRAH_OPENING_PAUSE_TICKS,
   ZULRAH_OPENING_POSITION,
   ZULRAH_OPENING_RISE_TICKS,
   ZULRAH_ROTATION_NUMBERS,
   ZULRAH_ROTATIONS,
   ZULRAH_SPOTS,
-  ZULRAH_SURFACE_PAUSE_TICKS,
   ZULRAH_UNDERWATER_TICKS,
   type ZulrahPosition,
   type ZulrahRotationNumber,
+  zulrahDiveTick,
+  zulrahFirstTurnDelay,
+  zulrahHeldUntil,
   zulrahPhaseActions,
   zulrahPhaseAt,
 } from './rotation';
@@ -101,22 +102,17 @@ const ROTATION_STREAM_SALT = 0x5a55_4c52;
 const CLOUD_STREAM_SALT = 0x434c_4f55;
 const SNAKELING_STREAM_SALT = 0x534e_414b;
 
-/** What lands from a sink on `sinkTick` until the next form's first turn (E+3) waits for that turn. */
-function heldUntil(sinkTick: number): number {
-  return sinkTick + ZULRAH_FORM_CHANGE_TICKS + ZULRAH_SURFACE_PAUSE_TICKS;
-}
-
 /**
  * The tick the current phase dives, once its last turn is taken: when that turn's last projectile has
- * landed and its turn clock has run out. So 3 ticks after a last attack or tail hit, and 4 after a last
- * cloud barrage or snakeling orb (private gameplay capture zulrah-packet-data-1.txt, all 11 dives that
- * followed an action, e.g. t270 to t273, t329 to t333, t475 to t479, tail hit t549 to t552). Null
- * while turns remain.
+ * landed and its turn clock has run out (`zulrahDiveTick`). So 3 ticks after a last attack or tail hit,
+ * and 4 after a last cloud barrage or snakeling orb (private gameplay capture zulrah-packet-data-1.txt,
+ * all 11 dives that followed an action, e.g. t270 to t273, t329 to t333, t475 to t479, tail hit t549
+ * to t552). Null while turns remain.
  */
 function diveTick(actor: NpcActor): number | null {
   const state = getZulrahState(actor);
   if (!state || state.actions.length > 0 || state.pendingTail) return null;
-  return Math.max(state.lastImpactTick ?? Number.NEGATIVE_INFINITY, actor.combat.nextActionTick);
+  return zulrahDiveTick(state.lastImpactTick, actor.combat.nextActionTick);
 }
 
 /** A snakeling orb in flight: where it lands, when, and what comes out. */
@@ -214,7 +210,7 @@ export class ZulrahEncounter implements Encounter {
       emergeTicks: ZULRAH_OPENING_RISE_TICKS,
     });
     // It stays up, targetable, for the opening pause before its first barrage.
-    actor.combat.nextActionTick = ctx.tick + ZULRAH_OPENING_RISE_TICKS + ZULRAH_OPENING_PAUSE_TICKS;
+    actor.combat.nextActionTick = ctx.tick + zulrahFirstTurnDelay(ZULRAH_OPENING_POSITION);
     this.phase.stage = 'emerging';
     this.phase.stageEndTick = ctx.tick + ZULRAH_OPENING_RISE_TICKS;
     this.openingRiseCued = true;
@@ -430,7 +426,7 @@ export class ZulrahEncounter implements Encounter {
    * zulrah-packet-data-1.txt: snakeling orbs t329, t385, t440, t506 and the second cloud orb of t475).
    */
   private effectTick(actor: NpcActor, landTick: number): number {
-    return landTick === diveTick(actor) ? heldUntil(landTick) : landTick;
+    return landTick === diveTick(actor) ? zulrahHeldUntil(landTick) : landTick;
   }
 
   /**
@@ -442,7 +438,7 @@ export class ZulrahEncounter implements Encounter {
    * queues its recoil for S+1 before this runs. Zulrah makes no hit after S, so nothing is queued later.
    */
   private holdRecoilForDive(actor: NpcActor, ctx: EncounterContext, sinkTick: number): void {
-    const held = heldUntil(sinkTick);
+    const held = zulrahHeldUntil(sinkTick);
     for (const hit of ctx.world.pendingHits) {
       if (hit.recoil === true && hit.targetId === actor.id) hit.impactTick = Math.max(hit.impactTick, held);
     }
@@ -494,7 +490,7 @@ export class ZulrahEncounter implements Encounter {
         position: [...ZULRAH_SPOTS[phase.spot]],
         spawnTick: ctx.tick,
         emergeTicks: ZULRAH_EMERGE_TICKS,
-        firstTurnDelayTicks: ZULRAH_SURFACE_PAUSE_TICKS,
+        firstTurnDelayTicks: zulrahFirstTurnDelay(position),
       });
       this.phase.hp = zulrah.vitals.hp;
     }
@@ -567,10 +563,7 @@ export class ZulrahEncounter implements Encounter {
           const index = this.phase.cloudBarrages++;
           const barrage = zulrahCloudSequence(this.phase.position)?.[index] ?? randomCloudBarrage(this.cloudRandom);
           const sites = barrage.map(cloudCenter);
-          sites.forEach((center, orb) => {
-            const landTick = this.effectTick(actor, context.tick + zulrahCloudOrbLandTicks(orb));
-            this.clouds.push({ center, landTick, expireTick: landTick + ZULRAH_CLOUD.durationTicks });
-          });
+          this.clouds.push(...zulrahBarrageClouds(sites, context.tick, diveTick(actor)));
           return sites;
         },
         launchSnakelingOrb: (actor, context) => {

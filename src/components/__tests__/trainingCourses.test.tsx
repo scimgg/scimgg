@@ -50,6 +50,16 @@ describe('the Training picker’s courses', () => {
     expect(trainingCourseForEncounterKind('duke')).toBeUndefined();
     expect(trainingFights().map((f) => f.id)).not.toContain('duke');
   });
+  it('gives a course the intro its lessons share, and none when they differ', () => {
+    for (const fight of trainingFights()) {
+      const intros = new Set(
+        LISTED_TECHS.filter((t) => baseEncounterKind(t.situation.encounter) === fight.id).map(
+          (t) => t.situation.trainingMenu?.intro,
+        ),
+      );
+      expect(fight.intro, fight.id).toBe(intros.size === 1 ? [...intros][0] : undefined);
+    }
+  });
   it('puts every listed Tech in exactly one fight, without reading another fight’s lessons', () => {
     const ids = trainingFights().flatMap((f) => f.lessons().map((t) => t.id));
     expect(ids.sort()).toEqual(LISTED_TECHS.map((t) => t.id).sort());

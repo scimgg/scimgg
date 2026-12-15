@@ -11,6 +11,7 @@ export interface TrainingFight {
   title: string;
   subtitle?: string;
   summary?: string;
+  intro?: string;
   keywords: string;
   topicLines: Readonly<Record<string, string>>;
   topicOrder?: readonly string[];
@@ -40,6 +41,7 @@ export function trainingFights(): readonly TrainingFight[] {
     const copy = techs.map((t) => t.situation.trainingMenu);
     const subtitles = new Set(copy.map((c) => c?.subtitle));
     const summaries = new Set(copy.map((c) => c?.summary));
+    const intros = new Set(copy.map((c) => c?.intro));
     const contracts = desc.variants?.filter((v) => kinds.includes(v.encounterKind));
     return [
       {
@@ -48,6 +50,7 @@ export function trainingFights(): readonly TrainingFight[] {
         // A single phase's billing must not describe a whole multi-stage course.
         subtitle: subtitles.size === 1 ? copy[0]?.subtitle : undefined,
         summary: summaries.size === 1 && copy[0]?.summary ? copy[0].summary : (meta?.blurb ?? desc.description),
+        intro: intros.size === 1 ? copy[0]?.intro : undefined,
         keywords: [
           desc.displayName,
           desc.description,

@@ -164,6 +164,10 @@
   padding-top: 12px;
   border-top: 1px solid var(--color-border);
 }
+.tp-course-intro {
+  margin: 0 0 12px;
+  text-wrap: balance;
+}
 .tp-path,
 .tp-topic,
 .tp-destination {

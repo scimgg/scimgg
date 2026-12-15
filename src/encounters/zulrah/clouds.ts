@@ -1,6 +1,6 @@
-import { ZULRAH_CLOUD } from '../../npcs/zulrah/constants';
+import { ZULRAH_CLOUD, zulrahCloudOrbLandTicks } from '../../npcs/zulrah/constants';
 import type { Coordinate } from '../../types/simulation';
-import { ZULRAH_ROTATIONS, type ZulrahPosition, type ZulrahRotationNumber } from './rotation';
+import { ZULRAH_ROTATIONS, type ZulrahPosition, type ZulrahRotationNumber, zulrahHeldUntil } from './rotation';
 
 /** A venom cloud: its 3x3 center, the tick it lands, and the tick it is gone. */
 export type ZulrahCloud = {
@@ -27,6 +27,24 @@ export const ZULRAH_CLOUD_SITES: readonly Coordinate[] = [
   [32, 66],
   [32, 69],
 ];
+
+/**
+ * The clouds a barrage spat on `spitTick` makes at `centers`, in orb order: each lands
+ * `zulrahCloudOrbLandTicks` after the spit, except one landing on the phase's dive (`diveTick`, null
+ * while the phase has turns to take), which waits for the next form's first turn
+ * (`zulrahHeldUntil`; private gameplay capture zulrah-packet-data-1.txt, the second cloud orb of t475).
+ */
+export function zulrahBarrageClouds(
+  centers: readonly Coordinate[],
+  spitTick: number,
+  diveTick: number | null,
+): ZulrahCloud[] {
+  return centers.map((center, orb) => {
+    const lands = spitTick + zulrahCloudOrbLandTicks(orb);
+    const landTick = lands === diveTick ? zulrahHeldUntil(lands) : lands;
+    return { center, landTick, expireTick: landTick + ZULRAH_CLOUD.durationTicks };
+  });
+}
 
 /** One barrage's sites (south-west tiles): the first orb's, landing 3 ticks after the spit, then the second's. */
 export type ZulrahCloudBarrage = readonly [Coordinate, Coordinate];

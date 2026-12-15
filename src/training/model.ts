@@ -213,6 +213,8 @@ export interface Situation {
   readonly trainingMenu?: {
     readonly subtitle?: string;
     readonly summary: string;
+    /** Shown above the lessons, not in the list of fights. */
+    readonly intro?: string;
     /**
      * One line per topic its Techs use, listed in the fight's teaching order (the order its path
      * introduces the mechanics): a chooser lists topics in this order (`topicOrder`).

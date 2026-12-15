@@ -1,6 +1,6 @@
 import { type NpcActor, surfaceNpc } from '../../core/actors/NpcActor';
 import type { PlayerActor } from '../../core/actors/PlayerActor';
-import { calculateProjectileEndTime } from '../../core/combat/hitDelay';
+import { calculateProjectileEndTime, npcHitDelayFromEndTime } from '../../core/combat/hitDelay';
 import { isNpcActionReady, scheduleNpcAction } from '../../core/combat/npcActionClock';
 import {
   type AttackPlan,
@@ -141,6 +141,26 @@ const SPOTANIM_BY_STYLE: Readonly<Record<ZulrahStyle, number>> = {
 
 const EMPTY: EncounterTickResult = { environmentalDamages: [] };
 
+/**
+ * Ticks from a ranged or magic attack to its hit: its projectile's flight (`ZULRAH_PROJECTILE_TIMING`),
+ * whose step multiplier of 0 makes it the same from any distance.
+ */
+export const ZULRAH_HIT_DELAY_TICKS = npcHitDelayFromEndTime(calculateProjectileEndTime(ZULRAH_PROJECTILE_TIMING, 0));
+
+/** The style of a Jad phase's attack once `attacksMade` of its attacks are made: alternating, from `opening`. */
+export function zulrahJadStyle(opening: ZulrahStyle, attacksMade: number): ZulrahStyle {
+  const other: ZulrahStyle = opening === 'range' ? 'magic' : 'range';
+  return attacksMade % 2 === 0 ? opening : other;
+}
+
+/** A cloud turn on `tick`: Zulrah's next turn, and the tick its barrage's last orb lands. */
+export function zulrahCloudTurn(tick: TickNumber): { readonly nextTurn: TickNumber; readonly lastImpact: TickNumber } {
+  return {
+    nextTurn: tick + ZULRAH_ATTACK_SPEED_TICKS,
+    lastImpact: tick + zulrahCloudOrbLandTicks(ZULRAH_CLOUD.perBarrage - 1),
+  };
+}
+
 export const zulrahDefinition = createNpcDefinition<ZulrahActorState, ZulrahDefinitionConfig>({
   id: 'zulrah',
   move: false,
@@ -233,10 +253,8 @@ function selectStyle(
   switch (state.mode) {
     case 'ranged':
       return 'range';
-    case 'jad': {
-      const other: ZulrahStyle = state.jadOpening === 'range' ? 'magic' : 'range';
-      return state.attacksMade % 2 === 0 ? state.jadOpening : other;
-    }
+    case 'jad':
+      return zulrahJadStyle(state.jadOpening, state.attacksMade);
     case 'mixed':
       return contextDecisions(context).chance(
         { site: 'zulrah.tanzanite.style', tick: context.tick, actorId: actor.id },
@@ -373,8 +391,9 @@ function spitClouds(
   config: ZulrahDefinitionConfig,
   context: NpcDefinitionContext,
 ): void {
-  scheduleNpcAction(actor.combat, context.tick, ZULRAH_ATTACK_SPEED_TICKS);
-  state.lastImpactTick = context.tick + zulrahCloudOrbLandTicks(ZULRAH_CLOUD.perBarrage - 1);
+  const turn = zulrahCloudTurn(context.tick);
+  scheduleNpcAction(actor.combat, context.tick, turn.nextTurn - context.tick);
+  state.lastImpactTick = turn.lastImpact;
   const centers = config.launchCloudBarrage(actor, context);
   const [first] = centers;
   if (!first) return;

@@ -236,20 +236,23 @@ function LessonDirectory({
     renderRow(t, { descriptions, recommended: t === suggested || lessons.length === 1, ...options });
   function heading(label: string, first: boolean) {
     return (
-      <div className="tp-lesson-head">
-        <h2>{label}</h2>
-        {first && canCompare && (
-          <button
-            type="button"
-            tabIndex={-1}
-            className="tp-link"
-            aria-expanded={descriptions}
-            onClick={() => setDescriptions(!descriptions)}
-          >
-            {descriptions ? 'Hide descriptions' : 'Show descriptions'}
-          </button>
-        )}
-      </div>
+      <>
+        <div className="tp-lesson-head">
+          <h2>{label}</h2>
+          {first && canCompare && (
+            <button
+              type="button"
+              tabIndex={-1}
+              className="tp-link"
+              aria-expanded={descriptions}
+              onClick={() => setDescriptions(!descriptions)}
+            >
+              {descriptions ? 'Hide descriptions' : 'Show descriptions'}
+            </button>
+          )}
+        </div>
+        {first && course.intro && <p className="tp-course-intro">{course.intro}</p>}
+      </>
     );
   }
   const lessonRows = (
