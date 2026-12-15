@@ -1,14 +1,9 @@
 import { mulberry32 } from '../../../core/rng';
 import { packHsl } from '../../../rs/util/ColorUtil';
+import { OSRS_TICK_MS } from '../../../types/simulation';
 import { DEBRIS_ALPHA } from '../lobbyEffectConfig';
 import { jitterLuminance } from './lobbyColorUtils';
-import {
-  ARENA_CENTER_X,
-  ARENA_CENTER_Y,
-  type EmbeddedMeshCommand,
-  faceLuminanceShift,
-  lobbyMotionSecondsPerTick,
-} from './lobbyConstants';
+import { ARENA_CENTER_X, ARENA_CENTER_Y, type EmbeddedMeshCommand, faceLuminanceShift } from './lobbyConstants';
 import { createLobbyMeshBuilder } from './lobbyMeshBuilder';
 
 const basalt = packHsl(235, 32, 5);
@@ -39,20 +34,32 @@ const columns = [
   [-48, -19, 3.4, 2.8, -0.28, 0.49],
 ];
 
-export function buildFallenColumnsMesh(baseZ: number): EmbeddedMeshCommand {
+/**
+ * Each fragment rolls slowly about its own long axis as one rigid piece,
+ * so the shaft stays put while its facets and broken ends turn.
+ * Shader mode 14 reads, per vertex:
+ * - normal: the anchor, the center of the collar end, on the axis;
+ * - uv: the signed rate in radians per second times (run, rise), the axis
+ *   direction across the outward direction from the arena center, which the
+ *   shader derives from the anchor and u_animParams.zw.
+ */
+export function buildFallenColumnsMesh(baseZ: number) {
   const mesh = createLobbyMeshBuilder();
+  const spins: number[] = [];
   const rand = mulberry32(0x3c6ef372);
-  for (const [east, north, height, length, tilt, radius] of columns) {
+  // A separate stream, so the broken ends keep their shapes and colors.
+  const spin = mulberry32(0x9e3779b9);
+  for (const [index, [east, north, height, length, tilt, radius]] of columns.entries()) {
     const distance = Math.hypot(east, north);
     const dx = east / distance;
     const dy = north / distance;
     const rise = Math.sin(tilt);
     const run = Math.cos(tilt);
     const alpha = 0.16 / Math.max(1, distance / 38, -height / 4);
-    // One rate per orbit keeps the broken ends and their neighbours
-    // together. The outer ruins take longer to pass behind the gallery.
-    const orbitMinutes = distance < 20 ? 18 : 42;
-    const radiansPerSecond = (2 * Math.PI) / (orbitMinutes * 60);
+    const anchor = { x: ARENA_CENTER_X + east, y: ARENA_CENTER_Y + north, z: baseZ + height };
+    // 80–144 seconds per turn, alternating direction.
+    const degreesPerSecond = (2.5 + 2 * spin()) * (index % 2 ? -1 : 1);
+    const rate = (degreesPerSecond * Math.PI) / 180;
     // A short beveled collar catches light at one broken end.
     const profile = [
       { scale: 1.12, offsets: Array.from({ length: 8 }, () => rand() * 0.34) },
@@ -60,26 +67,27 @@ export function buildFallenColumnsMesh(baseZ: number): EmbeddedMeshCommand {
       { scale: 1, offsets: Array<number>(8).fill(0.84) },
       { scale: 1, offsets: Array.from({ length: 8 }, () => length - rand() * radius * 1.45) },
     ];
-    const rim = (index: number, ring: number, color: number) => {
+    const rim = (corner: number, ring: number, color: number) => {
       const { offsets, scale } = profile[ring];
-      const along = offsets[index];
-      const angle = (Math.PI * index) / 4;
+      const along = offsets[corner];
+      const angle = (Math.PI * corner) / 4;
       const r = Math.cos(angle) * radius * scale;
       // Rotate the shaft and its cross section together so even nearly
       // upright pieces have a round break rather than a sheared end.
       const h = Math.sin(angle) * radius * scale;
       const tangent = along * run - h * rise;
       return {
-        x: ARENA_CENTER_X + east + dx * r - dy * tangent,
-        y: ARENA_CENTER_Y + north + dy * r + dx * tangent,
-        z: baseZ + height + h * run + along * rise,
-        nx: radiansPerSecond,
-        ny: 0,
-        nz: 1,
+        x: anchor.x + dx * r - dy * tangent,
+        y: anchor.y + dy * r + dx * tangent,
+        z: anchor.z + h * run + along * rise,
+        nx: anchor.x,
+        ny: anchor.y,
+        nz: anchor.z,
         color,
         alpha,
       };
     };
+    const start = mesh.vIdx();
     for (let i = 0; i < 8; i++) {
       const j = (i + 1) % 8;
       const angle = (Math.PI * (i + 0.5)) / 4;
@@ -100,13 +108,16 @@ export function buildFallenColumnsMesh(baseZ: number): EmbeddedMeshCommand {
         if (i >= 2) mesh.indices.push(first, v - 1, v);
       }
     }
+    for (let v = start; v < mesh.vIdx(); v++) spins.push(rate * run, rate * rise);
   }
-  return mesh.toCommand('lobby-fallen-columns', 0, {
+  const command = mesh.toCommand('lobby-fallen-columns', 0, {
     depth: 'read',
     blend: 'normal',
     shaderId: 'scene-effects',
-    uniforms: { u_animParams: [14, lobbyMotionSecondsPerTick(), ARENA_CENTER_X, ARENA_CENTER_Y] },
+    // Like the plaza dust, the ruins keep turning under reduced motion.
+    uniforms: { u_animParams: [14, OSRS_TICK_MS / 1000, ARENA_CENTER_X, ARENA_CENTER_Y] },
   });
+  return { ...command, uvs: new Float32Array(spins) };
 }
 
 // Offsets from arrival and radius, from the gallery to the rear panes.

@@ -1,11 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createLobbyArenaConfig } from '../../../../encounters/lobby/LobbyEncounter';
-import { LOBBY_CENTER, LOBBY_STATUE_SIZE, lobbyGalleryLayout } from '../../../../encounters/lobby/metadata';
+import {
+  LOBBY_CENTER,
+  LOBBY_FLOOR_RADIUS,
+  LOBBY_STATUE_SIZE,
+  lobbyGalleryLayout,
+} from '../../../../encounters/lobby/metadata';
 import { OSRS_TICK_MS } from '../../../../types/simulation';
 import type { RenderQueue } from '../../../core/commands';
 import { getLobbyEffectDefaults } from '../../lobbyEffectConfig';
 import { buildGroundMist, buildPlazaDust } from '../lobbyAmbientFx';
-import { buildArenaFloor, FLOOR_RADIUS } from '../lobbyArenaBase';
+import { buildArenaFloor } from '../lobbyArenaBase';
 import { buildDebrisMesh, buildFallenColumnsMesh } from '../lobbyArenaProps';
 import { LobbyArenaRenderer } from '../lobbyArenaRenderer';
 import { buildStatueBeams, getStatueLights, STATUE_LIGHTS } from '../lobbyBossEffects';
@@ -35,54 +40,121 @@ it('covers the playable tiles with overlapping low-opacity glass faces, not opaq
   expect(panes).toEqual(createLobbyArenaConfig([]).walkableTiles);
 });
 
-it('suspends broken shafts below the glass and scatters distant ruins in a slower, separate orbit', () => {
-  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+type Vec3 = [number, number, number];
+
+const columnParams = [14, OSRS_TICK_MS / 1000, LOBBY_CENTER.x, LOBBY_CENTER.y];
+
+// Groups the column vertices by the axis point (normal) and rolling rate (uv)
+// that shader mode 14 turns them with, and decodes each piece's axis: uv is
+// the signed rate times (run, rise) across the outward direction.
+function columnPieces(columns: ReturnType<typeof buildFallenColumnsMesh>) {
+  const key = (v: number) => `${columns.normals.subarray(v * 3, v * 3 + 3)}|${columns.uvs.subarray(v * 2, v * 2 + 2)}`;
+  const indices = columns.indices ?? [];
+  let sheared = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    if (key(indices[i + 1]) !== key(indices[i]) || key(indices[i + 2]) !== key(indices[i])) sheared++;
+  }
+  // A different axis or rate on even one cap or bevel face shears it off over time.
+  expect(sheared).toBe(0);
+  const pieces = new Map<string, { anchor: Vec3; spin: number[]; vertices: Vec3[] }>();
+  for (let v = 0; v < columns.positions.length / 3; v++) {
+    const piece = pieces.get(key(v)) ?? {
+      anchor: [...columns.normals.subarray(v * 3, v * 3 + 3)] as Vec3,
+      spin: [...columns.uvs.subarray(v * 2, v * 2 + 2)],
+      vertices: [],
+    };
+    piece.vertices.push([...columns.positions.subarray(v * 3, v * 3 + 3)] as Vec3);
+    pieces.set(key(v), piece);
+  }
+  return [...pieces.values()].map(({ anchor, spin, vertices }) => {
+    const [x, y] = [anchor[0] - LOBBY_CENTER.x, anchor[1] - LOBBY_CENTER.y];
+    const distance = Math.hypot(x, y);
+    const speed = Math.hypot(spin[0], spin[1]);
+    const axis = [(-y * spin[0]) / distance, (x * spin[0]) / distance, spin[1]].map((a) => a / speed);
+    // Each vertex circles the point of the axis beside it.
+    const orbits = vertices.map((vertex) => {
+      const along = vertex.reduce((sum, v, a) => sum + (v - anchor[a]) * axis[a], 0);
+      const center = anchor.map((p, a) => p + axis[a] * along);
+      return { vertex, along, center, radius: Math.hypot(...vertex.map((v, a) => v - center[a])) };
+    });
+    return { speed, near: distance < 20, orbits };
+  });
+}
+
+it('keeps the broken shafts below the glass and the distant ruins beyond it at every angle', () => {
   const columns = buildFallenColumnsMesh(baseZ);
   expect(columns.shaderId).toBe('scene-effects');
-  expect(columns.uniforms?.u_animParams).toEqual([14, OSRS_TICK_MS / 1000, LOBBY_CENTER.x, LOBBY_CENTER.y]);
+  expect(columns.uniforms?.u_animParams).toEqual(columnParams);
   const { walkableTiles } = createLobbyArenaConfig([]);
   if (!walkableTiles) throw new Error('Lobby requires walkable tiles');
+  // Every corner of every walkable tile lies within this distance of the center.
+  const tileReach = Math.max(
+    ...[...walkableTiles].map((tile) => {
+      const [x, y] = tile.split(',').map(Number);
+      const dx = Math.max(Math.abs(x - LOBBY_CENTER.x), Math.abs(x + 1 - LOBBY_CENTER.x));
+      const dy = Math.max(Math.abs(y - LOBBY_CENTER.y), Math.abs(y + 1 - LOBBY_CENTER.y));
+      return Math.hypot(dx, dy);
+    }),
+  );
+  expect(tileReach).toBeLessThanOrEqual(LOBBY_FLOOR_RADIUS + Math.SQRT1_2);
   const submerged = new Set<number>();
   const distant = new Set<string>();
-  const nearRates = new Set<number>();
-  const farRates = new Set<number>();
-  for (let i = 0; i < columns.positions.length; i += 3) {
-    const [x, y, z] = columns.positions.subarray(i, i + 3);
-    expect(walkableTiles.has(`${Math.floor(x)},${Math.floor(y)}`)).toBe(false);
-    const dx = x - LOBBY_CENTER.x;
-    const dy = y - LOBBY_CENTER.y;
-    const distance = Math.hypot(dx, dy);
-    if (distance < 20) {
-      // Even at the widest corner of an outer tile, throughout the orbit.
-      expect(distance).toBeGreaterThan(FLOOR_RADIUS + Math.SQRT1_2);
-      expect(z).toBeLessThan(baseZ);
-      submerged.add(Math.sign(dx));
-      nearRates.add(columns.normals[i]);
+  for (const { near, orbits } of columnPieces(columns)) {
+    let clearance = Number.POSITIVE_INFINITY;
+    let top = Number.NEGATIVE_INFINITY;
+    for (const { vertex, center, radius } of orbits) {
+      // At every angle a vertex stays within its orbit radius of the axis.
+      clearance = Math.min(clearance, Math.hypot(center[0] - LOBBY_CENTER.x, center[1] - LOBBY_CENTER.y) - radius);
+      top = Math.max(top, center[2] + radius);
+      const dx = vertex[0] - LOBBY_CENTER.x;
+      const dy = vertex[1] - LOBBY_CENTER.y;
+      if (near) submerged.add(Math.sign(dx));
+      else if (vertex[2] > baseZ) distant.add(`${Math.sign(dx)},${Math.sign(dy)}`);
+    }
+    if (near) {
+      expect(clearance).toBeGreaterThan(LOBBY_FLOOR_RADIUS + Math.SQRT1_2);
+      expect(top).toBeLessThan(baseZ);
     } else {
-      expect(distance).toBeGreaterThan(32);
-      if (z > baseZ) distant.add(`${Math.sign(dx)},${Math.sign(dy)}`);
-      farRates.add(columns.normals[i]);
+      expect(clearance).toBeGreaterThan(32);
     }
   }
   expect(submerged).toEqual(new Set([-1, 1]));
   expect(distant).toEqual(new Set(['-1,-1', '-1,1', '1,-1', '1,1']));
-  // A different rate on even one cap or bevel shears it off over time.
-  expect(nearRates.size).toBe(1);
-  expect(farRates.size).toBe(1);
-  const [near] = nearRates;
-  const [far] = farRates;
-  expect(far).toBeGreaterThan(0);
-  expect(near).toBeGreaterThan(far);
 });
 
-it('holds both orbits at the authored pose for reduced motion', () => {
+it('rolls each broken column about its own long axis at a slow rate of its own', () => {
+  const pieces = columnPieces(buildFallenColumnsMesh(baseZ));
+  const directions = { near: new Set<number>(), far: new Set<number>() };
+  for (const { speed, near, orbits } of pieces) {
+    expect((speed * 180) / Math.PI).toBeGreaterThanOrEqual(2.5);
+    expect((speed * 180) / Math.PI).toBeLessThanOrEqual(4.5);
+    // Only the shaft's own centerline keeps every facet, collar and broken
+    // end at one of two radii, so the piece turns in place.
+    const radii = orbits.map(({ radius }) => radius);
+    const [narrow, wide] = [Math.min(...radii), Math.max(...radii)];
+    expect(narrow).toBeGreaterThan(0.4);
+    expect(radii.filter((r) => Math.min(r - narrow, wide - r) > 1e-4)).toEqual([]);
+    // The rate's sign: the turn about the shaft from its collar to its break.
+    directions[near ? 'near' : 'far'].add(Math.sign(orbits.reduce((sum, { along }) => sum + along, 0)));
+  }
+  expect(directions).toEqual({ near: new Set([-1, 1]), far: new Set([-1, 1]) });
+  expect(new Set(pieces.map(({ speed }) => speed)).size).toBe(pieces.length);
+});
+
+it('keeps the columns turning on the game clock whatever the reduced-motion preference', () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
-  const moving = buildFallenColumnsMesh(baseZ);
+  const standard = buildFallenColumnsMesh(baseZ);
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
-  const still = buildFallenColumnsMesh(baseZ);
-  expect(still.uniforms?.u_animParams).toEqual([14, 0, LOBBY_CENTER.x, LOBBY_CENTER.y]);
-  expect(still.positions).toEqual(moving.positions);
-  expect(still.perVertexAlphas).toEqual(moving.perVertexAlphas);
+  const reduced = buildFallenColumnsMesh(baseZ);
+  for (const columns of [standard, reduced]) {
+    expect(columns.uniforms?.u_animParams).toEqual(columnParams);
+  }
+  expect(reduced.positions).toEqual(standard.positions);
+  // The axes, rates and faint alpha stay as authored.
+  expect(reduced.normals).toEqual(standard.normals);
+  expect(reduced.uvs).toEqual(standard.uvs);
+  expect(reduced.perVertexAlphas).toEqual(standard.perVertexAlphas);
+  expect(reduced.perVertexHslColors).toEqual(standard.perVertexHslColors);
 });
 
 it('rests the rubble on the glass either side of the open approach', () => {
@@ -244,7 +316,7 @@ it('leans through the statue, concentrating the light behind the body with a fai
 it('tracks the sloping edge of the light at each mote’s height above the glass', () => {
   const [light] = getStatueLights([{ x: 4.5, y: 6.5, facingAngle: 512, beamFocusForward: 0.44 }]);
   const beams = buildStatueBeams(baseZ, [light]);
-  const dust = buildPlazaDust(baseZ, [[light]]);
+  const dust = buildPlazaDust(baseZ, [light]);
   const edge = [];
   for (let i = 0; i < beams.positions.length; i += 3) {
     if (beams.normals[i] === 1) edge.push({ x: beams.positions[i], z: beams.positions[i + 2] });

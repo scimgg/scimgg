@@ -1,8 +1,7 @@
+import { LOBBY_FLOOR_RADIUS } from '../../../encounters/lobby/metadata';
 import { packHsl } from '../../../rs/util/ColorUtil';
 import { ARENA_CENTER_X, ARENA_CENTER_Y, type EmbeddedMeshCommand, hash } from './lobbyConstants';
 import { createLobbyMeshBuilder } from './lobbyMeshBuilder';
-
-export const FLOOR_RADIUS = 16;
 
 type Mesh = ReturnType<typeof createLobbyMeshBuilder>;
 
@@ -18,14 +17,14 @@ const corners = [
 function addGlassBlock(mesh: Mesh, dx: number, dy: number, z: number): void {
   const x = ARENA_CENTER_X + dx;
   const y = ARENA_CENTER_Y + dy;
-  const seed = hash(dx, dy + FLOOR_RADIUS);
+  const seed = hash(dx, dy + LOBBY_FLOOR_RADIUS);
   const litSide = seed & 1 ? 1 : -1;
   const litEnd = seed & 2 ? 1 : -1;
   const side = packHsl(252, 64, 10);
   const edge = packHsl(252, 96, 12 + (seed % 20));
   const glint = packHsl(0, 96, 42 + (seed % 54));
   const top = packHsl(0, 96, 20 + (seed % 50));
-  const alpha = 0.03 * Math.min(1, (FLOOR_RADIUS + 0.5 - Math.hypot(dx, dy)) / 4);
+  const alpha = 0.03 * Math.min(1, (LOBBY_FLOOR_RADIUS + 0.5 - Math.hypot(dx, dy)) / 4);
   const walls = mesh.vIdx();
   for (const [i, [u, v]] of corners.entries()) {
     const corner = u === litSide && v === litEnd ? glint : edge;
@@ -43,9 +42,9 @@ function addGlassBlock(mesh: Mesh, dx: number, dy: number, z: number): void {
 
 export function buildArenaFloor(baseZ: number): EmbeddedMeshCommand {
   const mesh = createLobbyMeshBuilder();
-  for (let dx = -FLOOR_RADIUS; dx <= FLOOR_RADIUS; dx++) {
-    for (let dy = -FLOOR_RADIUS; dy <= FLOOR_RADIUS; dy++) {
-      if (dx * dx + dy * dy > FLOOR_RADIUS ** 2) continue;
+  for (let dx = -LOBBY_FLOOR_RADIUS; dx <= LOBBY_FLOOR_RADIUS; dx++) {
+    for (let dy = -LOBBY_FLOOR_RADIUS; dy <= LOBBY_FLOOR_RADIUS; dy++) {
+      if (dx * dx + dy * dy > LOBBY_FLOOR_RADIUS ** 2) continue;
       addGlassBlock(mesh, dx, dy, baseZ);
     }
   }

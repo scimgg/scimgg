@@ -48,6 +48,8 @@ export interface LobbyBossNpcDefinition extends Omit<LobbyStatue, 'card'> {
 
 /** The lobby's center: the middle of the arrival tile (31, 25). */
 export const LOBBY_CENTER = { x: 31.5, y: 25.5 } as const;
+/** The floor is every tile whose center lies within this many tiles of `LOBBY_CENTER`. */
+export const LOBBY_FLOOR_RADIUS = 16;
 /** Every statue blocks, and is centered on, a square footprint this many tiles wide. */
 export const LOBBY_STATUE_SIZE = 3;
 

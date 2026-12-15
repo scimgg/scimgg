@@ -31,6 +31,22 @@ function bearingOf(station: { position: readonly [number, number] }): number {
 
 const tileKey = (x: number, y: number) => `${x},${y}`;
 
+/** Floor tiles inside the arena's 16-tile radius and outside every statue's 2.3-tile blocker. */
+function floorBetween(stations: ReadonlyArray<{ position: readonly [number, number] }>): Set<string> {
+  const floor = new Set<string>();
+  for (let x = 0; x < 64; x++) {
+    for (let y = 0; y < 64; y++) {
+      const inArena = Math.hypot(x + 0.5 - LOBBY_CENTER.x, y + 0.5 - LOBBY_CENTER.y) <= 16;
+      const nearStatue = stations.some((station) => {
+        const center = statueCenter(station);
+        return Math.hypot(x + 0.5 - center.x, y + 0.5 - center.y) <= 2.3;
+      });
+      if (inArena && !nearStatue) floor.add(tileKey(x, y));
+    }
+  }
+  return floor;
+}
+
 /** Tiles a player arriving at the start tile reaches, stepping between orthogonal neighbors. */
 function reachableFromStart(walkable: ReadonlySet<string>): Set<string> {
   const start = new LobbyEncounter().getDefaultPlayerStart();
@@ -176,17 +192,19 @@ describe('lobby statue layout', () => {
     for (const boss of LOBBY_BOSS_NPCS) expect(boss.facingAngle, boss.actorId).toBe(angleToCenter(boss));
   });
 
-  it('blocks the statues and nothing else', () => {
-    for (let x = 0; x < 64; x++) {
-      for (let y = 0; y < 64; y++) {
-        const inArena = Math.hypot(x + 0.5 - LOBBY_CENTER.x, y + 0.5 - LOBBY_CENTER.y) <= 16;
-        const nearStatue = LOBBY_BOSS_NPCS.some((boss) => {
-          const center = statueCenter(boss);
-          return Math.hypot(x + 0.5 - center.x, y + 0.5 - center.y) <= 2.3;
-        });
-        expect(walkable.has(tileKey(x, y)), tileKey(x, y)).toBe(inArena && !nearStatue);
-      }
-    }
+  it('walks the whole floor of an empty arena', () => {
+    const empty = floorBetween([]);
+    expect(empty.size).toBe(797);
+    expect(createLobbyArenaConfig([]).walkableTiles).toEqual(empty);
+  });
+
+  it('walks the floor the start reaches round the statues, and no pocket they wall off', () => {
+    const floor = floorBetween(LOBBY_BOSS_NPCS);
+    expect(walkable).toEqual(reachableFromStart(floor));
+    // 13 floor tiles are shut in between the statues and the rim, such as the one behind Yama.
+    expect([floor.size, walkable.size]).toEqual([652, 639]);
+    expect(floor.has(tileKey(31, 41))).toBe(true);
+    expect(walkable.has(tileKey(31, 41))).toBe(false);
     for (const boss of LOBBY_BOSS_NPCS) {
       const center = statueCenter(boss);
       expect(walkable.has(tileKey(Math.floor(center.x), Math.floor(center.y))), boss.actorId).toBe(false);
@@ -232,7 +250,12 @@ describe('lobby statue layout', () => {
       expect(x, label).toBeLessThan(0.95);
     }
 
-    const eightReached = reachableFromStart(createLobbyArenaConfig(stations).walkableTiles ?? new Set());
+    const eightWalkable = createLobbyArenaConfig(stations).walkableTiles ?? new Set<string>();
+    const eightFloor = floorBetween(stations);
+    expect(eightWalkable).toEqual(reachableFromStart(eightFloor));
+    expect([eightFloor.size, eightWalkable.size]).toEqual([641, 631]);
+
+    const eightReached = reachableFromStart(eightWalkable);
     const aisles = aisleBearingsOf(stations);
     expect(aisles).toHaveLength(1);
     expect(aisles[0]).toBeCloseTo(Math.PI / 2, 12);

@@ -52,13 +52,10 @@ const bands = [
   [STATUE_LIGHT_TOP, 0, shade],
 ] as const;
 
-type Point = { x: number; y: number };
-export type LightAxis = Point & { focus?: Point; radius?: number };
+type StatueLight = ReturnType<typeof getStatueLights>[number];
 
-// Use the same cross-section for a mote at its actual height and for
-// the mesh. Unfocused dust columns stay vertical above their anchors.
-export function lightAtHeight({ x, y, focus, radius = 2 }: LightAxis, height: number) {
-  if (!focus) return { x, y, radius };
+// Use the same cross-section for a mote at its actual height and for the mesh.
+export function lightAtHeight({ focus, radius }: Pick<StatueLight, 'focus' | 'radius'>, height: number) {
   // Lean through the optical focus and mirror the angle below the glass.
   // Equal offsets at each height preserve the spacing between neighbors.
   const shift = (Math.abs(height) - focusHeight) * 0.19;

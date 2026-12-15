@@ -1,10 +1,17 @@
 import { mulberry32 } from '../../../core/rng';
+import { LOBBY_FLOOR_RADIUS } from '../../../encounters/lobby/metadata';
 import { packHsl } from '../../../rs/util/ColorUtil';
+import { OSRS_TICK_MS } from '../../../types/simulation';
 import { AMBIENT_HAZE_ALPHA } from '../lobbyEffectConfig';
-import { FLOOR_RADIUS } from './lobbyArenaBase';
-import { type LightAxis, lightAtHeight, STATUE_LIGHT_TOP, STATUE_LIGHTS } from './lobbyBossEffects';
-import { ARENA_CENTER_X, ARENA_CENTER_Y, type EmbeddedMeshCommand, lobbyMotionSecondsPerTick } from './lobbyConstants';
+import { lightAtHeight, STATUE_LIGHT_TOP, STATUE_LIGHTS } from './lobbyBossEffects';
+import { ARENA_CENTER_X, ARENA_CENTER_Y, type EmbeddedMeshCommand } from './lobbyConstants';
 import { createLobbyMeshBuilder } from './lobbyMeshBuilder';
+
+// Sample when building the cached mist. A zero rate keeps the authored
+// composition without stopping the scene clock.
+function mistSecondsPerTick(): number {
+  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : OSRS_TICK_MS / 1000;
+}
 
 // Count, height band (tiles), drift rates for its heaviest and lightest flakes.
 const DUST_BANDS = [
@@ -24,10 +31,7 @@ const DUST_OUTLINE = [
   [0.27, -0.67],
 ] as const;
 
-export function buildPlazaDust(
-  baseZ: number,
-  statues: readonly (readonly LightAxis[])[] = STATUE_LIGHTS.map((light) => [light]),
-) {
+export function buildPlazaDust(baseZ: number, lights = STATUE_LIGHTS) {
   const mesh = createLobbyMeshBuilder();
   const dynamics: number[] = [];
   const corners: number[] = [];
@@ -35,11 +39,10 @@ export function buildPlazaDust(
   // Continue the deal across bands so their remainders don't all favor the first statue.
   let dealt = 0;
   for (const [count, low, high, slow, fast] of DUST_BANDS) {
-    for (let i = 0; i < count && statues.length > 0; i++, dealt++) {
-      const anchors = statues[dealt % statues.length];
+    for (let i = 0; i < count && lights.length > 0; i++, dealt++) {
       const height = low + ((i + rand()) / count) * (high - low);
       const z = baseZ + height;
-      const light = lightAtHeight(anchors[i % anchors.length], height);
+      const light = lightAtHeight(lights[dealt % lights.length], height);
       const radius = light.radius;
       // Sample uniformly by area over the lit shoulder at the grain's height.
       const distance = radius * Math.sqrt(0.4 ** 2 + rand() * (1.1 ** 2 - 0.4 ** 2));
@@ -140,7 +143,7 @@ export function buildGroundMist(baseZ: number, lights = STATUE_LIGHTS): Embedded
 
   // Sample the moving field equally along both axes so the wisps have
   // the same detail from above as they do looking across the glass.
-  const extent = FLOOR_RADIUS + 1;
+  const extent = LOBBY_FLOOR_RADIUS + 1;
   const steps = extent * 2 * 3;
   for (let i = 0; i <= steps; i++) {
     const u = i / 3 - extent;
@@ -149,7 +152,7 @@ export function buildGroundMist(baseZ: number, lights = STATUE_LIGHTS): Embedded
       // Spend the outermost samples on a soft tail beyond the last
       // walkable tile, without thinning the moving field on the glass.
       const distance = Math.hypot(u, v);
-      const outside = Math.min(1, Math.max(0, distance - FLOOR_RADIUS));
+      const outside = Math.min(1, Math.max(0, distance - LOBBY_FLOOR_RADIUS));
       const scale = outside ? 1 + (3 * outside) / distance : 1;
       const dx = u * scale;
       const dy = v * scale;
@@ -165,7 +168,7 @@ export function buildGroundMist(baseZ: number, lights = STATUE_LIGHTS): Embedded
       }
       // The shafts tint the mist, but only the moving current changes
       // its density inside the arena. Fade beyond the last tile centers.
-      const rim = Math.max(0, Math.min(1, (distance - FLOOR_RADIUS + 3) / 3));
+      const rim = Math.max(0, Math.min(1, (distance - LOBBY_FLOOR_RADIUS + 3) / 3));
       const color = packHsl(252, 52 + 88 * spill, 126 - 46 * rim + 32 * spill);
       const alpha = AMBIENT_HAZE_ALPHA * 0.45 * (1 - outside);
       // Scene effect 13 uses the plane offset for the current. The upright
@@ -178,6 +181,6 @@ export function buildGroundMist(baseZ: number, lights = STATUE_LIGHTS): Embedded
     depth: 'read',
     blend: 'normal',
     shaderId: 'scene-effects',
-    uniforms: { u_animParams: [13, lobbyMotionSecondsPerTick(), 0, 0] },
+    uniforms: { u_animParams: [13, mistSecondsPerTick(), 0, 0] },
   });
 }

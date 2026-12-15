@@ -1,5 +1,4 @@
 import { LOBBY_BOSS_NPCS, LOBBY_CENTER, LOBBY_STATUE_SIZE } from '../../../encounters/lobby/metadata';
-import { OSRS_TICK_MS } from '../../../types/simulation';
 import type { Mesh3DCommand } from '../../core/commands';
 
 export interface EmbeddedMeshCommand extends Mesh3DCommand {
@@ -23,12 +22,6 @@ export const LOBBY_DISPLAY_SIZE = LOBBY_STATUE_SIZE;
 export const IDENTITY_MATRIX = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 export const ARENA_CENTER_X = LOBBY_CENTER.x;
 export const ARENA_CENTER_Y = LOBBY_CENTER.y;
-
-// Sample when building each cached environmental mesh. A zero rate
-// keeps the authored composition without stopping the scene clock.
-export function lobbyMotionSecondsPerTick(): number {
-  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : OSRS_TICK_MS / 1000;
-}
 
 export const LIGHT_DIR_X = -0.4;
 export const LIGHT_DIR_Y = 0.3;

@@ -304,13 +304,18 @@ void main() {
             // other at grazing angles and look like hard ridges of water.
             pos.z += 0.15 * bank;
         } else if (animType == 14.0) {
-            // Lobby ruins: all faces of a fragment share one angular
-            // velocity. Rotate its rest pose, never an accumulated offset.
-            vec2 center = u_animParams.zw;
-            float angle = u_currentTick * animSpeed * a_normal.x;
-            float c = cos(angle);
-            float s = sin(angle);
-            pos.xy = center + mat2(c, s, -s, c) * (pos.xy - center);
+            // Lobby ruins roll about their own long axes. a_normal is a point
+            // on the axis; a_texCoord is the signed rate (radians per second)
+            // times the axis's (run, rise) in the vertical plane across the
+            // outward direction from the arena center in u_animParams.zw.
+            // Rotate the rest pose, never an accumulated offset.
+            vec2 outward = normalize(a_normal.xy - u_animParams.zw);
+            float rate = length(a_texCoord);
+            vec3 axis = vec3(vec2(-outward.y, outward.x) * a_texCoord.x, a_texCoord.y) / max(rate, 1e-6);
+            float angle = u_currentTick * animSpeed * rate;
+            vec3 arm = pos - a_normal;
+            pos = a_normal + arm * cos(angle) + cross(axis, arm) * sin(angle)
+                + axis * dot(axis, arm) * (1.0 - cos(angle));
         }
     }
 
