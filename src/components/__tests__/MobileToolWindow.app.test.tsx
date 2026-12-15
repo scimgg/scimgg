@@ -4,24 +4,21 @@
 // without the app in MobileToolWindow.test.tsx.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { waitForHarnessBoot } from '../../harness/ui/__tests__/mountedAppEnvironment';
+import { registerMountedAppEnvironment, waitForHarnessBoot } from '../../harness/ui/__tests__/mountedAppEnvironment';
 import { installHarnessEnvironment, uninstallHarnessEnvironment } from '../../harness/ui/harnessEnvironment';
 import { HARNESS_DEFAULT_OPTIONS } from '../../harness/ui/harnessOptions';
 import { UiHarnessApp } from '../../harness/ui/UiHarnessApp';
 import { resetDeviceModeForTests, setDeviceMode } from '../../util/deviceMode';
 import { loadSetting, saveSetting } from '../../util/storage';
 
+// Registered first, so it runs after the shared environment has unmounted the app.
 afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  localStorage.clear();
-  delete document.body.dataset.harnessReady;
-  delete document.body.dataset.harnessError;
-  delete window.uiHarness;
-  uninstallHarnessEnvironment();
   resetDeviceModeForTests();
 });
+// Unmounts, restores and clears the spies, the harness globals and the image cache; mountMobile
+// replaces its frame measurements with this suite's fixed viewport.
+registerMountedAppEnvironment();
 
 async function mountMobile(
   ticks: number,

@@ -1,6 +1,6 @@
 import type { Guidance, Outcome, Section, Tile } from '../../../model';
 import { beforeOffset, decision } from '../../../tech';
-import { lobbyTech } from '../../sessionFixtures';
+import { lobbyTech } from '../../lessonFixtures';
 
 /**
  * A ground-click aim whose hazard stays put, on the lobby: on each beat a line runs north-south along

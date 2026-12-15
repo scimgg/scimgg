@@ -51,6 +51,59 @@ const FALLBACK_RADIUS = 10;
 const MAX_FALLBACK_BFS_DISTANCE = 100;
 const UNVISITED_DISTANCE = 99_999_999;
 
+/** The search window: 128×128 tiles centered on the start tile. */
+const SEARCH_GRID_SIZE = 128;
+const SEARCH_GRID_CENTER = SEARCH_GRID_SIZE >> 1;
+const QUEUE_SIZE = nextPow2(SEARCH_GRID_SIZE * SEARCH_GRID_SIZE);
+const QUEUE_MASK = QUEUE_SIZE - 1;
+
+/**
+ * Per-search scratch state, indexed by `localX * SEARCH_GRID_SIZE + localY`. Allocating and
+ * filling it on every call dominated the cost of short searches, so workspaces are reused: a
+ * borrowed workspace is clean (every cell unvisited) and is cleaned again before release by
+ * resetting exactly the cells the search enqueued. Each cell is enqueued at most once and the
+ * queue holds the whole window, so queue slots `0..enqueued-1` still name every touched cell.
+ */
+interface SearchWorkspace {
+  /** BFS steps from the start; `UNVISITED_DISTANCE` when unvisited. */
+  readonly distances: Int32Array;
+  /** The `DIRECTION_FLAGS` entry the cell was reached by, `DIRECTION_START`, or 0 when unvisited. */
+  readonly directions: Uint8Array;
+  readonly queueX: Int32Array;
+  readonly queueY: Int32Array;
+}
+
+/** A stack: a search started while another is running (say from a collision callback) borrows the next one. */
+const searchWorkspaces: SearchWorkspace[] = [];
+let searchWorkspacesInUse = 0;
+
+function borrowSearchWorkspace(): SearchWorkspace {
+  let workspace = searchWorkspaces[searchWorkspacesInUse];
+  if (!workspace) {
+    const cells = SEARCH_GRID_SIZE * SEARCH_GRID_SIZE;
+    workspace = {
+      distances: new Int32Array(cells).fill(UNVISITED_DISTANCE),
+      directions: new Uint8Array(cells),
+      queueX: new Int32Array(QUEUE_SIZE),
+      queueY: new Int32Array(QUEUE_SIZE),
+    };
+    searchWorkspaces.push(workspace);
+  }
+  searchWorkspacesInUse++;
+  return workspace;
+}
+
+/** Resets the `enqueued` cells the search touched and returns the workspace. Release in reverse borrow order. */
+function releaseSearchWorkspace(workspace: SearchWorkspace, baseX: number, baseY: number, enqueued: number): void {
+  const { distances, directions, queueX, queueY } = workspace;
+  for (let i = 0; i < enqueued; i++) {
+    const cell = (queueX[i] - baseX) * SEARCH_GRID_SIZE + (queueY[i] - baseY);
+    distances[cell] = UNVISITED_DISTANCE;
+    directions[cell] = 0;
+  }
+  searchWorkspacesInUse--;
+}
+
 export function canMoveInDirection(fromX: number, fromY: number, toX: number, toY: number): boolean {
   if (!isWalkableTile(toX, toY)) {
     return false;
@@ -137,141 +190,138 @@ function findPathToFirstTile(
     return [];
   }
 
-  const GRID_SIZE = 128;
-  const centerX = GRID_SIZE >> 1;
-  const centerY = GRID_SIZE >> 1;
-  const baseX = startX - centerX;
-  const baseY = startY - centerY;
+  const baseX = startX - SEARCH_GRID_CENTER;
+  const baseY = startY - SEARCH_GRID_CENTER;
 
-  const distances: number[][] = [];
-  const directionGrid: number[][] = [];
-  for (let i = 0; i < GRID_SIZE; i++) {
-    distances[i] = new Array(GRID_SIZE).fill(UNVISITED_DISTANCE);
-    directionGrid[i] = new Array(GRID_SIZE).fill(0);
-  }
+  const workspace = borrowSearchWorkspace();
+  const { distances, directions, queueX, queueY } = workspace;
+  let enqueued = 0;
+  try {
+    const startCell = SEARCH_GRID_CENTER * SEARCH_GRID_SIZE + SEARCH_GRID_CENTER;
+    directions[startCell] = DIRECTION_START;
+    distances[startCell] = 0;
+    let writeIndex = 0;
+    let readIndex = 0;
+    queueX[writeIndex] = startX;
+    queueY[writeIndex] = startY;
+    writeIndex = (writeIndex + 1) & QUEUE_MASK;
+    enqueued++;
 
-  const queueSize = nextPow2(GRID_SIZE * GRID_SIZE);
-  const queueMask = queueSize - 1;
-  const queueX = new Int32Array(queueSize);
-  const queueY = new Int32Array(queueSize);
+    let reached = false;
+    let resultX = startX;
+    let resultY = startY;
 
-  directionGrid[centerX][centerY] = DIRECTION_START;
-  distances[centerX][centerY] = 0;
-  let writeIndex = 0;
-  let readIndex = 0;
-  queueX[writeIndex] = startX;
-  queueY[writeIndex] = startY;
-  writeIndex = (writeIndex + 1) & queueMask;
+    const collisionMap = getCollisionMap();
 
-  let reached = false;
-  let resultX = startX;
-  let resultY = startY;
+    while (readIndex !== writeIndex) {
+      const curX = queueX[readIndex];
+      const curY = queueY[readIndex];
+      readIndex = (readIndex + 1) & QUEUE_MASK;
+      const localX = curX - baseX;
+      const localY = curY - baseY;
 
-  const collisionMap = getCollisionMap();
-
-  while (readIndex !== writeIndex) {
-    const curX = queueX[readIndex];
-    const curY = queueY[readIndex];
-    readIndex = (readIndex + 1) & queueMask;
-    const localX = curX - baseX;
-    const localY = curY - baseY;
-
-    if (destinations ? destinations.has(`${curX},${curY}`) : curX === endX && curY === endY) {
-      resultX = curX;
-      resultY = curY;
-      reached = true;
-      break;
-    }
-
-    const cost = distances[localX][localY] + 1;
-
-    for (let dirIdx = 0; dirIdx < 8; dirIdx++) {
-      const [dx, dy] = DIRECTION_DELTAS[dirIdx];
-      const nextX = curX + dx;
-      const nextY = curY + dy;
-      const nextLocalX = nextX - baseX;
-      const nextLocalY = nextY - baseY;
-
-      if (nextLocalX < 0 || nextLocalX >= GRID_SIZE || nextLocalY < 0 || nextLocalY >= GRID_SIZE) {
-        continue;
+      if (destinations ? destinations.has(`${curX},${curY}`) : curX === endX && curY === endY) {
+        resultX = curX;
+        resultY = curY;
+        reached = true;
+        break;
       }
 
-      if (directionGrid[nextLocalX][nextLocalY] !== 0) {
-        continue;
-      }
+      const cost = distances[localX * SEARCH_GRID_SIZE + localY] + 1;
 
-      if (!isWalkableTile(nextX, nextY)) {
-        continue;
-      }
+      for (let dirIdx = 0; dirIdx < 8; dirIdx++) {
+        const [dx, dy] = DIRECTION_DELTAS[dirIdx];
+        const nextX = curX + dx;
+        const nextY = curY + dy;
+        const nextLocalX = nextX - baseX;
+        const nextLocalY = nextY - baseY;
 
-      let blocked = false;
-      if (collisionMap) {
-        if (dirIdx < 4) {
-          blocked = collisionMap.hasFlag(nextX, nextY, CARDINAL_BLOCK_FLAGS[dirIdx]);
-        } else {
-          const diagIdx = dirIdx - 4;
-          const [diagFlag, cardXFlag, cardYFlag] = DIAGONAL_BLOCK_FLAGS[diagIdx];
-          blocked =
-            collisionMap.hasFlag(nextX, nextY, diagFlag) ||
-            collisionMap.hasFlag(curX + dx, curY, cardXFlag) ||
-            collisionMap.hasFlag(curX, curY + dy, cardYFlag);
-        }
-      }
-
-      if (blocked) {
-        continue;
-      }
-
-      directionGrid[nextLocalX][nextLocalY] = DIRECTION_FLAGS[dirIdx];
-      distances[nextLocalX][nextLocalY] = cost;
-      queueX[writeIndex] = nextX;
-      queueY[writeIndex] = nextY;
-      writeIndex = (writeIndex + 1) & queueMask;
-    }
-  }
-
-  if (!reached) {
-    let bestDistSq = Infinity;
-    let bestBfsDist = Infinity;
-
-    for (let x = endX - FALLBACK_RADIUS; x <= endX + FALLBACK_RADIUS; x++) {
-      for (let y = endY - FALLBACK_RADIUS; y <= endY + FALLBACK_RADIUS; y++) {
-        const lx = x - baseX;
-        const ly = y - baseY;
-        if (lx < 0 || ly < 0 || lx >= GRID_SIZE || ly >= GRID_SIZE) {
-          continue;
-        }
-        if (distances[lx][ly] >= MAX_FALLBACK_BFS_DISTANCE) {
+        if (nextLocalX < 0 || nextLocalX >= SEARCH_GRID_SIZE || nextLocalY < 0 || nextLocalY >= SEARCH_GRID_SIZE) {
           continue;
         }
 
-        const ddx = Math.abs(x - endX);
-        const ddy = Math.abs(y - endY);
-        const distSq = ddx * ddx + ddy * ddy;
-
-        if (distSq < bestDistSq || (distSq === bestDistSq && distances[lx][ly] < bestBfsDist)) {
-          bestDistSq = distSq;
-          bestBfsDist = distances[lx][ly];
-          resultX = x;
-          resultY = y;
+        const nextCell = nextLocalX * SEARCH_GRID_SIZE + nextLocalY;
+        if (directions[nextCell] !== 0) {
+          continue;
         }
+
+        if (!isWalkableTile(nextX, nextY)) {
+          continue;
+        }
+
+        let blocked = false;
+        if (collisionMap) {
+          if (dirIdx < 4) {
+            blocked = collisionMap.hasFlag(nextX, nextY, CARDINAL_BLOCK_FLAGS[dirIdx]);
+          } else {
+            const diagIdx = dirIdx - 4;
+            const [diagFlag, cardXFlag, cardYFlag] = DIAGONAL_BLOCK_FLAGS[diagIdx];
+            blocked =
+              collisionMap.hasFlag(nextX, nextY, diagFlag) ||
+              collisionMap.hasFlag(curX + dx, curY, cardXFlag) ||
+              collisionMap.hasFlag(curX, curY + dy, cardYFlag);
+          }
+        }
+
+        if (blocked) {
+          continue;
+        }
+
+        directions[nextCell] = DIRECTION_FLAGS[dirIdx];
+        distances[nextCell] = cost;
+        queueX[writeIndex] = nextX;
+        queueY[writeIndex] = nextY;
+        writeIndex = (writeIndex + 1) & QUEUE_MASK;
+        enqueued++;
       }
     }
 
-    if (bestDistSq === Infinity) {
+    if (!reached) {
+      let bestDistSq = Infinity;
+      let bestBfsDist = Infinity;
+
+      for (let x = endX - FALLBACK_RADIUS; x <= endX + FALLBACK_RADIUS; x++) {
+        for (let y = endY - FALLBACK_RADIUS; y <= endY + FALLBACK_RADIUS; y++) {
+          const lx = x - baseX;
+          const ly = y - baseY;
+          if (lx < 0 || ly < 0 || lx >= SEARCH_GRID_SIZE || ly >= SEARCH_GRID_SIZE) {
+            continue;
+          }
+          const bfsDist = distances[lx * SEARCH_GRID_SIZE + ly];
+          if (bfsDist >= MAX_FALLBACK_BFS_DISTANCE) {
+            continue;
+          }
+
+          const ddx = Math.abs(x - endX);
+          const ddy = Math.abs(y - endY);
+          const distSq = ddx * ddx + ddy * ddy;
+
+          if (distSq < bestDistSq || (distSq === bestDistSq && bfsDist < bestBfsDist)) {
+            bestDistSq = distSq;
+            bestBfsDist = bfsDist;
+            resultX = x;
+            resultY = y;
+          }
+        }
+      }
+
+      if (bestDistSq === Infinity) {
+        return [];
+      }
+    }
+
+    if (resultX === startX && resultY === startY) {
       return [];
     }
-  }
 
-  if (resultX === startX && resultY === startY) {
-    return [];
+    return reconstructPathFromDirections(directions, baseX, baseY, startX, startY, resultX, resultY);
+  } finally {
+    releaseSearchWorkspace(workspace, baseX, baseY, enqueued);
   }
-
-  return reconstructPathFromDirections(directionGrid, baseX, baseY, startX, startY, resultX, resultY);
 }
 
 function reconstructPathFromDirections(
-  directionGrid: number[][],
+  directions: Uint8Array,
   baseX: number,
   baseY: number,
   startX: number,
@@ -285,7 +335,7 @@ function reconstructPathFromDirections(
 
   while (x !== startX || y !== startY) {
     reversePath.push([x, y]);
-    const dir = directionGrid[x - baseX][y - baseY];
+    const dir = directions[(x - baseX) * SEARCH_GRID_SIZE + (y - baseY)];
 
     if (dir === 0 || dir === DIRECTION_START) {
       break;
@@ -327,130 +377,127 @@ export function findPathToNpc(
     }
   }
 
-  const GRID_SIZE = 128;
-  const centerX = GRID_SIZE >> 1;
-  const centerY = GRID_SIZE >> 1;
-  const baseX = startX - centerX;
-  const baseY = startY - centerY;
+  const baseX = startX - SEARCH_GRID_CENTER;
+  const baseY = startY - SEARCH_GRID_CENTER;
 
-  const distances: number[][] = [];
-  const directionGrid: number[][] = [];
-  for (let i = 0; i < GRID_SIZE; i++) {
-    distances[i] = new Array(GRID_SIZE).fill(UNVISITED_DISTANCE);
-    directionGrid[i] = new Array(GRID_SIZE).fill(0);
-  }
+  const workspace = borrowSearchWorkspace();
+  const { distances, directions, queueX, queueY } = workspace;
+  let enqueued = 0;
+  try {
+    const startCell = SEARCH_GRID_CENTER * SEARCH_GRID_SIZE + SEARCH_GRID_CENTER;
+    directions[startCell] = DIRECTION_START;
+    distances[startCell] = 0;
+    let writeIndex = 0;
+    let readIndex = 0;
+    queueX[writeIndex] = startX;
+    queueY[writeIndex] = startY;
+    writeIndex = (writeIndex + 1) & QUEUE_MASK;
+    enqueued++;
 
-  const queueSize = nextPow2(GRID_SIZE * GRID_SIZE);
-  const queueMask = queueSize - 1;
-  const queueX = new Int32Array(queueSize);
-  const queueY = new Int32Array(queueSize);
+    let reached = false;
+    let resultX = startX;
+    let resultY = startY;
 
-  directionGrid[centerX][centerY] = DIRECTION_START;
-  distances[centerX][centerY] = 0;
-  let writeIndex = 0;
-  let readIndex = 0;
-  queueX[writeIndex] = startX;
-  queueY[writeIndex] = startY;
-  writeIndex = (writeIndex + 1) & queueMask;
+    const collisionMap = getCollisionMap();
 
-  let reached = false;
-  let resultX = startX;
-  let resultY = startY;
+    while (readIndex !== writeIndex) {
+      const curX = queueX[readIndex];
+      const curY = queueY[readIndex];
+      readIndex = (readIndex + 1) & QUEUE_MASK;
+      const localX = curX - baseX;
+      const localY = curY - baseY;
 
-  const collisionMap = getCollisionMap();
-
-  while (readIndex !== writeIndex) {
-    const curX = queueX[readIndex];
-    const curY = queueY[readIndex];
-    readIndex = (readIndex + 1) & queueMask;
-    const localX = curX - baseX;
-    const localY = curY - baseY;
-
-    if (hasAttackReach(curX, curY, npcPos[0], npcPos[1], npcSize, attackRange)) {
-      if (!excludeUnderNpc || !isUnderNpcRaw(curX, curY, npcPos[0], npcPos[1], npcSize)) {
-        resultX = curX;
-        resultY = curY;
-        reached = true;
-        break;
-      }
-    }
-
-    const cost = distances[localX][localY] + 1;
-
-    for (let dirIdx = 0; dirIdx < 8; dirIdx++) {
-      const [dx, dy] = DIRECTION_DELTAS[dirIdx];
-      const nextX = curX + dx;
-      const nextY = curY + dy;
-      const nextLocalX = nextX - baseX;
-      const nextLocalY = nextY - baseY;
-
-      if (nextLocalX < 0 || nextLocalX >= GRID_SIZE || nextLocalY < 0 || nextLocalY >= GRID_SIZE) {
-        continue;
-      }
-      if (directionGrid[nextLocalX][nextLocalY] !== 0) {
-        continue;
-      }
-      if (!isWalkableTile(nextX, nextY)) {
-        continue;
-      }
-
-      let blocked = false;
-      if (collisionMap) {
-        if (dirIdx < 4) {
-          blocked = collisionMap.hasFlag(nextX, nextY, CARDINAL_BLOCK_FLAGS[dirIdx]);
-        } else {
-          const diagIdx = dirIdx - 4;
-          const [diagFlag, cardXFlag, cardYFlag] = DIAGONAL_BLOCK_FLAGS[diagIdx];
-          blocked =
-            collisionMap.hasFlag(nextX, nextY, diagFlag) ||
-            collisionMap.hasFlag(curX + dx, curY, cardXFlag) ||
-            collisionMap.hasFlag(curX, curY + dy, cardYFlag);
+      if (hasAttackReach(curX, curY, npcPos[0], npcPos[1], npcSize, attackRange)) {
+        if (!excludeUnderNpc || !isUnderNpcRaw(curX, curY, npcPos[0], npcPos[1], npcSize)) {
+          resultX = curX;
+          resultY = curY;
+          reached = true;
+          break;
         }
       }
 
-      if (blocked) continue;
+      const cost = distances[localX * SEARCH_GRID_SIZE + localY] + 1;
 
-      directionGrid[nextLocalX][nextLocalY] = DIRECTION_FLAGS[dirIdx];
-      distances[nextLocalX][nextLocalY] = cost;
-      queueX[writeIndex] = nextX;
-      queueY[writeIndex] = nextY;
-      writeIndex = (writeIndex + 1) & queueMask;
-    }
-  }
+      for (let dirIdx = 0; dirIdx < 8; dirIdx++) {
+        const [dx, dy] = DIRECTION_DELTAS[dirIdx];
+        const nextX = curX + dx;
+        const nextY = curY + dy;
+        const nextLocalX = nextX - baseX;
+        const nextLocalY = nextY - baseY;
 
-  if (!reached) {
-    const npcMaxX = npcPos[0] + npcSize - 1;
-    const npcMaxY = npcPos[1] + npcSize - 1;
-    let bestDistSq = Infinity;
-    let bestBfsDist = Infinity;
-    const searchRadius = FALLBACK_RADIUS + npcSize + attackRange;
-
-    for (let x = npcPos[0] - searchRadius; x <= npcMaxX + searchRadius; x++) {
-      for (let y = npcPos[1] - searchRadius; y <= npcMaxY + searchRadius; y++) {
-        const lx = x - baseX;
-        const ly = y - baseY;
-        if (lx < 0 || ly < 0 || lx >= GRID_SIZE || ly >= GRID_SIZE) continue;
-        if (distances[lx][ly] >= MAX_FALLBACK_BFS_DISTANCE) continue;
-
-        const edgeDx = x < npcPos[0] ? npcPos[0] - x : x > npcMaxX ? x - npcMaxX : 0;
-        const edgeDy = y < npcPos[1] ? npcPos[1] - y : y > npcMaxY ? y - npcMaxY : 0;
-        const distSq = edgeDx * edgeDx + edgeDy * edgeDy;
-
-        if (distSq < bestDistSq || (distSq === bestDistSq && distances[lx][ly] < bestBfsDist)) {
-          bestDistSq = distSq;
-          bestBfsDist = distances[lx][ly];
-          resultX = x;
-          resultY = y;
+        if (nextLocalX < 0 || nextLocalX >= SEARCH_GRID_SIZE || nextLocalY < 0 || nextLocalY >= SEARCH_GRID_SIZE) {
+          continue;
         }
+        const nextCell = nextLocalX * SEARCH_GRID_SIZE + nextLocalY;
+        if (directions[nextCell] !== 0) {
+          continue;
+        }
+        if (!isWalkableTile(nextX, nextY)) {
+          continue;
+        }
+
+        let blocked = false;
+        if (collisionMap) {
+          if (dirIdx < 4) {
+            blocked = collisionMap.hasFlag(nextX, nextY, CARDINAL_BLOCK_FLAGS[dirIdx]);
+          } else {
+            const diagIdx = dirIdx - 4;
+            const [diagFlag, cardXFlag, cardYFlag] = DIAGONAL_BLOCK_FLAGS[diagIdx];
+            blocked =
+              collisionMap.hasFlag(nextX, nextY, diagFlag) ||
+              collisionMap.hasFlag(curX + dx, curY, cardXFlag) ||
+              collisionMap.hasFlag(curX, curY + dy, cardYFlag);
+          }
+        }
+
+        if (blocked) continue;
+
+        directions[nextCell] = DIRECTION_FLAGS[dirIdx];
+        distances[nextCell] = cost;
+        queueX[writeIndex] = nextX;
+        queueY[writeIndex] = nextY;
+        writeIndex = (writeIndex + 1) & QUEUE_MASK;
+        enqueued++;
       }
     }
 
-    if (bestDistSq === Infinity) return [];
+    if (!reached) {
+      const npcMaxX = npcPos[0] + npcSize - 1;
+      const npcMaxY = npcPos[1] + npcSize - 1;
+      let bestDistSq = Infinity;
+      let bestBfsDist = Infinity;
+      const searchRadius = FALLBACK_RADIUS + npcSize + attackRange;
+
+      for (let x = npcPos[0] - searchRadius; x <= npcMaxX + searchRadius; x++) {
+        for (let y = npcPos[1] - searchRadius; y <= npcMaxY + searchRadius; y++) {
+          const lx = x - baseX;
+          const ly = y - baseY;
+          if (lx < 0 || ly < 0 || lx >= SEARCH_GRID_SIZE || ly >= SEARCH_GRID_SIZE) continue;
+          const bfsDist = distances[lx * SEARCH_GRID_SIZE + ly];
+          if (bfsDist >= MAX_FALLBACK_BFS_DISTANCE) continue;
+
+          const edgeDx = x < npcPos[0] ? npcPos[0] - x : x > npcMaxX ? x - npcMaxX : 0;
+          const edgeDy = y < npcPos[1] ? npcPos[1] - y : y > npcMaxY ? y - npcMaxY : 0;
+          const distSq = edgeDx * edgeDx + edgeDy * edgeDy;
+
+          if (distSq < bestDistSq || (distSq === bestDistSq && bfsDist < bestBfsDist)) {
+            bestDistSq = distSq;
+            bestBfsDist = bfsDist;
+            resultX = x;
+            resultY = y;
+          }
+        }
+      }
+
+      if (bestDistSq === Infinity) return [];
+    }
+
+    if (resultX === startX && resultY === startY) return [];
+
+    return reconstructPathFromDirections(directions, baseX, baseY, startX, startY, resultX, resultY);
+  } finally {
+    releaseSearchWorkspace(workspace, baseX, baseY, enqueued);
   }
-
-  if (resultX === startX && resultY === startY) return [];
-
-  return reconstructPathFromDirections(directionGrid, baseX, baseY, startX, startY, resultX, resultY);
 }
 
 function nextPow2(n: number): number {

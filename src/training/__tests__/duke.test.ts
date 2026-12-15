@@ -5,7 +5,7 @@ import type { Sample, Take } from '../model';
 import { retainSample } from '../sample';
 import gazeCoverControls from './fixtures/duke/gaze-cover.controls';
 import gazeCover from './fixtures/duke/gaze-cover.tech';
-import { asPlayed } from './sessionFixtures';
+import { asPlayed } from './lessonFixtures';
 import { engineFor, saveArena } from './testEngine';
 
 /** Engine facts behind the Duke gaze fixture (the framework's second encounter), beyond the verdicts its controls pin. */

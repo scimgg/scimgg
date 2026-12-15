@@ -1825,10 +1825,14 @@ describe('PluginsPanel settings-search anchors', () => {
   function renderedAnchors(): Set<string> {
     const anchors = new Set<string>();
     const collect = (container: HTMLElement) => {
-      // Expand every row so the options inside are rendered.
-      for (const button of Array.from(container.querySelectorAll<HTMLButtonElement>('.plugin-title-btn'))) {
-        if (button.closest('.plugin-row')?.getAttribute('data-expanded') !== 'true') fireEvent.click(button);
-      }
+      // Expand every row so the options inside are rendered: one commit for all of them, as each
+      // row's toggle is its own key in the panel's expanded state.
+      const collapsed = Array.from(container.querySelectorAll<HTMLButtonElement>('.plugin-title-btn')).filter(
+        (button) => button.closest('.plugin-row')?.getAttribute('data-expanded') !== 'true',
+      );
+      act(() => {
+        for (const button of collapsed) fireEvent.click(button);
+      });
       for (const el of Array.from(container.querySelectorAll<HTMLElement>('[data-search-id]'))) {
         if (el.dataset.searchId) anchors.add(el.dataset.searchId);
       }

@@ -1,9 +1,10 @@
-// @vitest-environment happy-dom
+// @vitest-environment node
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getFireballPerfectDodgeTiles } from '../../../../encounters/yamaP3/fireball';
 import { stepMarksInput } from '../../../../hooks/trainingStepMarks';
 import { setStorageNamespace } from '../../../../util/storage';
+import { memoryStorage } from '../../../__tests__/memoryStorage';
 import { asPlayed, open } from '../../../__tests__/sessionFixtures';
 import { saveArena } from '../../../__tests__/testEngine';
 import type { Tile } from '../../../model';
@@ -16,12 +17,12 @@ import perfectDodge from '../perfect-dodge.tech';
 let restoreArena: () => void = () => {};
 beforeEach(() => {
   restoreArena = saveArena();
+  vi.stubGlobal('localStorage', memoryStorage());
   setStorageNamespace('');
-  localStorage.clear();
 });
 afterEach(() => {
   restoreArena();
-  localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 /**

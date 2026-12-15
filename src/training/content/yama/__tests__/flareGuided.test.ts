@@ -6,6 +6,7 @@ import type { ObjTypeLoader } from '../../../../rs/config/objtype/ObjTypeLoader'
 import { REAL_CACHE_TEST_TIMEOUT_MS } from '../../../../test/helpers/real-cache';
 import { setStorageNamespace } from '../../../../util/storage';
 import { type FakeFrame, FakeHost } from '../../../__tests__/fakeHost';
+import { memoryStorage } from '../../../__tests__/memoryStorage';
 import { engineFor, itemStatsAvailable, loadItemStats, saveArena } from '../../../__tests__/testEngine';
 import { exampleTake, runAttempt, scriptedPerformer } from '../../../driver';
 import type { TakeInput, Tech } from '../../../model';
@@ -23,20 +24,6 @@ import mageFlares from '../mage-flares.tech';
  * for when their own cast at the first has left, never before: asked sooner, following the hold would
  * take the cast off the first flare and leave it to explode. The one-cast kill needs the game's item stats.
  */
-
-function memoryStorage(): Storage {
-  const items = new Map<string, string>();
-  return {
-    get length() {
-      return items.size;
-    },
-    clear: () => items.clear(),
-    getItem: (key) => items.get(key) ?? null,
-    key: (index) => [...items.keys()][index] ?? null,
-    removeItem: (key) => void items.delete(key),
-    setItem: (key, value) => void items.set(key, String(value)),
-  };
-}
 
 let itemStats: ObjTypeLoader | null = null;
 beforeAll(async () => {

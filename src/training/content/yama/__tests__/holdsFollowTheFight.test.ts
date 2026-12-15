@@ -1,12 +1,13 @@
-// @vitest-environment happy-dom
+// @vitest-environment node
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isCoreEvent } from '../../../../core/events/types';
 import type { ObjTypeLoader } from '../../../../rs/config/objtype/ObjTypeLoader';
 import { REAL_CACHE_TEST_TIMEOUT_MS } from '../../../../test/helpers/real-cache';
 import { setStorageNamespace } from '../../../../util/storage';
 import { displacedRuns } from '../../../__tests__/displaced';
 import { type FakeFrame, FakeHost } from '../../../__tests__/fakeHost';
+import { memoryStorage } from '../../../__tests__/memoryStorage';
 import { engineFor, itemStatsAvailable, loadItemStats, saveArena } from '../../../__tests__/testEngine';
 import { exampleTake, runAttempt, scriptedPerformer } from '../../../driver';
 import type { Sample, TakeInput, Tech } from '../../../model';
@@ -35,12 +36,12 @@ function guided(lesson: Tech) {
 let restoreArena: () => void = () => {};
 beforeEach(() => {
   restoreArena = saveArena();
+  vi.stubGlobal('localStorage', memoryStorage());
   setStorageNamespace('');
-  localStorage.clear();
 });
 afterEach(() => {
   restoreArena();
-  localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 const chebyshev = (a: readonly number[], b: readonly number[]) =>

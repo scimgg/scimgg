@@ -5,7 +5,8 @@ import type { ObjTypeLoader } from '../../../../rs/config/objtype/ObjTypeLoader'
 import { REAL_CACHE_TEST_TIMEOUT_MS } from '../../../../test/helpers/real-cache';
 import { setStorageNamespace } from '../../../../util/storage';
 import { type FakeFrame, FakeHost } from '../../../__tests__/fakeHost';
-import { asPlayed } from '../../../__tests__/sessionFixtures';
+import { asPlayed } from '../../../__tests__/lessonFixtures';
+import { memoryStorage } from '../../../__tests__/memoryStorage';
 import {
   engineFor,
   itemStatsAvailable,
@@ -29,24 +30,7 @@ beforeAll(async () => {
   if (WITH_ITEM_STATS) itemStats = await loadItemStats();
 }, REAL_CACHE_TEST_TIMEOUT_MS);
 
-/**
- * Node, not a DOM environment, so the pinned cache loads as the contract's does; the session's saved
- * settings go to a fresh in-memory store per test.
- */
-function memoryStorage(): Storage {
-  const items = new Map<string, string>();
-  return {
-    get length() {
-      return items.size;
-    },
-    clear: () => items.clear(),
-    getItem: (key) => items.get(key) ?? null,
-    key: (index) => [...items.keys()][index] ?? null,
-    removeItem: (key) => void items.delete(key),
-    setItem: (key, value) => void items.set(key, String(value)),
-  };
-}
-
+// Node, not a DOM environment, so the pinned cache loads as the contract's does.
 let restoreArena: () => void = () => {};
 beforeEach(() => {
   restoreArena = saveArena();

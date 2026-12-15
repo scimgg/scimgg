@@ -8,6 +8,7 @@ import { readingTicks } from '../reading';
 import { rearmDelayMs } from '../session';
 import { protect, tech } from '../tech';
 import { TIP_READ_TICKS, tipForCheck, tipForDecision, tipTextProblem } from '../tips';
+import { memoryStorage } from './memoryStorage';
 import { open, prayerSwitch } from './sessionFixtures';
 import { engineFor, saveArena } from './testEngine';
 
@@ -15,20 +16,6 @@ import { engineFor, saveArena } from './testEngine';
  * Tips: a rule of thumb with the rule as something to do. The contract (`contract.test.ts`) plays every
  * shipped lesson's tips; this is the mechanism on the framework's own fixture.
  */
-
-function memoryStorage(): Storage {
-  const items = new Map<string, string>();
-  return {
-    get length() {
-      return items.size;
-    },
-    clear: () => items.clear(),
-    getItem: (key) => items.get(key) ?? null,
-    key: (index) => [...items.keys()][index] ?? null,
-    removeItem: (key) => void items.delete(key),
-    setItem: (key, value) => void items.set(key, String(value)),
-  };
-}
 
 let restoreArena: () => void = () => {};
 beforeEach(() => {

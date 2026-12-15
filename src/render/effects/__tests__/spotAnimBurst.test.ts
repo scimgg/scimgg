@@ -14,7 +14,7 @@ import {
   type NpcMesh3DCommand,
   type RenderQueue,
 } from '../../core/commands';
-import { instanceAtlasBoundBytes } from '../../core/meshSource';
+import { type ImmutableMeshSource, instanceAtlasBoundBytes, type MeshUploadData } from '../../core/meshSource';
 import { ReplayEffectIndex } from '../../core/replayEffectIndex';
 import { createProjection3D } from '../../projections/Projection3D';
 import { colosseumGraphicStyle } from '../../scene/ColosseumSceneCompositor';
@@ -351,9 +351,20 @@ describe.skipIf(skipWithoutRealCache('pinned'))('a ripple-sized spotanim burst',
       const camera = createProjection3D(viewport, { pitch: (-181 * 360) / 2048, yaw, targetX: 30.5, targetY: 30.5 });
       const viewProjection = new Float64Array(16);
       writeViewProjection(camera, viewProjection);
+      // Sources are immutable, so one build per source serves every rejected draw of this test;
+      // rebuilding per draw cost most of its time. A retired source still throws.
+      const builds = new WeakMap<ImmutableMeshSource, readonly MeshUploadData[]>();
+      const partsOf = (source: ImmutableMeshSource): readonly MeshUploadData[] => {
+        let parts = builds.get(source);
+        if (!parts || source.retired) {
+          parts = source.materialize();
+          builds.set(source, parts);
+        }
+        return parts;
+      };
       const positionsOf = (command: Mesh3DCommand): Float32Array =>
         isResidentMesh3DCommand(command)
-          ? command.meshSource.materialize()[command.meshSourcePart].positions
+          ? partsOf(command.meshSource)[command.meshSourcePart].positions
           : (command as NpcMesh3DCommand).positions;
       /** Every vertex lies past one side plane (x < -w, x > w, y < -w, y > w): no viewport coverage. */
       const provablyUnseen = (command: Mesh3DCommand): boolean => {

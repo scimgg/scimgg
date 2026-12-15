@@ -5,6 +5,7 @@ import { isCoreEvent } from '../../../../core/events/types';
 import { isTileInYamaMeleeRange } from '../../../../npcs/yama/yama';
 import { setStorageNamespace } from '../../../../util/storage';
 import { type FakeFrame, FakeHost } from '../../../__tests__/fakeHost';
+import { memoryStorage } from '../../../__tests__/memoryStorage';
 import { engineFor, saveArena } from '../../../__tests__/testEngine';
 import type { TakeInput, Tile } from '../../../model';
 import { TrainingSession } from '../../../session';
@@ -19,20 +20,6 @@ import stepOut, { INSIDE, OUTSIDE } from '../melee-step-out.tech';
  * the step in is a click on Yama, a prayer is the one the hold names. Following only that, they hit
  * Yama in melee in every cycle, he never swings, and nothing is said against them.
  */
-
-function memoryStorage(): Storage {
-  const items = new Map<string, string>();
-  return {
-    get length() {
-      return items.size;
-    },
-    clear: () => items.clear(),
-    getItem: (key) => items.get(key) ?? null,
-    key: (index) => [...items.keys()][index] ?? null,
-    removeItem: (key) => void items.delete(key),
-    setItem: (key, value) => void items.set(key, String(value)),
-  };
-}
 
 let restoreArena: () => void = () => {};
 beforeEach(() => {

@@ -1,8 +1,9 @@
-// @vitest-environment happy-dom
+// @vitest-environment node
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setStorageNamespace } from '../../../../util/storage';
 import { displacedRuns, playDisplaced } from '../../../__tests__/displaced';
+import { memoryStorage } from '../../../__tests__/memoryStorage';
 import { saveArena } from '../../../__tests__/testEngine';
 import { variationsOf } from '../../../tech';
 import { phase3 } from '../binding';
@@ -13,12 +14,12 @@ import { RETURN_BEFORE_WAVE_INSTRUCTION } from '../waveAnswers';
 let restoreArena: () => void = () => {};
 beforeEach(() => {
   restoreArena = saveArena();
+  vi.stubGlobal('localStorage', memoryStorage());
   setStorageNamespace('');
-  localStorage.clear();
 });
 afterEach(() => {
   restoreArena();
-  localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 /**

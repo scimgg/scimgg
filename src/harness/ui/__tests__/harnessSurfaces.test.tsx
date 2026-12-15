@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetPageActivityForTests } from '../../../hooks/pageActivity';
 import { setMobileLayoutEditing } from '../../../layout/mobileLayoutEdit';
 import { resetDeviceModeForTests } from '../../../util/deviceMode';
@@ -23,13 +23,42 @@ describe('harnessGpuStatus', () => {
 describe('UiHarnessApp boot surfaces (?open=)', () => {
   const { glContexts, requests } = registerMountedAppEnvironment();
 
+  /**
+   * Entering an encounter fades the scene-transition overlay out, and the overlay unmounts on a
+   * 300 ms timer the boot waits for, idle, so screenshots never catch the black wash. Nothing here
+   * is about the fade, so the boot's timeouts run on a clock that follows real time (the app's
+   * polls, frames and loop run as they would) and is stepped past each fade as it starts: every
+   * timeout due in those 300 ms fires, as the real wait would fire it. Dates stay real. The
+   * overlay still unmounts on its own timer, and the harness still waits for it.
+   */
+  const stepPastSceneFades = () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    const stepped = new WeakSet<Element>();
+    return () => {
+      const fading = document.querySelector('.transition-overlay:not(.active)');
+      if (!fading || stepped.has(fading)) return;
+      stepped.add(fading);
+      vi.advanceTimersByTime(300);
+    };
+  };
+
   const boot = async (open: string[], encounter = 'yama_p3') => {
     // An earlier test's window blur would leave the page unfocused, which holds the live loop.
     resetPageActivityForTests();
     installHarnessEnvironment(open);
+    const stepFade = stepPastSceneFades();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter, open }} />);
+    // Settles on either outcome: the failure cases assert the error themselves. waitFor retries on
+    // every DOM mutation, which the booting app makes every animation frame, so this throws one
+    // error made up front rather than a failed `expect` or a fresh stack each retry.
+    const booting = new Error('The UI harness is still booting');
     await waitFor(
-      () => expect(document.body.dataset.harnessReady ?? document.body.dataset.harnessError).toBeDefined(),
+      () => {
+        stepFade();
+        if (document.body.dataset.harnessReady === undefined && document.body.dataset.harnessError === undefined) {
+          throw booting;
+        }
+      },
       { timeout: 15000 },
     );
   };
@@ -43,6 +72,8 @@ describe('UiHarnessApp boot surfaces (?open=)', () => {
     window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', code: 'AltLeft' }));
     // driver.js mounts the tour's popover on <body>, outside the rendered tree.
     for (const node of document.querySelectorAll('.driver-popover, .driver-overlay')) node.remove();
+    // A boot's fake clock goes before the app unmounts, and whatever it still had pending with it.
+    vi.useRealTimers();
   });
 
   // The encounter each surface needs, where the default yama_p3 will not do.
@@ -165,10 +196,16 @@ describe('UiHarnessApp boot surfaces (?open=)', () => {
     const controls = window.uiHarness;
     if (!controls) throw new TypeError('Missing UI harness');
     await controls.setAutoAdvance(true);
+    // Past the point the route would have found its samples and stopped the loop: it polls for the
+    // sparkline every 16 ms, and two more ticks after it appears are well beyond that.
+    await waitFor(
+      () => expect(HARNESS_SURFACES['tick-timing'].find(), 'samples from the loop left running').not.toBeNull(),
+      { timeout: 15000 },
+    );
     const tick = controls.getEngine().getState().currentTick;
-    // Past the point the route would have found its samples and stopped the loop.
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-    expect(controls.getEngine().getState().currentTick).toBeGreaterThan(tick + 1);
+    await waitFor(() => expect(controls.getEngine().getState().currentTick).toBeGreaterThan(tick + 1), {
+      timeout: 15000,
+    });
     // A canceled boot reports neither outcome; setup is not reapplied.
     expect(document.body.dataset.harnessReady).toBeUndefined();
     expect(document.body.dataset.harnessError).toBeUndefined();

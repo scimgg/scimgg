@@ -779,7 +779,7 @@ Tests worth knowing, under `src/training/__tests__/`
 |---|---|
 | `catalog.test.ts`, `contract.test.ts`, `copy.test.ts`, `dependencies.test.ts` | The suites every lesson passes |
 | `displaced.ts`, `displacedContract.ts`, `displaced/`, `displacedLearner.test.ts`, `displacedCertificate.test.ts` | The displaced-learner contract |
-| `fixtures/`, `sessionFixtures.ts` | The framework's own test Techs and bindings |
+| `fixtures/`, `lessonFixtures.ts`, `sessionFixtures.ts` | The framework's own test Techs and bindings, and a session on them |
 | `testEngine.ts`, `fakeHost.ts` | A real engine for a Tech, and a headless host |
 | `session.test.ts`, `guided.test.ts`, `judge.test.ts`, `driver.test.ts` | The framework's own behavior |
 | `transcripts/` | The transcript driver |

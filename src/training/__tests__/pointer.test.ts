@@ -5,7 +5,7 @@ import { type ActorFrame, PerformanceCache } from '../performance';
 import { pointerCues, pointerTarget, spokenLines } from '../pointer';
 import { readingTicks, spokenTicks } from '../reading';
 import { decision, protect, tech, walkTo } from '../tech';
-import { prayerSwitch, waveLane } from './sessionFixtures';
+import { prayerSwitch, waveLane } from './lessonFixtures';
 import { engineFor, saveArena } from './testEngine';
 
 let restoreArena: () => void = () => {};

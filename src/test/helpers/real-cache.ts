@@ -13,21 +13,28 @@ import { SETUP_OUTPUTS, skipWithoutSetup } from './setupAssets';
 
 const HELPERS_DIR = dirname(fileURLToPath(import.meta.url));
 
+let mainRepoRoot: string | undefined;
+
+/**
+ * The common repository's root, so a worktree can use the main checkout's `.test-cache/`.
+ * Resolved on first use: spawning git at import time costs every importing suite, and most
+ * never reach this fallback.
+ */
 function getMainRepoRoot(): string {
+  if (mainRepoRoot !== undefined) return mainRepoRoot;
   try {
     const commonDir = execSync('git rev-parse --path-format=absolute --git-common-dir', {
       cwd: HELPERS_DIR,
       encoding: 'utf-8',
       stdio: ['pipe', 'pipe', 'pipe'],
     }).trim();
-    return join(commonDir, '..');
+    mainRepoRoot = join(commonDir, '..');
   } catch {
-    return join(HELPERS_DIR, '..', '..', '..');
+    mainRepoRoot = join(HELPERS_DIR, '..', '..', '..');
   }
+  return mainRepoRoot;
 }
 
-const MAIN_REPO_ROOT = getMainRepoRoot();
-const PROJECT_CACHE_DIR = join(MAIN_REPO_ROOT, '.test-cache');
 const OPENRS2_CACHE_ID = 2437;
 /** Same URL shape as the setup download (`scripts/fetch-cache.ts`). */
 const OPENRS2_DOWNLOAD_URL = `https://archive.openrs2.org/caches/runescape/${OPENRS2_CACHE_ID}/disk.zip`;
@@ -61,7 +68,7 @@ export function findProjectCacheZip(kind: RealCacheKind = 'golden'): string | nu
     if (dirname(root) === root) break;
     root = dirname(root);
   }
-  const path = join(PROJECT_CACHE_DIR, 'disk.zip');
+  const path = join(getMainRepoRoot(), '.test-cache', 'disk.zip');
   return existsSync(path) ? path : null;
 }
 

@@ -11,7 +11,7 @@ import {
 import type { Sample, TakeInput, Tech, Tile } from '../model';
 import { performanceKey } from '../performance';
 import { beforeOffset, beforeTick, clickSpawned, tech, walkTo } from '../tech';
-import { clickMarkers, fakeNpc, prayerSwitch, waveLane } from './sessionFixtures';
+import { clickMarkers, fakeNpc, prayerSwitch, waveLane } from './lessonFixtures';
 import { engineFor, saveArena } from './testEngine';
 
 let restoreArena: () => void = () => {};

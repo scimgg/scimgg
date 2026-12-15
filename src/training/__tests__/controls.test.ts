@@ -3,7 +3,7 @@ import { guidedAnswerOf } from '../controls';
 import type { GroundClickAim, Guidance, TakeInput } from '../model';
 import { beforeOffset, decision, protect, tech, walkTo } from '../tech';
 import lineDodge from './fixtures/lobby/line-dodge.tech';
-import { SPOT } from './sessionFixtures';
+import { SPOT } from './lessonFixtures';
 import { engineFor, saveArena } from './testEngine';
 
 let restoreArena: () => void = () => {};

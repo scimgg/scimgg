@@ -538,19 +538,25 @@ describe('the launcher row', () => {
     expect((await waitFor(() => screen.getByRole('tooltip'))).textContent).toBe('Menu');
   });
 
-  it('shows no card for a labeled launcher with nothing more to say, and none for touch', async () => {
-    // Modern: labeled.
-    renderChrome({ fixed: false, layoutKey: 'modern' });
-    fireEvent.pointerEnter(launcher('Practice'), { pointerType: 'mouse' });
-    fireEvent.pointerEnter(launcher('Menu'), { pointerType: 'mouse' });
-    await new Promise((resolve) => setTimeout(resolve, 450));
-    expect(screen.queryByRole('tooltip')).toBeNull();
-    // Fixed 1x: icons, and still no card for touch.
-    cleanup();
-    renderChrome();
-    fireEvent.pointerEnter(launcher('Replay'), { pointerType: 'touch' });
-    await new Promise((resolve) => setTimeout(resolve, 450));
-    expect(screen.queryByRole('tooltip')).toBeNull();
+  it('shows no card for a labeled launcher with nothing more to say, and none for touch', () => {
+    // Stepped past the hover card's dwell (350 ms), which a card would wait out before opening.
+    vi.useFakeTimers();
+    try {
+      // Modern: labeled.
+      renderChrome({ fixed: false, layoutKey: 'modern' });
+      fireEvent.pointerEnter(launcher('Practice'), { pointerType: 'mouse' });
+      fireEvent.pointerEnter(launcher('Menu'), { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(450));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      // Fixed 1x: icons, and still no card for touch.
+      cleanup();
+      renderChrome();
+      fireEvent.pointerEnter(launcher('Replay'), { pointerType: 'touch' });
+      act(() => vi.advanceTimersByTime(450));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('opens the menu once by itself on a first lobby visit, and reports it', () => {

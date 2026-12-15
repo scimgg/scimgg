@@ -119,7 +119,10 @@ function inventorySetupString(): string {
 }
 
 function showPresets() {
-  const change = screen.getByRole('button', { name: /^(Change|Done)$/ });
+  // Within its summary row: a name match on every button in the panel is the slow part.
+  const summary = document.querySelector<HTMLElement>('.loadout-phone-summary');
+  if (!summary) throw new Error('loadout summary not found');
+  const change = within(summary).getByRole('button', { name: /^(Change|Done)$/ });
   if (change.getAttribute('aria-expanded') !== 'true') fireEvent.click(change);
 }
 
@@ -336,7 +339,9 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
 
   /** The diagram cell for a slot. Its label names the slot AND what is worn in it. */
   function slotCell(label: string): HTMLElement {
-    return screen.getByRole('button', { name: new RegExp(`^${label}: `) });
+    return within(screen.getByRole('group', { name: 'Equipment' })).getByRole('button', {
+      name: new RegExp(`^${label}: `),
+    });
   }
 
   /** Strip the head slot: the shortest way to a loadout that matches no set. */
@@ -1665,7 +1670,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
   }
 
   function runeSlot(index: number): HTMLElement {
-    return screen.getByRole('button', { name: new RegExp(`^Rune pouch slot ${index}: `) });
+    return within(row()).getByRole('button', { name: new RegExp(`^Rune pouch slot ${index}: `) });
   }
 
   function packedRunes(loadout: EncounterLoadout | undefined): (number | null)[] {

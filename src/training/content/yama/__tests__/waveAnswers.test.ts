@@ -143,7 +143,9 @@ function play(
   options: { readonly detour?: { readonly at: number; readonly to: Tile }; readonly start?: Tile } = {},
 ): Played {
   const take = exampleTake(world);
-  const samples = new Map<number, Sample>();
+  // Only what the checks read, copied as each tick passes: a live sample changes under later ticks.
+  let shown = null as Sample | null;
+  const ticks = new Map<number, { readonly at: Tile; readonly waveHit: boolean }>();
   const { detour } = options;
   const performer: Performer = ({ position, spawns, nextTick }) => {
     if (position === null) return [];
@@ -158,29 +160,28 @@ function play(
       });
   };
   runAttempt(engineFor(world), world, performer, ({ sample }) => {
-    samples.set(sample.tick, retainSample(sample));
+    if (sample.tick === tell) shown = retainSample(sample);
+    const [x, y] = sample.state.playerPosition;
+    ticks.set(sample.tick, {
+      at: [x, y],
+      // The damage history is the fight's whole log: this tick's own hits are the ones it adds.
+      waveHit: sample.state.damageHistory.some(
+        (entry) => entry.tick === sample.tick && entry.targetId === 'player' && entry.source === 'Waves',
+      ),
+    });
   });
-  const shown = samples.get(tell)!;
+  if (shown === null) throw new Error(`the attempt never reached the tell on ${tell}`);
   const from: Tile = [shown.state.playerPosition[0], shown.state.playerPosition[1]];
   const pass = wavePassIn(shown, options.start ?? from)!;
   const at = (tick: number): Tile => {
-    const [x, y] = samples.get(tick)!.state.playerPosition;
+    const [x, y] = ticks.get(tick)!.at;
     return [x, y];
   };
   const { later, gone } = wavesAt(pass.config, pass.start, pass.arrives);
   // The fight was played on to the wave's end.
-  expect(Math.max(...samples.keys())).toBeGreaterThanOrEqual(gone);
-  const hits = [
-    ...new Set(
-      [...samples.values()].flatMap((sample) =>
-        sample.state.damageHistory.flatMap((entry) =>
-          entry.tick > tell && entry.tick <= gone && entry.targetId === 'player' && entry.source === 'Waves'
-            ? [entry.tick]
-            : [],
-        ),
-      ),
-    ),
-  ]
+  expect(Math.max(...ticks.keys())).toBeGreaterThanOrEqual(gone);
+  const hits = [...ticks]
+    .flatMap(([tick, { waveHit }]) => (waveHit && tick > tell && tick <= gone ? [tick] : []))
     // A wave hits the tile the tick before left the player on: one that is only a later wave's is not
     // this decision's once a later click could have avoided it.
     .filter((tick) => {

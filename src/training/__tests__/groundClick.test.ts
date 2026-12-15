@@ -6,7 +6,7 @@ import { TrainingDriver } from '../driver';
 import { type MoveFacts, moveFactsOf, projectGroundClick, projectNoInput, STILL } from '../groundClick';
 import type { ProjectedMove, TakeInput, Tile } from '../model';
 import lineDodge from './fixtures/lobby/line-dodge.tech';
-import { SPOT } from './sessionFixtures';
+import { SPOT } from './lessonFixtures';
 import { engineFor, saveArena } from './testEngine';
 
 type Ground = Extract<TakeInput, { readonly kind: 'walk' }>;

@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment node
 
 import { TECHS } from '../../catalog';
 import { displacedContract } from '../displacedContract';

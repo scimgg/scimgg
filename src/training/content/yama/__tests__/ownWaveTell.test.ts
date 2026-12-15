@@ -1,8 +1,9 @@
-// @vitest-environment happy-dom
+// @vitest-environment node
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setStorageNamespace } from '../../../../util/storage';
 import { type DisplacedRun, playDisplaced } from '../../../__tests__/displaced';
+import { memoryStorage } from '../../../__tests__/memoryStorage';
 import { saveArena } from '../../../__tests__/testEngine';
 import type { Tile } from '../../../model';
 import mageWaves from '../mage-waves.tech';
@@ -11,12 +12,12 @@ import shadowWaves from '../shadow-waves.tech';
 let restoreArena: () => void = () => {};
 beforeEach(() => {
   restoreArena = saveArena();
+  vi.stubGlobal('localStorage', memoryStorage());
   setStorageNamespace('');
-  localStorage.clear();
 });
 afterEach(() => {
   restoreArena();
-  localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 /** The wave checks a ground click answers, known before a run's first decision. */

@@ -1,4 +1,4 @@
-import { waitFor } from '@testing-library/react';
+import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { resetImageCache } from '../../../util/imageCache';
 import { uninstallHarnessEnvironment } from '../harnessEnvironment';
@@ -18,8 +18,16 @@ export function registerMountedAppEnvironment(): { readonly glContexts: string[]
   const realGetContext = HTMLCanvasElement.prototype.getContext;
   const realFetch = globalThis.fetch;
   const realRect = HTMLElement.prototype.getBoundingClientRect;
+  const realRequestFrame = window.requestAnimationFrame;
+  const realCancelFrame = window.cancelAnimationFrame;
 
   beforeEach(() => {
+    // happy-dom runs animation frames on setImmediate, so the App's frame loops (the minimap
+    // follows the player every frame) spin as fast as the CPU allows while a test waits in real
+    // time. A display's 60 Hz paces them as a browser does. Looked up per call, so fake timers
+    // that leave animation frames alone still drive them.
+    window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 16);
+    window.cancelAnimationFrame = (id) => window.clearTimeout(id);
     glContexts.length = 0;
     requests.length = 0;
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
@@ -61,6 +69,9 @@ export function registerMountedAppEnvironment(): { readonly glContexts: string[]
   });
 
   afterEach(() => {
+    // Unmount while the paced frames are installed, so the App cancels its pending ones through
+    // them (the setup file's own cleanup runs after this hook, and then finds nothing mounted).
+    cleanup();
     vi.doUnmock('../terminalFixtures');
     vi.restoreAllMocks();
     // Vitest's spy registry keeps every spy for the life of the file, and restoring one keeps its
@@ -73,6 +84,8 @@ export function registerMountedAppEnvironment(): { readonly glContexts: string[]
     localStorage.clear();
     HTMLCanvasElement.prototype.getContext = realGetContext;
     globalThis.fetch = realFetch;
+    window.requestAnimationFrame = realRequestFrame;
+    window.cancelAnimationFrame = realCancelFrame;
     // Storage namespace and the seeded GPU probe are module globals: leaving
     // them installed would leak into whatever suite shares this worker.
     uninstallHarnessEnvironment();
@@ -94,11 +107,14 @@ export async function waitForHarnessBoot(): Promise<void> {
   // Spying again returns a caller's own spy, which restoring would remove.
   const own = !vi.isMockFunction(console.error);
   const logged = vi.spyOn(console, 'error');
+  // waitFor retries on every DOM mutation, which the booting app makes every animation frame:
+  // capturing a fresh stack on each retry costs seconds per suite, so one error serves them all.
+  const booting = new Error('The UI harness is still booting');
   try {
     await waitFor(
       () => {
         if (document.body.dataset.harnessReady !== 'true' && document.body.dataset.harnessError !== 'true') {
-          throw new Error('The UI harness is still booting');
+          throw booting;
         }
       },
       { timeout: 15_000 },

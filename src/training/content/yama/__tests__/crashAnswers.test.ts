@@ -53,7 +53,12 @@ interface Played {
 async function play(world: Tech, aim: number, click: TakeInput | null): Promise<Played> {
   const take = exampleTake(world);
   const declared = world.situation.baseline.reliesOnItemStats === true;
-  const samples = new Map<number, Sample>();
+  // Only what the checks read, copied as each tick passes: a live sample changes under later ticks.
+  let tell = null as Sample | null;
+  const ticks = new Map<
+    number,
+    { readonly at: Tile; readonly fireballHit: boolean; readonly perfectDodged: readonly unknown[] }
+  >();
   const performer: Performer = ({ position, spawns, nextTick }) => {
     if (position === null) return [];
     if (nextTick === aim + 1) return click === null ? [] : [click];
@@ -66,29 +71,32 @@ async function play(world: Tech, aim: number, click: TakeInput | null): Promise<
       });
   };
   runAttempt(engineFor(world, declared ? await loadItemStats() : null), world, performer, ({ sample }) => {
-    samples.set(sample.tick, retainSample(sample));
+    if (sample.tick === aim) tell = retainSample(sample);
+    const [x, y] = sample.state.playerPosition;
+    ticks.set(sample.tick, {
+      at: [x, y],
+      // The damage history is the fight's whole log: this tick's own hits are the ones it adds.
+      fireballHit: sample.state.damageHistory.some(
+        (entry) => entry.tick === sample.tick && entry.targetId === 'player' && entry.source === 'Fireball',
+      ),
+      perfectDodged: sample.events.flatMap((event) =>
+        event.type === 'yama_perfect_dodge' ? [event.fireballIndex] : [],
+      ),
+    });
   });
-  const tell = samples.get(aim)!;
+  if (tell === null) throw new Error(`the attempt never reached the aim on ${aim}`);
   const set = crashSetAimedIn(tell)!;
   const { impact, explosion } = crashTicks(set);
-  const fireballDamage = (tick: number) =>
-    samples
-      .get(tick)!
-      .state.damageHistory.some(
-        (entry) => entry.tick === tick && entry.targetId === 'player' && entry.source === 'Fireball',
-      );
   return {
     tell,
     set,
     at: (tick) => {
-      const [x, y] = samples.get(tick)!.state.playerPosition;
+      const [x, y] = ticks.get(tick)!.at;
       return [x, y];
     },
-    impactHit: fireballDamage(impact),
-    explosionHit: fireballDamage(explosion),
-    perfect: samples
-      .get(explosion)!
-      .events.some((event) => event.type === 'yama_perfect_dodge' && event.fireballIndex === set.id),
+    impactHit: ticks.get(impact)!.fireballHit,
+    explosionHit: ticks.get(explosion)!.fireballHit,
+    perfect: ticks.get(explosion)!.perfectDodged.some((index) => index === set.id),
   };
 }
 

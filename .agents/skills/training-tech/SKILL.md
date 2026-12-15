@@ -233,7 +233,7 @@ its `situation` (other seeds, mechanic options or prefix) and its `example` for 
 names (`entry` or a section id, keyed as a take). Section ids, starts, goals, summaries,
 guidance and comparability are the lesson's and shared. The first variation is usually the
 Tech itself, with only a name. From
-[`src/training/__tests__/sessionFixtures.ts`](../../../src/training/__tests__/sessionFixtures.ts):
+[`src/training/__tests__/lessonFixtures.ts`](../../../src/training/__tests__/lessonFixtures.ts):
 
 ```ts
 export const twoWays = lobbyTech({
