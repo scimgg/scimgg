@@ -180,6 +180,8 @@ export const SOL_HEREDIT_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       deathSeqId: COLOSSEUM_SEQS.sol.death,
       // His shield slam drives the shield into the floor, as Zuk's ground NPCs meet theirs.
       depthBias: FLOOR_EFFECT_DEPTH_BIAS,
+      // Every head bar colosseum_sol_p1 is sent (colosseum-sol-heredit-packet-data.txt and the other Sol captures).
+      headBarType: 20,
     },
     {
       npcTypeId: BEAM_CRYSTAL_NPC_ID,

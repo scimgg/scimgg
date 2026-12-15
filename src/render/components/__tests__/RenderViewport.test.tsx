@@ -1558,6 +1558,8 @@ const OVERLAPPING_HEALTH_BAR: HealthBarOverlay = {
   ratio: 0.6,
   width: 40,
   height: 5,
+  frontUrl: '/assets/ui/healthbar/default_front_40px.png',
+  backUrl: '/assets/ui/healthbar/default_back_40px.png',
   key: 'npc:7:healthbar',
   progress: 0.2,
 };

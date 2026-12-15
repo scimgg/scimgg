@@ -46,6 +46,7 @@ import {
   modifierMaskAt,
   mouseButtonMaskAt,
   ReplayRecorder,
+  type ReplayRecorderData,
   type ReplayViewportState,
 } from '../ReplayRecorder';
 import { ReplayFrameStore } from '../replayFrameStore';
@@ -2825,6 +2826,78 @@ describe('ReplayRecorder reading older encounter event shapes', () => {
       },
     ]);
     expect(read.every(isEncounterVisualEvent)).toBe(true);
+  });
+
+  describe('overhead text timed in game ticks', () => {
+    // Sol's taunt as recordings before `durationCycles` wrote it: shown for 5 game ticks.
+    const legacyTaunt = {
+      type: 'overhead_text',
+      eventId: 401,
+      tick: 4,
+      anchor: { kind: 'actor', actorId: 'sol_heredit' },
+      overheadText: 'Impressive.',
+      overheadCycle: 5,
+    } as const satisfies GameEvent;
+    const withTaunt = (taunt: GameEvent) => {
+      const { data } = legacySolRecording();
+      return {
+        ...data,
+        frames: data.frames.map((frame) =>
+          frame.tick === taunt.tick ? { ...frame, events: [...frame.events, taunt] } : frame,
+        ),
+      };
+    };
+    const loadedTaunts = (data: ReplayRecorderData) => {
+      const recorder = new ReplayRecorder();
+      recorder.load(data);
+      return recorder
+        .getDisplayFrames()
+        .flatMap(({ events }) => events)
+        .filter((event) => event.type === 'overhead_text');
+    };
+
+    it('reads its duration as client cycles, 30 a tick, so the text shows as long as it did', () => {
+      const data = withTaunt(legacyTaunt);
+      const written = structuredClone(data);
+
+      const { overheadCycle: _ticks, ...rest } = legacyTaunt;
+      expect(loadedTaunts(data)).toEqual([{ ...rest, durationCycles: 150 }]);
+      expect(data).toEqual(written);
+    });
+
+    it('passes one already in client cycles through as written', () => {
+      const { overheadCycle: _ticks, ...rest } = legacyTaunt;
+      const current = { ...rest, durationCycles: 100 };
+      expect(loadedTaunts(withTaunt(current))).toEqual([current]);
+    });
+
+    it('refuses one whose tick count is not a whole number', () => {
+      expect(() => loadedTaunts(withTaunt({ ...legacyTaunt, overheadCycle: '5' }))).toThrow(LegacyReplayEventError);
+    });
+
+    it.each([
+      ['no anchor', (({ anchor: _anchor, ...rest }) => rest)(legacyTaunt)],
+      ['an anchor with no actor', { ...legacyTaunt, anchor: { kind: 'actor' } }],
+      ['no text', (({ overheadText: _text, ...rest }) => rest)(legacyTaunt)],
+      ['segments without text', { ...legacyTaunt, overheadTextSegments: [{ color: '#ff0000' }] }],
+    ])('refuses one with %s, keeping the recording already installed', (_label, malformed) => {
+      const recorder = new ReplayRecorder();
+      recorder.load(withTaunt(legacyTaunt));
+      const installed = recorder.getDisplayFrames();
+
+      expect(() => recorder.load(withTaunt(malformed as unknown as GameEvent))).toThrow(LegacyReplayEventError);
+      expect(recorder.getDisplayFrames()).toEqual(installed);
+    });
+
+    it('keeps its color and segments', () => {
+      const styled = {
+        ...legacyTaunt,
+        overheadTextColor: '#ff0000',
+        overheadTextSegments: [{ text: 'Impressive' }, { text: '.', color: '#ffffff' }],
+      };
+      const { overheadCycle: _ticks, ...rest } = styled;
+      expect(loadedTaunts(withTaunt(styled))).toEqual([{ ...rest, durationCycles: 150 }]);
+    });
   });
 
   it('passes events of every other shape through as written', () => {

@@ -8,6 +8,7 @@ import type { EncounterEngineContext, EncounterEngineRules } from '../../../../e
 import { ordinaryPoisonDamage } from '../../../../timers';
 import { BURN_PERIOD_TICKS } from '../../../burnStacks';
 import { hitChance } from '../../../formulas';
+import type { PlannedHit, ReadyPlayerAttackPlan } from '../../../playerAttackTypes';
 import {
   planFirstPartyPlayerAttack,
   projectFirstPartyPlayerAttack,
@@ -820,5 +821,65 @@ describe('Swarm damage', () => {
     const oneRoll = minimum + Math.floor(0.5 * values);
     expect(twoRolls).toBeGreaterThan(oneRoll);
     expect(damages(() => 0.5).map((hit) => hit.damage)).toEqual([twoRolls, twoRolls, twoRolls, twoRolls]);
+  });
+
+  // The max-hit splat judges each hit against its own maximum: a Swarm cast in the Leviathan's pathfinder
+  // area put a max-hit splat of 37 on its second hit, the setup's full max (LEVIATHAN_AREA_RANGED_HITS,
+  // P1 launch 7134: 15, 37, 35, 16).
+  it("gives each hit its own maximum for the max-hit splat: the cap, or the encounter's full max hit", () => {
+    const capped = swarmPlan(alwaysAccurate);
+    const cap = Math.ceil((capped.maxHit * 2) / 5);
+    expect(capped.damages(() => 0).map((hit) => hit.maxDamage)).toEqual([cap, cap, cap, cap]);
+    const inArea = swarmPlan({
+      ...alwaysAccurate,
+      playerDamageRoll: (attack) => (attack.style === 'range' ? { minimumPercent: 20, rolls: 2 } : null),
+    });
+    const hits = inArea.damages(() => 0.999_999);
+    expect(hits.map((hit) => hit.maxDamage)).toEqual(hits.map(() => inArea.maxHit));
+  });
+});
+
+// A bolt effect or an accurate-hit bonus is a roll of its own, with no evidence of a max-hit splat:
+// a hit carries its own roll's maximum only when neither activated.
+describe("each hit's maximum beside its bolt effect or accurate-hit bonus", () => {
+  const hit = (overrides: Partial<PlannedHit>): PlannedHit => ({
+    style: 'range',
+    attackKind: 'range_arrow',
+    impactDelayTicks: 2,
+    gate: { kind: 'always' },
+    accuracy: { kind: 'guaranteed' },
+    damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 30 },
+    ...overrides,
+  });
+  const resolve = (planned: PlannedHit, rolls: number[]) => {
+    const queue = [...rolls];
+    const plan: ReadyPlayerAttackPlan = {
+      kind: 'ready',
+      attackSpeedTicks: 5,
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      hits: [planned],
+    };
+    return resolveFirstPartyPlayerAttack(plan, () => queue.shift() ?? 0)?.hits[0];
+  };
+  const ruby = hit({
+    proc: { kind: 'fixedDamage', chance: 0.06, damage: 100, selfDamageRatio: { numerator: 1, denominator: 10 } },
+  });
+  const bonus = hit({ accurateHitBonus: { chance: 0.2, damage: 8 } });
+
+  it("gives a hit whose effect did not activate its own roll's maximum, not the effect's", () => {
+    // The proc roll misses (0.5 >= 0.06); the damage roll is the plain 0-30.
+    expect(resolve(ruby, [0.5, 0.999_999])).toMatchObject({ damage: 30, maxDamage: 30 });
+    expect(resolve(ruby, [0.5, 0.999_999])).not.toHaveProperty('procActivated');
+    // The bonus roll misses (0.9 >= 0.2).
+    expect(resolve(bonus, [0.999_999, 0.9])).toMatchObject({ damage: 30, maxDamage: 30 });
+  });
+
+  it('gives none to a hit whose bolt effect or accurate-hit bonus activated', () => {
+    const procced = resolve(ruby, [0.01]);
+    expect(procced).toMatchObject({ damage: 100, procActivated: true });
+    expect(procced).not.toHaveProperty('maxDamage');
+    const boosted = resolve(bonus, [0.999_999, 0.1]);
+    expect(boosted).toMatchObject({ damage: 38, procActivated: true });
+    expect(boosted).not.toHaveProperty('maxDamage');
   });
 });

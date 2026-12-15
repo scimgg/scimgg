@@ -669,6 +669,14 @@ export class SceneCompositor {
       ...new Set([...(renderConfig?.spotAnimIds ?? []), ...(deathSpotAnimId === undefined ? [] : [deathSpotAnimId])]),
     ];
     this.locFrameSoundSeqIds = new Set(renderConfig?.locFrameSoundSeqIds);
+    // From the declared types alone, not the loaded models: 2D draws no models.
+    this.uiOverlayRenderer.setNpcHeadBarTypes(
+      new Map(
+        (renderConfig?.preloadNpcTypes ?? []).flatMap((type) =>
+          type.headBarType === undefined ? [] : [[type.npcTypeId, type.headBarType] as const],
+        ),
+      ),
+    );
     this.npcInstanceManager.setPrimaryNpcRenderConfig(renderConfig?.primaryNpc ?? null);
     this.setSceneObjectController(renderConfig?.createSceneObjectController?.() ?? null);
   }

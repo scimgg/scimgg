@@ -98,6 +98,8 @@ export const LEVIATHAN_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       loopingAttackClips: ['projectileStart', 'projectileLoop', 'spinStart', 'spinLoop', 'spitLoop'],
       deathSeqId: LEVIATHAN_SEQS.death,
       bossDeathAnimationEnabled: true,
+      // leviathan-awakened-packet-data-1.txt and leviathan-awakened-packet-data-(incomplete-death)-2.txt.
+      headBarType: 21,
     },
     {
       npcTypeId: TORNADO_NPC_ID,

@@ -206,7 +206,22 @@ export interface HitsplatOverlay {
   screenY: number;
   /** Damage number to display (0 = blue block splat) */
   amount: number;
-  type: 'damage' | 'block' | 'poison' | 'venom' | 'heal' | 'doom' | 'burn' | 'bleed';
+  /**
+   * `max`: a damage splat that is its hit's maximum (`hitsplat_spawned.maxHit`). `damage-other` and
+   * `block-other`: another source's damage and block (`hitsplat_spawned.otherSource`).
+   */
+  type:
+    | 'damage'
+    | 'damage-other'
+    | 'max'
+    | 'block'
+    | 'block-other'
+    | 'poison'
+    | 'venom'
+    | 'heal'
+    | 'doom'
+    | 'burn'
+    | 'bleed';
   /** Unique key for DOM recycling */
   key: string;
   /** 0..1 progress through the hitsplat lifecycle */
@@ -230,6 +245,9 @@ export interface HealthBarOverlay {
   width: number;
   /** Height of the health bar in pixels */
   height: number;
+  /** The bar's filled and empty sprites, both `width` wide (`headBarSprites`). */
+  frontUrl: string;
+  backUrl: string;
   /** Unique key for DOM recycling */
   key: string;
   /** 0..1 progress through the health bar lifecycle (for fade-out) */

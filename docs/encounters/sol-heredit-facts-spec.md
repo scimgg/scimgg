@@ -159,8 +159,9 @@ sample has.
 | Bees at Sol death | remove with crystals at D+1 | `SolModifierEffects` / encounter | B has no Sol; A has no Sol kill | Simulator policy, not capture-verified |
 
 The size-2 footprint covers the apparently adjacent sting positions, including both B:3109 swarms.
-B has 15 hitsplat-65 records on 14 ticks, all reproduced. Cache hitsplat 65 is drawn as the
-ordinary `damage` splat.
+B has 15 hitsplat-65 records on 14 ticks, all reproduced. Cache hitsplat 65 is the poison splat
+(definition 65 shows as 68, sprite 1360, in cache 2772), so a sting draws the green `poison` splat and
+plays no hit sound.
 
 Bee routing conformance
 ([`arenaCache.test.ts`](../../src/encounters/solHeredit/__tests__/arenaCache.test.ts)) uses the

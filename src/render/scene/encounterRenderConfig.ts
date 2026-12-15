@@ -8,6 +8,7 @@ import type { LocRenderOptions } from '../environment/locRenderOptions';
 import type { SceneObjectLocData } from '../graphics/SceneObjectRenderer';
 import type { SceneObjectController } from '../graphics/sceneObjectTypes';
 import type { AnimPlayMode } from '../npc/animationTypes';
+import type { HeadBarType } from '../overlay/headBar';
 
 export interface NpcRenderConfig {
   actorId: string;
@@ -91,6 +92,11 @@ export interface EncounterNpcTypeRenderConfig {
    * the posed model's top. For a model whose top is static scenery rather than the creature.
    */
   healthBarModelHeight?: number;
+  /**
+   * The head bar type the server gives this NPC, which sets its health bar's width (`headBar.ts`).
+   * Omit for type 0, which the captures show for players and most NPCs whatever their size.
+   */
+  headBarType?: HeadBarType;
 }
 
 export type EncounterSceneObjectControllerFactory = () => SceneObjectController<SimulationState, SceneObjectLocData>;

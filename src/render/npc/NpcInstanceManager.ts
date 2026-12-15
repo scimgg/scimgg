@@ -62,12 +62,6 @@ import {
 } from './npcRenderPosition';
 import { isNpcStandingAt } from './npcStanding';
 
-/**
- * Health bar width in pixels by NPC size, capped at size 5. Every width here has a sprite set under
- * `/assets/ui/healthbar/`, which the preloader warms from this table.
- */
-export const HEALTHBAR_WIDTH_BY_SIZE: Readonly<Record<number, number>> = { 1: 40, 2: 60, 3: 80, 4: 100, 5: 120 };
-
 export const PRIMARY_NPC_ACTOR_ID = 'primary-npc';
 
 function deathClipDurationsMs(config: NpcTypeLoadConfig | undefined): Record<string, number> | undefined {
@@ -140,7 +134,6 @@ export interface NpcTypeLoadConfig {
 export interface NpcOverlayHeights {
   readonly hitsplatHeight: number;
   readonly healthBarHeight: number;
-  readonly healthBarWidth: number;
   readonly baseHeight: number;
 }
 
@@ -1451,22 +1444,16 @@ export class NpcInstanceManager {
     return this.typeRegistry.get(npcTypeId)?.faceSplitMap ?? null;
   }
 
-  getNpcTypeOverlayHeights(
-    npcTypeId: number,
-  ): { hitsplatHeight: number; healthBarHeight: number; healthBarWidth: number } | null {
+  getNpcTypeOverlayHeights(npcTypeId: number): { hitsplatHeight: number; healthBarHeight: number } | null {
     const typeData = this.typeRegistry.get(npcTypeId);
     if (!typeData?.modelBounds) return null;
 
     const bounds = typeData.modelBounds;
     const effectiveHeight = (-bounds.minY * typeData.heightScale) / 128;
 
-    const size = typeData.size;
-    const healthBarWidth = HEALTHBAR_WIDTH_BY_SIZE[Math.min(size, 5)] ?? 40;
-
     return {
       hitsplatHeight: effectiveHeight / 2 / 128,
       healthBarHeight: (effectiveHeight + 15) / 128,
-      healthBarWidth,
     };
   }
 
@@ -1494,7 +1481,6 @@ export class NpcInstanceManager {
     return {
       hitsplatHeight: modelHeight / 2 / 128,
       healthBarHeight: configuredBar ?? (modelHeight + 15) / 128,
-      healthBarWidth: typeHeights.healthBarWidth,
       baseHeight: geometry.modelMatrix[14],
     };
   }

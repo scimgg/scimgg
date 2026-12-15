@@ -28,6 +28,7 @@ import {
   type YamaAttackMechanics,
   yamaDefinition,
 } from '../../npcs/yama/yama';
+import { CLIENT_CYCLES_PER_TICK } from '../../render/core/animation';
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import type { YamaEncounterCommand } from './commands';
 import {
@@ -347,7 +348,10 @@ export class YamaEncounter implements Encounter {
       type: 'overhead_text',
       anchor: { kind: 'actor', actorId: YAMA_ACTOR_ID },
       overheadText: YAMA_VICTORY_QUOTES[quoteIndex],
-      overheadCycle: YAMA_VICTORY_COMPLETION_DELAY_TICKS,
+      // Deliberately not an NPC's 100-cycle chat (`NPC_OVERHEAD_TEXT_CYCLES`): the line stays up for the
+      // simulator's whole wait before it completes the fight, a presentation choice tied to that delay,
+      // not a captured game timing.
+      durationCycles: YAMA_VICTORY_COMPLETION_DELAY_TICKS * CLIENT_CYCLES_PER_TICK,
     });
 
     if (ownership === 'encounter-owned') {

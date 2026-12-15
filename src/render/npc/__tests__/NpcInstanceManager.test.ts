@@ -1269,7 +1269,6 @@ describe('NpcInstanceManager posed overlay geometry', () => {
     expect(manager.getNpcOverlayHeights('healer')).toEqual({
       hitsplatHeight: 113 / 256,
       healthBarHeight: 1,
-      healthBarWidth: 40,
       baseHeight: 0,
     });
     expect(manager.getNpcOverlayHeights('sibling')?.hitsplatHeight).toBe(200 / 256);
@@ -1283,7 +1282,6 @@ describe('NpcInstanceManager posed overlay geometry', () => {
     expect(manager.getNpcOverlayHeights('healer')).toEqual({
       hitsplatHeight: 1,
       healthBarHeight: 271 / 128,
-      healthBarWidth: 40,
       baseHeight: 2.5,
     });
   });
@@ -1297,7 +1295,6 @@ describe('NpcInstanceManager posed overlay geometry', () => {
     expect(manager.getNpcOverlayHeights('healer')).toEqual({
       hitsplatHeight: 900 / 256,
       healthBarHeight: 215 / 128,
-      healthBarWidth: 40,
       baseHeight: 0,
     });
   });

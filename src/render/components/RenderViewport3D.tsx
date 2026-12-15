@@ -89,7 +89,7 @@ import {
 import { replayViewportStateToOrbitCameraState } from '../projections/replayViewportMapper';
 import type { RenderContext, SceneBuilderLike, TextureIndexMapper } from '../scene/types';
 import { didOrbitCameraStateChange } from './cameraChangeDetection';
-import { HITSPLAT_SPRITE_BY_TYPE } from './hitsplatSprites';
+import { HITSPLAT_SPRITE_BY_TYPE, HITSPLAT_TEXT_OFFSET_Y_BY_TYPE } from './hitsplatSprites';
 import { canvasPointToClient, type WorldToClient } from './worldToClient';
 
 // Camera follow constants. Unsourced and unmeasured — chosen to look right here.
@@ -1429,10 +1429,6 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         img.src = spritePath;
         img.setAttribute('data-sprite', spritePath);
       }
-      if (img) {
-        const filter = h.type === 'venom' ? 'brightness(0.55) saturate(1.15)' : 'none';
-        if (img.style.filter !== filter) img.style.filter = filter;
-      }
 
       // width/height DO affect layout, so they are written only when they change;
       // for a given hitsplat type they are constant, and an unconditional rewrite
@@ -1448,6 +1444,8 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         if (text.textContent !== amount) text.textContent = amount;
         const fontSize = `${h.fontSize}px`;
         if (text.style.fontSize !== fontSize) text.style.fontSize = fontSize;
+        const top = `${HITSPLAT_TEXT_OFFSET_Y_BY_TYPE[h.type]}px`;
+        if (text.style.top !== top) text.style.top = top;
       }
 
       // translate3d instead of left/top: transforms are composited and do not
@@ -1595,7 +1593,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       // Fixed child order (bg, fg-clip > fg), so index access replaces three
       // per-bar selector queries on every frame.
       const bgImg = wrapper.children[0] as HTMLImageElement | undefined;
-      const bgUrl = `/assets/ui/healthbar/default_back_${barW}px.png`;
+      const bgUrl = bar.backUrl;
       // Compared through a data attribute, not `img.src`: the getter returns the
       // resolved absolute URL, so comparing it against this relative path would
       // never match and would re-assign `src` on every bar on every frame.
@@ -1607,7 +1605,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       const fgClip = wrapper.children[1] as HTMLDivElement | undefined;
       const fgImg = fgClip?.children[0] as HTMLImageElement | undefined;
       if (fgClip && fgImg) {
-        const fgUrl = `/assets/ui/healthbar/default_front_${barW}px.png`;
+        const fgUrl = bar.frontUrl;
         if (fgImg.getAttribute('data-src') !== fgUrl) {
           fgImg.src = fgUrl;
           fgImg.setAttribute('data-src', fgUrl);

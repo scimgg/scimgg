@@ -20,9 +20,12 @@ import type { GameEvent } from './events/types';
  * - `colosseum_visual` (Sol Heredit) is an `encounter_visual` batch too. A graphic with a `position`
  *   stands on that tile; one with an `actorId` rode that actor, so it is `attached`. A height left out
  *   was ground level, 0; projectiles left out were none.
+ * - An `overhead_text` with `overheadCycle` gave its duration in game ticks; it becomes `durationCycles`
+ *   of 30 client cycles a tick, so the text shows for as long as it did.
  */
 
 const cycles = z.number().int().nonnegative();
+const GAME_TICK_CYCLES = 30;
 
 const legacyInfernoVisualSchema = z.object({
   type: z.literal('inferno_visual'),
@@ -58,6 +61,21 @@ const legacyClearMinionsSchema = z.object({
   eventId: cycles,
   tick: cycles,
   npcTypeIds: z.array(z.number().int()),
+});
+
+/**
+ * An `overhead_text` that gave its duration as `overheadCycle`, in game ticks despite the name. Its
+ * other fields are today's, checked here so a malformed one fails the load rather than the renderer.
+ */
+const legacyOverheadTextSchema = z.object({
+  type: z.literal('overhead_text'),
+  eventId: cycles,
+  tick: cycles,
+  anchor: z.object({ kind: z.literal('actor'), actorId: z.string().min(1) }),
+  overheadText: z.string(),
+  overheadTextColor: z.string().optional(),
+  overheadTextSegments: z.array(z.object({ text: z.string(), color: z.string().optional() })).optional(),
+  overheadCycle: cycles,
 });
 
 /** A recognized old event whose payload is not one its encounter could have written. */
@@ -103,6 +121,13 @@ function decodeEvent(event: GameEvent, frameIndex: number): GameEvent {
       const parsed = legacyClearMinionsSchema.safeParse(event);
       if (!parsed.success) throw new LegacyReplayEventError(frameIndex, event, parsed.error.message);
       return { ...event, type: ACTOR_PRESENTATIONS_REMOVED_EVENT };
+    }
+    case 'overhead_text': {
+      if (!('overheadCycle' in event)) return event;
+      const parsed = legacyOverheadTextSchema.safeParse(event);
+      if (!parsed.success) throw new LegacyReplayEventError(frameIndex, event, parsed.error.message);
+      const { overheadCycle: _ticks, ...rest } = event;
+      return { ...rest, durationCycles: parsed.data.overheadCycle * GAME_TICK_CYCLES } as GameEvent;
     }
     default:
       return event;

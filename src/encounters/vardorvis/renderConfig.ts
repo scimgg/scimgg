@@ -37,6 +37,8 @@ export const VARDORVIS_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       loopingAttackClips: [STRANGLE_CLIPS.start, STRANGLE_CLIPS.hold],
       deathSeqId: VARDORVIS_SEQS.death,
       spawnSeqId: VARDORVIS_SEQS.rise,
+      // Every Vardorvis capture (e.g. vardorvis-normal-packet-data-1.txt).
+      headBarType: 19,
     },
     // Cache 2772: 10364 is 30 cycles and 10365 60, so the two fill the tendril's 3 ticks. The throw is cued by the encounter on spawn + 1, as recorded, not looped as an idle. Recorded (A2, 89 of 92): 10364 from 0 to 30, 10365 from 30 to 90, removed at 90 with nothing between. No idle (the cache's is 10363), and the throw's last frame held, so a frame drawn past cycle 90 before the removing snapshot lands never stands the tendril back up.
     {

@@ -37,6 +37,9 @@ export const ZUK_WAVE_NPC_TYPES: readonly EncounterNpcTypeRenderConfig[] = [
     // snapshot when dead, so his death clip is opted in here, as a primary NPC's is.
     deathSeqId: ZUK_SEQS.zuk.death,
     bossDeathAnimationEnabled: true,
+    // inferno-waves-69-zuk-packet-data.txt and inferno-waves-tbow-69-zuk-packet-data.txt. The rest of the
+    // wave, Jal-MejJak, the shield and the Jad included, have type 0.
+    headBarType: 22,
   },
   {
     npcTypeId: ZUK_SHIELD_NPC_ID,

@@ -14,10 +14,13 @@ import {
   ZULRAH_SNAKELING_ORB_SPOTANIM_ID,
 } from '../../npcs/zulrah/constants';
 import { FULL_MAP_SQUARE_ALL_LEVELS } from '../../render/environment/locRenderOptions';
-import type { AuthoredEncounterRenderConfig } from '../../render/scene/encounterRenderConfig';
+import type {
+  AuthoredEncounterRenderConfig,
+  EncounterNpcTypeRenderConfig,
+} from '../../render/scene/encounterRenderConfig';
 import { ZulrahSceneObjectController } from './ZulrahSceneObjectController';
 
-const formType = (npcTypeId: number) => ({
+const formType = (npcTypeId: number): EncounterNpcTypeRenderConfig => ({
   npcTypeId,
   idleSeqId: ZULRAH_SEQS.idle,
   // Every form change surfaces with EMERGEFAST; the fight's opening rise (`spawn`), `dive`, `attack`
@@ -34,6 +37,8 @@ const formType = (npcTypeId: number) => ({
   // the clip's own length. Seq and timing UNVERIFIED: neither capture has a kill.
   deathSeqId: ZULRAH_SEQS.death,
   bossDeathAnimationEnabled: true,
+  // Every form, in zulrah-packet-data-1.txt to -4.txt; the snakelings have type 0.
+  headBarType: 20,
 });
 
 const snakelingType = (npcTypeId: number) => ({

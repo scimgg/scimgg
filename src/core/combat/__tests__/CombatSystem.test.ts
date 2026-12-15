@@ -3637,6 +3637,187 @@ describe('CombatSystem encounter target hit resolution', () => {
   });
 });
 
+/**
+ * Hitsplat 43 (RuneLite `HitsplatID.DAMAGE_MAX_ME`): the captures show it only on NPCs the player hit,
+ * each hit judged against its own maximum (a scythe's three as `43:40 43:20 43:10`, or `16:17 16:1
+ * 43:10`, colosseum-sol-heredit-packet-data.txt t4102 and t4120), and at a maximum an encounter's
+ * multiplier raised (the glyphic captures' 83 from a 49 base, `contracts.test.ts`).
+ */
+describe('max-hit splats', () => {
+  function splatsOf(
+    attack: Partial<AttackResolution>,
+    options: { hp?: number; bridge?: Partial<CombatBridge>; resolveDamage?: (damage: number) => number } = {},
+  ) {
+    const world = makeWorldState(10);
+    const player = world.getPlayer();
+    const target = world.actors.get('yama') as NpcActor | undefined;
+    if (!player || !target) throw new Error('Expected combat fixtures');
+    if (options.hp !== undefined) target.vitals = { ...target.vitals, hp: options.hp };
+    const resolveDamage = options.resolveDamage;
+    const bridge = makeBridge({
+      ...options.bridge,
+      ...(resolveDamage === undefined
+        ? {}
+        : {
+            resolveTargetHitDamage: (hit: TargetHitParams) => ({
+              kind: 'damage' as const,
+              damage: resolveDamage(hit.damage),
+            }),
+          }),
+    });
+    new CombatSystem({ random: () => 0 }).processAttackRequest(
+      world,
+      {
+        attacker: player,
+        target,
+        attack: { style: 'melee', attackKind: 'melee_slash', accuracySucceeded: true, impactDelayTicks: 0, ...attack },
+      } as Parameters<CombatSystem['processAttackRequest']>[1],
+      bridge,
+    );
+    return bridge.events
+      .flush()
+      .flatMap((event) => (isCoreEvent(event, 'hitsplat_spawned') ? [[event.amount, event.maxHit ?? false]] : []));
+  }
+
+  it('marks a hit that deals its own maximum, and no other', () => {
+    expect(splatsOf({ rolledDamage: 40, maxDamage: 40 })).toEqual([[40, true]]);
+    expect(splatsOf({ rolledDamage: 39, maxDamage: 40 })).toEqual([[39, false]]);
+    // A hit with no maximum (a thrall's, recoil, a burn) never shows it.
+    expect(splatsOf({ rolledDamage: 40 })).toEqual([[40, false]]);
+  });
+
+  it("scales the maximum by the swing's multipliers, as the roll is", () => {
+    expect(splatsOf({ rolledDamage: 49, maxDamage: 49 }, { bridge: { outgoingDamageMultiplier: 1.713 } })).toEqual([
+      [83, true],
+    ]);
+  });
+
+  it('does not mark a maximum roll the target lowered: its rule, or its remaining hitpoints', () => {
+    expect(
+      splatsOf({ rolledDamage: 40, maxDamage: 40 }, { resolveDamage: (damage) => Math.floor(damage * 0.67) }),
+    ).toEqual([[26, false]]);
+    expect(splatsOf({ rolledDamage: 40, maxDamage: 40 }, { hp: 12 })).toEqual([[12, false]]);
+  });
+
+  // Leviathan doubles magic at the wound and in the pathfinder's area; no capture shows a 43 on a
+  // doubled hit, so a hit its target changed is never marked.
+  it('does not mark a hit its target doubled: from half its maximum, nor from its maximum', () => {
+    const doubled = { resolveDamage: (damage: number) => damage * 2 };
+    expect(splatsOf({ style: 'magic', rolledDamage: 15, maxDamage: 30 }, doubled)).toEqual([[30, false]]);
+    expect(splatsOf({ style: 'magic', rolledDamage: 30, maxDamage: 30 }, doubled)).toEqual([[60, false]]);
+    // The wound passes ranged through unchanged, and its maximum still shows (LEVIATHAN_WOUND_HITS).
+    expect(splatsOf({ rolledDamage: 30, maxDamage: 30 }, { resolveDamage: (damage) => damage })).toEqual([[30, true]]);
+  });
+
+  it('does not mark a miss, or a hit whose maximum is 0', () => {
+    expect(splatsOf({ rolledDamage: 0, maxDamage: 40, accuracySucceeded: false })).toEqual([[0, false]]);
+    // The player's accurate 0 lands as 1, above a maximum of 0.
+    expect(splatsOf({ rolledDamage: 0, maxDamage: 0 })).toEqual([[1, false]]);
+  });
+
+  it('carries the maximum on a queued hit to its impact', () => {
+    const world = makeWorldState(10);
+    const player = world.getPlayer();
+    const target = world.actors.get('yama') as NpcActor | undefined;
+    if (!player || !target) throw new Error('Expected combat fixtures');
+    const system = new CombatSystem({ random: () => 0, enablePendingHits: true });
+    for (const [rolledDamage, maxDamage] of [
+      [20, 20],
+      [10, 20],
+    ] as const) {
+      enqueueTestPendingHit(world, system, {
+        sourceId: player.id,
+        targetId: target.id,
+        style: 'melee',
+        attackKind: 'melee_slash',
+        launchTick: 9,
+        impactTick: 10,
+        rolledDamage,
+        maxDamage,
+        accuracySucceeded: true,
+      });
+    }
+    const bridge = makeBridge();
+    system.processPendingHitsForTarget(world, bridge, target);
+    expect(
+      bridge.events
+        .flush()
+        .flatMap((event) => (isCoreEvent(event, 'hitsplat_spawned') ? [[event.amount, event.maxHit ?? false]] : [])),
+    ).toEqual([
+      [20, true],
+      [10, false],
+    ]);
+  });
+});
+
+/**
+ * Hitsplats 17 and 13 (`otherSource`): in the captures only on an NPC another NPC hit (nibblers on the
+ * pillars, inferno-waves-1-68-packet-data.txt P:592; a collapse on its nibblers; Zuk's shield), never on the player, and
+ * never from the player's thrall (Duke: every thrall hit is 16).
+ */
+describe('other-source splats', () => {
+  function splatOf(attackerId: string, targetId: string, options: { creditedToId?: string } = {}) {
+    const world = makeWorldState(10);
+    const pillar = makeNpcActor({ id: 'pillar', position: [10, 10] });
+    world.actors.set(pillar.id, pillar);
+    const attacker = world.actors.get(attackerId);
+    const target = world.actors.get(targetId);
+    if (!attacker || !target) throw new Error('Expected combat fixtures');
+    const bridge = makeBridge();
+    new CombatSystem({ random: () => 0 }).processAttackRequest(
+      world,
+      {
+        attacker,
+        target,
+        attack: {
+          style: 'typeless',
+          attackKind: 'typeless',
+          accuracySucceeded: true,
+          impactDelayTicks: 0,
+          rolledDamage: 4,
+          ...(options.creditedToId === undefined ? {} : { creditedToId: options.creditedToId }),
+        },
+      } as Parameters<CombatSystem['processAttackRequest']>[1],
+      bridge,
+    );
+    const [splat] = bridge.events.flush().filter((event) => isCoreEvent(event, 'hitsplat_spawned'));
+    return splat;
+  }
+
+  it("marks an NPC's hit on another NPC", () => {
+    expect(splatOf('yama', 'pillar')).toMatchObject({ targetId: 'pillar', amount: 4, otherSource: true });
+  });
+
+  it('marks the block of a queued NPC hit that lands on an NPC already at 0', () => {
+    const world = makeWorldState(10);
+    const pillar = makeNpcActor({ id: 'pillar', position: [10, 10], vitals: { hp: 0, maxHp: 255 } });
+    world.actors.set(pillar.id, pillar);
+    recordNpcLethalTransition(pillar, 9, 'hit-queue');
+    const system = new CombatSystem({ random: () => 0, enablePendingHits: true });
+    enqueueTestPendingHit(world, system, {
+      sourceId: 'yama',
+      targetId: pillar.id,
+      style: 'melee',
+      attackKind: 'melee_crush',
+      launchTick: 9,
+      impactTick: 10,
+      rolledDamage: 4,
+      accuracySucceeded: true,
+    });
+    const bridge = makeBridge();
+    system.processPendingHits(world, bridge, 'npc');
+    expect(bridge.events.flush().filter((event) => isCoreEvent(event, 'hitsplat_spawned'))).toEqual([
+      expect.objectContaining({ amount: 0, hitsplatType: 'block', otherSource: true }),
+    ]);
+  });
+
+  it("leaves the player's own hits, their thrall's, and every hit on the player unmarked", () => {
+    expect(splatOf('player', 'pillar')).not.toHaveProperty('otherSource');
+    expect(splatOf('yama', 'pillar', { creditedToId: 'player' })).not.toHaveProperty('otherSource');
+    expect(splatOf('yama', 'player')).not.toHaveProperty('otherSource');
+  });
+});
+
 describe('recoil', () => {
   const RING_OF_RECOIL = 2550;
 

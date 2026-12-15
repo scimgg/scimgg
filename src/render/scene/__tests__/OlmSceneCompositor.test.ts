@@ -14,6 +14,8 @@ import {
   OLM_LEFT_CLAW_ACTOR_ID,
   OLM_LEFT_CLAW_EMPTY_LOC_ID,
   OLM_LEFT_CLAW_NPC_ID,
+  OLM_LEFT_CLAW_REGEN_ACTOR_ID,
+  OLM_LEFT_CLAW_REGEN_NPC_ID,
   OLM_RIGHT_CLAW_ACTIVE_LOC_ID,
   OLM_RIGHT_CLAW_ACTOR_ID,
   OLM_RIGHT_CLAW_EMPTY_LOC_ID,
@@ -940,5 +942,61 @@ describe('OlmSceneCompositor stale cues', () => {
     expect(poolPolygons(state)).toHaveLength(1);
     expect(poolPolygons({ ...state, encounter: { ...state.encounter, state: older } })).toEqual([]);
     compositor.dispose();
+  });
+});
+
+// Head bar types come from the render config by NPC type, not from loaded models: the 2D view syncs
+// no NPC instances, and a 3D scene can lack a model.
+describe('OlmSceneCompositor head bars', () => {
+  it.each([
+    '2d',
+    '3d',
+  ] as const)("draws the head's type 20 bar and a downed claw's gradual type 8 timer in %s without models", (renderMode) => {
+    const engine = new SimulationEngine({
+      encounter: new GreatOlmEncounter(1),
+      mechanics: { olmSide: 'east', olmStartPhase: '3', olmAttacks: false },
+    });
+    const state = engine.getState();
+    const timer = {
+      ...state.npcs.find((npc) => npc.id === OLM_HEAD_ACTOR_ID)!,
+      id: OLM_LEFT_CLAW_REGEN_ACTOR_ID,
+      npcTypeId: OLM_LEFT_CLAW_REGEN_NPC_ID,
+      alwaysShowHealthBar: true,
+      healthBarVitals: { hp: 15, maxHp: 30 },
+      history: new Map(),
+    };
+    const compositor = new OlmSceneCompositor();
+    compositor.setEncounterRenderConfig(getEncounterRenderConfig('great_olm'));
+    try {
+      const queue = compositor.build(
+        {
+          ...makeRenderContext({ ...state, npcs: [...state.npcs, timer] }, state.currentTick + 0.5),
+          options: { ...BASE_OPTIONS, renderMode },
+          events: [
+            {
+              type: 'hitsplat_spawned',
+              eventId: 1,
+              tick: state.currentTick,
+              targetId: OLM_HEAD_ACTOR_ID,
+              amount: 10,
+              hitsplatType: 'damage',
+            },
+          ],
+        },
+        DUMMY_PROJECTION,
+        { width: 800, height: 600, dpr: 1 },
+      );
+
+      const bars = new Map(queue.healthBars?.map((bar) => [bar.key, bar]));
+      expect(bars.get(`npc-healthbar-${OLM_HEAD_ACTOR_ID}`)).toMatchObject({
+        width: 120,
+        frontUrl: '/assets/ui/healthbar/default_front_120px.png',
+      });
+      const claw = bars.get(`npc-healthbar-${OLM_LEFT_CLAW_REGEN_ACTOR_ID}`);
+      expect(claw).toMatchObject({ width: 100, height: 5, frontUrl: '/assets/ui/headbar-olm-timer-front.png' });
+      expect(claw?.ratio).toBeCloseTo(15.5 / 30, 9);
+    } finally {
+      compositor.dispose();
+    }
   });
 });

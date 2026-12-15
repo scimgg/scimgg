@@ -68,6 +68,8 @@ export interface PendingHit {
   /** Tick the damage resolves on the target — may be several ticks after launchTick */
   impactTick: number;
   rolledDamage: number;
+  /** See `AttackResolution.maxDamage`. */
+  readonly maxDamage?: number;
   readonly damageCapAtCalculation?: number;
   accuracySucceeded: boolean;
   /**

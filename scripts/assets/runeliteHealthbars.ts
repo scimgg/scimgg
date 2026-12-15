@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { HEAD_BAR_SPRITE_WIDTHS } from '../../src/render/overlay/headBar';
 import { download } from '../httpsDownload';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -20,21 +21,21 @@ export const HEALTHBAR_DIR = path.join(REPO_ROOT, 'public/assets/ui/healthbar');
 export const RUNELITE_COMMIT = 'ae11244136b396dcbf976b38974a3877bbe62cd6';
 const SOURCE_BASE = `https://raw.githubusercontent.com/runelite/runelite/${RUNELITE_COMMIT}/runelite-client/src/main/resources/net/runelite/client/plugins/interfacestyles/2010/healthbar`;
 
-/** Every width `HEALTHBAR_WIDTH_BY_SIZE` (src/render/npc/NpcInstanceManager.ts) can draw. */
-export const HEALTHBAR_WIDTHS = [40, 60, 80, 100, 120] as const;
+/** Every width a head bar is drawn at (src/render/overlay/headBar.ts). */
+export const HEALTHBAR_WIDTHS = HEAD_BAR_SPRITE_WIDTHS;
 
 /** SHA-256 of each original at `RUNELITE_COMMIT`. */
 export const HEALTHBAR_PINS: Readonly<Record<string, string>> = {
   'default_front_40px.png': 'a3fc2aaddd13e39e4089dbab913169c397f2f750954d9020246b9695c0be3e17',
-  'default_front_60px.png': '9ea91e9eb09b13ae252854b43a2e64cfdf23a2923641e519032abfce9750c936',
-  'default_front_80px.png': '1914314d801569e3ca40f0af06295a5691be5959d481e24dacd13f6e6043bb82',
   'default_front_100px.png': 'f5cf6b6fe853fb15aec2ef05164495de04536f191065e213a1c603b06153c401',
   'default_front_120px.png': 'd6e0c55aa952084f00f0e9983abcd97d909f6fad44858de9ac177710f96db063',
+  'default_front_140px.png': '71886ff0ea5bde5b04645b6f6c8167ac94d4a656de3e09555d5ad21a5ed83b17',
+  'default_front_160px.png': '8e2c83c4350d0450af3159ed530546d1f6a7c0b37f394acd2b66c6b4c3277b47',
   'default_back_40px.png': '1151351c2653294905b0ad9c864ccf698be8aa004a9f166165ade70abc83785c',
-  'default_back_60px.png': '186cc0064a042a46641f73bae70218c19b59907fdbb52bd6008494f94b90c2ce',
-  'default_back_80px.png': '64e06fc8dba67fe3251ad303155e04582127fba986aa5d8afafb4cb901d6edce',
   'default_back_100px.png': 'd65e024924bda80f65038ec7fd35dcb222d7361f4821e18f90309230932c391f',
   'default_back_120px.png': 'e666051706f554653a16398ee907a71997e7b1eda5ad24b4d4b1f91d7a6356cb',
+  'default_back_140px.png': 'c8f943a88e4d6a852909e435e6fd4eeb85c4ea81d6fa066bad1d64d65ff3041a',
+  'default_back_160px.png': '524f90c96ad544880b073706e8b408c5301778c625ee9df954f40b7a81ed6dc5',
 };
 
 type Rgb = readonly [number, number, number];

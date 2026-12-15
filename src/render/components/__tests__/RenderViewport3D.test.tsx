@@ -4287,7 +4287,19 @@ describe('RenderViewport3D teleports and cutscenes', () => {
           fontSize: 11,
         },
       ],
-      healthBars: [{ screenX: 400, screenY: 298, ratio: 0.6, width: 40, height: 5, key: 'hp', progress: 0.2 }],
+      healthBars: [
+        {
+          screenX: 400,
+          screenY: 298,
+          ratio: 0.6,
+          width: 40,
+          height: 5,
+          frontUrl: '/assets/ui/healthbar/default_front_40px.png',
+          backUrl: '/assets/ui/healthbar/default_back_40px.png',
+          key: 'hp',
+          progress: 0.2,
+        },
+      ],
       timerBars: [{ screenX: 400, screenY: 292, ratio: 0.5, width: 40, height: 5, key: 'timer' }],
     });
     const view = liveView({ ...makeSceneBuilder(), build, getCutsceneFrame }, at(30, [31, 44]));

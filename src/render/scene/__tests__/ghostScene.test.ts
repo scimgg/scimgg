@@ -591,7 +591,7 @@ describe('the scene’s ghost slot', () => {
           tick: 11,
           anchor: { actorId: 'boss' },
           overheadText: 'Boss line',
-          overheadCycle: 5,
+          durationCycles: 150,
         },
         {
           type: 'overhead_text',
@@ -599,7 +599,7 @@ describe('the scene’s ghost slot', () => {
           tick: 11,
           anchor: { actorId: 'player' },
           overheadText: 'Player line',
-          overheadCycle: 5,
+          durationCycles: 150,
         },
       ] as GameEvent[];
       const withNpc = (overrides: Partial<RenderContext>) =>

@@ -132,6 +132,13 @@ export interface AttackResolution {
    * it on an ordinary or delayed attack silently renders as a plain damage splat.
    */
   hitsplatType?: HitsplatType;
+  /**
+   * A player hit's maximum `rolledDamage`, in the same units: the highest its own damage roll could
+   * give (`FirstPartyPlayerAttackResult` hits' `maxDamage`). When the hit deals exactly that once the
+   * swing's multipliers apply, its splat is the max-hit one (`hitsplat_spawned.maxHit`). Absent on
+   * every other hit, which never shows it.
+   */
+  maxDamage?: number;
   usingSpecialAttack?: boolean;
   onKillEffect?: OnKillEffect;
   postHitEffects?: readonly SpecialAttackEffect[];
@@ -180,6 +187,17 @@ export const PLAYER_ACTOR_ID: ActorId = 'player';
 /** Whether a hit counts as the player's: their own, or one credited to them (/w/Thrall). */
 export function isPlayerCredited(info: { readonly sourceId: ActorId; readonly creditedToId?: ActorId }): boolean {
   return info.sourceId === PLAYER_ACTOR_ID || info.creditedToId === PLAYER_ACTOR_ID;
+}
+
+/**
+ * Whether a hit's splat shows as another source's (`hitsplat_spawned.otherSource`): one on an NPC that
+ * the player did not deal and was not credited with. Outside Yama's Judge, which we do not simulate,
+ * the solo captures show 17 and 13 only there: nibblers on the pillars (inferno-waves-1-68-packet-data.txt
+ * P:592), a collapse on its nibblers (Q:52488), hits on Zuk's shield (inferno-waves-69-zuk-packet-data.txt);
+ * and never on the player, nor from a thrall (Duke's thrall hits are all 16).
+ */
+function isOtherSourceSplat(source: ActorBase, target: ActorBase, attack: AttackResolution): boolean {
+  return target.kind !== 'player' && !isPlayerCredited({ sourceId: source.id, creditedToId: attack.creditedToId });
 }
 
 export interface DamageAppliedInfo {
@@ -650,6 +668,7 @@ export class CombatSystem {
         launchTick: currentTick,
         impactTick: currentTick + attack.impactDelayTicks,
         rolledDamage: attack.accuracySucceeded ? damageRoll : 0,
+        ...(attack.maxDamage === undefined ? {} : { maxDamage: attack.maxDamage }),
         damageCapAtCalculation,
         accuracySucceeded: attack.accuracySucceeded,
         damageBonusPercent: attack.damageBonusPercent,
@@ -846,6 +865,7 @@ export class CombatSystem {
           style: pendingHit.style,
           attackKind: pendingHit.attackKind,
           rolledDamage: pendingHit.rolledDamage,
+          maxDamage: pendingHit.maxDamage,
           accuracySucceeded: pendingHit.accuracySucceeded,
           impactDelayTicks: Math.max(0, pendingHit.impactTick - pendingHit.launchTick),
           damageBonusPercent: pendingHit.damageBonusPercent,
@@ -1131,6 +1151,7 @@ export class CombatSystem {
       style: override.style ?? baseAttack.style,
       attackKind: override.attackKind ?? baseAttack.attackKind,
       rolledDamage: override.rolledDamage ?? baseAttack.rolledDamage,
+      maxDamage: override.maxDamage,
       accuracySucceeded: override.accuracySucceeded ?? baseAttack.accuracySucceeded,
       impactDelayTicks: this.normalizeNonNegativeInt(override.impactDelayTicks ?? baseAttack.impactDelayTicks),
       applyPoison: override.applyPoison,
@@ -1189,16 +1210,26 @@ export class CombatSystem {
     // they could never land a 0 and would leave the player stuck at 1 HP.
     const resolved = this.normalizeNonNegativeInt(resolveDamage(attack.rolledDamage, this.random));
     const minDamageOnHit = source.kind === 'player' ? 1 : 0;
-    let baseDamage = attack.accuracySucceeded ? Math.max(minDamageOnHit, resolved) : 0;
-    if (attack.damageBonusPercent) {
-      baseDamage += Math.floor((baseDamage * attack.damageBonusPercent) / 100);
-    }
-    if (damageMode === 'standard' && source.kind === 'player') {
-      baseDamage = scalePlayerHitDamage(baseDamage, {
-        outgoingDamageMultiplier: bridge.outgoingDamageMultiplier ?? 1,
-        specialAttackDamageMultiplier: attack.usingSpecialAttack ? (bridge.specDamageMultiplier ?? 1) : 1,
-      });
-    }
+    // The roll and the hit's maximum take the same steps, so a maximum roll stays the maximum.
+    const scaleRoll = (roll: number): number => {
+      let damage = Math.max(minDamageOnHit, roll);
+      if (attack.damageBonusPercent) damage += Math.floor((damage * attack.damageBonusPercent) / 100);
+      if (damageMode === 'standard' && source.kind === 'player') {
+        damage = scalePlayerHitDamage(damage, {
+          outgoingDamageMultiplier: bridge.outgoingDamageMultiplier ?? 1,
+          specialAttackDamageMultiplier: attack.usingSpecialAttack ? (bridge.specDamageMultiplier ?? 1) : 1,
+        });
+      }
+      return damage;
+    };
+    let baseDamage = attack.accuracySucceeded ? scaleRoll(resolved) : 0;
+    const rolledDamage = baseDamage;
+    // The roll is the hit's maximum: its own maximum (`maxDamage`), scaled as the roll was.
+    let rolledMax =
+      attack.accuracySucceeded &&
+      attack.maxDamage !== undefined &&
+      attack.maxDamage > 0 &&
+      rolledDamage === scaleRoll(attack.maxDamage);
 
     let blockStatDrains = false;
     if (
@@ -1221,6 +1252,11 @@ export class CombatSystem {
       }
       baseDamage = this.normalizeNonNegativeInt(targetHit.damage);
       blockStatDrains = targetHit.blockStatDrains === true;
+      // A hit its target changed shows no max-hit splat: no capture has one on a changed hit. Leviathan
+      // doubles magic at the wound and in the pathfinder's area, and none of its packet logs' 43s is on
+      // a magic hit; its 43s are all ranged, which the wound passes through unchanged
+      // (`LEVIATHAN_WOUND_HITS`, `LEVIATHAN_AREA_RANGED_HITS`). A lowered hit is no maximum anyway.
+      if (baseDamage !== rolledDamage) rolledMax = false;
     }
     const damageApplied = this.applyDamage(
       source,
@@ -1259,11 +1295,17 @@ export class CombatSystem {
     };
     bridge.events.emit(hitAppliedEvent);
 
+    const hitsplatType = attack.hitsplatType ?? (damageApplied.effectiveDamage > 0 ? 'damage' : 'block');
+    // A maximum roll that lands in full: one prayer, a cap or the target's remaining hitpoints lowered
+    // is not shown as a maximum.
+    const maxHit = hitsplatType === 'damage' && rolledMax && damageApplied.effectiveDamage === rolledDamage;
     const hitsplatEvent: TickEventPayload<'hitsplat_spawned'> = {
       type: 'hitsplat_spawned',
       targetId: target.id,
       amount: damageApplied.effectiveDamage,
-      hitsplatType: attack.hitsplatType ?? (damageApplied.effectiveDamage > 0 ? 'damage' : 'block'),
+      hitsplatType,
+      ...(maxHit ? { maxHit: true } : {}),
+      ...(isOtherSourceSplat(source, target, attack) ? { otherSource: true } : {}),
     };
     const splashed = attack.splashesOnMiss === true && !attack.accuracySucceeded && target.kind === 'player';
     if (!splashed) bridge.events.emit(hitsplatEvent);
@@ -1362,6 +1404,7 @@ export class CombatSystem {
       targetId: target.id,
       amount: 0,
       hitsplatType: 'block',
+      ...(isOtherSourceSplat(source, target, attack) ? { otherSource: true } : {}),
     } satisfies TickEventPayload<'hitsplat_spawned'>);
     bridge.onDamageApplied?.({
       tick: world.tick,

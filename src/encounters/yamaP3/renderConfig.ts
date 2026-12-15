@@ -33,6 +33,9 @@ export const YAMA_ENCOUNTER_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       // npc_voidflare_spawn, sent on the voidflare's add tick
       // (capture yama-contract-of-bloodied-blows-voidflare-explosions-packet-data.txt:13862-13865).
       spawnSeqId: 12135,
+      // Its health bar in every Yama capture (e.g. yama-contract-of-bloodied-blows-packet-data-1.txt). Its
+      // charge bar, a type 75 filling 0 to 30 over 600-630 cycles, is the despawn timer bar.
+      headBarType: 2,
     },
     {
       npcTypeId: YAMA_NPC_ID,
@@ -42,6 +45,8 @@ export const YAMA_ENCOUNTER_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
         default: 12144,
         secondary: 12146,
       },
+      // Every Yama capture (e.g. yama-packet-data.txt).
+      headBarType: 20,
     },
   ],
   spotAnimIds: [...WAVE_PRELOAD_IDS, ...FIREBALL_PRELOAD_IDS, ...VOID_FLARE_PRELOAD_IDS, ...YAMA_ATTACK_PRELOAD_IDS],

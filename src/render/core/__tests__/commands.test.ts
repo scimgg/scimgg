@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 
 import { skipWithoutSetup } from '../../../test/helpers/setupAssets';
+import { HEAD_BAR_SPRITE_WIDTHS } from '../../overlay/headBar';
 import { chargeBarFillWidthPx, createQueue, healthBarFillWidthPx, resetQueue } from '../commands';
 
 describe('healthBarFillWidthPx', () => {
@@ -26,7 +27,7 @@ describe('healthBarFillWidthPx', () => {
     expect(healthBarFillWidthPx(2 / 99, barW)).toBe(2);
   });
 
-  it.skipIf(skipWithoutSetup('healthbars')).each([40, 60, 120])(
+  it.skipIf(skipWithoutSetup('healthbars')).each([...HEAD_BAR_SPRITE_WIDTHS])(
     'exposes bright green beyond the border at 1 HP in the %ipx sprite',
     async (width) => {
       const sprite = fileURLToPath(

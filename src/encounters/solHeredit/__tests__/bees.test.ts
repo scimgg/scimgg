@@ -232,7 +232,7 @@ describe('Sol Bees! integration', () => {
 
   it.each([
     -20, 0, 25,
-  ])('uses poison state %i, counts Doom, skips Blasphemy, and uses the damage hitsplat', (poisonVarp) => {
+  ])('uses poison state %i, counts Doom, skips Blasphemy, and uses the poison hitsplat (65)', (poisonVarp) => {
     const { engine, world, bees, spawn, advance, snapshot } = setup(1, true);
     spawn();
     const player = world.getPlayer()!;
@@ -257,7 +257,7 @@ describe('Sol Bees! integration', () => {
     expect(engine.getLastTickEvents()).toContainEqual(
       expect.objectContaining({
         type: 'hitsplat_spawned',
-        hitsplatType: 'damage',
+        hitsplatType: 'poison',
         amount: expected,
       }),
     );

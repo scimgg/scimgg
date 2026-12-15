@@ -122,6 +122,17 @@ agree: 2 entries into blocked tiles, a beam crystal onto the player and a Javeli
 Yama's 27 entries (23 into a void flare, 1 by a thrall, 3 by a thrall into Yama) do not apply: Yama
 keeps its own pursuit.
 
+**Blocked diagonals.** [osrs-docs][osrs-docs-collision] (MIT) says the pathfinders ignore these flags,
+which are checked only when the move is made, so a blocked step fails and the NPC stands still. The
+captures contradict that for combat pursuit. In 410 Inferno and Colosseum turns whose naive diagonal
+another NPC blocked while a cardinal stayed free, 401 movers took the cardinal and none stood still.
+The other 9 stepped onto a stack whose flag had been cleared. All 27 movers with both cardinals free
+took X first. In the controls, with the diagonal free, every mover took it (1,202/1,202 Inferno,
+211/211 Colosseum). The shared mover therefore keeps RSMod's [candidate validation][step]: diagonal,
+then X, then Y, each checked against terrain and these flags. Random walk is untested. Decisive cases:
+[fixture](../../src/core/__tests__/fixtures/npcPursuitSlideCapture.ts) and
+[test](../../src/core/__tests__/npcPursuitSlideCapture.test.ts).
+
 **Add-tick turns** (`SimulationEngine.processNpcBand`): an NPC registered during the NPC turns takes its
 turn that tick, after every NPC registered before it; one registered before them (a command,
 `prepareNpcBand`) or after them (a wave spawn, Zuk's sets, Sol's and Yama's add-ons) first moves and
@@ -184,5 +195,6 @@ these movement decisions. License notices for these references are in
 [kieren-rule]: https://www.reddit.com/r/2007scape/comments/y16vqg/fix_red_x_please/irvnvwd/
 [kieren-revert]: https://www.reddit.com/r/2007scape/comments/y196o7/psa_red_x_methods_do_not_currently_work/
 [rsmod-under]: https://github.com/rsmod/rsmod/commit/80f22bf97381be62e99f3b9d0041a62dac27c133
+[osrs-docs-collision]: https://osrs-docs.com/docs/mechanics/entity-collision/
 [colosseum-captures]: ../encounters/fortis-colosseum-facts-spec.md#sources
 [inferno-captures]: ../encounters/inferno-facts-spec.md

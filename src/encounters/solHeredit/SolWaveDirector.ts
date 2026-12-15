@@ -17,7 +17,7 @@ import type {
 import { emitEncounterVisual, encounterVisual } from '../../core/events/encounterVisual';
 import { CHAT_HIGHLIGHT_COLORS } from '../../core/events/gameMessages';
 import type { EmittableGameEvent } from '../../core/events/TickEvents';
-import type { OverheadTextSegment } from '../../core/events/types';
+import { NPC_OVERHEAD_TEXT_CYCLES, type OverheadTextSegment } from '../../core/events/types';
 import type { NpcDefinitionCollection } from '../../core/npcs';
 import { solAttackReady, solGroundTiles } from '../../npcs/colosseum/attackScheduler';
 import {
@@ -443,7 +443,7 @@ export class SolWaveDirector {
       type: 'overhead_text',
       anchor: { kind: 'actor', actorId: SOL_ACTOR_ID },
       overheadText: text,
-      overheadCycle: 5,
+      durationCycles: NPC_OVERHEAD_TEXT_CYCLES,
     };
   }
   private grappleTauntEvent(target: GrappleTarget): EmittableGameEvent {

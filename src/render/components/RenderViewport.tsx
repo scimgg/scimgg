@@ -51,7 +51,7 @@ import type { PlayerSpeechInput } from '../overlay/overheadSpeech';
 import { setOverheadTextContent } from '../overlay/overheadTextContent';
 import type { PlayerOverheadNumbers } from '../overlay/UIOverlayRenderer';
 import type { RenderContext, SceneBuilderLike } from '../scene/types';
-import { HITSPLAT_SPRITE_BY_TYPE } from './hitsplatSprites';
+import { HITSPLAT_SPRITE_BY_TYPE, HITSPLAT_TEXT_OFFSET_Y_BY_TYPE } from './hitsplatSprites';
 import { canvasPointToClient, type WorldToClient } from './worldToClient';
 
 const BASE_TILE_SIZE = 32;
@@ -565,9 +565,6 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
         img.src = spritePath;
         img.setAttribute('data-sprite', spritePath);
       }
-      if (img) {
-        img.style.filter = h.type === 'venom' ? 'brightness(0.55) saturate(1.15)' : 'none';
-      }
 
       el.style.width = `${h.width}px`;
       el.style.height = `${h.height}px`;
@@ -575,6 +572,7 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
       if (text) {
         text.textContent = String(h.amount);
         text.style.fontSize = `${h.fontSize}px`;
+        text.style.top = `${HITSPLAT_TEXT_OFFSET_Y_BY_TYPE[h.type]}px`;
       }
       el.style.left = `${h.screenX - h.width / 2}px`;
       el.style.top = `${h.screenY - h.height / 2}px`;
@@ -620,7 +618,6 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
         const bgImg = document.createElement('img');
         bgImg.crossOrigin = IMAGE_CROSS_ORIGIN;
         bgImg.setAttribute('data-role', 'bg');
-        bgImg.src = '/assets/ui/healthbar/default_back_40px.png';
         bgImg.style.position = 'absolute';
         bgImg.style.top = '0';
         bgImg.style.left = '0';
@@ -642,7 +639,6 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
         const fgImg = document.createElement('img');
         fgImg.crossOrigin = IMAGE_CROSS_ORIGIN;
         fgImg.setAttribute('data-role', 'fg');
-        fgImg.src = '/assets/ui/healthbar/default_front_40px.png';
         fgImg.style.display = 'block';
         fgImg.style.width = '0';
         fgImg.style.height = '100%';
@@ -661,9 +657,18 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
       wrapper.style.left = `${bar.screenX - barW / 2}px`;
       wrapper.style.top = `${bar.screenY - barH / 2}px`;
 
+      const bgImg = wrapper.querySelector('[data-role="bg"]') as HTMLImageElement;
+      if (bgImg && bgImg.getAttribute('data-src') !== bar.backUrl) {
+        bgImg.src = bar.backUrl;
+        bgImg.setAttribute('data-src', bar.backUrl);
+      }
       const fgClip = wrapper.querySelector('[data-role="fg-clip"]') as HTMLDivElement;
       const fgImg = wrapper.querySelector('[data-role="fg"]') as HTMLImageElement;
       if (fgClip && fgImg) {
+        if (fgImg.getAttribute('data-src') !== bar.frontUrl) {
+          fgImg.src = bar.frontUrl;
+          fgImg.setAttribute('data-src', bar.frontUrl);
+        }
         const clipW = healthBarFillWidthPx(bar.ratio, barW);
         fgClip.style.width = `${clipW}px`;
         fgImg.style.width = `${barW}px`;

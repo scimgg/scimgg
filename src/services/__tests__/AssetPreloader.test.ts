@@ -23,7 +23,7 @@ import { ENCOUNTER_PRESENTATION_MODULES } from '../../encounters/presentationMod
 import { CLICK_SPRITE_URLS } from '../../hooks/useClickAnimation';
 import { OSM_TAB_SLOTS } from '../../layout/osmClientLayout';
 import { HITSPLAT_SPRITE_BY_TYPE } from '../../render/components/hitsplatSprites';
-import { HEALTHBAR_WIDTH_BY_SIZE } from '../../render/npc/NpcInstanceManager';
+import { HEAD_BAR_SPRITE_WIDTHS } from '../../render/overlay/headBar';
 import { PRAYER_OVERHEAD_ICON_PATHS } from '../../render/overlay/UIOverlayRenderer';
 import * as resourcePack from '../../resourcePack';
 import { PRAYER, packSprite } from '../../resourcePack';
@@ -195,14 +195,13 @@ describe('collectLocalAssetPaths', () => {
     }
   });
 
-  // Every NPC size draws its own bar width, in both bar styles; sizes 3 and 4 (Zuk's Jal-Xil and
-  // Jal-Zek) were missed before and popped in on the first hit.
-  it('covers both health bar styles at every width an NPC size can give', () => {
+  // A width missed here pops in on an NPC's first hit, as Zuk's Jal-Xil and Jal-Zek bars once did.
+  it('covers both health bar styles at every width a head bar is drawn at', () => {
     const paths = new Set(collectLocalAssetPaths());
-    for (const [size, w] of Object.entries(HEALTHBAR_WIDTH_BY_SIZE)) {
+    for (const w of HEAD_BAR_SPRITE_WIDTHS) {
       for (const sprite of ['default_back', 'default_front', 'dark_back', 'yellow_front']) {
         const path = `/assets/ui/healthbar/${sprite}_${w}px.png`;
-        expect(paths.has(path), `size ${size} ${path} is not preloaded`).toBe(true);
+        expect(paths.has(path), `${path} is not preloaded`).toBe(true);
       }
     }
   });

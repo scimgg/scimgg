@@ -16,7 +16,7 @@ import { ENCOUNTER_PRESENTATION_MODULES } from '../encounters/presentationModule
 import { CLICK_SPRITE_URLS } from '../hooks/useClickAnimation';
 import { OSM_TAB_SLOTS } from '../layout/osmClientLayout';
 import { HITSPLAT_SPRITE_BY_TYPE } from '../render/components/hitsplatSprites';
-import { HEALTHBAR_WIDTH_BY_SIZE } from '../render/npc/NpcInstanceManager';
+import { CACHE_HEAD_BAR_SPRITE_URLS, HEAD_BAR_SPRITE_WIDTHS } from '../render/overlay/headBar';
 import { PRAYER_OVERHEAD_ICON_PATHS } from '../render/overlay/UIOverlayRenderer';
 import { collectPackAssetPaths, PRAYER, packSprite } from '../resourcePack';
 import { WEAPON_CATEGORIES } from '../types/attackStyles';
@@ -101,14 +101,15 @@ export function collectLocalAssetPaths(): string[] {
     paths.push(sprite);
   }
 
-  // Health bars, at every width an NPC's size can give one (the player's is size 1's). Both bar
-  // styles are drawn at any width, so all four sprites go in for each.
-  for (const w of new Set(Object.values(HEALTHBAR_WIDTH_BY_SIZE))) {
+  // Health bars, at every width a head bar is drawn at. Both bar styles are drawn at any width, so
+  // all four sprites go in for each.
+  for (const w of HEAD_BAR_SPRITE_WIDTHS) {
     paths.push(`/assets/ui/healthbar/default_back_${w}px.png`);
     paths.push(`/assets/ui/healthbar/default_front_${w}px.png`);
     paths.push(`/assets/ui/healthbar/dark_back_${w}px.png`);
     paths.push(`/assets/ui/healthbar/yellow_front_${w}px.png`);
   }
+  paths.push(...CACHE_HEAD_BAR_SPRITE_URLS);
 
   // The stat icons the levels editor, loadout requirement chips, XP drops and stat-boost
   // infoboxes paint; all of them key off a player stat.

@@ -30,10 +30,11 @@ function swing(npcs: readonly NpcActor[], encounterRules?: EncounterEngineRules,
   for (const npc of npcs) world.registerNpc(npc);
   const tickEvents = new TickEvents();
   tickEvents.setTick(world.tick);
+  const combatSystem = new CombatSystem();
   processPlayerAutoAttack(player, {
     world,
     tickEvents,
-    combatSystem: new CombatSystem(),
+    combatSystem,
     infiniteHealth: true,
     combatSupplies: player.combatSupplies,
     onDamageApplied: () => {},
@@ -47,7 +48,7 @@ function swing(npcs: readonly NpcActor[], encounterRules?: EncounterEngineRules,
     accuracySucceeded,
     impactTick,
   }));
-  return { attacks, hits };
+  return { attacks, hits, world, combatSystem };
 }
 
 function accurateNpc(id: string, position: [number, number], size = 1): NpcActor {
@@ -84,6 +85,33 @@ describe('Scythe cleave', () => {
       ['primary', 24],
       ['primary', 12],
       ['primary', 6],
+    ]);
+  });
+
+  // The max-hit splat (hitsplat 43) judges each of the three hits against its own maximum: a capped
+  // swing shows three (the captures' `43:40 43:20 43:10`). The maxima ride the queue to impact.
+  it("carries each hit's own maximum from launch to its impact, each a max-hit splat at its cap", () => {
+    const [x, y] = PLAYER_TILE;
+    const capture = COLOSSEUM_SCYTHE_LARGE_PRIMARIES[0];
+    const { world, combatSystem } = swing([
+      accurateNpc('primary', [x + capture.primaryOffset[0], y + capture.primaryOffset[1]], 3),
+      accurateNpc('secondary', [x + capture.secondaryOffset[0], y + capture.secondaryOffset[1]], 3),
+    ]);
+    expect(world.pendingHits.map((hit) => [hit.rolledDamage, hit.maxDamage])).toEqual([
+      [24, 24],
+      [12, 12],
+      [6, 6],
+    ]);
+
+    world.tick = Math.max(...world.pendingHits.map((hit) => hit.impactTick));
+    const events = new TickEvents();
+    combatSystem.processPendingHits(world, { events }, 'npc');
+    expect(
+      events.flush().flatMap((event) => (event.type === 'hitsplat_spawned' ? [[event.amount, event.maxHit]] : [])),
+    ).toEqual([
+      [24, true],
+      [12, true],
+      [6, true],
     ]);
   });
 
