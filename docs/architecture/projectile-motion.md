@@ -101,6 +101,13 @@ The runtime converts to `SpotAnimRenderer`'s model frame: projectile heads point
 so yaw is `atan2(vx, vy) + pi` in 2048 units and model pitch is the negated pitch. This conversion is
 projectile-only.
 
+A flight with exactly zero horizontal velocity has no heading: one launched on its target, as Ice and
+Smoke Burst and Barrage are (`docs/research/ancient-spell-audiovisuals.md`), until homing moves it.
+The velocity rule would pitch it straight down from its second cycle and swing a model drawn high
+above its origin, such as the Ice Barrage's, several tiles sideways; such a flight is drawn level at
+yaw 1024 instead. This is simulator presentation policy, not a verified client rule: no permitted
+source documents one, and RuneLite's `Projectile` API exposes an orientation but no pitch.
+
 ## Evidence
 
 - The blowpipe uses weapon-specific launch heights and muzzle offset, not thrown-dart defaults: the

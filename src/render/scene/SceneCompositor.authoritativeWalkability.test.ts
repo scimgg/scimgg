@@ -822,6 +822,19 @@ describe('SceneCompositor player shot rendering', () => {
     );
     if (!projectile || projectile.kind !== 'mesh3d') expect.fail('Expected Ancient projectile');
     expect(Array.from(projectile.modelMatrix).slice(12, 15)).toEqual([7.5, 2.5, 172 / 128]);
+
+    // Mid-flight it falls straight down, and its model stays upright: the matrix's model-up column
+    // stays vertical, so a model drawn high above its origin stays above the target.
+    const falling = draw(80 / 30).commands.find(
+      (command) => command.kind === 'mesh3d' && command.meshId === `spotanim-${projectileId}-opaque`,
+    );
+    if (!falling || falling.kind !== 'mesh3d') expect.fail('Expected Ancient projectile mid-flight');
+    const m = falling.modelMatrix;
+    expect([m[12], m[13]]).toEqual([7.5, 2.5]);
+    expect(m[14]).toBeLessThan(172 / 128);
+    expect(m[4]).toBeCloseTo(0, 9);
+    expect(m[5]).toBeCloseTo(0, 9);
+    expect(m[6]).toBeLessThan(0);
   });
 
   it.each([

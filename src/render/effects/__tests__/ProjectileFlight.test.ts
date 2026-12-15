@@ -72,6 +72,71 @@ describe('ProjectileFlight', () => {
     expect(renderer['activeInstances'].get('flight')?.style).toEqual(style);
   });
 
+  describe('orientation of a flight launched on its target', () => {
+    // An Ice Barrage's shape (docs/research/ancient-spell-audiovisuals.md): source and target the same
+    // point, from 172 units up to the ground.
+    const onTarget: ProjectileFlightFrame = {
+      cycle: 10,
+      source: { worldX: 7.5, worldY: 2.5, resolvedOsrsZ: 0, heightOffset: 172 },
+      target: { worldX: 7.5, worldY: 2.5, resolvedOsrsZ: 0, heightOffset: 0 },
+    };
+    const drawn = (renderer: SpotAnimRenderer) => {
+      const transform = renderer['activeInstances'].get('flight')?.transform;
+      if (transform?.kind !== 'static') throw new Error('No drawn flight');
+      return transform.value;
+    };
+
+    it('stays level at its launch yaw above the target as it falls, live and replayed', () => {
+      const renderer = rendererFixture();
+      const flight = new ProjectileFlight(config);
+      const heights: number[] = [];
+
+      for (const cycle of [10, 11, 30, 30.5]) {
+        flight.update(renderer, { ...onTarget, cycle });
+        const { position, yaw2048, pitchRad } = drawn(renderer);
+        expect([position[0], position[1], yaw2048, pitchRad]).toEqual([7.5, 2.5, 1024, 0]);
+        heights.push(position[2]);
+      }
+      // Falling: the velocity is straight down from the second cycle on.
+      expect(heights[3]).toBeLessThan(heights[0]);
+
+      const replayed = rendererFixture();
+      new ProjectileFlight(config).updateReplay(replayed, 30.5, (cycle) => ({ ...onTarget, cycle }));
+      const { position, ...orientation } = drawn(replayed);
+      expect(orientation).toEqual({ yaw2048: 1024, pitchRad: 0 });
+      expect(position[2]).toBeCloseTo(heights[3], 9);
+    });
+
+    it('turns to its heading once homing moves it off the vertical', () => {
+      const renderer = rendererFixture();
+      const flight = new ProjectileFlight(config);
+      flight.update(renderer, onTarget);
+      flight.update(renderer, { ...onTarget, cycle: 20 });
+      expect(drawn(renderer)).toMatchObject({ yaw2048: 1024, pitchRad: 0 });
+
+      // The target steps a tile east.
+      flight.update(renderer, { ...onTarget, cycle: 21, target: { ...onTarget.target, worldX: 8.5 } });
+
+      const { yaw2048, pitchRad } = drawn(renderer);
+      expect(yaw2048).toBeCloseTo(1536, 6);
+      expect(pitchRad).toBeGreaterThan(0);
+    });
+
+    it('still pitches a steep flight with any horizontal motion', () => {
+      const renderer = rendererFixture();
+      const flight = new ProjectileFlight(config);
+      // Past the start offset's half tile, a tenth of a tile of travel to fall 172 units in.
+      const steep = { ...onTarget, target: { ...onTarget.target, worldX: 8.1 } };
+      flight.update(renderer, steep);
+      flight.update(renderer, { ...steep, cycle: 30 });
+
+      const { yaw2048, pitchRad } = drawn(renderer);
+      expect(yaw2048).toBeCloseTo(1536, 6);
+      expect(pitchRad).toBeGreaterThan(1.4);
+      expect(pitchRad).toBeLessThan(Math.PI / 2);
+    });
+  });
+
   it.each([
     { start: 3e16, end: 3e16 + 32, destination: 3e16 + 4, reason: 'invalid-clock' },
     { start: 10, end: 3e9 + 100, destination: 3e9, reason: 'projectile-work-limit' },
