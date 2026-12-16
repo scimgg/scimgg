@@ -1459,7 +1459,7 @@ export const zulrah = {
       follow: (sample) => prayerFor(sample, 'serpentine', PrayerType.ProtectRange, 'range'),
     } satisfies Tip,
     blue: {
-      text: 'Keep Protect from Magic on. Blue can still hit you with Ranged.',
+      text: 'Keep Protect from Magic on. Blue uses Ranged sometimes, without warning.',
       checks: [BLUE_UNPRAYED],
       decisions: [BLUE_PROMPT],
       follow: (sample) => prayerFor(sample, 'tanzanite', PrayerType.ProtectMagic, 'magic'),
