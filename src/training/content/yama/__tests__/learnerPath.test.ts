@@ -357,7 +357,11 @@ describe('Guided prayer switches, against the attack Yama actually started', () 
     expect(view().prompt).toMatchObject({ now: true, text: 'Shadow: Protect from Missiles.' });
     host.learner(protect('magic'));
     expect(view().phase).toBe('holding');
-    expect(view().guided?.hold?.wrong).toBe('Not that prayer. Shadow: Protect from Missiles.');
+    // Refused under the hold's own prompt, which stays shown.
+    expect(view().guided?.hold).toMatchObject({
+      prompt: 'Shadow: Protect from Missiles.',
+      wrong: expect.stringMatching(/\bprayer\b/),
+    });
     host.learner(protect('range'));
     expect(view().phase).toBe('live');
     expect(host.tick()).toBe(true);

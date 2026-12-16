@@ -74,8 +74,9 @@ describe.skipIf(!yamaArenaAvailable())("Guided's crash holds on Yama's real aren
       markUp: true,
     });
     const corner = tell([44, 26], 'horizontal');
-    expect(crashAim(corner, 'ordinary')).toEqual({ reason: 'No tile you can reach in time clears these fireballs.' });
-    expect(crashAim(corner, 'perfect')).toEqual({ reason: 'No tile you can reach in time clears these fireballs.' });
+    const declined = crashAim(corner, 'ordinary');
+    expect(declined).toEqual({ reason: expect.stringMatching(/fireballs/) });
+    expect(crashAim(corner, 'perfect')).toEqual(declined);
     // Rightly: no walkable tile of the arena, clicked walking or running, clears it.
     for (const ctrl of [false, true]) {
       const cleared = [...arena.walkableTiles!].filter((key) => {

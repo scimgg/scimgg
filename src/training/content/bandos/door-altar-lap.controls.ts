@@ -120,7 +120,7 @@ export default controls(doorAltarLap, [
       sectionId: 'lap',
       offset: moveOf(3),
       click: floor(LAP[3].to.tile),
-      expect: { refused: /You clicked the ground\. Click the door\./ },
+      expect: { refused: /You clicked the ground\./ },
     },
   },
 ]);

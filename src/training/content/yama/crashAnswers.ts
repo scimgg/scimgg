@@ -236,7 +236,7 @@ export function crashAim(tell: CrashTell, rule: 'ordinary' | 'perfect'): CrashHo
   // A held walk is the framework's to decline, with its own reason; nothing can be projected here.
   if (tell.facts.walkHeld) return ordinary;
   if (!someClickAnswers(tell.facts, lastRead(set), tilesWithinReach(tell.facts.from), ordinary.answer)) {
-    return { reason: 'No tile you can reach in time clears these fireballs.' };
+    return { reason: "You can't clear these fireballs in time from here." };
   }
   if (rule === 'ordinary') return ordinary;
   if (!tell.markUp) return { ...ordinary, instruction: 'No Mark of Darkness: step to either side.' };

@@ -81,7 +81,7 @@ const HOLD = {
   steps: [{ text: BEATS[0].prompt, done: false }],
   wrong: null,
 } as const;
-const WRONG = 'Not that prayer. First beat: step to the marker.';
+const WRONG = 'Not that prayer.';
 const OUT_OF_STEP = 'The fight aimed at your tile, so the example plays a different fight.';
 const ADVICE = 'Keep attacking the boss between steps.';
 const GHOST_ON = {

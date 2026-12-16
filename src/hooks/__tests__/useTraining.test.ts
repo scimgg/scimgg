@@ -14,6 +14,7 @@ import waveLane from '../../training/__tests__/fixtures/yama/wave-lane.tech';
 import { engineFor, saveArena } from '../../training/__tests__/testEngine';
 import { TECHS } from '../../training/catalog';
 import { TrainingDriver } from '../../training/driver';
+import { NOT_ASKED } from '../../training/guided';
 import type { HostEvent, IntentDecision, LearnerIntent } from '../../training/host';
 import { TechJudge } from '../../training/judge';
 import { REARM_DELAY_MS, TrainingSession } from '../../training/session';
@@ -1090,7 +1091,7 @@ describe("Solo on the player's own clock (auto-advance off)", () => {
 
     // The right tile with Ctrl held is not the example's click (it would walk, not run): refused, named.
     act(() => result.current.viewport.handleTileClick([30, 38], true));
-    expect(result.current.training.view?.guided?.hold?.wrong).toMatch(/^Without Ctrl: /);
+    expect(result.current.training.view?.guided?.hold?.wrong).toMatch(/\bCtrl\b/);
     expect(result.current.sim.targetTileRef.current).toEqual(home);
     expect(engine.currentTick).toBe(99);
 
@@ -1708,7 +1709,7 @@ describe('Guided at gameplay ingress', () => {
     act(() => result.current.sim.handlePrayerChange(PrayerType.ProtectMelee));
     expect(result.current.training.view?.guided?.hold?.wrong).toMatch(/^Not that prayer\./);
     act(() => result.current.sim.handleRunToggle());
-    expect(result.current.training.view?.guided?.hold?.wrong).toMatch(/^That is not part of this beat\./);
+    expect(result.current.training.view?.guided?.hold?.wrong).toBe(NOT_ASKED);
     expect(result.current.sim.prayerPresentation).toEqual(shown);
     expect(result.current.sim.inputPresentation.runEnabled).toBeUndefined();
 

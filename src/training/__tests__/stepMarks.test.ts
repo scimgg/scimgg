@@ -608,7 +608,7 @@ describe('pile marks in a session, by mode', () => {
     host.tickUntil(() => view().phase === 'holding');
     expect(view()).toMatchObject({ tick: 7, objectMarks: [expect.objectContaining(MARK)] });
     host.learner(walkTo(SPOT));
-    expect(view().guided?.hold?.wrong).toBe(`You clicked the ground, not the anglerfish. ${PROMPT}`);
+    expect(view().guided?.hold?.wrong).toBe('You clicked the ground, not the anglerfish.');
     expect(view().objectMarks).toHaveLength(1);
     host.learner(take);
     expect(view()).toMatchObject({ phase: 'live', stepMarks: null, objectMarks: null });

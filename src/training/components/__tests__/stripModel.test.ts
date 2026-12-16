@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NOTHING_ANSWERS } from '../../guided';
 import { readingTicks } from '../../reading';
 import { fakeTrainingView, type TrainingSessionView } from '../../sessionView';
 import {
@@ -217,7 +218,7 @@ describe('Guided and the ghost', () => {
     tick: 40,
     prompt: 'Switch.',
     steps: [{ text: 'Switch.', done: false }],
-    wrong: 'Not that prayer. Switch.',
+    wrong: 'Not that prayer.',
   } as const;
 
   it('reads a hold only while holding, with steps only for a beat of several inputs', () => {
@@ -227,7 +228,7 @@ describe('Guided and the ghost', () => {
       guided: { state: 'holding', hold },
     });
     expect(holdSteps(holding)).toBeNull();
-    expect(holdWrong(holding)).toBe('Not that prayer. Switch.');
+    expect(holdWrong(holding)).toBe(hold.wrong);
     const two = fakeTrainingView({
       mode: 'guided',
       phase: 'holding',
@@ -609,7 +610,7 @@ describe('a miss in a Drill, and a decision Guided did not hold', () => {
       text: 'Protect from Magic is already on.',
       flashKey: 'skip:40',
     });
-    const away = skipped('not-applicable', 'No tile you can reach in time answers this from where you stand.');
+    const away = skipped('not-applicable', NOTHING_ANSWERS);
     expect(skipLine(guided(40, away))).toMatchObject({ lead: 'Skipped.', text: away.reason });
     // Timed by the whole line, lead and prompt included.
     const ticks = readingTicks(`Skipped. ${away.prompt} ${away.reason}`);

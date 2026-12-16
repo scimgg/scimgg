@@ -53,7 +53,7 @@ export default controls(runUnder, [
       sectionId: 'crossing',
       offset: moveOf(0),
       click: floor(STOPS[3].tile),
-      expect: { refused: /You clicked the ground\. Click the altar\./ },
+      expect: { refused: /You clicked the ground\./ },
     },
   },
 ]);

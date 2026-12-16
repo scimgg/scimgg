@@ -82,7 +82,7 @@ const LIVE_ACTIONS = {
   exit: true,
 } as const;
 
-const WRONG_PRAYER = 'Not that prayer. Ranged tell: switch to Protect from Missiles.';
+const WRONG_PRAYER = 'Not that prayer.';
 
 const OUT_OF_STEP = 'Yama aimed this wave at your tile, so the example is playing a different fight.';
 
@@ -945,7 +945,7 @@ const FIXTURES = {
     stats: DECISION_STATS,
     guided: {
       state: 'holding',
-      hold: { ...HOLD, wrong: `Without Ctrl: the example clicked with no key held. ${DECISION_BEATS[0].prompt}` },
+      hold: { ...HOLD, wrong: 'Click without Ctrl, as the example did.' },
     },
     tick: 405,
   }),

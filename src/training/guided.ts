@@ -178,13 +178,18 @@ export interface WaitingInputs {
   readonly inputs: readonly BeatInput[];
 }
 
-/** Said when no click within reach answers an aimed ground click from where the learner stands. */
-export const NOTHING_ANSWERS = 'No tile you can reach in time answers this from where you stand.';
+/**
+ * Said when no click within reach answers an aimed ground click from where the learner stands. It is
+ * shown without the decision's prompt ("Skipped.", or as a step of the hold), so it names no mechanic.
+ */
+export const NOTHING_ANSWERS = "You can't make it in time from here.";
 /**
  * Said when only a click with Ctrl held does: Guided marks a tile for a plain click, so it does not
  * hold where none answers, and says what would.
  */
-export const ONLY_WITH_CTRL = 'From where you stand only a click with Ctrl held answers this.';
+export const ONLY_WITH_CTRL = 'From here, only a click with Ctrl held works.';
+/** A hold's refusal of an input of another kind than the one it asks for, which the strip shows above it. */
+export const NOT_ASKED = "That isn't asked for here.";
 
 /**
  * Splits `beat` on its tell `sample` into what Guided holds for and what it does not. Every marked
@@ -650,7 +655,7 @@ export function respond(answer: BeatAnswer, intent: LearnerIntent, order?: Cycle
     }
     if (expected.aim === undefined && sameClick(expected.input, input)) {
       if (!sameInput(expected.input, input)) {
-        return { kind: 'wrong', explanation: `${ctrlLead(expected.input)} ${expected.decision}` };
+        return { kind: 'wrong', explanation: ctrlExplanation(expected.input) };
       }
       answer.staged.push(input);
       answer.next += 1;
@@ -663,7 +668,7 @@ export function respond(answer: BeatAnswer, intent: LearnerIntent, order?: Cycle
     const support = optional.find((candidate) => sameClick(candidate.input, input));
     if (support !== undefined) {
       if (!sameInput(support.input, input)) {
-        return { kind: 'wrong', explanation: `${ctrlLead(support.input)} ${asked}` };
+        return { kind: 'wrong', explanation: ctrlExplanation(support.input) };
       }
       // Nothing that could change where the aimed click goes is staged before it.
       if (expected.aim !== undefined && !knownBeforeGroundClick(input)) {
@@ -681,7 +686,8 @@ export function respond(answer: BeatAnswer, intent: LearnerIntent, order?: Cycle
       return { kind: 'stage', complete: false };
     }
   }
-  return { kind: 'wrong', explanation: `${wrongLead(expected, intent)} ${asked}` };
+  // The strip shows the explanation under the hold's own prompt or steps: it says only what was wrong.
+  return { kind: 'wrong', explanation: wrongExplanation(expected, intent) };
 }
 
 /**
@@ -739,10 +745,10 @@ function spawnedSet(input: BeatInput | AuthoredInput): string | null {
 }
 
 /** Names the modifier the take's click had (or did not have) that the learner's differed in. */
-function ctrlLead(take: TakeInput): string {
+function ctrlExplanation(take: TakeInput): string {
   return take.ctrl === true
-    ? 'With Ctrl: the example held Ctrl for this click.'
-    : 'Without Ctrl: the example clicked with no key held.';
+    ? 'Hold Ctrl for this click, as the example did.'
+    : 'Click without Ctrl, as the example did.';
 }
 
 /** The intent as exactly the take input it is (its kind, target and `ctrl`), detached from the caller's objects. */
@@ -766,7 +772,7 @@ function sameClick(a: TakeInput, b: TakeInput): boolean {
   return canonicalJson(a.action) === canonicalJson(b.action);
 }
 
-/** Inputs of a kind: a wrong answer of the expected kind is "not that one", any other "not part of this beat". */
+/** Inputs of a kind: a wrong answer of the expected kind is "not that one", any other "not asked for". */
 function family(input: LearnerIntent): string {
   if (input.kind === 'walk') return 'walk';
   if (input.kind === 'other') return 'other';
@@ -804,7 +810,7 @@ function family(input: LearnerIntent): string {
   }
 }
 
-const SAME_FAMILY_LEAD: Readonly<Record<string, string>> = {
+const SAME_FAMILY_EXPLANATION: Readonly<Record<string, string>> = {
   walk: 'Not that tile.',
   prayer: 'Not that prayer.',
   item: 'Not that item.',
@@ -814,15 +820,15 @@ const SAME_FAMILY_LEAD: Readonly<Record<string, string>> = {
   groundItem: 'You clicked a different item on the ground.',
 };
 
-function wrongLead(expected: BeatInput, intent: LearnerIntent): string {
+function wrongExplanation(expected: BeatInput, intent: LearnerIntent): string {
   const kind = family(intent);
   const asked = family(expected.input);
   // Walking next to an object does not use it, and the fight tells the two apart.
   if (kind === 'walk' && asked === 'object') return 'You clicked the ground.';
   // Walking onto a pile does not take it: the Take is what keeps the player going to it.
   if (kind === 'walk' && asked === 'groundItem') return `You clicked the ground, not ${pileName(expected.pile)}.`;
-  if (kind !== asked || kind === 'other') return 'That is not part of this beat.';
-  return SAME_FAMILY_LEAD[kind] ?? 'Not that.';
+  if (kind !== asked || kind === 'other') return NOT_ASKED;
+  return SAME_FAMILY_EXPLANATION[kind] ?? 'Not that.';
 }
 
 /** A pile in a sentence: "the anglerfish" by its item's name, else "the item". */
