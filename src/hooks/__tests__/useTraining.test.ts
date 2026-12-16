@@ -261,7 +261,7 @@ describe('useTraining over the live wiring', () => {
     act(() => replay.controlProps.onEnterReplay());
     expect(result.current.sim.replay.replayMode).toBe(false);
     await act(() => result.current.sim.replay.controlProps.onTakeOver());
-    expect(result.current.sim.replay.replayPractice.message).toBe('Replay practice is unavailable during training.');
+    expect(result.current.sim.replay.replayPractice.message).toBe('Replay practice is unavailable during a lesson.');
     expect(engine.currentTick).toBe(SEEK_TICK + 3);
   });
 

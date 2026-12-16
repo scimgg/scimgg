@@ -445,7 +445,7 @@ describe('App tutorial setup isolation', () => {
     setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
   });
 
-  it("runs Train's Tutorial Mode in its own options, saving none of it, and returns to the saved ones on exit", async () => {
+  it("runs Learn's Tutorial Mode in its own options, saving none of it, and returns to the saved ones on exit", async () => {
     cacheBootstrapTestState.isFullyLoaded = true;
     window.history.replaceState(null, '', '/yama');
     const savedMechanics = { yama_p3: { infiniteSpecialAttack: true } };
@@ -466,7 +466,7 @@ describe('App tutorial setup isolation', () => {
     const gearBefore = JSON.stringify(loadSetting('osrs-encounter-equipment'));
 
     act(() => harness().ui.openEncounterPicker());
-    fireEvent.click(screen.getByRole('button', { name: 'Train' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Learn' }));
     await waitFor(() => expect(harness().engine.getState().mechanicsConfig.infiniteHealth).toBe(true));
     // Tutorial Mode plays the defaults, not the saved Infinite Special Attack, in the player's own gear.
     expect(harness().engine.getState().mechanicsConfig.infiniteSpecialAttack).toBe(false);
@@ -474,8 +474,8 @@ describe('App tutorial setup isolation', () => {
     expect(localStorage.getItem('osrs-yama-settings')).toBe(settingsBefore);
     expect(JSON.stringify(loadSetting('osrs-encounter-equipment'))).toBe(gearBefore);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close training' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Exit Training' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close lessons' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exit lesson setup' }));
     await waitFor(() => expect(harness().engine.getState().mechanicsConfig.infiniteHealth).toBe(false));
     expect(harness().engine.getState().mechanicsConfig.infiniteSpecialAttack).toBe(true);
     expect(harness().engine.playerEquipment).toEqual(savedGear);
@@ -489,7 +489,7 @@ describe('App tutorial setup isolation', () => {
       'the encounter picker',
       (harness) => {
         act(() => harness().ui.openEncounterPicker());
-        fireEvent.click(screen.getByRole('button', { name: 'Train' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Learn' }));
       },
     ],
     [
@@ -498,14 +498,14 @@ describe('App tutorial setup isolation', () => {
         act(() => harness().ui.openEncounterPicker());
         // The base fight's row: the first of the picker's Configure buttons, one per contract.
         fireEvent.click(screen.getAllByRole('button', { name: 'Configure' })[0]);
-        // The picker has closed, so this Train is the card's own (EncounterPanel).
-        const train = screen.getByRole('button', { name: 'Train' });
+        // The picker has closed, so this Learn is the card's own (EncounterPanel).
+        const train = screen.getByRole('button', { name: 'Learn' });
         expect(train).toHaveClass('encounter-tutorial-btn');
         fireEvent.click(train);
       },
     ],
   ])(
-    'starts a Train pressed again from %s as a first Train starts: held, on the defaults, saving nothing',
+    'starts a Learn pressed again from %s as a first Learn starts: held, on the defaults, saving nothing',
     async (_from, trainAgain) => {
       cacheBootstrapTestState.isFullyLoaded = true;
       window.history.replaceState(null, '', '/yama');
@@ -533,12 +533,12 @@ describe('App tutorial setup isolation', () => {
         equipment: harness().engine.playerEquipment,
         completionOwnership: harness().engine.getRunConfig().completionOwnership,
         chooserOpen: document.querySelector('[data-training-menu]') !== null,
-        exitTraining: screen.queryByRole('button', { name: 'Exit Training' }) !== null,
+        exitTraining: screen.queryByRole('button', { name: 'Exit lesson setup' }) !== null,
         menuPinned: arenaProps.current?.topChrome?.menu.pinned,
       });
 
       act(() => harness().ui.openEncounterPicker());
-      fireEvent.click(screen.getByRole('button', { name: 'Train' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Learn' }));
       await waitFor(() => expect(harness().engine.getState().mechanicsConfig.infiniteHealth).toBe(true));
       const firstEngine = harness().engine;
       const first = run();
@@ -551,7 +551,7 @@ describe('App tutorial setup isolation', () => {
         exitTraining: true,
         menuPinned: true,
       });
-      fireEvent.click(screen.getByRole('button', { name: 'Close training' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close lessons' }));
 
       trainAgain(harness);
       await waitFor(() => expect(harness().engine).not.toBe(firstEngine));
@@ -583,10 +583,10 @@ describe('App free practice ends with the scene it was started in', () => {
     const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
     await waitFor(() => expect(harness().sceneKind).toBe('encounter'));
     act(() => harness().ui.openEncounterPicker());
-    fireEvent.click(screen.getByRole('button', { name: 'Train' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Learn' }));
     await waitFor(() => expect(harness().engine.getRunConfig().completionOwnership).toBe('external-owned'));
-    if (!keepChooser) fireEvent.click(screen.getByRole('button', { name: 'Close training' }));
-    expect(screen.getByRole('button', { name: 'Exit Training' })).toBeDefined();
+    if (!keepChooser) fireEvent.click(screen.getByRole('button', { name: 'Close lessons' }));
+    expect(screen.getByRole('button', { name: 'Exit lesson setup' })).toBeDefined();
     expect(arenaProps.current?.topChrome?.menu.pinned).toBe(true);
     expect(arenaProps.current?.topChrome?.replaySuppressed).toBe(true);
     expect(arenaProps.current?.topChrome?.training).toBeNull();
@@ -601,7 +601,7 @@ describe('App free practice ends with the scene it was started in', () => {
     expect(harness().engine).not.toBe(practiceEngine);
     // One comparison, so a failure names every part of the scene still owned by training.
     expect({
-      exitTraining: screen.queryByRole('button', { name: 'Exit Training' }) !== null,
+      exitTraining: anyLessonExit(),
       menuPinned: arenaProps.current?.topChrome?.menu.pinned,
       replaySuppressed: arenaProps.current?.topChrome?.replaySuppressed,
       completionOwnership: harness().engine.getRunConfig().completionOwnership,
@@ -680,10 +680,10 @@ describe('App free practice ends with the scene it was started in', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close encounter panel' }));
     expect(harness().engine).toBe(practiceEngine);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Exit Training' }));
+    fireEvent.click(menuButton('Exit lesson') ?? expect.fail("Missing the menu's Exit lesson"));
     await waitFor(() => expect(document.querySelector('.training-strip')).toBeNull());
     expect({
-      exitTraining: screen.queryByRole('button', { name: 'Exit Training' }) !== null,
+      exitTraining: anyLessonExit(),
       menuPinned: arenaProps.current?.topChrome?.menu.pinned,
       replaySuppressed: arenaProps.current?.topChrome?.replaySuppressed,
       loadout: arenaProps.current?.loadout?.open,
@@ -702,7 +702,26 @@ describe('App free practice ends with the scene it was started in', () => {
   }, 30000);
 });
 
-/** A Tech's row on the open Training picker's current page, by its id: copy changes do not move it. */
+/**
+ * A button in the menu App hands the top chrome (the mocked Grid's "Game menu"), by name. A lesson's
+ * strip has an Exit lesson of its own, so the menu's is found here.
+ */
+function menuButton(name: string | RegExp): HTMLElement | null {
+  const menu = screen.queryByRole('navigation', { name: 'Game menu' });
+  return menu && within(menu).queryByRole('button', { name });
+}
+
+/** Any Exit of a lesson or its setup on screen: the menu's, or a lesson strip's. */
+function anyLessonExit(): boolean {
+  return screen.queryAllByRole('button', { name: /^Exit lesson( setup)?$/ }).length > 0;
+}
+
+/** The running lesson's strip. */
+function stripRegion(): HTMLElement {
+  return screen.getByRole('region', { name: /^Lesson:/ });
+}
+
+/** A Tech's row on the open Lessons picker's current page, by its id: copy changes do not move it. */
 function techRow(id: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-tech-id="${id}"]`);
 }
@@ -751,7 +770,7 @@ describe('App tile markers while a lesson runs', () => {
 
     const placesOf = (id: string) => lessonPlaceMarkers(TECHS.find((candidate) => candidate.id === id));
     act(() => harness().ui.openEncounterPicker());
-    fireEvent.click(screen.getByRole('button', { name: 'Train' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Learn' }));
     await waitFor(() => expect(document.querySelector('[data-training-menu]')).not.toBeNull());
     // The chooser with no example running: the ordinary markers.
     expect(shown()).toEqual({ own: ordinary, lesson: [] });
@@ -768,11 +787,11 @@ describe('App tile markers while a lesson runs', () => {
     await waitFor(() => expect(shown().lesson).toEqual(placesOf('yama-shadow-waves')));
 
     // Another lesson shows its own places, none of the last one's.
-    fireEvent.click(screen.getByRole('button', { name: 'Lessons' }));
+    fireEvent.click(within(stripRegion()).getByRole('button', { name: 'Lessons' }));
     await startDrillFromPicker('yama-melee-step-out');
     await waitFor(() => expect(shown()).toEqual({ own: [OWN], lesson: placesOf('yama-melee-step-out') }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Exit Training' }));
+    fireEvent.click(menuButton('Exit lesson') ?? expect.fail("Missing the menu's Exit lesson"));
     await waitFor(() => expect(document.querySelector('.training-strip')).toBeNull());
     expect(shown()).toEqual({ own: ordinary, lesson: [] });
     expect(localStorage.getItem(TILE_MARKER_STORAGE_KEY)).toBe(saved);
@@ -816,10 +835,10 @@ describe('App from a drill into a lesson', () => {
       expect(document.querySelector('[data-preview-tech-id="yama-mage-prayers"]')).not.toBeNull();
       expect(document.querySelector('.training-strip')).toBeNull();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Close training' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close lessons' }));
       await waitFor(() => expect(harness().engine.playerEquipment).toEqual(melee.equipment));
       expect(document.querySelector('[data-training-menu]')).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Exit Training' })).toBeNull();
+      expect(anyLessonExit()).toBe(false);
 
       // Reopened over a preview, a start replaces it and stays once the panel closes.
       act(() => harness().ui.openTutorialPicker());
@@ -830,10 +849,10 @@ describe('App from a drill into a lesson', () => {
       expect(document.querySelector('[data-training-menu]')).toBeNull();
       await waitFor(() => expect(document.querySelector('.training-strip')).not.toBeNull());
       expect(harness().engine.playerEquipment).toEqual(lessonGear);
-      fireEvent.click(screen.getByRole('button', { name: 'Lessons' }));
-      expect(techRow('yama-mage-prayers')).toHaveTextContent('In practice');
-      fireEvent.click(screen.getByRole('button', { name: 'Close training' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Exit training' }));
+      fireEvent.click(within(stripRegion()).getByRole('button', { name: 'Lessons' }));
+      expect(techRow('yama-mage-prayers')).toHaveTextContent('In progress');
+      fireEvent.click(screen.getByRole('button', { name: 'Close lessons' }));
+      fireEvent.click(within(stripRegion()).getByRole('button', { name: 'Exit lesson' }));
       await waitFor(() => expect(document.querySelector('.training-strip')).toBeNull());
       expect(harness().engine.playerEquipment).toEqual(melee.equipment);
     } finally {
@@ -849,7 +868,7 @@ describe('App from a drill into a lesson', () => {
     const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
     await waitFor(() => expect(harness().sceneKind).toBe('encounter'));
     const pinned = () => arenaProps.current?.topChrome?.menu.pinned;
-    const exitTraining = () => screen.queryByRole('button', { name: 'Exit Training' });
+    const exitTraining = () => menuButton(/^Exit lesson( setup)?$/);
     expect(pinned()).toBe(false);
 
     // A drill has its own controls and needs the floor: started and ended, the menu is never pinned.
@@ -861,11 +880,11 @@ describe('App from a drill into a lesson', () => {
     await waitFor(() => expect(exitTraining()).toBeNull());
     expect(pinned()).toBe(false);
 
-    // Tutorial Mode (Train) keeps Training's Exit on screen: pinned while it runs, and not after.
+    // Tutorial Mode (Learn) keeps its Exit on screen: pinned while it runs, and not after.
     act(() => harness().ui.openEncounterPicker());
-    fireEvent.click(screen.getByRole('button', { name: 'Train' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Learn' }));
     await waitFor(() => expect(pinned()).toBe(true));
-    fireEvent.click(screen.getByRole('button', { name: 'Close training' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close lessons' }));
     expect(pinned()).toBe(true);
     fireEvent.click(exitTraining()!);
     await waitFor(() => expect(pinned()).toBe(false));
@@ -889,7 +908,7 @@ describe('App from a drill into a lesson', () => {
     fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('Missing lesson'));
     expect(screen.getByText('This ends your current tour.')).toBeVisible();
     await waitFor(() => expect(document.body).toHaveClass('tutorial-suspended'));
-    fireEvent.click(screen.getByRole('button', { name: 'Close training' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close lessons' }));
     await waitFor(() => expect(document.body).not.toHaveClass('tutorial-suspended'));
     expect(document.querySelector('.driver-popover-title')?.textContent).toBe(step);
     expect(arenaProps.current?.topChrome?.menu.pinned).toBe(true);
@@ -957,7 +976,7 @@ describe('App delayed tour starts', () => {
   function startBasicTourFromSettings() {
     fireEvent.click(screen.getByTitle('Open Settings'));
     fireEvent.click(screen.getByRole('button', { name: 'Debug' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Basic Tutorial' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start basic tour' }));
   }
 
   it('starts the tour once its beat is out', async () => {
@@ -1743,7 +1762,7 @@ describe('App modal hold: lobby vs fight', () => {
     const readingTick = tick();
     runFor(3000);
     expect(tick()).toBe(readingTick);
-    fireEvent.click(screen.getByRole('button', { name: 'Close training' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close lessons' }));
     runFor(1200);
     expect(harness().engine).toBe(engine);
     expect(tick()).toBeGreaterThan(readingTick);
@@ -1781,7 +1800,7 @@ describe('App modal hold: lobby vs fight', () => {
       runFor(1800);
       expect(tick()).toBe(besideTick);
       const originalFight = harness().engine;
-      fireEvent.click(screen.getByRole('button', { name: 'Close training' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close lessons' }));
       expect(insetRight()).toBe('0px');
       expect(arenaProps.current?.viewportInsets).toMatchObject({ left: 0, right: 0 });
 
@@ -1796,7 +1815,7 @@ describe('App modal hold: lobby vs fight', () => {
       const heldTick = tick();
       runFor(3000);
       expect(tick()).toBe(heldTick);
-      fireEvent.click(screen.getByRole('button', { name: 'Close training' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close lessons' }));
       runFor(1200);
       expect(tick()).toBeGreaterThan(heldTick);
       // Selecting an example is a deliberate release of the browse hold.
@@ -2221,10 +2240,10 @@ describe('App Settings in the menu', () => {
     expect(document.querySelector('.controls-overlay.open')).toBeNull();
   }, 30000);
 
-  it('marks Training "Start here" until the player has opened it', () => {
+  it('marks Lessons "Start here" until the player has opened it', () => {
     render(<App />);
     const training = () =>
-      Array.from(document.querySelectorAll('.controls-toggle-open')).find((b) => b.textContent?.startsWith('Training'));
+      Array.from(document.querySelectorAll('.controls-toggle-open')).find((b) => b.textContent?.startsWith('Lessons'));
     expect(training()?.querySelector('.launcher-menu__note')?.textContent).toBe('Start here');
     fireEvent.click(training() as HTMLElement);
     expect(training()?.querySelector('.launcher-menu__note')).toBeNull();

@@ -17,7 +17,7 @@ tier changes. Off removes a modifier from the overview; all-off shows an explici
 `EncounterSetupSelection` renders metadata-backed variants and modifier tiers. Contract terms,
 reward, availability and Beta status are authored metadata. `StartingHitpointsField` is
 conditional on a variant declaring starting HP, and uses Bloodied's own defaults and clamps.
-Only Yama base offers Practice As. Train (Tutorial Mode) is offered for a kind that has a training
+Only Yama base offers Practice As. Learn (Tutorial Mode, shown as Lesson setup) is offered for a kind that has a training
 Tech of its own (`hasTrainingForEncounter`). Forfeit offers Infinite Stamina. Sol defaults
 to Blasphemy III. Zuk is wave 69 of the `inferno` encounter; the `zuk` alias kind
 enters that wave.
@@ -141,9 +141,9 @@ leave either. Opened there from the picker it keeps Start Encounter. Replays dis
   is also the Inferno's default start, which Reset to defaults returns to; the statue still writes
   it, so a saved other wave gives way. The Colosseum's former `/sol-heredit` link
   (`resolveLegacySlugEntry`) saves `colosseumStartWave: '12'` over its saved setup the same way.
-- **Tutorial Mode** (Train) runs in a tutorial setup that is never saved: the encounter's defaults,
+- **Tutorial Mode** (Learn; the learner sees Lesson setup) runs in a tutorial setup that is never saved: the encounter's defaults,
   the account unlocks and forced Infinite Health, played in the saved loadout. Practice edits during
-  it stay in the setup; Restart keeps it. Leaving Tutorial Mode (Exit, an ordinary Enter or Start,
+  it stay in the setup; Restart keeps it. Leaving Tutorial Mode (Exit lesson setup, an ordinary Enter or Start,
   the lobby) returns the scene to the saved setup, so nothing is written on entry or restored on
   exit.
 - **The engine** is built from the resolved setup synchronously, and the mechanics sync in
@@ -190,7 +190,7 @@ per-item interaction targets. The full editor reserves tier-description height f
 does not reserve an inactive overview's height once a tier is selected.
 The footer says Close in setup and dismisses the configurer without rollback. The compact loadout
 editor names its task in the subhead and has one Return to setup action in its footer, alongside direct
-Start. Train stays on setup rather than competing with editing. The header close mark always dismisses the whole
+Start. Learn stays on setup rather than competing with editing. The header close mark always dismisses the whole
 configurer. None of these navigation actions unmounts the loadout owner within the open panel.
 
 In the compact editor, equipment and inventory columns wrap at their combined intrinsic minimum

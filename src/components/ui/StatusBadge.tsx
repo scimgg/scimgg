@@ -1,3 +1,4 @@
+import { LauncherIcon } from '../launcher/launcherIcons';
 import './StatusBadge.css';
 
 /**
@@ -17,7 +18,12 @@ export function EncounterBadges({ beta, training }: { beta?: boolean; training: 
   return (
     <span className="encounter-badges">
       {beta && <BetaBadge />}
-      {training && <span className="status-badge status-badge--training">Training</span>}
+      {training && (
+        <span className="lessons-available" role="img" aria-label="Lessons available">
+          <LauncherIcon glyph="training" />
+          Lessons
+        </span>
+      )}
     </span>
   );
 }

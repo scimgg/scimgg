@@ -1365,7 +1365,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     modalPaused: (modalCoversFight || openEncounterTools > 0) && sceneState.kind !== 'lobby',
     graphicsHeld,
     replayPracticeHeld: replayPracticeTutorialRef,
-    replayPracticeUnavailableReason: tutorialMode ? 'Replay practice is unavailable during tutorials.' : null,
+    replayPracticeUnavailableReason: tutorialMode ? 'Replay practice is unavailable during lesson setup.' : null,
     // Tutorial Mode's runs have their own hold.
     fightStartCountdownTicks:
       fightStartCountdownEnabled && !tutorialMode && !trainingPendingRef.current ? fightStartCountdownTicks : null,
@@ -2577,8 +2577,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     mobileMenuFrame && trainingLauncher && !controlsVisible && !pluginsVisible
       ? osmCssRect(mobileMenuFrame, osmSystemStoneRect(restartSlot + 1))
       : null;
-  // Plain 11's "Training" takes 40px, plus the dock button's border and a pixel of space each side.
-  const mobileTrainingIcon = mobileTrainingRect && mobileTrainingRect.width < 44;
+  // Plain 11's "Lessons" takes 41px, plus the dock button's border and a pixel of space each side.
+  const mobileTrainingIcon = mobileTrainingRect && mobileTrainingRect.width < 45;
 
   // The hold each Train asks for (`startTutorialMode`), set once the render that brings its
   // encounter commits, on the engine the scene has then. Keyed on the request, not on Tutorial Mode
@@ -2605,6 +2605,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
   };
 
   const startHere = !tutorialPickerSeen && !tutorialChromeActive;
+  // The one Exit's name for what it ends: a lesson, Tutorial Mode (lesson setup) or a tour.
+  const tutorialExitLabel = training.active ? 'Exit lesson' : tutorialMode ? 'Exit lesson setup' : 'Exit tour';
   // The menu's buttons: the desktop top chrome's Menu pane, or the Mobile tool window's Menu tab.
   const navItems = (
     <>
@@ -2650,12 +2652,12 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
               onClick={handleOpenTutorialPicker}
               title={navTitle(
                 tutorialMode
-                  ? `Browse drills for ${encounterRegistry.getDescriptorForKind(tutorialModeKind ?? '')?.displayName ?? 'this encounter'}`
-                  : 'Training',
+                  ? `Browse lessons for ${encounterRegistry.getDescriptorForKind(tutorialModeKind ?? '')?.displayName ?? 'this encounter'}`
+                  : 'Lessons',
               )}
             >
               {isMobileLayout && <LauncherIcon glyph="training" />}
-              <span>Training</span>
+              <span>Lessons</span>
               {startHere && <span className="launcher-menu__note">Start here</span>}
             </button>
             {tutorialChromeActive && (
@@ -2664,9 +2666,9 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                 className="controls-toggle-open controls-toggle-open--tutorial-exit controls-toggle-open--split-right"
                 onClick={handleTutorialExit}
                 title={navTitle(
-                  tutorialMode || training.active ? 'Exit Training (restore normal mechanics)' : 'Exit tutorial',
+                  `${tutorialExitLabel}${tutorialMode || training.active ? ' (restore normal mechanics)' : ''}`,
                 )}
-                aria-label={tutorialMode || training.active ? 'Exit Training' : 'Exit tutorial'}
+                aria-label={tutorialExitLabel}
               >
                 {/* The shared close X's glyph (ui/CloseButton), in the menu row's own split cell. */}
                 <LauncherIcon glyph="close" />
@@ -2961,9 +2963,9 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
             type="button"
             tabIndex={-1}
             className="osm-tools__training"
-            aria-label="Training"
+            aria-label="Lessons"
             aria-expanded={trainingLauncher.open}
-            hint={mobileTrainingIcon ? 'Training' : null}
+            hint={mobileTrainingIcon ? 'Lessons' : null}
             hintPlacement="inline"
             style={{
               left: mobileTrainingRect.x,
@@ -2974,7 +2976,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
             onMouseDown={keepFocusOffMenuButtons}
             onClick={trainingLauncher.onToggle}
           >
-            {mobileTrainingIcon ? <LauncherIcon glyph="training" /> : 'Training'}
+            {mobileTrainingIcon ? <LauncherIcon glyph="training" /> : 'Lessons'}
           </HoverHintButton>
         )}
         {/* Mobile only: the menu's buttons in the tool window's Menu tab. The desktop menu is the top
@@ -3320,7 +3322,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                                           );
                                           if (variant && variant.encounterKind !== encounterDescriptor?.kind)
                                             parts.push(variant.name);
-                                          if (tutorialMode) parts.push('Tutorial Mode');
+                                          if (tutorialMode) parts.push('Lesson setup');
                                           return parts.length ? parts.join(' · ') : null;
                                         })()
                                       : null

@@ -336,7 +336,7 @@ export interface UseReplayReturn {
 /** Why the run is recorded: an ordinary fight, or a training drill (display history only). */
 export type RunPurpose = 'normal' | 'training';
 
-const TRAINING_REPLAY_REASON = 'Replay practice is unavailable during training.';
+const TRAINING_REPLAY_REASON = 'Replay practice is unavailable during a lesson.';
 
 /**
  * The display history a training run keeps: the HUD's chat, XP drops and prayer flicks read the
@@ -1300,7 +1300,7 @@ export function useReplay({
     if (runPurposeRef.current === 'training') return TRAINING_REPLAY_REASON;
     if (trimRangeRef.current !== null) return PRACTICE_CLIP_EDIT_REASON;
     if (practiceHeld?.current || engineRef.current.isTutorialPaused())
-      return 'Replay practice is unavailable during tutorials.';
+      return 'Replay practice is unavailable during lessons and tours.';
     if (practicePolicyRef.current) return practicePolicyRef.current;
     if (replayFrameStoreRef.current.getRenderFailure()) return 'This recording could not be rendered.';
     if (!recorder.hasRecording()) return 'No playable recording yet.';

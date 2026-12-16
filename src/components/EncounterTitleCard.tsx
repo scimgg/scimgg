@@ -7,7 +7,7 @@ interface EncounterTitleCardProps {
   encounterName: string | null;
   /** Includes untimed pending states; only cancellation/finish returns to the fixed 3.6s lifetime. */
   countdownActive: boolean;
-  /** Optional secondary line (e.g. contract variant or "Tutorial Mode"). */
+  /** Optional secondary line (e.g. contract variant or "Lesson setup"). */
   subtitle?: string | null;
   /** Reserves the same title geometry after arrival fades and on a restart. */
   layoutName?: string | null;
@@ -22,11 +22,11 @@ export interface TitleParts {
 
 /**
  * Shape the raw encounter name into title-card roles: the hero line is ONE
- * focal word/name, everything qualifying it (phase, contract, tutorial mode)
+ * focal word/name, everything qualifying it (phase, contract, lesson setup)
  * belongs on the metadata line below.
  *
  * Two delimiters feed the metadata line: a trailing " · " suffix (composed
- * names like "Yama · Tutorial Mode") and a spaced " - " qualifier ("Yama -
+ * names like "Yama · Lesson setup") and a spaced " - " qualifier ("Yama -
  * Phase 3"). The spaced dash is deliberate — unspaced hyphens ("TzKal-Zuk")
  * are part of the name itself. An explicit `subtitle` prop wins over the
  * parsed " · " suffix; a parsed " - " qualifier is prepended to either.

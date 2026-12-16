@@ -28,7 +28,7 @@ vi.mock('../encounterPickerMeta', () => {
   };
 });
 
-// The Train action is driven by which encounters have training. Pin that here so these
+// The Learn action is driven by which encounters have training. Pin that here so these
 // assertions describe the RENDERING rule rather than which bosses happen to ship lessons today.
 vi.mock('../trainingCourses', () => ({
   hasTrainingForEncounter: (kind: string) => kind === 'yama_p3' || kind === 'zuk',
@@ -207,7 +207,7 @@ describe('EncounterPicker', () => {
     const betaBoss = screen.getByText('Beta Boss').closest('.picker-boss') as HTMLElement;
 
     expect(within(betaBoss).getByText('Beta')).toBeInTheDocument();
-    expect(within(betaBoss).queryByText('Training')).toBeNull();
+    expect(within(betaBoss).queryByLabelText('Lessons available')).toBeNull();
     expect(betaBoss.querySelector('.picker-boss-heading .picker-boss-name')).toHaveTextContent('Beta Boss');
 
     fireEvent.click(betaBoss);
@@ -327,9 +327,9 @@ describe('EncounterPicker', () => {
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('omits the Train action when onTutorialMode is not provided', () => {
+  it('omits the Learn action when onTutorialMode is not provided', () => {
     renderPicker();
-    expect(screen.queryByRole('button', { name: 'Train' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Learn' })).toBeNull();
   });
 
   it('defaults the selection to the encounter the user is currently in', () => {
@@ -408,19 +408,20 @@ describe('EncounterPicker', () => {
     expect(within(rail()).getByText('Vardorvis').closest('.picker-boss')).toHaveClass('active');
   });
 
-  it('marks training in both boss lists and on the exact playable fight, not every contract', () => {
+  it('marks lessons in both boss lists and on the exact playable fight, not every contract', () => {
     renderPicker({ onTutorialMode: vi.fn() });
     const yama = within(rail()).getByText('Yama').closest('.picker-boss') as HTMLElement;
-    expect(within(yama).getByText('Training')).toBeVisible();
-    expect(screen.getByRole('option', { name: 'Yama (Training)' })).toHaveValue('yama_p3');
+    expect(within(yama).getByLabelText('Lessons available')).toHaveTextContent('Lessons');
+    expect(within(yama).getByText('Lessons')).toBeVisible();
+    expect(screen.getByRole('option', { name: 'Yama (Lessons)' })).toHaveValue('yama_p3');
     expect(screen.getByRole('option', { name: 'Zulrah' })).toHaveValue('zulrah');
-    expect(within(contractRow('Standard')).getByText('Training')).toBeVisible();
-    expect(within(contractRow('Hard Mode')).queryByText('Training')).toBeNull();
-    expect(detail().querySelector('.picker-hero-title')).not.toHaveTextContent('Training');
-    expect(within(detail()).getByRole('button', { name: 'Train' })).toBeInTheDocument();
+    expect(within(contractRow('Standard')).getByLabelText('Lessons available')).toBeVisible();
+    expect(within(contractRow('Hard Mode')).queryByLabelText('Lessons available')).toBeNull();
+    expect(detail().querySelector('.picker-hero-title')).not.toHaveTextContent('Lessons');
+    expect(within(detail()).getByRole('button', { name: 'Learn' })).toBeInTheDocument();
   });
 
-  it('pairs Beta and Training in the rail, native selector and header of a single fight', () => {
+  it('pairs Beta and Lessons in the rail, native selector and header of a single fight', () => {
     const registry = createRegistry();
     registry.register('zuk', () => ({}) as never, {
       kind: 'zuk',
@@ -431,12 +432,12 @@ describe('EncounterPicker', () => {
       isWorkInProgress: true,
     });
     renderPicker({ encounterRegistry: registry, currentEncounterKind: 'zuk', onTutorialMode: vi.fn() });
-    expect(screen.getByRole('option', { name: 'Zuk (Beta, Training)' })).toHaveValue('zuk');
+    expect(screen.getByRole('option', { name: 'Zuk (Beta, Lessons)' })).toHaveValue('zuk');
     for (const heading of ['.picker-boss.active .picker-boss-heading', '.picker-hero-title']) {
       const badges = document.querySelector(`${heading} .encounter-badges`)!;
-      expect([...badges.children].map((badge) => badge.textContent)).toEqual(['Beta', 'Training']);
+      expect([...badges.children].map((badge) => badge.textContent)).toEqual(['Beta', 'Lessons']);
     }
-    expect(within(detail()).getAllByText('Training')).toHaveLength(1);
+    expect(within(detail()).getAllByLabelText('Lessons available')).toHaveLength(1);
   });
 
   it('reserves no badge space for a boss without tutorials', () => {
@@ -449,12 +450,12 @@ describe('EncounterPicker', () => {
     expect(detail().querySelector('.picker-hero-title .picker-badge, .picker-hero-title .status-badge')).toBeNull();
   });
 
-  it('offers the Train action only for the boss that has tutorials', () => {
+  it('offers the Learn action only for the boss that has tutorials', () => {
     renderPicker({ onTutorialMode: vi.fn() });
-    expect(within(detail()).getByRole('button', { name: 'Train' })).toBeInTheDocument();
+    expect(within(detail()).getByRole('button', { name: 'Learn' })).toBeInTheDocument();
 
     fireEvent.click(within(rail()).getByText('Zulrah').closest('.picker-boss') as HTMLElement);
-    expect(within(detail()).queryByRole('button', { name: 'Train' })).toBeNull();
+    expect(within(detail()).queryByRole('button', { name: 'Learn' })).toBeNull();
   });
 
   describe('the Inferno', () => {

@@ -1056,7 +1056,7 @@ export function useSimulationWiring({
           : !isFullyLoaded || sceneState.kind !== 'encounter'
             ? 'Wait for the encounter to finish loading.'
             : engine.isTutorialPaused()
-              ? 'Replay practice is unavailable during tutorials.'
+              ? 'Replay practice is unavailable during lessons and tours.'
               : null),
     onRetryFight: () => retryShortcut(),
     playbackHeld: focusPaused || modalPaused || graphicsHeld,

@@ -243,12 +243,12 @@ function Console({
       data-layout={mobile ? 'mobile' : 'desktop'}
       data-page={reader ? 'results' : aidsOpen ? 'aids' : recorderOpen ? 'recorder' : undefined}
       data-authoring={authoring?.authoring.state === 'recording' ? 'recording' : undefined}
-      aria-label={`Training: ${view.title}`}
+      aria-label={`Lesson: ${view.title}`}
       onMouseDown={(e) => {
         if ((e.target as Element).closest('button,[role="slider"]')) e.preventDefault();
       }}
     >
-      <nav className="ts-session-nav" aria-label="Training navigation">
+      <nav className="ts-session-nav" aria-label="Lesson navigation">
         <HoverHintButton
           type="button"
           tabIndex={-1}
@@ -302,12 +302,12 @@ function Console({
           type="button"
           tabIndex={-1}
           className="ts-text-btn ts-exit"
-          aria-label="Exit training"
+          aria-label="Exit lesson"
           disabled={!actions.exit}
           onClick={controls.exit}
         >
           <span>
-            Exit<span className="ts-exit__context"> training</span>
+            Exit<span className="ts-exit__context"> lesson</span>
           </span>
         </HoverHintButton>
       </nav>
@@ -474,7 +474,7 @@ function Console({
       </div>
       {!page && transport && !finished && <Transport transport={transport} controls={controls} />}
       <footer className="ts-rail ts-tools">
-        <fieldset className="ts-mode-switch" aria-label="Training mode">
+        <fieldset className="ts-mode-switch" aria-label="Lesson mode">
           {modes.map(([key, label, run, enabled]) => {
             const selected = mode === key && !ready && !guidedDone;
             return (

@@ -1,10 +1,10 @@
 # Training framework
 
 Training teaches one skill at a time inside the real fight. A **lesson** is what a learner picks in
-the Training chooser. In code a lesson is a **Tech**: one validated object, made by `tech()`, that
-pins a moment of a fight, gives one correct way to play it (the example) and says what counts as
-playing it right (the goal). A contributor writes that object once, and the framework derives every
-way of teaching it:
+the Lessons chooser ("Training" is the code's name for the feature; the learner sees Lessons). In
+code a lesson is a **Tech**: one validated object, made by `tech()`, that pins a moment of a fight,
+gives one correct way to play it (the example) and says what counts as playing it right (the goal).
+A contributor writes that object once, and the framework derives every way of teaching it:
 
 | Mode | What happens | Counted as progress |
 |---|---|---|
@@ -714,8 +714,8 @@ input, picking, audio, the camera or a recording.
 
 ### Tutorial Mode and a lesson
 
-Train, on the encounter picker or an encounter's setup card, enters **Tutorial Mode**
-(`startTutorialMode` in `src/App.tsx`). It is offered for an encounter that has lessons
+Learn, on the encounter picker or an encounter's setup card, enters **Tutorial Mode** (shown to
+the learner as Lesson setup, left with Exit lesson setup; `startTutorialMode` in `src/App.tsx`). It is offered for an encounter that has lessons
 (`hasTrainingForEncounter`). Tutorial Mode is free practice, not a session: it loads the encounter
 in a tutorial setup that is never saved, holds the run paused with Infinite Health, and opens the
 chooser on that encounter's lessons. Nothing is judged and no Tech is running.

@@ -21,8 +21,8 @@ export default tech({
   goalVersion: 1,
   purpose: 'drill',
   topic: 'Venom clouds',
-  // "Example ghost" and "Visual aids" are the strip's own labels (`HELP_LABELS`, `TrainingStrip`).
-  about: 'Practice crossing before the clouds land. Try Example ghost under Visual aids.',
+  // "Ghost" and "Visual aids" are the strip's own labels (`HELP_LABELS`, `TrainingStrip`).
+  about: 'Practice crossing before the clouds land. Try the Ghost under Visual aids.',
   evidence: [
     'docs/encounters/zulrah-facts-spec.md#mechanics',
     'docs/encounters/zulrah-facts-spec.md#measured-in-the-captures',

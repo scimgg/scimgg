@@ -1,10 +1,10 @@
 .encounter-badges {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
 }
 
-/* Each mark keeps its own opaque ground even on a hovered or selected row. */
+/* Only Beta is a status. It keeps its own ground even on a hovered or selected row. */
 .status-badge {
   flex: none;
   font-family: "RuneScape Plain 11", sans-serif;
@@ -23,8 +23,20 @@
   white-space: nowrap;
 }
 
-.status-badge--training {
-  color: color-mix(in srgb, var(--color-text-muted) 60%, var(--color-secondary));
+.lessons-available {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-muted);
+  font:
+    16px / 16px "RuneScape Plain 11",
+    sans-serif;
+  letter-spacing: normal;
+}
+
+/* The unboxed label sits directly on the row's lighter hover or selection fill. */
+:is(button:hover, [aria-pressed="true"], [aria-selected="true"], .picker-contract.selected) .lessons-available {
+  color: var(--color-secondary);
 }
 
 /* Only the in-fight health bar needs a frameless mark. */

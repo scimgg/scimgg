@@ -561,7 +561,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               commits keep the right, so the summary sits against the button it describes. */}
               {showTrain && (
                 <OsrsButton className="encounter-tutorial-btn" onClick={() => onTutorialMode(encounterKind)}>
-                  Train
+                  Learn
                 </OsrsButton>
               )}
               {/* The loadout column explains saving; the footer keeps the draft status near Start. */}

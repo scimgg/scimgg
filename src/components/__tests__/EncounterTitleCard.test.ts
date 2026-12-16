@@ -35,16 +35,16 @@ describe('resolveTitleParts', () => {
   });
 
   it('splits a single " · " suffix into the subtitle', () => {
-    expect(resolveTitleParts('Yama · Tutorial Mode', null)).toEqual({
+    expect(resolveTitleParts('Yama · Lesson setup', null)).toEqual({
       heroName: 'Yama',
-      subtitle: 'Tutorial Mode',
+      subtitle: 'Lesson setup',
     });
   });
 
   it('rejoins multiple " · " suffix segments into one subtitle', () => {
-    expect(resolveTitleParts('Yama · Forfeit Breath · Tutorial Mode', null)).toEqual({
+    expect(resolveTitleParts('Yama · Forfeit Breath · Lesson setup', null)).toEqual({
       heroName: 'Yama',
-      subtitle: 'Forfeit Breath · Tutorial Mode',
+      subtitle: 'Forfeit Breath · Lesson setup',
     });
   });
 
@@ -56,9 +56,9 @@ describe('resolveTitleParts', () => {
   });
 
   it('lets an explicit subtitle win over a parsed suffix while keeping the qualifier', () => {
-    expect(resolveTitleParts('Yama - Phase 3 · Divine Severance', 'Tutorial Mode')).toEqual({
+    expect(resolveTitleParts('Yama - Phase 3 · Divine Severance', 'Lesson setup')).toEqual({
       heroName: 'Yama',
-      subtitle: 'Phase 3 · Tutorial Mode',
+      subtitle: 'Phase 3 · Lesson setup',
     });
   });
 
@@ -70,7 +70,7 @@ describe('resolveTitleParts', () => {
   });
 
   it('drops an empty-string explicit subtitle instead of rendering a blank line', () => {
-    expect(resolveTitleParts('Yama · Tutorial Mode', '')).toEqual({
+    expect(resolveTitleParts('Yama · Lesson setup', '')).toEqual({
       heroName: 'Yama',
       subtitle: null,
     });

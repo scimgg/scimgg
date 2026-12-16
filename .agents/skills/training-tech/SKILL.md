@@ -330,7 +330,7 @@ the contract tests certify each world's example, determinism and dirty-engine ru
 
 In a development build (`npm run dev`), a session can record the take while you play it:
 
-1. Start the Tech from the Training picker. A new Tech may have `example: []` while you author
+1. Start the Tech from the Lessons chooser. A new Tech may have `example: []` while you author
    it. Its drill then cannot set up, because the example fails its own goal, but recording
    does not need the example.
 2. In the browser console, run `__trainingAuthoring.record()`. The situation is prepared as a

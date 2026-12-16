@@ -190,7 +190,7 @@ const STEPS: SpotlightStep[] = [
       title: 'Plugins',
       description:
         '<b>Plugins</b> holds optional overlays and tools: tile markers, NPC highlights, tick counters and more. ' +
-        'The <b>Plugins</b> tour in <b>Training</b> shows how the panel works.',
+        'The <b>Plugins</b> tour in <b>Lessons</b> shows how the panel works.',
       side: 'left',
       align: 'start',
     },
@@ -216,13 +216,13 @@ const STEPS: SpotlightStep[] = [
   {
     kind: 'spotlight',
     // The lobby again, to send the player into it. Doing what it says (an NPC's setup, Encounters,
-    // Training) opens a layer over the tour, and the tour is then over rather than waiting behind it.
+    // Lessons) opens a layer over the tour, and the tour is then over rather than waiting behind it.
     element: '.grid-panel',
     popover: {
       title: 'Your first fight',
       description:
-        'Select an NPC to start. <b>Training</b> in the <b>Menu</b> has lessons for some fights, ' +
-        'and the <b>Advanced tools</b> and <b>Plugins</b> tours.',
+        'Select an NPC to start. <b>Lessons</b> in the <b>Menu</b> teaches some fights, ' +
+        'and has the <b>Advanced tools</b> and <b>Plugins</b> tours.',
       side: 'over',
       align: 'center',
     },

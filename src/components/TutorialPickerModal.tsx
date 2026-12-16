@@ -193,12 +193,12 @@ function LessonDirectory({
       heading: null,
       items:
         index.path.length || index.fights.length
-          ? [{ id: 'path', name: index.path.length ? 'Step by step' : 'Whole fight' }]
+          ? [{ id: 'path', name: index.path.length ? 'Learn the fight' : 'Whole fight' }]
           : [],
     },
     { heading: 'Methods', items: index.methods.map((m) => ({ id: `method:${m.key}`, name: m.topic })) },
     {
-      heading: 'Practice one mechanic',
+      heading: 'Mechanics',
       items: Array.from(index.topics.keys(), (t) => ({ id: `topic:${t}`, name: t || 'Other lessons' })),
     },
   ].filter((section) => section.items.length);
@@ -265,7 +265,7 @@ function LessonDirectory({
         <section>
           {hasIntro && (
             <>
-              {heading(path.length ? 'Learn the fight' : 'Practice the whole fight', true)}
+              {heading(path.length ? 'Learn the fight' : 'Whole fight', true)}
               <div className="tp-path">{path.map((t) => row(t, { node: String(index.path.indexOf(t) + 1) }))}</div>
               {fights.length > 0 && (
                 <div className="tp-destination">
@@ -305,7 +305,7 @@ function LessonDirectory({
       )}
       {topics.size > 0 && (
         <section>
-          {heading('Practice one mechanic', !hasPaths)}
+          {heading('Mechanics', !hasPaths)}
           {[...topics].map(([topic, rows]) => (
             <section key={topic} className="tp-topic" aria-label={topic || undefined}>
               {descriptions && topic && (
@@ -476,7 +476,7 @@ function Picker({
       </div>
     );
   }
-  let title = 'Training',
+  let title = 'Lessons',
     subtitle: string | undefined,
     content: ReactNode,
     preview: ReactNode = null;
@@ -501,7 +501,7 @@ function Picker({
             label={t.title}
             detail={(descriptions || watch || armed === t.id) && t !== shown ? (t.about ?? t.summary) : undefined}
             primary={recommended}
-            status={runningTechId === t.id ? 'In practice' : undefined}
+            status={runningTechId === t.id ? 'In progress' : undefined}
             selected={armed === t.id || (docked && selected === t.id)}
             onClick={() => choose(t.id, start)}
           />
@@ -509,7 +509,7 @@ function Picker({
         </Fragment>
       );
     };
-    title = `${course.title} training`;
+    title = `${course.title} lessons`;
     subtitle = course.subtitle;
     content = (
       <LessonDirectory
@@ -565,7 +565,7 @@ function Picker({
         data-paired={fightList.length > 0 || undefined}
       >
         <section className={library ? 'tp-simulator' : undefined}>
-          <h2>The simulator</h2>
+          <h2>Simulator tours</h2>
           {tours.map((t) => {
             const [label, detail] = tourCopy[t.id] ?? [t.title, t.description];
             const start = () => {
@@ -590,7 +590,7 @@ function Picker({
         {library ? (
           <section className="tp-library-main">
             <div className="tp-library-tools">
-              <h2>Fights</h2>
+              <h2>Boss lessons</h2>
               <SearchField
                 label="Search encounters"
                 value={fightQuery}
@@ -607,7 +607,7 @@ function Picker({
         ) : (
           fightList.length > 0 && (
             <section>
-              <h2>Fights</h2>
+              <h2>Boss lessons</h2>
               {fightRows}
             </section>
           )
@@ -650,12 +650,12 @@ function Picker({
             {course && (
               <>
                 <button className="tp-link tp-home-link" type="button" tabIndex={-1} onClick={() => browse(null)}>
-                  <TrainingChevron back /> All training
+                  <TrainingChevron back /> Lessons home
                 </button>
                 <span className="tp-head-divider" aria-hidden="true" />
               </>
             )}
-            <CloseButton {...sheet.close} tabIndex={-1} aria-label="Close training" onClick={onClose} />
+            <CloseButton {...sheet.close} tabIndex={-1} aria-label="Close lessons" onClick={onClose} />
           </div>
         </header>
         <div className="tp-body" {...sheet.body} ref={body}>

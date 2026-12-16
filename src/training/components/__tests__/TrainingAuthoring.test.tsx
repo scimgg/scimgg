@@ -111,7 +111,7 @@ function mount(v: TrainingSessionView, withAuthoring = true) {
   return { c, authoring, ...result };
 }
 
-const strip = () => screen.getByRole('region', { name: /^Training:/ });
+const strip = () => screen.getByRole('region', { name: /^Lesson:/ });
 const openRecorder = () => fireEvent.click(screen.getByRole('button', { name: 'Recorder' }));
 /** The take panel, once the lazily loaded authoring module has rendered it. */
 const panel = () => screen.findByRole('region', { name: 'Recorded take' });

@@ -32,27 +32,30 @@ afterEach(() => {
   resetTutorialProgress('main');
 });
 
-describe('paused Training chooser', () => {
+describe('paused Lessons chooser', () => {
   it('explains an encounter before a lobby player chooses it; Back returns to the list', () => {
     show({ currentSceneKind: 'lobby' });
-    expect(screen.getByRole('heading', { name: 'Fights' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Boss lessons' })).toBeVisible();
     click(/^Yama · Phase 3/);
-    const back = screen.getByRole('button', { name: 'All training' });
-    const title = screen.getByRole('heading', { name: 'Yama training' });
-    const close = screen.getByRole('button', { name: 'Close training' });
+    const back = screen.getByRole('button', { name: 'Lessons home' });
+    const title = screen.getByRole('heading', { name: 'Yama lessons' });
+    const close = screen.getByRole('button', { name: 'Close lessons' });
     expect(title).toBeVisible();
     expect(screen.getByText('Phase 3')).toBeVisible();
     expect(title.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(back.nextElementSibling).toHaveAttribute('aria-hidden', 'true');
     expect(back.nextElementSibling?.nextElementSibling).toBe(close);
-    click('All training');
-    expect(screen.getByRole('heading', { name: 'Fights' })).toBeVisible();
+    click('Lessons home');
+    expect(screen.getByRole('heading', { name: 'Boss lessons' })).toBeVisible();
   });
   // Home lists every trained fight, discovered from the lessons; a fight without lessons opens on home.
   it('lists the trained fights on home, and opens there from a fight that has no lessons', () => {
     show({ currentSceneKind: 'duke' });
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['The simulator', 'Fights']);
-    const fights = screen.getByRole('heading', { name: 'Fights' }).closest('section')!;
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Simulator tours',
+      'Boss lessons',
+    ]);
+    const fights = screen.getByRole('heading', { name: 'Boss lessons' }).closest('section')!;
     expect([...fights.querySelectorAll('.tp-choice b')].map((b) => b.textContent)).toEqual(
       trainingFights().map((fight) => [fight.title, fight.subtitle].filter(Boolean).join(' · ')),
     );
@@ -69,7 +72,7 @@ describe('paused Training chooser', () => {
     expect(screen.queryByRole('button', { name: 'Drill' })).toBeNull();
     expect(primary()).toHaveTextContent('Watch');
     expect(screen.getByRole('region', { name: 'Shadow Crash' })).toContainElement(row('yama-crash-read'));
-    const drills = screen.getByRole('heading', { name: 'Practice one mechanic' }).closest('section')!;
+    const drills = screen.getByRole('heading', { name: 'Mechanics' }).closest('section')!;
     expect([...drills.querySelectorAll('.tp-topic')].map((region) => region.getAttribute('aria-label'))).toEqual(
       topicOrder(TECHS, 'yama_p3').filter((topic) => lessons.some((t) => t.topic === topic && t.purpose === 'drill')),
     );
@@ -100,7 +103,7 @@ describe('paused Training chooser', () => {
     const sergeants = screen.getAllByRole('region', { name: 'Sergeants' });
     expect(sergeants.find((region) => region.contains(row('bandos-sergeants')))).toBeDefined();
     // A drill sharing the method's topic is listed with the drills, never as a step of the method.
-    expect(screen.getByRole('heading', { name: 'Practice one mechanic' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Mechanics' })).toBeInTheDocument();
     const drill = sergeants.find((region) => region.contains(row('bandos-offtick-prayers')));
     expect(drill).toBeDefined();
     expect(drill).not.toContainElement(row('bandos-sergeants'));
@@ -139,9 +142,12 @@ describe('paused Training chooser', () => {
     ['Getting started', 'main'],
     ['Advanced tools', 'advanced'],
     ['Plugins', 'plugins'],
-  ])('starts %s directly from Training home', (label, id) => {
+  ])('starts %s directly from Lessons home', (label, id) => {
     const { props } = show({ currentSceneKind: 'lobby' });
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['The simulator', 'Fights']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Simulator tours',
+      'Boss lessons',
+    ]);
     expect(primary()).toHaveTextContent('Getting started');
     click(new RegExp(`^${label}`));
     expect(props.onStart).toHaveBeenCalledExactlyOnceWith(id);
@@ -149,7 +155,7 @@ describe('paused Training chooser', () => {
   });
   it('asks at the selected tour when leaving a fight; cancelling stays on home', () => {
     const { props } = show({ fightInProgress: true });
-    click('All training');
+    click('Lessons home');
     click(/^Getting started/);
     expect(props.onStart).not.toHaveBeenCalled();
     click('Cancel');
@@ -208,7 +214,7 @@ describe('paused Training chooser', () => {
     fireEvent.click(overlay, { button: 0 });
     expect(props.onClose).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(document, { key: 'Escape' });
-    click('Close training');
+    click('Close lessons');
     expect(props.onClose).toHaveBeenCalledTimes(3);
     for (const b of screen.getAllByRole('button')) expect(b.tabIndex).toBe(-1);
   });
@@ -228,7 +234,7 @@ describe('finding fights and lessons in a larger catalogue', () => {
     click(/^The Inferno/);
     expect(screen.getByRole('textbox', { name: 'Search all lessons' })).toHaveValue('Zuk');
     expect(document.querySelectorAll('[data-tech-id]')).toHaveLength(4);
-    click('All training');
+    click('Lessons home');
     expect(screen.getByRole('textbox', { name: 'Search encounters' })).toHaveValue('Zuk');
     expect(props.onStartTech).not.toHaveBeenCalled();
   });
@@ -338,7 +344,7 @@ describe('a course’s intro', () => {
     click('Hide descriptions');
     check();
   });
-  it('is never in the fight row on All training, nor in the course header’s subtitle', () => {
+  it('is never in the fight row on Lessons home, nor in the course header’s subtitle', () => {
     show({ currentSceneKind: 'lobby', fights: [withIntro, withoutIntro] });
     expect(screen.queryByText(INTRO)).toBeNull();
     expect(intros()).toHaveLength(0);
@@ -366,7 +372,7 @@ describe('a course’s intro', () => {
   });
 });
 
-describe('docked Training panel beside the live scene', () => {
+describe('docked Lessons panel beside the live scene', () => {
   const DOCK = { right: 0 } as const;
   const selected = () =>
     [...document.querySelectorAll('[aria-current="true"]')].map((el) => el.getAttribute('data-tech-id'));
@@ -385,7 +391,7 @@ describe('docked Training panel beside the live scene', () => {
     fireEvent.click(overlay, { button: 0 });
     expect(props.onClose).not.toHaveBeenCalled();
     // The encounter list is the centred page, docked or not.
-    click('All training');
+    click('Lessons home');
     expect(screen.getByRole('dialog')).toHaveAttribute('data-presentation', 'centered');
     expect(onDockedChange).toHaveBeenLastCalledWith(false);
     click(/^Yama · Phase 3/);

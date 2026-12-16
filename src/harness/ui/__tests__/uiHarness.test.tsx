@@ -534,13 +534,13 @@ describe('UiHarnessApp', () => {
     expect(maxHit()).toBe(`Max hit${recorded.maxHit}`);
   }, 20000);
 
-  it('opens the current course from Training without resetting the fight', async () => {
+  it('opens the current course from Lessons without resetting the fight', async () => {
     installHarnessEnvironment();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'bandos', ticks: 2 }} />);
     await waitForHarnessBoot();
     const row = screen.getByRole('navigation', { name: 'Game menu' });
-    fireEvent.click(within(row).getByRole('button', { name: 'Training' }));
-    expect(screen.getByRole('heading', { name: 'General Graardor training' })).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: 'Lessons' }));
+    expect(screen.getByRole('heading', { name: 'General Graardor lessons' })).toBeInTheDocument();
     expect(window.uiHarness?.getState().currentTick).toBe(2);
     expect(window.uiHarness?.getEngine().isTutorialPaused()).toBe(false);
   }, 20000);
@@ -549,12 +549,12 @@ describe('UiHarnessApp', () => {
     'lobby',
     'sol_heredit',
     'yama_p3_forfeit_breath',
-  ])('gates Training on the exact kind, not its base course: %s', async (encounter) => {
+  ])('gates Lessons on the exact kind, not its base course: %s', async (encounter) => {
     installHarnessEnvironment();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter }} />);
     await waitForHarnessBoot();
     const row = screen.getByRole('navigation', { name: 'Game menu' });
-    const shortcut = within(row).queryByRole('button', { name: 'Training' });
+    const shortcut = within(row).queryByRole('button', { name: 'Lessons' });
     expect(shortcut !== null).toBe(hasTrainingForEncounter(encounter));
   }, 20000);
 

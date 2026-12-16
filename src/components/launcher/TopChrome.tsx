@@ -765,7 +765,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
             <LauncherButton
               key={key}
               {...common}
-              label="Training"
+              label="Lessons"
               open={training?.open ?? false}
               toggles={false}
               onClick={() => training?.onToggle()}

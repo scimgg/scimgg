@@ -111,7 +111,7 @@ function mount(view: TrainingSessionView) {
   return { c, onLessons, destinations, ...result };
 }
 
-const strip = () => screen.getByRole('region', { name: /^Training:/ });
+const strip = () => screen.getByRole('region', { name: /^Lesson:/ });
 
 afterEach(() => {
   document.documentElement.removeAttribute(MOBILE_UI_ATTRIBUTE);
@@ -363,7 +363,7 @@ describe('Practice console', () => {
     expect(panel).not.toHaveTextContent(/record a take|cycles judged|your record/i);
     fireEvent.click(screen.getByRole('button', { name: 'Lessons' }));
     expect(onLessons).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: 'Exit training' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exit lesson' }));
     expect(c.exit).toHaveBeenCalledTimes(1);
   });
 
@@ -421,10 +421,10 @@ describe('Practice console', () => {
         'Rhythm bar',
         'Marked tiles',
         'Step markers',
-        'Example ghost',
+        'Ghost',
       ]);
       expect(switches.map((toggle) => toggle.getAttribute('aria-checked'))).toEqual(['true', 'true', 'false', 'true']);
-      fireEvent.click(within(panel).getByRole('switch', { name: 'Example ghost' }));
+      fireEvent.click(within(panel).getByRole('switch', { name: 'Ghost' }));
       // In a drill the step markers are the drill's own choice, stored apart.
       fireEvent.click(within(panel).getByRole('switch', { name: 'Step markers' }));
       expect(c.setHelp.mock.calls).toEqual([
@@ -438,7 +438,7 @@ describe('Practice console', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Visual aids' }));
       const panel = screen.getByRole('dialog', { name: 'Visual aids' });
       const markers = within(panel).getByRole('switch', { name: 'Step markers' });
-      expect(within(panel).queryByRole('switch', { name: 'Example ghost' })).toBeNull();
+      expect(within(panel).queryByRole('switch', { name: 'Ghost' })).toBeNull();
       expect(within(panel).getByRole('switch', { name: 'Mouse pointer' })).toBeVisible();
       expect(markers.getAttribute('aria-checked')).toBe('true');
       fireEvent.click(markers);
@@ -474,7 +474,7 @@ describe('Practice console', () => {
     Object.keys(ALL_STATES),
   )('%s shows the same choices, lesson navigation and exit without imposing a target', (state) => {
     mount(ALL_STATES[state]);
-    for (const name of ['Lessons', 'Exit training', 'Watch', 'Guided', 'Drill'])
+    for (const name of ['Lessons', 'Exit lesson', 'Watch', 'Guided', 'Drill'])
       expect(screen.getByRole('button', { name })).toBeVisible();
     expect(strip().querySelector('meter,progress')).toBeNull();
     expect(strip()).not.toHaveTextContent(/mastery|streak/i);

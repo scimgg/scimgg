@@ -32,7 +32,7 @@ interface EncounterPickerProps {
   onConfigure: (kind: string, displayName: string, description: string) => void;
   /**
    * Optional callback for the "Tutorial mode" entry point. When provided, the
-   * selected boss gets a Train action that loads the encounter and opens
+   * selected boss gets a Learn action that loads the encounter and opens
    * the tutorial picker pre-scoped to it. Hidden when the boss has zero tutorials.
    */
   onTutorialMode?: (kind: string) => void;
@@ -352,7 +352,7 @@ export function EncounterPicker({
             >
               {railBosses.length === 0 && <option value="">No encounters found</option>}
               {railBosses.map((boss) => {
-                const tags = [boss.isWorkInProgress && 'Beta', boss.tutorialKind && 'Training'].filter(Boolean);
+                const tags = [boss.isWorkInProgress && 'Beta', boss.tutorialKind && 'Lessons'].filter(Boolean);
                 return (
                   <option key={boss.kind} value={boss.kind}>
                     {tags.length ? `${boss.title} (${tags.join(', ')})` : boss.title}
@@ -432,7 +432,7 @@ export function EncounterPicker({
                           onClose();
                         }}
                       >
-                        Train
+                        Learn
                       </button>
                     </div>
                   )}

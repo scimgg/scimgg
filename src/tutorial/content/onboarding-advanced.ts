@@ -114,7 +114,7 @@ const STEPS: SpotlightStep[] = [
     kind: 'spotlight',
     popover: {
       title: 'Finished',
-      description: "That's the advanced tools. Every tour can be run again from <b>Training</b> in the <b>Menu</b>.",
+      description: "That's the advanced tools. Every tour can be run again from <b>Lessons</b> in the <b>Menu</b>.",
     },
   },
 ];

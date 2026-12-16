@@ -301,10 +301,10 @@ function SettingsSidebarContent({
                     {isDebugUrlParam() && (
                       <>
                         <OsrsButton fullWidth onClick={debugSection.onStartBasicTutorial}>
-                          Basic Tutorial
+                          Start basic tour
                         </OsrsButton>
                         <OsrsButton fullWidth onClick={debugSection.onStartAdvancedTutorial}>
-                          Advanced Tutorial
+                          Start advanced tour
                         </OsrsButton>
                       </>
                     )}

@@ -26,7 +26,7 @@ import {
 export const HELP_LABELS = {
   rhythmBar: 'Rhythm bar',
   markedTiles: 'Marked tiles',
-  ghost: 'Example ghost',
+  ghost: 'Ghost',
   pointer: 'Mouse pointer',
   stepMarkers: 'Step markers',
   drillStepMarkers: 'Step markers',

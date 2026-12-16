@@ -60,6 +60,11 @@ questions.
   our docs, it does not belong in a lesson, a prompt or a result.
 - **One name per thing,** and the same name the control carries. If the button says Exit, the text
   says Exit.
+- **The learner's names for the feature.** The area is **Lessons** (the Menu item, the launcher and
+  the chooser, whose home lists **Simulator tours** and **Boss lessons**). A fight's **Learn** opens
+  **Lesson setup**. A running lesson is a **lesson**, left with **Exit lesson**; the simulator's
+  walkthroughs are **tours**. "Training", "Train" and "Tutorial Mode" are names in our code and
+  docs: they do not reach the learner.
 - **Short, plain sentences in American English.** Game names (prayers, spells, items, stats) are
   spelled as the game spells them. Do not use the ellipsis character: the game fonts draw it wrongly.
 
