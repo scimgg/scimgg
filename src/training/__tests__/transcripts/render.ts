@@ -238,7 +238,7 @@ function playerTile(row: Row): readonly [number, number] | null {
 
 const PLACE_WORDS =
   /\b(north|south|east|west|either side|into it|run through|behind|your spot|out of|back|off it|across)\b/i;
-const ACTION_WORDS = /\b(attack|click|cast|switch|turn on|pray|step|run|walk)\b/i;
+const ACTION_WORDS = /\b(attack|click|cast|switch|turn on|pray|step|run|walk|take)\b/i;
 const CONTROL_NAMES = /(Protect from (Magic|Missiles|Melee)|Mark of Darkness|Death Charge)/;
 
 /** Why a hold's instruction does not say what to press or where, or null when it does. */

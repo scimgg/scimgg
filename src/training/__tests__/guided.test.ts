@@ -1907,3 +1907,64 @@ describe('Guided on a click on a scenery object', () => {
     }
   });
 });
+
+describe('Guided on a Take of a pile on the ground', () => {
+  const PROMPT = 'Take the anglerfish.';
+  const take = (groundItemId: string): TakeInput => ({
+    kind: 'action',
+    action: { type: 'pickupGroundItem', groundItemId },
+  });
+  const example = [decision(PROMPT, beforeOffset(1, take('gi-1')))];
+  const where = { sectionId: 'take', cycle: 1, offset: 1, tick: 10 };
+  const ANGLERFISH = 13441;
+  const pile = (id: string, itemId = ANGLERFISH) => ({ id, itemId, quantity: 1, position: [33, 27], droppedTick: 1 });
+  const tellWith = (groundItems: readonly unknown[]): Sample =>
+    ({
+      tick: 10,
+      events: [],
+      walkHeld: false,
+      walkTarget: null,
+      pendingLocInteraction: null,
+      usableLocInteractions: [],
+      pendingItemPickup: null,
+      attacking: false,
+      state: { currentTick: 10, playerPosition: [31, 25], npcs: [], groundItems },
+    }) as unknown as Sample;
+  const tellOn = (groundItems: readonly unknown[]) =>
+    resolveTell({ example, where, sample: tellWith(groundItems), waiting: null, guidance: undefined });
+
+  it('holds until that pile is taken, refusing a walk onto it by naming the item, and another pile', () => {
+    const tell = tellOn([pile('gi-1'), pile('gi-2')]);
+    expect(tell).toMatchObject({ prompt: PROMPT, unclickable: null, decided: true });
+    // The pile as it lies on the tell, for the hold's marker and its words.
+    expect(tell.held!.required[0].pile).toEqual({ tile: [33, 27], itemId: ANGLERFISH });
+    const answer = { beat: tell.held!, staged: [] as TakeInput[], next: 0 };
+    expect(respond(answer, walkTo([33, 27]))).toEqual({
+      kind: 'wrong',
+      explanation: `You clicked the ground, not the anglerfish. ${PROMPT}`,
+    });
+    expect(respond(answer, take('gi-2'))).toEqual({
+      kind: 'wrong',
+      explanation: `You clicked a different item on the ground. ${PROMPT}`,
+    });
+    expect(answer.staged).toEqual([]);
+    expect(respond(answer, take('gi-1'))).toEqual({ kind: 'stage', complete: true });
+  });
+
+  it('says "the item" for a pile of an item it cannot name', () => {
+    const tell = tellOn([pile('gi-1', -1)]);
+    const answer = { beat: tell.held!, staged: [] as TakeInput[], next: 0 };
+    expect(respond(answer, walkTo([33, 27]))).toMatchObject({
+      explanation: `You clicked the ground, not the item. ${PROMPT}`,
+    });
+  });
+
+  it('does not hold a Take of a pile that is not on the ground on the tell, and says so', () => {
+    expect(tellOn([pile('gi-2')])).toMatchObject({
+      held: null,
+      prompt: null,
+      decided: true,
+      unclickable: { input: { input: take('gi-1') }, why: 'off-ground' },
+    });
+  });
+});

@@ -260,6 +260,16 @@ describe('QuickSearch', () => {
     expect(titles).toEqual(['Yama', 'TzKal-Zuk', 'Fortis Colosseum']);
   });
 
+  it('marks training in the initial list and in results without passing it on to contracts', () => {
+    renderSearch();
+    const row = (name: RegExp) => within(screen.getByRole('option', { name }));
+    expect(row(/^Yama/).getByText('Training')).toBeVisible();
+    expect(row(/^TzKal-Zuk/).queryByText('Training')).toBeNull();
+    type('yama');
+    expect(row(/^Yama/).getByText('Training')).toBeVisible();
+    expect(row(/^Forfeit Breath/).queryByText('Training')).toBeNull();
+  });
+
   it('moves the selection with Up and Down, and chooses an encounter with Enter, never starting it', () => {
     const { props } = renderSearch();
     type('yama');

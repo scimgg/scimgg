@@ -13,16 +13,22 @@ import { ReplayRecorder } from '../core/ReplayRecorder';
 import type { ReplayPresentationState } from '../core/replayPresentation';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import { EQUIPMENT_PRESETS } from '../data/playerPresets';
+import { getPresetsForEncounter } from '../data/tilePackPresets';
 import type { DevHarnessSource } from '../harness/devHarnessTypes';
+import { TILE_MARKER_DEFAULTS, TILE_MARKER_STORAGE_KEY } from '../hooks/tileMarkerState';
 import { AUTO_SETTLE_MS } from '../hooks/useAutoOverlayScale';
 import type { UIPosition } from '../hooks/usePersistedSettings';
+import { lessonPlaceMarkers } from '../hooks/useTraining';
 import type { RenderStatus } from '../render/core/renderer';
 import type { StepMarksInput } from '../render/ghost/stepMarksInput';
 import { ReplayPresentationStateSchema } from '../replay/format/presentationFormat';
 import * as replayCapture from '../replay/replayCapture';
+import { TECHS } from '../training/catalog';
+import { TRAINING_HELP_KEY } from '../training/help';
 import { TUTORIAL_PROGRESS_KEY } from '../tutorial/persistence';
 import { createEmptyCombatSupplies } from '../types/encounterLoadout';
 import type { ReplayPracticeControls } from '../types/replayPractice';
+import type { TileMarker } from '../types/tileMarkers';
 import { animationFrames } from '../util/animationFrames';
 import { DEVICE_MODE_STORAGE_KEY, resetDeviceModeForTests, setDeviceMode } from '../util/deviceMode';
 import { detectGpuStatus } from '../util/gpuDetection';
@@ -132,6 +138,8 @@ const arenaProps = vi.hoisted(() => ({
     onRestart?: () => void;
     viewportInsets?: { left: number; right: number; top: number; bottom: number };
     stepMarks?: StepMarksInput | null;
+    tileMarkers?: readonly TileMarker[];
+    teachingTileMarkers?: readonly TileMarker[];
     engine?: SimulationEngine | null;
     loadout?: TopChromeProps['loadout'];
   } | null,
@@ -175,6 +183,8 @@ vi.mock('../components/Grid', async () => {
         uiScale: settings?.uiScale,
         viewportInsets: settings?.viewportInsets,
         stepMarks: simulation?.stepMarks,
+        tileMarkers: simulation?.tileMarkers,
+        teachingTileMarkers: simulation?.teachingTileMarkers,
         engine: simulation?.engine,
       };
       useEffect(() => props.onSceneReady?.(), [props.onSceneReady]);
@@ -708,6 +718,66 @@ async function startDrillFromPicker(id: string): Promise<void> {
   await waitFor(() => expect(drill).toBeEnabled());
   fireEvent.click(drill);
 }
+
+// A lesson draws its own places: the encounter's tile packs stay off screen while one runs.
+describe('App tile markers while a lesson runs', () => {
+  afterEach(() => {
+    cacheBootstrapTestState.isFullyLoaded = false;
+    deleteSetting(TILE_MARKER_STORAGE_KEY);
+    deleteSetting(TRAINING_HELP_KEY);
+    window.history.replaceState(null, '', '/');
+    setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
+  });
+
+  it("shows exactly the lesson's places and the player's own markers, and the packs again once it ends", async () => {
+    const OWN: TileMarker = { x: 5, y: 5, color: '#123456', opacity: 1 };
+    const [pack] = getPresetsForEncounter('yama_p3');
+    saveSetting(TILE_MARKER_STORAGE_KEY, {
+      ...TILE_MARKER_DEFAULTS,
+      markersByEncounter: { yama_p3: [OWN] },
+      presetOverrides: { yama_p3: { [pack.id]: true } },
+    });
+    const saved = localStorage.getItem(TILE_MARKER_STORAGE_KEY);
+    cacheBootstrapTestState.isFullyLoaded = true;
+    window.history.replaceState(null, '', '/yama');
+    const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
+    render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
+    const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
+    await waitFor(() => expect(harness().sceneKind).toBe('encounter'));
+    const shown = () => ({ own: arenaProps.current?.tileMarkers, lesson: arenaProps.current?.teachingTileMarkers });
+    const ordinary = shown().own;
+    expect(ordinary).toEqual(expect.arrayContaining([OWN, ...pack.markers.slice(0, 1)]));
+    expect(ordinary!.length).toBeGreaterThan(1);
+
+    const placesOf = (id: string) => lessonPlaceMarkers(TECHS.find((candidate) => candidate.id === id));
+    act(() => harness().ui.openEncounterPicker());
+    fireEvent.click(screen.getByRole('button', { name: 'Train' }));
+    await waitFor(() => expect(document.querySelector('[data-training-menu]')).not.toBeNull());
+    // The chooser with no example running: the ordinary markers.
+    expect(shown()).toEqual({ own: ordinary, lesson: [] });
+    await startDrillFromPicker('yama-shadow-waves');
+    await waitFor(() => expect(document.querySelector('.training-strip')).toHaveAttribute('data-mode', 'solo'));
+    expect(placesOf('yama-shadow-waves')).toHaveLength(3);
+    expect(shown()).toEqual({ own: [OWN], lesson: placesOf('yama-shadow-waves') });
+
+    // Marked tiles off: neither the lesson's places nor the packs.
+    fireEvent.click(screen.getByRole('button', { name: 'Visual aids' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Marked tiles' }));
+    await waitFor(() => expect(shown()).toEqual({ own: [OWN], lesson: [] }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Marked tiles' }));
+    await waitFor(() => expect(shown().lesson).toEqual(placesOf('yama-shadow-waves')));
+
+    // Another lesson shows its own places, none of the last one's.
+    fireEvent.click(screen.getByRole('button', { name: 'Lessons' }));
+    await startDrillFromPicker('yama-melee-step-out');
+    await waitFor(() => expect(shown()).toEqual({ own: [OWN], lesson: placesOf('yama-melee-step-out') }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exit Training' }));
+    await waitFor(() => expect(document.querySelector('.training-strip')).toBeNull());
+    expect(shown()).toEqual({ own: ordinary, lesson: [] });
+    expect(localStorage.getItem(TILE_MARKER_STORAGE_KEY)).toBe(saved);
+  }, 30000);
+});
 
 describe('App from a drill into a lesson', () => {
   afterEach(() => {

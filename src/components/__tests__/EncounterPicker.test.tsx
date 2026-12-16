@@ -207,8 +207,7 @@ describe('EncounterPicker', () => {
     const betaBoss = screen.getByText('Beta Boss').closest('.picker-boss') as HTMLElement;
 
     expect(within(betaBoss).getByText('Beta')).toBeInTheDocument();
-    // A rail row is dense and draws its own border when selected, so the marker sheds its frame.
-    expect(betaBoss.querySelector('.picker-boss-heading .status-badge--compact')).not.toBeNull();
+    expect(within(betaBoss).queryByText('Training')).toBeNull();
     expect(betaBoss.querySelector('.picker-boss-heading .picker-boss-name')).toHaveTextContent('Beta Boss');
 
     fireEvent.click(betaBoss);
@@ -409,15 +408,35 @@ describe('EncounterPicker', () => {
     expect(within(rail()).getByText('Vardorvis').closest('.picker-boss')).toHaveClass('active');
   });
 
-  it('never badges a boss as a tutorial — the picker signals availability by action', () => {
+  it('marks training in both boss lists and on the exact playable fight, not every contract', () => {
     renderPicker({ onTutorialMode: vi.fn() });
     const yama = within(rail()).getByText('Yama').closest('.picker-boss') as HTMLElement;
-
-    // A chip beside a boss name reads as "this encounter IS a tutorial". The
-    // Train button carries the signal instead.
-    expect(yama.querySelector('.picker-badge, .status-badge')).toBeNull();
-    expect(detail().querySelector('.picker-hero-title .picker-badge, .picker-hero-title .status-badge')).toBeNull();
+    expect(within(yama).getByText('Training')).toBeVisible();
+    expect(screen.getByRole('option', { name: 'Yama (Training)' })).toHaveValue('yama_p3');
+    expect(screen.getByRole('option', { name: 'Zulrah' })).toHaveValue('zulrah');
+    expect(within(contractRow('Standard')).getByText('Training')).toBeVisible();
+    expect(within(contractRow('Hard Mode')).queryByText('Training')).toBeNull();
+    expect(detail().querySelector('.picker-hero-title')).not.toHaveTextContent('Training');
     expect(within(detail()).getByRole('button', { name: 'Train' })).toBeInTheDocument();
+  });
+
+  it('pairs Beta and Training in the rail, native selector and header of a single fight', () => {
+    const registry = createRegistry();
+    registry.register('zuk', () => ({}) as never, {
+      kind: 'zuk',
+      displayName: 'Zuk',
+      description: 'Single fight',
+      mapSquare: { x: 0, y: 0 },
+      playerStart: [0, 0],
+      isWorkInProgress: true,
+    });
+    renderPicker({ encounterRegistry: registry, currentEncounterKind: 'zuk', onTutorialMode: vi.fn() });
+    expect(screen.getByRole('option', { name: 'Zuk (Beta, Training)' })).toHaveValue('zuk');
+    for (const heading of ['.picker-boss.active .picker-boss-heading', '.picker-hero-title']) {
+      const badges = document.querySelector(`${heading} .encounter-badges`)!;
+      expect([...badges.children].map((badge) => badge.textContent)).toEqual(['Beta', 'Training']);
+    }
+    expect(within(detail()).getAllByText('Training')).toHaveLength(1);
   });
 
   it('reserves no badge space for a boss without tutorials', () => {

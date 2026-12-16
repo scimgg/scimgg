@@ -291,6 +291,7 @@ describe('frame mapping', () => {
           walkTarget: null,
           pendingLocInteraction: null,
           usableLocInteractions: [],
+          pendingItemPickup: null,
           attacking: false,
         },
         [],

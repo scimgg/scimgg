@@ -87,7 +87,7 @@ explains the field.
 | `purpose`, `topic`, `about` | Where the chooser lists it and the one line it shows | [Purpose, topics, paths and practice offers](#purpose-topics-paths-and-practice-offers) |
 | `evidence` | Repository paths of the committed facts the lesson relies on | [Certification](#certification) |
 | `situation: phase3.situation({...})` | The pinned fight: loadout, mechanics, seeds, start tile and `throughTick` | [Situation and baseline](#situation-and-baseline) |
-| `places`, `cuePlaces` | Static tiles drawn while Marked tiles is on | [Presenters](#presenters) |
+| `places`, `cuePlaces`, `placeLabels` | Static tiles drawn while Marked tiles is on, with optional labels | [Presenters](#presenters) |
 | `sections[0].start`, `until` | The signal a cycle starts on (`phase3.wavesNear`), and the signal that ends the section, with a bound | [Sections, anchors and entry](#sections-anchors-and-entry) |
 | `sections[0].example` | The take: steps into each wave, with decisions marked | [The example take and decisions](#the-example-take-and-decisions) |
 | `sections[0].goal` | One outcome: every wave of the group passed without a hit | [Goal and evidence](#goal-and-evidence) |
@@ -124,9 +124,11 @@ read the player before the tick's movement: an impact on tick `I` reads the tile
 
 Beside the state, a sample carries what the engine knows of the player's clicks and nothing
 else holds: `walkHeld`, `walkTarget` (the ground click still in force, kept by whoever advances
-the engine), `pendingLocInteraction` (the object clicked and not yet used, by key) and
-`usableLocInteractions` (the objects a click would use now). The driver and the app build it the
-same way (`sampleOf` in `driver.ts`).
+the engine), `pendingLocInteraction` (the object clicked and not yet used, by key),
+`usableLocInteractions` (the objects a click would use now) and `pendingItemPickup` (the pile a
+Take was clicked on and not yet picked up, by `GroundItem.id`; the engine drops it when the pile
+goes or another click replaces it). The driver and the app build it the same way (`sampleOf` in
+`driver.ts`).
 
 ### Situation and baseline
 
@@ -222,8 +224,13 @@ Guided's holds and certification are all derived from it, so they cannot disagre
   carries Ctrl.
 - **Clickable on the tell.** A scripted click bypasses the game's click picker, so certification
   requires every decision's target to be clickable on its tell sample (`unclickableTarget`): an
-  NPC by the engine's targetable rule, an object by `Sample.usableLocInteractions`. In the
-  learner's own fight Guided declines a hold whose target cannot be clicked, and says so.
+  NPC by the engine's targetable rule, an object by `Sample.usableLocInteractions`, a Take's pile
+  by being in `state.groundItems` (`off-ground` otherwise). In the learner's own fight Guided
+  declines a hold whose target cannot be clicked, and says so.
+- **A Take in Guided.** The hold resolves the pile on its tell (`BeatInput.pile`). A ground click
+  onto it is refused with "You clicked the ground, not the <item>." (the item named from the
+  inventory catalog, else "the item"), since only the Take keeps the player going to the pile; a
+  Take of another pile is refused as a different item.
 - **The example beside the learner.** The session exposes a read-only `ExampleTrack` (`track.ts`)
   outside the tick-rate view, for consumers that sample every animation frame. Its alignment
   starts at the seek boundary and re-anchors at each cycle start onto the example's same cycle. A
@@ -242,7 +249,8 @@ Guided's holds and certification are all derived from it, so they cannot disagre
   never asks it.
 
 A Tech may also list `places`, the method's static tiles, and mark some as `cuePlaces`: tiles a
-hazard is on at the moment to act. They are never timed hints.
+hazard is on at the moment to act. They are never timed hints. `placeLabels`, when present, names
+each place in the same order (one line each, one per place; `tech()` checks both).
 
 ### Goal and evidence
 
@@ -654,12 +662,17 @@ input, picking, audio, the camera or a recording.
 |---|---|---|---|
 | **Rail** | The lesson's title, mode switch, prompt, rhythm of the current cycle, notes and misses | `TrainingSessionView` through `stripModel.ts` | `components/TrainingStrip.tsx`, `CycleBar.tsx`, `Transport.tsx` |
 | **Results** | One settled receipt: reason, tip, report, practice offers | `ResultReceipt` | `components/Results.tsx` |
-| **Marked tiles** | The Tech's static `places`; cue places in another color | `lessonPlaceMarkers` in `useTraining.ts` | The player's tile-marker renderer |
+| **Marked tiles** | The Tech's static `places`, labeled by `placeLabels`; cue places in another color | `lessonPlaceMarkers` in `useTraining.ts` | The player's tile-marker renderer |
 | **Step markers** | One marked tile with an arrow over it, at a ground-click decision; at a click on a scenery object, the arrow alone over the object | `TrainingSessionView.stepMarks` and `objectMarks` through `src/hooks/trainingStepMarks.ts` | `src/render/ghost/stepMarks.ts`, `stepArrow.ts` |
 | **Pointer** | The demonstration's visible mouse, in Watch and the preview | `pointerCues` in `pointer.ts`, resolved on screen by `src/hooks/trainingPointer.ts` | `components/TrainingPointer.tsx`, `pointerModel.ts` |
 | **Ghost** | The example as a translucent second player beside the learner | `ExampleTrack` through `src/hooks/trainingGhost.ts` | `src/render/ghost/GhostActor.ts` |
 | **Overhead lines** | A decision's line over the example's figure; a state label over the learner | `spokenLines` through `src/hooks/trainingSpeech.ts` | The overhead speech overlay |
 
+- **Marked tiles** stand in for the encounter's tile packs while training runs: from a preview or
+  any mode until training ends, `App.tsx` draws the player's own markers and the lesson's places,
+  never the active packs (whose choices are left untouched, so they return when training ends). The
+  chooser with no example running shows the ordinary markers, and a replay its recorded ones. With
+  Marked tiles off, neither the places nor the packs are drawn.
 - **The rail** is placed in a free slot at an edge of the scene, measured from the interface's own
   painted boxes (`cueSlot.ts`, `useCueDock.ts`), so it stays out of the play area and off open
   panels ([On screen](../design/training-guidelines.md#on-screen)). It carries the way back to
@@ -675,6 +688,8 @@ input, picking, audio, the camera or a recording.
   from the tell through the tick the click lands (`readTick` is `tellTick + 1`). The session names
   the object by its key; the adapter finds its footprint in the encounter's declared objects
   (`EncounterDescriptor.locInteractions`) and draws nothing for a key the encounter does not declare.
+  A Take's marker is an object marker on a 1x1 footprint: the session keeps the tile the pile lay
+  on on the tell (`ObjectMarkView.groundItem`), so Review shows it there after the pile is gone.
 - **The pointer** names a semantic target for each input (`PointerTarget`), resolved to a point on
   screen every frame. It illustrates and never clicks. A click on a scenery object is
   `{ kind: 'object', key }`, resolved to the centre of the object's own footprint, not the tile it

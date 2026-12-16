@@ -53,6 +53,12 @@ export interface Sample {
    */
   readonly usableLocInteractions: readonly string[];
   /**
+   * The ground-item pile the player clicked Take on and is walking to pick up, by its id
+   * (`GroundItem.id`), until they pick it up, the pile goes, or another click replaces it
+   * (`SimulationEngine.getPendingItemPickup`); null when there is none.
+   */
+  readonly pendingItemPickup: string | null;
+  /**
    * The player is attacking `state.attackTarget`: it is set and the attack on it is still on
    * (`SimulationEngine.isAttackInteractionActive`). An equip on the tick of the attack click keeps the
    * target but calls the attack off, so a target alone does not mean the player is attacking.
@@ -758,6 +764,11 @@ export interface Tech {
    * the learner's marked-tiles help is on. Never a timed hint such as the next tile to step on.
    */
   readonly places?: readonly Tile[];
+  /**
+   * A short name for each of `places`, in the same order and of the same length, drawn as the
+   * tile's marker label ("Shoot-Altar", "1 · Start"). Absent: the places are drawn unlabeled.
+   */
+  readonly placeLabels?: readonly string[];
   /**
    * Of `places`, the ones that are a cue rather than somewhere to stand: tiles a hazard is on at the
    * moment to act ("click when the wave reaches the two marked tiles"). Marked with the rest, under

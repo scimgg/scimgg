@@ -50,6 +50,7 @@ export type TrainingEngine = Pick<
   | 'getLastTickEvents'
   | 'currentTick'
   | 'getPendingLocInteraction'
+  | 'getPendingItemPickup'
   | 'getLocInteractionTargets'
   | 'getLocInteractionDestination'
   | 'acceptsEncounterInput'
@@ -62,6 +63,7 @@ export type SampledEngine = Pick<
   | 'getState'
   | 'isWalkHeldNextTick'
   | 'getPendingLocInteraction'
+  | 'getPendingItemPickup'
   | 'getLocInteractionTargets'
   | 'acceptsEncounterInput'
   | 'isAttackInteractionActive'
@@ -81,6 +83,7 @@ export function sampleOf(engine: SampledEngine, events: Sample['events'], walkTa
     walkTarget: walkTarget === null ? null : [walkTarget[0], walkTarget[1]],
     pendingLocInteraction: engine.getPendingLocInteraction(),
     usableLocInteractions: usableLocInteractions(engine),
+    pendingItemPickup: engine.getPendingItemPickup(),
     attacking: state.attackTarget !== null && engine.isAttackInteractionActive(),
   };
 }
@@ -427,13 +430,18 @@ export function scriptedPerformer(
  * decides it (`isNpcTargetable`, the rule the engine and the UI share): `gone` when it is not in the
  * fight, `dead`, `not-yet` targetable, or `never` targetable. A click on a scenery object is `never`
  * when the object is not one the encounter declares and takes the click on now
- * (`Sample.usableLocInteractions`). Null when they could, or when `input` clicks neither.
+ * (`Sample.usableLocInteractions`). A Take is `off-ground` when its pile is not on the ground
+ * (`state.groundItems`). Null when they could, or when `input` clicks none of these.
  */
-export type UnclickableTarget = 'gone' | 'dead' | 'not-yet' | 'never';
+export type UnclickableTarget = 'gone' | 'dead' | 'not-yet' | 'never' | 'off-ground';
 
 export function unclickableTarget(input: TakeInput, sample: Sample): UnclickableTarget | null {
   if (input.kind === 'action' && input.action.type === 'locInteraction') {
     return sample.usableLocInteractions.includes(input.action.key) ? null : 'never';
+  }
+  if (input.kind === 'action' && input.action.type === 'pickupGroundItem') {
+    const { groundItemId } = input.action;
+    return sample.state.groundItems.some((item) => item.id === groundItemId) ? null : 'off-ground';
   }
   if (input.kind !== 'action' || !isWorldClick(input.action)) return null;
   const { targetId } = input.action;
@@ -456,17 +464,20 @@ export function unclickableText(why: UnclickableTarget, name: string): string {
       return `${name} cannot be clicked yet`;
     case 'never':
       return `${name} cannot be clicked`;
+    case 'off-ground':
+      return `${name} is not on the ground`;
   }
 }
 
 /**
- * What an input clicks, for a sentence: "that void flare" for a cycle-produced NPC, an NPC's id, or
- * "that object" for a scenery object.
+ * What an input clicks, for a sentence: "that void flare" for a cycle-produced NPC, an NPC's id,
+ * "that object" for a scenery object, or "that item" for a pile to take.
  */
 export function clickedName(input: AuthoredInput, owner?: Pick<Tech, 'spawns'>): string {
   if (input.kind === 'spawned') return `that ${owner?.spawns?.[input.target.spawned]?.name ?? input.target.spawned}`;
   if (input.kind === 'action' && isWorldClick(input.action)) return `'${input.action.targetId}'`;
   if (input.kind === 'action' && input.action.type === 'locInteraction') return 'that object';
+  if (input.kind === 'action' && input.action.type === 'pickupGroundItem') return 'that item';
   return 'its target';
 }
 

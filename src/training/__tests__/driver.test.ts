@@ -5,12 +5,14 @@ import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import { createEmptyInventory } from '../../types/inventory';
 import type { Coordinate } from '../../types/simulation';
 import {
+  clickedName,
   exampleTake,
   runAttempt,
   scriptedPerformer,
   TRAINING_COMPLETION_OWNERSHIP,
   TrainingDriver,
   unclickableTarget,
+  unclickableText,
 } from '../driver';
 import type { Sample, TakeInput, Tech, Tile } from '../model';
 import { performanceKey } from '../performance';
@@ -258,6 +260,8 @@ describe('a take that picks up an item', () => {
     expect(taken.map((sample) => sample.state.playerPosition)).toEqual([PILE, PILE]);
     expect(taken[1].state.groundItems).toEqual([]);
     expect(taken[1].state.inventory[0]).toMatchObject({ id: SHARK });
+    // Pending from the tick the Take is taken until the tick it picks the pile up.
+    expect(taken.map(({ pendingItemPickup }) => pendingItemPickup)).toEqual([pile.id, null]);
 
     // The live handler (`handleTakeGroundItem`): no run override, the pile's tile as the walk target,
     // the attack target dropped, then the Take.
@@ -271,6 +275,56 @@ describe('a take that picks up an item', () => {
     });
     expect(taken.map(({ state }) => [state.playerPosition, state.inventory, state.groundItems])).toEqual(
       played.map((state) => [state.playerPosition, state.inventory, state.groundItems]),
+    );
+  });
+
+  it('reads whether the pile can be taken on a sample: only while it is on the ground', () => {
+    const { pile } = droppedAway();
+    const take = (groundItemId: string): TakeInput => ({
+      kind: 'action',
+      action: { type: 'pickupGroundItem', groundItemId },
+    });
+    const sample = { state: { groundItems: [pile] } } as unknown as Sample;
+    expect(unclickableTarget(take(pile.id), sample)).toBeNull();
+    expect(unclickableTarget(take('gone'), sample)).toBe('off-ground');
+    expect(unclickableText('off-ground', clickedName(take('gone')))).toBe('that item is not on the ground');
+  });
+
+  it('fails an example by name when certified on a tell where its pile is not on the ground', () => {
+    const { pile } = droppedAway();
+    const taking = (groundItemId: string) =>
+      tech({
+        ...carrying,
+        id: 'take-the-pile',
+        sections: [
+          {
+            id: 'take',
+            start: { name: 'tick eight', within: 5, matches: ({ tick }) => tick === 8 },
+            example: [
+              decision(
+                'Take the shark.',
+                beforeOffset(1, { kind: 'action', action: { type: 'pickupGroundItem', groundItemId } }),
+              ),
+            ],
+            goal: {
+              expect: [],
+              avoid: [{ name: 'nothing', observe: () => null }],
+              checkpoints: [],
+              within: 3,
+              timeout: '',
+            },
+          },
+        ],
+      });
+    const run = (subject: Tech) =>
+      runAttempt(
+        engineFor(subject),
+        subject,
+        scriptedPerformer(exampleTake(subject), subject, { clickableDecisions: true }),
+      );
+    expect(() => run(taking(pile.id))).not.toThrow();
+    expect(() => run(taking('gi-9'))).toThrow(
+      "take-the-pile / take, cycle 1, offset 1: expected the decision's target to be clickable on its tell sample (tick 8), but that item is not on the ground.",
     );
   });
 

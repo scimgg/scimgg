@@ -24,6 +24,7 @@ function sample(tick: number, events: readonly GameEvent[] = [], state: Partial<
     walkTarget: null,
     pendingLocInteraction: null,
     usableLocInteractions: [],
+    pendingItemPickup: null,
     attacking: false,
     state: {
       playerPosition: [0, 0],

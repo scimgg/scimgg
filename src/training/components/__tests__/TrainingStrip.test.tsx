@@ -397,7 +397,7 @@ describe('Practice console', () => {
     it('explains the recording consequence beside the drill aids before they are changed', () => {
       mount(ALL_STATES.assisted);
       fireEvent.click(screen.getByRole('button', { name: 'Visual aids' }));
-      expect(screen.getByRole('dialog')).toHaveTextContent("With step markers or the ghost on, a Drill isn't counted.");
+      expect(screen.getByRole('dialog')).toHaveTextContent("Drills with step markers or the ghost don't count.");
     });
 
     it('shows nothing assisted in a recorded drill or outside Drill', () => {

@@ -245,11 +245,12 @@ components:
     rounded: "{rounded.xs}"
     padding: "8px"
   badge:
-    backgroundColor: "#ffffff08"
+    # Metadata ink mixed into the surface.
+    backgroundColor: "#252019"
     textColor: "{colors.text-muted}"
     typography: "{typography.small}"
     rounded: "{rounded.xs}"
-    padding: "3px 5px 3px 6px"
+    padding: "1px 4px 1px 5px"
 ---
 
 # Design System: Scim.GG
@@ -537,7 +538,7 @@ The glyph sits in the set's fixed cell inside a box the size of a launcher icon 
 
 ### `HoverCard` and `StatusBadge`
 
-Hover cards (`role="tooltip"`) use `surface` with a 1px border, Plain 11 at 16px on 16px lines, and a measure balanced for short hints. `StatusBadge` marks metadata such as "Beta": muted text on a faint wash, deliberately not the accent or warning color.
+Hover cards (`role="tooltip"`) use `surface` with a 1px border, Plain 11 at 16px on 16px lines, and a measure balanced for short hints. Encounter badges form a matched pair with a hairline edge and a faint wash of their own ink. Training sits between Beta’s muted ink and the brighter brass of the encounter name.
 
 ### `CollapsibleSection`
 

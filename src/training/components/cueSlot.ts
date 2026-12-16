@@ -15,6 +15,7 @@ export function cueSlot(
   floor: FrameObstacle,
   obstacles: readonly FrameObstacle[],
   mobile: boolean,
+  resting?: FrameObstacle,
 ): CueSlot | null {
   const gap = 4;
   const ideal = mobile ? 284 : 336;
@@ -33,6 +34,7 @@ export function cueSlot(
   ];
   let best: CueSlot | null = null;
   let bestScore = -Infinity;
+  let nearest: CueSlot | null = null;
   for (const [i, lane] of lanes.entries()) {
     const blocks = clear.filter(
       (b) => b.right > lane.left && b.left < lane.right && b.bottom > lane.top && b.top < lane.bottom,
@@ -54,13 +56,24 @@ export function cueSlot(
         const consider = (bottom: number) => {
           const height = Math.floor(bottom) - top;
           if (height < (mobile ? 148 : 72)) return;
+          // A temporary pane may take away room *above* the bottom-anchored rail. Keep
+          // the painted rail in place, or slide it just clear without rewrapping it.
+          if (
+            resting &&
+            width === resting.right - resting.left &&
+            top + height === resting.bottom &&
+            top <= resting.top &&
+            (!nearest || Math.abs(left - resting.left) < Math.abs(nearest.left - resting.left))
+          ) {
+            nearest = { left, top, width, height };
+          }
           // Prefer room for a complete cue before its position. Extra empty height beyond
           // a useful reading column isn't worth moving for. Stable across report changes.
           const score =
             (i === 2 ? -1e7 : 0) +
             Math.min(height, 260) * Math.min(width, ideal) -
             (i === 1 ? 1500 : 0) -
-            (top - lane.top) * 2 -
+            (lane.bottom - top - height) -
             (i === 1 ? lane.right - left - width : left - lane.left);
           if (score > bestScore) {
             bestScore = score;
@@ -75,5 +88,5 @@ export function cueSlot(
       }
     }
   }
-  return best;
+  return nearest ?? best;
 }

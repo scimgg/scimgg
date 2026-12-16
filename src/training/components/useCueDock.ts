@@ -57,6 +57,7 @@ export function useCueDock(ref: RefObject<HTMLElement | null>, mobile: boolean):
         height: box?.height ?? window.innerHeight,
       });
       const obstacles = [];
+      let paneOpen = false;
       for (const el of chrome) {
         const rect = el.getBoundingClientRect();
         if (!rect.width || !rect.height || getComputedStyle(el).visibility === 'hidden') continue;
@@ -64,6 +65,7 @@ export function useCueDock(ref: RefObject<HTMLElement | null>, mobile: boolean):
           yieldBook(true);
           return;
         }
+        if (el.matches('.launcher-pane, .osm-tools__window')) paneOpen = true;
         obstacles.push(rect);
       }
       const slot = cueSlot(
@@ -76,6 +78,7 @@ export function useCueDock(ref: RefObject<HTMLElement | null>, mobile: boolean):
         floor,
         obstacles,
         mobile,
+        paneOpen && !book.hidden ? book.getBoundingClientRect() : undefined,
       );
       yieldBook(!slot);
       if (!slot) return;
@@ -85,6 +88,8 @@ export function useCueDock(ref: RefObject<HTMLElement | null>, mobile: boolean):
       book.style.setProperty('--ts-width', `${slot.width}px`);
       book.style.setProperty('--ts-room', `${slot.height}px`);
       book.toggleAttribute('data-tight', slot.height < 320);
+      // At Fixed 1× even the non-scrolling controls can exceed the remaining gap.
+      if (paneOpen && book.scrollHeight > book.clientHeight) yieldBook(true);
     }
     const sizes = new ResizeObserver(place);
     const moves = new MutationObserver(place);

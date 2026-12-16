@@ -22,7 +22,7 @@ import { useBackdropDismiss } from './ui/backdropDismiss';
 import { CloseButton } from './ui/CloseButton';
 import { sheet } from './ui/mobileSheet';
 import { OsrsButton } from './ui/OsrsButton';
-import { BetaBadge } from './ui/StatusBadge';
+import { EncounterBadges } from './ui/StatusBadge';
 import { useCenteredModalSnap } from './ui/useCenteredModalSnap';
 
 interface EncounterPickerProps {
@@ -351,12 +351,14 @@ export function EncounterPicker({
               }}
             >
               {railBosses.length === 0 && <option value="">No encounters found</option>}
-              {railBosses.map((boss) => (
-                <option key={boss.kind} value={boss.kind}>
-                  {boss.title}
-                  {boss.isWorkInProgress ? ' (Beta)' : ''}
-                </option>
-              ))}
+              {railBosses.map((boss) => {
+                const tags = [boss.isWorkInProgress && 'Beta', boss.tutorialKind && 'Training'].filter(Boolean);
+                return (
+                  <option key={boss.kind} value={boss.kind}>
+                    {tags.length ? `${boss.title} (${tags.join(', ')})` : boss.title}
+                  </option>
+                );
+              })}
             </select>
           </label>
 
@@ -379,7 +381,7 @@ export function EncounterPicker({
                 <span className="picker-boss-meta">
                   <span className="picker-boss-heading">
                     <span className="picker-boss-name">{boss.title}</span>
-                    {boss.isWorkInProgress && <BetaBadge compact />}
+                    <EncounterBadges beta={boss.isWorkInProgress} training={!!boss.tutorialKind} />
                   </span>
                   <span className="picker-boss-sub">{boss.subtitle}</span>
                 </span>
@@ -400,7 +402,11 @@ export function EncounterPicker({
                 <div className="picker-hero-text">
                   <div className="picker-hero-title">
                     <h1>{selectedBoss.title}</h1>
-                    {selectedBoss.isWorkInProgress && <BetaBadge />}
+                    {/* For a list of contracts, mark the exact fight below instead of the whole list. */}
+                    <EncounterBadges
+                      beta={selectedBoss.isWorkInProgress}
+                      training={selectedBoss.variants.length === 0 && !!tutorialKind}
+                    />
                   </div>
                   <EncounterCredits key={selectedBoss.kind} credits={selectedBoss.credits} frameRef={detailRef} />
                   {presentation.tagline && <span className="picker-hero-tag">{presentation.tagline}</span>}
@@ -417,10 +423,6 @@ export function EncounterPicker({
                     </p>
                   )}
                   {showTrain && (
-                    /* One action, not a block. The callout that lived here ran 94px
-                       tall inside a 190px hero column — half the hero — and its
-                       headline only repeated the Tutorial chip sitting beside the
-                       boss name above it. The chip announces; this offers. */
                     <div className="picker-hero-actions">
                       <button
                         type="button"
@@ -460,7 +462,14 @@ export function EncounterPicker({
                             <span className="picker-contract-body">
                               <span className="picker-contract-heading">
                                 <span className="picker-contract-name">{variant.name}</span>
-                                {variant.isWorkInProgress && <BetaBadge />}
+                                <EncounterBadges
+                                  beta={variant.isWorkInProgress}
+                                  training={
+                                    selectedBoss.variants.length > 0 &&
+                                    variant.available &&
+                                    hasTrainingForEncounter(variant.encounterKind)
+                                  }
+                                />
                               </span>
                               <span className="picker-contract-effect">{variant.subtitle}</span>
                             </span>

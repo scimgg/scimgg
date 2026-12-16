@@ -9,6 +9,15 @@
  */
 export const LAP_SEEDS = { encounterSeed: 1, combatSeed: 1 } as const;
 
+/**
+ * The Shadow 5:0 lessons (`__tests__/fiveZeroProof.test.ts`). Alone, Graardor dies to the lap in its
+ * third lap, so one lap and the next lap's first attack come first. With the sergeants (they arrive
+ * one tick after him on this seed), he dies as the fourth lap starts, after the two laps the lesson
+ * plays and one more.
+ */
+export const SHADOW_SEEDS = { encounterSeed: 1, combatSeed: 1 } as const;
+export const SHADOW_SERGEANT_SEEDS = { encounterSeed: 3, combatSeed: 3 } as const;
+
 /** The clean-up: the lap kills Graardor early in its third lap, on this tick, all three sergeants alive. */
 export const CLEANUP_SEEDS = { encounterSeed: 16, combatSeed: 16 } as const;
 export const GRAARDOR_DIES_ON = 65;

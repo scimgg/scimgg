@@ -199,5 +199,10 @@ describe('pointer cues', () => {
       kind: 'object',
       key: 'shrine',
     });
+    // A Take points at the pile, by its id: the presenter finds where it lies now.
+    expect(pointerTarget(action({ type: 'pickupGroundItem', groundItemId: 'gi-1' }), before)).toEqual({
+      kind: 'ground-item',
+      groundItemId: 'gi-1',
+    });
   });
 });

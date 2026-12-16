@@ -116,11 +116,19 @@ let sessionSerial = 0;
 
 const NO_VIEW = (): TrainingSessionView | null => null;
 const NO_SUBSCRIPTION = (): (() => void) => () => {};
-export function lessonPlaceMarkers(lesson?: Pick<Tech, 'places' | 'cuePlaces'>): TileMarker[] {
-  return (lesson?.places ?? []).map(([x, y]) => {
+export function lessonPlaceMarkers(lesson?: Pick<Tech, 'places' | 'cuePlaces' | 'placeLabels'>): TileMarker[] {
+  return (lesson?.places ?? []).map(([x, y], index) => {
     const cue = lesson?.cuePlaces?.some(([cx, cy]) => x === cx && y === cy);
+    const label = lesson?.placeLabels?.[index];
     // The picker's Rose is distinct from gold step marks, cyan actor outlines and the pale wave.
-    return { x, y, color: cue ? '#FF6BAE' : '#FFD700', opacity: 0.9, ...(cue && { fillOpacity: 0.2 }) };
+    return {
+      x,
+      y,
+      color: cue ? '#FF6BAE' : '#FFD700',
+      opacity: 0.9,
+      ...(cue && { fillOpacity: 0.2 }),
+      ...(label !== undefined && { label }),
+    };
   });
 }
 

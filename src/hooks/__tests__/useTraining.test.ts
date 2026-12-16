@@ -28,7 +28,7 @@ import { resetPageActivityForTests } from '../pageActivity';
 import { AppTrainingHost } from '../trainingHost';
 import { promptSpeech } from '../trainingSpeech';
 import { useSimulationWiring } from '../useSimulationWiring';
-import { useTraining } from '../useTraining';
+import { lessonPlaceMarkers, useTraining } from '../useTraining';
 import { useViewportInteraction } from '../useViewportInteraction';
 
 type WiringParams = Parameters<typeof useSimulationWiring>[0];
@@ -621,6 +621,22 @@ describe('useTraining over the live wiring', () => {
     ]);
     act(() => result.current.training.controls!.setHelp('markedTiles', false));
     expect(result.current.training.placeMarkers).toEqual([]);
+  });
+
+  it("draws each place with the Tech's label for it", () => {
+    expect(
+      lessonPlaceMarkers({
+        places: [
+          [1, 2],
+          [3, 4],
+        ],
+        cuePlaces: [[3, 4]],
+        placeLabels: ['1 · Start', '2'],
+      }),
+    ).toEqual([
+      { x: 1, y: 2, color: '#FFD700', opacity: 0.9, label: '1 · Start' },
+      { x: 3, y: 4, color: '#FF6BAE', opacity: 0.9, fillOpacity: 0.2, label: '2' },
+    ]);
   });
 });
 
@@ -1496,6 +1512,7 @@ describe('the wiring training seam', () => {
             walkTarget: null,
             pendingLocInteraction: null,
             usableLocInteractions: [],
+            pendingItemPickup: null,
             attacking: false,
           },
           walkTarget: null,

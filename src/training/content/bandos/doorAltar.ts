@@ -46,6 +46,19 @@ export const APPEARS_ON = BANDOS_DEFAULT_LEAD_IN_TICKS;
 const LAP_ORDER = [0, 2, 4, 5, 3, 1] as const;
 /** The six marked tiles, the method's places. */
 export const ROW_TILES: readonly Tile[] = BANDOS_MIDDLE_ROW.map((marker): Tile => [marker.tile[0], marker.tile[1]]);
+
+/**
+ * The labels of `tiles`, each a tile of the middle row, as the Wiki's altar-door pack labels it
+ * (Shoot-Altar, D, A, D, A, Shoot-Door): a lesson's `placeLabels` for those places. Throws for a tile
+ * off the row, so a lesson's places and their labels cannot drift apart.
+ */
+export function rowLabels(tiles: readonly Tile[]): readonly string[] {
+  return tiles.map(([x, y]) => {
+    const marker = BANDOS_MIDDLE_ROW.find(({ tile }) => tile[0] === x && tile[1] === y);
+    if (marker === undefined) throw new Error(`[${x}, ${y}] is not a tile of the altar-door middle row`);
+    return marker.label;
+  });
+}
 const ROW_X = BANDOS_MIDDLE_ROW[0].tile[0];
 
 interface Stop {

@@ -29,7 +29,7 @@
   align-items: center;
   flex: none;
   justify-content: space-between;
-  padding: 0 6px;
+  padding: 0 4px;
   border-bottom: 1px solid var(--color-border);
   background: var(--chrome-cap-bg);
 }
@@ -147,13 +147,15 @@
     sans-serif;
   cursor: pointer;
 }
-.ts-result-key,
 .ts-btn {
   font-family: "RuneScape Bold 12", sans-serif;
 }
-.training-strip button:where(:not(.close-button)):not(:disabled):hover {
+.training-strip button:where(:not(.close-button, .osrs-toggle, .osrs-btn)):not(:disabled):hover {
   color: var(--color-accent-text);
   background: var(--color-surface-hover);
+}
+.training-strip button:where(:not(.close-button, .osrs-toggle, .osrs-btn)):not(:disabled):active {
+  background: var(--color-surface-inset);
 }
 .training-strip button:disabled {
   color: var(--color-text-muted);
@@ -172,11 +174,9 @@
   min-height: 34px;
   white-space: normal;
 }
-.ts-btn--primary {
-  color: var(--color-heading);
-  background: var(--primary-dim);
-  border: 1px solid color-mix(in srgb, var(--color-secondary) 52%, var(--color-primary-structure));
-  border-radius: 2px;
+.training-strip .osrs-btn--primary {
+  padding: 4px 8px;
+  gap: 6px;
 }
 .ts-action-key,
 .ts-receipt-nav button {
@@ -184,7 +184,11 @@
   border-radius: 2px;
   background: var(--color-surface);
   padding-inline: 7px;
-  color: var(--color-accent-text);
+  color: var(--color-secondary);
+}
+.ts-receipt-nav button:disabled {
+  border-color: var(--color-border);
+  background: transparent;
 }
 .ts-reader > .ts-action-key,
 .ts-practice-offers button,
@@ -222,31 +226,41 @@
   flex-direction: column;
   align-items: start;
 }
-.ts-next .ts-btn {
+.ts-next .osrs-btn {
   min-height: 32px;
-  padding-inline: 8px;
 }
 .ts-identity > p {
   flex-basis: 100%;
+}
+.ts-message b,
+.ts-options__note b {
+  font-family: "RuneScape Bold 12", sans-serif;
+  font-weight: normal;
+  color: var(--color-heading);
 }
 .ts-message[data-tone="miss"] b {
   color: var(--color-error);
 }
 .ts-identity[data-held] {
   animation: ts-hold-arrives 850ms ease-out;
-  border-inline-start: 3px solid var(--color-primary);
+  background: var(--color-bg-elevated);
+}
+.ts-identity[data-held] > small:first-child {
+  color: var(--color-accent-text);
 }
 @keyframes ts-hold-arrives {
   from {
-    background-color: var(--color-primary-structure);
+    background-color: var(--primary-dim);
   }
   to {
-    background-color: var(--color-bg-solid);
+    background-color: var(--color-bg-elevated);
   }
 }
 .ts-receipt-nav {
   justify-content: space-between;
   border-color: var(--color-border);
+  margin: 8px -8px -4px;
+  padding-inline: 8px;
 }
 .ts-results {
   display: flex;
@@ -254,7 +268,7 @@
   min-height: 0;
   background: var(--color-bg-solid);
 }
-.training-strip[data-page="results"] .ts-content {
+.training-strip:is([data-page="results"], [data-page="aids"]) .ts-content {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -266,8 +280,7 @@
 }
 .ts-page-head.ts-result-head {
   justify-content: start;
-  gap: 5px;
-  padding-left: 8px;
+  gap: 4px;
 }
 .ts-result-head .ts-receipt-title {
   margin-right: auto;
@@ -276,9 +289,17 @@
   content: " ·";
 }
 .ts-receipt-facts {
-  padding: 6px 0;
+  padding: 8px 0 0;
   border-top: 1px solid var(--color-border);
-  margin-top: 6px;
+  margin-top: 8px;
+}
+.ts-receipt-facts:empty {
+  display: none;
+}
+.ts-receipt-facts:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
 }
 .ts-ending {
   font-family: "RuneScape Bold 12", sans-serif;
@@ -289,9 +310,14 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 6px;
+}
+.ts-receipt-facts [data-kind="measure"]:not(:first-child) {
   border-top: 1px solid var(--color-border);
-  margin-top: 3px;
-  padding-top: 3px;
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.ts-receipt-facts + .ts-action-key {
+  margin-top: 8px;
 }
 .ts-receipt-facts strong {
   font:
@@ -307,7 +333,7 @@
 }
 .ts-options {
   width: 100%;
-  max-height: calc(var(--ts-room) - 2px);
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--color-bg-solid);
@@ -316,19 +342,33 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 4px 0 12px;
+  padding: 0 4px 0 8px;
   background: var(--chrome-cap-bg);
   border-bottom: 1px solid var(--color-border);
 }
+.ts-options .ts-page-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
 .ts-options__group {
-  padding: 4px 12px 8px;
+  padding: 4px 8px 8px;
 }
 .ts-options__note {
   margin: 4px 0 0;
   color: var(--color-text-muted);
   font:
-    16px / 20px "RuneScape Plain 11",
+    16px / 18px "RuneScape Plain 11",
     sans-serif;
+}
+.ts-options__note:has(b) {
+  color: var(--color-text-body);
+  font: inherit;
+}
+.ts-options__note + .ts-options__note {
+  border-top: 1px solid var(--color-border);
+  margin-top: 8px;
+  padding-top: 8px;
 }
 .ts-options__heading {
   margin: 0 0 4px;
@@ -343,12 +383,16 @@
   gap: 8px;
   justify-content: space-between;
   padding: 4px 0;
+  cursor: pointer;
+}
+.ts-options__row:hover {
+  color: var(--color-heading);
 }
 .ts-tools {
   min-height: 32px;
   flex: none;
   padding: 2px 4px;
-  gap: 2px;
+  gap: 4px;
 }
 .ts-mode-switch {
   display: inline-flex;
@@ -367,7 +411,7 @@
   font:
     16px / 16px "RuneScape Plain 12",
     sans-serif;
-  min-height: 24px;
+  min-height: 26px;
   padding: 2px 5px;
   cursor: pointer;
 }
@@ -393,7 +437,7 @@
   }
   .ts-tools {
     padding-inline: 2px;
-    gap: 0;
+    gap: 2px;
   }
   .ts-mode-switch button {
     padding-inline: 3px;
@@ -412,6 +456,10 @@
   [data-receipt-outcome="miss"] .ts-reader,
   .ts-identity:has(.ts-message + .ts-tip) {
     padding: 2px 5px;
+  }
+  [data-receipt-outcome="miss"] .ts-receipt-nav {
+    margin: 4px -5px -2px;
+    padding-inline: 5px;
   }
   [data-receipt-outcome="miss"] .ts-reader > p,
   .ts-identity:has(.ts-message + .ts-tip) .ts-message {
@@ -513,7 +561,13 @@
   flex-direction: column;
 }
 .ts-step__mark {
+  flex: 0 0 12px;
+  text-align: center;
   color: var(--color-accent-text);
+}
+.ts-step[data-state="next"] {
+  font-family: "RuneScape Bold 12", sans-serif;
+  color: var(--color-heading);
 }
 .ts-step[data-state="done"],
 .ts-step[data-state="later"] {
@@ -624,6 +678,9 @@
 }
 .training-strip[data-layout="mobile"] .ts-tools button {
   min-width: 44px;
+}
+.training-strip[data-layout="mobile"] .ts-options__row {
+  padding-block: 0;
 }
 .ts-lessons__label,
 .ts-exit {

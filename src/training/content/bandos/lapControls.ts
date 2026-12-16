@@ -5,8 +5,8 @@ import { beforeOffset, clickObject, walkTo } from '../../tech';
 import { LAP } from './doorAltar';
 
 /**
- * Takes for the door-altar lessons' controls, written from the lap's declared steps (`LAP`), never from
- * a prompt's words.
+ * Takes for the Graardor lessons' controls, written from the declared routes (`LAP`, `ROUTE`), never
+ * from a prompt's words.
  */
 
 export const ALTAR = clickObject(BANDOS_ALTAR_KEY);
@@ -46,6 +46,18 @@ export function changed(
 export function added(inputs: readonly OffsetInput[], offset: number, input: TakeInput): OffsetInput[] {
   const after = inputs.filter((each) => each.beforeOffset > offset);
   return [...inputs.filter((each) => each.beforeOffset <= offset), beforeOffset(offset, input), ...after];
+}
+
+/** `inputs` with the input at `offset` of the kind `which` picks made `by` ticks later. */
+export function later(
+  inputs: readonly OffsetInput[],
+  offset: number,
+  which: 'shot' | 'move' = 'move',
+  by = 1,
+): OffsetInput[] {
+  return inputs.map((each) =>
+    each.beforeOffset === offset && isShot(each) === (which === 'shot') ? { ...each, beforeOffset: offset + by } : each,
+  );
 }
 
 /** `inputs` with the shot and move of step 0 each a tick later: the opening shot late. */

@@ -25,6 +25,7 @@ export function retainSample(sample: Sample): Sample {
     walkTarget: sample.walkTarget === null ? null : [sample.walkTarget[0], sample.walkTarget[1]],
     pendingLocInteraction: sample.pendingLocInteraction,
     usableLocInteractions: [...sample.usableLocInteractions],
+    pendingItemPickup: sample.pendingItemPickup,
     attacking: sample.attacking,
   };
 }

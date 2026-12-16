@@ -120,11 +120,6 @@
   line-height: 16px;
 }
 
-/* Badge row. Every entry is a real chip — the row is the at-a-glance status read
-   for the encounter, so nothing in it is a bare text annotation.
-     tutorial   — brightest: the system's primary treatment (primary-dim fill +
-                  primary text), matching the Train action so the badge
-                  and the button read as one feature. */
 .encounter-badge--difficulty {
   color: var(--color-error);
   background: rgba(50, 20, 18, 0.5);
@@ -147,14 +142,6 @@
   color: var(--color-secondary);
   background: var(--color-surface-inset);
   border-color: var(--color-primary-structure);
-}
-
-/* Text, like every other chip in this row. A glyph here was the only mark on any
-   badge in the app. */
-.encounter-badge--tutorial {
-  color: var(--color-accent-text);
-  background: var(--primary-dim);
-  border-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
 }
 
 .encounter-panel-body {

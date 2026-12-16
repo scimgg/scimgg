@@ -3183,6 +3183,15 @@ export class SimulationEngine {
     return this.player().pendingLocInteraction ?? null;
   }
 
+  /**
+   * The ground-item pile the player has clicked Take on and not yet picked up (its `GroundItem.id`),
+   * or null when none is pending. A pure query; a Take still queued for the next tick is not pending
+   * until that tick's input band takes it.
+   */
+  public getPendingItemPickup(): string | null {
+    return this.player().pendingItemPickup?.groundItemId ?? null;
+  }
+
   private getLocInteractionTarget(player: PlayerActor): EncounterLocInteractionTarget | null {
     const key = player.pendingLocInteraction;
     if (key === undefined) return null;

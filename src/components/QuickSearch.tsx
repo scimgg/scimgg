@@ -26,8 +26,9 @@ import {
   unavailability,
 } from './searchResults';
 import { revealSetting } from './settingsReveal';
+import { hasTrainingForEncounter } from './trainingCourses';
 import { useBackdropDismiss } from './ui/backdropDismiss';
-import { BetaBadge } from './ui/StatusBadge';
+import { EncounterBadges } from './ui/StatusBadge';
 import './QuickSearch.css';
 
 /**
@@ -307,7 +308,6 @@ function QuickSearchDialog({
     const actionable = isActionable(row);
     const reason = row.unavailable?.reason ?? (refused?.id === entry.id ? refused.reason : null);
     const route = row.unavailable?.route;
-    const wip = entry.kind === 'encounter' && entry.isWorkInProgress;
     return (
       // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/useFocusableInteractive: an option of the field's listbox; the keyboard reaches it through the field (Keyboard and focus policy).
       <div
@@ -330,7 +330,9 @@ function QuickSearchDialog({
         <span className="drawer-search-result__text">
           <span className="quick-search-row__head">
             <HighlightedTitle result={row.result} />
-            {wip && <BetaBadge compact />}
+            {entry.kind === 'encounter' && (
+              <EncounterBadges beta={entry.isWorkInProgress} training={hasTrainingForEncounter(entry.exactKind)} />
+            )}
           </span>
           <span className="drawer-search-result__crumb">{entry.breadcrumb.join(' › ')}</span>
           {reason ? (

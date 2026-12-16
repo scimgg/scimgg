@@ -376,7 +376,12 @@ example: {
 - Each input is kept at the tick it reached the engine, after your input lag, not when you
   clicked. A Ctrl-click keeps its modifier (`ctrl: true`), and Guided then asks for Ctrl too.
   A Take on a ground item is kept as `pickupGroundItem` and played back as the live click is:
-  a walk to the pile, then the pickup.
+  a walk to the pile, then the pickup. The pile id is the engine's (`GroundItem.id`): drop the
+  item in the situation's prefix and check the id there, rather than guessing it. As a decision,
+  its pile must be on the ground on the tell; Guided marks the pile, and refuses a ground click
+  onto it by naming the item. While the Take is in force, `sample.pendingItemPickup` is the
+  pile's id (null once it is picked up, the pile goes, or another click replaces it): read it to
+  judge that the learner moved on the Take rather than a walk.
 - Every input you made is kept, including ones that did not matter. Remove nothing unless you
   check the take again.
 - One cycle of each section becomes the take, the first. Later cycles are compared with it,
@@ -873,7 +878,9 @@ observe: (sample, cycle) => {
   encounter that checks a tile before movement, as Duke's gaze does, judged the previous one,
   so a player shown arriving in cover on the check tick was still caught.
 - **Places** name the static tiles of a method; a Tech's `places` lists them for the
-  marked-tiles toggle. A tile pack in
+  marked-tiles toggle, and `placeLabels` can name each one (same order and length). While a
+  lesson runs, the encounter's tile packs are not drawn, so the places are the only method tiles
+  on screen: label them as the player's pack would. A tile pack in
   [`src/data/tilePackPresets.ts`](../../../src/data/tilePackPresets.ts) can be the source: read
   its markers in the content, and pin them in a test, so a pack that is gone or changed fails by
   name rather than shipping no places. Cite the pack's own source in `evidence`, as it cites its

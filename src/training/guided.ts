@@ -1,3 +1,4 @@
+import { findInventoryItem } from '../data/inventoryItemCatalog';
 import { canonicalJson } from './canonicalJson';
 import { resolveInput, type UnclickableTarget, unclickableTarget } from './driver';
 import {
@@ -66,6 +67,11 @@ export interface BeatInput {
      */
     readonly tip: string | null;
   };
+  /**
+   * A Take's pile as it lies on the tell (`GroundItem.position` and `itemId`), resolved by
+   * {@link resolveTell} for the hold's marker and its words; absent on any other input.
+   */
+  readonly pile?: { readonly tile: Tile; readonly itemId: number };
 }
 
 /**
@@ -484,7 +490,10 @@ export function resolveTell(ask: {
   const held =
     asked.held === null
       ? null
-      : { ...asked.held, required: asked.held.required.map((input) => withTip(input, ask.tips ?? [], sample)) };
+      : {
+          ...asked.held,
+          required: asked.held.required.map((input) => withPile(withTip(input, ask.tips ?? [], sample), sample)),
+        };
   return { ...rest, held, prompt: held === null ? null : beatPrompt(held), unclickable: null };
 }
 
@@ -499,6 +508,16 @@ export function beatPrompt(beat: Beat): string {
  * the hold takes), so an aim restates it only where its wording asks for more than that
  * (`GroundClickAim.untipped`). Any other input is returned as it is: its tip is its decision's.
  */
+/** A Take with its pile as it lies on the tell ({@link BeatInput.pile}); any other input as it is. */
+function withPile(input: BeatInput, sample: Sample): BeatInput {
+  const { input: take } = input;
+  if (take.kind !== 'action' || take.action.type !== 'pickupGroundItem') return input;
+  const { groundItemId } = take.action;
+  const pile = sample.state.groundItems.find((item) => item.id === groundItemId);
+  if (pile === undefined) return input;
+  return { ...input, pile: { tile: [pile.position[0], pile.position[1]], itemId: pile.itemId } };
+}
+
 function withTip(input: BeatInput, tips: readonly Tip[], sample: Sample): BeatInput {
   const { aim } = input;
   if (aim === undefined) return input;
@@ -662,7 +681,7 @@ export function respond(answer: BeatAnswer, intent: LearnerIntent, order?: Cycle
       return { kind: 'stage', complete: false };
     }
   }
-  return { kind: 'wrong', explanation: `${wrongLead(expected.input, intent)} ${asked}` };
+  return { kind: 'wrong', explanation: `${wrongLead(expected, intent)} ${asked}` };
 }
 
 /**
@@ -778,6 +797,8 @@ function family(input: LearnerIntent): string {
       return 'target';
     case 'locInteraction':
       return 'object';
+    case 'pickupGroundItem':
+      return 'groundItem';
     default:
       return input.action.type;
   }
@@ -790,12 +811,22 @@ const SAME_FAMILY_LEAD: Readonly<Record<string, string>> = {
   spell: 'Not that spell.',
   target: 'Not that target.',
   object: 'You clicked a different object.',
+  groundItem: 'You clicked a different item on the ground.',
 };
 
-function wrongLead(expected: TakeInput, intent: LearnerIntent): string {
+function wrongLead(expected: BeatInput, intent: LearnerIntent): string {
   const kind = family(intent);
+  const asked = family(expected.input);
   // Walking next to an object does not use it, and the fight tells the two apart.
-  if (kind === 'walk' && family(expected) === 'object') return 'You clicked the ground.';
-  if (kind !== family(expected) || kind === 'other') return 'That is not part of this beat.';
+  if (kind === 'walk' && asked === 'object') return 'You clicked the ground.';
+  // Walking onto a pile does not take it: the Take is what keeps the player going to it.
+  if (kind === 'walk' && asked === 'groundItem') return `You clicked the ground, not ${pileName(expected.pile)}.`;
+  if (kind !== asked || kind === 'other') return 'That is not part of this beat.';
   return SAME_FAMILY_LEAD[kind] ?? 'Not that.';
+}
+
+/** A pile in a sentence: "the anglerfish" by its item's name, else "the item". */
+function pileName(pile: BeatInput['pile']): string {
+  const name = pile === undefined ? undefined : findInventoryItem(pile.itemId)?.name;
+  return name === undefined ? 'the item' : `the ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
 }

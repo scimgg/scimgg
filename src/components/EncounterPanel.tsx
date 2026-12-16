@@ -50,7 +50,7 @@ import { ModifierDefaultsReset, ResetToDefaultsControl, useResetToDefaults } fro
 import { StartingHitpointsField } from './StartingHitpointsField';
 import { hasTrainingForEncounter } from './trainingCourses';
 import { OsrsButton } from './ui/OsrsButton';
-import { BetaBadge } from './ui/StatusBadge';
+import { EncounterBadges } from './ui/StatusBadge';
 import { WikiLink } from './WikiLink';
 import './EncounterPanel.css';
 import { CloseButton } from './ui/CloseButton';
@@ -197,7 +197,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   // Scoped to the kind actually selected, contract included. Yama's tutorials teach the base
   // fight, so a contract that has none must not advertise one — the badge and the action below
   // it both answer "is there training (a tutorial or a Tech) for THIS", not "for this boss".
-  const hasTutorial = hasTrainingForEncounter(encounterKind);
+  const showTrain = view === 'setup' && isAvailable && !!onTutorialMode && hasTrainingForEncounter(encounterKind);
   // The encounter's own name, not `displayName`: entering from the picker's Configure sets that to
   // the CONTRACT's name, which would label this link "Forfeit Breath on the OSRS Wiki" while it
   // points at Yama's page — the same name the contract's own link carries, on a different page.
@@ -361,12 +361,8 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
                   to be a phone-only line and a chip on desktop only saying half of it each, which
                   left the desktop header naming a boss that has three different fights. */}
               {headerContext && <span className="configurer-compact-context">{headerContext}</span>}
-              {/* Status rides the end of the name's own line. On its own row it cost the header
-                  a third line to carry one chip, and the chip outweighed the line above it.
-                  Availability of training is not status: the footer's Train button
-                  appears under exactly the same rule and is the thing that acts on it. */}
               <span className="encounter-panel-header-badges">
-                {isWorkInProgress && <BetaBadge />}
+                <EncounterBadges beta={isWorkInProgress} training={showTrain} />
                 {!isAvailable && <span className="encounter-badge encounter-badge--locked">Unavailable</span>}
               </span>
               {encounterWikiUrl && <WikiLink href={encounterWikiUrl} subject={encounterWikiSubject} />}
@@ -563,7 +559,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               )}
               {/* Leaving and learning both keep the left; the summary and the one action that
               commits keep the right, so the summary sits against the button it describes. */}
-              {view === 'setup' && hasTutorial && onTutorialMode && isAvailable && (
+              {showTrain && (
                 <OsrsButton className="encounter-tutorial-btn" onClick={() => onTutorialMode(encounterKind)}>
                   Train
                 </OsrsButton>

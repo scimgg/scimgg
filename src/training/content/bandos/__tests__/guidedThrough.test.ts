@@ -11,7 +11,7 @@ import { engineFor, itemStatsAvailable, loadItemStats, plainEngineFor, saveArena
 import { TECHS } from '../../../catalog';
 import { TrainingDriver } from '../../../driver';
 import { practicesOpenEnded } from '../../../judge';
-import type { BeatContext, Sample, Tech } from '../../../model';
+import type { BeatContext, Sample, TakeInput, Tech } from '../../../model';
 import { TrainingSession } from '../../../session';
 import type { TrainingSessionView } from '../../../sessionView';
 import { sectionCycles, variationName, variationsOf, walkTo } from '../../../tech';
@@ -22,7 +22,7 @@ import { APPEARS_ON, lapGuidance } from '../doorAltar';
  * Every Graardor lesson in Guided, each world, played as a learner who answers each hold with what it
  * asks and makes no other input: the example's own click, else the marked tile. Following the guidance
  * is enough: no miss is said and no decision is given up on, through the run's end or, for open-ended
- * practice, its authored cycles. The door-altar method is also played on to Graardor's death.
+ * practice, its authored cycles. The door-altar and Shadow 5:0 methods are also played on to Graardor's death.
  */
 
 const WITH_ITEM_STATS = itemStatsAvailable();
@@ -45,9 +45,17 @@ const LESSONS = TECHS.filter((tech) => tech.situation.encounter === 'bandos');
 
 /**
  * Guided in world `index` of `lesson`. Open-ended practice is played through its authored cycles unless
- * `toTheEnd`, which plays on until the fight ends it.
+ * `toTheEnd`, which plays on until the fight ends it. `answer` gives the learner's own click for a hold's
+ * step instead of what it asks, where it returns one.
  */
-async function playGuided(lesson: Tech, index = 0, options: { readonly toTheEnd?: boolean } = {}) {
+async function playGuided(
+  lesson: Tech,
+  index = 0,
+  options: {
+    readonly toTheEnd?: boolean;
+    readonly answer?: (step: { readonly text: string }, tick: number) => TakeInput | undefined;
+  } = {},
+) {
   const world = variationsOf(lesson)[index];
   const host = new FakeHost(engineFor(lesson, itemStats));
   const session = new TrainingSession<FakeFrame>(lesson, host, 'guided', { pickVariation: () => index });
@@ -61,16 +69,25 @@ async function playGuided(lesson: Tech, index = 0, options: { readonly toTheEnd?
     view().cycle?.sectionId === last.id &&
     view().cycle!.number > sectionCycles(last);
   let holds = 0;
+  /** Each hold's prompt, with the tick it held on and where the learner stood. */
+  const prompts: string[] = [];
   await host.settle();
   session.start();
   for (;;) {
     host.tickUntil(() => view().phase === 'holding' || view().guided?.state === 'done' || pastAuthored(), 2000);
-    if (view().guided?.state === 'done' || pastAuthored()) return { views, holds, host, view };
+    if (view().guided?.state === 'done' || pastAuthored()) return { views, holds, host, view, prompts };
     const hold = view().guided!.hold!;
     holds += 1;
+    const [x, y] = host.engine.getState().playerPosition;
+    prompts.push(`${hold.tick} ${hold.prompt} [${x},${y}]`);
     const example = world.sections.find((section) => section.id === hold.sectionId)!.example;
     for (const step of hold.steps) {
       if (view().phase !== 'holding' || step.done) continue;
+      const own = options.answer?.(step, hold.tick);
+      if (own !== undefined) {
+        host.learner(own);
+        continue;
+      }
       // The example's input for this decision; one Guided held later than the example, by its prompt.
       const authored =
         example.find((input) => input.beforeOffset === hold.offset && input.decision === step.text) ??
@@ -92,6 +109,9 @@ describe('Guided, answering only what each hold asks', () => {
         'bandos-offtick-prayers',
         'bandos-run-under',
         'bandos-sergeants',
+        'bandos-shadow',
+        'bandos-shadow-crossing',
+        'bandos-shadow-lap',
       ]),
     );
   });
@@ -113,10 +133,10 @@ describe('Guided, answering only what each hold asks', () => {
     }
   }
 
-  it.skipIf(!WITH_ITEM_STATS)(
-    "bandos-door-altar: leaves the fight with the sergeants in the learner's hands once Graardor is dead",
-    async () => {
-      const lesson = LESSONS.find((each) => each.id === 'bandos-door-altar')!;
+  it.skipIf(!WITH_ITEM_STATS).each(['bandos-door-altar', 'bandos-shadow'])(
+    "%s: leaves the fight with the sergeants in the learner's hands once Graardor is dead",
+    async (id) => {
+      const lesson = LESSONS.find((each) => each.id === id)!;
       const { host, view, views } = await playGuided(lesson, 0, { toTheEnd: true });
       const notes = views.flatMap((shown) => (shown.note === null ? [] : [shown.note]));
       expect(notes.filter((note) => note.kind !== 'reminder')).toEqual([]);
@@ -135,6 +155,107 @@ describe('Guided, answering only what each hold asks', () => {
       expect(host.engine.getState().attackTarget).toBe(sergeant);
       expect(view()).toMatchObject({ phase: 'live', mode: 'guided', guided: { state: 'done', playedThrough: true } });
       expect(view().actions.restart).toBe(true);
+    },
+  );
+});
+
+describe('the Shadow 5:0 lessons start on tile 1', () => {
+  const SHADOW_LESSONS = ['bandos-shadow-crossing', 'bandos-shadow-lap', 'bandos-shadow'];
+  const TILE_1 = [56, 54];
+  const TILE_5 = [59, 48];
+
+  it('marks the five attack tiles, numbered from the start, and no other tile', () => {
+    for (const id of SHADOW_LESSONS) {
+      const lesson = LESSONS.find((each) => each.id === id)!;
+      expect(lesson.places, id).toEqual([TILE_1, [49, 51], [54, 44], [51, 40], TILE_5]);
+      expect(lesson.placeLabels, id).toEqual(['1 · Start', '2', '3', '4', '5']);
+    }
+  });
+
+  for (const id of SHADOW_LESSONS) {
+    it.skipIf(!WITH_ITEM_STATS)(
+      `${id}: Watch shows the player on tile 1, the fish on tile 5, and the first attack from tile 1 as he appears`,
+      async () => {
+        const lesson = LESSONS.find((each) => each.id === id)!;
+        const host = new FakeHost(engineFor(lesson, itemStats));
+        const session = new TrainingSession<FakeFrame>(lesson, host, 'watch');
+        await host.settle();
+        const state = () => host.engine.getState();
+        const where = () => [state().playerPosition[0], state().playerPosition[1]];
+        // The first frame Watch shows: the fight as the seek left it.
+        expect(where()).toEqual(TILE_1);
+        expect(state().groundItems.map((item) => [item.position[0], item.position[1]])).toEqual([TILE_5]);
+        // The example the session shows, from its first frame.
+        const track = session.getExampleTrack()!;
+        expect(track.frames[0].tile).toEqual(TILE_1);
+        let attack: { tick: number; tile: number[] } | null = null;
+        host.tickUntil(() => {
+          const attacked = host.engine
+            .getLastTickEvents()
+            .some(
+              (event) => event.type === 'attack_started' && event.sourceId === 'player' && event.targetId === GRAARDOR,
+            );
+          if (attacked) attack = { tick: host.engine.currentTick, tile: where() };
+          return attack !== null;
+        }, 40);
+        expect(attack).toEqual({ tick: APPEARS_ON + 1, tile: TILE_1 });
+        const shown = session.getExampleTrack()!;
+        const frame = shown.frames.find((each) => each.tick === APPEARS_ON + 1)!;
+        expect(frame.tile).toEqual(TILE_1);
+      },
+    );
+  }
+
+  it.skipIf(!WITH_ITEM_STATS)(
+    'bandos-shadow-crossing: Guided holds each decision of both sections once, the attack from tile 4 included',
+    async () => {
+      const lesson = LESSONS.find((each) => each.id === 'bandos-shadow-crossing')!;
+      const { views, prompts } = await playGuided(lesson);
+      expect(prompts).toEqual([
+        '10 Attack Graardor. [56,54]',
+        '11 Click tile 2. [56,54]',
+        '15 Attack Graardor. [49,51]',
+        '16 Click tile 3. [49,51]',
+        '20 Attack Graardor. [54,44]',
+        '21 Step southeast. [54,44]',
+        '22 Step southwest. [56,42]',
+        '23 Click tile 4. [55,41]',
+        // The run under him opens on the sample the opening closes on: one attack from tile 4.
+        '25 Attack Graardor. [51,40]',
+        '26 Take the anglerfish. [51,40]',
+        '30 Attack Graardor. [59,48]',
+      ]);
+      const notes = views.flatMap((shown) => (shown.note === null ? [] : [shown.note]));
+      expect(notes.filter((note) => note.kind !== 'reminder')).toEqual([]);
+      expect(views.at(-1)!.guided).toMatchObject({ state: 'done', playedThrough: true });
+    },
+  );
+});
+
+describe('Guided on the Shadow 5:0 detour', () => {
+  it.skipIf(!WITH_ITEM_STATS)(
+    'bandos-shadow-lap: takes a click straight onto the detour tile, asks for no second step, and the lap passes',
+    async () => {
+      const lesson = LESSONS.find((each) => each.id === 'bandos-shadow-lap')!;
+      // Graardor appears on 10: the step southeast is held on 21, the step southwest would be on 22.
+      const { views, prompts } = await playGuided(lesson, 0, {
+        answer: (step) => (step.text === 'Step southeast.' ? walkTo([55, 41]) : undefined),
+      });
+      expect(prompts).toContain('21 Step southeast. [54,44]');
+      expect(prompts.some((prompt) => prompt.includes('Step southwest.'))).toBe(false);
+      // On the detour tile two ticks after the attack, then the fourth tile, its attack, the Take, the fifth.
+      expect(prompts).toEqual(
+        expect.arrayContaining([
+          '23 Click tile 4. [55,41]',
+          '25 Attack Graardor. [51,40]',
+          '26 Take the anglerfish. [51,40]',
+          '30 Attack Graardor. [59,48]',
+        ]),
+      );
+      // No miss is said: the judge's checks all hold.
+      const notes = views.flatMap((shown) => (shown.note === null ? [] : [shown.note]));
+      expect(notes.filter((note) => note.kind !== 'reminder')).toEqual([]);
+      expect(views.at(-1)!.guided).toMatchObject({ state: 'done', playedThrough: true });
     },
   );
 });

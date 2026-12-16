@@ -361,17 +361,15 @@ describe('EncounterPanel', () => {
     expect(note.querySelectorAll('.loadout-req-chip').length).toBeGreaterThan(0);
   });
 
-  // The header does not announce that a tutorial exists: the footer action appears under
-  // exactly the same rule and is the thing that acts on it, so a chip would make the same
-  // promise twice, in the row that also carries the encounter's name.
-  it('offers the tutorial action for an encounter that has tutorials and nothing for one that does not', () => {
+  it('pairs the Training badge with Train for a fight with lessons, clearing both on a switch', () => {
     const onTutorialMode = vi.fn();
     const { rerender } = render(<EncounterPanel {...panelProps({ encounterKind: 'yama_p3', onTutorialMode })} />);
     expect(screen.getByRole('button', { name: 'Train' })).toBeInTheDocument();
-    expect(within(headerBadges()).queryByText(/Tutorial/)).toBeNull();
+    expect(within(headerBadges()).getByText('Training')).toBeVisible();
 
     rerender(<EncounterPanel {...panelProps({ encounterKind: 'lobby', onTutorialMode })} />);
     expect(screen.queryByRole('button', { name: 'Train' })).toBeNull();
+    expect(within(headerBadges()).queryByText('Training')).toBeNull();
   });
 
   // Training is the shipped lessons: a playable encounter with none (Duke's was retired) offers no action.
@@ -383,18 +381,24 @@ describe('EncounterPanel', () => {
   // The action is a promise the Training flow has to keep. Yama's tutorials teach the
   // base fight and nothing about a contract's modifiers, so selecting a contract that
   // ships no tutorial must drop the action rather than inherit the boss's.
-  it('resolves the tutorial action from the selected contract variant, not the base kind', () => {
+  it('marks the base fight in contract choices without advertising its lessons on the selected contract', () => {
     const props = panelProps({
       encounterKind: 'yama_p3_forfeit_breath',
       baseEncounterKind: 'yama_p3',
+      variants: YAMA_CONTRACTS,
+      onVariantChange: vi.fn(),
       onTutorialMode: vi.fn(),
     });
     render(<EncounterPanel {...props} />);
     expect(screen.queryByRole('button', { name: 'Train' })).toBeNull();
+    expect(within(headerBadges()).queryByText('Training')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Change contract: Forfeit Breath' }));
+    expect(within(screen.getByRole('button', { name: /^No Contract/ })).getByText('Training')).toBeVisible();
+    expect(within(screen.getByRole('button', { name: /^Forfeit Breath/ })).queryByText('Training')).toBeNull();
   });
 
   // The header badge announces a tutorial; this button is what acts on it. Its
-  // render gate is three-way (`hasTutorial && onTutorialMode && isAvailable`), and
+  // render gate includes the lessons, handler and availability, and
   // the isAvailable term is the load-bearing one: a coming-soon encounter must not
   // offer to start a tutorial it cannot run.
   it('offers Train only when the encounter has tutorials, is available, and has a handler', () => {
@@ -1311,10 +1315,9 @@ describe('EncounterPanel contract details', () => {
     const head = document.querySelector('.configurer-contract-terms > summary');
     expect(head).not.toBeNull();
     expect(within(head as HTMLElement).getByText('Beta')).toBeInTheDocument();
-    expect(document.querySelectorAll('.variant-item-badge .status-badge')).toHaveLength(1);
-    // The dense list drops the frame; the mark beside open space keeps it.
-    expect(document.querySelector('.variant-item-badge .status-badge--compact')).not.toBeNull();
-    expect((head as HTMLElement).querySelector('.status-badge--compact')).toBeNull();
+    const options = within(document.querySelector<HTMLElement>('.configurer-contract-options')!);
+    expect(options.getByText('Beta').closest('button')).toHaveTextContent('Sensory Clouding');
+    expect(options.getByText('Training').closest('button')).toHaveTextContent('No Contract');
     // ...and it is a caveat, not an availability claim.
     expect(screen.queryByText('Not yet implemented')).toBeNull();
   });

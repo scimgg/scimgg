@@ -3,6 +3,7 @@ import { LauncherIcon } from '../../components/launcher/launcherIcons';
 import { CloseButton } from '../../components/ui/CloseButton';
 import { HoverHintButton } from '../../components/ui/HoverHintControl';
 import { MOBILE_UI_ATTRIBUTE } from '../../components/ui/mobileSheet';
+import { OsrsButton } from '../../components/ui/OsrsButton';
 import { OsrsToggle } from '../../components/ui/OsrsToggle';
 import { ESC_PRIORITY, useEscapeLayer } from '../../hooks/useEscapeLayer';
 import type { TrainingControls } from '../session';
@@ -173,20 +174,21 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
   const running = phase === 'live' || (phase === 'watching' && !!transport?.playing);
   const repeat = isDrill && (phase === 'live' || phase === 'verdict' || (phase === 'preparing' && !!latest));
   function command(text: string, run: () => void, enabled: boolean, primary = false) {
-    return enabled ? (
-      <button
-        type="button"
-        tabIndex={-1}
-        className={primary ? 'ts-btn ts-btn--primary' : 'ts-action-key'}
-        onClick={() => {
-          closePage();
-          run();
-        }}
-      >
-        {primary && <StripGlyphIcon glyph="play" />}
+    if (!enabled) return null;
+    const onClick = () => {
+      closePage();
+      run();
+    };
+    return primary ? (
+      <OsrsButton variant="primary" onClick={onClick}>
+        <StripGlyphIcon glyph="play" />
+        {text}
+      </OsrsButton>
+    ) : (
+      <button type="button" tabIndex={-1} className="ts-action-key" onClick={onClick}>
         {text}
       </button>
-    ) : null;
+    );
   }
   const modes = [
     ['watch', 'Watch', controls.watch, actions.watch],
@@ -331,10 +333,10 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
                   />
                 </label>
               ))}
-              {isDrill && <p className="ts-options__note">With step markers or the ghost on, a Drill isn't counted.</p>}
+              {isDrill && <p className="ts-options__note">Drills with step markers or the ghost don't count.</p>}
               {sync && (
                 <p className="ts-options__note">
-                  {sync.lead} {sync.text}
+                  <b>{sync.lead}</b> {sync.text}
                 </p>
               )}
             </div>

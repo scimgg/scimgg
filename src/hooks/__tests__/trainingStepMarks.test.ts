@@ -40,4 +40,16 @@ describe("the scene's step marks from the session's", () => {
     expect(stepMarksInput(null, [onGate], [SHRINE])).toBeNull();
     expect(stepMarksInput(marks, [onGate], [SHRINE])).toEqual({ marks });
   });
+
+  it('puts a pile’s mark on the one tile it lay on, whatever objects the encounter declares', () => {
+    const onPile: ObjectMarkView = {
+      id: '1:16',
+      tellTick: 16,
+      readTick: 17,
+      groundItem: { id: 'gi-1', tile: [59, 48] },
+    };
+    const expected = { id: '1:16', tellTick: 16, readTick: 17, footprint: { tile: [59, 48], sizeX: 1, sizeY: 1 } };
+    expect(stepMarksInput(null, [onPile])).toEqual({ marks: [], objects: [expected] });
+    expect(stepMarksInput(marks, [onPile], [SHRINE])).toEqual({ marks, objects: [expected] });
+  });
 });

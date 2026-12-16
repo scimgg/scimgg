@@ -13,7 +13,7 @@ import type { TickInput } from '../../../model';
 import { clickObject } from '../../../tech';
 import { bandos } from '../binding';
 import doorAltarLap from '../door-altar-lap.tech';
-import { APPEARS_ON, LAP, LAP_TICKS, lapsThrough, ROW_TILES, SHOT_TICKS, STOPS } from '../doorAltar';
+import { APPEARS_ON, LAP, LAP_TICKS, lapsThrough, ROW_TILES, rowLabels, SHOT_TICKS, STOPS } from '../doorAltar';
 import { LAP_SEEDS } from '../seeds';
 import { playInputs, type Row } from './bandosRun';
 
@@ -73,6 +73,19 @@ describe('the door-altar route', () => {
       'D',
       'D',
     ]);
+  });
+
+  it('labels each lesson’s places as the tile pack does, so the lesson stands in for the pack', () => {
+    const pack = getPresetById('bandos_altar_door_middle_row')!;
+    const packLabel = ([x, y]: readonly number[]) =>
+      pack.markers.find((marker) => marker.x === x && marker.y === y)?.label;
+    expect(rowLabels(ROW_TILES)).toEqual(['Shoot-Altar', 'D', 'A', 'D', 'A', 'Shoot-Door']);
+    for (const id of ['bandos-run-under', 'bandos-door-altar-lap', 'bandos-door-altar']) {
+      const lesson = TECHS.find((candidate) => candidate.id === id)!;
+      expect(lesson.places, id).toBeDefined();
+      expect(lesson.placeLabels, id).toEqual(lesson.places!.map(packLabel));
+    }
+    expect(() => rowLabels([[53, 42]])).toThrow('[53, 42] is not a tile of the altar-door middle row');
   });
 
   it('clicks the objects at the ends and the next marked tile in between, a tick after each shot', () => {

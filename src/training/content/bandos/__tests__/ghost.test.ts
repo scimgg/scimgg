@@ -18,8 +18,20 @@ import { attackSergeant, bandos, CLEANUP_ORDER, GRAARDOR, protectAgainst, SERGEA
 import doorAltar from '../door-altar.tech';
 import doorAltarLap from '../door-altar-lap.tech';
 import { APPEARS_ON, LAP_COMPARABILITY, LAP_TICKS, lapMatch, lapsThrough, OUT_OF_STEP } from '../doorAltar';
-import { GRAARDOR_DIES_ON, LAP_SEEDS } from '../seeds';
+import { GRAARDOR_DIES_ON, LAP_SEEDS, SHADOW_SEEDS, SHADOW_SERGEANT_SEEDS } from '../seeds';
 import sergeants from '../sergeants.tech';
+import shadow from '../shadow.tech';
+import shadowCrossing from '../shadow-crossing.tech';
+import shadowLap from '../shadow-lap.tech';
+import {
+  ATTACKED,
+  FISH_GONE,
+  lapInputs,
+  SHADOW_COMPARABILITY,
+  LAP_TICKS as SHADOW_LAP_TICKS,
+  shadowMatch,
+  shadowSituation,
+} from '../shadowLap';
 import { playInputs } from './bandosRun';
 
 /**
@@ -476,4 +488,176 @@ describe('the clean-up ghost', () => {
     },
     120_000,
   );
+});
+
+/** The Shadow 5:0's setup and lap by absolute tick, through `laps` laps: the drop, the wait, then the route. */
+function shadowInputs(laps: number): TickInput[] {
+  const { prefix } = shadowSituation({ sergeants: false, ...SHADOW_SEEDS, throughTick: 2 });
+  return [...prefix, ...Array.from({ length: laps }, (_, lap) => lapInputs(lap)).flat()];
+}
+
+/** Per tick from Graardor's appearance: what the Shadow lap shows of the example, as `kind: reason`, or null where aligned. */
+function shadowShown(sergeantsIn: boolean, inputs: readonly TickInput[], through: number): Map<number, string | null> {
+  const seeds = sergeantsIn ? SHADOW_SERGEANT_SEEDS : SHADOW_SEEDS;
+  const situation = {
+    ...shadowSituation({ sergeants: sergeantsIn, ...seeds, throughTick: 2 }),
+    prefix: [],
+    throughTick: 0,
+  };
+  const tech = { ...shadowLap, situation };
+  const driver = new TrainingDriver(plainEngineFor(tech, itemStats));
+  driver.applySituation(tech);
+  const shown = new Map<number, string | null>();
+  for (let tick = 1; tick <= through; tick++) {
+    for (const input of inputs) if (input.beforeTick === tick) driver.apply(input.input);
+    const sample = driver.advance();
+    if (sample === null) break;
+    const match = shadowMatch(sample);
+    if (tick >= APPEARS_ON)
+      shown.set(tick - APPEARS_ON, match.kind === 'aligned' ? null : `${match.kind}: ${match.reason}`);
+  }
+  return shown;
+}
+
+/** The Shadow lap's inputs with the one of `kind` on `offset` (from his appearance) moved to `to`, or dropped for null. */
+function shadowEdited(
+  offset: number,
+  kind: 'walk' | 'action',
+  to: number | null,
+  extra: readonly TickInput[] = [],
+  laps = 2,
+): TickInput[] {
+  return [
+    ...shadowInputs(laps).flatMap((input) => {
+      if (input.beforeTick !== at(offset) || input.input.kind !== kind) return [input];
+      return to === null ? [] : [{ ...input, beforeTick: at(to) }];
+    }),
+    ...extra,
+  ];
+}
+
+describe('the Shadow 5:0 ghost', () => {
+  it('is the same policy in every Shadow lesson', () => {
+    for (const lesson of [shadowCrossing, shadowLap, shadow]) expect(lesson.comparability).toBe(SHADOW_COMPARABILITY);
+  });
+
+  it.skipIf(!WITH_ITEM_STATS)(
+    'shows the clean lap on every sample up to his death, with and without the sergeants',
+    () => {
+      for (const sergeantsIn of [false, true]) {
+        const shown = shadowShown(sergeantsIn, shadowInputs(5), at(5 * SHADOW_LAP_TICKS));
+        const dead = [...shown].find(([, reason]) => reason === hidden('Graardor is dead.'));
+        // Each lesson's seed keeps him alive through two laps.
+        expect(dead?.[0], `sergeants ${sergeantsIn}`).toBeGreaterThan(2 * SHADOW_LAP_TICKS);
+        const before = [...shown].filter(([offset]) => offset < dead![0]);
+        expect(
+          before.filter(([, reason]) => reason !== null),
+          `sergeants ${sergeantsIn}`,
+        ).toEqual([]);
+      }
+    },
+  );
+
+  it.skipIf(!WITH_ITEM_STATS)(
+    'hides it while the Take is not in force under him, then shows it as a reference once he attacks',
+    () => {
+      // A floor click onto the fish instead of the Take: he steps off the player and swings on T19.
+      const shown = shadowShown(
+        false,
+        shadowEdited(17, 'action', null, [{ beforeTick: at(17), input: walkTo([59, 48]) }]),
+        at(30),
+      );
+      expect([...shown].filter(([offset]) => offset < 17).every(([, reason]) => reason === null)).toBe(true);
+      expect(shown.get(17)).toBe(hidden("You aren't taking the anglerfish."));
+      expect(shown.get(18)).toBe(hidden("You aren't taking the anglerfish."));
+      expect(
+        [...shown].filter(([offset]) => offset >= 19).every(([, reason]) => reason === `reference: ${ATTACKED}`),
+      ).toBe(true);
+    },
+  );
+
+  it.skipIf(!WITH_ITEM_STATS)('shows it as a reference once the fish is picked up', () => {
+    // The fifth attack a tick late: the Take still in force on the fifth tile picks the fish up.
+    const shown = shadowShown(false, shadowEdited(21, 'action', 22), at(40));
+    expect([...shown].filter(([offset]) => offset < 21).every(([, reason]) => reason === null)).toBe(true);
+    expect(
+      [...shown].filter(([offset]) => offset >= 21).every(([, reason]) => reason === `reference: ${FISH_GONE}`),
+    ).toBe(true);
+  });
+
+  it.skipIf(!WITH_ITEM_STATS)(
+    'hides it off the detour and while Graardor is not where the crossing needs him, then a reference once he attacks',
+    () => {
+      // Straight from the third tile to the fourth: on it two ticks early, and he swings on T17.
+      const skipped = [
+        ...shadowInputs(2).filter(
+          (input) => !([12, 13, 14].map(at).includes(input.beforeTick) && input.input.kind === 'walk'),
+        ),
+        { beforeTick: at(12), input: walkTo([51, 40]) },
+      ];
+      const shown = shadowShown(false, skipped, at(30));
+      expect([...shown].filter(([offset]) => offset < 13).every(([, reason]) => reason === null)).toBe(true);
+      // Off the column on T13; on the fourth tile on T14 in reach of its attack; then, from the tell of
+      // the attack whose line names the Take, Graardor is not where the crossing needs him.
+      expect([13, 14, 15, 16].map((offset) => shown.get(offset))).toEqual([
+        hidden("You're not on the detour tile."),
+        null,
+        hidden('Graardor is on a different tile.'),
+        hidden('Graardor is on a different tile.'),
+      ]);
+      expect(
+        [...shown].filter(([offset]) => offset >= 17).every(([, reason]) => reason === `reference: ${ATTACKED}`),
+      ).toBe(true);
+    },
+  );
+
+  it.skipIf(!WITH_ITEM_STATS)('keeps showing it through each proven detour tile, up to his death', () => {
+    const variants: [string, readonly TickInput[]][] = [
+      [
+        'straight to (55,41) on T12',
+        shadowInputs(5).flatMap((input) => {
+          if (input.input.kind !== 'walk') return [input];
+          const t = (input.beforeTick - APPEARS_ON) % SHADOW_LAP_TICKS;
+          if (t === 13) return [];
+          return t === 12 ? [{ ...input, input: walkTo([55, 41]) }] : [input];
+        }),
+      ],
+      [
+        'onto (55,40) on T13',
+        shadowInputs(5).map((input) =>
+          input.input.kind === 'walk' && (input.beforeTick - APPEARS_ON) % SHADOW_LAP_TICKS === 13
+            ? { ...input, input: walkTo([55, 40]) }
+            : input,
+        ),
+      ],
+    ];
+    for (const [name, inputs] of variants) {
+      const shown = shadowShown(false, inputs, at(5 * SHADOW_LAP_TICKS));
+      const dead = [...shown].find(([, reason]) => reason === hidden('Graardor is dead.'))![0];
+      expect(
+        [...shown].filter(([offset, reason]) => offset < dead && reason !== null),
+        name,
+      ).toEqual([]);
+    }
+  });
+
+  it.skipIf(!WITH_ITEM_STATS)('hides it off the route, and keeps to a reference once he gets an attack in', () => {
+    // East instead of to the second tile, into his reach, then back toward the third.
+    const shown = shadowShown(
+      false,
+      shadowEdited(2, 'walk', null, [
+        { beforeTick: at(2), input: walkTo([60, 54]) },
+        { beforeTick: at(5), input: walkTo([54, 44]) },
+      ]),
+      at(12),
+    );
+    expect([shown.get(0), shown.get(1)]).toEqual([null, null]);
+    expect([shown.get(2), shown.get(3)]).toEqual([
+      hidden("You're too far from the tile for this attack."),
+      hidden("You're too far from the tile for this attack."),
+    ]);
+    expect(
+      [...shown].filter(([offset]) => offset >= 4).every(([, reason]) => reason === `reference: ${ATTACKED}`),
+    ).toBe(true);
+  });
 });

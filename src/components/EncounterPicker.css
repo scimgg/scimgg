@@ -376,15 +376,6 @@
     16px / 20px "RuneScape Plain 12",
     sans-serif;
 }
-.picker .status-badge {
-  font-size: 16px;
-  line-height: 20px;
-  letter-spacing: 0;
-}
-.picker-boss:hover .status-badge,
-.picker-boss.active .status-badge {
-  color: var(--color-secondary);
-}
 @media (max-width: 600px) {
   .picker-overlay {
     padding: 8px;
@@ -411,13 +402,15 @@
   }
   .picker-mobile-select {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
+    gap: 4px 12px;
     padding: 0 16px 8px;
     color: var(--color-text-muted);
   }
   .picker-mobile-select select {
-    flex: 1;
+    /* Give the name, Training and Beta room together before wrapping under the label. */
+    flex: 1 1 260px;
     min-width: 0;
     min-height: 44px;
     border: 1px solid var(--color-border);

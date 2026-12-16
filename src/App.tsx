@@ -1910,9 +1910,12 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
    * back to is never written here, so exiting the replay restores the viewer's.
    */
   const displayOverlays = replay.displayOverlays;
+  // A lesson draws its own places (`teachingTileMarkers`), so while training runs the encounter's
+  // tile packs stay off screen: only the player's own markers are kept. The packs' choices are not
+  // touched, so they reappear when training ends.
   const displayTileMarkers = useMemo(
-    () => (displayOverlays ? [...displayOverlays.tileMarkers] : effectiveMarkers),
-    [displayOverlays, effectiveMarkers],
+    () => (displayOverlays ? [...displayOverlays.tileMarkers] : training.active ? markers : effectiveMarkers),
+    [displayOverlays, training.active, markers, effectiveMarkers],
   );
   const displayLineMarkers = useMemo(
     () => (displayOverlays ? [...displayOverlays.lineMarkers] : lineMarkers),

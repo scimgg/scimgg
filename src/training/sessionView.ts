@@ -827,15 +827,19 @@ export interface StepMarkView {
 }
 
 /**
- * One tell's marker on a scenery object the decision asks the learner to click, in the tick space of
- * the run it was seen in. Named by the encounter's key for it (`EncounterLocInteractionTarget.key`);
- * the presenter finds the object's footprint. Nothing is recorded of where the learner stood.
+ * One tell's marker on what the decision asks the learner to click rather than a floor tile, in the
+ * tick space of the run it was seen in: a scenery object, named by the encounter's key for it
+ * (`EncounterLocInteractionTarget.key`; the presenter finds its footprint), or a pile to take, with
+ * the tile it lay on on the tell (kept, so Review shows it where it was). Nothing is recorded of
+ * where the learner stood.
  */
-export interface ObjectMarkView {
+export type ObjectMarkView = {
   /** Unique within the session, among step and object marks alike. */
   readonly id: string;
   readonly tellTick: number;
   /** The tick the click lands on: the tick after the tell. */
   readonly readTick: number;
-  readonly object: string;
-}
+} & (
+  | { readonly object: string; readonly groundItem?: never }
+  | { readonly groundItem: { readonly id: string; readonly tile: Tile }; readonly object?: never }
+);

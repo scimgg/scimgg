@@ -9,3 +9,11 @@ export const DOOR_ALTAR_EVIDENCE = [
   'src/data/playerPresets.ts',
   'src/training/content/bandos/__tests__/doorAltarLap.test.ts',
 ] as const;
+
+/** The committed facts every Shadow 5:0 lesson relies on. */
+export const SHADOW_EVIDENCE = [
+  'docs/encounters/bandos-facts-spec.md#shadow-50',
+  'docs/encounters/bandos-facts-spec.md#what-the-shared-rules-derive-from-that',
+  'src/data/playerPresets.ts',
+  'src/training/content/bandos/__tests__/fiveZeroProof.test.ts',
+] as const;

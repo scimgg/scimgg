@@ -444,6 +444,28 @@ describe('tech() validation', () => {
     );
   });
 
+  it('takes a one-line label for each place, or none', () => {
+    const labeled = (placeLabels: readonly string[]) =>
+      variant((definition) => ({
+        ...definition,
+        places: [
+          [1, 2],
+          [3, 4],
+        ],
+        placeLabels,
+      }));
+    expect(labeled(['1 · Start', '2']).placeLabels).toEqual(['1 · Start', '2']);
+    expect(() => labeled(['1 · Start'])).toThrow(
+      'yama-prayer-switch / placeLabels: expected one label for each of its 2 places, got 1. Inspect placeLabels.',
+    );
+    expect(() => variant((definition) => ({ ...definition, placeLabels: ['Start'] }))).toThrow(
+      'yama-prayer-switch / placeLabels: expected one label for each of its 0 places, got 1. Inspect placeLabels.',
+    );
+    expect(() => labeled(['1', ' '])).toThrow(
+      'yama-prayer-switch / placeLabels: expected a one-line label, got " ". Inspect placeLabels[1].',
+    );
+  });
+
   it('takes what a Tech is for, its topic, what it gives and what it builds on, and checks their form', () => {
     const described = variant((definition) => ({
       ...definition,

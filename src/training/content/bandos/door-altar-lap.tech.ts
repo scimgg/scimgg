@@ -9,6 +9,7 @@ import {
   lapGuidance,
   RHYTHM_TIP,
   ROW_TILES,
+  rowLabels,
 } from './doorAltar';
 import { DOOR_ALTAR_EVIDENCE } from './evidence';
 import { LAP_SEEDS } from './seeds';
@@ -30,6 +31,7 @@ export default tech({
   evidence: [...DOOR_ALTAR_EVIDENCE],
   situation: bandos.situation({ sergeants: false, ...LAP_SEEDS, throughTick: APPEARS_ON - 4 }),
   places: ROW_TILES,
+  placeLabels: rowLabels(ROW_TILES),
   tips: [RHYTHM_TIP],
   comparability: LAP_COMPARABILITY,
   guidance: lapGuidance('lap'),

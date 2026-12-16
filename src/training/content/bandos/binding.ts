@@ -38,9 +38,16 @@ import { protect } from '../../tech';
  * `docs/encounters/bandos-policy.md`. The door-altar route itself is `doorAltar.ts`.
  */
 
-const PRESET = EQUIPMENT_PRESETS.bandos.bowfa;
-/** Rapid, the bow's second style: the method needs an attack every four ticks (facts spec, The altar-door route). */
-const RAPID = 1;
+/**
+ * The respawn preset's two ranged-and-magic setups, each on the style its method needs: the bow of
+ * Faerdhinen on Rapid, its second style, for an attack every four ticks (facts spec, The altar-door
+ * route); Tumeken's shadow on its first style, for an attack every five (facts spec, Shadow 5:0).
+ */
+const GEAR = {
+  bow: { preset: EQUIPMENT_PRESETS.bandos.bowfa, style: 1 },
+  shadow: { preset: EQUIPMENT_PRESETS.bandos.shadow, style: 0 },
+} as const;
+export type Gear = keyof typeof GEAR;
 const PLAYER = 'player';
 
 export const GRAARDOR = GRAARDOR_ACTOR_ID;
@@ -279,16 +286,18 @@ const protectedFrom: Outcome = {
 
 export const bandos = {
   trainingMenu: {
-    summary: 'Practice the door-altar method and learn to kill the three sergeants.',
+    summary: 'Practice the door-altar and Shadow 5:0 methods and learn to kill the three sergeants.',
     topics: {
       'Door-altar': "When Graardor spawns on his usual tile, run under him at each end so he can't attack.",
+      'Shadow 5:0': "Attack five times with Tumeken's shadow without letting Graardor attack.",
       Sergeants: 'Switch prayers as you fight the sergeants after Graardor dies.',
     },
   },
 
   /**
    * The respawn preset with the Bow of Faerdhinen setup (`EQUIPMENT_PRESETS.bandos.bowfa`) on Rapid,
-   * from Shoot-Altar, with Graardor on his usual spawn tile and his attacks on. The player can
+   * from Shoot-Altar, with Graardor on his usual spawn tile and his attacks on. `gear: 'shadow'` gives
+   * the Tumeken's shadow setup instead, and `start` another tile to start on. The player can
    * neither die nor run dry of prayer. Both seeds are pinned: the encounter seed draws the
    * sergeants' tick and every NPC roll, the combat seed the player's own. No constructor options:
    * the lesson runs on the engine the app mounts for the fight.
@@ -299,7 +308,10 @@ export const bandos = {
     readonly combatSeed: number;
     readonly prefix?: readonly TickInput[];
     readonly throughTick?: number;
+    readonly gear?: Gear;
+    readonly start?: Tile;
   }): Situation {
+    const { preset, style } = GEAR[options.gear ?? 'bow'];
     const mechanics: Partial<MechanicsConfig> = {
       [BANDOS_BOSS_ATTACKS_KEY]: true,
       [BANDOS_SERGEANTS_KEY]: options.sergeants,
@@ -311,15 +323,15 @@ export const bandos = {
       mechanics,
       seeds: { encounterSeed: options.encounterSeed },
       combatSeed: options.combatSeed,
-      start: BANDOS_PLAYER_START,
+      start: options.start === undefined ? BANDOS_PLAYER_START : [options.start[0], options.start[1]],
       stats: createDefaultStats(),
-      inventory: PRESET.inventory.map((slot) => (slot === null ? null : { ...slot })),
-      equipment: { ...PRESET.equipment },
-      supplies: cloneCombatSupplies(PRESET.supplies ?? createEmptyCombatSupplies()),
-      attackStylePerCategory: { [getWeaponCategoryKey(PRESET.equipment.weapon)]: RAPID },
+      inventory: preset.inventory.map((slot) => (slot === null ? null : { ...slot })),
+      equipment: { ...preset.equipment },
+      supplies: cloneCombatSupplies(preset.supplies ?? createEmptyCombatSupplies()),
+      attackStylePerCategory: { [getWeaponCategoryKey(preset.equipment.weapon)]: style },
       prepot: false,
       openingCommands: [],
-      // Without the game's item stats the bow has no range or speed, and its hits decide the kill.
+      // Without the game's item stats the weapon has no range or speed, and its hits decide the kill.
       reliesOnItemStats: true,
     };
     return {

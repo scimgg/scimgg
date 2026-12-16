@@ -284,6 +284,10 @@
   cursor: pointer;
 }
 .configurer-contract-options button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   border-color: var(--color-border);
   border-radius: 2px;
 }
@@ -959,16 +963,6 @@
 }
 .encounter-panel-card .encounter-panel-header-badges:empty {
   display: none;
-}
-/* The tutorial chip takes no accent fill or edge, which would put the header's loudest
-   element on a fact the footer's own Train button already states. It is also the
-   longest string in the title row, so a framed box would make it outweigh the name. Quiet
-   annotation instead; the accent in this card belongs to the choices. */
-.encounter-panel-card .encounter-badge--tutorial {
-  color: var(--color-text-muted);
-  background: transparent;
-  border-color: transparent;
-  padding-left: 0;
 }
 .encounter-panel-card--loadout .encounter-panel-rail {
   display: none;

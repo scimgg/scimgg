@@ -1,7 +1,8 @@
 # General Graardor (Bandos) facts spec
 
 Solo, normal-mode General Graardor in the God Wars Dungeon, played with the Wiki's altar-door
-method on the middle row. This file holds the sourced facts. What the sources do not settle is in
+method on the middle row and with Tumeken's shadow on the 5:0 (Shadow 5:0). This file holds the
+sourced facts. What the sources do not settle is in
 [`bandos-open-questions.md`](./bandos-open-questions.md), and what the simulator decided past the
 evidence is in [`bandos-policy.md`](./bandos-policy.md).
 
@@ -35,6 +36,9 @@ of four and by one tick on when Graardor disappears; both are in the open questi
 | RL | RuneLite `runelite-api/src/main/java/net/runelite/api/gameval/{NpcID,AnimationID,SpotanimID,ObjectID}.java` at `ad6f3aa791099b9bca4447bd0cf86dd1fba6ae72` |
 | W-S | [General Graardor/Strategies](https://oldschool.runescape.wiki/w/General_Graardor/Strategies), section Altar-door, retrieved 2026-12-11 |
 | W-SG | [General Graardor/Strategies](https://oldschool.runescape.wiki/w/General_Graardor/Strategies), section General Strategy, retrieved 2026-12-15 |
+| W-SM | [General Graardor/Strategies](https://oldschool.runescape.wiki/w/General_Graardor/Strategies), the solo Magic text and the Magic equipment table, retrieved 2026-12-15 |
+| G | GeChallengeM, [Solo Bandos GWD with the Shadow/Crossbows (No Tickloss 5:0)](https://www.youtube.com/watch?v=6pnQRZi5LMg) (2022-09-09), stepped frame by frame against the client's own tick counter in the chat bar (2490 is T0, 0:10.3), the true-tile overlay and the click crosses (yellow for a walk, red for an interaction). Its tile markers are the uploader's [pastebin export](https://pastebin.com/tpEPmgqr). The lap is read from 0:10 to 0:36, the map overlay from 2:37 to 2:43 |
+| M | Momo Flip, [OSRS Tumeken's Shadow - General Graardor 5:0 Method](https://www.youtube.com/watch?v=O0F-Yb_lPaU): its description, and frames 0:20 to 0:24 |
 | W-TM | [`Module:Tile_markers/General_Graardor_altar-door.json`](https://oldschool.runescape.wiki/w/Module:Tile_markers/General_Graardor_altar-door.json), as shown on W-S, retrieved 2026-12-11 |
 | W-G | [General Graardor](https://oldschool.runescape.wiki/w/General_Graardor) infobox and text, retrieved 2026-12-10 |
 | W-H | [Hit delay](https://oldschool.runescape.wiki/w/Hit_delay), as cited by `src/core/combat/hitDelay.ts`: an attack onto an NPC lands one tick later than the same attack onto a player. |
@@ -385,6 +389,93 @@ the player's):
   regression). K12 shows how the lap is played: the door is clicked once, from Shoot-Door, and the
   floor after that; the one door click made from D (54, 51) ran to (51, 45), as the BFS route does
   (packet). Open question 2.
+
+## Shadow 5:0
+
+The solo magic kiting method with Tumeken's shadow, a five-tick weapon: five attacks a lap from five
+tiles, and Graardor never attacks. Between the fourth and fifth tiles the player clicks Take on an
+item they dropped on the fifth tile before he appeared. G's item is a shark, M's an anglerfish; the
+lessons use the anglerfish the Magic preset carries. W-SM names it and the weapon it needs:
+
+> Alternatively, advanced kiting methods can be utilised if using Tumeken's shadow for quickest kills.
+
+> Tumeken's shadow is the most effective weapon to kill General Graardor with.
+
+> Using thralls on the Arceuus spellbook results in the highest kills per hour, but Ancients can be
+> easier to use by allowing players to freeze Graardor instead of 5:0 kiting, and increase sustain
+> with Blood Barrage.
+
+and, as a footnote to Zorya's tome in the Magic equipment table: "Due to its fast tick speed,
+Zorya's tome cannot be used effectively when doing the 5:0 kiting method".
+
+### The lap on video (G)
+
+The five attack tiles, in lap order, are the uploader's red markers (region-local): the starting tile
+(56, 54), then (49, 51), (54, 44), (51, 40) and (59, 48). M's markers number the same tiles 1 on the
+starting tile, 2 on (49, 51), what reads as 4 on (51, 40) and 5 on (59, 48), and its description
+calls the fifth ("5f") the tile with the anglerfish. T is ticks since Graardor appears, on the
+client's counter; each input is made during the tick shown and takes effect the next (video).
+
+| T | G | Input |
+|---|---|---|
+| before | Standing on the starting tile; an item already lies on the fifth tile (0:10.0) | |
+| T0 | He appears (2490, 0:10.3) | Attack Graardor (red cross on him, 0:10.6) |
+| T1 | Attack from the starting tile | Walk to the second tile (0:10.9) |
+| T5 | On the second tile | |
+| T6 | Attack from the second tile | Walk to the third tile (0:13.9) |
+| T10 | On the third tile (0:16.3) | |
+| T11 | Attack from the third tile (2501) | Walk to (56, 42) (0:17.04) |
+| T12 | On (56, 42) (2502, 0:17.44) | Walk to (55, 41) (0:17.54) |
+| T13 | On (55, 41) (2503, 0:18.04) | Walk to the fourth tile (0:18.14) |
+| T15 | On the fourth tile (2505, 0:19.7) | |
+| T16 | Attack from the fourth tile (2506) | Take on the dropped item: the menu reads "Take Shark / 2 more options" (red cross, 0:20.08) |
+| T17 to T19 | Runs north-east under Graardor (2507 to 2509); he stays where he is | |
+| T20 | On the fifth tile (2510, 0:22.68) | Attack Graardor (red cross, 0:22.88) |
+| T21 | Attack from the fifth tile (2511) | Walk to (57, 53) (0:23.28) |
+| T24 | On (57, 53) (2514) | Walk to the starting tile (0:25.08) |
+| T25 | On the starting tile | |
+| T26 | Attack from the starting tile: the next lap | |
+
+The video does not show T2 to T4, T7 to T9, T14 or T22 and T23 tick by tick: only where each walk
+goes and when it arrives. Its overlay text, verbatim: "Red-X on item on this tile" (0:20); "Even if
+you make a mistake, the cycle fixes itself (as can be seen here)"; "Orange tiles are mostly optional,
+used to conserve Run Energy."; "But it is required to be on one of these blue tiles 2 ticks after
+having attacked." (2:39 to 2:43, over (55, 40), (55, 41) and (55, 42), which the marker export does
+not hold). The orange tiles are (57, 53), (55, 43) and (55, 42).
+
+### What the simulator does with it
+
+On the engine with the game's item stats, the lessons' setup (the Tumeken's shadow preset on its
+first style, the respawn preset, an anglerfish dropped on the fifth tile before he appears) and
+G's inputs, `src/training/content/bandos/__tests__/fiveZeroProof.test.ts` pins (regression):
+
+- **The lap.** An attack with the Shadow's own spell on T1, T6, T11, T16 and T21 from the five tiles,
+  each reached the tick before. Between them the simulator puts the player on (50, 52) on T4,
+  (53, 45) on T9, (53, 41) on T14 and (57, 46) on T19, ticks the video does not show, and on
+  (57, 53) on T24, as the video does. The tiles repeat every 25 ticks.
+- **The run under him.** The Take in force holds Graardor on one tile from T17 to T19 while the
+  player is under him: the red-X hold of the shared rules, which counts a pending pickup
+  (`src/core/npcCombatMovement.ts`). The attack clicked as the player reaches the fish replaces the
+  Take before it picks the fish up (`SimulationEngine`: inputs, then pickups, then movement), so the
+  fish stays. A floor click onto the fifth tile instead lets him step off, and he attacks on T19.
+- **No attack from him.** Until he dies, alone and with the sergeants arriving on each of their five
+  offsets, he never attacks, and an attack falls every five ticks. Over five laps with the sergeants
+  and an attack that mostly splashes, he never ends a tick in reach of the player outside the hold:
+  the method does not rely on his attacks being put off by hits.
+- **Which inputs it needs.** Two ticks after the third attack the player is on (55, 40), (55, 41)
+  or (55, 42), and any of the three holds the lap: a click straight onto (55, 41) from the third tile
+  reaches it on T13 by itself. Straight from the fifth tile to the starting tile, without (57, 53),
+  holds it too. Each of those alternatives is played in every world above, lap after lap until he
+  dies (two to three laps), with no attack from him and an attack every five ticks. Going straight
+  from the third tile to the fourth leaves Graardor on (51, 42) instead of (53, 42) as the Take is
+  clicked, and he attacks on T17 in six of those seven worlds (alone on seed 16 he is not ready to).
+  On the lessons' seed alone: a Take a tick late lets him attack on T18, a floor click that cancels
+  the Take on T18 on T19, and the walk back clicked a tick late together with the next attack (which
+  replaces it, so the attack is made from (57, 53)) on T27. The fifth attack a tick late leaves the
+  Take in force on the fifth tile, and it picks the fish up.
+
+How long a dropped item stays on the floor in the game is not settled here; the simulator keeps it
+for the whole fight.
 
 ## Killing the sergeants
 

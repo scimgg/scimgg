@@ -242,7 +242,7 @@ interface Run {
 type MarkView = StepMarkView | ObjectMarkView;
 
 function isObjectMark(mark: MarkView): mark is ObjectMarkView {
-  return 'object' in mark;
+  return !('step' in mark);
 }
 
 /** Guided's hold on the current run. */
@@ -1271,25 +1271,24 @@ export class TrainingSession<Frame = unknown> {
   }
 
   /**
-   * The marker of a beat's ground click with an aim, or of its click on a scenery object; null for
-   * any other beat. The tile is the one the click was held for (`BeatInput.aim.mark`, resolved with
-   * the hold on its tell): a tile whose plain click the hold takes. Never searched for a second time
-   * here. An object's marker shows from its tell through the tick the click lands.
+   * The marker of a beat's ground click with an aim, or of its click on a scenery object or Take of a
+   * pile; null for any other beat. The tile is the one the click was held for (`BeatInput.aim.mark`,
+   * resolved with the hold on its tell): a tile whose plain click the hold takes. Never searched for a
+   * second time here. An object's or a pile's marker shows from its tell through the tick the click
+   * lands; a pile's on the tile it lay on on the tell (`BeatInput.pile`).
    */
   private stepMarkOf(beat: Beat | null, generation: number): MarkView | null {
     if (beat === null) return null;
     // The beat's one ground click with an aim, whatever else it holds for beside it.
     const mark = beat.required.find((input) => input.aim !== undefined)?.aim?.mark ?? null;
     if (mark !== null) return { id: `${generation}:${mark.tellTick}`, ...mark, stood: null };
-    // An object click changes the player's path, so it is never held together with an aimed ground click.
-    for (const { input } of beat.required) {
-      if (input.kind === 'action' && input.action.type === 'locInteraction') {
-        return {
-          id: `${generation}:${beat.tick}`,
-          tellTick: beat.tick,
-          readTick: beat.tick + 1,
-          object: input.action.key,
-        };
+    // An object click or a Take changes the player's path, so neither is held with an aimed ground click.
+    const timing = { id: `${generation}:${beat.tick}`, tellTick: beat.tick, readTick: beat.tick + 1 };
+    for (const { input, pile } of beat.required) {
+      if (input.kind !== 'action') continue;
+      if (input.action.type === 'locInteraction') return { ...timing, object: input.action.key };
+      if (input.action.type === 'pickupGroundItem' && pile !== undefined) {
+        return { ...timing, groundItem: { id: input.action.groundItemId, tile: pile.tile } };
       }
     }
     return null;

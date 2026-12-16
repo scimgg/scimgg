@@ -1,6 +1,16 @@
 import { tech } from '../../tech';
 import { bandos } from './binding';
-import { APPEARS_ON, LAP, LAP_COMPARABILITY, lapExample, lapGoal, lapGuidance, RHYTHM_TIP, STOPS } from './doorAltar';
+import {
+  APPEARS_ON,
+  LAP,
+  LAP_COMPARABILITY,
+  lapExample,
+  lapGoal,
+  lapGuidance,
+  RHYTHM_TIP,
+  rowLabels,
+  STOPS,
+} from './doorAltar';
 import { DOOR_ALTAR_EVIDENCE } from './evidence';
 import { LAP_SEEDS } from './seeds';
 
@@ -10,6 +20,8 @@ import { LAP_SEEDS } from './seeds';
  * alone, so nothing but him and the route is in the room.
  */
 const STEPS = [0];
+/** Shoot-Altar and the first A tile. */
+const PLACES = [STOPS[0].tile, LAP[0].to.tile];
 
 export default tech({
   id: 'bandos-run-under',
@@ -20,7 +32,8 @@ export default tech({
   about: 'Shoot as Graardor appears, then click the altar to run under him.',
   evidence: [...DOOR_ALTAR_EVIDENCE],
   situation: bandos.situation({ sergeants: false, ...LAP_SEEDS, throughTick: APPEARS_ON - 4 }),
-  places: [STOPS[0].tile, LAP[0].to.tile],
+  places: PLACES,
+  placeLabels: rowLabels(PLACES),
   tips: [RHYTHM_TIP],
   comparability: LAP_COMPARABILITY,
   guidance: lapGuidance('crossing'),

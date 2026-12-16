@@ -182,7 +182,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 10px;
+  gap: 2px 10px;
   margin-bottom: 4px;
   overflow-wrap: anywhere;
 }
@@ -196,8 +196,13 @@
 .tp-columns[data-compact] .tp-topic + .tp-topic {
   padding-top: 3px;
 }
+/* A method's title, introduction and first step stay together when descriptions expand. */
+.tp-topic-head + .tp-path,
 .tp-columns[data-compact] .tp-path {
-  margin-top: 6px;
+  margin-top: 8px;
+}
+.tp-lesson-head + .tp-topic:has(.tp-path) {
+  margin-top: 8px;
 }
 .tp-columns[data-compact] .tp-topic + .tp-topic:has(.tp-path),
 .tp-columns[data-compact] .tp-topic:has(.tp-path) + .tp-topic {
@@ -216,6 +221,7 @@
 .tp-watch {
   color: var(--color-heading);
   font-family: "RuneScape Bold 12", sans-serif;
+  flex: none;
 }
 .tp-choice {
   display: flex;
@@ -225,7 +231,7 @@
   /* The text keeps the column's edge; the press area and its fill reach into the gutter. */
   width: calc(100% + 2 * var(--tp-row-inset));
   margin-inline: calc(-1 * var(--tp-row-inset));
-  padding: 8px var(--tp-row-inset);
+  padding: 8px calc(var(--tp-row-inset) - 1px);
   border: 1px solid transparent;
   border-radius: var(--modal-radius);
   background: transparent;
@@ -279,10 +285,6 @@
   border-color: var(--color-secondary);
   background-color: color-mix(in srgb, var(--color-secondary) 18%, var(--color-bg-elevated));
 }
-.tp-choice:active,
-.tp-link:active {
-  background: var(--color-surface-inset);
-}
 /* The learning path is drawn as one: numbered places joined by a line, ending at the fight they
    build. Each row paints its own segment as a background image, down the middle of its number.
    Nothing here is positioned: a positioned row inside the scrolling body loses its LCD text. */
@@ -294,17 +296,17 @@
 }
 .tp-choice[data-node] {
   justify-content: flex-start;
-  padding-block: 10px;
+  padding-block: 8px;
   background-image: linear-gradient(var(--color-border), var(--color-border));
   /* Join across both transparent button borders, not just their inner padding boxes. */
   background-origin: border-box;
   background-repeat: no-repeat;
   background-size: 2px 100%;
-  background-position: calc(var(--tp-row-inset) + 12px) 0;
+  background-position: calc(var(--tp-row-inset) + 11px) 0;
 }
 .tp-path > .tp-choice[data-node]:first-child {
   background-size: 2px 50%;
-  background-position: calc(var(--tp-row-inset) + 12px) 100%;
+  background-position: calc(var(--tp-row-inset) + 11px) 100%;
 }
 .tp-choice[data-node="end"],
 .tp-path:not(:has(+ .tp-destination)) > .tp-choice[data-node]:last-of-type {
@@ -386,6 +388,7 @@
   background: var(--color-surface-hover);
 }
 .tp-lesson-head .tp-link {
+  margin-right: -4px;
   text-decoration: underline;
   text-decoration-color: var(--color-primary-structure);
   text-underline-offset: 3px;
@@ -459,6 +462,8 @@
 /* Even when filtering hides the previewed lesson, only its row gets a fill. */
 .tp-shell:has(.tp-choice[data-selected], .tp-preview) .tp-choice[data-primary]:not([data-selected]) {
   border-color: transparent;
+}
+.tp-shell:has(.tp-choice[data-selected], .tp-preview) .tp-choice[data-primary]:not([data-selected], :hover, :active) {
   background-color: transparent;
 }
 .tp-shell[data-presentation="panel"] .tp-columns[data-paired] > section:first-child {
@@ -466,7 +471,7 @@
   border-bottom: 1px solid var(--color-border);
 }
 .tp-shell[data-presentation="panel"] .tp-choice {
-  padding-block: 7px;
+  padding-block: 6px;
 }
 .tp-shell[data-presentation="panel"] .tp-columns > section {
   padding-block: 16px;
@@ -479,6 +484,11 @@
 }
 .tp-choice[data-selected] b {
   color: var(--color-heading);
+}
+/* Press just the ground, keeping the path connector and the selection edge. */
+.tp-shell .tp-choice:active,
+.tp-link:active {
+  background-color: var(--color-surface-inset);
 }
 .tp-notice {
   display: flex;
@@ -506,6 +516,12 @@
 }
 .tp-preview > p {
   margin: 4px 0 10px;
+}
+.tp-preview b {
+  font:
+    16px / 20px "RuneScape Bold 12",
+    sans-serif;
+  color: var(--color-heading);
 }
 .tp-preview-outcome {
   display: block;
@@ -584,7 +600,8 @@
 .tp-library-rail button:hover {
   background: var(--color-surface-hover);
 }
-.tp-library-rail button[aria-pressed="true"] {
+.tp-library-rail button[aria-pressed="true"],
+.tp-library-rail button[aria-pressed="true"]:hover {
   background: var(--primary-dim);
   border-color: var(--color-primary-structure);
   color: var(--color-heading);

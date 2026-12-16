@@ -237,6 +237,21 @@ export function tech(definition: Tech): Tech {
       fail('places', `expected whole tiles, got [${place.join(',')}]`, `places[${index}]`);
     }
   }
+  if (definition.placeLabels !== undefined) {
+    const places = definition.places?.length ?? 0;
+    if (definition.placeLabels.length !== places) {
+      fail(
+        'placeLabels',
+        `expected one label for each of its ${places} places, got ${definition.placeLabels.length}`,
+        'placeLabels',
+      );
+    }
+    for (const [index, label] of definition.placeLabels.entries()) {
+      if (label.trim() === '' || label.includes('\n')) {
+        fail('placeLabels', `expected a one-line label, got ${JSON.stringify(label)}`, `placeLabels[${index}]`);
+      }
+    }
+  }
   for (const [index, tip] of (definition.tips ?? []).entries()) {
     const problem = tipTextProblem(tip.text);
     if (problem !== null) fail('tips', `${problem}: "${tip.text}"`, `tips[${index}].text`);
