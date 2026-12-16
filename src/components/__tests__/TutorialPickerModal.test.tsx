@@ -158,17 +158,23 @@ describe('paused Training chooser', () => {
     click('Start tour');
     expect(props.onStart).toHaveBeenCalledExactlyOnceWith('plugins');
   });
-  // With one trained fight it is the suggestion; with several, the fight is the player's choice.
+  // With one trained fight it is the suggestion; with several, the fight is the player's choice. Each
+  // case gets its own catalog, so both stay covered whichever fights ship lessons.
   it('suggests a sole fight after Getting started, but a running tour still comes first', () => {
     saveTutorialProgress('main', { lastStep: 0, completed: true });
-    const { unmount } = show({ currentSceneKind: 'lobby' });
-    const fights = trainingFights();
-    if (fights.length === 1) expect(primary()).toHaveTextContent(fights[0].title);
-    else expect(primary()).toBeNull();
+    const sole = trainingFights().slice(0, 1);
+    const { unmount } = show({ currentSceneKind: 'lobby', fights: sole });
+    expect(primary()).toHaveTextContent(sole[0].title);
     expect(screen.getByRole('button', { name: /^Getting started/ })).toBeEnabled();
     unmount();
-    show({ currentSceneKind: 'lobby', runningTourId: 'plugins' });
+    show({ currentSceneKind: 'lobby', fights: sole, runningTourId: 'plugins' });
     expect(primary()).toHaveTextContent('Resume tour');
+  });
+  it('suggests no fight after Getting started when several have lessons', () => {
+    saveTutorialProgress('main', { lastStep: 0, completed: true });
+    show({ currentSceneKind: 'lobby', fights: stressFights(12) });
+    expect(primary()).toBeNull();
+    expect(screen.getByRole('button', { name: /^Getting started/ })).toBeEnabled();
   });
   it('confirms the centred Watch before replacing a tour, even on a wide screen', () => {
     const { props } = show({ dock: { right: 0 }, runningTourId: 'main' });
