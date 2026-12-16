@@ -106,8 +106,9 @@ function guided(overrides: Partial<TrainingSessionView>): TrainingSessionView {
 function mount(view: TrainingSessionView) {
   const c = controls();
   const onLessons = vi.fn();
-  const result = render(<TrainingStrip onLessons={onLessons} view={view} controls={c} />);
-  return { c, onLessons, ...result };
+  const destinations = { fightName: 'The Warden', returnLabel: 'Return home', onReturn: vi.fn() };
+  const result = render(<TrainingStrip onLessons={onLessons} view={view} controls={c} destinations={destinations} />);
+  return { c, onLessons, destinations, ...result };
 }
 
 const strip = () => screen.getByRole('region', { name: /^Training:/ });
@@ -596,6 +597,48 @@ describe('Practice console', () => {
       ...extras,
     });
   }
+  it('offers the fight only on the latest resting attempt, alongside review, and exits through the session', () => {
+    const latest = { ...miss, id: 2, unit: 2 };
+    const { c, destinations } = mount(run([miss, latest], { phase: 'verdict', awaitsRestart: true }));
+    click('Results, miss');
+    expect(screen.getByRole('button', { name: 'Review miss' })).toBeVisible();
+    for (const name of ['Fight The Warden', 'Return home']) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('tabindex', '-1');
+    }
+    click('Earlier');
+    expect(screen.queryByRole('button', { name: /Fight The Warden|Return home/ })).toBeNull();
+    click('Latest');
+    click('Fight The Warden');
+    expect(c.exit).toHaveBeenCalledOnce();
+    expect(c.restart).not.toHaveBeenCalled();
+    expect(destinations.onReturn).not.toHaveBeenCalled();
+  });
+  it('lets a finished Guided run return directly without starting a fight', () => {
+    const ending = 'The fight is over.';
+    const receipt = { ...miss, mode: 'guided' as const, unit: null, outcome: null, reason: null, ending };
+    const { c, destinations } = mount(run([receipt], { mode: 'guided', awaitsRestart: true, ending }));
+    click('Phase ended, open results');
+    expect(screen.getByRole('button', { name: 'Fight The Warden' })).toBeVisible();
+    click('Return home');
+    expect(destinations.onReturn).toHaveBeenCalledOnce();
+    expect(c.exit).not.toHaveBeenCalled();
+  });
+  it('keeps exits off cycles, repeating verdicts and the previous attempt while playing', () => {
+    const cycle = { ...miss, sectionId: 'loop', cycle: 1 };
+    const { c, destinations, rerender } = mount(
+      run([cycle], { stats: { unit: 'cycle', attempts: 1, cleanPasses: 0 } }),
+    );
+    click('Results, miss');
+    const exits = () => screen.queryByRole('button', { name: /Fight The Warden|Return home/ });
+    expect(exits()).toBeNull();
+    click('Close results');
+    const props = { controls: c, destinations, onLessons: vi.fn() };
+    rerender(<TrainingStrip {...props} view={run([miss], { phase: 'verdict', verdictWaitMs: 2000 })} />);
+    click('Results, miss');
+    expect(exits()).toBeNull();
+    rerender(<TrainingStrip {...props} view={run([miss])} />);
+    expect(exits()).toBeNull();
+  });
   it('reviews the displayed miss, never a different slip or an old receipt after re-arm', () => {
     const missed = {
       sectionId: 'loop',

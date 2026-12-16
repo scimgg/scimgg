@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { trainingDestinations } from '../../components/trainingCourses';
 import { TECHS } from '../../training/catalog';
 import { type TrainingControls, TrainingStrip } from '../../training/components/TrainingStrip';
 import type { HelpToggle } from '../../training/help';
@@ -138,7 +139,7 @@ export function TrainingStripPreview({ fixture, ticks }: { fixture: TrainingStri
       step: record('step'),
       seek: record('seek'),
       replay: record('replay'),
-      exit: record('exit'),
+      exit: () => record('exit')(),
       setHelp: (toggle: HelpToggle, on: boolean) => {
         record('setHelp')(toggle, on);
         setView((current) =>
@@ -179,6 +180,9 @@ export function TrainingStripPreview({ fixture, ticks }: { fixture: TrainingStri
       <TrainingStrip
         view={view}
         controls={controls}
+        destinations={trainingDestinations(window.uiHarness?.getEncounterKind(), () => {
+          window.__trainingStripCalls = [...(window.__trainingStripCalls ?? []), 'returnToLobby()'];
+        })}
         offersFor={(receipt) => practiceOffers(receipt, TECHS)}
         onWatchLesson={(id) => {
           window.__trainingStripCalls = [...(window.__trainingStripCalls ?? []), `watchLesson(${JSON.stringify(id)})`];

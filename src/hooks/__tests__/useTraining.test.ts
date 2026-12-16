@@ -1010,6 +1010,25 @@ describe("Solo on the player's own clock (auto-advance off)", () => {
     expect(engine.currentTick).toBe(tick + 1);
   });
 
+  it.each(['fight', 'lobby'])('leaves a finished Drill for the %s without a training restart', async (destination) => {
+    const { result, engine, rerender } = renderManual();
+    act(() => result.current.training.startTech(shortFight.id, 'drill'));
+    await settle();
+    for (let n = 0; n < 10 && !result.current.training.view?.awaitsRestart; n++) click(result, engine);
+    expect(result.current.training.view?.awaitsRestart).toBe(true);
+    const finishedTick = engine.currentTick;
+    if (destination === 'fight') {
+      act(() => result.current.training.controls!.exit());
+      expect(engine.currentTick).toBe(0);
+      expect(engine.getRunConfig().bootstrap?.mechanicsConfig).toMatchObject(PLAYER_MECHANICS);
+    } else {
+      rerender({ ...props, settled: 'lobby' });
+      expect(engine.currentTick).toBe(finishedTick);
+    }
+    expect(result.current.training.active).toBe(false);
+    expect(engine.isTutorialPaused()).toBe(false);
+  });
+
   it('shows the pause overhead at the decision but not when the same Guided fight rests at its end', async () => {
     const { result, engine } = renderManual();
     act(() => result.current.training.startTech(shortFight.id, 'guided'));

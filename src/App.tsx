@@ -52,7 +52,11 @@ import { HotkeyCustomizationProvider } from './components/TouchControls';
 import { TransitionOverlay } from './components/TransitionOverlay';
 import { TRAINING_PANEL_WIDTH_PX, TutorialPickerModal } from './components/TutorialPickerModal';
 import { resolveTerminalDialog } from './components/terminalDialog';
-import { hasTrainingForEncounter, trainingCourseForEncounterKind } from './components/trainingCourses';
+import {
+  hasTrainingForEncounter,
+  trainingCourseForEncounterKind,
+  trainingDestinations,
+} from './components/trainingCourses';
 import { HoverHintButton } from './components/ui/HoverHintControl';
 import { isMobileUi, useMobileUiRoot } from './components/ui/mobileSheet';
 import { VictoryModal } from './components/VictoryModal';
@@ -3458,6 +3462,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                     <TrainingStrip
                       view={training.view}
                       controls={training.controls}
+                      destinations={trainingDestinations(runningEncounterKind, handleReturnToLobby)}
                       onLessons={handleOpenTutorialPicker}
                       offersFor={training.offersFor}
                       onWatchLesson={(id) => training.startTech(id, 'watch')}

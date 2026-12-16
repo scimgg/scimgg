@@ -72,6 +72,12 @@ export function trainingCourseForEncounterKind(kind: string | null | undefined) 
   return kind ? trainingFights().find((f) => f.id === baseEncounterKind(kind)) : undefined;
 }
 
+/** Name the fight as the chooser does. The app owns navigation out of the encounter. */
+export function trainingDestinations(kind: string | null | undefined, onReturn: () => void) {
+  const course = trainingCourseForEncounterKind(kind);
+  return course && { fightName: course.title, returnLabel: 'Return to Lobby', onReturn };
+}
+
 /**
  * Whether an encounter offers training: a Tech for exactly this kind. A contract stays distinct:
  * the base fight's lessons do not teach a selected contract. An unlisted encounter has no course, so

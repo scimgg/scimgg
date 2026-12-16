@@ -49,6 +49,7 @@ export interface TrainingStripProps {
   authorTools?: boolean;
   offersFor?: (receipt: ResultReceipt) => readonly PracticeOffer[];
   onWatchLesson?: (id: string) => void;
+  destinations?: { fightName: string; returnLabel: string; onReturn: () => void };
 }
 
 const MODE_HINTS = {
@@ -123,7 +124,15 @@ function HoldSteps({
 export function TrainingStrip(props: TrainingStripProps) {
   return <Console key={props.view.techId} {...props} />;
 }
-function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLesson }: TrainingStripProps) {
+function Console({
+  view,
+  controls,
+  onLessons,
+  authorTools,
+  offersFor,
+  onWatchLesson,
+  destinations,
+}: TrainingStripProps) {
   const mobile = useMobileLayout();
   const ref = useRef<HTMLElement>(null);
   useCueDock(ref, mobile);
@@ -311,6 +320,7 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
             close={closePage}
             offers={offersFor?.(reader)}
             onWatchLesson={onWatchLesson}
+            destinations={destinations}
           />
         ) : aidsOpen ? (
           <div className="ts-options" role="dialog" aria-label="Visual aids">

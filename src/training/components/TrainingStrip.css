@@ -264,6 +264,16 @@
   overscroll-behavior: contain;
   min-height: 0;
 }
+.ts-result-exits {
+  flex: none;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  padding-inline: 4px;
+}
+.ts-result-exits .ts-btn {
+  padding-inline: 8px;
+  overflow-wrap: anywhere;
+}
 .ts-page-head.ts-result-head {
   justify-content: start;
   gap: 5px;
@@ -292,6 +302,14 @@
   border-top: 1px solid var(--color-border);
   margin-top: 3px;
   padding-top: 3px;
+}
+/* Keep a short report and its Details key above the touch-sized exits. */
+.training-strip[data-layout="mobile"] .ts-results:has(.ts-result-exits) .ts-receipt-facts {
+  margin-top: 2px;
+  padding: 2px 0;
+}
+.training-strip[data-layout="mobile"] .ts-results:has(.ts-result-exits) [data-kind="measure"] {
+  margin-top: 0;
 }
 .ts-receipt-facts strong {
   font:
