@@ -5,16 +5,32 @@ import { encounterDefaultCamera } from '../../../../encounters/presentationModul
 import { GRAARDOR_NPC_ID, GRAARDOR_SIZE } from '../../../../npcs/bandos/constants';
 import { DUKE_NPC_ID } from '../../../../npcs/duke/duke';
 import { LEVIATHAN_NPC_ID } from '../../../../npcs/leviathan/leviathan';
+import {
+  OLM_HEAD_NPC_ID,
+  OLM_LEFT_CLAW_ACTIVE_LOC_ID,
+  OLM_RIGHT_CLAW_ACTIVE_LOC_ID,
+} from '../../../../npcs/olm/constants';
 import { VARDORVIS_NPC_ID } from '../../../../npcs/vardorvis/vardorvis';
 import { ZULRAH_RANGED_NPC_ID } from '../../../../npcs/zulrah/constants';
+import type { LocType } from '../../../../rs/config/loctype/LocType';
+import type { LocTypeLoader } from '../../../../rs/config/loctype/LocTypeLoader';
+import { ArchiveLocTypeLoader } from '../../../../rs/config/loctype/LocTypeLoader';
+import type { NpcType } from '../../../../rs/config/npctype/NpcType';
 import { ArchiveNpcTypeLoader } from '../../../../rs/config/npctype/NpcTypeLoader';
+import type { ModelLoader } from '../../../../rs/model/ModelLoader';
 import { IndexModelLoader } from '../../../../rs/model/ModelLoader';
 import { NpcModelLoader, YAMA_NPC_ID } from '../../../../rs/model/NpcModelLoader';
 import { openRealCache, REAL_CACHE_TEST_TIMEOUT_MS, skipWithoutRealCache } from '../../../../test/helpers/real-cache';
 import { AnimationSystem } from '../../../backends/picogl/AnimationSystem';
+import { type LocFigureModelLoaders, locFigureModelLoader } from '../../../npc/locFigureModelLoader';
 import { NpcInstanceManager, PRIMARY_NPC_ACTOR_ID } from '../../../npc/NpcInstanceManager';
 import { createProjection3D } from '../../../projections/Projection3D';
-import { LOBBY_BOSS_SNAPSHOTS, lobbyNpcRenderId, syncLobbyNpcInstances } from '../lobbyAnimations';
+import {
+  LOBBY_BOSS_SNAPSHOTS,
+  loadLobbyBossNpcTypes,
+  lobbyNpcRenderId,
+  syncLobbyNpcInstances,
+} from '../lobbyAnimations';
 import { applyLobbyBossTransforms, type LobbyNpcInstanceManagerLike } from '../lobbyBossModels';
 import { ARENA_CENTER_X, ARENA_CENTER_Y, LOBBY_DISPLAY_SIZE } from '../lobbyConstants';
 
@@ -159,14 +175,15 @@ describe('applyLobbyBossTransforms', () => {
     expect(matrix[13]).toBeCloseTo(footprintCenter(zuk).y, 4);
   });
 
-  it('centers each boss by its base, rotated through its own facing and scale', () => {
+  it('centers each boss by its base, with its own facing and scale', () => {
     const naturalSizes: Record<number, number> = {};
     const meshes: Record<string, ReturnType<typeof meshFigure>> = {};
-    // West to east; Zuk's base sits far forward of its origin.
+    // The gallery west to east; Zuk's base sits far forward of its origin.
     const bases = [
       { baseX: 12, baseZ: -35 },
       { baseX: 31, baseZ: -64 },
       { baseX: -9, baseZ: 23 },
+      { baseX: 4, baseZ: 95 },
       { baseX: -15, baseZ: 57 },
       { baseX: 0, baseZ: 172 },
       { baseX: 7, baseZ: 16 },
@@ -174,7 +191,7 @@ describe('applyLobbyBossTransforms', () => {
       { baseX: -22, baseZ: -40 },
     ];
     expect(bases).toHaveLength(LOBBY_BOSS_NPCS.length);
-    // Zuk, Duke and the Leviathan are size 7, Graardor size 4, Vardorvis size 2, the rest size 5.
+    // Zuk, Duke and the Leviathan are size 7, Graardor size 4, Vardorvis size 2, the rest (the Olm head NPC too) size 5.
     const sizes: Record<number, number> = {
       [ZUK_NPC_ID]: 7,
       [DUKE_NPC_ID]: 7,
@@ -217,6 +234,93 @@ describe('applyLobbyBossTransforms', () => {
     applyLobbyBossTransforms(manager, new Map(), footprintCache);
 
     expect(Array.from(matrixFor(matrices, zuk))).toEqual(anchored);
+  });
+});
+
+describe('a LOC-figure statue', () => {
+  // Shaped like cache 2772: the Great Olm's head NPC shows only a clickbox model, and his active head LOC
+  // holds his body (32523) and the cave wall around it (32522).
+  const headNpc = {
+    id: OLM_HEAD_NPC_ID,
+    name: 'Great Olm',
+    size: 5,
+    modelIds: [32709],
+    idleSeqId: -1,
+    widthScale: 128,
+    heightScale: 128,
+    actions: [null, 'Attack', null, null, null],
+  } as unknown as NpcType;
+  const headLoc = {
+    models: [[32523, 32522]],
+    modelSizeX: 128,
+    modelSizeHeight: 128,
+    modelSizeY: 128,
+    isRotated: false,
+    ambient: 0,
+    contrast: 0,
+  } as unknown as LocType;
+
+  function loaders(locType: LocType = headLoc) {
+    const requestedModels: number[] = [];
+    const npcModels = { loadNpcType: () => headNpc } as unknown as NpcModelLoader;
+    const locTypes = {
+      load: (id: number) => {
+        if (id === OLM_LEFT_CLAW_ACTIVE_LOC_ID) return { ...headLoc, models: [[32526, 32525]] };
+        if (id === OLM_RIGHT_CLAW_ACTIVE_LOC_ID) return { ...headLoc, models: [[32516, 32517]] };
+        return locType;
+      },
+    } as unknown as LocTypeLoader;
+    const models: ModelLoader = {
+      getModel: (id) => {
+        requestedModels.push(id);
+        return undefined;
+      },
+    };
+    return { loaders: { npcModels, locTypes, models } satisfies LocFigureModelLoaders, requestedModels };
+  }
+
+  it('loads the Great Olm as one head NPC with the rock, both claws and the left idle', async () => {
+    const { loaders: sources, requestedModels } = loaders();
+    const loaded = new Map<number, NpcModelLoader>();
+    await loadLobbyBossNpcTypes(
+      {
+        loadNpcType: async (npcTypeId, npcModelLoader) => {
+          loaded.set(npcTypeId, npcModelLoader);
+        },
+      },
+      sources,
+    );
+
+    // Every other statue loads its own NPC's model.
+    for (const boss of LOBBY_BOSS_NPCS.filter((statue) => !statue.locFigure)) {
+      expect(loaded.get(boss.npcTypeId), boss.actorId).toBe(sources.npcModels);
+    }
+    const olm = loaded.get(OLM_HEAD_NPC_ID);
+    expect(olm).toBeInstanceOf(NpcModelLoader);
+    // The NPC keeps its name, size and menu; its model and idle are the figure's.
+    expect(olm?.loadNpcType(OLM_HEAD_NPC_ID)).toMatchObject({
+      name: 'Great Olm',
+      size: 5,
+      actions: [null, 'Attack', null, null, null],
+      modelIds: [32523, 32522, 32526, 32516],
+      idleSeqId: 7337,
+    });
+    olm?.loadNpcModelData(OLM_HEAD_NPC_ID);
+    expect(requestedModels).toEqual([32523, 32522, 32526, 32516]);
+  });
+
+  it('refuses a mirrored, resized or incomplete LOC rather than drawing the wrong figure', () => {
+    const figure = bossOfType(OLM_HEAD_NPC_ID).locFigure!;
+    for (const locType of [
+      { ...headLoc, isRotated: true },
+      { ...headLoc, modelSizeHeight: 160 },
+    ]) {
+      expect(() => locFigureModelLoader(OLM_HEAD_NPC_ID, figure, loaders(locType as LocType).loaders)).toThrow(
+        /mirrored or resized/,
+      );
+    }
+    const incomplete = { ...headLoc, models: [[32523]] } as LocType;
+    expect(() => locFigureModelLoader(OLM_HEAD_NPC_ID, figure, loaders(incomplete).loaders)).toThrow(/body and wall/);
   });
 });
 
@@ -264,10 +368,9 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
 
   beforeAll(async () => {
     const { cache, info } = await openRealCache([0, 1, 2, 7, 22], 'pinned');
-    const loader = new NpcModelLoader(
-      new ArchiveNpcTypeLoader(info, cache.getIndex(2).getArchive(9)),
-      new IndexModelLoader(cache.getIndex(7)),
-    );
+    const models = new IndexModelLoader(cache.getIndex(7));
+    const npcModels = new NpcModelLoader(new ArchiveNpcTypeLoader(info, cache.getIndex(2).getArchive(9)), models);
+    const locTypes = new ArchiveLocTypeLoader(info, cache.getIndex(2).getArchive(6));
     const animation = new AnimationSystem();
     animation.initialize(
       info,
@@ -277,7 +380,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
       cache.getIndex(22),
     );
     const manager = new NpcInstanceManager();
-    for (const boss of LOBBY_BOSS_NPCS) await manager.loadNpcType(boss.npcTypeId, loader, animation);
+    await loadLobbyBossNpcTypes(manager, { npcModels, locTypes, models }, animation);
     syncLobbyNpcInstances(manager, LOBBY_BOSS_SNAPSHOTS, false);
     const footprints = new Map();
     manager.updateAnimations(20, 1, []);
@@ -315,12 +418,18 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
   const floorOutline = (pose: Pose, npcTypeId: number) =>
     convexHull((pose.get(npcTypeId) ?? []).map(([x, y]) => [x, y] as const));
 
-  /** Statue type ids west to east, by bearing from the lobby center. */
+  /** The gallery's statue type ids west to east, by bearing from the lobby center. */
   const bearing = (boss: (typeof LOBBY_BOSS_NPCS)[number]) => {
     const center = footprintCenter(boss);
     return Math.atan2(center.y - ARENA_CENTER_Y, center.x - ARENA_CENTER_X);
   };
   const westToEast = [...LOBBY_BOSS_NPCS].sort((a, b) => bearing(b) - bearing(a)).map((boss) => boss.npcTypeId);
+  // Check each adjoining pair and, as before, the assembled Olm against every other statue.
+  const neighbors = westToEast.flatMap((a, i) =>
+    westToEast
+      .slice(i + 1)
+      .flatMap((b, j) => (j === 0 || a === OLM_HEAD_NPC_ID || b === OLM_HEAD_NPC_ID ? [[a, b] as const] : [])),
+  );
 
   it('stands every statue on the floor by the geometry the game shows, at heights near each other', () => {
     const report = LOBBY_BOSS_NPCS.map((boss) => {
@@ -340,20 +449,43 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
       expect(tallest, String(npcTypeId)).toBeGreaterThan(2);
       expect(tallest, String(npcTypeId)).toBeLessThan(3.9);
     }
-    // The Leviathan's and Graardor's display sizes set them about as tall as Zuk and Zulrah.
+    // The Leviathan's, Graardor's and the Great Olm's display sizes set them about as tall as Zuk and Zulrah.
     const tallestOf = (npcTypeId: number) => report.find((entry) => entry.npcTypeId === npcTypeId)?.tallest ?? 0;
-    for (const npcTypeId of [LEVIATHAN_NPC_ID, GRAARDOR_NPC_ID]) {
+    for (const npcTypeId of [LEVIATHAN_NPC_ID, GRAARDOR_NPC_ID, OLM_HEAD_NPC_ID]) {
       expect(Math.abs(tallestOf(npcTypeId) - tallestOf(ZUK_NPC_ID)), String(npcTypeId)).toBeLessThan(0.3);
       expect(Math.abs(tallestOf(npcTypeId) - tallestOf(ZULRAH_RANGED_NPC_ID)), String(npcTypeId)).toBeLessThan(0.3);
     }
   });
 
-  it('stands every statue more than a tile clear of its neighbors on the floor', () => {
+  it('stands every statue, including Olm and both claws, more than a tile clear of its neighbors', () => {
     for (const pose of poses) {
-      for (let i = 1; i < westToEast.length; i++) {
-        const gap = outlineGap(floorOutline(pose, westToEast[i - 1]), floorOutline(pose, westToEast[i]));
-        expect(gap, `${westToEast[i - 1]} to ${westToEast[i]}`).toBeGreaterThan(1);
+      for (const [a, b] of neighbors) {
+        expect(outlineGap(floorOutline(pose, a), floorOutline(pose, b)), `${a} to ${b}`).toBeGreaterThan(1);
       }
+    }
+  });
+
+  it('keeps the Great Olm neck and rock above the translucent glass throughout the idle', () => {
+    for (const pose of poses) {
+      // Unlike the height check, include the underground vertices. The unused geometry collapses
+      // to a single point; any extended ring here would show through the glass below the rock.
+      const buried = pose.get(OLM_HEAD_NPC_ID)!.filter(([, , z]) => z < -0.01);
+      expect(new Set(buried.map((point) => point.join(','))).size).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("includes both outstretched hands in Olm's posed clickbox and fits the base inside one blocker", () => {
+    const olm = bossOfType(OLM_HEAD_NPC_ID);
+    const center = footprintCenter(olm);
+    const angle = (olm.facingAngle / 2048) * 2 * Math.PI;
+    for (const pose of poses) {
+      const base = pose.get(OLM_HEAD_NPC_ID)!.filter(([, , height]) => height >= 0 && height < 0.8);
+      const offsets = base.map(([x, y]) => [x - center.x, y - center.y]);
+      expect(Math.max(...offsets.map(([x, y]) => Math.hypot(x, y)))).toBeLessThan(2.3);
+      // The rock spans 1.4 tiles either side. Only the posed claws reach beyond its edges.
+      const across = offsets.map(([x, y]) => x * Math.cos(angle) - y * Math.sin(angle));
+      expect(Math.min(...across)).toBeLessThan(-1.5);
+      expect(Math.max(...across)).toBeGreaterThan(1.5);
     }
   });
 
@@ -362,7 +494,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
     { width: 1024, height: 768 },
     { width: 512, height: 334 },
   ])('keeps every statue clear of the screen edges and its neighbors in the default camera at $width x $height', (viewport) => {
-    const camera = encounterDefaultCamera('lobby');
+    const camera = encounterDefaultCamera('lobby', {}, undefined, viewport);
     const [startX, startY] = new LobbyEncounter().getDefaultPlayerStart();
     const projection = createProjection3D(
       { ...viewport, dpr: 1 },
@@ -379,7 +511,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
     // Every idle pose keeps 2% of the view between it and each edge, rather than touching it.
     const clearance = { x: 0.02 * viewport.width, y: 0.02 * viewport.height };
     for (const pose of poses) {
-      for (const npcTypeId of westToEast) {
+      for (const { npcTypeId } of LOBBY_BOSS_NPCS) {
         const outline = screenOutline(pose, npcTypeId);
         const xs = outline.map(([x]) => x);
         const ys = outline.map(([, y]) => y);
@@ -389,9 +521,8 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
         expect(Math.max(...ys), String(npcTypeId)).toBeLessThan(viewport.height - clearance.y);
       }
       // Neighboring clickboxes do not overlap on screen, so a click picks one statue.
-      for (let i = 1; i < westToEast.length; i++) {
-        const gap = outlineGap(screenOutline(pose, westToEast[i - 1]), screenOutline(pose, westToEast[i]));
-        expect(gap, `${westToEast[i - 1]} to ${westToEast[i]}`).toBeGreaterThan(0);
+      for (const [a, b] of neighbors) {
+        expect(outlineGap(screenOutline(pose, a), screenOutline(pose, b)), `${a} to ${b}`).toBeGreaterThan(0);
       }
     }
   });

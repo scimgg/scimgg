@@ -77,7 +77,7 @@ function columnPieces(columns: ReturnType<typeof buildFallenColumnsMesh>) {
       const center = anchor.map((p, a) => p + axis[a] * along);
       return { vertex, along, center, radius: Math.hypot(...vertex.map((v, a) => v - center[a])) };
     });
-    return { speed, near: distance < 20, orbits };
+    return { speed, near: distance < LOBBY_FLOOR_RADIUS + 4, orbits };
   });
 }
 
@@ -200,7 +200,7 @@ it('scatters stable, solid fragments from the rear panes to the gallery without 
   expect(regions.size).toBe(8);
 });
 
-it.each([7, 8])('casts one backlight per station and grounds all %i statues independently', (count) => {
+it.each([7, 8, 9])('casts one backlight per station and grounds all %i statues independently', (count) => {
   const centers = lobbyGalleryLayout(count).stations.map(({ position, facingAngle }) => ({
     x: position[0] + LOBBY_STATUE_SIZE / 2,
     y: position[1] + LOBBY_STATUE_SIZE / 2,

@@ -251,6 +251,24 @@ describe('Grid', () => {
     expect(viewportProps.current?.ghostActor).toBe(ghostActor);
   });
 
+  it('frames the lobby from the measured scene on entry without resetting the camera when the scene narrows', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(720);
+    const props = { ...gridProps, rendererType: 'webgl' as const, simulationState: { ...mockState, currentTick: 0 } };
+    const { rerender } = render(<Grid {...props} encounterKind="lobby" />);
+    const projection = viewportProps.current?.projection3D;
+    if (!projection) throw new Error('Expected the 3D viewport props');
+    const zoom = (width: number) => encounterDefaultCamera('lobby', {}, undefined, { width, height: 720 }).zoom;
+    expect(projection.getCameraState().fovScale).toBe(zoom(1280));
+    projection.updateCamera({ yaw: 77, fovScale: 300 });
+    const narrow = { ...props, viewportInsets: { left: 320, top: 0, right: 0, bottom: 0 } };
+    rerender(<Grid {...narrow} encounterKind="lobby" />);
+    expect(projection.getCameraState()).toMatchObject({ yaw: 77, fovScale: 300 });
+    rerender(<Grid {...narrow} encounterKind="inferno" />);
+    rerender(<Grid {...narrow} encounterKind="lobby" />);
+    expect(projection.getCameraState().fovScale).toBe(zoom(960));
+  });
+
   it('keeps the player’s camera over restarts, and opens a restart onto a different opening view on that view', () => {
     const inferno = { ...gridProps, rendererType: 'webgl' as const, encounterKind: 'inferno' };
     const at = (currentTick: number, infernoStartWave: string): SimulationState => ({

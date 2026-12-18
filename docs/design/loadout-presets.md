@@ -62,7 +62,9 @@ bonus check. The Colosseum's `Max (Shadow)` is one.
 ## What goes in a preset
 
 - **Wear the main style for the fight.** If the fight is melee (Sol Heredit), the melee weapon and
-  armour are worn when the preset loads.
+  armour are worn when the preset loads. A fight that opens on a Defence-reducing special may
+  hold that weapon instead: the Great Olm sets load in melee armor with their Elder maul or BGS,
+  and carry the main melee weapon (with its defender, if it takes one) as a switch.
 - **Carry the whole run inventory.** Include every switch and supply the tier actually brings (the
   wiki's full inventory for that setup), not a trimmed subset. Gear moved off the body to make
   room for the worn style goes into the inventory.
@@ -130,7 +132,7 @@ that checks:
 
 - every item and supply resolves in the catalog;
 - the inventory fits in 28 slots;
-- the main weapon is worn;
+- the main weapon (or, for an opening special, the special weapon) is worn;
 - each threat in the fight has an answer in the inventory;
 - the layout rules above, such as utilities in the bottom-right (for wiki sets; community replicas
   are pinned to their screenshot, and maintainer setups to their export, instead).

@@ -2134,7 +2134,12 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
   const webglRenderer = useMemo(() => createPicoGLRenderer(), []);
   const canvas2DRenderer = useMemo(() => createCanvas2DRenderer(), []);
-  const defaultCamera = encounterDefaultCamera(encounterKind, simulationState.mechanicsConfig);
+  const defaultCamera = encounterDefaultCamera(
+    encounterKind,
+    simulationState.mechanicsConfig,
+    simulationState.encounter,
+    visibleSceneRect,
+  );
   const sceneBuilderLifecycleKey = getSceneBuilderLifecycleKey(encounterKind, sceneLoadId);
   const sceneBuilder = useMemo(() => {
     const builderEncounterKind = sceneBuilderLifecycleKey.slice(
@@ -2218,13 +2223,23 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
   const previousEncounterKindRef = useRef(encounterKind);
   const openingCameraRef = useRef(defaultCamera);
+  const openingViewportRef = useRef<typeof visibleSceneRect | null>(null);
   // Present only while the live engine is one adopted from a replay (Take Over), which its next
   // fresh run replaces (GridProviders).
   const restoredBoundary = simulationContext?.restoredPresentation !== undefined;
   useEffect(() => {
-    // The run's setup is the new encounter's here: the kind and mechanics arrive in one snapshot.
-    const cam = encounterDefaultCamera(encounterKind, simulationState.mechanicsConfig);
+    // The run's setup is the new encounter's here: the kind, mechanics and encounter state arrive in one
+    // snapshot (the state carries what the run drew, such as Olm's Random wall).
     const kindChanged = previousEncounterKindRef.current !== encounterKind;
+    // The first measured scene replaces the window-size estimate. Freeze it on entry: resizing
+    // the frame or opening a sidebar isn't a new camera setup, even while still on tick zero.
+    if (viewportMeasured && (kindChanged || !openingViewportRef.current)) openingViewportRef.current = visibleSceneRect;
+    const cam = encounterDefaultCamera(
+      encounterKind,
+      simulationState.mechanicsConfig,
+      simulationState.encounter,
+      openingViewportRef.current ?? visibleSceneRect,
+    );
     // Within one encounter the player's camera carries over restarts, unless the new run opens on a
     // different view (a restart into or out of the Inferno's wave 1 or 69). Only an unstarted live run
     // counts: a setting changed mid-fight applies from the next attempt, and a replay owns its view.
@@ -2260,7 +2275,10 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     encounterKind,
     replaying,
     restoredBoundary,
+    viewportMeasured,
+    visibleSceneRect,
     simulationState.currentTick,
+    simulationState.encounter,
     simulationState.mechanicsConfig,
     simulationState.playerPosition,
   ]);

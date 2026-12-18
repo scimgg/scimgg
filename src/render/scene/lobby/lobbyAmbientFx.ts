@@ -103,13 +103,13 @@ export function buildAmbientHaze(baseZ: number): EmbeddedMeshCommand {
   // stretches of open sky between them instead of wrapping a horizon.
   // East, north, height, horizontal and vertical reach, rise across a half-width, strength.
   const banks = [
-    [-33, 62, 5, 49, 22, 13, 1],
-    [18, 70, -9, 46, 19, 6, 0.7],
-    [65, 26, 10, 42, 24, -8, 0.56],
-    [58, -42, -8, 50, 26, 14, 0.86],
-    [14, -72, 18, 38, 18, -12, 0.44],
-    [-44, -57, -6, 54, 23, -15, 0.84],
-    [-72, 12, 9, 43, 25, 11, 0.62],
+    [-36, 68, 5, 49, 22, 13, 1],
+    [20, 76, -9, 46, 19, 6, 0.7],
+    [71, 29, 10, 42, 24, -8, 0.56],
+    [63, -46, -8, 50, 26, 14, 0.86],
+    [15, -78, 18, 38, 18, -12, 0.44],
+    [-48, -62, -6, 54, 23, -15, 0.84],
+    [-78, 13, 9, 43, 25, 11, 0.62],
   ];
   const color = packHsl(0, 128, 48);
   const steps = 12;

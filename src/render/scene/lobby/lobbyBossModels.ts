@@ -46,7 +46,7 @@ const FOOTPRINT_SLAB_FRACTION = 0.15;
 
 /** Where an instance's drawn geometry meets the floor, in OSRS model units. */
 interface PosedFootprint {
-  /** Mean position of the base geometry (`x` = east/west, `z` = north/south). */
+  /** Center of the base geometry (`x` = east/west, `z` = north/south). */
   centerX: number;
   centerZ: number;
   /** Lowest point. OSRS model space is `-Y = up`, so positive means below the origin plane. */
@@ -61,6 +61,7 @@ interface PosedFootprint {
 function measurePosedFootprint(
   commands: LobbyMeshCommand[] | null | undefined,
   hiddenBelowY = Infinity,
+  centerByBounds = false,
 ): PosedFootprint | null {
   if (!commands || commands.length === 0) return null;
 
@@ -82,17 +83,31 @@ function measurePosedFootprint(
   let sumX = 0;
   let sumZ = 0;
   let count = 0;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
   for (const command of commands) {
     const positions = command.positions;
     if (!positions) continue;
     for (let i = 0; i < positions.length; i += 3) {
       if (positions[i + 1] < slabTop || positions[i + 1] > hiddenBelowY) continue;
-      sumX += positions[i];
-      sumZ += positions[i + 2];
+      if (centerByBounds) {
+        // The left claw has far more vertices than the right. The bounds keep the hands centered
+        // on either side of the blocker instead of dragging the whole assembly toward one wrist.
+        minX = Math.min(minX, positions[i]);
+        maxX = Math.max(maxX, positions[i]);
+        minZ = Math.min(minZ, positions[i + 2]);
+        maxZ = Math.max(maxZ, positions[i + 2]);
+      } else {
+        sumX += positions[i];
+        sumZ += positions[i + 2];
+      }
       count++;
     }
   }
   if (count === 0) return { centerX: 0, centerZ: 0, bottomY };
+  if (centerByBounds) return { centerX: (minX + maxX) / 2, centerZ: (minZ + maxZ) / 2, bottomY };
   return { centerX: sumX / count, centerZ: sumZ / count, bottomY };
 }
 
@@ -112,7 +127,7 @@ export function applyLobbyBossTransforms(
     const meshCommands = npcInstanceManager.getInstanceMeshCommands(actorId);
     let footprint = footprintCache.get(actorId);
     if (!footprint) {
-      footprint = measurePosedFootprint(meshCommands, boss.hiddenBelowModelY) ?? undefined;
+      footprint = measurePosedFootprint(meshCommands, boss.hiddenBelowModelY, !!boss.locFigure) ?? undefined;
       if (footprint) footprintCache.set(actorId, footprint);
     }
 

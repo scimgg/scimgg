@@ -18,13 +18,17 @@ import type { ObjType } from '../../../rs/config/objtype/ObjType';
 import type { ObjTypeLoader } from '../../../rs/config/objtype/ObjTypeLoader';
 import { PARAM_ATTACK_RANGE, PARAM_ATTACK_SPEED } from '../../../types/equipmentStats';
 import type { Coordinate, MechanicsConfig } from '../../../types/simulation';
-import { GreatOlmEncounter } from '../GreatOlmEncounter';
 import {
   OLM_GHOST_THRALL_AUTO_HEAL,
   OLM_GHOST_THRALL_SPLATS,
   OLM_SCYTHE_SPLIT_SWINGS,
 } from './fixtures/olmPlayerHitsCapture';
-import { createOlmTestObjTypeLoader, olmState, restoreArenaGlobalsAfterEach } from './olmTestHelpers';
+import {
+  createOlmTestObjTypeLoader,
+  olmState,
+  RisenOlmEncounter,
+  restoreArenaGlobalsAfterEach,
+} from './olmTestHelpers';
 
 restoreArenaGlobalsAfterEach();
 
@@ -73,7 +77,7 @@ function swingScytheAtMeleeHand(swingRolls: readonly number[]) {
   const script: number[] = [];
   const seeded = mulberry32(101);
   const engine = new SimulationEngine({
-    encounter: new GreatOlmEncounter(101),
+    encounter: new RisenOlmEncounter(101),
     startPos: MELEE_HAND_TILE,
     objTypeLoader: scytheObjTypeLoader(),
     mechanics: {
@@ -142,7 +146,7 @@ describe('Great Olm head turning on a multi-hit attack', () => {
       attackType: DamageType,
       additionalHits: { attackType: DamageType; accurate: boolean; rolledDamage: number }[],
     ) => {
-      const encounter = new GreatOlmEncounter(101);
+      const encounter = new RisenOlmEncounter(101);
       const engine = new SimulationEngine({
         encounter,
         startPos: MELEE_HAND_TILE,
@@ -206,7 +210,7 @@ function ghostThrallOn(engine: SimulationEngine, targetId: string) {
 
 function ghostThrallDamage(targetId: string, mechanics: Partial<MechanicsConfig> = {}): number[] {
   const engine = new SimulationEngine({
-    encounter: new GreatOlmEncounter(77),
+    encounter: new RisenOlmEncounter(77),
     startPos: [37, 45],
     objTypeLoader: createOlmTestObjTypeLoader(),
     mechanics: {
@@ -252,7 +256,7 @@ describe('Great Olm part rules on thrall hits', () => {
   });
 
   it('opts thrall hits into the part rules, a third of an off-style roll', () => {
-    const encounter = new GreatOlmEncounter(77);
+    const encounter = new RisenOlmEncounter(77);
     const rules = encounter.getEngineRules();
     expect(rules.resolveCreditedTargetHits).toBe(true);
     const meleeHand = encounter.createNpcs().find((npc) => npc.id === OLM_LEFT_CLAW_ACTOR_ID)!;
@@ -276,7 +280,7 @@ describe('Great Olm part rules on thrall hits', () => {
 describe('Great Olm Auto-Heal on thrall hits', () => {
   /** P3 with the Mage Hand dead, run to its first Auto-Heal cast (`specialsAndPhases.test.ts`). */
   function toAutoHealCast(withThrall = false) {
-    const encounter = new GreatOlmEncounter(14);
+    const encounter = new RisenOlmEncounter(14);
     const engine = new SimulationEngine({
       encounter,
       startPos: [37, 41],

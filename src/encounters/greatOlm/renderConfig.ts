@@ -8,7 +8,6 @@ import {
   OLM_RIGHT_CLAW_REGEN_NPC_ID,
   OLM_SIZE,
   OLM_SPOT_ANIM_IDS,
-  OLMLET_NPC_ID,
 } from '../../npcs/olm/constants';
 import type { AuthoredEncounterRenderConfig } from '../../render/scene/encounterRenderConfig';
 import type { Coordinate } from '../../types/simulation';
@@ -36,8 +35,6 @@ export const GREAT_OLM_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
     { npcTypeId: OLM_LEFT_CLAW_REGEN_NPC_ID, headBarType: 8 },
     { npcTypeId: OLM_RIGHT_CLAW_REGEN_NPC_ID, headBarType: 8 },
     { npcTypeId: OLM_FIRE_WALL_NPC_ID },
-    // Preloaded for the encounter picker BossPortrait (7554 is an invisible clickbox dummy).
-    { npcTypeId: OLMLET_NPC_ID },
   ],
   locRender: {
     excludedLocIds: [...OLM_EXCLUDED_STATIC_LOC_IDS],

@@ -2746,6 +2746,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
               <EncounterPanel
                 mobile={effectiveClientLayoutMode === 'mobile'}
                 npcModelLoader={loaders.npcModelLoader}
+                locTypeLoader={cacheManagerRef.current.getLocTypeLoader()}
+                modelLoader={modelLoader}
                 animationSystem={animationSystem}
                 encounterKind={selectedLobbyEncounter.encounterKind}
                 displayName={selectedLobbyEncounter.displayName}

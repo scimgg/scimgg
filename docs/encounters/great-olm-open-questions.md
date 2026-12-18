@@ -171,10 +171,24 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
    - *Open nuance*: Melee vs Right Claw / Head had no clean non-gear-switch samples in the RuneLogs
      batch; kept at `floor(dmg / 3)` per OSRS Wiki.
 
-7. **P1 opening (first head action implemented at `+7`; barrier/rise intro remains policy)**:
-   - *Implemented*: P1 opens with `headActionTimer = 7` (first P1 head action on tick `7`, matching
-     the `+7` offset after spawn; parts still start risen/targetable so solo drills begin immediately
-     until Mystical Barrier entry / P1 rise intro is modelled).
+7. **P1 opening (implemented: the rise from empty pockets, first head action at `+7`; the Mystical
+   Barrier entry is not modelled)**:
+   - *Implemented*: a P1 start opens on empty pockets on tick `0`; on tick `1` the parts appear on the
+     run's wall with the rise line and follow the phase-rise timeline (rise seqs `+2` in the later
+     timing, attackable `+6`, active LOCs `+7`), the head's first action, a front attack, coming at
+     `+7` (tick `8`) rather than a later phase's `+10`. `Olm Wall` defaults to `Random`; `Start 4:1`,
+     direct P2/P3/Head starts and phase chips start already risen
+     ([policy](./great-olm-policy.md)).
+   - *RSProx openings* (spawn = the tick the `*_spawning` NPCs `7550–7552` and LOCs
+     `29880`/`29883`/`29886` appear, both pockets empty before): `sub-843` spawns at `1395` on the
+     West wall with "The Great Olm rises with the power of crystal." the same tick, rise `loc_anim`s
+     `7354`/`7335`/`7350` and sound `3405` at `+1`, transform and active LOCs at `+6`, a front attack
+     `7345` at `+7`; `sub-3282` (`7081`, East) rises at `+2`, transforms at `+6`, attacks front at
+     `+7` and first turns (`7341`) at `+11` after claw hits from `+8`; `sub-3285` (`16303`, East) rises
+     at `+1`, attacks front at `+7`, first turns at `+19`; `sub-3389` (`4809`, West) rises at `+1`,
+     attacks front at `+7` (a Prayer Sphere), first turns (`7339`) at `+11`. The head starts facing
+     front, its first action is always an attack, and a turn needs claw hits, which cannot land
+     before `+7`.
    - *Evidence*: **5/5 RSProx P1 openings** (`sub-820`, `sub-843`, `sub-3282`, `sub-3285`, `sub-3389`),
      7/9 outside.wiki recordings, and outside.wiki recording `d3mGPAE2M9C0wqIw0EclVA` (`spawn 4482 ->
      npc_changed 4488 (+6) -> Magic auto 1339 + sound 3749 at 4489 (+7)`, with `AUTO_2` Prayer Sphere
@@ -586,8 +600,8 @@ small recurring gains, separate from the pre-final head damage restoration in it
     - **Death screen after the kill (shared, not changed)**: if the player dies during the victory
       closeout, the outcome is a victory decided at the head's death, but the shared terminal dialog
       (`terminalDialog.ts`) prefers death and shows the death screen.
-    - **P1 rise**: practice starts already risen and skips the Mystical Barrier entry and rise
-      (item 7).
+    - **P1 rise**: a P1 start rises from empty pockets as recorded (item 7), but the Mystical
+      Barrier entry before it is not simulated.
 
 30. **Acid phase (partly provisional)**: the timings, lifetimes, damage, sounds and tile rules in
     [the facts](./great-olm-facts-spec.md) are settled by RSProx and live kills; these parts are not:

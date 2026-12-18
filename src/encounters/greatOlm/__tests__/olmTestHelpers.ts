@@ -172,13 +172,26 @@ export function createOlmTestObjTypeLoader(): ObjTypeLoader {
   };
 }
 
+/**
+ * Great Olm with P1 opened already risen, as Start 4:1 opens it but with both claws: the parts attackable
+ * from tick 0 and the first head action on tick 7. For tests of the fight past its opening, which keep the
+ * timeline and seeded draws they were written against; a P1 start's rise (`opensWithRise`) is tested with
+ * `GreatOlmEncounter` itself. A phase chip or jump cannot stand in: none applies before the parts rise,
+ * and each draws the element and auto style again.
+ */
+export class RisenOlmEncounter extends GreatOlmEncounter {
+  protected override opensWithRise(): boolean {
+    return false;
+  }
+}
+
 export function createOlmTestEngine(
   startPos: Coordinate,
   mechanics: Partial<MechanicsConfig> = {},
   seed = 12345,
 ): SimulationEngine {
   return new SimulationEngine({
-    encounter: new GreatOlmEncounter(seed),
+    encounter: new RisenOlmEncounter(seed),
     startPos,
     objTypeLoader: createOlmTestObjTypeLoader(),
     mechanics: {

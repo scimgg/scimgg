@@ -2,6 +2,7 @@ import { GRAARDOR_NPC_ID } from '../../npcs/bandos/constants';
 import { SOL_NPC_ID } from '../../npcs/colosseum/constants';
 import { DUKE_NPC_ID } from '../../npcs/duke/duke';
 import { LEVIATHAN_NPC_ID } from '../../npcs/leviathan/leviathan';
+import { OLM_HEAD_NPC_ID, OLM_LOC_FIGURE } from '../../npcs/olm/constants';
 import { VARDORVIS_NPC_ID } from '../../npcs/vardorvis/vardorvis';
 import { ZULRAH_RANGED_NPC_ID } from '../../npcs/zulrah/constants';
 import { BANDOS_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from '../catalog';
@@ -23,7 +24,10 @@ export interface LobbyEncounterCard {
 interface LobbyStatue {
   /** Stable identity: hit testing and the card lookup key on it, so it never follows the statue's place in the roster. */
   actorId: `lobby-npc-${number}`;
+  /** The NPC the statue stands for: hovering it names this NPC, and it is drawn with this NPC's model unless `locFigure` is set. */
   npcTypeId: number;
+  /** Draws the statue as this LOC model instead of the NPC's own. */
+  locFigure?: typeof OLM_LOC_FIGURE;
   /** What clicking the statue opens. A statue without one stands as an unavailable, shaded silhouette. */
   card?: LobbyEncounterCard;
   /** Scales the drawn statue only; its tile footprint and center stay fixed. */
@@ -50,31 +54,15 @@ export interface LobbyBossNpcDefinition extends Omit<LobbyStatue, 'card'> {
 /** The lobby's center: the middle of the arrival tile (31, 25). */
 export const LOBBY_CENTER = { x: 31.5, y: 25.5 } as const;
 /** The floor is every tile whose center lies within this many tiles of `LOBBY_CENTER`. */
-export const LOBBY_FLOOR_RADIUS = 16;
+export const LOBBY_FLOOR_RADIUS = 25;
 /** Every statue blocks, and is centered on, a square footprint this many tiles wide. */
 export const LOBBY_STATUE_SIZE = 3;
 
-// The gallery: statues stand on one arc around the lobby center, facing it, symmetric about north, and snapped to
-// whole tiles. Its ends keep the end statues' idle poses clear of the edges of the default camera's view down to
-// 512x334 (lobbyBossModels.test.ts), so every statue fits in the same arc and another one closes up the ordinary
-// spacing; the aisles keep theirs. Snapping makes the tiles sensitive to these two numbers: LobbyEncounter.test.ts
-// pins the tiles, and checks the layout of one statue fewer than the lobby has, which is full at eight.
-const GALLERY_RADIUS = 13.4;
-/** End to end, in radians. */
-const GALLERY_ARC = (133 / 180) * Math.PI;
-/** Tiles between the centers of the statues either side of an aisle: the gap between their blockers is a tile wide. */
-const AISLE_SPACING = 6;
-/** At eight, the closest footprints meet at a corner; nine would overlap. */
-const GALLERY_MAX_STATUES = 8;
-
-/**
- * Whether the route north passes through gap `k` (between stations `k` and `k + 1` of `count`): the central gap
- * of an even roster, or the two gaps beside an odd roster's center statue, so the route splits around it rather
- * than ending at it.
- */
-function isAisleGap(k: number, count: number): boolean {
-  return Math.abs(k + 0.5 - (count - 1) / 2) < 1;
-}
+// A 47-tile arc gives all nine statues a full tile or more between their blockers after snapping.
+// The narrow end statues stay inside the default camera even at 512x334 (lobbyBossModels.test.ts).
+const GALLERY_RADIUS = 22.5;
+const GALLERY_ARC = (120 / 180) * Math.PI;
+const GALLERY_MAX_STATUES = 9;
 
 /** Rounds half away from zero, so stations mirrored about north snap to mirrored tiles. */
 function roundSymmetric(value: number): number {
@@ -90,23 +78,11 @@ export function lobbyGalleryLayout(count: number): {
       `The lobby gallery holds 0 to ${GALLERY_MAX_STATUES} statues, not ${count}; a larger gallery needs a new layout.`,
     );
   }
-  if (count === 0) return { stations: [] };
-  const aisles = Array.from({ length: count - 1 }, (_, k) => isAisleGap(k, count));
-  const aisleCount = aisles.filter(Boolean).length;
-  const ordinaryCount = aisles.length - aisleCount;
-  // The ordinary gaps, if any (up to three statues have only aisles), share what the aisles leave of the arc.
-  const gaps = aisles.map(
-    (aisle) =>
-      (aisle ? AISLE_SPACING : (GALLERY_ARC * GALLERY_RADIUS - aisleCount * AISLE_SPACING) / ordinaryCount) /
-      GALLERY_RADIUS,
-  );
-
-  const bearings = [Math.PI / 2 + gaps.reduce((sum, gap) => sum + gap, 0) / 2];
-  for (const gap of gaps) bearings.push(bearings[bearings.length - 1] - gap);
-
-  const stations = bearings.map((bearing) => {
-    const offsetX = roundSymmetric(GALLERY_RADIUS * Math.cos(bearing));
-    const offsetY = Math.round(GALLERY_RADIUS * Math.sin(bearing));
+  const step = count > 1 ? GALLERY_ARC / (count - 1) : 0;
+  const stations = Array.from({ length: count }, (_, i) => {
+    const bearing = (i - (count - 1) / 2) * step;
+    const offsetX = roundSymmetric(GALLERY_RADIUS * Math.sin(bearing));
+    const offsetY = Math.round(GALLERY_RADIUS * Math.cos(bearing));
     const half = LOBBY_STATUE_SIZE / 2;
     // Facing the center points back along the statue's (snapped) offset from it: atan2(east, north) is the
     // OSRS angle of that offset, as 0 south, 512 west.
@@ -120,12 +96,11 @@ export function lobbyGalleryLayout(count: number): {
 }
 
 /**
- * The statues, west to east. The three Awakened fights stand together in the west, then Yama and Zuk either side
- * of the aisle north, the Colosseum, General Graardor and Zulrah in the east. The narrow serpents take the ends,
- * where the default camera has the least room. The gallery is full: a ninth statue needs a new layout. Give a new
- * statue the next unused `actorId`.
+ * West to east. Keep the Awakened fights together, the narrow serpents at the edges, and an aisle
+ * on each side of Yama, with Zuk and the Colosseum either side of him and Olm east of the Colosseum,
+ * his head turned toward the center. Preserve actor ids when reordering.
  */
-const LOBBY_STATUES: readonly LobbyStatue[] = [
+const GALLERY_STATUES: readonly LobbyStatue[] = [
   {
     actorId: 'lobby-npc-6',
     npcTypeId: LEVIATHAN_NPC_ID,
@@ -136,8 +111,8 @@ const LOBBY_STATUES: readonly LobbyStatue[] = [
     },
     // Its idle (seq 10276, pinned cache) is one continuous body about 780 model units tall, 380 wide and 830 deep,
     // including the part below its origin that its lake hides in game; the lobby floor hides nothing, so it stands
-    // on that. At this size it stands about 2.9 tiles tall, as Zuk and Zulrah do.
-    displaySize: 3.3,
+    // on that. At this size it stands about 3.3 tiles tall, as Zuk and Zulrah do.
+    displaySize: 3.8,
   },
   {
     actorId: 'lobby-npc-4',
@@ -147,28 +122,19 @@ const LOBBY_STATUES: readonly LobbyStatue[] = [
       displayName: 'Duke Sucellus',
       description: 'Face Duke Sucellus in Awakened mode from the opening or start at a later phase.',
     },
-    displaySize: 2.15,
+    displaySize: 2.6,
     // Idle 10175 includes the ice alcove: the exposed face is about 185 model units
-    // in front of the ground-slab center, or 0.44 tile at this statue's scale.
-    beamFocusForward: 0.44,
+    // in front of the ground-slab center, or 0.54 tile at this statue's scale.
+    beamFocusForward: 0.54,
   },
   {
     actorId: 'lobby-npc-5',
     npcTypeId: VARDORVIS_NPC_ID,
-    // At the default display size his idle (seq 10337, pinned cache) stands about 2.8 tiles tall, as Zuk and Zulrah do.
+    displaySize: 3.7,
     card: {
       encounterKind: VARDORVIS_KIND,
       displayName: 'Vardorvis',
       description: 'Face Vardorvis in Awakened mode from the opening or start at a later phase.',
-    },
-  },
-  {
-    actorId: 'lobby-npc-1',
-    npcTypeId: 14176, // Yama
-    card: {
-      encounterKind: 'yama_p3',
-      displayName: 'Yama (Phase 3)',
-      description: 'The third and final phase of the Yama fight.',
     },
   },
   {
@@ -181,7 +147,17 @@ const LOBBY_STATUES: readonly LobbyStatue[] = [
       description:
         'Start from any wave. Each cleared wave leads straight into the next, through to TzKal-Zuk at wave 69.',
     },
+    displaySize: 4.05,
+  },
+  {
+    actorId: 'lobby-npc-1',
+    npcTypeId: 14176, // Yama
     displaySize: 3.4,
+    card: {
+      encounterKind: 'yama_p3',
+      displayName: 'Yama (Phase 3)',
+      description: 'The third and final phase of the Yama fight.',
+    },
   },
   {
     actorId: 'lobby-npc-2',
@@ -194,6 +170,19 @@ const LOBBY_STATUES: readonly LobbyStatue[] = [
     },
   },
   {
+    actorId: 'lobby-npc-8',
+    npcTypeId: OLM_HEAD_NPC_ID,
+    locFigure: OLM_LOC_FIGURE,
+    card: {
+      encounterKind: 'great_olm',
+      displayName: 'Great Olm',
+      description: 'Solo the Great Olm in the Chambers of Xeric across all phases.',
+    },
+    // The idle collapses unused geometry below the origin; measure the fitted rock base, not that point.
+    hiddenBelowModelY: 0,
+    displaySize: 3.2,
+  },
+  {
     actorId: 'lobby-npc-7',
     npcTypeId: GRAARDOR_NPC_ID,
     card: {
@@ -201,9 +190,7 @@ const LOBBY_STATUES: readonly LobbyStatue[] = [
       displayName: 'General Graardor',
       description: 'Solo General Graardor and his three sergeants from an in-room respawn.',
     },
-    // His idle (seq 7017, pinned cache) stands about 2.7 tiles tall at the default display size; this sets him
-    // about 2.85 tall, as Zuk, Zulrah and the Leviathan stand.
-    displaySize: 3.15,
+    displaySize: 3.85,
   },
   {
     actorId: 'lobby-npc-3',
@@ -213,7 +200,7 @@ const LOBBY_STATUES: readonly LobbyStatue[] = [
       displayName: 'Zulrah',
       description: 'Zulrah at Zul-Andra: all four rotations, with its ranged, magic, jad and tail phases.',
     },
-    displaySize: 2.7,
+    displaySize: 3.15,
     // Zulrah rises from water at its model origin. In its idle (seq 5070, pinned cache), its body
     // reaches about 180 units below that, and a small near-black piece the water hides sits apart
     // at about 565-660 units. Standing on that piece left the visible body about 2 tiles up.
@@ -221,10 +208,9 @@ const LOBBY_STATUES: readonly LobbyStatue[] = [
   },
 ];
 
-const GALLERY = lobbyGalleryLayout(LOBBY_STATUES.length);
+const GALLERY = lobbyGalleryLayout(GALLERY_STATUES.length);
 
-/** The statues, west to east, each standing at its gallery station. */
-export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = LOBBY_STATUES.map(({ card, ...statue }, index) => ({
+export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = GALLERY_STATUES.map(({ card, ...statue }, index) => ({
   ...statue,
   ...GALLERY.stations[index],
   available: card !== undefined,
@@ -241,5 +227,5 @@ export const LOBBY_PORTALS: PortalDefinition[] = [
 
 /** Each available statue's card, by its `actorId`. */
 export const LOBBY_NPC_ENCOUNTERS: Record<string, LobbyEncounterCard> = Object.fromEntries(
-  LOBBY_STATUES.flatMap((statue) => (statue.card ? [[statue.actorId, statue.card] as const] : [])),
+  GALLERY_STATUES.flatMap((statue) => (statue.card ? [[statue.actorId, statue.card] as const] : [])),
 );

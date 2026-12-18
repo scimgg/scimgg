@@ -21,7 +21,9 @@ import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useIsMobileDevice } from '../hooks/useIsMobileDevice';
 import type { AnimationSystem } from '../render/core/animation';
+import type { LocTypeLoader } from '../rs/config/loctype/LocTypeLoader';
 import type { ObjTypeLoader } from '../rs/config/objtype/ObjTypeLoader';
+import type { ModelLoader } from '../rs/model/ModelLoader';
 import type { NpcModelLoader } from '../rs/model/NpcModelLoader';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
 import { THEME } from '../theme';
@@ -61,6 +63,8 @@ import './EncounterConfigurer.css';
 interface EncounterPanelProps {
   mobile?: boolean;
   npcModelLoader?: NpcModelLoader | null;
+  locTypeLoader?: LocTypeLoader | null;
+  modelLoader?: ModelLoader | null;
   animationSystem?: AnimationSystem | null;
   encounterKind: string;
   displayName: string;
@@ -136,6 +140,8 @@ interface EncounterPanelProps {
 export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   mobile = false,
   npcModelLoader = null,
+  locTypeLoader,
+  modelLoader,
   animationSystem = null,
   encounterKind,
   displayName,
@@ -347,6 +353,8 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
             <BossPortrait
               presentation={encounterPresentation}
               npcModelLoader={npcModelLoader}
+              locTypeLoader={locTypeLoader}
+              modelLoader={modelLoader}
               animationSystem={animationSystem}
               paused={interacting || view !== 'setup'}
               still={compactPortrait}

@@ -4,6 +4,7 @@ import { YAMA_NPC_ID } from '../../../rs/model/NpcModelLoader';
 import type { NpcSnapshot, NpcState } from '../../../types/simulation';
 import type { AnimationSystem } from '../../core/animation';
 import type { RenderQueue } from '../../core/commands';
+import { type LocFigureModelLoaders, locFigureModelLoader } from '../../npc/locFigureModelLoader';
 import { PRIMARY_NPC_ACTOR_ID } from '../../npc/NpcInstanceManager';
 import type { RenderContext } from '../types';
 import type { EmbeddedMeshCommand } from './lobbyShared';
@@ -79,10 +80,13 @@ export function syncLobbyNpcInstances(target: LobbyNpcSyncTarget, npcs: NpcSnaps
 
 export async function loadLobbyBossNpcTypes(
   target: LobbyNpcLoadTarget,
-  npcModelLoader: NpcModelLoader,
+  loaders: LocFigureModelLoaders,
   animSystem?: AnimationSystem,
 ): Promise<void> {
   for (const boss of LOBBY_BOSS_NPCS) {
+    const npcModelLoader = boss.locFigure
+      ? locFigureModelLoader(boss.npcTypeId, boss.locFigure, loaders, animSystem)
+      : loaders.npcModels;
     await target.loadNpcType(boss.npcTypeId, npcModelLoader, animSystem);
   }
 }

@@ -22,7 +22,7 @@ import { solHereditAudioRules } from '../audio/solHereditAudioRules';
 import { vardorvisAudioRules } from '../audio/vardorvisAudioRules';
 import { yamaAudioRules } from '../audio/yamaAudioRules';
 import { zukAudioRules } from '../audio/zukAudioRules';
-import type { EncounterSnapshot } from '../core/encounters/snapshot';
+import { type EncounterSnapshot, isGreatOlmSnapshot } from '../core/encounters/snapshot';
 import type { InterfacePress } from '../core/encounters/types';
 import type { EmittableGameEvent } from '../core/events/TickEvents';
 import type { InterfaceClearArea } from '../layout/interfaceClearArea';
@@ -31,7 +31,7 @@ import { SOL_NPC_ID } from '../npcs/colosseum/constants';
 import { DUKE_NPC_ID } from '../npcs/duke/duke';
 import { ZUK_NPC_ID, ZUK_SEQS } from '../npcs/inferno/constants';
 import { LEVIATHAN_NPC_ID } from '../npcs/leviathan/leviathan';
-import { OLMLET_NPC_ID } from '../npcs/olm/constants';
+import { OLM_HEAD_NPC_ID, OLM_LOC_FIGURE } from '../npcs/olm/constants';
 import { VARDORVIS_NPC_ID } from '../npcs/vardorvis/vardorvis';
 import { ZULRAH_RANGED_NPC_ID, ZULRAH_SEQS } from '../npcs/zulrah/constants';
 import type { BossPortraitConfig } from '../render/preview/bossPortraitFraming';
@@ -52,7 +52,6 @@ import type { Coordinate, MechanicsConfig } from '../types/simulation';
 import { BANDOS_KIND, DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from './catalog';
 import { FIRST_COLOSSEUM_WAVE, LAST_COLOSSEUM_WAVE } from './colosseum/waves/waveTable';
 import { DUKE_SEQS } from './duke/constants';
-import { OLM_SIDE_KEY } from './greatOlm/controls';
 import { FIRST_INFERNO_WAVE, INFERNO_PRACTICE_START_TILE, WAVE_67_JAD_TILE, ZUK_WAVE } from './inferno/constants';
 import { INFERNO_START_WAVE_KEY } from './inferno/controls';
 import { LEVIATHAN_CENTER, START_TILE as LEVIATHAN_START_TILE } from './leviathan/arena';
@@ -76,6 +75,8 @@ export interface EncounterCameraConfig {
    */
   readonly zoom?: number;
 }
+
+type OpeningViewport = { readonly width: number; readonly height: number };
 
 /** Display-only chrome for the encounter picker (hero art, thumbnails, taglines). */
 export interface EncounterPresentation {
@@ -157,7 +158,7 @@ export interface EncounterPresentationModule {
   readonly sceneBuilder?: SceneBuilderFactory;
   /** Encounter-supplied NPC interaction data, such as the Feed action on sleeping Duke. */
   readonly localNpcTypes?: ReadonlyMap<number, NpcType>;
-  readonly defaultCamera?: EncounterCameraConfig;
+  readonly defaultCamera?: EncounterCameraConfig | ((viewport?: OpeningViewport) => EncounterCameraConfig);
   /**
    * Opening views for particular run setups, tried in order before {@link defaultCamera}: an
    * encounter whose start setup puts the player somewhere else (the Inferno started on wave 69)
@@ -166,6 +167,11 @@ export interface EncounterPresentationModule {
    * keeps the player's camera.
    */
   readonly setupCameras?: readonly EncounterSetupCamera[];
+  /**
+   * The opening view from the run's own state, tried before {@link setupCameras}: a setup the run
+   * draws at random (Olm's `Random` wall) opens on what it drew. Null falls through.
+   */
+  readonly stateCamera?: (snapshot: EncounterSnapshot) => EncounterCameraConfig | null;
   /** Sounds for the encounter's own events, dispatched only while it is displayed (before core's). */
   readonly audioRules?: SoundRules;
   readonly presentation?: EncounterPresentation;
@@ -248,7 +254,13 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
   {
     kind: 'lobby',
     sceneBuilder: (opts) => createLobbySceneBuilder(opts),
-    defaultCamera: { yaw: 0, pitch: -26.5, zoom: 200 },
+    defaultCamera: (viewport) => {
+      // The lens doubles every 256 zoom units. Use the extra horizontal room for the gallery,
+      // but don't keep magnifying it on ultrawide displays. Fixed's short viewport needs a wider lens.
+      const aspect = viewport && viewport.height > 0 ? viewport.width / viewport.height : 0;
+      const extra = Math.round(256 * Math.log2(Math.max(1, aspect / 1.5)));
+      return { yaw: 0, pitch: -24, zoom: Math.min(225, 155 + extra) };
+    },
   },
   {
     kind: 'sol_heredit',
@@ -458,19 +470,24 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     kind: 'great_olm',
     sceneBuilder: (opts) => createOlmSceneBuilder(opts),
     audioRules: olmAudioRules,
-    // Default start is East wall: face east (yaw 270) across the arena from the southern entrance.
+    // Faces Olm's wall across the arena from the southern entrance: east (yaw 270), or west (yaw 90)
+    // when the run opens on the West wall, chosen or drawn.
     defaultCamera: { yaw: 270, pitch: -52, zoom: 220 },
-    setupCameras: [{ mechanics: { [OLM_SIDE_KEY]: 'west' }, camera: { yaw: 90, pitch: -52, zoom: 220 } }],
+    stateCamera: (snapshot) =>
+      isGreatOlmSnapshot(snapshot) && snapshot.state.side === 'west' ? { yaw: 90, pitch: -52, zoom: 220 } : null,
     presentation: {
       title: 'Great Olm',
       tagline: 'Chambers of Xeric · Final Boss',
       setupContext: 'Chambers of Xeric',
       blurb: 'Face the Great Olm across all three phases and the head phase.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm',
-      // Great Olm's combat NPCs (7553-7555) are invisible clickbox dummies whose visible body lives
-      // on wall LOCs, so Olmlet (7520) stands in for the picker portrait; centered on its head and
-      // upper chest with clearance above the fade.
-      portrait: { npcTypeId: OLMLET_NPC_ID, framing: { yaw: -30, pitch: -12, focusHeight: 0.55, span: 0.65 } },
+      portrait: {
+        npcTypeId: OLM_HEAD_NPC_ID,
+        locFigure: OLM_LOC_FIGURE,
+        // Orbit past the statue's leftward gaze to face the title. Keep the horns in frame
+        // through the idle, with the claws and crystal surround just above the bottom fade.
+        framing: { yaw: -62, pitch: -16, focusHeight: 0.57, span: 1.06 },
+      },
     },
   },
 ];
@@ -494,16 +511,23 @@ export function encounterAudioRules(): readonly SoundRules[] {
 }
 
 /**
- * The orbit view `kind` opens on for a run with `mechanics`: the first of its setup cameras that
- * setup matches, else its default, else the default south-facing view.
+ * The orbit view `kind` opens on for a run with `mechanics` and, when given, its opening `snapshot`:
+ * its state camera, else the first of its setup cameras that setup matches, else its default, else
+ * the default south-facing view.
  */
 export function encounterDefaultCamera(
   kind: string,
   mechanics: Readonly<Partial<MechanicsConfig>> = {},
+  snapshot?: EncounterSnapshot,
+  viewport?: OpeningViewport,
 ): EncounterCameraConfig {
   const presentation = encounterPresentationModuleForKind(kind);
+  const fromState = snapshot && presentation?.stateCamera?.(snapshot);
+  if (fromState) return fromState;
   const setup = presentation?.setupCameras?.find((entry) =>
     Object.entries(entry.mechanics).every(([key, value]) => mechanics[key] === value),
   );
-  return setup?.camera ?? presentation?.defaultCamera ?? FALLBACK_ENCOUNTER_CAMERA;
+  if (setup) return setup.camera;
+  const camera = presentation?.defaultCamera;
+  return typeof camera === 'function' ? camera(viewport) : (camera ?? FALLBACK_ENCOUNTER_CAMERA);
 }

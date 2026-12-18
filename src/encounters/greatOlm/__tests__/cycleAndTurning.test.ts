@@ -11,11 +11,12 @@ import {
   OLM_WEST_ALCOVE,
   type OlmSide,
 } from '../constants';
-import { GreatOlmEncounter } from '../GreatOlmEncounter';
+import type { GreatOlmEncounter } from '../GreatOlmEncounter';
 import {
   createOlmTestEngine,
   createOlmTestObjTypeLoader,
   olmState,
+  RisenOlmEncounter,
   restoreArenaGlobalsAfterEach,
 } from './olmTestHelpers';
 
@@ -456,7 +457,7 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
       startPos: Coordinate,
       attack: Parameters<GreatOlmEncounter['onPlayerAttackStarted']>[0],
     ) => {
-      const encounter = new GreatOlmEncounter(101);
+      const encounter = new RisenOlmEncounter(101);
       const engine = new SimulationEngine({
         encounter,
         startPos,

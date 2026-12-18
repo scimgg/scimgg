@@ -12,13 +12,13 @@ const fracture = packHsl(2, 64, 30);
 
 // Offset from arrival (east, north, up), length, tilt from horizontal, radius.
 const columns = [
-  // Broken ends drifting below the glass.
-  [17.5, 2.7, -5.3, 4.2, 0.25, 0.62],
-  [-17.35, 4.6, -2.9, 3.3, -0.32, 0.47],
-  [-13, -11.6, -2.1, 2.6, 0.16, 0.46],
-  [7.2, -16.4, -1.6, 3.8, -0.72, 0.55],
-  [-14.7, 10.6, -9.5, 3.8, -0.46, 0.64],
-  [17.9, 0, -7.6, 3.1, -1.1, 0.45],
+  // Broken ends drifting below and just outside the 25-tile glass floor.
+  [26.7, 4.1, -5.3, 4.2, 0.25, 0.62],
+  [-26.2, 7, -2.9, 3.3, -0.32, 0.47],
+  [-20.1, -18, -2.1, 2.6, 0.16, 0.46],
+  [11, -24.8, -1.6, 3.8, -0.72, 0.55],
+  [-22, 16, -9.5, 3.8, -0.46, 0.64],
+  [27, 0, -7.6, 3.1, -1.1, 0.45],
   // The rest of the ruin, well beyond the edge. Vary both the gaps
   // and the depth; leave the sky directly behind each statue open.
   [-28.5, 27, 2.6, 7.6, 1.62, 0.98],

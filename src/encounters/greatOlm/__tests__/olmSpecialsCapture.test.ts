@@ -27,7 +27,7 @@ import {
   type OlmClawSpecial,
 } from '../constants';
 import { olmFacedFloorIndexRange, pickStratifiedFloorTiles } from '../floorTargeting';
-import { GreatOlmEncounter } from '../GreatOlmEncounter';
+import type { GreatOlmEncounter } from '../GreatOlmEncounter';
 import {
   OLM_CRYSTAL_BOMB_CASTS,
   OLM_TARGETED_CRYSTAL_AURA_ALONGSIDE,
@@ -82,6 +82,7 @@ import {
   LANCE_GEAR,
   olmState,
   projectilesOf,
+  RisenOlmEncounter,
   restoreArenaGlobalsAfterEach,
   tileOf,
 } from './olmTestHelpers';
@@ -172,7 +173,7 @@ describe('Great Olm specials against the recordings', () => {
   describe('Head (solo)', () => {
     it('turns only on fresh claw hits: a hit before a shifted auto does not turn the head later (cEhyuva1@3208)', () => {
       const engine = new SimulationEngine({
-        encounter: new GreatOlmEncounter(1),
+        encounter: new RisenOlmEncounter(1),
         startPos: [...SOLO_HEAD_TRACE_START],
         objTypeLoader: createOlmTestObjTypeLoader(),
         // Every swing lands, so only the recorded hits are swung.
@@ -385,7 +386,7 @@ describe('Great Olm specials against the recordings', () => {
       const offset = rec.previousSpecial - 19;
       const run = (castTick: number) => {
         const engine = new SimulationEngine({
-          encounter: new GreatOlmEncounter(1),
+          encounter: new RisenOlmEncounter(1),
           startPos: [...STAND],
           objTypeLoader: createOlmTestObjTypeLoader(),
           combatRandom: () => 0.1,
@@ -448,7 +449,7 @@ describe('Great Olm specials against the recordings', () => {
       // Portals as `WyrlE3Pn`'s did.
       const offset = rec.clench - 51;
       const run = (castTick: number) => {
-        const encounter = new GreatOlmEncounter(1);
+        const encounter = new RisenOlmEncounter(1);
         const engine = new SimulationEngine({
           encounter,
           startPos: [...STAND],

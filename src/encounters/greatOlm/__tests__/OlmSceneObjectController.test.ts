@@ -17,9 +17,8 @@ import {
   OLM_RIGHT_CLAW_HIDDEN_LOC_ID,
   OLM_SMALL_CRYSTALS_LOC_ID,
 } from '../../../npcs/olm/constants';
-import { GreatOlmEncounter } from '../GreatOlmEncounter';
 import { OlmSceneObjectController } from '../OlmSceneObjectController';
-import { restoreArenaGlobalsAfterEach } from './olmTestHelpers';
+import { RisenOlmEncounter, restoreArenaGlobalsAfterEach } from './olmTestHelpers';
 import { asReplayVersion1Frame } from './recordedOlmFrames';
 
 restoreArenaGlobalsAfterEach();
@@ -28,7 +27,7 @@ describe('OlmSceneObjectController', () => {
   it('renders active animated LOCs on the active wall and empty pockets on the opposite wall', () => {
     const controller = new OlmSceneObjectController();
     const engine = new SimulationEngine({
-      encounter: new GreatOlmEncounter(123),
+      encounter: new RisenOlmEncounter(123),
       mechanics: { olmSide: 'east', olmStartPhase: '1' },
       combatSeed: 123,
     });
@@ -72,7 +71,7 @@ describe('OlmSceneObjectController', () => {
   it('emits Crystal Burst (30033->30034) and Crystal Bomb (29766) floor LOCs', () => {
     const controller = new OlmSceneObjectController();
     const engine = new SimulationEngine({
-      encounter: new GreatOlmEncounter(456),
+      encounter: new RisenOlmEncounter(456),
       startPos: [32, 44],
       mechanics: { infiniteHealth: true, olmAttacks: false, olmSide: 'west', olmStartPhase: '1' },
       combatSeed: 456,
@@ -120,7 +119,7 @@ describe('OlmSceneObjectController', () => {
   it("shows an erupting burst's large crystals over a later burst's warning on its tile", () => {
     const controller = new OlmSceneObjectController();
     const engine = new SimulationEngine({
-      encounter: new GreatOlmEncounter(456),
+      encounter: new RisenOlmEncounter(456),
       startPos: [32, 44],
       mechanics: { infiniteHealth: true, olmAttacks: false, olmSide: 'west', olmStartPhase: '1' },
       combatSeed: 456,
@@ -150,7 +149,7 @@ describe('OlmSceneObjectController', () => {
 
   it('shows one Crystal Bomb and one acid pool per tile', () => {
     const engine = new SimulationEngine({
-      encounter: new GreatOlmEncounter(456),
+      encounter: new RisenOlmEncounter(456),
       mechanics: { olmSide: 'west', olmStartPhase: '1' },
     });
     const state = engine.getState();
@@ -179,7 +178,7 @@ describe('OlmSceneObjectController', () => {
   it('places Acid Pool (30032) LOCs unrotated on the floor from the tick after a drip starts', () => {
     const controller = new OlmSceneObjectController();
     const engine = new SimulationEngine({
-      encounter: new GreatOlmEncounter(456),
+      encounter: new RisenOlmEncounter(456),
       startPos: [32, 44],
       mechanics: { infiniteHealth: true, olmAttacks: false, olmSide: 'west', olmStartPhase: '1' },
       combatSeed: 456,
@@ -213,7 +212,7 @@ describe('OlmSceneObjectController', () => {
   it('renders a frame from a recording made before the Acid phase, which lacks its fields', () => {
     const controller = new OlmSceneObjectController();
     const engine = new SimulationEngine({
-      encounter: new GreatOlmEncounter(456),
+      encounter: new RisenOlmEncounter(456),
       startPos: [32, 44],
       mechanics: { infiniteHealth: true, olmAttacks: false, olmSide: 'west', olmStartPhase: '1' },
       combatSeed: 456,
@@ -238,7 +237,7 @@ describe('OlmSceneObjectController', () => {
   it('renders a frame from a recording made before the Flame phase, which lacks its fields', () => {
     const controller = new OlmSceneObjectController();
     const engine = new SimulationEngine({
-      encounter: new GreatOlmEncounter(456),
+      encounter: new RisenOlmEncounter(456),
       startPos: [32, 44],
       mechanics: { infiniteHealth: true, olmAttacks: false, olmSide: 'west', olmStartPhase: '1' },
       combatSeed: 456,
@@ -263,7 +262,7 @@ describe('OlmSceneObjectController', () => {
   it('renders a frame from a recording made before the Crystal phase, which lacks its fields', () => {
     const controller = new OlmSceneObjectController();
     const engine = new SimulationEngine({
-      encounter: new GreatOlmEncounter(456),
+      encounter: new RisenOlmEncounter(456),
       startPos: [32, 44],
       mechanics: { infiniteHealth: true, olmAttacks: false, olmSide: 'west', olmStartPhase: '1' },
       combatSeed: 456,
@@ -290,7 +289,7 @@ describe('OlmSceneObjectController', () => {
   describe('a frame from a replayVersion 1 or 2 recording, before the specials', () => {
     const frameAt = () => {
       const engine = new SimulationEngine({
-        encounter: new GreatOlmEncounter(123),
+        encounter: new RisenOlmEncounter(123),
         mechanics: { olmSide: 'east', olmStartPhase: '1' },
         combatSeed: 123,
       });

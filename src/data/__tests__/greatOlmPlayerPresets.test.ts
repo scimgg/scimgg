@@ -36,6 +36,12 @@ const SANFEW = 10925;
 const OVERLOAD = 20996;
 const STAMINA = 12625;
 const BOOST_POTIONS = [OVERLOAD, STAMINA, PRAYER_ENHANCE];
+const ELDER_MAUL = 21003;
+const SCYTHE = 22325; // Scythe of Vitur (charged)
+const MASORI_MASK = 27235; // Masori mask (f)
+const BANDOS_GODSWORD = 11804;
+/** The melee switch: the main melee weapon over its defender (if any), in column 3 of rows 5-6. */
+const MELEE_SWITCH = [18, 22] as const;
 
 describe('Great Olm loadout presets', () => {
   it('offers the four sets, Max (Sanguinesti) first, then the fallback', () => {
@@ -78,20 +84,41 @@ describe('Great Olm loadout presets', () => {
     }
   });
 
-  // The mage hand is taken down first, so magic is worn; the melee hand and the head each need a
-  // switch, and the room's damage, prayer drain, acid and running need supplies.
+  // Every set opens in melee armor holding its Defence-reducing special weapon; the mage hand, the
+  // melee hand and the head each need a switch, and the room's damage, prayer drain, acid and
+  // running need supplies.
   it.each([
-    ['max_sang_tbow', 22323, 22978, 20997],
-    ['max_shadow_tbow', 27275, 22978, 20997],
-    ['bowfa_ayak', 31113, 22978, 25865],
-    ['minimum_trident', 12899, 12006, 9185],
-  ] as const)('%s wears its magic weapon and carries an answer to each part of the fight', (key, magic, melee, ranged) => {
+    ['max_sang_tbow', ELDER_MAUL, 26384, 22323, 22978, 20997],
+    ['max_shadow_tbow', ELDER_MAUL, 26384, 27275, SCYTHE, 20997],
+    ['bowfa_ayak', BANDOS_GODSWORD, 11832, 31113, 22978, 25865],
+    ['minimum_trident', BANDOS_GODSWORD, 10551, 12899, 12006, 9185],
+  ] as const)('%s wears melee with its special weapon and carries an answer to each part of the fight', (key, special, meleeBody, magic, melee, ranged) => {
     const { equipment, inventory } = preset(key);
     const carried = inventory.map((item) => item?.id);
-    expect(equipment.weapon).toBe(magic);
+    expect(equipment.weapon).toBe(special);
+    expect(findEquipmentCatalogItem(special)?.isTwoHanded).toBe(true);
+    expect(equipment.shield).toBeUndefined();
+    expect(equipment.body).toBe(meleeBody);
+    expect(carried).not.toContain(special);
+    expect(carried).toContain(magic);
     expect(carried).toContain(melee);
     expect(carried).toContain(ranged);
-    for (const supply of [...BOOST_POTIONS, SANFEW, XERICS_AID, REVITALISATION]) expect(carried).toContain(supply);
+    for (const supply of [...BOOST_POTIONS, XERICS_AID, REVITALISATION]) expect(carried).toContain(supply);
+    expect(carried.filter((id) => id === STAMINA)).toHaveLength(1);
+  });
+
+  // The column's Sanfew serum is a Revitalisation (+), and the Max sets' Masori mask a Xeric's aid (+).
+  it.each([
+    ['max_sang_tbow', 5, 2],
+    ['max_shadow_tbow', 7, 2],
+    ['bowfa_ayak', 7, 3],
+    ['minimum_trident', 8, 6],
+  ] as const)('%s carries %i brews and %i restores, and no Sanfew serum', (key, brews, restores) => {
+    const carried = preset(key).inventory.map((item) => item?.id);
+    expect(carried.filter((id) => id === XERICS_AID)).toHaveLength(brews);
+    expect(carried.filter((id) => id === REVITALISATION)).toHaveLength(restores);
+    expect(carried).not.toContain(SANFEW);
+    expect(carried).not.toContain(MASORI_MASK);
   });
 
   // By Olm the raid's own potions have taken the outside brews' and restores' place.
@@ -105,58 +132,44 @@ describe('Great Olm loadout presets', () => {
     expect(findInventoryItem(PRAYER_ENHANCE)).toMatchObject({ name: 'Prayer enhance (+)(4)', category: 'potions' });
   });
 
-  it('lays out both Max sets as a melee switch, a ranged switch and the Elder maul', () => {
+  it('lays out both Max sets as a magic switch, a ranged switch and a melee switch', () => {
+    const ancestral = [
+      'Confliction gauntlets',
+      'Occult necklace',
+      'Ancestral robe top',
+      'Ancestral robe bottom',
+      'Imbued Saradomin cape',
+      'Ancestral hat',
+    ];
+    expect(inventoryNames('max_sang_tbow', ZIG_ZAG)).toEqual(['Sanguinesti staff', ...ancestral, "Elidinis' ward (f)"]);
+    expect(inventoryNames('max_shadow_tbow', ZIG_ZAG.slice(0, 7))).toEqual(["Tumeken's shadow", ...ancestral]);
     for (const key of ['max_sang_tbow', 'max_shadow_tbow'] as const) {
-      expect(inventoryNames(key, ZIG_ZAG)).toEqual([
-        'Dragon hunter lance',
-        'Torva platebody',
-        'Torva platelegs',
-        'Ferocious gloves',
-        'Amulet of rancour',
-        'Infernal cape',
-        'Torva full helm',
-        'Avernic defender',
-      ]);
-      expect(inventoryNames(key, ROWS_3_4.slice(0, 7))).toEqual([
+      expect(inventoryNames(key, ROWS_3_4.slice(0, 6))).toEqual([
         'Twisted bow',
         'Necklace of rupture',
         'Masori body (f)',
         'Masori chaps (f)',
         "Blessed Dizana's quiver",
         'Zaryte vambraces',
-        'Masori mask (f)',
       ]);
-      expect(inventoryNames(key, [16])).toEqual(['Elder maul']);
       expect(preset(key).supplies?.equippedAmmo).toEqual({ id: 33595 });
       expect(preset(key).supplies?.quiverAmmo).toBeNull();
     }
+    expect(inventoryNames('max_sang_tbow', MELEE_SWITCH)).toEqual(['Dragon hunter lance', 'Avernic defender']);
+    // The two-handed scythe has no defender; a brew takes the slot below it.
+    expect(inventoryNames('max_shadow_tbow', MELEE_SWITCH)).toEqual(['Scythe of Vitur', "Xeric's aid (+)(4)"]);
+    expect(findEquipmentCatalogItem(SCYTHE)?.isTwoHanded).toBe(true);
   });
 
-  it('leaves the slot after the bow switch free for the ward or defender in Max (Sanguinesti)', () => {
-    const { equipment, inventory } = preset('max_sang_tbow');
-    expect(equipment.shield).toBe(27251); // Elidinis' ward (f), dropped by the bow and the maul
-    expect(inventory.indexOf(null)).toBe(ROWS_3_4[7]);
-    expect(inventory.filter((item) => item === null)).toHaveLength(1);
-  });
-
-  it('needs no free slot in Max (Shadow): the worn defender leaves its own slot to drop back into', () => {
-    const { equipment, inventory } = preset('max_shadow_tbow');
-    // Nothing is in the shield slot at load, and the defender is the melee switch's last stop, so
-    // wearing it empties that slot and any two-handed weapon returns it there.
-    expect(equipment.shield).toBeUndefined();
-    expect(inventory.every((item) => item !== null)).toBe(true);
-    expect(inventory[ZIG_ZAG[7]]?.id).toBe(22322);
-  });
-
-  it('lays out Bowfa (Eye of Ayak) as the lance switch, the bow switch, then the free slot', () => {
+  it('lays out Bowfa (Eye of Ayak) as the Ayak switch, the bow switch and the lance over its defender', () => {
     expect(inventoryNames('bowfa_ayak', ZIG_ZAG.slice(0, 7))).toEqual([
-      'Dragon hunter lance',
-      'Bandos chestplate',
-      'Crystal legs',
-      'Ferocious gloves',
-      'Amulet of torture',
-      'Fire cape',
-      'Dragon defender',
+      'Eye of Ayak',
+      'Tormented bracelet',
+      'Occult necklace',
+      "Ahrim's robetop",
+      "Ahrim's robeskirt",
+      'Imbued Saradomin cape',
+      "Elidinis' ward",
     ]);
     expect(inventoryNames('bowfa_ayak', ROWS_3_4.slice(0, 5))).toEqual([
       'Bow of Faerdhinen',
@@ -165,33 +178,32 @@ describe('Great Olm loadout presets', () => {
       'Crystal helm',
       "Ava's assembler",
     ]);
-    const { equipment, inventory } = preset('bowfa_ayak');
-    expect(equipment.shield).toBe(25985); // Elidinis' ward
-    expect(inventory.indexOf(null)).toBe(ROWS_3_4[5]);
-    expect(inventory.filter((item) => item === null)).toHaveLength(1);
-    expect(inventoryNames('bowfa_ayak', [16])).toEqual(['Bandos godsword']);
+    expect(inventoryNames('bowfa_ayak', MELEE_SWITCH)).toEqual(['Dragon hunter lance', 'Dragon defender']);
+    expect(preset('bowfa_ayak').equipment.legs).toBe(23979); // Crystal legs serve melee and ranged
     expect(preset('bowfa_ayak').supplies?.equippedAmmo).toEqual({ id: 22947 });
   });
 
-  it('lays out Minimum (Trident) with the defender worn throughout and a free slot for the BGS', () => {
+  it('lays out Minimum (Trident) as the trident switch, the crossbow switch and the tentacle over its defender', () => {
     expect(inventoryNames('minimum_trident', ZIG_ZAG.slice(0, 5))).toEqual([
-      'Abyssal tentacle',
-      'Fighter torso',
-      "Black d'hide chaps",
-      'Amulet of fury',
-      'Fire cape',
+      'Trident of the Swamp',
+      'Occult necklace',
+      'Imbued Saradomin cape',
+      'Mystic robe top',
+      'Mystic robe bottom',
     ]);
-    const { equipment, inventory } = preset('minimum_trident');
-    expect(equipment.shield).toBe(12954); // Dragon defender, kept on with the one-handed trident
-    expect(inventory.indexOf(null)).toBe(ZIG_ZAG[5]);
-    expect(inventory.filter((item) => item === null)).toHaveLength(1);
     expect(inventoryNames('minimum_trident', ROWS_3_4.slice(0, 3))).toEqual([
       'Rune crossbow',
       "Black d'hide body",
       "Ava's accumulator",
     ]);
-    expect(inventoryNames('minimum_trident', [16])).toEqual(['Bandos godsword']);
+    expect(inventoryNames('minimum_trident', MELEE_SWITCH)).toEqual(['Abyssal tentacle', 'Dragon defender']);
     expect(preset('minimum_trident').supplies?.equippedAmmo).toEqual({ id: 9242 });
+  });
+
+  // No off-hand is worn at load (the special weapon is two-handed), and an off-hand's own slot
+  // empties when it is worn, so a two-handed weapon always drops it into the one free slot.
+  it.each(OLM_KEYS)('%s leaves no slot free', (key) => {
+    expect(preset(key).inventory.every((item) => item !== null)).toBe(true);
   });
 
   it.each(OLM_KEYS)('%s keeps utilities bottom-right, brews on the left and restores on the right', (key) => {
@@ -201,14 +213,23 @@ describe('Great Olm loadout presets', () => {
     if (key.startsWith('max_')) expect(ids[26]).toBe(25818); // Book of the dead
 
     const indexesOf = (id: number) => ids.flatMap((item, index) => (item === id ? [index] : []));
-    // A brew past the restore count may only overflow into the bottom row, beside the utilities.
     const brews = indexesOf(XERICS_AID);
-    const restores = [...indexesOf(REVITALISATION), ...indexesOf(SANFEW)];
-    for (const index of brews) expect(index % 4 < 2 || index === 26, `${key} brew at ${index}`).toBe(true);
+    const restores = indexesOf(REVITALISATION);
     for (const index of restores) expect(index % 4, `${key} restore at ${index}`).toBeGreaterThanOrEqual(2);
     // Boost potions come first, so the Prayer enhance sits with the overload and stamina potion.
     const lastBoost = Math.max(...BOOST_POTIONS.flatMap(indexesOf));
     expect(lastBoost, `${key} boost potions before brews and restores`).toBeLessThan(Math.min(...brews, ...restores));
+    // Brews fill every columns 1-2 slot the switches leave after the boosts, so one sits in columns
+    // 3-4 only when those are full, and then beside a row of brews.
+    for (const index of ids.keys()) {
+      const id = ids[index];
+      if (index <= lastBoost || index % 4 >= 2 || id === undefined || findEquipmentCatalogItem(id)) continue;
+      expect(id, `${key} brew column slot ${index}`).toBe(XERICS_AID);
+    }
+    for (const index of brews.filter((slot) => slot % 4 >= 2)) {
+      const rowStart = index - (index % 4);
+      expect([ids[rowStart], ids[rowStart + 1]], `${key} overflow brew at ${index}`).toEqual([XERICS_AID, XERICS_AID]);
+    }
   });
 });
 

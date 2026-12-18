@@ -47,7 +47,7 @@ import {
   type OlmSide,
 } from '../constants';
 import { buildGreatOlmControls } from '../controls';
-import { GreatOlmEncounter } from '../GreatOlmEncounter';
+import type { GreatOlmEncounter } from '../GreatOlmEncounter';
 import { OlmSceneObjectController } from '../OlmSceneObjectController';
 import { OLM_BURST_SHOVE_ATTACKS } from './fixtures/olmBurstShoveCapture';
 import { PART_REMOVAL_AFTER_FALL, STANDING_REGEN_BAR_REMOVALS } from './fixtures/olmSpecialsCapture';
@@ -63,6 +63,7 @@ import {
   olmState,
   positionOf,
   projectilesOf,
+  RisenOlmEncounter,
   restoreArenaGlobalsAfterEach,
   stepTick,
   tileOf,
@@ -86,7 +87,7 @@ const riseLine = (element: OlmElementState | undefined) =>
 
 describe('Great Olm combat rules, specials, and phase progression', () => {
   it('lets the head be hit outside the head phase (healed back next tick) and scales wrong-style damage by 1/3 on claws', () => {
-    const encounter = new GreatOlmEncounter(1);
+    const encounter = new RisenOlmEncounter(1);
     const rules = encounter.getEngineRules();
     const fakeCtx = { tick: 0 } as never;
 
@@ -902,7 +903,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   });
 
   it('casts a silent P3 Auto-Heal (solo seq 7367) that heals hits from cast + 1 through cast + 16', () => {
-    const encounter = new GreatOlmEncounter(14);
+    const encounter = new RisenOlmEncounter(14);
     const engine = new SimulationEngine({
       encounter,
       startPos: [37, 41],
@@ -951,7 +952,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
 
   it('pauses the special rotation on SPECIAL steps while the Left Claw is clenched, a clench on the step itself included', () => {
     const run = (clench: boolean) => {
-      const encounter = new GreatOlmEncounter(5);
+      const encounter = new RisenOlmEncounter(5);
       const engine = new SimulationEngine({
         encounter,
         startPos: [33, 44],
@@ -1002,7 +1003,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     clenchTick,
     specials,
   }) => {
-    const encounter = new GreatOlmEncounter(5);
+    const encounter = new RisenOlmEncounter(5);
     const engine = new SimulationEngine({
       encounter,
       startPos: [37, 41],
@@ -1128,7 +1129,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   });
 
   it('checks and resets fixed 8-tick melee buckets on NULL / SPECIAL steps without clenching across boundaries, and clenches on a check-tick hitsplat', () => {
-    const encounter = new GreatOlmEncounter(5);
+    const encounter = new RisenOlmEncounter(5);
     const engine = new SimulationEngine({
       encounter,
       startPos: [33, 44],
@@ -1211,7 +1212,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(olmState(engine).leftClaw.clenchTicks).toBe(44);
 
     // With the Mage Hand dead nothing clenches, whatever the damage.
-    const soloMelee = new GreatOlmEncounter(5);
+    const soloMelee = new RisenOlmEncounter(5);
     const soloEngine = new SimulationEngine({
       encounter: soloMelee,
       startPos: [33, 44],
@@ -1545,7 +1546,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     '3',
   ] as const)('preserves a real Elder maul head drain through HP healing and the P%s boundary', (phase) => {
     const engine = new SimulationEngine({
-      encounter: new GreatOlmEncounter(2),
+      encounter: new RisenOlmEncounter(2),
       startPos: [38, 44],
       objTypeLoader: createOlmTestObjTypeLoader(),
       combatRandom: () => 0.1,
@@ -1626,7 +1627,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   });
 
   it('blocks stat drains on the head until its targetable tick', () => {
-    const encounter = new GreatOlmEncounter(1);
+    const encounter = new RisenOlmEncounter(1);
     const head = encounter.createNpcs().find((n) => n.id === OLM_HEAD_ACTOR_ID)!;
     head.targetableFromTick = 46;
     const hit = {
@@ -2444,7 +2445,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   });
 
   it('rejects hits on a part before it becomes attackable', () => {
-    const encounter = new GreatOlmEncounter(1);
+    const encounter = new RisenOlmEncounter(1);
     const rules = encounter.getEngineRules();
     const spawns = OLM_NPC_SPAWNS.east;
     const rising = createOlmLeftClawActor({
@@ -3050,7 +3051,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     [9, 13, 1, 1],
   ] as const)('aligns transition fall and opening crystal wave (%i -> %i, %i)', (deathTick, fallTick, open, p2Mod4) => {
     const engine = new SimulationEngine({
-      encounter: new GreatOlmEncounter(31),
+      encounter: new RisenOlmEncounter(31),
       startPos: [37, 40],
       objTypeLoader: createOlmTestObjTypeLoader(),
       combatRandom: () => 0.1,
@@ -3115,7 +3116,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
 
   it("cuts a special cast during the grip seq short at the grip's own return to its idle (gUS5-fHs@4915, d3mGPAE2@4659)", () => {
     const engine = new SimulationEngine({
-      encounter: new GreatOlmEncounter(41),
+      encounter: new RisenOlmEncounter(41),
       startPos: [37, 48],
       objTypeLoader: createOlmTestObjTypeLoader(),
       combatRandom: () => 0.1,
@@ -3164,7 +3165,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     ]);
 
     const runWithRightDeathAt = (deathTick: number, clenchOnTick11 = false) => {
-      const encounter = new GreatOlmEncounter(41);
+      const encounter = new RisenOlmEncounter(41);
       const engine = new SimulationEngine({
         encounter,
         startPos: [37, 48],

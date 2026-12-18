@@ -3,7 +3,7 @@
  *
  * Citations:
  * - OSRS Wiki: /w/Great_Olm, /w/Chambers_of_Xeric/Strategies#Great_Olm
- * - OpenRS2 cache 2772 (build 242): Map square 50,89 (region 12889), NPCs 7520/7553-7558,
+ * - OpenRS2 cache 2772 (build 242): Map square 50,89 (region 12889), NPCs 7553-7558,
  *   LOCs 29766, 29880-29888 and 30032-30034, Sequences 7334-7383, SpotAnims 40/246/1338-1359/1363/1447.
  */
 
@@ -11,8 +11,6 @@ export const OLM_RIGHT_CLAW_NPC_ID = 7553;
 export const OLM_HEAD_NPC_ID = 7554;
 export const OLM_LEFT_CLAW_NPC_ID = 7555;
 export const OLM_FIRE_WALL_NPC_ID = 7558;
-/** Olmlet pet NPC (visible model 32697) used for the encounter picker portrait since 7554 is an invisible clickbox. */
-export const OLMLET_NPC_ID = 7520;
 
 /**
  * The bar over a P3 hand that is down: an NPC with no name, the claws' clickbox model and no options
@@ -129,6 +127,14 @@ export const OLM_SEQS = {
   exitCrystal: {
     shatter: 7506,
   },
+} as const;
+
+/** Olm's head NPC is an invisible clickbox. The lobby and portrait draw these three LOCs instead. */
+export const OLM_LOC_FIGURE = {
+  locId: OLM_HEAD_ACTIVE_LOC_ID,
+  idleSeqId: OLM_SEQS.headNormal.idleLeft,
+  leftClaw: { locId: OLM_LEFT_CLAW_ACTIVE_LOC_ID, idleSeqId: OLM_SEQS.leftClaw.idle },
+  rightClaw: { locId: OLM_RIGHT_CLAW_ACTIVE_LOC_ID, idleSeqId: OLM_SEQS.rightClaw.idle },
 } as const;
 
 /**

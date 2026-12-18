@@ -1831,64 +1831,73 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
   },
   great_olm: {
     // Solo Great Olm sets from the OSRS Wiki's Chambers of Xeric strategy guide,
-    // https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies?oldid=15410559 (CoX
+    // https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies?oldid=15435086 (CoX
     // Strategies below). The guide's "Setups" table is for a whole raid, so each set keeps the
     // column's switches and supplies the Olm room uses and leaves out the items it gives other rooms
     // (pickaxe for Guardians, salve amulet for Mystics, stab weapon for Vasa, blowpipe for low-Defence
-    // monsters, lockpick). Every set wears magic: solo players take the mage hand down first
-    // ("Great Olm" section), and the default set plays the beginner 3:0 mage hand and 4:1 melee hand
-    // methods that section recommends.
+    // monsters, lockpick). Every set opens in its melee armor holding its Defence-reducing special
+    // weapon, the Elder maul or the BGS (Equipment, Melee tab, special row 1), ready for the spec (a
+    // maintainer decision); magic and ranged are switches. Solo players take the mage hand down first
+    // ("Great Olm" section), so magic is the first switch, and the default set plays the beginner
+    // 3:0 mage hand and 4:1 melee hand methods that section recommends.
+    //
+    // Layout: the magic switch fills rows 1-2 and the ranged switch rows 3-4. The main melee weapon,
+    // over its defender where it has one, is the melee switch in column 3 of rows 5-6, clicked down
+    // the column, so the brews keep columns 1-2. No slot is left free: no off-hand is worn at load,
+    // as the special weapon is two-handed, and an off-hand's own slot empties when it is worn, so
+    // with the inventory otherwise full, a two-handed weapon drops it back into the one free slot.
     //
     // Supplies are the raid's own strong potions, which by Olm replace the column's outside ones: each
     // Saradomin brew is a Xeric's aid (+) and each super restore a Revitalisation (+), the same roles
-    // with larger effects, and one restore gives its slot to a Prayer enhance (+), which restores
-    // prayer over its duration ("Great Olm": "each player should have at least one overload, one prayer
-    // enhance, 2-3 restores and 6-7 brews"). The Prayer enhance follows the other boost potions; the
-    // Sanfew serum stays, as the column brings it.
+    // with larger effects, and a Prayer enhance (+) restores prayer over its duration ("Great Olm":
+    // "each player should have at least one overload, one prayer enhance, 2-3 restores and 6-7
+    // brews"). The column's Sanfew serum is another Revitalisation (+) (a maintainer decision). Every
+    // set carries a stamina potion, which that section highly recommends for a solo Olm. The boost
+    // potions fill the slots the switches leave first.
     max_sang_tbow: {
       // CoX Strategies, "Setups" table, "Max" column, with the Sanguinesti staff (Equipment, Magic
       // tab, weapon row 3; "Great Olm Right Claw" table) for its Tumeken's shadow: a 4-tick staff for
       // the 3:0 mage hand method. The Dragon hunter lance replaces its Scythe for the 4:1 melee hand
       // method (both from the "Great Olm" section and its "Great Olm Left Claw" table), and the Elder
-      // maul its BGS (Melee tab, special row 1). The worn ward is dropped into slot 16 by the bow and
-      // the maul, and so is the Avernic defender when they replace the lance.
+      // maul its BGS (Melee tab, special row 1). Both Max sets leave the column's Masori mask (f) for
+      // another Xeric's aid (a maintainer decision; the Ranged tab's note on helmet switches: "an
+      // extra brew is almost always more useful").
       name: 'Max (Sanguinesti)',
       equipment: {
-        head: 21018, // Ancestral hat
-        cape: 21791, // Imbued saradomin cape
-        amulet: 12002, // Occult necklace
-        weapon: 22323, // Sanguinesti staff (one-handed, 4-tick, range 7 on Accurate)
-        shield: 27251, // Elidinis' ward (f)
-        body: 21021, // Ancestral robe top
-        legs: 21024, // Ancestral robe bottom
-        hands: 31106, // Confliction gauntlets
+        head: 26382, // Torva full helm
+        cape: 21295, // Infernal cape
+        amulet: 29801, // Amulet of rancour
+        weapon: 21003, // Elder maul (two-handed)
+        body: 26384, // Torva platebody
+        legs: 26386, // Torva platelegs
+        hands: 22981, // Ferocious gloves
         boots: 31097, // Avernic treads (max)
         ring: 25975, // Lightbearer
       },
       inventory: parseInventoryFromSetup([
-        { id: 22978 }, // Dragon hunter lance
-        { id: 26386 }, // Torva platelegs
-        { id: 29801 }, // Amulet of rancour
-        { id: 26382 }, // Torva full helm
-        { id: 26384 }, // Torva platebody
-        { id: 22981 }, // Ferocious gloves
-        { id: 21295 }, // Infernal cape
-        { id: 22322 }, // Avernic defender
+        { id: 22323 }, // Sanguinesti staff (one-handed, 4-tick, range 7 on Accurate)
+        { id: 12002 }, // Occult necklace
+        { id: 21024 }, // Ancestral robe bottom
+        { id: 21018 }, // Ancestral hat
+        { id: 31106 }, // Confliction gauntlets
+        { id: 21021 }, // Ancestral robe top
+        { id: 21791 }, // Imbued saradomin cape
+        { id: 27251 }, // Elidinis' ward (f)
         { id: 20997 }, // Twisted bow (two-handed)
         { id: 27238 }, // Masori body (f)
         { id: 28955 }, // Blessed Dizana's quiver
-        { id: 27235 }, // Masori mask (f)
+        { id: 20996 }, // Overload (+)(4)
         { id: 33639 }, // Necklace of rupture
         { id: 27241 }, // Masori chaps (f)
         { id: 26235 }, // Zaryte vambraces
-        null, // Free: the off-hand drops here when a two-handed weapon is equipped
-        { id: 21003 }, // Elder maul (two-handed)
-        { id: 20996 }, // Overload (+)(4)
         { id: 12625 }, // Stamina potion(4)
         { id: 20972 }, // Prayer enhance (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 22978 }, // Dragon hunter lance
+        { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
-        { id: 10925 }, // Sanfew serum(4)
+        { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 22322 }, // Avernic defender
         { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
@@ -1906,45 +1915,46 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
     },
     max_shadow_tbow: {
       // CoX Strategies, "Setups" table, "Max" column: Tumeken's shadow, Twisted bow, Torva, Masori
-      // (f), Ancestral, Book of the dead, with the same lance and maul swaps as Max (Sanguinesti).
-      // No off-hand is worn, so no slot is left free: the defender's own slot (8) empties when it is
-      // worn, and a two-handed weapon drops it back there.
+      // (f) without the mask, Ancestral, Book of the dead, the Elder maul as in Max (Sanguinesti),
+      // and the column's Scythe of Vitur, first in the "Great Olm Left Claw" table; the "Great Olm"
+      // section notes it "usually outperforms the dragon hunter lance" despite its 3:1 cycle. The
+      // two-handed scythe needs no defender, so that slot holds a seventh Xeric's aid.
       name: 'Max (Shadow)',
       equipment: {
-        head: 21018, // Ancestral hat
-        cape: 21791, // Imbued saradomin cape
-        amulet: 12002, // Occult necklace
-        weapon: 27275, // Tumeken's shadow (two-handed)
-        body: 21021, // Ancestral robe top
-        legs: 21024, // Ancestral robe bottom
-        hands: 31106, // Confliction gauntlets
+        head: 26382, // Torva full helm
+        cape: 21295, // Infernal cape
+        amulet: 29801, // Amulet of rancour
+        weapon: 21003, // Elder maul (two-handed)
+        body: 26384, // Torva platebody
+        legs: 26386, // Torva platelegs
+        hands: 22981, // Ferocious gloves
         boots: 31097, // Avernic treads (max)
         ring: 25975, // Lightbearer
       },
       inventory: parseInventoryFromSetup([
-        { id: 22978 }, // Dragon hunter lance
-        { id: 26386 }, // Torva platelegs
-        { id: 29801 }, // Amulet of rancour
-        { id: 26382 }, // Torva full helm
-        { id: 26384 }, // Torva platebody
-        { id: 22981 }, // Ferocious gloves
-        { id: 21295 }, // Infernal cape
-        { id: 22322 }, // Avernic defender
+        { id: 27275 }, // Tumeken's shadow (two-handed)
+        { id: 12002 }, // Occult necklace
+        { id: 21024 }, // Ancestral robe bottom
+        { id: 21018 }, // Ancestral hat
+        { id: 31106 }, // Confliction gauntlets
+        { id: 21021 }, // Ancestral robe top
+        { id: 21791 }, // Imbued saradomin cape
+        { id: 20996 }, // Overload (+)(4)
         { id: 20997 }, // Twisted bow (two-handed)
         { id: 27238 }, // Masori body (f)
         { id: 28955 }, // Blessed Dizana's quiver
-        { id: 27235 }, // Masori mask (f)
+        { id: 12625 }, // Stamina potion(4)
         { id: 33639 }, // Necklace of rupture
         { id: 27241 }, // Masori chaps (f)
         { id: 26235 }, // Zaryte vambraces
-        { id: 20996 }, // Overload (+)(4)
-        { id: 21003 }, // Elder maul (two-handed)
-        { id: 12625 }, // Stamina potion(4)
         { id: 20972 }, // Prayer enhance (+)(4)
-        { id: 10925 }, // Sanfew serum(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 22325 }, // Scythe of Vitur (charged, two-handed)
         { id: 20960 }, // Revitalisation (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4): the seventh brew overflows the brew columns
         { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
@@ -1961,31 +1971,30 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
       },
     },
     bowfa_ayak: {
-      // CoX Strategies, "Setups" table, "Bowfa" column: Eye of Ayak, Ahrim's, Tormented bracelet and
-      // Elidinis' ward for magic; the lance with Bandos chestplate and Crystal legs for melee; the Bow
-      // of Faerdhinen with crystal armor for the head; the BGS special. The worn ward, or the
-      // defender, drops into slot 15 when the bow or the BGS is equipped.
+      // CoX Strategies, "Setups" table, "Bowfa" column: the lance with Serpentine helm, Bandos
+      // chestplate and Crystal legs for melee, worn here with the column's BGS; Eye of Ayak, Ahrim's,
+      // Tormented bracelet and Elidinis' ward for magic; the Bow of Faerdhinen with crystal armor for
+      // the head, its Crystal legs already worn.
       name: 'Bowfa (Eye of Ayak)',
       equipment: {
         head: 12931, // Serpentine helm
-        cape: 21791, // Imbued saradomin cape
-        amulet: 12002, // Occult necklace
-        weapon: 31113, // Eye of Ayak (one-handed)
-        shield: 25985, // Elidinis' ward
-        body: 4712, // Ahrim's robetop
-        legs: 4714, // Ahrim's robeskirt
-        hands: 19544, // Tormented bracelet
+        cape: 6570, // Fire cape
+        amulet: 19553, // Amulet of torture
+        weapon: 11804, // Bandos godsword (two-handed)
+        body: 11832, // Bandos chestplate
+        legs: 23979, // Crystal legs
+        hands: 22981, // Ferocious gloves
         boots: 11840, // Dragon boots
         ring: 25975, // Lightbearer
       },
       inventory: parseInventoryFromSetup([
-        { id: 22978 }, // Dragon hunter lance
-        { id: 23979 }, // Crystal legs
-        { id: 19553 }, // Amulet of torture
-        { id: 12954 }, // Dragon defender
-        { id: 11832 }, // Bandos chestplate
-        { id: 22981 }, // Ferocious gloves
-        { id: 6570 }, // Fire cape
+        { id: 31113 }, // Eye of Ayak (one-handed)
+        { id: 12002 }, // Occult necklace
+        { id: 4714 }, // Ahrim's robeskirt
+        { id: 25985 }, // Elidinis' ward
+        { id: 19544 }, // Tormented bracelet
+        { id: 4712 }, // Ahrim's robetop
+        { id: 21791 }, // Imbued saradomin cape
         { id: 20996 }, // Overload (+)(4)
         { id: 25865 }, // Bow of Faerdhinen (two-handed)
         { id: 19547 }, // Necklace of anguish
@@ -1993,15 +2002,15 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         { id: 12625 }, // Stamina potion(4)
         { id: 23975 }, // Crystal body
         { id: 23971 }, // Crystal helm
-        null, // Free: the off-hand drops here when a two-handed weapon is equipped
         { id: 20972 }, // Prayer enhance (+)(4)
-        { id: 11804 }, // Bandos godsword (two-handed)
-        { id: 20984 }, // Xeric's aid (+)(4)
-        { id: 10925 }, // Sanfew serum(4)
         { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 22978 }, // Dragon hunter lance
         { id: 20960 }, // Revitalisation (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 12954 }, // Dragon defender
         { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
@@ -2018,49 +2027,49 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
       },
     },
     minimum_trident: {
-      // CoX Strategies, "Setups" table, "Minimum" column: Trident of the Swamp with mystic robes, the
-      // Abyssal tentacle with Fighter torso and Black d'hide chaps, and the BGS special. Its Dragon
-      // crossbow is not verified in the simulator, so the head switch uses the guide's next listed
-      // crossbow, the Rune crossbow (Equipment, Ranged tab, weapon row 5; "Great Olm Head" table),
-      // with Ruby bolts (e) (ammo row 2). The worn dragon defender serves every style and drops into
-      // slot 7 when the BGS is equipped.
+      // CoX Strategies, "Setups" table, "Minimum" column: the Abyssal tentacle with Helm of
+      // neitiznot, Fighter torso and Black d'hide chaps, worn here with the column's BGS; Trident of
+      // the Swamp with mystic robes; and the head switch. Its Dragon crossbow is not verified in the
+      // simulator, so the head switch uses the guide's next listed crossbow, the Rune crossbow
+      // (Equipment, Ranged tab, weapon row 5; "Great Olm Head" table), with Ruby bolts (e) (ammo row
+      // 2). The dragon defender, once worn with the tentacle, stays on for the one-handed trident and
+      // crossbow.
       name: 'Minimum (Trident)',
       equipment: {
         head: 10828, // Helm of neitiznot
-        cape: 21791, // Imbued saradomin cape
-        amulet: 12002, // Occult necklace
-        weapon: 12899, // Trident of the swamp
-        shield: 12954, // Dragon defender
-        body: 4091, // Mystic robe top
-        legs: 4093, // Mystic robe bottom
+        cape: 6570, // Fire cape
+        amulet: 6585, // Amulet of fury
+        weapon: 11804, // Bandos godsword (two-handed)
+        body: 10551, // Fighter torso
+        legs: 2497, // Black d'hide chaps
         hands: 7462, // Barrows gloves
         boots: 11840, // Dragon boots
         ring: 25975, // Lightbearer
       },
       inventory: parseInventoryFromSetup([
-        { id: 12006 }, // Abyssal tentacle
-        { id: 2497 }, // Black d'hide chaps
-        { id: 6570 }, // Fire cape
+        { id: 12899 }, // Trident of the swamp
+        { id: 21791 }, // Imbued saradomin cape
+        { id: 4093 }, // Mystic robe bottom
         { id: 20996 }, // Overload (+)(4)
-        { id: 10551 }, // Fighter torso
-        { id: 6585 }, // Amulet of fury
-        null, // Free: the defender drops here when the BGS is equipped
+        { id: 12002 }, // Occult necklace
+        { id: 4091 }, // Mystic robe top
         { id: 12625 }, // Stamina potion(4)
+        { id: 20972 }, // Prayer enhance (+)(4)
         { id: 9185 }, // Rune crossbow
         { id: 10499 }, // Ava's accumulator
-        { id: 20972 }, // Prayer enhance (+)(4)
-        { id: 10925 }, // Sanfew serum(4)
+        { id: 20960 }, // Revitalisation (+)(4)
+        { id: 20960 }, // Revitalisation (+)(4)
         { id: 2503 }, // Black d'hide body
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20960 }, // Revitalisation (+)(4)
         { id: 20960 }, // Revitalisation (+)(4)
-        { id: 11804 }, // Bandos godsword (two-handed)
-        { id: 20984 }, // Xeric's aid (+)(4)
-        { id: 20960 }, // Revitalisation (+)(4)
-        { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 12006 }, // Abyssal tentacle
         { id: 20960 }, // Revitalisation (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 12954 }, // Dragon defender
         { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)

@@ -131,7 +131,9 @@ describe('collectCacheRoots', () => {
   });
 
   it('roots the lobby bosses and the lobby map square with its terrain ring', () => {
-    for (const npcTypeId of [7706, 14176, 12821]) expect(roots.npcs.has(npcTypeId)).toBe(true);
+    for (const npcTypeId of [7706, 14176, 12821, 7554]) expect(roots.npcs.has(npcTypeId)).toBe(true);
+    for (const locId of [29881, 29884, 29887]) expect(roots.locs.has(locId)).toBe(true);
+    for (const seqId of [7338, 7355, 7351]) expect(roots.seqs.has(seqId)).toBe(true);
     expect(roots.mapSquares.has('25,73')).toBe(true);
     expect(roots.mapSquares.has('24,72')).toBe(true);
   });

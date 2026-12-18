@@ -1220,7 +1220,7 @@ const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
-    // Stands mid-room through an Acid Spray (31) and an Acid Drip (55), then runs off the drip's pool.
+    // Stands mid-room through an Acid Spray (32) and an Acid Drip (56), then runs off the drip's pool.
     id: 'great_olm/acid-spray-and-drip',
     kind: 'great_olm',
     mechanics: {
@@ -1238,9 +1238,9 @@ const SCENARIOS: readonly Scenario[] = [
     ticks: 80,
     script: {
       1: { actions: [protect(PrayerType.ProtectMagic)] },
-      // Back from the tick-23 Crystal Burst shove; off the drip's first pool two ticks after it lands.
-      24: { walk: [33, 44] },
-      57: { walk: [33, 46] },
+      // Back from the tick-24 Crystal Burst shove; off the drip's first pool two ticks after it lands.
+      25: { walk: [33, 44] },
+      58: { walk: [33, 46] },
     },
     verify(run) {
       const olm = (state: SimulationState) => (state.encounter.kind === 'great_olm' ? state.encounter.state : null);
@@ -1256,8 +1256,8 @@ const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
-    // Douses a Fire of the tick-31 Flame Wall with a watering can to walk out through its tile before the
-    // scorch, then takes the tick-57 Deep Burn's first pulses.
+    // Douses a Fire of the tick-32 Flame Wall with a watering can to walk out through its tile before the
+    // scorch, then takes the tick-58 Deep Burn's first pulses.
     id: 'great_olm/flame-wall-and-douse',
     kind: 'great_olm',
     mechanics: {
@@ -1277,8 +1277,8 @@ const SCENARIOS: readonly Scenario[] = [
     ticks: 70,
     script: {
       1: { actions: [protect(PrayerType.ProtectMagic)] },
-      36: { actions: [{ type: 'npcInteraction', targetId: 'olm-fire-11' }] },
-      38: { walk: [34, 42] },
+      37: { actions: [{ type: 'npcInteraction', targetId: 'olm-fire-11' }] },
+      39: { walk: [34, 42] },
     },
     verify(run) {
       expect(
@@ -1494,23 +1494,23 @@ describe('taking over a Great Olm Crystal phase run', () => {
     event.projectiles.some((p) => p.spotAnimId === OLM_SPOTANIMS.targetedCrystal);
 
   it.each([
-    // The scenario's first Crystal Bomb is lobbed on tick 47 and shows as its LOC from tick 51.
-    { handoff: 49, between: 'a Crystal Bomb lob and its landing' },
-    // Its Targeted Falling Crystals drop on ticks 129, 131 ... 149.
-    { handoff: 134, between: 'two Targeted Falling Crystals drops' },
+    // The scenario's first Crystal Bomb is lobbed on tick 48 and shows as its LOC from tick 52.
+    { handoff: 50, between: 'a Crystal Bomb lob and its landing' },
+    // Its Targeted Falling Crystals drop on ticks 130, 132 ... 150.
+    { handoff: 135, between: 'two Targeted Falling Crystals drops' },
   ])('continues the recorded fight from a handoff between $between', ({ handoff }) => {
     const { recorded, takenOver, recordedCues, takenOverCues } = runThroughTakeover(crystalPhase, handoff);
-    if (handoff === 49) {
+    if (handoff === 50) {
       const bombs = (record: string) => JSON.parse(record).encounter.crystalBombs ?? [];
-      expect(cueTicks(recordedCues, lobs)[0]).toBe(47);
+      expect(cueTicks(recordedCues, lobs)[0]).toBe(48);
       expect(bombs(recorded[handoff]), 'the bomb is in flight at the handoff').toEqual([]);
       expect(bombs(recorded[handoff + 2]), 'and shown two ticks later').toHaveLength(1);
-      expect(cueTicks(recordedCues, detonations)[0]).toBe(58);
+      expect(cueTicks(recordedCues, detonations)[0]).toBe(59);
     } else {
       const dropTicks = cueTicks(recordedCues, drops);
       // The drops either side of the handoff.
       expect([dropTicks.filter((tick) => tick < handoff).at(-1), dropTicks.find((tick) => tick > handoff)]).toEqual([
-        133, 135,
+        134, 136,
       ]);
     }
     expect(takenOver).toEqual(recorded);

@@ -180,7 +180,15 @@ export function collectCacheRoots(usage?: CacheUsage): CacheRoots {
     const { mapSquare, mapSquareOffsets } = module.descriptor;
     addMapSquares(roots, mapSquare, mapSquareOffsets, `${module.kind} descriptor mapSquare`);
   }
-  for (const boss of LOBBY_BOSS_NPCS) add(roots.npcs, boss.npcTypeId, `LOBBY_BOSS_NPCS ${boss.actorId}`);
+  for (const boss of LOBBY_BOSS_NPCS) {
+    add(roots.npcs, boss.npcTypeId, `LOBBY_BOSS_NPCS ${boss.actorId}`);
+    if (boss.locFigure) {
+      for (const part of [boss.locFigure, boss.locFigure.leftClaw, boss.locFigure.rightClaw]) {
+        add(roots.locs, part.locId, `LOBBY_BOSS_NPCS ${boss.actorId} locFigure`);
+        add(roots.seqs, part.idleSeqId, `LOBBY_BOSS_NPCS ${boss.actorId} locFigure`);
+      }
+    }
+  }
   for (const portal of LOBBY_PORTALS) add(roots.locs, portal.locId, `LOBBY_PORTALS ${portal.encounterKind}`);
   addMapSquares(roots, { x: LOBBY_MAP_X, y: LOBBY_MAP_Y }, undefined, 'LOBBY_MAP_X/Y');
 

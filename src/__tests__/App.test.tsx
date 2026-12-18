@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App, { App as HarnessApp } from '../App';
@@ -800,6 +800,9 @@ describe('App tile markers while a lesson runs', () => {
 
 describe('App from a drill into a lesson', () => {
   afterEach(() => {
+    // Unmount before restoring the address: unmounting flushes the App's pending effects, and its
+    // router would write its own route back over an address already reset.
+    cleanup();
     cacheBootstrapTestState.isFullyLoaded = false;
     deleteSetting('osrs-encounter-equipment');
     window.history.replaceState(null, '', '/');
@@ -892,6 +895,7 @@ describe('App from a drill into a lesson', () => {
 
   it('starts Getting started directly from home and suspends that tour, without ending it, while browsing', async () => {
     cacheBootstrapTestState.isFullyLoaded = true;
+    window.history.replaceState(null, '', '/');
     const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
     render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
     const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
@@ -922,6 +926,7 @@ describe('App from a drill into a lesson', () => {
 
   it('lets no delayed tutorial start from before a drill end that drill', async () => {
     cacheBootstrapTestState.isFullyLoaded = true;
+    window.history.replaceState(null, '', '/');
     const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
     render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
     const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');

@@ -253,7 +253,11 @@ const OLM_HEAD_TOP_UP_FIRST_TICKS = 6;
 const OLM_HEAD_TOP_UP_INTERVAL_TICKS = 10;
 /** Ticks between head actions; after a P2/P3 rise the first action follows the 6t unattackable window by 4t (+10t total). */
 const OLM_ACTION_INTERVAL_TICKS = 4;
-/** Phase 1 opening first head action timing (+7t after rise; 5/5 RSProx, 7/9 outside.wiki recordings, d3mGPAE2M9C0wqIw0EclVA). */
+/**
+ * P1's first head action comes this many ticks after its parts appear, one tick after the unattackable
+ * window (5/5 RSProx openings, 7/9 outside.wiki recordings, d3mGPAE2M9C0wqIw0EclVA); a risen P1 start
+ * (a phase chip, Start 4:1) keeps it from tick 0.
+ */
 const OLM_P1_FIRST_ACTION_TICKS = 7;
 /** Prayer Sphere flight time in solo (6 ticks / 180 cycles; RSProx captures + https://oldschool.runescape.wiki/w/Great_Olm#Standard_Attacks). */
 const OLM_PRAYER_SPHERE_DELAY_TICKS = 6;
@@ -731,6 +735,11 @@ export class GreatOlmEncounter implements Encounter {
   private startWithMageHandDead = false;
   /** The setup choices `configureRunStart` last opened the run on, until a reset. */
   private configuredSetup: string | null = null;
+  /**
+   * Whether `createNpcs` has opened this run's world (since construction or the last reset): a tick-zero
+   * setup change then rebuilds the opening in it (`configureRunStart`). A P1 start opens it empty.
+   */
+  private npcsOpened = false;
 
   // Encounter state
   private phase: OlmPhase = 1;
@@ -755,6 +764,8 @@ export class GreatOlmEncounter implements Encounter {
   private lastAutoStyle: 'magic' | 'range' = 'magic';
 
   private transitionTicks = 0;
+  /** A P1 start opens on empty pockets and its parts rise in the first NPC band ({@link riseOnWall}). */
+  private openingRiseDue = false;
   private risingTicks = 0;
   /** The tick the Head Phase starts on, once P3's last claw is down. */
   private headPhaseStartTick: number | null = null;
@@ -890,6 +901,7 @@ export class GreatOlmEncounter implements Encounter {
     this.random = mulberry32(this.encounterSeed);
     this.outcome = { phase: 'active' };
     this.configuredSetup = null;
+    this.npcsOpened = false;
     this.initializeFreshState(0);
     this.reinstallArenaConfig();
   }
@@ -897,8 +909,8 @@ export class GreatOlmEncounter implements Encounter {
   /**
    * Opens the run on its setup. The engine also calls this on every tick-zero mechanics change, so an
    * unchanged setup keeps the run as it stands (a practice phase chip's fight included); a changed one
-   * rebuilds the opening. At construction and reset the world has no NPCs yet and `createNpcs` supplies
-   * them.
+   * rebuilds the opening. At construction and reset the world is not opened yet and `createNpcs`
+   * supplies its parts.
    */
   configureRunStart(mechanics: Readonly<Partial<MechanicsConfig>>, ctx?: EncounterRunStartContext): void {
     const startPhase = parseStartPhase(mechanics[OLM_START_PHASE_KEY]);
@@ -918,13 +930,15 @@ export class GreatOlmEncounter implements Encounter {
     this.initializeFreshState(0);
     this.reinstallArenaConfig();
 
-    const opened = ctx?.world.getNpcs() ?? [];
-    if (!ctx || opened.length === 0) return;
-    for (const npc of opened) ctx.despawnNpc(npc.id);
+    if (!ctx || !this.npcsOpened) return;
+    for (const npc of ctx.world.getNpcs()) ctx.despawnNpc(npc.id);
     for (const npc of this.createNpcs()) ctx.spawnNpc(npc);
   }
 
+  /** The opening's parts: none for a P1 start, whose parts rise on the first tick. */
   createNpcs(): NpcActor[] {
+    this.npcsOpened = true;
+    if (this.openingRiseDue) return [];
     return this.buildWallNpcs(this.phase !== 'head', this.phase !== 'head' && !this.startWithMageHandDead, 0);
   }
 
@@ -1057,8 +1071,31 @@ export class GreatOlmEncounter implements Encounter {
     this.resetCooldowns();
     this.clearAllHazardState();
     this.nextHazardId = 1;
-    this.elementLinePending = this.element !== 'empowered';
-    this.initPartStatesForPhase(tick, this.startWithMageHandDead);
+    this.openingRiseDue = this.opensWithRise();
+    this.elementLinePending = !this.openingRiseDue && this.element !== 'empowered';
+    if (this.openingRiseDue) this.clearWall(tick);
+    else this.initPartStatesForPhase(tick, this.startWithMageHandDead);
+  }
+
+  /**
+   * Whether the run opens on empty pockets, its parts rising on the first tick: a P1 start does, as the
+   * game's does (RSProx `sub-843`, `sub-3282`, `sub-3285`, `sub-3389`); Start 4:1 and the other phases
+   * open already risen. Tests of the fight past its opening override it to open P1 risen.
+   */
+  protected opensWithRise(): boolean {
+    return this.phase === 1 && !this.startWithMageHandDead;
+  }
+
+  /** No part on the wall: the empty pockets before a P1 start's rise. */
+  private clearWall(tick: number): void {
+    this.resetClawTimers();
+    this.headState = 'hidden';
+    this.leftClawState = 'hidden';
+    this.rightClawState = 'hidden';
+    this.headAnim = createPartAnim(OLM_SEQS.headNormal.hidden, tick);
+    this.leftClawAnim = createPartAnim(OLM_SEQS.leftClaw.hidden, tick);
+    this.rightClawAnim = createPartAnim(OLM_SEQS.rightClaw.hidden, tick);
+    for (const part of ['head', 'leftClaw', 'rightClaw'] as const) this.setPartLoc(part, tick, 'empty');
   }
 
   private resetCooldowns(): void {
@@ -1402,8 +1439,11 @@ export class GreatOlmEncounter implements Encounter {
       this.enterHeadPhase(ctx);
     }
 
-    // Step phase transitions, the rise, or the 4-tick action cycle.
-    if (this.transitionTicks > 0) {
+    // Step a P1 start's rise, phase transitions, the rise, or the 4-tick action cycle.
+    if (this.openingRiseDue) {
+      this.openingRiseDue = false;
+      this.riseOnWall(ctx);
+    } else if (this.transitionTicks > 0) {
       this.transitionTicks--;
       if (this.transitionTicks > OLM_FALL_TO_RISE_TICKS) {
         this.stepActionCycle(ctx, mechanics, visuals);
@@ -1418,7 +1458,9 @@ export class GreatOlmEncounter implements Encounter {
         this.startRiseAnimations(ctx);
       }
       if (this.risingTicks === 0) {
-        this.headActionTimer = OLM_ACTION_INTERVAL_TICKS;
+        // P1 rises only at a run start; its first action comes sooner than a later phase's.
+        this.headActionTimer =
+          this.phase === 1 ? OLM_P1_FIRST_ACTION_TICKS - OLM_PART_UNATTACKABLE_TICKS : OLM_ACTION_INTERVAL_TICKS;
       }
     } else {
       this.stepActionCycle(ctx, mechanics, visuals);
@@ -1671,6 +1713,8 @@ export class GreatOlmEncounter implements Encounter {
     this.clearAllHazardState();
     this.resetCooldowns();
     this.transitionTicks = 0;
+    // A jump's parts are already risen, a P1 start's included.
+    this.openingRiseDue = false;
     this.risingTicks = 0;
     this.headPhaseStartTick = null;
     this.isComplete = false;
@@ -2744,12 +2788,7 @@ export class GreatOlmEncounter implements Encounter {
     this.crystalWaves = { nextTick: firstWaveTick, endTick: Number.POSITIVE_INFINITY, single };
   }
 
-  /**
-   * The rise: the next phase's parts appear on the other wall, unattackable for
-   * {@link OLM_PART_UNATTACKABLE_TICKS}; their rise animations start {@link OLM_RISE_SEQ_DELAY_TICKS}
-   * ticks later (`startRiseAnimations`), and the first head action comes one action gap after the
-   * window.
-   */
+  /** The next phase rises on the other wall ({@link riseOnWall}). */
   private completePhaseTransition(ctx: EncounterContext): void {
     const prevPhase = this.phase;
     const prevElement = this.element;
@@ -2760,6 +2799,16 @@ export class GreatOlmEncounter implements Encounter {
     // The fresh head draws its own auto style (live kills: the autos either side of a rise switch 30/50,
     // within a phase 500/2,363).
     this.lastAutoStyle = this.drawAutoStyle();
+    this.riseOnWall(ctx);
+  }
+
+  /**
+   * The rise of the phase, side and element already chosen (a phase transition's, or a P1 start's on its
+   * first tick): its parts appear unattackable for {@link OLM_PART_UNATTACKABLE_TICKS}, their rise
+   * animations start {@link OLM_RISE_SEQ_DELAY_TICKS} ticks later (`startRiseAnimations`), and the first
+   * head action comes one action gap after the window, or a tick after it in P1.
+   */
+  private riseOnWall(ctx: EncounterContext): void {
     this.headTopUpAnchorTick = ctx.tick;
     this.emitElementLine(ctx);
     this.resetCycleState();

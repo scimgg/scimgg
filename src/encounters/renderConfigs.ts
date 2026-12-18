@@ -102,7 +102,9 @@ export function collectLoadedNpcTypes(
     }
   }
   for (const boss of LOBBY_BOSS_NPCS) {
-    loaded.push({ npcTypeId: boss.npcTypeId, overrides: undefined, label: `lobby boss ${boss.npcTypeId}` });
+    // A LOC-figure statue idles on its figure's sequence (`locFigureModelLoader`).
+    const overrides = boss.locFigure ? { idleSeqId: boss.locFigure.idleSeqId } : undefined;
+    loaded.push({ npcTypeId: boss.npcTypeId, overrides, label: `lobby boss ${boss.npcTypeId}` });
   }
   return loaded;
 }

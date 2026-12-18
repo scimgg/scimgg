@@ -69,7 +69,11 @@ export class LobbySceneBuilder implements CoreSceneBuilder {
       this.compositor.setAnimationSystem(animSystem);
     }
 
-    await loadLobbyBossNpcTypes(this.compositor, npcModelLoader, animSystem);
+    // The same cache's loaders as `npcModelLoader`'s, for the statue drawn as a LOC model.
+    const locTypes = this.cacheManager.getLocTypeLoader();
+    const models = this.cacheManager.getModelLoader();
+    if (!locTypes || !models) throw new Error('The lobby statues need the LOC types and models of the cache');
+    await loadLobbyBossNpcTypes(this.compositor, { npcModels: npcModelLoader, locTypes, models }, animSystem);
     this.npcLoaded = true;
   }
 

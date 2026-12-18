@@ -1,3 +1,4 @@
+import type { OLM_LOC_FIGURE } from '../../npcs/olm/constants';
 import {
   type OrbitCameraState,
   OSRS_DEFAULT_FOV_SCALE,
@@ -26,6 +27,8 @@ export interface BossPortraitFraming {
 
 /** An encounter's live boss portrait: which NPC it draws, and how it is framed. */
 export interface BossPortraitConfig extends BossPortraitSubject {
+  /** Draw this assembled figure in place of the NPC's own mesh and idle. */
+  readonly locFigure?: typeof OLM_LOC_FIGURE;
   readonly framing: BossPortraitFraming;
 }
 

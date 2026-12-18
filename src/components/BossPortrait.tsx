@@ -5,7 +5,10 @@ import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 import { useIsTouchOnly } from '../hooks/useIsTouchOnly';
 import type { AnimationSystem } from '../render/core/animation';
 import type { ColorRGBA } from '../render/core/types';
+import { locFigureModelLoader } from '../render/npc/locFigureModelLoader';
 import { type BossPortraitView, createBossPortraitView } from '../render/preview/bossPortraitView';
+import type { LocTypeLoader } from '../rs/config/loctype/LocTypeLoader';
+import type { ModelLoader } from '../rs/model/ModelLoader';
 import type { NpcModelLoader } from '../rs/model/NpcModelLoader';
 import { animationFrames } from '../util/animationFrames';
 
@@ -21,6 +24,8 @@ export interface BossPortraitProps {
   readonly presentation: Pick<EncounterPresentation, 'thumb' | 'thumbFit' | 'portrait'>;
   /** Null until the cache has loaded; the portrait never starts a download. */
   readonly npcModelLoader: NpcModelLoader | null;
+  readonly locTypeLoader?: LocTypeLoader | null;
+  readonly modelLoader?: ModelLoader | null;
   readonly animationSystem: AnimationSystem | null;
   /** Holds the current frame, e.g. while the player is using the form beside it. */
   readonly paused?: boolean;
@@ -75,6 +80,8 @@ interface Playback {
 export const BossPortrait: FC<BossPortraitProps> = ({
   presentation,
   npcModelLoader,
+  locTypeLoader,
+  modelLoader,
   animationSystem,
   paused = false,
   still = false,
@@ -124,9 +131,19 @@ export const BossPortrait: FC<BossPortraitProps> = ({
     };
     const cancelIdle = scheduleIdle(() => {
       const canvas = document.createElement('canvas');
-      canvas.style.display = 'block';
-      host.appendChild(canvas);
       try {
+        let portraitLoader = npcModelLoader;
+        if (portrait.locFigure) {
+          if (!locTypeLoader || !modelLoader) return;
+          portraitLoader = locFigureModelLoader(
+            portrait.npcTypeId,
+            portrait.locFigure,
+            { npcModels: npcModelLoader, locTypes: locTypeLoader, models: modelLoader },
+            animationSystem,
+          );
+        }
+        canvas.style.display = 'block';
+        host.appendChild(canvas);
         view = createBossPortraitView({
           canvas,
           width: bounds.width,
@@ -134,7 +151,7 @@ export const BossPortrait: FC<BossPortraitProps> = ({
           dpr,
           background: { r, g, b, a },
           config: portrait,
-          npcModelLoader,
+          npcModelLoader: portraitLoader,
           animationSystem,
         });
         view.onContextLost(fail);
@@ -159,7 +176,20 @@ export const BossPortrait: FC<BossPortraitProps> = ({
       if (viewRef.current?.view === view) viewRef.current = null;
       setLive(false);
     };
-  }, [portrait, npcModelLoader, animationSystem, bounds.width, bounds.height, dpr, r, g, b, a]);
+  }, [
+    portrait,
+    npcModelLoader,
+    locTypeLoader,
+    modelLoader,
+    animationSystem,
+    bounds.width,
+    bounds.height,
+    dpr,
+    r,
+    g,
+    b,
+    a,
+  ]);
 
   const motion = !still && !touchOnly;
   const running = live && motion && !paused && !hidden && onScreen;

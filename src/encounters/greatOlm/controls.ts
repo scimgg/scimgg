@@ -39,7 +39,7 @@ export function buildGreatOlmControls(): EncounterControls {
       olmMageHandDead: false,
       olmShowFov: false,
       [OLM_START_PHASE_KEY]: '1',
-      [OLM_SIDE_KEY]: 'east',
+      [OLM_SIDE_KEY]: 'random',
       [OLM_ELEMENT_KEY]: 'random',
     },
     mechanicsToggles: [
