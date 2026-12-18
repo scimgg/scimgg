@@ -20,6 +20,9 @@ import { TORNADO_NPC_ID, TORNADO_SEQ } from './tornado';
  * units into them, as in the game.
  */
 const PLATFORM_TOP = 104;
+/** The highest the slabs' tops (LOCs 49225–49227) and the walls' (LOC 49224) stand above level 0. */
+const SLAB_TOP = 108;
+const WALL_TOP = 111;
 /**
  * The pool (x 29–37, y 32–40, off the platform): its rim and the Leviathan's footprint. Its floor is ordinary depth-tested
  * terrain: the boss's body hangs up to ~250 units below it as it animates (burst capture: posed y −528 to +247 on its
@@ -116,11 +119,19 @@ export const LEVIATHAN_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
     },
   ],
   spotAnimIds: SPOT_ANIM_IDS,
-  // Every graphic aimed at a tile keeps the legacy floor bias rather than the ground graphic rule: it is placed at
-  // PLATFORM_TOP, 2 to 4 units under the slabs' visible tops (106-108), so its floor disc (the smoke landing's 2473, the
-  // rubble's 2474, the orb landing's 2504) lies inside them, deeper than the rule's lift reaches. Follow-up: a clearance
-  // to the slabs' visible top for ground graphics alone, leaving actors and flights at PLATFORM_TOP.
-  floorSpotAnimIds: SPOT_ANIM_IDS,
+  // The Smoke Blast's wave keeps the legacy floor bias rather than the ground graphic rule until it is checked in game
+  // with the receivers below.
+  floorSpotAnimIds: SMOKE_WAVE_GRAPHICS,
+  // Ground graphics are placed at PLATFORM_TOP on the platform and on the bridge surface on the rim, but what shows
+  // there stands higher: the slabs' tops at 106-108 (model 48891, 182-185 up, scaled 75/128), and the walls' (LOC
+  // 49224, the platform's outer edge and the pool's rim) at 111, 7 over both. Their floor discs (the smoke landing's
+  // 2473, the orb landing's 2504) are lifted that far to show on them; actors and flights keep PLATFORM_TOP.
+  groundGraphicReceivers: [
+    { locId: 49225, clearance: SLAB_TOP - PLATFORM_TOP },
+    { locId: 49226, clearance: SLAB_TOP - PLATFORM_TOP },
+    { locId: 49227, clearance: SLAB_TOP - PLATFORM_TOP },
+    { locId: 49224, clearance: WALL_TOP - PLATFORM_TOP },
+  ],
   // Recorded (burst capture, 2026-12-01): the client draws ground graphics on the bridge surface, including the pool's
   // rim, where lightning beams stood 52-68 above our terrain height.
   groundGraphicsOnSurface: true,
@@ -137,7 +148,10 @@ export const LEVIATHAN_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
           materialId: 'osrs-npc',
           modelMatrix: IDENTITY,
           lifecycle: { kind: 'sync' },
-          classification: 'groundDecal',
+          // No decal bias: stood on PLATFORM_TOP, its base plane (6 up, LOC offset) clears the slabs' tops (at most 4
+          // up), and only a few faces reach lower, to 3 up. Its base stays inside its own platform tile, so it never
+          // meets the walls' 7-up tops on the tiles beside the platform.
+          classification: 'sceneMesh',
           data: {
             kind: 'loc',
             locId: LEVIATHAN_RUBBLE_LOC_ID,

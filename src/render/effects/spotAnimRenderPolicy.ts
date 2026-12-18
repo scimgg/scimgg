@@ -2,18 +2,19 @@ import type { SpotAnimMeshData } from '../../rs/model/SpotAnimModelLoader';
 import type { SpotAnimStyle } from './spotAnimTypes';
 
 /**
- * Forward depth bias in NDC for floor geometry that is not a ground graphic: the encounter LOC
- * decals (pools, clouds, glyphs) laid over contoured terrain, Sol's shield slam into the floor, and
- * tile graphics a scene raises a unit or two above it. It pulls about 72 OSRS units at 30 tiles.
- * Ground graphics use {@link GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS} instead
- * (docs/architecture/rendering.md#ground-graphic-depth).
+ * The legacy forward depth bias in NDC for a tile graphic that is not a ground graphic. It pulls
+ * about 72 OSRS units at 30 tiles. Its remaining users: tile cues an encounter lists in
+ * `floorSpotAnimIds` (Leviathan's Smoke Blast wave) and Olm's douse splashes that reach under the
+ * floor from their sent height. Ground graphics use {@link GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS}
+ * instead (docs/architecture/rendering.md#ground-graphic-depth).
  */
 export const FLOOR_EFFECT_DEPTH_BIAS = 0.0005;
 
 /**
  * A ground graphic's depth bias: 32 D24 window-depth steps in NDC, toward the camera under
  * reversed-Z. It settles exact ties with coplanar floor faces while pulling under one OSRS unit
- * even at 30 tiles.
+ * even at 30 tiles. The same tie-break serves NPC models with faces level with the floor at their
+ * feet, encounter floor LOCs, and NPC surface overlays drawn over the model's own faces.
  */
 export const GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS = (32 * 2) / (2 ** 24 - 1);
 
@@ -27,7 +28,7 @@ export const SUNKEN_FLOOR_DISC_MAX_DEPTH = 4;
 
 /**
  * The least a disc covers in one frame, as twice its area in OSRS units squared (the cross product's
- * length): 1/64 tile², a sixteenth of a tile across. A stray sliver below it, such as two triangles in
+ * length): 1/64 tile², a square an eighth of a tile across. A stray sliver below it, such as two triangles in
  * one of the Elder maul special's 23 frames, is no floor disc.
  */
 const MIN_FLOOR_DISC_DOUBLE_AREA = (2 * 128 * 128) / 64;

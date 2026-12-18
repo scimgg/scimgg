@@ -71,6 +71,7 @@ export class ProjectileController {
   private lastObservedTick = Number.NEGATIVE_INFINITY;
   private terrainHeights: Int32Array[] | null = null;
   private surfaceHeightResolver: SurfaceHeightResolver | null = null;
+  private groundGraphicClearanceResolver: ((worldX: number, worldY: number) => number) | null = null;
 
   dispose(): void {
     this.consumedDescriptors = new WeakSet();
@@ -82,6 +83,7 @@ export class ProjectileController {
     this.lastObservedTick = Number.NEGATIVE_INFINITY;
     this.terrainHeights = null;
     this.surfaceHeightResolver = null;
+    this.groundGraphicClearanceResolver = null;
   }
 
   setTerrainHeights(heights: Int32Array[] | null): void {
@@ -90,6 +92,11 @@ export class ProjectileController {
 
   setSurfaceHeightResolver(resolver: SurfaceHeightResolver | null): void {
     this.surfaceHeightResolver = resolver;
+  }
+
+  /** How far the visible floor stands above where a ground impact is placed (`SpotAnimTransform.groundClearance`). */
+  setGroundGraphicClearanceResolver(resolver: ((worldX: number, worldY: number) => number) | null): void {
+    this.groundGraphicClearanceResolver = resolver;
   }
 
   consumeEvents(_events: GameEvent[]): void {}
@@ -327,6 +334,8 @@ export class ProjectileController {
     resolveActorPosition?: ActorVisualPositionResolver | null,
   ): void {
     for (const [instanceId, impact] of this.activeImpacts) {
+      // At height 0 on the target's ground it stands on the floor: the demonbane hits' discs.
+      const ground = !impact.useNpcCenterHeight && impact.heightOffset === 0;
       const status = updateOneShotSpotAnim(
         renderer,
         {
@@ -340,22 +349,24 @@ export class ProjectileController {
               const target = impact.aim.resolve(
                 this.replaySampler?.(cycle, impact.attachmentCycle) ?? resolveActorPosition,
               );
+              const x = target.sw[0] + target.size / 2;
+              const y = target.sw[1] + target.size / 2;
               return {
                 position: [
-                  target.sw[0] + target.size / 2,
-                  target.sw[1] + target.size / 2,
+                  x,
+                  y,
                   npcGroundZ(this.terrainHeights, target.sw[0], target.sw[1], target.size) +
                     (impact.useNpcCenterHeight ? target.height : 0) +
                     impact.heightOffset,
                 ],
                 yaw2048: impact.onActor ? npcFacingAngle : 0,
+                ...(ground ? { groundClearance: this.groundGraphicClearanceResolver?.(x, y) ?? 0 } : {}),
               };
             },
           },
           heightOffsetMode: impact.heightOffsetMode,
           fallbackDurationCycles: 3 * CLIENT_TICKS_PER_GAME_TICK,
-          // At height 0 on the target's ground it stands on the floor: the demonbane hits' discs.
-          style: !impact.useNpcCenterHeight && impact.heightOffset === 0 ? GROUND_IMPACT_STYLE : IMPACT_STYLE,
+          style: ground ? GROUND_IMPACT_STYLE : IMPACT_STYLE,
         },
         interpolatedTick * CLIENT_TICKS_PER_GAME_TICK,
       );

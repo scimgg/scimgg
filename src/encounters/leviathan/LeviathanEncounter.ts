@@ -65,7 +65,6 @@ import {
   LEVIATHAN_ROAR_CHIP_DELAY_TICKS,
   LEVIATHAN_ROAR_DAMAGE,
   LEVIATHAN_ROCK_DELAY_CYCLES,
-  LEVIATHAN_SMOKE_RING_HEIGHT,
   LEVIATHAN_SPOTANIMS,
   LEVIATHAN_STAY_ROCK_DELAY_CYCLES,
   LEVIATHAN_STUN_DELAY_TICKS,
@@ -1105,9 +1104,7 @@ export class LeviathanEncounter implements Encounter {
           ]
         : [],
       graphics: [
-        ...clips.flatMap(({ spotAnimId }) =>
-          spotAnimId === undefined ? [] : [flash(spotAnimId, LEVIATHAN_SMOKE_RING_HEIGHT)],
-        ),
+        ...clips.flatMap(({ spotAnimId }) => (spotAnimId === undefined ? [] : [flash(spotAnimId)])),
         // The blast's wave across the floor, which rubble shields (`smokeWaveGraphics`).
         ...(blasting
           ? smokeWaveGraphics(this.blockers).map(({ spotAnimId, tile: position, delayCycles }) =>

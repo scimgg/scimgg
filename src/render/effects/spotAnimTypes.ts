@@ -3,6 +3,11 @@ export interface SpotAnimTransform {
   yaw2048?: number;
   pitchRad?: number;
   scale?: number;
+  /**
+   * For a ground graphic (`SpotAnimStyle.ground`): how far the visible floor under it stands above `position`, in
+   * OSRS units, negative when `position` is above it. Its floor disc is lifted to clear it. Absent is 0.
+   */
+  groundClearance?: number;
 }
 
 export type TransformSource =
@@ -26,9 +31,10 @@ export interface SpotAnimStyle {
   zIndex?: number;
   depthBias?: number;
   /**
-   * A ground graphic: its transform stands it on the floor. The renderer lifts it at least as far
-   * as its sunken floor disc lies under its origin (`sunkenFloorDiscDepth`), whatever its height
-   * mode, and draws it with `GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS` unless `depthBias` is set.
+   * A ground graphic: its transform stands it on the floor. The renderer lifts it by the larger of its
+   * height mode's offset and its sunken floor disc's depth (`sunkenFloorDiscDepth`) plus the
+   * transform's `groundClearance`, and draws it with `GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS` unless
+   * `depthBias` is set.
    * See docs/architecture/rendering.md#ground-graphic-depth.
    */
   ground?: true;

@@ -12,7 +12,6 @@ import { isCamera3D, type Projection2D, type Viewport } from '../core/camera';
 import type { RenderQueue } from '../core/commands';
 import { rgbaFromHex } from '../core/types';
 import { type OneShotSpotAnimRequest, updateOneShotSpotAnim } from '../effects/spotAnimPlayback';
-import { FLOOR_EFFECT_DEPTH_BIAS } from '../effects/spotAnimRenderPolicy';
 import type { SpotAnimStyle, SpotAnimTransform } from '../effects/spotAnimTypes';
 import { PRIMARY_NPC_ACTOR_ID } from '../npc/NpcInstanceManager';
 import { SceneCompositor } from './SceneCompositor';
@@ -69,29 +68,21 @@ export interface ColosseumSceneOptions {
 }
 
 /**
- * A raised tile cue that reaches down to the floor keeps the floor bias: the bee jar's impact (2707)
- * is sent at height 1, its disc a unit under the floor, and the crystal impact (2697, height 128)
- * reaches within 3 units of it. A cue at height 0 is a ground graphic instead (`EncounterCuePlayer`).
- */
-const RAISED_TILE_STYLE: SpotAnimStyle = { depthBias: FLOOR_EFFECT_DEPTH_BIAS };
-/**
  * Sol's melee puffs (Spear and Shield) may be left out of frames whose view excludes them; the
  * compositor decides whether a view is set at all. Their timelines go on regardless.
  */
 const SOL_MELEE_STYLE: SpotAnimStyle = { cullOutsideView: true };
-const SOL_MELEE_RAISED_STYLE: SpotAnimStyle = { ...RAISED_TILE_STYLE, ...SOL_MELEE_STYLE };
 const SOL_MELEE_SPOT_ANIM_IDS: ReadonlySet<number> = new Set(COLOSSEUM_SPOTANIMS.solMelee);
 
 /**
- * How Sol's scene draws a cue graphic: tile effects (attack ripples, sand strikes, beams) sit on the
- * floor, and Sol's melee puffs may be left out of frames whose view excludes them; effects riding an
- * actor draw as the actor does.
+ * How Sol's scene draws a cue graphic: Sol's melee puffs may be left out of frames whose view
+ * excludes them. A tile cue at height 0 is a ground graphic (`EncounterCuePlayer`). The raised ones
+ * need no floor bias: the crystal beams and their impact (2689-2697, sent at 128) stay 3 units or
+ * more above the floor, and the bee jar's impact (2707, sent at 1) has no level face at or under it,
+ * only a few sloping ones that cross it.
  */
 export function colosseumGraphicStyle(cue: EncounterGraphicCue): SpotAnimStyle | undefined {
-  if (cue.target.kind !== 'tile') return undefined;
-  const melee = SOL_MELEE_SPOT_ANIM_IDS.has(cue.spotAnimId);
-  if (cue.height === 0) return melee ? SOL_MELEE_STYLE : undefined;
-  return melee ? SOL_MELEE_RAISED_STYLE : RAISED_TILE_STYLE;
+  return cue.target.kind === 'tile' && SOL_MELEE_SPOT_ANIM_IDS.has(cue.spotAnimId) ? SOL_MELEE_STYLE : undefined;
 }
 
 /** Sol's crystal beams: the charge and fire lines and their impact, one batchable family. */

@@ -102,7 +102,7 @@ import { describePlayerEffects } from '../effects/playerEffectDescriptors';
 import type { ActorVisualPositionResolver } from '../effects/projectileAim';
 import { ReplayProjectileWork } from '../effects/replayProjectileWork';
 import { SpotAnimRenderer } from '../effects/SpotAnimRenderer';
-import { FLOOR_EFFECT_DEPTH_BIAS } from '../effects/spotAnimRenderPolicy';
+import { FLOOR_EFFECT_DEPTH_BIAS, GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../effects/spotAnimRenderPolicy';
 import type { SpotAnimStyle, SpotAnimTransform } from '../effects/spotAnimTypes';
 import { createNpcCenterTransformSource } from '../effects/transforms/npcCenterTransform';
 import { LocRenderer, type LocRenderOptions } from '../environment/LocRenderer';
@@ -184,15 +184,6 @@ export const COLORS = {
   playerTile: rgba(0.04, 0.56, 0.86, 0.84),
 };
 
-/**
- * Forward NDC-z bias for NPC clickbox overlays, whose geometry is coincident
- * with the opaque model surface. Reversed-Z rendering uses depthFunc(GREATER),
- * so without a bias the overlay's fragments tie the model's depth and z-fight
- * (mottled/flickering). The transparent pass does not apply a global forward
- * bias, so these surface-coincident overlays must request one per-command
- * (the same technique used for floor decals).
- */
-const NPC_CLICKBOX_OVERLAY_DEPTH_BIAS = 0.0005;
 /** A tile cue the render config lists in `floorSpotAnimIds`. */
 const FLOOR_TILE_STYLE: SpotAnimStyle = { depthBias: FLOOR_EFFECT_DEPTH_BIAS };
 
@@ -337,6 +328,8 @@ export class SceneCompositor {
   /** The arena's height grid before floor LOC tops (`EncounterRenderConfig.floorLocs`) are laid over it. */
   private baseTerrainHeights: Int32Array[] | null = null;
   private floorHeights: ReadonlyMap<string, number> = new Map();
+  /** Each tile's ground graphic clearance (`EncounterRenderConfig.groundGraphicReceivers`), by `x,y`. */
+  private floorGraphicClearances: ReadonlyMap<string, number> = new Map();
   /**
    * Ends the mesh id of every tile overlay once floor LOCs lift the height grid: the renderer caches buffers by mesh
    * id, so one drawn before the LOCs loaded would stay at the height under the floor.
@@ -350,6 +343,12 @@ export class SceneCompositor {
     this.surfaceHeightResolver.hasTerrain
       ? this.surfaceHeightResolver.resolve(worldX, worldY, this.encounterRenderConfig?.arenaLevel ?? 0)
       : getTerrainHeightInterpolated(this.terrainHeights, worldX, worldY);
+  /**
+   * How far the visible floor under a ground graphic stands above where it is placed, in OSRS units
+   * (`EncounterRenderConfig.groundGraphicReceivers`), else 0.
+   */
+  protected readonly resolveGroundGraphicClearance = (worldX: number, worldY: number): number =>
+    this.floorGraphicClearances.get(`${Math.floor(worldX)},${Math.floor(worldY)}`) ?? 0;
   /** Zero-allocation mirror of the authoritative arena walkable set; the boundary pass probes each arena tile five times per frame. */
   private readonly walkableLookup = new TileKeySetCache();
   /** Memoized walkability closure, so boundary topology can cache on its identity. */
@@ -1727,6 +1726,10 @@ export class SceneCompositor {
       }),
     );
     this.floorHeights = floorLocHeights(locsWithTypes, this.encounterRenderConfig?.floorLocs);
+    this.floorGraphicClearances = groundGraphicClearances(
+      locsWithTypes,
+      this.encounterRenderConfig?.groundGraphicReceivers,
+    );
     this.surfaceHeightResolver.setFloorOverrides(this.floorHeights);
     if (this.baseTerrainHeights && this.terrainBounds)
       this.prepareCenterTerrain(this.baseTerrainHeights, this.terrainBounds);
@@ -1868,6 +1871,7 @@ export class SceneCompositor {
     this.terrainHeights = null;
     this.baseTerrainHeights = null;
     this.floorHeights = new Map();
+    this.floorGraphicClearances = new Map();
     this.surfaceHeightResolver.clear();
     this.terrainBounds = null;
     this.cachedTileGrid = null;
@@ -2535,6 +2539,7 @@ export class SceneCompositor {
           ...(this.encounterRenderConfig?.groundGraphicsOnSurface
             ? { resolveGroundGraphicHeight: this.resolveSurfaceHeight }
             : {}),
+          resolveGroundGraphicClearance: this.resolveGroundGraphicClearance,
         },
         this.replayProjectileWork,
       );
@@ -2701,10 +2706,12 @@ export class SceneCompositor {
         playerVisualPosition: visualPosition,
         facingAngle: stepFacingAngle,
         playerModelLift: this.getPlayerModelLift(),
+        resolveGroundGraphicClearance: this.resolveGroundGraphicClearance,
         spotAnimModelLoader: this.spotAnimModelLoader,
       });
       this.projectileController.setTerrainHeights(this.terrainHeights);
       this.projectileController.setSurfaceHeightResolver(this.resolveSurfaceHeight);
+      this.projectileController.setGroundGraphicClearanceResolver(this.resolveGroundGraphicClearance);
       // The primary NPC's smoothed angle, as its model matrix was drawn, for projectile targeting.
       const encounterFacing = this.npcInstanceManager.getPrimaryNpcSmoothedFacingAngle();
       let projNpcFacingAngle: number | undefined;
@@ -4702,76 +4709,12 @@ export class SceneCompositor {
       const hitTestData = hitDataByActorId.get(actorId);
       if (!hitTestData) continue;
 
-      const { verticesX, verticesY, verticesZ, indices1, indices2, indices3, faceCount, faceColors3, modelMatrix } =
-        hitTestData;
-      const positions: number[] = [];
-      const normals: number[] = [];
-      const hslColors: number[] = [];
-      const alphas: number[] = [];
-      const packedHsl = this.hexToPackedHsl(color);
-      const alpha = 0.3;
-
-      for (let f = 0; f < faceCount; f++) {
-        if (faceColors3 && faceColors3[f] === -2) continue;
-
-        const i1 = indices1[f];
-        const i2 = indices2[f];
-        const i3 = indices3[f];
-
-        const x1 = verticesX[i1],
-          y1 = verticesY[i1],
-          z1 = verticesZ[i1];
-        const x2 = verticesX[i2],
-          y2 = verticesY[i2],
-          z2 = verticesZ[i2];
-        const x3 = verticesX[i3],
-          y3 = verticesY[i3],
-          z3 = verticesZ[i3];
-
-        const ex = x2 - x1,
-          ey = y2 - y1,
-          ez = z2 - z1;
-        const fx = x3 - x1,
-          fy = y3 - y1,
-          fz = z3 - z1;
-        let nx = ey * fz - ez * fy;
-        let ny = ez * fx - ex * fz;
-        let nz = ex * fy - ey * fx;
-        const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-        if (len > 0) {
-          nx /= len;
-          ny /= len;
-          nz /= len;
-        }
-
-        positions.push(x1, y1, z1, x2, y2, z2, x3, y3, z3);
-        normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-        hslColors.push(packedHsl, packedHsl, packedHsl);
-        alphas.push(alpha, alpha, alpha);
-      }
-
-      if (positions.length === 0) continue;
-
-      queue.commands.push({
-        kind: 'mesh3d',
-        meshId: `npc-highlight-clickbox-${actorId}-${color}`,
-        materialId: 'tile-outline',
-        modelMatrix,
-        positions: new Float32Array(positions),
-        normals: new Float32Array(normals),
-        perVertexHslColors: new Float32Array(hslColors),
-        perVertexAlphas: new Float32Array(alphas),
-        blend: 'normal',
-        // 'readwrite': write depth so only the NEAREST front face draws per pixel — one
-        // uniform translucent layer instead of cumulative stacking where model faces
-        // overlap. depthBias wins against the coincident model surface, and building this
-        // after updateAnimations keeps the overlay frame-synced with the model (no lag).
-        depth: 'readwrite',
-        cullFace: 'back',
-        zIndex: Z_LAYERS.HOVER - 1,
-        animated: true,
-        depthBias: (hitTestData.depthBias ?? 0) + NPC_CLICKBOX_OVERLAY_DEPTH_BIAS,
-      } as NpcMesh3DCommand);
+      const overlay = npcSurfaceOverlay(
+        `npc-highlight-clickbox-${actorId}-${color}`,
+        hitTestData,
+        this.hexToPackedHsl(color),
+      );
+      if (overlay) queue.commands.push(overlay);
     }
   }
 
@@ -5008,78 +4951,9 @@ export class SceneCompositor {
     if (allHitData.length === 0) return;
 
     const redHsl = packHsl(0, 255, 100);
-    const alpha = 0.3;
-
     for (const { actorId, hitTestData } of allHitData) {
-      const { verticesX, verticesY, verticesZ, indices1, indices2, indices3, faceCount, faceColors3, modelMatrix } =
-        hitTestData;
-
-      const positions: number[] = [];
-      const normals: number[] = [];
-      const hslColors: number[] = [];
-      const alphas: number[] = [];
-
-      for (let f = 0; f < faceCount; f++) {
-        if (faceColors3 && faceColors3[f] === -2) continue;
-
-        const i1 = indices1[f];
-        const i2 = indices2[f];
-        const i3 = indices3[f];
-
-        const x1 = verticesX[i1],
-          y1 = verticesY[i1],
-          z1 = verticesZ[i1];
-        const x2 = verticesX[i2],
-          y2 = verticesY[i2],
-          z2 = verticesZ[i2];
-        const x3 = verticesX[i3],
-          y3 = verticesY[i3],
-          z3 = verticesZ[i3];
-
-        const ex = x2 - x1,
-          ey = y2 - y1,
-          ez = z2 - z1;
-        const fx = x3 - x1,
-          fy = y3 - y1,
-          fz = z3 - z1;
-        let nx = ey * fz - ez * fy;
-        let ny = ez * fx - ex * fz;
-        let nz = ex * fy - ey * fx;
-        const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-        if (len > 0) {
-          nx /= len;
-          ny /= len;
-          nz /= len;
-        }
-
-        positions.push(x1, y1, z1, x2, y2, z2, x3, y3, z3);
-        normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-        hslColors.push(redHsl, redHsl, redHsl);
-        alphas.push(alpha, alpha, alpha);
-      }
-
-      if (positions.length === 0) continue;
-
-      const clickboxCmd: NpcMesh3DCommand = {
-        kind: 'mesh3d',
-        meshId: `npc-clickbox-overlay-${actorId}`,
-        materialId: 'tile-outline',
-        modelMatrix,
-        positions: new Float32Array(positions),
-        normals: new Float32Array(normals),
-        perVertexHslColors: new Float32Array(hslColors),
-        perVertexAlphas: new Float32Array(alphas),
-        blend: 'normal',
-        // 'readwrite': nearest front face only per pixel — a single uniform layer, not
-        // cumulative on overlap. depthBias wins vs the coincident model; build-order sync
-        // (after updateAnimations) keeps it aligned with the animated model.
-        depth: 'readwrite',
-        cullFace: 'back',
-        zIndex: Z_LAYERS.HOVER - 1,
-        animated: true,
-        depthBias: (hitTestData.depthBias ?? 0) + NPC_CLICKBOX_OVERLAY_DEPTH_BIAS,
-      };
-      queue.commands.push(clickboxCmd);
+      const overlay = npcSurfaceOverlay(`npc-clickbox-overlay-${actorId}`, hitTestData, redHsl);
+      if (overlay) queue.commands.push(overlay);
     }
   }
 
@@ -5325,6 +5199,95 @@ function buildTerrainUpload(recipe: TerrainMeshRecipe): { upload: MeshUploadData
     upload: { positions, indices, uvs, perVertexTextureIds, perVertexHslColors, tileCoords },
     textureIds: [...textureIdSet].sort((a, b) => a - b),
   };
+}
+
+/**
+ * An NPC's posed surface as one translucent layer (the clickbox highlight and the debug clickbox overlay), or null
+ * when no face of it shows. It lies on the model's own faces, so it takes the depth bias the model draws with, its
+ * own and each face's (as `NpcInstanceManager` draws them), and wins the tie as a ground graphic does
+ * (`GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS`). 'readwrite' keeps only the nearest front face per pixel, so
+ * overlapping faces do not stack.
+ */
+function npcSurfaceOverlay(meshId: string, hitTestData: NpcHitTestData, packedHsl: number): NpcMesh3DCommand | null {
+  const { verticesX, verticesY, verticesZ, indices1, indices2, indices3, faceCount, faceColors3, faceBias } =
+    hitTestData;
+  const alpha = 0.3;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const faceBiases: number[] = [];
+  let biased = false;
+  for (let f = 0; f < faceCount; f++) {
+    if (faceColors3 && faceColors3[f] === -2) continue;
+    const i1 = indices1[f];
+    const i2 = indices2[f];
+    const i3 = indices3[f];
+    const x1 = verticesX[i1],
+      y1 = verticesY[i1],
+      z1 = verticesZ[i1];
+    const x2 = verticesX[i2],
+      y2 = verticesY[i2],
+      z2 = verticesZ[i2];
+    const x3 = verticesX[i3],
+      y3 = verticesY[i3],
+      z3 = verticesZ[i3];
+    const ex = x2 - x1,
+      ey = y2 - y1,
+      ez = z2 - z1;
+    const fx = x3 - x1,
+      fy = y3 - y1,
+      fz = z3 - z1;
+    let nx = ey * fz - ez * fy;
+    let ny = ez * fx - ex * fz;
+    let nz = ex * fy - ey * fx;
+    const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (len > 0) {
+      nx /= len;
+      ny /= len;
+      nz /= len;
+    }
+    const bias = faceBias && faceBias[f] !== -1 ? faceBias[f] & 0xff : 0;
+    biased ||= bias !== 0;
+    positions.push(x1, y1, z1, x2, y2, z2, x3, y3, z3);
+    normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    faceBiases.push(bias, bias, bias);
+  }
+  const vertexCount = positions.length / 3;
+  if (vertexCount === 0) return null;
+  return {
+    kind: 'mesh3d',
+    meshId,
+    materialId: 'tile-outline',
+    modelMatrix: hitTestData.modelMatrix,
+    positions: new Float32Array(positions),
+    normals: new Float32Array(normals),
+    perVertexHslColors: new Float32Array(vertexCount).fill(packedHsl),
+    perVertexAlphas: new Float32Array(vertexCount).fill(alpha),
+    ...(biased ? { perVertexFaceBias: new Float32Array(faceBiases) } : {}),
+    blend: 'normal',
+    depth: 'readwrite',
+    cullFace: 'back',
+    zIndex: Z_LAYERS.HOVER - 1,
+    // Built after updateAnimations, so it keeps step with the animated model.
+    animated: true,
+    depthBias: (hitTestData.depthBias ?? 0) + GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS,
+  };
+}
+
+/** Each tile's largest `EncounterRenderConfig.groundGraphicReceivers` clearance, by `x,y`. */
+export function groundGraphicClearances(
+  locsWithTypes: readonly LocWithType[],
+  receivers: EncounterRenderConfig['groundGraphicReceivers'],
+): Map<string, number> {
+  const clearances = new Map<string, number>();
+  if (!receivers) return clearances;
+  const byLoc = new Map(receivers.map(({ locId, clearance }) => [locId, clearance]));
+  for (const { location } of locsWithTypes) {
+    const clearance = byLoc.get(location.id);
+    if (clearance === undefined) continue;
+    const tile = `${location.localX},${location.localY}`;
+    clearances.set(tile, Math.max(clearances.get(tile) ?? 0, clearance));
+  }
+  return clearances;
 }
 
 /**

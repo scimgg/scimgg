@@ -26,6 +26,8 @@ export type EncounterCueFrame = NpcProjectileFrame & {
   readonly retainEffect?: EncounterEffectFilter;
   /** Where a tile graphic stands, when the scene draws them on its surface (`groundGraphicsOnSurface`); else the terrain. */
   readonly resolveGroundGraphicHeight?: SurfaceHeightResolver;
+  /** How far the visible floor stands above where a ground graphic is placed; absent is 0. */
+  readonly resolveGroundGraphicClearance?: (worldX: number, worldY: number) => number;
 };
 
 /** The actors a live frame shows, after its tick: what its cues' actor lives are worked out from. */
@@ -229,6 +231,8 @@ export class EncounterCuePlayer {
 
   /** The graphic's playback, its transform resolved into one record of its own whenever it is drawn. */
   private createGraphic(id: string, cue: EncounterGraphicCue, start: number, life?: ActorCueLife): Graphic {
+    const style = this.graphicStyle(cue);
+    const ground = isGroundGraphic(cue, style);
     const transform: SpotAnimTransform = { position: [0, 0, 0] };
     const resolve = (): SpotAnimTransform | null => {
       const frame = this.frame;
@@ -256,10 +260,9 @@ export class EncounterCuePlayer {
       transform.position[0] = point.x;
       transform.position[1] = point.y;
       transform.position[2] = point.z;
+      if (ground) transform.groundClearance = frame.resolveGroundGraphicClearance?.(x, y) ?? 0;
       return transform;
     };
-    const style = this.graphicStyle(cue);
-    const ground = isGroundGraphic(cue, style);
     const playback = new OneShotSpotAnim({
       instanceId: id,
       spotAnimId: cue.spotAnimId,

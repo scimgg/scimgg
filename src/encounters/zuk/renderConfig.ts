@@ -1,5 +1,4 @@
 import {
-  ZUK_GROUND_NPC_DEPTH_BIAS,
   ZUK_HEALER_NPC_ID,
   ZUK_JAD_HEALER_NPC_ID,
   ZUK_JAD_NPC_ID,
@@ -9,12 +8,21 @@ import {
   ZUK_SEQS,
   ZUK_SHIELD_NPC_ID,
 } from '../../npcs/inferno/constants';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
 import type { EncounterNpcTypeRenderConfig } from '../../render/scene/encounterRenderConfig';
 import { ZUK_INTRO_RISE_CLIP } from './constants';
 
 // RuneLite cache gameval: LIZARD_CLERIC_DEATH = 2638; asset metadata, not an observed healer death.
 // capture inferno-waves-69-zuk-packet-data.txt, t990: Jad and his healers are removed together.
 const ZUK_YT_HURKOT_DEATH_SEQ = 2638;
+
+/**
+ * For the Inferno's NPCs whose models lay a face level with their feet: the translucent glow under the
+ * blob, its children, the ranger, the mager and Jad, and the collapsing pillar's rubble. On the flat
+ * Inferno floor those faces tie with the terrain, which the tie-break settles. The nibbler, meleer,
+ * bat and healers have no such face and take no bias (floorDepthBias.cache.test.ts).
+ */
+export const INFERNO_FLOOR_FACE_DEPTH_BIAS = GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS;
 
 /**
  * Wave 69's NPC types, preloaded with the Inferno's scene (`INFERNO_RENDER_CONFIG`).
@@ -52,14 +60,14 @@ export const ZUK_WAVE_NPC_TYPES: readonly EncounterNpcTypeRenderConfig[] = [
     idleSeqId: ZUK_SEQS.mager.idle,
     attackClips: { magic: ZUK_SEQS.mager.magic, melee: ZUK_SEQS.mager.melee },
     deathSeqId: ZUK_SEQS.mager.death,
-    depthBias: ZUK_GROUND_NPC_DEPTH_BIAS,
+    depthBias: INFERNO_FLOOR_FACE_DEPTH_BIAS,
   },
   {
     npcTypeId: ZUK_RANGER_NPC_ID,
     idleSeqId: ZUK_SEQS.ranger.idle,
     attackClips: { range: ZUK_SEQS.ranger.range, melee: ZUK_SEQS.ranger.melee, defend: ZUK_SEQS.ranger.defend },
     deathSeqId: ZUK_SEQS.ranger.death,
-    depthBias: ZUK_GROUND_NPC_DEPTH_BIAS,
+    depthBias: INFERNO_FLOOR_FACE_DEPTH_BIAS,
   },
   {
     npcTypeId: ZUK_JAD_NPC_ID,
@@ -73,7 +81,7 @@ export const ZUK_WAVE_NPC_TYPES: readonly EncounterNpcTypeRenderConfig[] = [
     deathSeqId: ZUK_SEQS.jad.death,
     // Removed at death +6 ticks (jad.ts), after the death seq ends: hold the last frame until then.
     holdDeathUntilRemoved: true,
-    depthBias: ZUK_GROUND_NPC_DEPTH_BIAS,
+    depthBias: INFERNO_FLOOR_FACE_DEPTH_BIAS,
   },
   {
     npcTypeId: ZUK_JAD_HEALER_NPC_ID,
@@ -88,7 +96,6 @@ export const ZUK_WAVE_NPC_TYPES: readonly EncounterNpcTypeRenderConfig[] = [
     // 20000 of them (docs/encounters/zuk-facts-spec.md section 9). Retain the
     // true 90-cycle animation (90 x 20 ms) so corpses clear after it like other NPCs.
     deathDurationMs: 1800,
-    depthBias: ZUK_GROUND_NPC_DEPTH_BIAS,
   },
   {
     npcTypeId: ZUK_HEALER_NPC_ID,
@@ -100,6 +107,5 @@ export const ZUK_WAVE_NPC_TYPES: readonly EncounterNpcTypeRenderConfig[] = [
     },
     spawnSeqId: ZUK_SEQS.jalMejJak.spawn,
     deathSeqId: ZUK_SEQS.jalMejJak.death,
-    depthBias: ZUK_GROUND_NPC_DEPTH_BIAS,
   },
 ];

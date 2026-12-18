@@ -19,7 +19,7 @@ import { MINOTAUR_NPC_ID, MINOTAUR_ROUTEFIND_NPC_ID, MINOTAUR_SEQS } from '../..
 import { SERPENT_SHAMAN_NPC_ID, SERPENT_SHAMAN_SEQS } from '../../npcs/colosseum/serpentShaman';
 import { SHOCKWAVE_COLOSSUS_NPC_ID, SHOCKWAVE_COLOSSUS_SEQS } from '../../npcs/colosseum/shockwaveColossus';
 import { COLOSSEUM_SPOT_ANIM_IDS } from '../../npcs/colosseum/visualEvents';
-import { FLOOR_EFFECT_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
 import { FULL_MAP_SQUARE_ALL_LEVELS } from '../../render/environment/locRenderOptions';
 import type {
   AuthoredEncounterRenderConfig,
@@ -178,8 +178,10 @@ export const SOL_HEREDIT_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
         land: COLOSSEUM_SEQS.sol.arenaLand,
       },
       deathSeqId: COLOSSEUM_SEQS.sol.death,
-      // His shield slam drives the shield into the floor, as Zuk's ground NPCs meet theirs.
-      depthBias: FLOOR_EFFECT_DEPTH_BIAS,
+      // His shield slam lays the shield flat on the floor, level with his feet (seq 10885), where it
+      // ties with the arena's flat floor. The tie-break settles that tie without drawing him through
+      // what stands in front of him (floorDepthBias.cache.test.ts).
+      depthBias: GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS,
       // Every head bar colosseum_sol_p1 is sent (colosseum-sol-heredit-packet-data.txt and the other Sol captures).
       headBarType: 20,
     },

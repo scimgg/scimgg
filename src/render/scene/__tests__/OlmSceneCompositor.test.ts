@@ -1430,15 +1430,26 @@ describe('OlmSceneCompositor Deep Burn flame', () => {
     }
   });
 
-  it('leaves floor tile graphics to the ground rule and keeps the floor bias on raised ones', () => {
+  it('leaves floor tile graphics to the ground rule, raised ones unbiased, and the floor bias on the sunken douse splashes', () => {
     const compositor = new OlmSceneCompositor();
     const tile = { kind: 'tile', position: [33, 44] } as { kind: 'tile'; position: [number, number] };
     try {
       const style = (cue: Partial<EncounterGraphicCue>) =>
         compositor['encounterGraphicStyle']({ spotAnimId: 1, target: tile, delayCycles: 0, height: 0, ...cue });
       expect(style({ spotAnimId: OLM_SPOTANIMS.lifeSiphonPool })).toBeUndefined();
-      // Water Strike's douse splash, sent 32 up, reaches down to the floor.
-      expect(style({ spotAnimId: 95, height: 32 })).toEqual({ depthBias: FLOOR_EFFECT_DEPTH_BIAS });
+      for (const [spotAnimId, height] of [
+        [OLM_SPOTANIMS.fallingCrystalShatter, 20],
+        [OLM_SPOTANIMS.targetedCrystalShatter, 10],
+        [OLM_SPOTANIMS.crystalBombExplode, 40],
+        // Water Strike's douse splash, sent 32 up, only touches the floor.
+        [95, 32],
+      ]) {
+        expect(style({ spotAnimId, height })).toBeUndefined();
+      }
+      // The other douse splashes reach under the floor from 32 up.
+      for (const spotAnimId of [122, 137, 163, 1460]) {
+        expect(style({ spotAnimId, height: 32 })).toEqual({ depthBias: FLOOR_EFFECT_DEPTH_BIAS });
+      }
       expect(
         style({ spotAnimId: OLM_SPOTANIMS.burnSpot, target: { kind: 'attached', actorId: 'player' }, height: 110 }),
       ).toEqual({ drawOverActor: true });

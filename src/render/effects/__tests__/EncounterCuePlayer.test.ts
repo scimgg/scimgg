@@ -54,6 +54,7 @@ class ReplayedCuePlayer extends EncounterCuePlayer {
 function fixture(
   resolveSurfaceHeight?: SurfaceHeightResolver,
   graphicStyle?: (cue: EncounterGraphicCue) => SpotAnimStyle | undefined,
+  resolveGroundGraphicClearance?: (worldX: number, worldY: number) => number,
 ) {
   const renderer = new SpotAnimRenderer();
   for (const spotAnimId of [1375, 1376, 1377, 448, 449, 450, 660, 444, 451, GROUND_GRAPHIC_ID]) {
@@ -83,6 +84,7 @@ function fixture(
       resolveAttachment: () => attachment,
       terrainHeights: heights,
       resolveSurfaceHeight,
+      resolveGroundGraphicClearance,
     });
     renderer.tick(Math.floor(cycle / 30), cycle / 30);
     const queue: RenderQueue = { replayPresentationReady: true, commands: [] };
@@ -1040,8 +1042,9 @@ describe('EncounterCuePlayer', () => {
     function landingFixture(
       graphicStyle?: (cue: EncounterGraphicCue) => SpotAnimStyle | undefined,
       sunkenFloorDiscDepth?: number,
+      resolveGroundGraphicClearance?: (worldX: number, worldY: number) => number,
     ) {
-      const scene = fixture(undefined, graphicStyle);
+      const scene = fixture(undefined, graphicStyle, resolveGroundGraphicClearance);
       const cache = scene.renderer['meshCache'].get(GROUND_GRAPHIC_ID);
       if (!cache) expect.fail('Missing ground graphic fixture');
       cache.heightOffset = 5;
@@ -1081,6 +1084,25 @@ describe('EncounterCuePlayer', () => {
       controller.consumeEvents([event({ projectiles: [], graphics: [LANDING] })], NO_CUE_ACTORS);
 
       expect(update(70)[0]?.matrix[14]).toBe(167 / 128);
+    });
+
+    it("lifts a landing's floor disc clear of the floor standing over its tile, and nothing else", () => {
+      const clearance = (x: number, y: number) => (x === 3.5 && y === 4.5 ? 4 : 0);
+      const { controller, update } = landingFixture(undefined, 3, clearance);
+      controller.consumeEvents(
+        [event({ projectiles: [], graphics: [LANDING, { ...LANDING, target: { kind: 'tile', position: [5, 4] } }] })],
+        NO_CUE_ACTORS,
+      );
+
+      // max(+5 sequence offset, 3 disc + 4 clearance) on its tile; the sequence offset on a tile with none.
+      expect(update(70).map(({ matrix }) => matrix[14])).toEqual([167 / 128, 165 / 128]);
+
+      const raised = landingFixture(undefined, 3, () => 4);
+      raised.controller.consumeEvents(
+        [event({ projectiles: [], graphics: [{ ...LANDING, height: 92 }] })],
+        NO_CUE_ACTORS,
+      );
+      expect(raised.update(70)[0]?.matrix[14]).toBe((160 + 92) / 128);
     });
 
     it('keeps the scene style beside the ground flag', () => {

@@ -147,6 +147,8 @@ export interface NpcHitTestData {
   /** Model-to-world transform (4x4, column-major). */
   modelMatrix: Float32Array;
   readonly depthBias?: number;
+  /** Each face's own depth bias as the cache model has it (-1 for none), which its NPC draws with. */
+  readonly faceBias?: Int8Array;
   /**
    * `true` uses the posed model's projected AABB; absent or false uses per-face hit testing.
    */

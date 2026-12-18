@@ -9,12 +9,14 @@ import {
   PATHFINDER_SIZE,
 } from '../../../encounters/leviathan/pathfinder';
 import { LEVIATHAN_RENDER_CONFIG, rubbleRotation } from '../../../encounters/leviathan/renderConfig';
+import { SMOKE_WAVE_GRAPHICS } from '../../../encounters/leviathan/smokeBlast';
 import { TORNADO_NPC_ID } from '../../../encounters/leviathan/tornado';
 import { LEVIATHAN_NPC_ID } from '../../../npcs/leviathan/leviathan';
 import { ArchiveNpcTypeLoader } from '../../../rs/config/npctype/NpcTypeLoader';
 import { ArchiveSeqTypeLoader } from '../../../rs/config/seqtype/SeqTypeLoader';
 import { MAX_LEVELS, type MapSquareData } from '../../../rs/map/MapLoader';
 import { createTerrainContext } from '../../../rs/map/mapSquareBlock';
+import { openSpotAnimModelLoader } from '../../../rs/model/__tests__/encounterModelFixtures';
 import { IndexModelLoader } from '../../../rs/model/ModelLoader';
 import { NpcModelLoader } from '../../../rs/model/NpcModelLoader';
 import { openRealCache, REAL_CACHE_TEST_TIMEOUT_MS, skipWithoutRealCache } from '../../../test/helpers/real-cache';
@@ -27,12 +29,14 @@ import { type NpcHighlightEntry, sceneNpcHighlights } from '../../../types/npcHi
 import type { Coordinate } from '../../../types/simulation';
 import { AnimationSystem } from '../../backends/picogl/AnimationSystem';
 import type { NpcMesh3DCommand, RenderQueue } from '../../core/commands';
+import { SpotAnimRenderer } from '../../effects/SpotAnimRenderer';
 import { FLOOR_EFFECT_DEPTH_BIAS } from '../../effects/spotAnimRenderPolicy';
 import type { SceneObjectLocData } from '../../graphics/SceneObjectRenderer';
 import { CLIENT_TICK_MS } from '../../npc/animationTypes';
 import { NpcAnimationController } from '../../npc/NpcAnimationController';
 import { NpcInstanceManager } from '../../npc/NpcInstanceManager';
 import { LeviathanSceneCompositor, PATHFINDER_GLOW, pathfinderGlow } from '../leviathanSceneBuilder';
+import { groundGraphicClearances } from '../SceneCompositor';
 
 describe('Leviathan Additions markers', () => {
   const drawn = (
@@ -187,6 +191,43 @@ describe('pathfinder glow', () => {
   });
 });
 
+/** Corner heights by distance along x: the platform's rim as the cache has it at y 36, pool floor from x 30 on. */
+function platformRim() {
+  const level = <T>(make: () => T) => Array.from({ length: MAX_LEVELS }, () => Array.from({ length: 64 }, make));
+  const heights = (column: (x: number) => number) =>
+    Array.from({ length: 65 }, (_, x) => new Int32Array(65).fill(column(x)));
+  const platform = (x: number) => x >= 22 && x <= 29;
+  const map: MapSquareData = {
+    mapX: 32,
+    mapY: 99,
+    tileHeights: Array.from({ length: MAX_LEVELS }, (_, l) =>
+      heights((x) => (platform(x) ? -144 : -88) - (l === 1 ? 104 : 0)),
+    ),
+    tileUnderlays: level(() => new Uint16Array(64)),
+    tileOverlays: level(() => new Int16Array(64)),
+    tileShapes: level(() => new Uint8Array(64)),
+    tileRotations: level(() => new Uint8Array(64)),
+    tileRenderFlags: level(() => new Uint8Array(64)),
+    tileLightOcclusions: Array.from({ length: MAX_LEVELS }, () => Array.from({ length: 65 }, () => new Uint8Array(65))),
+  };
+  const floors = new Map<string, number>();
+  for (let y = 0; y < 64; y++) {
+    for (let x = 21; x <= 29; x++) map.tileRenderFlags[1][x][y] = 2;
+    for (let x = 22; x <= 28; x++) floors.set(`${x},${y}`, -248);
+  }
+  const scene = new LeviathanSceneCompositor();
+  scene['surfaceHeightResolver'].setTerrain([
+    {
+      terrain: createTerrainContext(map, (x, y) => (x === 32 && y === 99 ? map : undefined)),
+      tileOffsetX: 0,
+      tileOffsetY: 0,
+    },
+  ]);
+  scene['floorHeights'] = floors;
+  scene['prepareCenterTerrain'](map.tileHeights[0], { minX: 0, maxX: 63, minY: 0, maxY: 63, width: 64, height: 64 });
+  return scene;
+}
+
 describe('tile overlays on a floor LOC', () => {
   it('get new mesh ids once the floor lifts them, so the renderer drops the buffers at the old height', () => {
     const scene = new LeviathanSceneCompositor();
@@ -233,45 +274,6 @@ describe('tile overlays on a floor LOC', () => {
     // Still cached from frame to frame.
     expect(draw().map(({ meshId }) => meshId)).toEqual(after.map(({ meshId }) => meshId));
   });
-
-  /** Corner heights by distance along x: the platform's rim as the cache has it at y 36, pool floor from x 30 on. */
-  function platformRim() {
-    const level = <T>(make: () => T) => Array.from({ length: MAX_LEVELS }, () => Array.from({ length: 64 }, make));
-    const heights = (column: (x: number) => number) =>
-      Array.from({ length: 65 }, (_, x) => new Int32Array(65).fill(column(x)));
-    const platform = (x: number) => x >= 22 && x <= 29;
-    const map: MapSquareData = {
-      mapX: 32,
-      mapY: 99,
-      tileHeights: Array.from({ length: MAX_LEVELS }, (_, l) =>
-        heights((x) => (platform(x) ? -144 : -88) - (l === 1 ? 104 : 0)),
-      ),
-      tileUnderlays: level(() => new Uint16Array(64)),
-      tileOverlays: level(() => new Int16Array(64)),
-      tileShapes: level(() => new Uint8Array(64)),
-      tileRotations: level(() => new Uint8Array(64)),
-      tileRenderFlags: level(() => new Uint8Array(64)),
-      tileLightOcclusions: Array.from({ length: MAX_LEVELS }, () =>
-        Array.from({ length: 65 }, () => new Uint8Array(65)),
-      ),
-    };
-    const floors = new Map<string, number>();
-    for (let y = 0; y < 64; y++) {
-      for (let x = 21; x <= 29; x++) map.tileRenderFlags[1][x][y] = 2;
-      for (let x = 22; x <= 28; x++) floors.set(`${x},${y}`, -248);
-    }
-    const scene = new LeviathanSceneCompositor();
-    scene['surfaceHeightResolver'].setTerrain([
-      {
-        terrain: createTerrainContext(map, (x, y) => (x === 32 && y === 99 ? map : undefined)),
-        tileOffsetX: 0,
-        tileOffsetY: 0,
-      },
-    ]);
-    scene['floorHeights'] = floors;
-    scene['prepareCenterTerrain'](map.tileHeights[0], { minX: 0, maxX: 63, minY: 0, maxY: 63, width: 64, height: 64 });
-    return scene;
-  }
 
   /** Cache height units (up is positive) of an outline's vertices by their x, without the lift off the floor. */
   const outlineHeights = ({ positions }: NpcMesh3DCommand) => {
@@ -329,6 +331,63 @@ describe('Leviathan rubble', () => {
     // The same tile is drawn the same way every frame, and in a replay or seek.
     expect(rubble([...roar, ...spit], spit)).toEqual(placed);
   });
+});
+
+/**
+ * The Smoke Blast's explosion and blast (2494, 2505) are sent at height 0 on the Leviathan, which stands on the pool's
+ * ground (-88), and play as recorded: the platform's slabs top out 164 over it (ground -144, slabs 108 up), but the
+ * explosion is posed wholly above that, and the blast only dips under it over the pool, the 7×7 footprint around its
+ * centre that has no slabs.
+ */
+describe.skipIf(skipWithoutRealCache('pinned'))('Smoke Blast graphics on the pinned cache', () => {
+  const SLAB_TOP_OVER_POOL = 144 - 88 + 108;
+  const FOOTPRINT_HALF_WIDTH = (7 / 2) * 128;
+
+  /** Over every pose: how high its lowest vertex stands, and how far out any vertex under the slabs' tops lies. */
+  async function posedBounds(spotAnimId: number) {
+    const { loader, animation } = await openSpotAnimModelLoader('pinned');
+    const renderer = new SpotAnimRenderer();
+    renderer.setAnimationSystem(animation);
+    renderer.loadById(loader, spotAnimId);
+    const poser = renderer['skeletalPosers'].get(spotAnimId);
+    if (!poser) expect.fail(`Expected ${spotAnimId} to be skeletal`);
+    let lowest = Number.POSITIVE_INFINITY;
+    let underSlabsReach = 0;
+    for (let cycle = 0; cycle < poser.durationClientTicks; cycle++) {
+      for (const { positions = new Float32Array() } of poser.partsFor(
+        poser.frameAt(cycle / poser.durationClientTicks),
+      )) {
+        for (let i = 0; i < positions.length; i += 3) {
+          // Model space: Y is down.
+          const height = -positions[i + 1];
+          lowest = Math.min(lowest, height);
+          if (height < SLAB_TOP_OVER_POOL) {
+            underSlabsReach = Math.max(underSlabsReach, Math.hypot(positions[i], positions[i + 2]));
+          }
+        }
+      }
+    }
+    return { lowest, underSlabsReach };
+  }
+
+  it(
+    'poses the explosion wholly above the slabs',
+    async () => {
+      expect((await posedBounds(LEVIATHAN_SPOTANIMS.smokeExplosion)).lowest).toBeGreaterThan(SLAB_TOP_OVER_POOL);
+    },
+    REAL_CACHE_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'poses the blast under the slabs only over the pool, and at most a faint fringe under the pool floor',
+    async () => {
+      const { lowest, underSlabsReach } = await posedBounds(LEVIATHAN_SPOTANIMS.smokeBlast);
+      // Inside the footprint whichever way it turns.
+      expect(underSlabsReach).toBeLessThan(FOOTPRINT_HALF_WIDTH);
+      expect(lowest).toBeGreaterThanOrEqual(-40);
+    },
+    REAL_CACHE_TEST_TIMEOUT_MS,
+  );
 });
 
 describe.skipIf(skipWithoutRealCache('pinned'))('Leviathan clips on the pinned cache', () => {
@@ -402,24 +461,73 @@ describe.skipIf(skipWithoutRealCache('pinned'))('Leviathan clips on the pinned c
 });
 
 describe('Leviathan floor graphics', () => {
-  // The slabs' visible tops (106-108) stand over PLATFORM_TOP (104), where tile graphics are placed:
-  // the ground graphic rule's lift would leave these discs inside them.
-  it.each([
-    LEVIATHAN_SPOTANIMS.smokeSpitLanding,
-    LEVIATHAN_SPOTANIMS.rubbleCrumble,
-    LEVIATHAN_SPOTANIMS.lightningOrbLanding,
-    LEVIATHAN_SPOTANIMS.rockStay,
-  ])('keeps the legacy floor bias on tile graphic %i rather than the ground graphic rule', (spotAnimId) => {
+  const style = (spotAnimId: number) => {
     const scene = new LeviathanSceneCompositor();
     scene.setEncounterRenderConfig(LEVIATHAN_RENDER_CONFIG);
     try {
-      const style = scene['encounterGraphicStyle']({
+      return scene['encounterGraphicStyle']({
         spotAnimId,
         target: { kind: 'tile', position: [24, 36] },
         delayCycles: 0,
         height: 0,
       });
-      expect(style).toEqual({ depthBias: FLOOR_EFFECT_DEPTH_BIAS });
+    } finally {
+      scene.dispose();
+    }
+  };
+
+  it.each([
+    LEVIATHAN_SPOTANIMS.smokeSpitLanding,
+    LEVIATHAN_SPOTANIMS.rubbleCrumble,
+    LEVIATHAN_SPOTANIMS.rockBreak,
+    LEVIATHAN_SPOTANIMS.rockBreakAlt,
+    LEVIATHAN_SPOTANIMS.rockStay,
+    LEVIATHAN_SPOTANIMS.rockStay2,
+    LEVIATHAN_SPOTANIMS.rockStay3,
+    LEVIATHAN_SPOTANIMS.rockStay4,
+    LEVIATHAN_SPOTANIMS.lightningBeam,
+    LEVIATHAN_SPOTANIMS.lightningOrbLanding,
+    LEVIATHAN_SPOTANIMS.lightningOrbMarker,
+    LEVIATHAN_SPOTANIMS.pathfinderArrival,
+  ])('leaves tile graphic %i to the ground graphic rule, without the floor bias', (spotAnimId) => {
+    expect(style(spotAnimId)).toBeUndefined();
+  });
+
+  it.each(SMOKE_WAVE_GRAPHICS)('keeps the legacy floor bias on smoke wave graphic %i', (spotAnimId) => {
+    expect(style(spotAnimId)).toEqual({ depthBias: FLOOR_EFFECT_DEPTH_BIAS });
+  });
+
+  it("clears ground graphics to the slabs' and walls' tops, leaving actors and flights on the floor", () => {
+    const loc = (id: number, localX: number, localY: number) => ({ location: { id, localX, localY, level: 0 } });
+    const SLAB = 49225;
+    const WALL = 49224;
+    const clearances = groundGraphicClearances(
+      [
+        loc(SLAB, 24, 36), // the platform's interior
+        loc(WALL, 21, 36), // the platform's outer wall
+        loc(WALL, 29, 36), // the pool's rim
+        loc(47590, 25, 36), // rubble, which is no receiver
+      ] as never,
+      LEVIATHAN_RENDER_CONFIG.groundGraphicReceivers,
+    );
+    const scene = platformRim();
+    try {
+      const sample = [
+        [24.5, 36.5],
+        [21.5, 36.5],
+        [29.5, 36.5],
+        [33.5, 36.5],
+      ] as const;
+      const floor = () => ({
+        actors: scene['terrainHeights']?.map((column) => Array.from(column)),
+        flights: sample.map(([x, y]) => scene['resolveSurfaceHeight'](x, y)),
+      });
+      const before = floor();
+      scene['floorGraphicClearances'] = clearances;
+
+      // Slabs 108 and walls 111 high over PLATFORM_TOP (104); the bridge surface on the rim is as high.
+      expect(sample.map(([x, y]) => scene['resolveGroundGraphicClearance'](x, y))).toEqual([4, 7, 7, 0]);
+      expect(floor()).toEqual(before);
     } finally {
       scene.dispose();
     }

@@ -80,6 +80,10 @@ centers, events and replay data are unaffected; the view is scoped to one scene 
 not a density cap: wide views can keep every puff, and visible blending work is unaffected. The
 prepared Shield diagnostic uses the same platform-dependent scene builder.
 
+[`ProjectileFlight`](../../src/render/effects/ProjectileFlight.ts) owns true flight playback
+(motion, re-aiming, orientation, animation looping). It does not own cast/impact lifetimes, event
+scheduling, asset loading or replay-history selection.
+
 ### Ground graphic depth
 
 OSRS paints a model over the floor it stands on, so a cache graphic may model its floor disc at
@@ -90,7 +94,9 @@ A **ground graphic** is one whose style sets `ground: true` (`SpotAnimStyle`): i
 it on the floor. `SpotAnimRenderer` then:
 
 - lifts it by the larger of its sequence height offset (SeqType opcode 16, when its height mode
-  honors it) and its sunken floor disc (`sunkenFloorDiscDepth`). A disc is the visible (alpha at
+  honors it) and its sunken floor disc (`sunkenFloorDiscDepth`) plus its transform's
+  `groundClearance`, how far the visible floor stands above where it was placed (0 unless an
+  encounter declares `groundGraphicReceivers`, below). A disc is the visible (alpha at
   least 0.01), level, upward-facing triangles at one depth, at most `SUNKEN_FLOOR_DISC_MAX_DEPTH`
   (4) units under the origin, that cover at least 1/64 tile² in a single frame; the deepest over
   the baked frames counts. The deepest substantial discs measured in the cache are 3 units down
@@ -109,7 +115,8 @@ Who marks a graphic as ground:
 - `EncounterCuePlayer`: a `tile` cue at height 0 whose scene style sets no `depthBias` (an explicit
   0 counts as set). It also switches the cue to `heightOffsetMode: 'sequence'`. Flights, `attached`
   and `actor` cues and raised tile cues keep `'actor'` mode and the scene's style.
-- `PlayerGraphicController`: a player graphic at height 0, keeping `'actor'` mode.
+- `PlayerGraphicController`: a player graphic at height 0, keeping `'actor'` mode. It rides the
+  player's model lift, so that much less clearance is left for its disc.
 - `ProjectileController`: an impact at height 0 on its target's ground, keeping its mode.
 - `FireballController` and `dukeEffects`: the floor effects they place on the terrain.
 
@@ -121,21 +128,18 @@ Representative cases; `spotAnimRenderPolicy.test.ts` pins every measured effect'
 | Vardorvis's crack warning 2510; Yama's falling rock 3262 | +5, 1 | The offset clears the disc |
 | Mark of Darkness 1852, Death Charge 1854/3288, the staff impacts 2811–2813 | 0, 1 | Lifted 1 onto the disc |
 | Demonbane casts and hits, Duke's orb burst 379, Zuk's sparks 659 | 0, 0 | Tie-break only |
-| Leviathan's tile graphics (rocks 2475–2480 at +5, disc up to 3; landings 2473, 2504; rubble 2474 at 0, 3) | — | Kept: `floorSpotAnimIds` and `FLOOR_EFFECT_DEPTH_BIAS` |
-| Raised tile cues that reach the floor: Colosseum's bee jar 2707 (height 1), crystal impact 2697 (height 128), Olm's douse splash 95 (height 32) | — | Kept: the scene's `FLOOR_EFFECT_DEPTH_BIAS`; the rule is for height 0 |
-| LOC decals: Olm's acid pools, the molten pools, Zulrah's clouds, Yama's glyphs | — | Kept: `FLOOR_EFFECT_DEPTH_BIAS` on the scene object |
-| Sol's shield slam, Zuk's and Inferno's ground NPCs | — | Kept: NPC `depthBias` |
+| Leviathan's tile graphics: rocks 2475–2480 (+5, disc up to 3), landings 2473 and 2504 and rubble 2474 (0, disc up to 3), beam 2503 (0, 0), orb marker 1446 (+8, 0) | — | Ground graphics with the slabs' (4) or walls' (7) clearance |
+| Leviathan's Smoke Blast wave 2495–2502 | 0, 0 | Kept: `floorSpotAnimIds` and `FLOOR_EFFECT_DEPTH_BIAS`, pending an in-game check |
+| Raised tile cues: Colosseum's crystal beams and impact 2689–2697 (height 128), bee jar 2707 (height 1); Olm's crystals 1353, 1358, 40 and Water Strike's splash 95; Leviathan's pathfinder arrival 2298 (height 124) | — | Drawn where they are sent, unbiased |
+| Olm's other douse splashes 122, 137, 163, 1460 (height 32), which reach 17 to 133 units under the floor | — | Kept: the scene's `FLOOR_EFFECT_DEPTH_BIAS` |
 
 Leviathan stands everything at `PLATFORM_TOP` (104), the height the client places it at, but the
-slabs' visible tops are 106–108 (the edge walls 111), so its graphics' discs lie 2–4 units inside
-the slab mesh, deeper than the rule's lift. They keep the legacy bias. The follow-up is a clearance
-to the visible slab top for ground graphics alone, leaving actors, flights and the simulation at
-`PLATFORM_TOP`.
-
-The LOC decals are not ground graphics. Their level faces are already at or above their origin
-(Sol's molten sand at 0, Olm's acid pool 2 units up), yet they flickered on the `0.0001` decal
-default, about 420 D24 steps. The likely cause, not yet confirmed, is the contoured or overlaid
-floor under a flat model, which a tie-break would not settle.
+slabs' visible tops are 106–108 and the walls' (the platform's outer edge and the pool's rim) 111,
+7 over the rim's bridge surface too. `EncounterRenderConfig.groundGraphicReceivers` gives each of
+those LOCs a clearance over that placement, 4 for the slabs and 7 for the walls, and a ground
+graphic on a tile holding one lifts its disc by the largest. Actors, flights, picking, raised
+graphics and the simulation stay at `PLATFORM_TOP`. The rubble LOC (47590), whose base plane is 6
+up, is a plain `sceneMesh` with no decal bias.
 
 Rejected alternatives:
 
@@ -147,9 +151,32 @@ Rejected alternatives:
   are truly coplanar, so this is not a precision problem.
 - Detecting level faces in every model: a projectile's level faces are in the air.
 
-[`ProjectileFlight`](../../src/render/effects/ProjectileFlight.ts) owns true flight playback
-(motion, re-aiming, orientation, animation looping). It does not own cast/impact lifetimes, event
-scheduling, asset loading or replay-history selection.
+#### Actor and floor-decal biases
+
+NPC models and encounter floor LOCs are not ground graphics, but the same rule holds. A face level
+with the floor gets `GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS`. A face clear of the floor needs no bias.
+No constant bias can hide geometry that is truly buried or raised decorations, because its pull
+grows with distance. An NPC's `depthBias` covers its whole model, so it is set only where some
+posed frame of a configured clip has a visible, level, upward face of at least 1/64 tile² at its
+feet. A LOC's level faces are measured over the terrain under it, after contouring and its
+sequence's height offset. `floorDepthBias.cache.test.ts` pins every case below on the pinned cache.
+`GROUND_DECAL_DEPTH_BIAS` (`0.0001`) stays the `groundDecal` default, which the tile grid also uses.
+
+| Model | Measured | Bias |
+| --- | --- | --- |
+| Sol 12821 | Shield slam 10885: 1.71 tile² at his feet; arena flat, undecorated | Tie-break |
+| Inferno/Zuk blob 7693, its children 7694–7696, ranger 7698/7702, Jad 7700/7704 | Translucent glow or shadow at the feet (0.49–12.6 tile²); the Inferno floor is flat and its clutter stripped | Tie-break |
+| Inferno/Zuk mager 7699/7703 | Glow at the feet (5.6), 1–4 under for a few attack frames, 14 under in death | Tie-break; the glow hides in those frames |
+| Inferno pillar collapse 7710 | Rubble at the feet (7.85), 0.8 at 1–2 under | Tie-break |
+| Nibbler 7691, meleer 7697, Yt-HurKot 7701/7705, Jal-MejJak 7708 | No floor face | None |
+| Sol's molten sand 50746, modifier pool 50743 | Level faces at +1 (static and every despawn frame), and at +2/+3; nothing faces up below the floor | Tie-break |
+| Acid pool 30032 (Olm, Duke) | Level face at +4 on flat floors; decoration faces tie at +4 and tops reach +9 (Olm) and +31 (Duke) | Tie-break |
+| Yama's glyph hint 56335/6/8/9 | Translucent faces at +4/+8 (sequence +3) over static glyph 56337's translucent +4; decorations reach +14 | Tie-break; opacity and lift kept |
+| Zulrah's cloud 11700 | Contoured volume, at least 7.5 over the terrain and above the decorations at every site | `sceneMesh`, none |
+
+NPC surface overlays (the clickbox highlight and the debug clickbox overlay) lie on the model's own
+faces. They draw with the model's depth bias and each face's own bias, as the NPC does, plus the
+tie-break.
 
 ## Transparent effect sorting
 

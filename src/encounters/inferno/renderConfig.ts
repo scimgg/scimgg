@@ -3,13 +3,12 @@ import {
   INFERNO_WAVE_NPC_IDS,
   INFERNO_WAVE_SEQS,
   INFERNO_WAVE_SPOT_ANIM_IDS,
-  ZUK_GROUND_NPC_DEPTH_BIAS,
   ZUK_SEQS,
 } from '../../npcs/inferno/constants';
 import { FULL_MAP_SQUARE_GROUND_LEVEL, type LocExclusionRegion } from '../../render/environment/locRenderOptions';
 import type { AuthoredEncounterRenderConfig } from '../../render/scene/encounterRenderConfig';
 import { ZUK_ALCOVE_STATIC_LOCS } from '../zuk/alcoveScenery';
-import { ZUK_WAVE_NPC_TYPES } from '../zuk/renderConfig';
+import { INFERNO_FLOOR_FACE_DEPTH_BIAS, ZUK_WAVE_NPC_TYPES } from '../zuk/renderConfig';
 import { INFERNO_PILLAR_COLLAPSE_NPC_ID, INFERNO_PILLAR_NPC_ID } from './constants';
 import { InfernoSceneObjectController } from './sceneObjects';
 
@@ -24,7 +23,6 @@ const YT_HURKOT_DEATH_SEQ = 2638;
 
 const ids = INFERNO_WAVE_NPC_IDS;
 const seqs = INFERNO_WAVE_SEQS;
-const ground = ZUK_GROUND_NPC_DEPTH_BIAS;
 const child = seqs.blobChild;
 // Corpses stay until the encounter removes them (`INFERNO_REMOVAL_DELAY_TICKS`, Jad's +6), which is
 // longer than most death clips. Yt-HurKot is removed with its Jad, so it keeps its clip length.
@@ -46,7 +44,6 @@ export const INFERNO_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       attackClips: { attack: seqs.nibbler.attack, defend: seqs.nibbler.defend },
       deathSeqId: seqs.nibbler.death,
       holdDeathUntilRemoved,
-      depthBias: ground,
     },
     {
       npcTypeId: ids.bat,
@@ -61,7 +58,7 @@ export const INFERNO_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       attackClips: { magic: seqs.blob.magic, melee: seqs.blob.melee, range: seqs.blob.range, defend: seqs.blob.defend },
       deathSeqId: seqs.blob.death,
       holdDeathUntilRemoved,
-      depthBias: ground,
+      depthBias: INFERNO_FLOOR_FACE_DEPTH_BIAS,
     },
     ...[ids.blob_mage, ids.blob_range, ids.blob_melee].map((npcTypeId) => ({
       npcTypeId,
@@ -69,7 +66,7 @@ export const INFERNO_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       attackClips: { magic: child.magic, melee: child.melee, range: child.range },
       deathSeqId: child.death,
       holdDeathUntilRemoved,
-      depthBias: ground,
+      depthBias: INFERNO_FLOOR_FACE_DEPTH_BIAS,
     })),
     {
       npcTypeId: ids.meleer,
@@ -82,7 +79,6 @@ export const INFERNO_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       },
       deathSeqId: seqs.meleer.death,
       holdDeathUntilRemoved,
-      depthBias: ground,
     },
     {
       npcTypeId: ids.ranger,
@@ -90,7 +86,7 @@ export const INFERNO_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       attackClips: { range: ZUK_SEQS.ranger.range, melee: ZUK_SEQS.ranger.melee, defend: ZUK_SEQS.ranger.defend },
       deathSeqId: ZUK_SEQS.ranger.death,
       holdDeathUntilRemoved,
-      depthBias: ground,
+      depthBias: INFERNO_FLOOR_FACE_DEPTH_BIAS,
     },
     {
       npcTypeId: ids.mager,
@@ -98,7 +94,7 @@ export const INFERNO_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       attackClips: { magic: ZUK_SEQS.mager.magic, melee: ZUK_SEQS.mager.melee, resurrect: seqs.mager.resurrect },
       deathSeqId: ZUK_SEQS.mager.death,
       holdDeathUntilRemoved,
-      depthBias: ground,
+      depthBias: INFERNO_FLOOR_FACE_DEPTH_BIAS,
     },
     {
       npcTypeId: ids.jad,
@@ -111,7 +107,7 @@ export const INFERNO_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       },
       deathSeqId: ZUK_SEQS.jad.death,
       holdDeathUntilRemoved,
-      depthBias: ground,
+      depthBias: INFERNO_FLOOR_FACE_DEPTH_BIAS,
     },
     {
       npcTypeId: ids.jad_healer,
@@ -120,14 +116,13 @@ export const INFERNO_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       deathSeqId: YT_HURKOT_DEATH_SEQ,
       // The death seq's last frame holds for 20000 cycles; keep the true 90-cycle animation (as on Zuk).
       deathDurationMs: 1800,
-      depthBias: ground,
     },
     // `inferno_invisible_3x3`: its cache model is scaled to width 1, so it draws nothing visible.
     { npcTypeId: INFERNO_PILLAR_NPC_ID },
     {
       npcTypeId: INFERNO_PILLAR_COLLAPSE_NPC_ID,
       spawnSeqId: seqs.pillarCollapse,
-      depthBias: ground,
+      depthBias: INFERNO_FLOOR_FACE_DEPTH_BIAS,
     },
     ...ZUK_WAVE_NPC_TYPES,
   ],

@@ -17,6 +17,7 @@ import {
   OLM_RIGHT_CLAW_HIDDEN_LOC_ID,
   OLM_SMALL_CRYSTALS_LOC_ID,
 } from '../../../npcs/olm/constants';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../../render/effects/spotAnimRenderPolicy';
 import { OlmSceneObjectController } from '../OlmSceneObjectController';
 import { RisenOlmEncounter, restoreArenaGlobalsAfterEach } from './olmTestHelpers';
 import { asReplayVersion1Frame } from './recordedOlmFrames';
@@ -199,6 +200,8 @@ describe('OlmSceneObjectController', () => {
     expect(placed()).toEqual([]);
     engine.advanceTick([32, 44]);
     expect(placed()).toEqual([[32, 44, 0, 'groundDecal']]);
+    // The same tie-break as Duke's pools of this LOC (floorDepthBias.cache.test.ts).
+    expect(acidPools()[0]?.style).toEqual({ depthBias: GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS });
     // A step east is pooled on the next tick.
     engine.advanceTick([33, 44]);
     expect(placed()).toEqual([[32, 44, 0, 'groundDecal']]);

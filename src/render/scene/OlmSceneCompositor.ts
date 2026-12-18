@@ -52,10 +52,14 @@ const CLIENT_TICKS_PER_GAME_TICK = GAME_TICK_MS / CLIENT_TICK_MS;
 /** Sub-model 0 of LOC 29881 is Olm's animated head (sub-model 1 is the static cave wall). */
 const OLM_BODY_SUBMODEL_INDEX = 0;
 /**
- * A raised tile cue keeps the floor bias: Water Strike's douse splash (95, height 32) reaches the
- * floor. A cue at height 0 is a ground graphic instead (`EncounterCuePlayer`).
+ * The douse splashes that reach under the floor from their sent height (32): Water Bolt's (122) by
+ * 17 units, Water Wave's and Water Surge's (163, 1460) by 49 and Water Blast's (137) by 133. They are
+ * volumes, not floor discs, so they keep the floor bias. Water Strike's (95) only touches the floor.
+ * The other raised tile cues (the crystal shatters 1353 and 1358, the crystal bomb's explosion 40)
+ * stay 3 or more units above it, and a cue at height 0 is a ground graphic (`EncounterCuePlayer`).
  */
-const RAISED_TILE_STYLE: SpotAnimStyle = { depthBias: FLOOR_EFFECT_DEPTH_BIAS };
+const SUNKEN_DOUSE_SPLASH_IDS: ReadonlySet<number> = new Set([122, 137, 163, 1460]);
+const SUNKEN_DOUSE_SPLASH_STYLE: SpotAnimStyle = { depthBias: FLOOR_EFFECT_DEPTH_BIAS };
 /** Deep Burn's flame on the player, which would sit hidden inside the torso (`SpotAnimStyle.drawOverActor`). */
 const OVER_WEARER_STYLE: SpotAnimStyle = { drawOverActor: true };
 /** The head's autos (and a missed one's splash), which still land after its death. */
@@ -214,7 +218,8 @@ export class OlmSceneCompositor extends SceneCompositor {
   }
 
   protected override encounterGraphicStyle(cue: EncounterGraphicCue): SpotAnimStyle | undefined {
-    if (cue.target.kind === 'tile') return cue.height === 0 ? undefined : RAISED_TILE_STYLE;
+    if (cue.target.kind === 'tile')
+      return SUNKEN_DOUSE_SPLASH_IDS.has(cue.spotAnimId) ? SUNKEN_DOUSE_SPLASH_STYLE : undefined;
     return cue.target.kind === 'attached' && cue.spotAnimId === OLM_SPOTANIMS.burnSpot ? OVER_WEARER_STYLE : undefined;
   }
 

@@ -2449,4 +2449,37 @@ describe('ground graphics', () => {
     expect(sequenceMode?.modelMatrix[14]).toBe(1 + 5 / 128);
     expect(actorMode?.modelMatrix[14]).toBe(1 + 2 / 128);
   });
+
+  it("adds the floor's clearance to the disc, never to the sequence offset, and only for a ground graphic", () => {
+    const { renderer, loader, sequence } = sunkenDisc(3);
+    const mesh = loader.loadSpotAnimMesh(9004);
+    if (!mesh) expect.fail('Expected the disc mesh');
+    sequence.heightOffset = 5;
+    loader.clearCache();
+    vi.spyOn(loader, 'loadAnimatedSpotAnim').mockReturnValue({
+      spotAnimId: 9004,
+      frames: [mesh],
+      frameLengths: [1],
+      seqType: sequence,
+    });
+    renderer.loadById(loader, 9004);
+    const spawn = (groundClearance: number, style?: SpotAnimStyle) =>
+      renderer.spawn({
+        spotAnimId: 9004,
+        lifecycle: { kind: 'manual' },
+        transform: { kind: 'static', value: { position: [0, 0, 1], groundClearance } },
+        heightOffsetMode: 'sequence',
+        style,
+      });
+    spawn(4, { ground: true });
+    spawn(1, { ground: true });
+    spawn(4);
+
+    const [cleared, sequenceWins, raised] = drawn(renderer);
+
+    // max(5, 3 + 4): the disc 3 under its origin clears a floor 4 above it.
+    expect(cleared?.modelMatrix[14]).toBe(1 + 7 / 128);
+    expect(sequenceWins?.modelMatrix[14]).toBe(1 + 5 / 128);
+    expect(raised?.modelMatrix[14]).toBe(1 + 5 / 128);
+  });
 });

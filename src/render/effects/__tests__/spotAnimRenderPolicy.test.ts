@@ -164,7 +164,7 @@ const FLOOR_EFFECTS: Record<number, [number, number]> = {
  * Floor effects from the pinned cache: each one's sequence height offset and sunken floor disc. A
  * ground graphic stands on the larger, so its lowest substantial upward-facing floor face clears the
  * floor or lies level with it, where the tie-break bias settles the tie. Leviathan's (2473-2504)
- * keep the scene's floor bias instead, but measure the deepest discs (3 units, rubble and rocks).
+ * add the clearance of the slabs and walls over their placement to the disc (`groundGraphicReceivers`).
  */
 describe.skipIf(skipWithoutRealCache('pinned'))('floor effects in the pinned cache', () => {
   it(

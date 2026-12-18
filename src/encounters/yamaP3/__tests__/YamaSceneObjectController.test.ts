@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { createQueue, type NpcMesh3DCommand } from '../../../render/core/commands';
-import { FLOOR_EFFECT_DEPTH_BIAS } from '../../../render/effects/spotAnimRenderPolicy';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../../render/effects/spotAnimRenderPolicy';
 import { SceneObjectRenderer } from '../../../render/graphics/SceneObjectRenderer';
 import type { FightStartCountdownPhase, SceneObjectFrameContext } from '../../../render/graphics/sceneObjectTypes';
 import { LocModelType } from '../../../rs/config/loctype/LocModelType';
@@ -136,7 +136,7 @@ describe('YamaSceneObjectController', () => {
       expect(spec.meshId).toBe(spec.id);
       expect(spec.lifecycle).toEqual({ kind: 'sync' });
       expect(spec.classification).toBe('groundDecal');
-      expect(spec.style).toEqual({ depthBias: FLOOR_EFFECT_DEPTH_BIAS, opacity: YAMA_GLYPH_HINT_OPACITY });
+      expect(spec.style).toEqual({ depthBias: GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS, opacity: YAMA_GLYPH_HINT_OPACITY });
       expect(spec.data).toMatchObject({ kind: 'loc', modelType: LocModelType.NORMAL, rotation: 2, seqId: -1 });
       expect(spec.data?.animationStartTick).toBeUndefined();
     }
@@ -263,7 +263,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('YamaSceneObjectController on th
           expect(command.meshId.endsWith('-transparent')).toBe(true);
           expect(command.depth).toBe('read');
           expect(command.blend).toBe('normal');
-          expect(command.depthBias).toBe(FLOOR_EFFECT_DEPTH_BIAS);
+          expect(command.depthBias).toBe(GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS);
           expect(Math.max(...(command.perVertexAlphas ?? []))).toBeLessThanOrEqual(YAMA_GLYPH_HINT_OPACITY);
         }
       }

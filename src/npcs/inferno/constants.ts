@@ -26,9 +26,6 @@ export const ZUK_SEQS = {
   jalMejJak: { idle: 2867, walk: 2863, spawn: 2864, attack: 2868, defend: 2869, death: 2866 },
 } as const;
 
-// Ground NPC bases are coplanar with the Inferno floor; the reversed-Z nudge prevents z-fighting.
-export const ZUK_GROUND_NPC_DEPTH_BIAS = 0.0005;
-
 // Ordinary waves 1-68: docs/encounters/inferno-facts-spec.md (NPCs); names from RL NpcID.
 export const INFERNO_WAVE_NPC_IDS = {
   nibbler: 7691,

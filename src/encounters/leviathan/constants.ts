@@ -83,13 +83,6 @@ export const LEVIATHAN_SPOTANIMS = {
   pathfinderArrival: 2298,
 } as const;
 /**
- * How high the Smoke Blast's flat rings (`smokeExplosion`, `smokeBlast`) ride above it, in height units. Recorded at
- * height 0 on it, but its base is the pool's ground (cache height -88), under the platform's ground (-144) and the
- * slabs' tops 108 above that, so at 0 our depth test hides them under the slabs, where the game shows them over the platform. Lifted to
- * the slabs' tops plus the rings' own 10 units of thickness (models 48334 and 48344), so they show on the platform.
- */
-export const LEVIATHAN_SMOKE_RING_HEIGHT = 144 - 88 + 108 + 10;
-/**
  * The player's stumble as rubble lands on them and pushes them a tile, with the push. Recorded: 1114 on every spit push
  * (R3 tick 205, 2026-12-01 ticks 113 and 486). R3's rock push (184) shows none because it landed mid-crossbow-shot: the
  * shot (15114, forced priority 6) outranks the stumble (priority 5). 15114 was once read as the rock's stumble; it is

@@ -31,6 +31,8 @@ interface PlayerGraphicUpdateInput {
   readonly playerVisualPosition: readonly [number, number];
   readonly facingAngle: number;
   readonly playerModelLift: number;
+  /** How far the visible floor stands above the height a ground graphic stands on; absent is 0. */
+  readonly resolveGroundGraphicClearance?: (worldX: number, worldY: number) => number;
   readonly spotAnimModelLoader: SpotAnimModelLoader | null;
 }
 
@@ -91,6 +93,7 @@ export class PlayerGraphicController {
     }
 
     const active = this.activeGraphic;
+    const ground = active.height === 0;
     const status = updateOneShotSpotAnim(
       renderer,
       {
@@ -99,27 +102,28 @@ export class PlayerGraphicController {
         startCycle: active.startTime * CLIENT_TICKS_PER_GAME_TICK + active.delayCycles,
         transformSource: {
           kind: 'dynamic',
-          resolve: (_t, _it, terrainHeights) => ({
-            position: [
-              input.playerVisualPosition[0] + 0.5,
-              input.playerVisualPosition[1] + 0.5,
-              -getTerrainHeightInterpolated(
-                terrainHeights,
-                input.playerVisualPosition[0] + 0.5,
-                input.playerVisualPosition[1] + 0.5,
-              ) /
-                128 +
-                input.playerModelLift +
-                active.height / 128,
-            ],
-            yaw2048: input.facingAngle,
-          }),
+          resolve: (_t, _it, terrainHeights) => {
+            const x = input.playerVisualPosition[0] + 0.5;
+            const y = input.playerVisualPosition[1] + 0.5;
+            return {
+              position: [
+                x,
+                y,
+                -getTerrainHeightInterpolated(terrainHeights, x, y) / 128 + input.playerModelLift + active.height / 128,
+              ],
+              yaw2048: input.facingAngle,
+              // It rides the player's model lift, so the floor stands that much less above it.
+              ...(ground
+                ? { groundClearance: (input.resolveGroundGraphicClearance?.(x, y) ?? 0) - input.playerModelLift * 128 }
+                : {}),
+            };
+          },
         },
         heightOffsetMode: 'actor',
         fallbackDurationCycles: 3 * CLIENT_TICKS_PER_GAME_TICK,
         // At height 0 it stands on the floor under the player: Mark of Darkness's and Death Charge's
         // discs sit a unit under their origin, the demonbane casts' at it.
-        style: active.height === 0 ? GROUND_PLAYER_GRAPHIC_STYLE : PLAYER_GRAPHIC_STYLE,
+        style: ground ? GROUND_PLAYER_GRAPHIC_STYLE : PLAYER_GRAPHIC_STYLE,
       },
       input.interpolatedTick * CLIENT_TICKS_PER_GAME_TICK,
     );

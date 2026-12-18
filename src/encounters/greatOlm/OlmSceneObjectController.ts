@@ -17,7 +17,7 @@ import {
   OLM_SEQS,
   OLM_SMALL_CRYSTALS_LOC_ID,
 } from '../../npcs/olm/constants';
-import { FLOOR_EFFECT_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
 import type { SceneObjectLocData } from '../../render/graphics/SceneObjectRenderer';
 import type {
   SceneObjectClassification,
@@ -195,7 +195,9 @@ export class OlmSceneObjectController implements SceneObjectController<Simulatio
       specs.push(
         makeLocSpec(`olm-acid-${pool.x}-${pool.y}`, OLM_ACID_POOL_LOC_ID, pool.x, pool.y, 0, {
           classification: 'groundDecal',
-          style: { depthBias: FLOOR_EFFECT_DEPTH_BIAS },
+          // The pool's face is 4 units over the flat floor, level with slivers of the floor
+          // decorations, whose bumps reach 9: the tie-break settles the ties, as on Duke's floor.
+          style: { depthBias: GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS },
         }),
       );
     }

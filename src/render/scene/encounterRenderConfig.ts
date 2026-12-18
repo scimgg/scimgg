@@ -110,9 +110,9 @@ export interface EncounterRenderConfig {
    */
   spotAnimIds?: readonly number[];
   /**
-   * Tile cues of these keep `FLOOR_EFFECT_DEPTH_BIAS` instead of the ground graphic rule
-   * (docs/architecture/rendering.md#ground-graphic-depth): for a floor whose visible top stands above
-   * the height graphics are placed at, as Leviathan's slabs do, which the rule's lift does not clear.
+   * Tile cues of these keep the legacy `FLOOR_EFFECT_DEPTH_BIAS` instead of the ground graphic rule
+   * (docs/architecture/rendering.md#ground-graphic-depth). Prefer `groundGraphicReceivers` for a floor
+   * whose visible top stands above where graphics are placed.
    */
   floorSpotAnimIds?: readonly number[];
   /** Models and sequences loaded directly by the encounter's scene, for cache trimming. */
@@ -162,6 +162,13 @@ export interface EncounterRenderConfig {
     readonly topHeight: number;
     readonly onTile?: (x: number, y: number) => boolean;
   }[];
+  /**
+   * LOCs whose visible top stands `clearance` OSRS units above where a ground graphic (`SpotAnimStyle.ground`) on
+   * their tile is placed: the floor LOC top or surface it stands on. Such a graphic lifts its floor disc that far to
+   * show on the mesh. Actors, projectiles, picking and raised graphics keep their heights. A tile under several takes
+   * the largest.
+   */
+  groundGraphicReceivers?: readonly { readonly locId: number; readonly clearance: number }[];
   /**
    * Stand graphics aimed at a tile on the scene's surface, as projectiles are (a bridge's upper floor where there is
    * one), rather than on the terrain. For an arena whose floor is partly bridge tiles.

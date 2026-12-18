@@ -754,6 +754,42 @@ describe('ProjectileController', () => {
     );
   });
 
+  it("keeps an impact sent at height 0 on the target's model centre off the ground graphic rule", () => {
+    const drawImpact = (discDepth: number, clearance: number) => {
+      const { controller, renderer, visuals, timing } = flightFixture();
+      const impactCache = renderer['meshCache'].get(444);
+      if (!impactCache) expect.fail('Expected impact cache');
+      impactCache.sunkenFloorDiscDepth = discDepth;
+      controller.setGroundGraphicClearanceResolver(() => clearance);
+      // The default presentation stands the impact on the NPC's model centre (50 up), plus a hit height of 0.
+      controller.launchProjectile(
+        { ...visuals, hitSpotanimHeight: 0 },
+        29000,
+        [0, 0],
+        [10, 0],
+        1,
+        50,
+        0,
+        undefined,
+        timing,
+      );
+      controller.update(renderer, 2, 2, null, 0, () => [10, 0]);
+      renderer.tick(2, 2);
+      const instance = [...renderer['activeInstances'].values()].find(({ spotAnimId }) => spotAnimId === 444);
+      const queue: RenderQueue = { replayPresentationReady: true, commands: [] };
+      renderer.render(queue);
+      const command = queue.commands.find((entry) => entry.kind === 'mesh3d' && entry.meshId === 'effect-444');
+      if (command?.kind !== 'mesh3d') expect.fail('Expected the impact');
+      return { style: instance?.style, z: command.modelMatrix[14], depthBias: command.depthBias };
+    };
+
+    const plain = drawImpact(0, 0);
+    expect(plain.style).toEqual({ zIndex: 68 });
+    expect(plain.depthBias).toBeUndefined();
+    // Neither a sunken disc nor a floor's clearance moves it.
+    expect(drawImpact(3, 4)).toEqual(plain);
+  });
+
   it('launches the arrow projectile 11/128 tile along the source-to-target vector', () => {
     const controller = new ProjectileController();
     const renderer = new SpotAnimRenderer();

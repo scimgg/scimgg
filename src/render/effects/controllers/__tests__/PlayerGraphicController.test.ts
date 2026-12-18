@@ -205,6 +205,47 @@ describe('PlayerGraphicController', () => {
     );
   });
 
+  describe('on a floor standing over the ground it is placed on', () => {
+    /** A height 0 graphic with a floor disc `discDepth` under its origin, on ground at z 1. */
+    function standing(discDepth: number, playerModelLift: number, clearance: number) {
+      const { controller, renderer } = fixture();
+      const entry = renderer['meshCache'].get(100);
+      if (!entry) expect.fail('Expected graphic cache');
+      entry.sunkenFloorDiscDepth = discDepth;
+      controller.triggerGraphic(100, 10);
+      controller.update(renderer, {
+        currentTick: 10,
+        interpolatedTick: 10.5,
+        playerVisualPosition: [30, 30],
+        facingAngle: 0,
+        playerModelLift,
+        resolveGroundGraphicClearance: (x, y) => (x === 30.5 && y === 30.5 ? clearance : 0),
+        spotAnimModelLoader: null,
+      });
+      renderer.tick(10, 10.5);
+      const queue: RenderQueue = { replayPresentationReady: true, commands: [] };
+      renderer.render(queue);
+      const command = queue.commands[0];
+      if (command?.kind !== 'mesh3d') expect.fail('Expected player graphic mesh');
+      /** Where its floor disc lies above the ground, in OSRS units. */
+      return Math.round(command.modelMatrix[14] * 128) - 128 - discDepth;
+    }
+
+    it("lifts its disc onto the floor's top", () => {
+      // Mark of Darkness's disc, a unit under its origin, on a Leviathan slab 4 over the ground.
+      expect(standing(1, 0, 4)).toBe(4);
+      expect(standing(1, 0, 0)).toBe(0);
+    });
+
+    it("counts the player's model lift towards the clearance, not on top of the disc", () => {
+      // A 2-unit model lift: a 3-deep disc needs 1 more to reach the ground, 5 more to reach a floor 4 over it.
+      expect(standing(3, 2 / 128, 0)).toBe(0);
+      expect(standing(3, 2 / 128, 4)).toBe(4);
+      // A model lift higher than the floor carries the disc over it, with the player's feet.
+      expect(standing(1, 32 / 128, 4)).toBe(31);
+    });
+  });
+
   it.each([
     { height: undefined, expected: 0.25 },
     { height: 96, expected: 1 },

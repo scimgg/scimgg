@@ -492,6 +492,9 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=30,leviathan=1': 'bd53e1cf',
     'engine=31,leviathan=1': 'bd53e1cf',
     'engine=32,leviathan=1': 'bd53e1cf',
+    // Version 2: the Smoke Blast's explosion and blast graphics (2494, 2505) are sent at height 0 on it, as
+    // recorded, rather than 174. A cue height only: the gameplay digests are unchanged.
+    'engine=32,leviathan=2': 'bd53e1cf',
   },
   'leviathan/enrage-start': {
     // Restarted at 1 for the encounter's first release on main, where no earlier pair was ever published:
@@ -502,6 +505,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=30,leviathan=1': '30888302',
     'engine=31,leviathan=1': '30888302',
     'engine=32,leviathan=1': '30888302',
+    // Version 2 (listed under 'leviathan/volley-and-debris').
+    'engine=32,leviathan=2': '30888302',
   },
   'leviathan/stun-wound-special': {
     // Added before the encounter's first release on main: a stun, a wound attack on the late tick, its Lightning
@@ -512,6 +517,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=30,leviathan=1': '29746ac5',
     'engine=31,leviathan=1': '29746ac5',
     'engine=32,leviathan=1': '29746ac5',
+    // Version 2 (listed under 'leviathan/volley-and-debris').
+    'engine=32,leviathan=2': '29746ac5',
   },
   'bandos/altar-door-lap': {
     'engine=30,bandos=1': 'f2732667',

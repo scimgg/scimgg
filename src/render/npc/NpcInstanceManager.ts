@@ -1382,6 +1382,7 @@ export class NpcInstanceManager {
       indices3: model.indices3,
       faceCount: model.faceCount,
       faceColors3: instance.dynamicFaceColors3 ?? typeData.litColors?.faceColors3 ?? null,
+      faceBias: model.faceBias,
       modelMatrix: instance.currentModelMatrix,
       depthBias: typeData.depthBias,
       useBoundingBox: usesBoundingBoxClickboxForNpcSize(typeData.size),

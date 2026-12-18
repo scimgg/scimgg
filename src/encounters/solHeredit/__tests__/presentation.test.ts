@@ -27,7 +27,7 @@ import { MANTICORE_NPC_ID } from '../../../npcs/colosseum/manticore';
 import { MINOTAUR_NPC_ID } from '../../../npcs/colosseum/minotaur';
 import { COLOSSEUM_SPOT_ANIM_IDS } from '../../../npcs/colosseum/visualEvents';
 import { createQueue, type NpcMesh3DCommand } from '../../../render/core/commands';
-import { FLOOR_EFFECT_DEPTH_BIAS } from '../../../render/effects/spotAnimRenderPolicy';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../../render/effects/spotAnimRenderPolicy';
 import { type SceneObjectLocModelLoader, SceneObjectRenderer } from '../../../render/graphics/SceneObjectRenderer';
 import type { SceneObjectFrameContext } from '../../../render/graphics/sceneObjectTypes';
 import { CLIENT_TICK_MS, type FrameClipRef, type NpcAnimationSet } from '../../../render/npc/animationTypes';
@@ -474,7 +474,7 @@ describe('molten sand pools', () => {
     expect(first.map((spec) => spec.id)).toEqual(['sol-sand-30-33', 'sol-sand-31-34']);
     for (const spec of first) {
       expect(spec.classification).toBe('groundDecal');
-      expect(spec.style?.depthBias).toBe(FLOOR_EFFECT_DEPTH_BIAS);
+      expect(spec.style?.depthBias).toBe(GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS);
       expect(spec.data?.locId).toBe(MOLTEN_SAND_LOC_ID);
       expect(spec.lifecycle).toEqual({ kind: 'sync' });
     }
@@ -514,7 +514,7 @@ describe('molten sand pools', () => {
     ]);
     for (const spec of specs) {
       expect(spec.classification).toBe('groundDecal');
-      expect(spec.style?.depthBias).toBe(FLOOR_EFFECT_DEPTH_BIAS);
+      expect(spec.style?.depthBias).toBe(GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS);
       expect(spec.lifecycle).toEqual({ kind: 'sync' });
     }
   });

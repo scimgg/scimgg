@@ -1019,9 +1019,10 @@ export class SpotAnimRenderer {
     // After the render center, like view rejection: a hidden projectile still sounds from where it flies.
     if (this.hideProjectiles && instance.projectile) return;
     const sequenceHeightOffset = instance.heightOffsetMode === 'sequence' ? cacheEntry.heightOffset : 0;
+    // Never offset plus disc: the sequence offset is itself what lifts a disc off the floor.
     const heightOffset =
       instance.style?.ground === true
-        ? Math.max(sequenceHeightOffset, cacheEntry.sunkenFloorDiscDepth ?? 0)
+        ? Math.max(sequenceHeightOffset, (cacheEntry.sunkenFloorDiscDepth ?? 0) + (transform.groundClearance ?? 0))
         : sequenceHeightOffset;
     const renderTransform = heightOffset === 0 ? transform : this.withHeightOffset(transform, heightOffset * SCALE);
 

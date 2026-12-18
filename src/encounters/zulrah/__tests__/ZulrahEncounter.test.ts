@@ -1182,6 +1182,9 @@ describe('ZulrahSceneObjectController', () => {
     } as never);
     expect(specs.map((spec) => spec.id)).toEqual(['zulrah-cloud-26-62-8']);
     expect(specs[0]?.data).toMatchObject({ locId: ZULRAH_CLOUD_LOC_ID, localX: 25, localY: 61 });
+    // A volume clear of the island's floor, so no depth bias (floorDepthBias.cache.test.ts).
+    expect(specs[0]?.classification).toBe('sceneMesh');
+    expect(specs[0]?.style).toBeUndefined();
   });
 });
 
