@@ -3,7 +3,7 @@ import type { GameEvent } from '../../core/events/types';
 import { AudioEngine } from '../AudioEngine';
 import { MAX_ATTENUATION_RANGE } from '../constants';
 import type { SoundRules } from '../EventAudioPlayer';
-import { EventAudioPlayer, pass, play, silent } from '../EventAudioPlayer';
+import { EventAudioPlayer, pass, play, ruleSoundIds, silent } from '../EventAudioPlayer';
 
 describe('EventAudioPlayer', () => {
   let mockAudioEngine: {
@@ -53,7 +53,7 @@ describe('EventAudioPlayer', () => {
       player.onEvents([died], [31, 37]);
 
       expect(playedIds()).toEqual([42]);
-      // Preloading still covers both sets.
+      // Both sets still name their sounds.
       expect(player.getAllSoundIds().sort((a, b) => a - b)).toEqual([7, 42]);
     });
   });
@@ -414,17 +414,16 @@ describe('EventAudioPlayer', () => {
     });
   });
 
-  describe('warm', () => {
-    it('warms the dispatching rules first, then every rule set, then the extra ids, without waiting', () => {
-      const scene: SoundRules = { attack_started: { resolve: () => pass, preloadIds: [2727] } };
-      const other: SoundRules = { actor_died: { resolve: 157 } };
+  describe('ruleSoundIds', () => {
+    it('lists each rule set in order, each id once, and the player warms nothing itself', () => {
+      const scene: SoundRules = { attack_started: { resolve: () => pass, preloadIds: [2727, 157] } };
+      const other: SoundRules = { actor_died: { resolve: [157, { id: 9000, delayCycles: 3 }] } };
       const player = createPlayer(other, scene);
       player.setDispatchRules([scene]);
 
-      expect(player.getDispatchSoundIds()).toEqual([2727]);
-      expect(player.warm([9000])).toBeUndefined();
-      expect(mockAudioEngine.warmSounds).toHaveBeenCalledTimes(1);
-      expect(mockAudioEngine.warmSounds.mock.calls[0][0]).toEqual([2727, 157, 2727, 9000]);
+      expect(ruleSoundIds([scene, other])).toEqual([2727, 157, 9000]);
+      expect(player.getAllSoundIds()).toEqual([157, 9000, 2727]);
+      expect(mockAudioEngine.warmSounds).not.toHaveBeenCalled();
     });
   });
 

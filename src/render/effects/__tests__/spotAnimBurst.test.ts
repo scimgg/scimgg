@@ -16,12 +16,12 @@ import {
 } from '../../core/commands';
 import { type ImmutableMeshSource, instanceAtlasBoundBytes, type MeshUploadData } from '../../core/meshSource';
 import { ReplayEffectIndex } from '../../core/replayEffectIndex';
+import { writeViewProjection } from '../../core/viewRejection';
 import { createProjection3D } from '../../projections/Projection3D';
 import { colosseumGraphicStyle } from '../../scene/ColosseumSceneCompositor';
 import { type EncounterCueFrame, EncounterCuePlayer } from '../EncounterCuePlayer';
 import { SpotAnimRenderer } from '../SpotAnimRenderer';
 import type { SpotAnimTransform } from '../spotAnimTypes';
-import { writeViewProjection } from '../spotAnimViewRejection';
 
 /**
  * A ripple-sized burst of Sol's real ground effects, drawn frame by frame at 60 fps from emission to

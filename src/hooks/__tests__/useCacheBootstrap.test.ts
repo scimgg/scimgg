@@ -1,10 +1,8 @@
 // @vitest-environment happy-dom
 
 import { act, cleanup, renderHook } from '@testing-library/react';
-import type { MutableRefObject } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { EventAudioPlayer } from '../../audio';
-import { FRAME_SOUND_IDS } from '../../audio/frameSoundManifest';
+import { AudioEngine } from '../../audio/AudioEngine';
 import type { CacheManager } from '../../cache/CacheManager';
 import { useCacheBootstrap } from '../useCacheBootstrap';
 import type { EncounterManagerBindings } from '../useEncounterManager';
@@ -60,19 +58,18 @@ function fakeBindings(): EncounterManagerBindings {
 }
 
 describe('useCacheBootstrap', () => {
-  it('warms the frame sounds once the start-up assets have loaded, without holding the gate', async () => {
+  // Sounds are no part of start-up: an encounter warms its own once its scene settles (useEventAudioScope).
+  it('opens the gate once the start-up assets have loaded, warming no sounds', async () => {
     const cache = fakeCacheManager();
-    const warm = vi.fn();
+    const warmSounds = vi.spyOn(AudioEngine.prototype, 'warmSounds');
     // Stable refs, as App's are: new ones would restart the bootstrap effect on every render.
     const refs = {
       bindingsRef: { current: fakeBindings() },
       cacheManagerRef: { current: cache.manager },
-      eventAudioPlayerRef: { current: { warm } as unknown as EventAudioPlayer } as MutableRefObject<EventAudioPlayer>,
     };
     const { result } = renderHook(() => useCacheBootstrap(refs));
 
     act(() => cache.load());
-    expect(warm).not.toHaveBeenCalled();
     expect(result.current.bootstrapState.isFullyLoaded).toBe(false);
 
     await act(async () => {
@@ -80,6 +77,6 @@ describe('useCacheBootstrap', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(result.current.bootstrapState.isFullyLoaded).toBe(true);
-    expect(warm).toHaveBeenCalledExactlyOnceWith(FRAME_SOUND_IDS);
+    expect(warmSounds).not.toHaveBeenCalled();
   });
 });

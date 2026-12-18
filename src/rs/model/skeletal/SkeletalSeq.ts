@@ -3,7 +3,7 @@ import { mat4, quat, vec3 } from 'gl-matrix';
 import { ByteBuffer } from '../../io/ByteBuffer';
 import type { SeqBase } from '../seq/SeqBase';
 import type { SeqBaseLoader } from '../seq/SeqBaseLoader';
-import { Curve } from './Curve';
+import { Curve, type CurvePoint } from './Curve';
 import { getCurveIndex, getCurveTypeForId } from './CurveType';
 import { MatrixPool } from './MatrixPool';
 import { QuatPool } from './QuatPool';
@@ -54,6 +54,8 @@ export class SkeletalSeq {
     this.boneCurves = new Array(skeletalBase.bones.length);
     this.curves = new Array(base.count);
 
+    // Each curve is sampled by load() right after decoding, so its points only live until the next curve.
+    const pointPool: CurvePoint[] = [];
     for (let i = 0; i < this.curveCount; i++) {
       const transformType = getTransformTypeForId(buffer.readUnsignedByte());
 
@@ -61,7 +63,7 @@ export class SkeletalSeq {
       const curveType = getCurveTypeForId(buffer.readUnsignedByte());
 
       const curve = new Curve(i);
-      curve.decode(buffer, version);
+      curve.decode(buffer, version, pointPool);
 
       let curves: Curve[][];
       if (transformType === SkeletalTransformType.BONE) {

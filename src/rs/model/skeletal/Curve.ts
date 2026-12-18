@@ -13,7 +13,12 @@ export class Curve {
   startTick!: number;
   endTick!: number;
 
+  /**
+   * Samples from tick `startTick + valuesOffset` on, without the repeats of the first and last
+   * sample at either end; read them through `getValue`.
+   */
   values!: Float32Array;
+  private valuesOffset: number = 0;
   minValue!: number;
   maxValue!: number;
 
@@ -36,7 +41,12 @@ export class Curve {
 
   constructor(readonly id: number) {}
 
-  decode(buffer: ByteBuffer, _version: number): void {
+  /**
+   * `pointPool` reuses point objects from an earlier decode into the same pool, which overwrites
+   * them. Pass one only when `load()` follows before the next decode into that pool: `load()`
+   * samples the points and drops them, so the curve never keeps a pooled point.
+   */
+  decode(buffer: ByteBuffer, _version: number, pointPool?: CurvePoint[]): void {
     const count = buffer.readUnsignedShort();
     this.type = buffer.readUnsignedByte();
 
@@ -48,7 +58,18 @@ export class Curve {
 
     let lastPoint: CurvePoint | undefined;
     for (let i = 0; i < count; i++) {
-      const point = new CurvePoint();
+      let point: CurvePoint;
+      if (pointPool) {
+        point = pointPool[i];
+        if (!point) {
+          point = new CurvePoint();
+          pointPool[i] = point;
+        }
+        // A reused point may still link to a later point of a longer curve.
+        point.next = undefined;
+      } else {
+        point = new CurvePoint();
+      }
       point.decode(buffer, _version);
       this.points[i] = point;
       if (lastPoint) {
@@ -66,11 +87,27 @@ export class Curve {
 
     this.startTick = this.points[0].tick;
     this.endTick = this.points[this.points.length - 1].tick;
-    this.values = new Float32Array(this.getTickDuration() + 1);
+    const samples = new Float32Array(this.getTickDuration() + 1);
 
     for (let t = this.startTick; t <= this.endTick; t++) {
-      this.values[t - this.startTick] = interpolateCurve(this, t);
+      samples[t - this.startTick] = interpolateCurve(this, t);
     }
+
+    // Most curves hold one value throughout or hold their last value for most of their range, so
+    // only the samples between the leading and trailing runs are kept. Runs compare bit patterns,
+    // so signed zeros and NaN payloads stay exact.
+    const bits = new Uint32Array(samples.buffer);
+    const lastIndex = samples.length - 1;
+    let last = lastIndex;
+    while (last > 0 && bits[last - 1] === bits[lastIndex]) {
+      last--;
+    }
+    let first = 0;
+    while (first < last && bits[first + 1] === bits[0]) {
+      first++;
+    }
+    this.valuesOffset = first;
+    this.values = first === 0 && last === lastIndex ? samples : samples.slice(first, last + 1);
 
     this.points = undefined;
     this.minValue = interpolateCurve(this, this.startTick - 1);
@@ -83,8 +120,9 @@ export class Curve {
     } else if (t > this.endTick) {
       return this.maxValue;
     } else {
-      const index = Math.floor(t - this.startTick);
-      return this.values[index];
+      const index = Math.floor(t - this.startTick) - this.valuesOffset;
+      // A NaN index stays NaN through the clamp, so it still reads undefined.
+      return this.values[Math.min(Math.max(index, 0), this.values.length - 1)];
     }
   }
 

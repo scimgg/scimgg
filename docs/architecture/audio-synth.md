@@ -33,8 +33,9 @@ else two bytes minus `0xc000`. Pitch shapes: 1 square, 2 sine, 3 saw, 4 noise; 0
 
 ## Rendering model
 
-Everything runs at 22,050 Hz. Each tone renders into its own buffer, then the tones are summed at
-their start offsets and hard-clipped to ±1. The sound lasts until the latest tone ends.
+Everything runs at 22,050 Hz. Each tone renders into scratch space reused within the patch,
+then adds its samples to the mix at its start offset. Only the final mix is hard-clipped to ±1.
+The sound lasts until the latest tone ends.
 
 1. **Oscillators.** Each partial is an oscillator whose phase advances by whole 1/32768ths of a
    cycle per sample, truncated. Its frequency is `min + sweep * 2^(detune / 120)`, where `sweep`
@@ -56,8 +57,8 @@ their start offsets and hard-clipped to ±1. The sound lasts until the latest to
    - `r = 1 - 10^(-magnitude / 13107)`;
    - the input is attenuated by `0.003 dB` per gain code.
 
-   The morph curve interpolates codes and gain between the two ends. Coefficients refresh every
-   32 samples.
+   The morph curve interpolates codes and gain between the two ends. Each block of 32 samples
+   reuses the previous coefficients if the morph position is unchanged.
 
 These rules come from the wiki's description of the synth's structure, standard DSP and fitting
 against the reference renders. The [clean-room note](#clean-room-statement) lists the sources.
@@ -101,17 +102,25 @@ other runtime indices and exposes it through `getSoundEffectIndex()`.
 - **Rendering.** On a sound's first request the loader reads index 4, group = sound id, file 0,
   calls `renderSoundEffect` and copies the samples into a mono 22,050 Hz `AudioBuffer`. The
   browser resamples to the context rate on playback, and the engine keeps the buffer per id.
-  The loader renders as soon as it is asked and schedules nothing itself. A render takes about
-  3 ms median, 45 ms for the longest (9 s) patch, on a desktop CPU, so sounds are not part of the
-  startup gate.
-- **Warm-up.** Once the cache has loaded, `AudioEngine.warmSounds` renders sounds ahead of their
-  first play, in idle callbacks (`requestIdleCallback`, or one render per turn without it): the
-  displayed scene's first, then every rule set's, then the frame sounds. Nothing warms while game
-  sounds cannot be heard (master or both channels at zero, or focus muted), and a change that
-  makes them audible resumes it. A sound the cache lacks is skipped, but a failed load (the cache
-  itself did not load) clears the queue rather than failing once per sound; the bootstrap warms
-  again after the next successful load. A cue played before it is warm renders on demand and keeps
-  what is left of its delay, counted from when it was dispatched.
+  The loader renders as soon as it is asked and schedules nothing itself. Long patches can
+  take more than a frame to render, so sound synthesis is not part of the startup gate.
+- **Warm-up.** Nothing warms at startup, in the lobby or while a scene loads. Once an encounter's
+  scene has settled, with the cache loaded, `useEventAudioScope` hands `AudioEngine.warmSounds`
+  that encounter's warm set (`sceneWarmSoundIds`): its audio rules' sounds (a variant uses its
+  parent's), then its base encounter's own frame sounds (`ENCOUNTER_FRAME_SOUND_IDS`: the NPC, LOC
+  and spotanim clips its render config declares, extracted by `scripts/extract-frame-sounds.ts`),
+  then the core rules', then the frame sounds no encounter owns (`SHARED_FRAME_SOUND_IDS`: the
+  player's clips, weapon, spell and other global spotanims, thralls and the lobby's bosses), which
+  every encounter warms alike. The cacheless UI harness warms nothing. The engine renders them in
+  idle callbacks (`requestIdleCallback`, or one render per turn without it). Each call replaces
+  what is still queued, so leaving a scene stops its warm-up, though a render already under way
+  finishes. Nothing warms while game sounds cannot be heard (master or both channels at zero, or
+  focus muted), and a change that makes them audible resumes it. A sound the cache lacks is
+  skipped, but a failed load (the cache itself did not load) clears the queue rather than failing
+  once per sound; the next scene warms again, and a failure from a queue a newer request already
+  replaced leaves that newer queue alone. Any other sound (another encounter's own, or one played
+  before its warm-up reaches it) renders on its first play, which shares one load among the cues
+  waiting on it and keeps what is left of each cue's delay, counted from when it was dispatched.
 - **Cache not loaded yet.** A request waits for the cache. Resolving `null` instead would mark the
   id unavailable for the session. If the cache fails to load, waiting requests reject, and the
   engine retries them on the next play.
@@ -125,7 +134,10 @@ other runtime indices and exposes it through `getSoundEffectIndex()`.
   (`soundNames.ts`), and `scripts/check-trimmed-cache.ts` checks them. Ids that are only named,
   not played, are trimmed to empty groups. `realCache.test.ts` decodes every playable id from the
   pinned setup cache (`.setup-cache/`) and from the real-cache test copy, when either is present.
-- **Memory.** At 22,050 Hz mono float, the 350 s reference catalog is about 31 MB.
+- **Memory.** At 22,050 Hz mono float, the 350 s reference catalog is about 31 MB. At cache 2772,
+  the rule and frame sounds together are 540 sounds and about 51 MiB. An encounter's warm set is
+  about 18 to 22 MiB, of which the core rules are about 15 MiB and the shared frame sounds about
+  3 MiB; Sol Heredit's, covering every Colosseum wave, is about 34 MiB.
 
 ## Clean-room statement
 

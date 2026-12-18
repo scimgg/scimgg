@@ -1,9 +1,23 @@
+import { mat4, vec3 } from 'gl-matrix';
 import { describe, expect, it } from 'vitest';
 import { COSINE, SINE } from '../../MathConstants';
 import { ModelData } from '../ModelData';
 import { SeqBase } from '../seq/SeqBase';
 import { SeqFrame } from '../seq/SeqFrame';
 import { SeqTransformType } from '../seq/SeqTransformType';
+import type { SkeletalSeq } from '../skeletal/SkeletalSeq';
+
+/** Seeded mulberry32, so the generated cases are the same every run. */
+function random(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 describe('ModelData.decode, format 3', () => {
   /**
@@ -284,17 +298,6 @@ function referenceApplyTransform(
 }
 
 describe('ModelData.applyTransform', () => {
-  function random(seed: number): () => number {
-    let state = seed >>> 0;
-    return () => {
-      state = (state + 0x6d2b79f5) >>> 0;
-      let t = state;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
   function randomModel(next: () => number): ModelData {
     const model = new ModelData();
     const vertexCount = 20 + Math.floor(next() * 200);
@@ -361,6 +364,202 @@ describe('ModelData.applyTransform', () => {
       expect(live[index].verticesY).toEqual(models[index].verticesY);
       expect(live[index].verticesZ).toEqual(models[index].verticesZ);
       expect(live[index].faceAlphas).toEqual(models[index].faceAlphas);
+    }
+  });
+});
+
+describe('ModelData.animateSkeletal skinning', () => {
+  type Bone = { getFinalMatrix(poseId: number): Float32Array } | undefined;
+  type Matrix = Float32Array | Float64Array;
+  type Vertices = [Int32Array, Int32Array, Int32Array];
+
+  interface SkinCase {
+    readonly x: number[];
+    readonly y: number[];
+    readonly z: number[];
+    /** Undefined or empty leaves the vertex alone. */
+    readonly groups: (number[] | undefined)[];
+    readonly scales: (number[] | undefined)[];
+  }
+
+  function modelOf(skin: SkinCase): ModelData {
+    const model = new ModelData();
+    model.verticesCount = skin.x.length;
+    model.usedVertexCount = skin.x.length;
+    model.verticesX = Int32Array.from(skin.x);
+    model.verticesY = Int32Array.from(skin.y);
+    model.verticesZ = Int32Array.from(skin.z);
+    model.animMayaGroups = skin.groups.map((group) => (group ? Int32Array.from(group) : undefined)) as Int32Array[];
+    model.animMayaScales = skin.scales.map((scales) => (scales ? Int32Array.from(scales) : undefined)) as Int32Array[];
+    return model;
+  }
+
+  /** `SkeletalBase.getBone`: undefined past the bone count, and whatever the slot holds below it. */
+  function seqOf(bones: readonly Bone[], poseId: number): SkeletalSeq {
+    const skeletalBase = {
+      updateAnimMatrices() {},
+      getBone: (id: number) => (id < bones.length ? bones[id] : undefined),
+    };
+    return { skeletalBase, poseId, hasAlphaTransform: false } as unknown as SkeletalSeq;
+  }
+
+  function skin(skinCase: SkinCase, bones: readonly Bone[], poseId = 0): Vertices {
+    const model = modelOf(skinCase);
+    model.animateSkeletal(seqOf(bones, poseId), 0);
+    return [model.verticesX, model.verticesY, model.verticesZ];
+  }
+
+  /**
+   * The skinning this replaced, verbatim: gl-matrix `fromScaling`, `mul` and `add`, then the same
+   * truncating transform. `productArray` and `sumArray` default to the Float32 matrices it used; a
+   * Float64Array drops that rounding, to show the cases below depend on it.
+   */
+  function referenceSkin(
+    skinCase: SkinCase,
+    bones: readonly Bone[],
+    poseId = 0,
+    productArray: new (length: number) => Matrix = Float32Array,
+    sumArray: new (length: number) => Matrix = Float32Array,
+  ): Vertices {
+    const x = Int32Array.from(skinCase.x);
+    const y = Int32Array.from(skinCase.y);
+    const z = Int32Array.from(skinCase.z);
+    const scaleVector = new productArray(3);
+    const scaling = new productArray(16);
+    const product = new productArray(16);
+    const transform = new sumArray(16);
+    for (let v = 0; v < x.length; v++) {
+      const group = skinCase.groups[v];
+      if (!group || group.length === 0) continue;
+      const scales = skinCase.scales[v] as number[];
+      for (let j = 0; j < 16; j++) transform[j] = 0;
+      for (let i = 0; i < group.length; i++) {
+        const bone = group[i] < bones.length ? bones[group[i]] : undefined;
+        if (!bone) continue;
+        const scale = scales[i] / 255;
+        vec3.set(scaleVector as vec3, scale, scale, scale);
+        mat4.fromScaling(scaling as mat4, scaleVector as vec3);
+        mat4.mul(product as mat4, scaling as mat4, bone.getFinalMatrix(poseId));
+        mat4.add(transform as mat4, transform as mat4, product as mat4);
+      }
+      const m = transform;
+      const vx = x[v];
+      const vy = -y[v];
+      const vz = -z[v];
+      x[v] = Math.trunc(m[0] * vx + m[4] * vy + m[8] * vz + m[12] * 1.0);
+      y[v] = -Math.trunc(m[1] * vx + m[5] * vy + m[9] * vz + m[13] * 1.0);
+      z[v] = -Math.trunc(m[2] * vx + m[6] * vy + m[10] * vz + m[14] * 1.0);
+    }
+    return [x, y, z];
+  }
+
+  const bone = (values: readonly number[]): Bone => {
+    const matrix = Float32Array.from(values);
+    return { getFinalMatrix: () => matrix };
+  };
+  const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+  function differingCoordinates(a: Vertices, b: Vertices): number {
+    let count = 0;
+    for (let axis = 0; axis < 3; axis++) {
+      for (let v = 0; v < a[axis].length; v++) if (a[axis][v] !== b[axis][v]) count++;
+    }
+    return count;
+  }
+
+  it('matches the gl-matrix skinning bit for bit, including float32 rounding of products and sums', () => {
+    const next = random(11);
+    const vertexCount = 4000;
+    const poseCount = 3;
+    // Slot 5 is a hole and ids from 24 up are past the bone count: both are skipped.
+    const bones: Bone[] = Array.from({ length: 24 }, (_, id) => {
+      if (id === 5) return undefined;
+      const poses = Array.from({ length: poseCount }, () =>
+        Float32Array.from({ length: 16 }, (_, index) => {
+          if (index === 15) return 1;
+          // Row 3 is never read for a finite matrix; nonzero values show it stays unused.
+          if (index % 4 === 3) return (next() - 0.5) * 0.25;
+          if (index >= 12) return (next() - 0.5) * 6000;
+          return (next() - 0.5) * 4;
+        }),
+      );
+      return { getFinalMatrix: (poseId: number) => poses[poseId] };
+    });
+    const groups = Array.from({ length: vertexCount }, () =>
+      Array.from({ length: 1 + Math.floor(next() * 4) }, () => Math.floor(next() * 28)),
+    );
+    const skinCase: SkinCase = {
+      x: Array.from({ length: vertexCount }, () => Math.round((next() - 0.5) * 60000)),
+      y: Array.from({ length: vertexCount }, () => Math.round((next() - 0.5) * 60000)),
+      z: Array.from({ length: vertexCount }, () => Math.round((next() - 0.5) * 60000)),
+      groups,
+      scales: groups.map((group) => group.map(() => Math.floor(next() * 256))),
+    };
+
+    for (let poseId = 0; poseId < poseCount; poseId++) {
+      const expected = referenceSkin(skinCase, bones, poseId);
+      expect(skin(skinCase, bones, poseId)).toEqual(expected);
+      // Without float32 products, or without float32 sums, some coordinates come out different.
+      expect(differingCoordinates(referenceSkin(skinCase, bones, poseId, Float64Array), expected)).toBeGreaterThan(0);
+      expect(
+        differingCoordinates(referenceSkin(skinCase, bones, poseId, Float32Array, Float64Array), expected),
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it('leaves unweighted vertices alone and zeroes those whose bones are all missing', () => {
+    const bones: Bone[] = [
+      bone(IDENTITY),
+      undefined,
+      bone([0.5, 0.25, -1.5, 0, 2, -0.75, 0.125, 0, -3, 1, 0.5, 0, 17.5, -40.25, 99.75, 1]),
+    ];
+    const skinCase: SkinCase = {
+      x: [101, -202, 303, 404, 505, 606],
+      y: [-11, 22, -33, 44, -55, 66],
+      z: [7, -8, 9, -10, 11, -12],
+      groups: [undefined, [], [9], [1, 40], [9, 0, 1, 2], [2, 0]],
+      scales: [undefined, [], [255], [255, 255], [128, 255, 64, 0], [77, 178]],
+    };
+    const result = skin(skinCase, bones);
+
+    expect(result).toEqual(referenceSkin(skinCase, bones));
+    const vertex = (v: number) => [result[0][v], result[1][v], result[2][v]];
+    expect(vertex(0)).toEqual([101, -11, 7]);
+    expect(vertex(1)).toEqual([-202, 22, -8]);
+    expect(vertex(2)).toEqual([0, 0, 0]);
+    expect(vertex(3)).toEqual([0, 0, 0]);
+    // Missing ids and a zero weight add nothing: only the identity bone at full weight remains.
+    expect(vertex(4)).toEqual([505, -55, 11]);
+  });
+
+  it('stores a vertex as 0 when a bone column holds Infinity or NaN, as the full multiply did', () => {
+    const withValue = (index: number, value: number) => {
+      const values = [0.5, 0.25, -1.5, 0, 2, -0.75, 0.125, 0, -3, 1, 0.5, 0, 17.5, -40.25, 99.75, 1];
+      values[index] = value;
+      return values;
+    };
+    const finite = bone(IDENTITY);
+    const nonfinite: [string, number, number, number][] = [
+      ['Infinity in row 0', 0, Number.POSITIVE_INFINITY, 255],
+      ['-Infinity in row 2', 6, Number.NEGATIVE_INFINITY, 200],
+      ['NaN in row 1', 13, Number.NaN, 30],
+      // Row 3 is never summed, but the full multiply's `x * 0` terms carried it into rows 0-2.
+      ['Infinity in row 3', 7, Number.POSITIVE_INFINITY, 255],
+      ['NaN in the translation column row 3', 15, Number.NaN, 90],
+      ['Infinity at zero weight', 9, Number.POSITIVE_INFINITY, 0],
+    ];
+    for (const [what, index, value, scale] of nonfinite) {
+      const bones: Bone[] = [finite, bone(withValue(index, value))];
+      const skinCase: SkinCase = {
+        x: [120, 0, -75],
+        y: [-60, 0, 33],
+        z: [15, 0, 900],
+        groups: [[1], [0, 1], [1, 0]],
+        scales: [[scale], [255, scale], [scale, 128]],
+      };
+      const expected = referenceSkin(skinCase, bones);
+      expect(expected, what).toEqual([new Int32Array(3), new Int32Array(3), new Int32Array(3)]);
+      expect(skin(skinCase, bones), what).toEqual(expected);
     }
   });
 });

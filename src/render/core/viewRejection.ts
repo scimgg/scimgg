@@ -1,14 +1,15 @@
-import type { Camera3D } from '../core/camera';
-import type { MeshBounds } from '../core/meshSource';
+import type { Camera3D } from './camera';
+import type { MeshBounds } from './meshSource';
 
 /**
- * Whether a spotanim's draw can be left out because nothing of it reaches the viewport.
+ * Whether a scene draw can be left out because nothing of it reaches the viewport.
  *
  * Only the four side planes are tested (`x < -w`, `x > w`, `y < -w`, `y > w` in clip space). The
  * GPU clips in homogeneous coordinates, linearly, so a draw whose every vertex lies strictly outside
  * one side plane has no coverage, whatever the sign of `w`. The scene vertex shaders bias clip `z`
  * (depth and face bias) but never change `x`, `y` or `w`, which is why near and far are never used.
- * Every vertex of a part lies within its bounds, so the bounds' eight corners suffice.
+ * Every vertex of a part lies within its bounds, so the bounds' eight corners suffice. A verdict
+ * holds only for the camera the frame is then drawn with, unchanged between the test and the draw.
  */
 
 /** `projection × view`, column-major: the matrix `PicoGLRenderer.render` multiplies every model by. */

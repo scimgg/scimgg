@@ -2,7 +2,7 @@
 
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { type ComponentProps, Profiler, StrictMode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { ReplayFrameProvider } from '../../../contexts/ReplayFrameContext';
 import { type SettingsGridContextValue, SettingsProvider } from '../../../contexts/SettingsContext';
 import { type SimulationGridContextValue, SimulationProvider } from '../../../contexts/SimulationContext';
@@ -24,6 +24,7 @@ import { CacheIndexDat } from '../../../rs/cache/CacheIndex';
 import { IndexType } from '../../../rs/cache/IndexType';
 import { ReferenceTable } from '../../../rs/cache/ref/ReferenceTable';
 import { MemoryStore } from '../../../rs/cache/store/MemoryStore';
+import type { LocModelLoader } from '../../../rs/config/loctype/LocModelLoader';
 import { MapLoader } from '../../../rs/map/MapLoader';
 import { NpcModelLoader } from '../../../rs/model/NpcModelLoader';
 import type { PlayerModelLoader } from '../../../rs/model/PlayerModelLoader';
@@ -44,7 +45,7 @@ import {
 } from '../../../types/playerState';
 import type { Coordinate, SimulationState } from '../../../types/simulation';
 import type { StartPositionPreparation } from '../../../types/startPositionPreparation';
-import { log } from '../../../util/Logger';
+import { LogLevel, log } from '../../../util/Logger';
 import { AnimationSystem } from '../../backends/picogl/AnimationSystem';
 import { createPicoGLRenderer, type PicoGLRenderer } from '../../backends/picogl/PicoGLRenderer';
 import {
@@ -4373,5 +4374,248 @@ describe('RenderViewport3D teleports and cutscenes', () => {
       pitch: before.pitch,
       fovScale: before.fovScale,
     });
+  });
+});
+
+describe('RenderViewport3D startup diagnostics', () => {
+  const initialLevel = log.getLevel();
+  let debug: MockInstance<typeof log.debug>;
+
+  /** Every startup line logged so far, without its elapsed time. */
+  const allStartupLines = () =>
+    debug.mock.calls
+      .map(([, message]) => String(message))
+      .filter((message) => message.startsWith('Startup '))
+      .map((message) => message.replace(/ \+\d+ms:/, ':'));
+  /** The startup lines of scene `kind`, without their prefix. */
+  const startupLines = (kind: string) =>
+    allStartupLines()
+      .filter((line) => line.startsWith(`Startup ${kind}: `))
+      .map((line) => line.slice(`Startup ${kind}: `.length));
+
+  /** `expected` are all logged, in this order; other lines may fall between them. */
+  const expectInOrder = (lines: string[], expected: string[]) =>
+    expect(lines.filter((line) => expected.includes(line))).toEqual(expected);
+
+  const captureFrames = () => {
+    const frames = { next: undefined as FrameRequestCallback | undefined, scheduled: 0 };
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.next = callback;
+      return ++frames.scheduled;
+    });
+    return frames;
+  };
+
+  const lobbyState = () => new SimulationEngine({ encounter: new LobbyEncounter() }).getState();
+
+  beforeEach(() => {
+    log.setLevel(LogLevel.DEBUG);
+    debug = vi.spyOn(log, 'debug').mockImplementation(() => {});
+    vi.spyOn(log, 'info').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    log.setLevel(initialLevel);
+  });
+
+  it('checkpoints the first frame and each load, completing at the first ready frame the renderer returns', async () => {
+    const frames = captureFrames();
+    const loaded = new Set<string>();
+    const load = (step: string) => async () => {
+      loaded.add(step);
+    };
+    const builder = {
+      ...deferredTerrainBuilder(),
+      loadLocs: load('scenery'),
+      isLocsLoaded: () => loaded.has('scenery'),
+      loadNpc: load('npc'),
+      isNpcLoaded: () => loaded.has('npc'),
+      loadPlayer: load('player'),
+      isPlayerLoaded: () => loaded.has('player'),
+      loadSpotAnims: load('effects'),
+      isSpotAnimsLoaded: () => loaded.has('effects'),
+      getResidentMeshSources: () => [],
+    };
+    render(
+      <RenderViewport3D
+        simulationState={lobbyState()}
+        onTileClick={() => {}}
+        showCoordinates={false}
+        renderer={{ ...renderer, prepareResidentSources: vi.fn() }}
+        sceneBuilder={builder}
+        mapLoader={mapLoader}
+        textureLoader={textureLoader}
+        mapLocs={locsFor(4)}
+        locModelLoader={{} as LocModelLoader}
+        npcModelLoader={{} as NpcModelLoader}
+        animationSystem={new AnimationSystem()}
+        playerModelLoader={{} as PlayerModelLoader}
+        playerConfig={DEFAULT_PLAYER_CONFIG}
+        spotAnimModelLoader={{} as SpotAnimModelLoader}
+      />,
+    );
+    // The loop draws before the scene has loaded; the frames between that one and readiness log nothing.
+    act(() => frames.next?.(1000));
+    act(() => frames.next?.(1016));
+    await act(async () => builder.finishTerrain());
+    await waitFor(() => expect(startupLines('lobby')).toContain('scene ready'));
+    act(() => frames.next?.(1032));
+    const completed = startupLines('lobby');
+    act(() => frames.next?.(1048));
+
+    expectInOrder(completed, [
+      'textures started',
+      'textures finished',
+      'terrain started',
+      'first frame: scene build starting',
+      'first frame: renderer submission starting',
+      'first frame: renderer returned',
+      'terrain finished',
+      'scene ready',
+      'first ready frame: scene build starting',
+      'first ready frame: renderer submission starting',
+      'first ready frame: renderer returned; startup complete',
+    ]);
+    for (const step of ['scenery', 'npc', 'effects', 'effectQueue', 'player']) {
+      expectInOrder(completed, [
+        'terrain finished',
+        `${step} started`,
+        `${step} finished`,
+        'first ready frame: scene build starting',
+      ]);
+    }
+    expect(completed.at(-1)).toBe('first ready frame: renderer returned; startup complete');
+    expect(startupLines('lobby')).toEqual(completed);
+  });
+
+  it.each([
+    ['scene build', 'first frame: scene build starting'],
+    ['renderer submission', 'first frame: renderer submission starting'],
+    ['overlay update', 'first frame: renderer returned; startup complete'],
+  ] as const)('leaves its checkpoint before a %s failure and names the stage in the error log', (stage, checkpoint) => {
+    const frames = captureFrames();
+    const error = new TypeError(`broken ${stage}`);
+    let shouldFail = true;
+    let lastLineAtFailure: string | undefined;
+    const failAt = (at: typeof stage) => {
+      if (!shouldFail || at !== stage) return;
+      lastLineAtFailure = allStartupLines().at(-1);
+      throw error;
+    };
+    const build = vi.fn(() => {
+      failAt('scene build');
+      return {
+        ...createQueue(),
+        get overheadIcons() {
+          failAt('overlay update');
+          return [];
+        },
+      };
+    });
+    const testRenderer = makeRenderer();
+    vi.spyOn(testRenderer, 'render').mockImplementation(() => failAt('renderer submission'));
+    const reported = vi.spyOn(log, 'error').mockImplementation(() => {});
+    const state = makeSimulationState();
+    render(
+      <RenderViewport3D
+        simulationState={state}
+        onTileClick={vi.fn()}
+        showCoordinates={false}
+        renderer={testRenderer}
+        sceneBuilder={{ ...makeSceneBuilder(), build }}
+      />,
+    );
+
+    const scheduledBefore = frames.scheduled;
+    act(() => frames.next?.(1000));
+    act(() => frames.next?.(1016));
+    shouldFail = false;
+    act(() => frames.next?.(1032));
+
+    expect(lastLineAtFailure).toBe(`Startup ${state.encounter.kind}: ${checkpoint}`);
+    expect(allStartupLines().filter((line) => line.endsWith(checkpoint))).toHaveLength(1);
+    expect(allStartupLines().at(-1)).toMatch(/renderer returned; startup complete$/);
+    expect(reported).toHaveBeenCalledExactlyOnceWith('Renderer', `Live frame render failed during ${stage}`, error);
+    expect(frames.scheduled).toBe(scheduledBefore + 3);
+  });
+
+  it('logs a failed load without repeating its error, which stays in the original error log', async () => {
+    const error = new Error('missing map square');
+    const reported = vi.spyOn(log, 'error').mockImplementation(() => {});
+    render(
+      <RenderViewport3D
+        simulationState={lobbyState()}
+        onTileClick={() => {}}
+        showCoordinates={false}
+        renderer={renderer}
+        sceneBuilder={{ ...makeSceneBuilder(), isTerrainLoaded: () => false, loadTerrain: () => Promise.reject(error) }}
+        mapLoader={mapLoader}
+        textureLoader={textureLoader}
+      />,
+    );
+
+    await waitFor(() => expect(reported).toHaveBeenCalledWith('Renderer', 'Failed to load terrain', error));
+    expectInOrder(startupLines('lobby'), ['terrain started', 'terrain failed']);
+    expect(allStartupLines().some((line) => line.includes(error.message))).toBe(false);
+  });
+
+  it('ends a replaced scene at the switch and traces only the new scene after it', async () => {
+    const frames = captureFrames();
+    const lobby = deferredTerrainBuilder();
+    const sol = deferredTerrainBuilder();
+    const props = { onTileClick: () => {}, showCoordinates: false, renderer, mapLoader, textureLoader };
+    const { rerender } = render(<RenderViewport3D {...props} simulationState={lobbyState()} sceneBuilder={lobby} />);
+    const solState = new SimulationEngine({ encounter: new SolHereditEncounter(7), combatSeed: 1 }).getState();
+    rerender(<RenderViewport3D {...props} simulationState={solState} sceneBuilder={sol} />);
+    // The replaced scene's load finishing late is not reported, for either scene.
+    await act(async () => lobby.finishTerrain());
+    await act(async () => sol.finishTerrain());
+    act(() => frames.next?.(1000));
+
+    expect(startupLines('lobby')).toEqual([
+      'textures started',
+      'textures finished',
+      'terrain started',
+      'abandoned: scene replaced',
+    ]);
+    expect(allStartupLines().at(3)).toMatch(/^Startup lobby: abandoned/);
+    expect(startupLines('sol_heredit')).toEqual([
+      'terrain started',
+      'terrain finished',
+      'scene ready',
+      'first frame: scene build starting',
+      'first frame: renderer submission starting',
+      'first frame: renderer returned; startup complete',
+    ]);
+  });
+
+  it('logs no startup lines while Renderer debug logging is off, still naming the failed stage', () => {
+    log.setLevel(LogLevel.WARN);
+    const frames = captureFrames();
+    const reported = vi.spyOn(log, 'error').mockImplementation(() => {});
+    const error = new TypeError('settling');
+    const build = vi
+      .fn((_ctx: RenderContext) => createQueue())
+      .mockImplementationOnce(() => {
+        throw error;
+      });
+    const onSceneReady = vi.fn();
+    render(
+      <RenderViewport3D
+        simulationState={lobbyState()}
+        onTileClick={() => {}}
+        showCoordinates={false}
+        renderer={renderer}
+        sceneBuilder={{ ...makeSceneBuilder(), build }}
+        onSceneReady={onSceneReady}
+      />,
+    );
+    act(() => frames.next?.(1000));
+    act(() => frames.next?.(1016));
+
+    expect(onSceneReady).toHaveBeenCalledOnce();
+    expect(build).toHaveBeenCalledTimes(2);
+    expect(reported).toHaveBeenCalledExactlyOnceWith('Renderer', 'Live frame render failed during scene build', error);
+    expect(allStartupLines()).toEqual([]);
   });
 });

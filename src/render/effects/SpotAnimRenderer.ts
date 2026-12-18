@@ -21,6 +21,7 @@ import {
   type MeshUploadData,
 } from '../core/meshSource';
 import { permuteTransparentTriangles, type UnlitPermuteOutputBuffers } from '../core/splitMeshByAlpha';
+import { isBoundsOutsideView, writeViewProjection } from '../core/viewRejection';
 import { getAnimFrameIndex } from '../shared/renderUtils';
 import { SkeletalSpotAnimPoser } from './SkeletalSpotAnimPoser';
 import {
@@ -28,6 +29,7 @@ import {
   type SpotAnimMeshPart,
   type SpotAnimResidentGeometry,
   type SpotAnimTransparentSort,
+  shareBakedPartStorage,
   spotAnimOpaqueUploads,
   spotAnimPartBounds,
   spotAnimTransparentFaceMap,
@@ -42,7 +44,6 @@ import type {
   SpotAnimTransform,
   TransformSource,
 } from './spotAnimTypes';
-import { isBoundsOutsideView, writeViewProjection } from './spotAnimViewRejection';
 
 const SCALE = 1 / 128;
 const TILE_TO_OSRS = 128;
@@ -216,8 +217,10 @@ function bakeEntry(loader: SpotAnimModelLoader, id: number): SpotAnimMeshCacheEn
     log.warn('SpotAnimRenderer', `Failed to load spotanim mesh ${id}`);
     return { static: [], frames: [], frameLengths: [], frameStep: -1, heightOffset: 0, bounds: null, bakedFrom };
   }
-  const embedded = meshes.map((mesh, frameIdx) =>
-    createSpotAnimMeshParts(animation ? `spotanim-${id}-frame-${frameIdx}` : `spotanim-${id}`, mesh),
+  const embedded = shareBakedPartStorage(
+    meshes.map((mesh, frameIdx) =>
+      createSpotAnimMeshParts(animation ? `spotanim-${id}-frame-${frameIdx}` : `spotanim-${id}`, mesh),
+    ),
   );
   const uploads = spotAnimOpaqueUploads(embedded);
   // Loader-scoped: the entry, and so the source, is shared by every scene drawing from this loader.

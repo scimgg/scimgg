@@ -82,12 +82,10 @@ export interface LoadedNpcType {
 }
 
 /**
- * Every NPC type a scene loads: each render config's primary NPC (with its preload entry, if any)
- * and preloaded types, and the lobby's bosses, which load with no overrides. Where a type has no
- * idle or walk override the scene plays its cache type's own (`npcBaseSeqIds`), so a consumer of
- * every playable clip resolves those against the cache: no render config names them.
+ * The NPC types `configs` load: each render config's primary NPC (with its preload entry, if any)
+ * and preloaded types, with the idle and walk overrides they load with.
  */
-export function collectLoadedNpcTypes(
+export function collectConfiguredNpcTypes(
   configs: ReadonlyMap<string, AuthoredEncounterRenderConfig> = DECLARED_RENDER_CONFIGS,
 ): LoadedNpcType[] {
   const loaded: LoadedNpcType[] = [];
@@ -101,6 +99,19 @@ export function collectLoadedNpcTypes(
       loaded.push({ npcTypeId: npc.npcTypeId, overrides: npc, label: `${kind} npc ${npc.npcTypeId}` });
     }
   }
+  return loaded;
+}
+
+/**
+ * Every NPC type a scene loads: those the render configs load ({@link collectConfiguredNpcTypes}),
+ * and the lobby's bosses, which load with no overrides. Where a type has no idle or walk override
+ * the scene plays its cache type's own (`npcBaseSeqIds`), so a consumer of every playable clip
+ * resolves those against the cache: no render config names them.
+ */
+export function collectLoadedNpcTypes(
+  configs: ReadonlyMap<string, AuthoredEncounterRenderConfig> = DECLARED_RENDER_CONFIGS,
+): LoadedNpcType[] {
+  const loaded = collectConfiguredNpcTypes(configs);
   for (const boss of LOBBY_BOSS_NPCS) {
     // A LOC-figure statue idles on its figure's sequence (`locFigureModelLoader`).
     const overrides = boss.locFigure ? { idleSeqId: boss.locFigure.idleSeqId } : undefined;

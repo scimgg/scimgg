@@ -90,6 +90,7 @@ import { replayViewportStateToOrbitCameraState } from '../projections/replayView
 import type { RenderContext, SceneBuilderLike, TextureIndexMapper } from '../scene/types';
 import { didOrbitCameraStateChange } from './cameraChangeDetection';
 import { HITSPLAT_SPRITE_BY_TYPE, HITSPLAT_TEXT_OFFSET_Y_BY_TYPE } from './hitsplatSprites';
+import { StartupTrace } from './startupTrace';
 import { canvasPointToClient, type WorldToClient } from './worldToClient';
 
 // Camera follow constants. Unsourced and unmeasured — chosen to look right here.
@@ -174,6 +175,8 @@ interface SceneRuntime {
   sceneReadyFired: boolean;
   /** A new scene gets a fresh retry budget; a terminal loop failure clears on its first good frame. */
   consecutiveLiveFailures: number;
+  /** Opt-in startup diagnostics; null while debug logging is off and once startup completes. */
+  startup: StartupTrace | null;
 }
 
 function createSceneRuntime(state: SimulationState, nowMs: number): SceneRuntime {
@@ -196,6 +199,7 @@ function createSceneRuntime(state: SimulationState, nowMs: number): SceneRuntime
     hoveredTile: null,
     sceneReadyFired: false,
     consecutiveLiveFailures: 0,
+    startup: StartupTrace.create(state.encounter?.kind),
   };
 }
 
@@ -876,13 +880,21 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
 
   useEffect(() => {
     if (textureLoader && rendererInitRef.current && isTextureCapableRenderer(renderer) && !texturesLoaded) {
-      renderer.loadTextures(textureLoader);
-      // Bind the OSRS-texture-id -> texture-array-layer mapping before any model
-      // mesh is baked, so player/NPC/loc meshes can emit textured faces.
-      const textureArrayManager = renderer.getTextureArrayManager();
-      sharedModelTextureIndex.setMapper(
-        textureArrayManager ? (textureId: number) => textureArrayManager.getTextureIndex(textureId) : null,
-      );
+      const startup = sceneRuntimeRef.current.startup;
+      startup?.note('textures started');
+      try {
+        renderer.loadTextures(textureLoader);
+        // Bind the OSRS-texture-id -> texture-array-layer mapping before any model
+        // mesh is baked, so player/NPC/loc meshes can emit textured faces.
+        const textureArrayManager = renderer.getTextureArrayManager();
+        sharedModelTextureIndex.setMapper(
+          textureArrayManager ? (textureId: number) => textureArrayManager.getTextureIndex(textureId) : null,
+        );
+      } catch (error) {
+        startup?.failed('textures');
+        throw error;
+      }
+      startup?.note('textures finished');
       setTexturesLoadedFor(textureLoader);
     }
   }, [textureLoader, renderer, texturesLoaded]);
@@ -893,7 +905,9 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     // The builder may already hold its terrain: a remounted viewport (3D after 2D), or a
     // load whose completion this effect stopped listening for when its inputs changed.
     // A load still in flight is joined below: the builder returns the same promise.
+    const startup = sceneRuntimeRef.current.startup;
     if (sceneBuilder.isTerrainLoaded()) {
+      startup?.note('terrain finished');
       projection3DRef.current.setTerrainHeights(sceneBuilder.getTerrainHeights?.() ?? null);
       setTerrainLoadedFor(sceneBuilder);
       return;
@@ -926,6 +940,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
 
       let cancelled = false;
       const loadVersion = sceneLoadVersionRef.current;
+      startup?.note('terrain started');
       sceneBuilder
         .loadTerrain(
           mapLoader,
@@ -938,11 +953,13 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         )
         .then(() => {
           if (cancelled || sceneLoadVersionRef.current !== loadVersion) return;
+          startup?.note('terrain finished');
           projection3DRef.current.setTerrainHeights(sceneBuilder.getTerrainHeights?.() ?? null);
           setTerrainLoadedFor(sceneBuilder);
         })
         .catch((error) => {
           if (cancelled || sceneLoadVersionRef.current !== loadVersion) return;
+          startup?.failed('terrain');
           log.error('Renderer', 'Failed to load terrain', error);
         });
 
@@ -953,7 +970,13 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
   }, [mapLoader, underlayLoader, overlayLoader, sceneBuilder, renderer, texturesLoaded, mapLocs, locsDataPending]);
 
   const tryFireSceneReady = useCallback(() => {
-    if (sceneRuntimeRef.current.sceneReadyFired || !onSceneReady || !terrainLoaded || !sceneBuilder.isTerrainLoaded()) {
+    const startup = sceneRuntimeRef.current.startup;
+    if (
+      sceneRuntimeRef.current.sceneReadyFired ||
+      (!onSceneReady && !startup) ||
+      !terrainLoaded ||
+      !sceneBuilder.isTerrainLoaded()
+    ) {
       return;
     }
 
@@ -971,6 +994,8 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     const locsReady = !requiresLocs || sceneBuilder.isLocsLoaded();
 
     if (playerReady && spotAnimsReady && npcReady && locsReady) {
+      startup?.sceneReady();
+      if (!onSceneReady) return;
       sceneRuntimeRef.current.sceneReadyFired = true;
       onSceneReady();
     }
@@ -1000,10 +1025,13 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     ) {
       let cancelled = false;
       const loadVersion = sceneLoadVersionRef.current;
+      const startup = sceneRuntimeRef.current.startup;
+      startup?.note('scenery started');
       sceneBuilder
         .loadLocs(locModelLoader, mapLocs)
         .then(() => {
           if (cancelled || sceneLoadVersionRef.current !== loadVersion) return;
+          startup?.note('scenery finished');
           log.info('Renderer', 'Locs loaded successfully');
           // Floor LOCs (`EncounterRenderConfig.floorLocs`) lift the height grid once the locs load: pick tiles on it.
           if (sceneBuilder.isTerrainLoaded()) {
@@ -1013,6 +1041,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         })
         .catch((error: Error) => {
           if (cancelled || sceneLoadVersionRef.current !== loadVersion) return;
+          startup?.failed('scenery');
           log.error('Renderer', 'Failed to load locs', error);
         });
 
@@ -1032,15 +1061,19 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     ) {
       let cancelled = false;
       const loadVersion = sceneLoadVersionRef.current;
+      const startup = sceneRuntimeRef.current.startup;
+      startup?.note('npc started');
       sceneBuilder
         .loadNpc(npcModelLoader, animationSystem)
         .then(() => {
           if (cancelled || sceneLoadVersionRef.current !== loadVersion) return;
+          startup?.note('npc finished');
           log.info('Renderer', 'NPC loaded successfully');
           tryFireSceneReadyRef.current();
         })
         .catch((error: Error) => {
           if (cancelled || sceneLoadVersionRef.current !== loadVersion) return;
+          startup?.failed('npc');
           log.error('Renderer', 'Failed to load NPC', error);
         });
 
@@ -1071,24 +1104,40 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     // Effects bake on the CPU while loading; queue their GPU upload now rather than at first cast,
     // so the bakes leave memory at load. The renderer drains the queue a bounded amount per frame,
     // and only when its context is live.
-    const uploadAhead = () => renderer.prepareResidentSources?.(sceneBuilder.getResidentMeshSources?.() ?? []);
+    const startup = sceneRuntimeRef.current.startup;
+    const uploadAhead = () => {
+      if (!renderer.prepareResidentSources) return;
+      const sources = sceneBuilder.getResidentMeshSources?.() ?? [];
+      startup?.note('effectQueue started');
+      try {
+        renderer.prepareResidentSources(sources);
+      } catch (error) {
+        startup?.failed('effectQueue');
+        throw error;
+      }
+      startup?.note('effectQueue finished');
+    };
 
     if (sceneBuilder.isSpotAnimsLoaded(spotAnimModelLoader)) {
+      startup?.note('effects finished');
       uploadAhead();
       tryFireSceneReadyRef.current();
       return;
     }
 
     let cancelled = false;
+    startup?.note('effects started');
     sceneBuilder
       .loadSpotAnims(spotAnimModelLoader)
       .then(() => {
         if (cancelled) return;
+        startup?.note('effects finished');
         uploadAhead();
         tryFireSceneReadyRef.current();
       })
       .catch((error: Error) => {
         if (cancelled) return;
+        startup?.failed('effects');
         log.error('Renderer', 'Failed to load spot anims', error);
         tryFireSceneReadyRef.current();
       });
@@ -1102,15 +1151,19 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     if (playerModelLoader && playerConfig && terrainLoaded && sceneBuilder.isTerrainLoaded()) {
       let cancelled = false;
       const loadVersion = sceneLoadVersionRef.current;
+      const startup = sceneRuntimeRef.current.startup;
+      startup?.note('player started');
       sceneBuilder
         .loadPlayer(playerModelLoader, playerConfig.appearance, playerConfig.equipment)
         .then(() => {
           if (cancelled || sceneLoadVersionRef.current !== loadVersion) return;
+          startup?.note('player finished');
           log.debug('Renderer', 'Player loaded successfully');
           tryFireSceneReadyRef.current();
         })
         .catch((error: Error) => {
           if (cancelled || sceneLoadVersionRef.current !== loadVersion) return;
+          startup?.failed('player');
           log.error('Renderer', 'Failed to load player', error);
         });
 
@@ -1735,6 +1788,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     sceneBuilderRef.current = sceneBuilder;
     sceneLoadVersionRef.current += 1;
     renderer.releaseSceneMeshes?.();
+    sceneRuntimeRef.current.startup?.abandon();
     sceneRuntimeRef.current = createSceneRuntime(simulationStateRef.current, animationFrames.clock.now());
 
     updateOverheadIcons([]);
@@ -1769,11 +1823,14 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     const unsubscribeResume = animationFrames.subscribeResume(() => {
       resetTimingRef.current = true;
     });
+    /** Where the frame in progress is, named by the live failure log. */
+    let frameStage: 'frame setup' | 'scene build' | 'renderer submission' | 'overlay update' = 'frame setup';
     const renderScene = (
       renderStore: ReplayFrameStore | null,
       renderEpoch: number | undefined,
       replaySnapshot: ReplayFrameSnapshot | undefined,
       replayPresentation: ReturnType<typeof getReplayPresentation> | undefined,
+      startup: StartupTrace | null,
     ): boolean => {
       const projection3D = projection3DRef.current;
       const recordedReplayViewportState = replaySnapshot?.viewportState ?? replayViewportStatePropRef.current;
@@ -2135,6 +2192,8 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
 
       frameProfiler.beginFrame();
 
+      frameStage = 'scene build';
+      startup?.frameStage(frameStage);
       frameProfiler.beginPhase('sceneBuild');
       const queue = sceneBuilder.build(ctx, projection3D, viewport);
       frameProfiler.endPhase('sceneBuild');
@@ -2153,9 +2212,13 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
 
       const camera = createCamera3D(projection3D);
 
+      frameStage = 'renderer submission';
+      startup?.frameStage(frameStage);
       frameProfiler.beginPhase('gpuRender');
       renderer.render({ camera, queue });
       frameProfiler.endPhase('gpuRender');
+      frameStage = 'overlay update';
+      if (startup?.frameReturned()) sceneRuntimeRef.current.startup = null;
       updateOverheadIcons(queue.overheadIcons ?? []);
       updateOverheadTexts(queue.overheadTexts ?? []);
       updateTileMarkerLabels(queue.tileMarkerLabels ?? []);
@@ -2241,6 +2304,11 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         animationFrameRef.current = animationFrames.request(render);
         return;
       }
+      // Null once startup completes, so a steady frame pays one read. A frame drawn by this loop
+      // after a scene switch but before it re-subscribes belongs to the old builder, not the new trace.
+      const trace = sceneRuntimeRef.current.startup;
+      const startup = trace && sceneBuilderRef.current === sceneBuilder ? trace : null;
+      frameStage = 'frame setup';
       let replayPresentation: ReturnType<typeof getReplayPresentation> | undefined;
       try {
         replayPresentation = replaying
@@ -2251,7 +2319,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
             })
           : undefined;
         // Only a frame that reached the renderer counts; an invalidated replay epoch does not.
-        if (renderScene(renderStore, renderEpoch, replaySnapshot, replayPresentation)) {
+        if (renderScene(renderStore, renderEpoch, replaySnapshot, replayPresentation, startup)) {
           sceneRuntimeRef.current.consecutiveLiveFailures = 0;
           // Any drawn frame, live or replay, proves an earlier live-loop failure obsolete;
           // left set it would hold the simulation behind a canvas that is drawing again.
@@ -2269,7 +2337,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
           if (sceneRuntimeRef.current.consecutiveLiveFailures === 1) {
             log.error(
               'Renderer',
-              'Live frame render failed',
+              `Live frame render failed during ${frameStage}`,
               error instanceof Error ? error : new Error('Live rendering failed'),
             );
           }

@@ -2,13 +2,20 @@
 
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AudioEngine, EventAudioPlayer } from '../../audio';
+import { AudioEngine, coreAudioRules, EventAudioPlayer } from '../../audio';
+import { ruleSoundIds } from '../../audio/EventAudioPlayer';
+import { ENCOUNTER_FRAME_SOUND_IDS, FRAME_SOUND_IDS, SHARED_FRAME_SOUND_IDS } from '../../audio/frameSoundManifest';
+import { yamaAudioRules } from '../../audio/yamaAudioRules';
 import { decodeLegacyReplayFrames } from '../../core/legacyReplayEvents';
+import { BANDOS_KIND } from '../../encounters/catalog';
+import { ENCOUNTER_CORE_MODULES, encounterKindsOf } from '../../encounters/modules';
+import { encounterPresentationModuleForKind } from '../../encounters/presentationModules';
 import { LEGACY_INFERNO_EVENTS } from '../../test/helpers/legacyEncounterRecordings';
 import { tickBus } from '../../tutorial/runtime/tickBus';
 import { resetPageActivityForTests } from '../pageActivity';
 import {
   createEventAudioPlayer,
+  sceneWarmSoundIds,
   type UseAudioManagerReturn,
   useAudioManager,
   useEventAudioScope,
@@ -369,6 +376,69 @@ describe('useAudioManager tick metronome', () => {
   });
 });
 
+describe('sceneWarmSoundIds', () => {
+  const coreIds = ruleSoundIds([coreAudioRules]);
+
+  it("orders an encounter's rule sounds, then its own frame sounds, then core's, then the shared frame sounds", () => {
+    const own = [...new Set([...ruleSoundIds([yamaAudioRules]), ...ENCOUNTER_FRAME_SOUND_IDS.yama_p3])];
+    const core = coreIds.filter((id) => !own.includes(id));
+    const shared = SHARED_FRAME_SOUND_IDS.filter((id) => !own.includes(id) && !core.includes(id));
+    const ids = sceneWarmSoundIds('yama_p3');
+
+    expect(ids).toEqual([...own, ...core, ...shared]);
+    // The voidflare's spawn clip sound comes after Yama's rules.
+    expect(ids.indexOf(10253)).toBeGreaterThanOrEqual(ruleSoundIds([yamaAudioRules]).length);
+  });
+
+  it('warms an encounter without rules of its own on its frame sounds, core and the shared frame sounds', () => {
+    expect(sceneWarmSoundIds(BANDOS_KIND)).toEqual([
+      ...new Set([...ENCOUNTER_FRAME_SOUND_IDS[BANDOS_KIND], ...coreIds, ...SHARED_FRAME_SOUND_IDS]),
+    ]);
+  });
+
+  // Eviscerate's swipes hang off the player's graphic; Yama's flaming rock (10221) off a global spotanim.
+  it("warms every frame sound no encounter owns in every encounter, and no other encounter's own", () => {
+    for (const kind of Object.keys(ENCOUNTER_FRAME_SOUND_IDS)) {
+      const ids = sceneWarmSoundIds(kind);
+      expect(
+        SHARED_FRAME_SOUND_IDS.filter((id) => !ids.includes(id)),
+        kind,
+      ).toEqual([]);
+      expect(ids, kind).toEqual(expect.arrayContaining([9365, 9366, 9367, 10221]));
+
+      const rules = encounterPresentationModuleForKind(kind)?.audioRules;
+      const expected = new Set([
+        ...ENCOUNTER_FRAME_SOUND_IDS[kind],
+        ...SHARED_FRAME_SOUND_IDS,
+        ...coreIds,
+        ...(rules ? ruleSoundIds([rules]) : []),
+      ]);
+      expect(
+        ids.filter((id) => FRAME_SOUND_IDS.includes(id) && !expected.has(id)),
+        kind,
+      ).toEqual([]);
+    }
+    // Sol Heredit's walk steps are its own, so Yama does not warm them.
+    expect(sceneWarmSoundIds('yama_p3')).not.toContain(8248);
+  });
+
+  it('warms only core for a kind with no presentation module or frame sounds', () => {
+    expect(sceneWarmSoundIds('not_an_encounter')).toEqual(coreIds);
+  });
+
+  it("warms a variant on its parent encounter's set", () => {
+    const variants = ENCOUNTER_CORE_MODULES.flatMap((module) =>
+      encounterKindsOf(module)
+        .filter((kind) => kind !== module.kind)
+        .map((kind) => [kind, module.kind] as const),
+    );
+    expect(variants.length).toBeGreaterThan(0);
+    for (const [variant, parent] of variants) {
+      expect(sceneWarmSoundIds(variant), variant).toEqual(sceneWarmSoundIds(parent));
+    }
+  });
+});
+
 describe('useEventAudioScope', () => {
   const settings = {
     areaVolume: 1,
@@ -383,16 +453,23 @@ describe('useEventAudioScope', () => {
   // loaded recording delivers it: in today's shape.
   const spark = decodeLegacyReplayFrames([{ events: [LEGACY_INFERNO_EVENTS.barrage] }])[0].events[0];
 
-  type DisplayedScene = { kind: string; sceneLoadId: number };
+  /** `warmScene` is App's "a settled encounter scene, with the cache loaded"; false while loading and in the lobby. */
+  type DisplayedScene = { kind: string; sceneLoadId: number; warmScene?: boolean };
 
-  function mountScoped(kind: string, sceneLoadId = 1) {
+  function mountScoped(kind: string, sceneLoadId = 1, warmScene = false) {
     const hook = renderHook(
       (scene: DisplayedScene) => {
         const audio = useAudioManager(settings);
-        useEventAudioScope(audio.eventAudioPlayerRef, audio.audioEngine, scene.kind, scene.sceneLoadId);
+        useEventAudioScope(
+          audio.eventAudioPlayerRef,
+          audio.audioEngine,
+          scene.kind,
+          scene.sceneLoadId,
+          scene.warmScene ?? false,
+        );
         return audio;
       },
-      { initialProps: { kind, sceneLoadId } },
+      { initialProps: { kind, sceneLoadId, warmScene } as DisplayedScene },
     );
     activeAudio = hook.result.current;
     const play = vi.spyOn(activeAudio.audioEngine, 'play').mockImplementation(() => {});
@@ -410,16 +487,58 @@ describe('useEventAudioScope', () => {
     expect(play.mock.calls.map(([id]) => id)).toEqual([156]);
   });
 
-  it("moves the displayed encounter's sounds to the front of the warm-up", () => {
-    const { player, rerender } = mountScoped('lobby');
-    const warmSounds = vi.spyOn(activeAudio?.audioEngine as AudioEngine, 'warmSounds').mockImplementation(() => {});
-    const lobbyIds = player.getDispatchSoundIds();
+  describe('warm-up', () => {
+    /** The warm requests made after mount, the engine's own warming stubbed out. */
+    function mountWarming(kind: string, sceneLoadId: number, warmScene: boolean) {
+      const warmSounds = vi.spyOn(AudioEngine.prototype, 'warmSounds').mockImplementation(() => {});
+      const mounted = mountScoped(kind, sceneLoadId, warmScene);
+      const discardSounds = vi.spyOn(mounted.result.current.audioEngine, 'discardSounds');
+      return { ...mounted, warmSounds, discardSounds, requests: () => warmSounds.mock.calls.map(([ids]) => ids) };
+    }
 
-    rerender({ kind: 'inferno', sceneLoadId: 2 });
+    it('warms nothing in the lobby or while an encounter loads, then its own set once it settles', () => {
+      const { rerender, requests } = mountWarming('lobby', 1, false);
+      rerender({ kind: 'inferno', sceneLoadId: 2, warmScene: false });
+      expect(requests()).toEqual([]);
 
-    expect(warmSounds).toHaveBeenCalledOnce();
-    expect(warmSounds.mock.lastCall?.[0]).toEqual(player.getDispatchSoundIds());
-    expect(player.getDispatchSoundIds()).not.toEqual(lobbyIds);
+      rerender({ kind: 'inferno', sceneLoadId: 2, warmScene: true });
+      expect(requests()).toEqual([sceneWarmSoundIds('inferno')]);
+
+      // A rerender of the same settled scene asks for nothing more.
+      rerender({ kind: 'inferno', sceneLoadId: 2, warmScene: true });
+      expect(requests()).toHaveLength(1);
+    });
+
+    it('stops the warm-up on unmount', () => {
+      const { unmount, requests } = mountWarming('vardorvis', 1, true);
+      unmount();
+
+      expect(requests()).toEqual([sceneWarmSoundIds('vardorvis'), []]);
+    });
+
+    it('neither resets the player nor silences the engine as the scene settles', () => {
+      const { play, player, rerender, discardSounds } = mountWarming('inferno', 2, false);
+      player.updateReplayClock(1200);
+      player.onEvents([spark], [25, 25]);
+
+      rerender({ kind: 'inferno', sceneLoadId: 2, warmScene: true });
+      player.updateReplayClock(1300);
+
+      expect(discardSounds).not.toHaveBeenCalled();
+      expect(play.mock.calls.map(([id]) => id)).toEqual([156]);
+    });
+
+    it("replaces a scene's warm-up when it is left, and warms again when a new load settles", () => {
+      const yama = sceneWarmSoundIds('yama_p3');
+      const { rerender, requests } = mountWarming('yama_p3', 1, true);
+      rerender({ kind: 'lobby', sceneLoadId: 1, warmScene: false });
+      expect(requests()).toEqual([yama, []]);
+
+      rerender({ kind: 'yama_p3', sceneLoadId: 2, warmScene: false });
+      rerender({ kind: 'yama_p3', sceneLoadId: 2, warmScene: true });
+      rerender({ kind: 'yama_p3', sceneLoadId: 3, warmScene: true });
+      expect(requests()).toEqual([yama, [], yama, [], yama]);
+    });
   });
 
   it("drops the old scene's queued replay sounds when the displayed encounter changes", () => {
@@ -482,9 +601,11 @@ describe('useEventAudioScope', () => {
     function mountLiveScope(kind: string, sceneLoadId: number) {
       const playerRef = { current: createEventAudioPlayer(engine) };
       return {
-        ...renderHook((scene: DisplayedScene) => useEventAudioScope(playerRef, engine, scene.kind, scene.sceneLoadId), {
-          initialProps: { kind, sceneLoadId },
-        }),
+        ...renderHook(
+          (scene: DisplayedScene) =>
+            useEventAudioScope(playerRef, engine, scene.kind, scene.sceneLoadId, scene.warmScene ?? false),
+          { initialProps: { kind, sceneLoadId } as DisplayedScene },
+        ),
         player: playerRef.current,
       };
     }
