@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import glsl from 'vite-plugin-glsl';
+import { configDefaults } from 'vitest/config';
 import { licenseNoticesPlugin } from './scripts/licenseNotices.ts';
 
 function contentTypeFixPlugin(): Plugin {
@@ -117,6 +118,11 @@ export default defineConfig(({ command }) => {
       // BSD require in a binary distribution actually survive.
       licenseNoticesPlugin(),
     ],
+    server: {
+      // Worktrees live inside the checkout. Watching them from the main checkout's dev server
+      // exhausts the system's file watchers; each worktree's own server still watches itself.
+      watch: { ignored: [join(import.meta.dirname, '.worktrees')] },
+    },
     worker: {
       format: 'es',
     },
@@ -157,6 +163,8 @@ export default defineConfig(({ command }) => {
       globals: true,
       environment: 'node',
       setupFiles: ['./src/test/setup.ts'],
+      // Each worktree runs its own suite.
+      exclude: [...configDefaults.exclude, '.worktrees/**'],
       coverage: {
         provider: 'v8',
         reporter: ['text', 'html'],
