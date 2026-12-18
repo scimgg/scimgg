@@ -81,27 +81,21 @@ type PendingReplaySound = {
 
 export class EventAudioPlayer {
   private readonly ruleSets: readonly SoundRules[];
-  private dispatchRuleSets: readonly SoundRules[];
   private ruleChains: Record<string, SoundRule[]>;
   private replayTimeMs: number | null = null;
   private readonly pendingReplaySounds: PendingReplaySound[] = [];
 
-  /** `ruleSets` are every sound this player warms, and dispatch in order until {@link setDispatchRules}. */
+  /** `ruleSets` dispatch in order until {@link setDispatchRules}, and name every sound the player can play. */
   constructor(
     private readonly engine: AudioEngine,
     ...ruleSets: SoundRules[]
   ) {
     this.ruleSets = ruleSets;
-    this.dispatchRuleSets = ruleSets;
     this.ruleChains = ruleChainsOf(ruleSets);
   }
 
-  /**
-   * Dispatches events through `ruleSets` alone, in the given order. Warming still covers every
-   * constructor rule set, so a sound can be ready before its rules dispatch.
-   */
+  /** Dispatches events through `ruleSets` alone, in the given order. */
   setDispatchRules(ruleSets: readonly SoundRules[]): void {
-    this.dispatchRuleSets = ruleSets;
     this.ruleChains = ruleChainsOf(ruleSets);
   }
 
@@ -197,20 +191,7 @@ export class EventAudioPlayer {
 
   /** Every sound any constructor rule set can play. */
   getAllSoundIds(): number[] {
-    return soundIdsOf(this.ruleSets);
-  }
-
-  /** The sounds the rules now dispatching can play: the displayed scene's and core's. */
-  getDispatchSoundIds(): number[] {
-    return soundIdsOf(this.dispatchRuleSets);
-  }
-
-  /**
-   * Asks the engine to load sounds ahead of use, in idle time ({@link AudioEngine.warmSounds}): the
-   * dispatching rules' first, then every other rule set's, then `extraIds` (such as frame sounds).
-   */
-  warm(extraIds: readonly number[] = []): void {
-    this.engine.warmSounds([...this.getDispatchSoundIds(), ...this.getAllSoundIds(), ...extraIds]);
+    return ruleSoundIds(this.ruleSets);
   }
 
   reset(): void {
@@ -221,7 +202,8 @@ export class EventAudioPlayer {
 
 const CLIENT_CYCLE_MS = 20;
 
-function soundIdsOf(ruleSets: readonly SoundRules[]): number[] {
+/** Every sound `ruleSets` can play, in rule-set order: each rule's fixed sounds and its `preloadIds`. */
+export function ruleSoundIds(ruleSets: readonly SoundRules[]): number[] {
   const ids = new Set<number>();
 
   for (const rules of ruleSets) {

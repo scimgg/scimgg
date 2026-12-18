@@ -95,6 +95,11 @@ export class Archive {
       buffer.offset = buffer.length - 1;
       const chunks = buffer.readUnsignedByte();
 
+      if (chunks === 1 && fileIds.length === fileCount && isStrictlyIncreasing(fileIds)) {
+        const offsets = readSingleChunkOffsets(id, fileCount, buffer);
+        return new SingleChunkArchive(id, lastFileId, fileCount, fileIds, fileNameHashes, buffer.data, offsets);
+      }
+
       buffer.offset = buffer.length - 1 - chunks * (fileCount * 4);
 
       const chunkSizes = new Int32Array(chunks * fileCount);
@@ -170,4 +175,102 @@ export class Archive {
   get files(): ArchiveFile[] {
     return Array.from(this._files.values());
   }
+}
+
+/**
+ * A dat2 archive whose files are stored in one chunk, so each file is one contiguous range of the
+ * archive data. Config archives hold tens of thousands of small files and few are ever read, so a
+ * file is copied out only when first requested; until then the archive keeps the data once plus an
+ * offset table instead of an object and buffer per file. A file's bytes are still its own buffer.
+ */
+class SingleChunkArchive extends Archive {
+  constructor(
+    id: number,
+    lastFileId: number,
+    fileCount: number,
+    fileIds: Int32Array,
+    fileNameHashes: Int32Array,
+    private readonly _data: Int8Array,
+    /** File `i` is `_data[_offsets[i], _offsets[i + 1])`. */
+    private readonly _offsets: Int32Array,
+    private readonly _decoded: Map<number, ArchiveFile> = new Map(),
+  ) {
+    super(StringUtil.hashDjb2, id, lastFileId, fileCount, fileIds, fileNameHashes, _decoded);
+  }
+
+  override getFile(id: number): ArchiveFile | undefined {
+    const index = this.indexOf(id);
+    return index === -1 ? undefined : this.fileAt(index);
+  }
+
+  override get files(): ArchiveFile[] {
+    const files = new Array<ArchiveFile>(this.fileCount);
+    for (let i = 0; i < this.fileCount; i++) {
+      files[i] = this.fileAt(i);
+    }
+    return files;
+  }
+
+  private fileAt(index: number): ArchiveFile {
+    const id = this.fileIds[index];
+    let file = this._decoded.get(id);
+    if (!file) {
+      file = new ArchiveFile(id, this.id, this._data.slice(this._offsets[index], this._offsets[index + 1]));
+      this._decoded.set(id, file);
+    }
+    return file;
+  }
+
+  /** Binary search; `decode` only builds this archive when the ids are strictly increasing. */
+  private indexOf(id: number): number {
+    const ids = this.fileIds;
+    let lo = 0;
+    let hi = ids.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      const value = ids[mid];
+      if (value === id) {
+        return mid;
+      }
+      if (value < id) {
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return -1;
+  }
+}
+
+function isStrictlyIncreasing(ids: Int32Array): boolean {
+  for (let i = 1; i < ids.length; i++) {
+    if (ids[i] <= ids[i - 1]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The start offsets of each file, plus the end of the last, from a one-chunk archive's size table.
+ * The table stores each size as the difference from the previous file's size.
+ */
+function readSingleChunkOffsets(archiveId: number, fileCount: number, buffer: ByteBuffer): Int32Array {
+  const tableStart = buffer.length - 1 - fileCount * 4;
+  if (tableStart < 0) {
+    throw new Error(`Archive ${archiveId}: size table for ${fileCount} files exceeds ${buffer.length} bytes`);
+  }
+  buffer.offset = tableStart;
+  const offsets = new Int32Array(fileCount + 1);
+  let size = 0;
+  let end = 0;
+  for (let i = 0; i < fileCount; i++) {
+    size += buffer.readInt();
+    if (size < 0 || end + size > tableStart) {
+      throw new Error(`Archive ${archiveId}: file ${i} size ${size} at ${end} overruns ${tableStart} data bytes`);
+    }
+    end += size;
+    offsets[i + 1] = end;
+  }
+  return offsets;
 }

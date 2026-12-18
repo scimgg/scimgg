@@ -27,6 +27,7 @@ import {
   createSpotAnimMeshParts,
   hasOnlyRepeatedCornerTriangles,
   type SpotAnimMeshPart,
+  shareBakedPartStorage,
   spotAnimOpaqueUploads,
   spotAnimTransparentFaceMap,
   withResidentOpaqueParts,
@@ -2213,6 +2214,136 @@ describe('repeated-corner certificate', () => {
     expect(
       resident.map((frame) => frame.map((part) => [part.resident?.part, part.hasOnlyRepeatedCornerTriangles])),
     ).toEqual([[[0, undefined]], [[1, true]]]);
+  });
+});
+
+describe('shareBakedPartStorage', () => {
+  const ATTRIBUTES = ['positions', 'perVertexHslColors', 'perVertexAlphas', 'perVertexFaceBias'] as const;
+  const bits = (array: Float32Array | undefined) =>
+    array && Array.from(new Uint32Array(array.buffer, array.byteOffset, array.length));
+
+  /** One opaque face (alpha 1) then one transparent face (alpha 0.5), with per-vertex values. */
+  function frameMesh({
+    shift = 0,
+    hue = 7,
+    bias = [0, 0, 0, 0, 0, 0] as number[] | null,
+  }: {
+    shift?: number;
+    hue?: number;
+    bias?: number[] | null;
+  } = {}): SpotAnimMeshData {
+    return {
+      positions: Float32Array.from({ length: 18 }, (_, index) => index + shift),
+      hslColors: new Float32Array([1, 2, 3, hue, hue, hue]),
+      alphas: new Float32Array([1, 1, 1, 0.5, 0.5, 0.5]),
+      faceBias: bias ? new Float32Array(bias) : undefined,
+      modelFaceIndices: new Uint32Array([0, 1]),
+    } as SpotAnimMeshData;
+  }
+
+  function bake(meshes: SpotAnimMeshData[]) {
+    const frames = meshes.map((mesh, index) => createSpotAnimMeshParts(`frame-${index}`, mesh));
+    const snapshot = frames.map((parts) => parts.map((part) => ATTRIBUTES.map((name) => bits(part[name]))));
+    const shared = shareBakedPartStorage(frames);
+    // Every value, length and attribute presence is kept, and nothing is written to the inputs.
+    expect(shared.map((parts) => parts.map((part) => ATTRIBUTES.map((name) => bits(part[name]))))).toEqual(snapshot);
+    expect(frames.map((parts) => parts.map((part) => ATTRIBUTES.map((name) => bits(part[name]))))).toEqual(snapshot);
+    const views = shared.flat().flatMap((part) => ATTRIBUTES.map((name) => part[name]).filter((array) => !!array));
+    expect(new Set(views).size).toBe(views.length);
+    for (const [index, part] of shared.flat().entries()) {
+      const input = frames.flat()[index];
+      expect({ ...part, ...Object.fromEntries(ATTRIBUTES.map((name) => [name, input[name]])) }).toEqual(input);
+      expect(part.transparentSort).toBe(input.transparentSort);
+      for (const name of ATTRIBUTES) {
+        if (part[name]) expect(part[name]).toBeInstanceOf(Float32Array);
+      }
+    }
+    return { frames, shared };
+  }
+
+  it('views all-1 alphas and all-+0 face bias as shared constants, and repeats only within a bucket', () => {
+    const { frames, shared } = bake([frameMesh(), frameMesh(), frameMesh({ hue: 9 })]);
+    const [opaque, transparent] = shared[0];
+    expect(opaque.perVertexAlphas?.buffer).not.toBe(frames[0][0].perVertexAlphas?.buffer);
+    expect(opaque.perVertexFaceBias?.buffer).toBe(transparent.perVertexFaceBias?.buffer);
+    expect(transparent.perVertexAlphas?.buffer).toBe(frames[0][1].perVertexAlphas?.buffer);
+    for (const [frame, previous] of [
+      [shared[1], shared[0]],
+      [shared[2], shared[1]],
+    ]) {
+      for (const name of ['positions', 'perVertexAlphas'] as const) {
+        expect(frame[0][name]?.buffer).toBe(previous[0][name]?.buffer);
+        expect(frame[1][name]?.buffer).toBe(previous[1][name]?.buffer);
+      }
+    }
+    expect(shared[1][1].perVertexHslColors?.buffer).toBe(shared[0][1].perVertexHslColors?.buffer);
+    expect(shared[2][1].perVertexHslColors?.buffer).toBe(frames[2][1].perVertexHslColors?.buffer);
+    // Opaque storage is never reached through a transparent part.
+    const opaqueBuffers = new Set(shared.map((parts) => parts[0].positions.buffer));
+    for (const parts of shared) {
+      for (const name of ['positions', 'perVertexHslColors'] as const) {
+        expect(opaqueBuffers.has(parts[1][name]?.buffer as ArrayBuffer)).toBe(false);
+      }
+    }
+  });
+
+  it('shares only bit-identical arrays of the immediately previous frame, and keeps absent ones absent', () => {
+    const { frames, shared } = bake([
+      frameMesh({ bias: [-0, 0, 0, 0, 0, 0] }),
+      frameMesh({ bias: [0, 0, 0, -0, 0, 0] }),
+      frameMesh({ shift: 1, bias: [0, 0, 0, -0, 0, 0] }),
+      frameMesh({ shift: 0, bias: [0, 0, 0, -0, 0, 0] }),
+    ]);
+    // -0 is not +0: frame 0's opaque bias keeps its storage, frame 1's is the constant.
+    expect(shared[0][0].perVertexFaceBias?.buffer).toBe(frames[0][0].perVertexFaceBias?.buffer);
+    expect(shared[1][0].perVertexFaceBias?.buffer).toBe(shared[0][1].perVertexFaceBias?.buffer);
+    expect(shared[1][1].perVertexFaceBias?.buffer).toBe(frames[1][1].perVertexFaceBias?.buffer);
+    expect(shared[2][1].perVertexFaceBias?.buffer).toBe(shared[1][1].perVertexFaceBias?.buffer);
+    // Positions equal to frame 1's are not shared across the different frame 2 between them.
+    expect(shared[2][0].positions.buffer).toBe(frames[2][0].positions.buffer);
+    expect(shared[3][0].positions.buffer).toBe(frames[3][0].positions.buffer);
+
+    const nanMesh = (word: number) => {
+      const mesh = frameMesh();
+      new Uint32Array(mesh.faceBias.buffer)[0] = word;
+      return mesh;
+    };
+    const nan = bake([nanMesh(0x7fc00000), nanMesh(0x7fc00000), nanMesh(0x7fc00001)]);
+    expect(nan.shared[1][0].perVertexFaceBias?.buffer).toBe(nan.shared[0][0].perVertexFaceBias?.buffer);
+    expect(nan.shared[2][0].perVertexFaceBias?.buffer).toBe(nan.frames[2][0].perVertexFaceBias?.buffer);
+
+    const absent = bake([frameMesh({ bias: null }), frameMesh({ bias: null })]).shared;
+    expect(absent.flat().map((part) => part.perVertexFaceBias)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it('keeps the bake, the resident upload and its rebuild byte for byte, constants intact after drawing', () => {
+    const { renderer, loader } = priorityFixture(
+      [
+        { depth: 300, priority: 0, alpha: 0 },
+        { depth: 200, priority: 0 },
+      ],
+      true,
+    );
+    const entry = renderer['meshCache'].get(9004);
+    if (!entry?.source) expect.fail('Expected a baked entry with a resident source');
+    const [first, second] = entry.frames;
+    expect(second[1].positions?.buffer).toBe(first[1].positions?.buffer);
+    expect(second[1].positions).not.toBe(first[1].positions);
+    const uploads = entry.source.materialize();
+    expect(uploads[1].positions.buffer).toBe(uploads[0].positions.buffer);
+    const fresh = loader.loadAnimatedSpotAnim(9004)?.frames.map((mesh) => createSpotAnimMeshParts('', mesh)) ?? [];
+    for (const rebuilt of [spotAnimOpaqueUploads(fresh), entry.source.materialize()]) {
+      expect(rebuilt).toHaveLength(uploads.length);
+      for (const [index, upload] of uploads.entries()) {
+        for (const name of ATTRIBUTES) expect(bits(rebuilt[index][name])).toEqual(bits(upload[name]));
+      }
+    }
+    spawnPriorityFixture(renderer, { requireTransparentSort: true });
+    renderEmbedded(renderer, createQueue());
+    // The whole of each shared constant, not just this part's view, still holds its one value.
+    const constant = (array: Float32Array | undefined) => array && new Set(bits(new Float32Array(array.buffer)));
+    expect(constant(uploads[0].perVertexAlphas)).toEqual(new Set([0x3f800000]));
+    expect(constant(uploads[0].perVertexFaceBias)).toEqual(new Set([0]));
   });
 });
 

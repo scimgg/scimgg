@@ -20,12 +20,40 @@ const OFFSET_STEP = 0.5;
 const NORMAL_SLOTS = 2048;
 const OFFSET_SLOTS = 2 ** 20;
 
-type Face = {
-  readonly index: number;
-  readonly priority: number;
-  /** The face's corners projected onto its plane, as `[u0, v0, u1, v1, u2, v2]`. */
-  projected: readonly number[];
-};
+/** Sort keys pack a face's priority above its index, so sorting them orders by priority, then index. */
+const FACE_SLOTS = 2 ** 32;
+
+/**
+ * Working memory reused across calls and grown to the largest model seen; results never alias it.
+ * Planes are found through an open-addressed table of plane numbers (plus one, 0 empty) and list
+ * their faces through `nextFace`. A mixed plane's faces are sorted into `sortedFaces`, with each
+ * one's corners projected onto the plane at `projected[position * 6]` as `u0, v0, u1, v1, u2, v2`.
+ */
+let capacity = 0;
+let table = new Int32Array(0);
+let planeKeys = new Float64Array(0);
+let planeHeads = new Int32Array(0);
+let planeMixed = new Uint8Array(0);
+let nextFace = new Int32Array(0);
+let sortKeys = new Float64Array(0);
+let sortedFaces = new Int32Array(0);
+let sortedPriorities = new Int32Array(0);
+let projected = new Int32Array(0);
+
+function reserve(faceCount: number): void {
+  if (faceCount <= capacity) return;
+  capacity = powerOfTwoAtLeast(faceCount);
+  // Twice the faces, so the table is never more than half full.
+  table = new Int32Array(capacity * 2);
+  planeKeys = new Float64Array(capacity);
+  planeHeads = new Int32Array(capacity);
+  planeMixed = new Uint8Array(capacity);
+  nextFace = new Int32Array(capacity);
+  sortKeys = new Float64Array(capacity);
+  sortedFaces = new Int32Array(capacity);
+  sortedPriorities = new Int32Array(capacity);
+  projected = new Int32Array(capacity * 6);
+}
 
 /**
  * Per-face priority-layer bias, or null when no face needs one: each face that overlaps a coplanar,
@@ -41,33 +69,68 @@ export function priorityLayerFaceBias(
   faceColors3: Int32Array,
 ): Uint8Array | null {
   const priorities = model.faceRenderPriorities;
-  if (!priorities || !hasMixedPriorities(priorities, faceColors3, model.faceCount)) return null;
-  const planes = new Map<number, Face[]>();
-  for (let index = 0; index < model.faceCount; index++) {
-    if (faceColors3[index] === -2) continue;
-    const key = planeKey(model, verticesY, index);
-    if (key === null) continue;
-    const face = { index, priority: priorities[index] as number, projected: NOT_PROJECTED };
-    const faces = planes.get(key);
-    if (faces) faces.push(face);
-    else planes.set(key, [face]);
+  const faceCount = model.faceCount;
+  if (!priorities || !hasMixedPriorities(priorities, faceColors3, faceCount)) return null;
+  reserve(faceCount);
+  const mask = powerOfTwoAtLeast(faceCount) * 2 - 1;
+  table.fill(0, 0, mask + 1);
+  let planeCount = 0;
+  for (let face = 0; face < faceCount; face++) {
+    if (faceColors3[face] === -2) continue;
+    const key = planeKey(model, verticesY, face);
+    if (key < 0) continue;
+    let slot = hashKey(key) & mask;
+    for (;;) {
+      const entry = table[slot] as number;
+      if (entry === 0) {
+        table[slot] = planeCount + 1;
+        planeKeys[planeCount] = key;
+        planeHeads[planeCount] = face;
+        planeMixed[planeCount] = 0;
+        nextFace[face] = -1;
+        planeCount++;
+        break;
+      }
+      const plane = entry - 1;
+      if (planeKeys[plane] === key) {
+        // Every face so far shares the head's priority until the plane is mixed.
+        const head = planeHeads[plane] as number;
+        if (priorities[face] !== priorities[head]) planeMixed[plane] = 1;
+        nextFace[face] = head;
+        planeHeads[plane] = face;
+        break;
+      }
+      slot = (slot + 1) & mask;
+    }
   }
 
   let layers: Uint8Array | null = null;
-  for (const plane of planes.values()) {
-    if (plane.length < 2 || plane.every((face) => face.priority === plane[0]?.priority)) continue;
-    for (const face of plane) face.projected = projectOntoPlane(model, verticesY, face.index);
-    plane.sort((left, right) => left.priority - right.priority);
-    for (const face of plane) {
+  for (let plane = 0; plane < planeCount; plane++) {
+    if (planeMixed[plane] === 0) continue;
+    let size = 0;
+    for (let face = planeHeads[plane] as number; face !== -1; face = nextFace[face] as number) {
+      sortKeys[size++] = (priorities[face] as number) * FACE_SLOTS + face;
+    }
+    sortKeys.subarray(0, size).sort();
+    for (let position = 0; position < size; position++) {
+      const sortKey = sortKeys[position] as number;
+      const priority = Math.floor(sortKey / FACE_SLOTS);
+      const face = sortKey - priority * FACE_SLOTS;
+      sortedFaces[position] = face;
+      sortedPriorities[position] = priority;
+      projectOntoPlane(model, verticesY, face, position * 6);
+    }
+    for (let position = 0; position < size; position++) {
+      const priority = sortedPriorities[position] as number;
       let layer = 0;
-      for (const below of plane) {
-        if (below.priority >= face.priority) break;
-        const belowLayer = layers?.[below.index] ?? 0;
-        if (belowLayer >= layer && trianglesOverlap(face.projected, below.projected)) layer = belowLayer + 1;
+      for (let below = 0; below < position; below++) {
+        if ((sortedPriorities[below] as number) >= priority) break;
+        const belowLayer = layers === null ? 0 : (layers[sortedFaces[below] as number] as number);
+        if (belowLayer >= layer && trianglesOverlap(position * 6, below * 6)) layer = belowLayer + 1;
       }
       if (layer === 0) continue;
-      layers ??= new Uint8Array(model.faceCount);
-      layers[face.index] = layer;
+      layers ??= new Uint8Array(faceCount);
+      layers[sortedFaces[position] as number] = layer;
     }
   }
   if (layers)
@@ -91,8 +154,6 @@ export function sceneryFaceBias(model: ModelData, verticesY: Int32Array, faceCol
   return bias;
 }
 
-const NOT_PROJECTED: readonly number[] = [];
-
 function hasMixedPriorities(priorities: Int8Array, faceColors3: Int32Array, faceCount: number): boolean {
   let first: number | undefined;
   for (let face = 0; face < faceCount; face++) {
@@ -103,11 +164,23 @@ function hasMixedPriorities(priorities: Int8Array, faceColors3: Int32Array, face
   return false;
 }
 
+function powerOfTwoAtLeast(count: number): number {
+  return count <= 1 ? 1 : 2 ** (32 - Math.clz32(count - 1));
+}
+
+/** Mixes both 32-bit halves of a plane key, so keys differing in any field spread across the table. */
+function hashKey(key: number): number {
+  const low = key % FACE_SLOTS;
+  const high = (key - low) / FACE_SLOTS;
+  const hash = Math.imul((low | 0) ^ Math.imul(high, 0x9e3779b1), 0x85ebca6b);
+  return hash ^ (hash >>> 15);
+}
+
 /**
  * The face's plane as one number: its outward normal (`(b - a) × (c - a)` points to its drawn side)
- * and offset, quantized. Null for a degenerate face or one beyond the offset range, which no model nears.
+ * and offset, quantized. -1 for a degenerate face or one beyond the offset range, which no model nears.
  */
-function planeKey(model: ModelData, verticesY: Int32Array, index: number): number | null {
+function planeKey(model: ModelData, verticesY: Int32Array, index: number): number {
   const a = model.indices1[index] as number;
   const b = model.indices2[index] as number;
   const c = model.indices3[index] as number;
@@ -124,9 +197,9 @@ function planeKey(model: ModelData, verticesY: Int32Array, index: number): numbe
   const ny = uz * vx - ux * vz;
   const nz = ux * vy - uy * vx;
   const length = Math.hypot(nx, ny, nz);
-  if (length === 0) return null;
+  if (length === 0) return -1;
   const offset = Math.round((nx * ax + ny * ay + nz * az) / length / OFFSET_STEP) + OFFSET_SLOTS / 2;
-  if (offset < 0 || offset >= OFFSET_SLOTS) return null;
+  if (offset < 0 || offset >= OFFSET_SLOTS) return -1;
   // Components of a unit normal round into [-1000, 1000]; shifted, each fits its 11 bits.
   const normalX = Math.round(nx / length / NORMAL_STEP) + 1000;
   const normalY = Math.round(ny / length / NORMAL_STEP) + 1000;
@@ -134,53 +207,57 @@ function planeKey(model: ModelData, verticesY: Int32Array, index: number): numbe
   return ((normalX * NORMAL_SLOTS + normalY) * NORMAL_SLOTS + normalZ) * OFFSET_SLOTS + offset;
 }
 
-/** The face's corners with the axis its plane is most nearly perpendicular to dropped. */
-function projectOntoPlane(model: ModelData, verticesY: Int32Array, index: number): number[] {
+/**
+ * Writes the face's corners, with the axis its plane is most nearly perpendicular to dropped, to
+ * `projected` at `at`. They are model coordinates, so they stay exact as integers.
+ */
+function projectOntoPlane(model: ModelData, verticesY: Int32Array, index: number, at: number): void {
+  const { verticesX, verticesZ } = model;
   const a = model.indices1[index] as number;
   const b = model.indices2[index] as number;
   const c = model.indices3[index] as number;
-  const ux = (model.verticesX[b] as number) - (model.verticesX[a] as number);
+  const ux = (verticesX[b] as number) - (verticesX[a] as number);
   const uy = (verticesY[b] as number) - (verticesY[a] as number);
-  const uz = (model.verticesZ[b] as number) - (model.verticesZ[a] as number);
-  const vx = (model.verticesX[c] as number) - (model.verticesX[a] as number);
+  const uz = (verticesZ[b] as number) - (verticesZ[a] as number);
+  const vx = (verticesX[c] as number) - (verticesX[a] as number);
   const vy = (verticesY[c] as number) - (verticesY[a] as number);
-  const vz = (model.verticesZ[c] as number) - (model.verticesZ[a] as number);
+  const vz = (verticesZ[c] as number) - (verticesZ[a] as number);
   const nx = Math.abs(uy * vz - uz * vy);
   const ny = Math.abs(uz * vx - ux * vz);
   const nz = Math.abs(ux * vy - uy * vx);
   const drop = nx >= ny && nx >= nz ? 0 : ny >= nz ? 1 : 2;
-  const projected: number[] = [];
-  for (const vertex of [a, b, c]) {
-    const point = [model.verticesX[vertex] as number, verticesY[vertex] as number, model.verticesZ[vertex] as number];
-    projected.push(point[drop === 0 ? 1 : 0] as number, point[drop === 2 ? 1 : 2] as number);
-  }
-  return projected;
+  const us = drop === 0 ? verticesY : verticesX;
+  const vs = drop === 2 ? verticesY : verticesZ;
+  projected[at] = us[a] as number;
+  projected[at + 1] = vs[a] as number;
+  projected[at + 2] = us[b] as number;
+  projected[at + 3] = vs[b] as number;
+  projected[at + 4] = us[c] as number;
+  projected[at + 5] = vs[c] as number;
 }
 
-/** Whether two projected triangles share interior area; touching at an edge or corner is not overlap. */
-function trianglesOverlap(first: readonly number[], second: readonly number[]): boolean {
+/**
+ * Whether the projected triangles at `first` and `second` share interior area; touching at an edge
+ * or corner is not overlap.
+ */
+function trianglesOverlap(first: number, second: number): boolean {
   return !hasSeparatingEdge(first, second) && !hasSeparatingEdge(second, first);
 }
 
-function hasSeparatingEdge(edges: readonly number[], other: readonly number[]): boolean {
+function hasSeparatingEdge(edges: number, other: number): boolean {
+  const points = projected;
   for (let edge = 0; edge < 3; edge++) {
-    const next = (edge + 1) % 3;
-    const axisU = -((edges[next * 2 + 1] as number) - (edges[edge * 2 + 1] as number));
-    const axisV = (edges[next * 2] as number) - (edges[edge * 2] as number);
-    const [minA, maxA] = projectOnto(edges, axisU, axisV);
-    const [minB, maxB] = projectOnto(other, axisU, axisV);
-    if (maxA <= minB || maxB <= minA) return true;
+    const start = edges + edge * 2;
+    const end = edges + (edge === 2 ? 0 : edge * 2 + 2);
+    const axisU = -((points[end + 1] as number) - (points[start + 1] as number));
+    const axisV = (points[end] as number) - (points[start] as number);
+    const a0 = (points[edges] as number) * axisU + (points[edges + 1] as number) * axisV;
+    const a1 = (points[edges + 2] as number) * axisU + (points[edges + 3] as number) * axisV;
+    const a2 = (points[edges + 4] as number) * axisU + (points[edges + 5] as number) * axisV;
+    const b0 = (points[other] as number) * axisU + (points[other + 1] as number) * axisV;
+    const b1 = (points[other + 2] as number) * axisU + (points[other + 3] as number) * axisV;
+    const b2 = (points[other + 4] as number) * axisU + (points[other + 5] as number) * axisV;
+    if (Math.max(a0, a1, a2) <= Math.min(b0, b1, b2) || Math.max(b0, b1, b2) <= Math.min(a0, a1, a2)) return true;
   }
   return false;
-}
-
-function projectOnto(points: readonly number[], axisU: number, axisV: number): [number, number] {
-  let min = Number.POSITIVE_INFINITY;
-  let max = Number.NEGATIVE_INFINITY;
-  for (let point = 0; point < 3; point++) {
-    const value = (points[point * 2] as number) * axisU + (points[point * 2 + 1] as number) * axisV;
-    min = Math.min(min, value);
-    max = Math.max(max, value);
-  }
-  return [min, max];
 }

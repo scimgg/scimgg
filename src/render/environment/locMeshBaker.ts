@@ -1,5 +1,6 @@
 import { type LocMeshData, PositiveModelHeight } from '../../rs/config/loctype/LocModelLoader';
 import type { NpcMesh3DCommand } from '../core/commands';
+import type { MeshBounds } from '../core/meshSource';
 import { splitTriangleSoupByAlpha } from '../core/splitMeshByAlpha';
 import { contourLocPositions } from './locContour';
 import type { LocFootprint } from './locPlacement';
@@ -116,6 +117,37 @@ export function bakeLocFrameGeometry(input: BakeLocFrameGeometryInput): LocFrame
   }
 
   return frameParts;
+}
+
+/**
+ * Bounds of every frame's parts together, in LOC model space, so they hold whichever frame is drawn.
+ * Null when there is no vertex, or when any coordinate is not finite: bounds would leave such a
+ * vertex out, so nothing may be judged from them.
+ */
+export function locFrameGeometryBounds(geometry: LocFrameGeometry): MeshBounds | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (const parts of geometry) {
+    for (const { positions } of parts) {
+      for (let i = 0; i + 2 < positions.length; i += 3) {
+        const x = positions[i];
+        const y = positions[i + 1];
+        const z = positions[i + 2];
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      }
+    }
+  }
+  return minX <= maxX ? { minX, minY, minZ, maxX, maxY, maxZ } : null;
 }
 
 export interface LocFramePlacement {

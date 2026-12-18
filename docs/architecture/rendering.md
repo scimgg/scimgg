@@ -27,6 +27,18 @@ LOCs go through [runtime scene objects](scene-objects.md); projectile kinematics
    are queued only after their final pose.
 5. **Frame audio** syncs to the final poses (silently on a paused or rebuilt frame).
 
+### Tracing scene startup
+
+Open the app with `?logLevel=debug&logCategories=Renderer` and filter the browser console for
+`Startup`. The viewport logs elapsed time at each asset load boundary, before building and
+submitting the first frame, and when the renderer returns. A frame can be drawn before the
+assets are ready, so look for `startup complete` on the first **ready** frame. Even without
+debug logging, the live frame error names the stage that threw.
+
+Putting effects in the upload queue is not the same as uploading them, and returning from
+`renderer.render()` does not mean the GPU has finished. The trace is local to the page. If the
+browser terminates the process, a log that stops at one step cannot by itself tell you why.
+
 ## The ghost actor
 
 The scene has one presentation-only secondary actor slot, the ghost
@@ -60,6 +72,10 @@ per-tick facts beside the live player. Both viewports take it as the optional `g
   A line is drawn only; it is never chat, an event, a sound or a recording.
 
 ## Spotanim playback and flight
+
+Immutable baked frames can share storage for constant face bias and alpha, and for attributes
+that match the preceding frame bit for bit within the same opaque or transparent bucket.
+Posed geometry and the writable output of transparent sorting stay separate.
 
 [`spotAnimPlayback.ts`](../../src/render/effects/spotAnimPlayback.ts) is the stateless playback path
 for Yama casts/impacts, player graphics, player projectile impacts and encounter cue graphics. It schedules
@@ -292,6 +308,11 @@ releases the least recently drawn sources not drawn that frame; a scene release 
 scene-scoped ones, and dispose and context loss release all. A released source is rebuilt on its
 next draw, once for all its parts. Animated and per-frame geometry keeps embedding its arrays.
 
+Animated scenery advances even when it is off screen. In a 3D view, `LocRenderer` can omit a
+placement only if its bounds across **all** frames lie beyond one side of the camera's view.
+Placements that share geometry use the same bounds but their own model matrices. Missing or
+nonfinite bounds keep the draw. Like the effect test, this ignores the near and far planes.
+
 Baked opaque spotanim frames are resident too: one loader-scoped source per effect, owned by the
 loader that baked it, so scene releases alone keep it. `SpotAnimRenderer` tracks the renderers
 holding each shared bake through weak references. Disposing a renderer releases its holds;
@@ -305,7 +326,12 @@ rebuilds again, and `SpotAnimRenderer` replaces the stale entry with a fresh bak
 read or draw. When the viewport's spotanim loader is replaced, `retireResidentSources(loader)`
 releases that loader's sources.
 
-A resident upload is published only if every nonempty part got its VAO and GL reports no error at
+Consecutive compatible parts of one immutable source can share a VAO and its buffers. A baked
+animation still draws only the requested frame: its part selects a range, not the whole upload.
+Indexed draws start at a byte offset into the index buffer; unindexed draws start at a vertex.
+The renderer counts and releases the shared storage once, when it releases the source.
+
+A resident upload is published only if every nonempty part is ready and GL reports no error at
 the end of the upload (error flags raised before it are cleared first). A failed build or upload
 deletes what it created, keeps any arrays already handed over, and retries with growing waits; a
 persistent failure is logged once as an error, which is what reports it. A context restore resets

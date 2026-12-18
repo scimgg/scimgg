@@ -554,7 +554,6 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
   } = useCacheBootstrap({
     bindingsRef: encounterBindingsRef,
     cacheManagerRef,
-    eventAudioPlayerRef,
     devHarness: harnessMode,
   });
   const {
@@ -680,7 +679,13 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
   const tutorialMode = activeSetup.mode === 'tutorial';
   const tutorialModeKind = tutorialMode ? activeSetup.kind : null;
   // The scene Grid builds, so its sounds come from the same encounter and end with it.
-  useEventAudioScope(eventAudioPlayerRef, audioEngine, activeEncounterKind, sceneLoadId);
+  useEventAudioScope(
+    eventAudioPlayerRef,
+    audioEngine,
+    activeEncounterKind,
+    sceneLoadId,
+    !harnessMode && isFullyLoaded && sceneState.kind === 'encounter',
+  );
   const settledEncounterKind =
     sceneState.kind === 'encounter' ? sceneState.encounterKind : sceneState.kind === 'lobby' ? 'lobby' : null;
   const activeTzhaarHpTracker = encounterPluginOptions(

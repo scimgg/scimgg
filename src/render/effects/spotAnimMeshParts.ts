@@ -198,6 +198,95 @@ export function createSpotAnimMeshParts(
   return parts;
 }
 
+let constantCapacity = 0;
+let zeroFaceBias = new Float32Array(0);
+let unitAlphas = new Float32Array(0);
+
+/** Grows the shared constants; like the identity buffers, views handed out earlier keep their old buffers. */
+function ensureConstantCapacity(length: number): void {
+  if (length <= constantCapacity) return;
+  const capacity = Math.max(length, constantCapacity * 2);
+  zeroFaceBias = new Float32Array(capacity);
+  unitAlphas = new Float32Array(capacity).fill(1);
+  constantCapacity = capacity;
+}
+
+const POSITIVE_ZERO_BITS = 0;
+const ONE_BITS = 0x3f800000;
+
+/** The 32-bit words of `values`. Float32Array offsets are always 4-byte aligned. */
+function wordsOf(values: Float32Array): Uint32Array {
+  return new Uint32Array(values.buffer, values.byteOffset, values.length);
+}
+
+function isEveryWord(values: Float32Array, word: number): boolean {
+  const words = wordsOf(values);
+  for (let index = 0; index < words.length; index++) if (words[index] !== word) return false;
+  return true;
+}
+
+/** Bit-for-bit equal: -0 and +0 differ, and so do NaNs with different payloads. */
+function sameBits(left: Float32Array, right: Float32Array): boolean {
+  if (left.length !== right.length) return false;
+  const leftWords = wordsOf(left);
+  const rightWords = wordsOf(right);
+  for (let index = 0; index < leftWords.length; index++) if (leftWords[index] !== rightWords[index]) return false;
+  return true;
+}
+
+/** A new view of `previous`'s storage when `values` has its exact bits, else `values` as it is. */
+function sharedWith(values: Float32Array | undefined, previous: Float32Array | undefined): Float32Array | undefined {
+  if (!values || !previous || !sameBits(values, previous)) return values;
+  return new Float32Array(previous.buffer, previous.byteOffset, previous.length);
+}
+
+/** A new view of the shared constant whose every word is `word` when `values` is all `word`; else undefined. */
+function constantView(values: Float32Array | undefined, word: number): Float32Array | undefined {
+  if (!values || !isEveryWord(values, word)) return undefined;
+  ensureConstantCapacity(values.length);
+  return (word === ONE_BITS ? unitAlphas : zeroFaceBias).subarray(0, values.length);
+}
+
+/**
+ * The immutable baked frames of one spotanim with the same values in less storage: an all-1 alpha
+ * or all-+0 face-bias array becomes a view of a shared constant, and any other of the four upload
+ * arrays bit-identical to that of the previous frame's part in the same bucket becomes a view of
+ * that part's storage. Every array stays its own exact-length view, so lengths, bytes and identity
+ * expectations hold. Opaque storage is only ever shared with opaque, so once the resident source
+ * has uploaded the opaque parts, no transparent part keeps their storage alive.
+ *
+ * Only for the initial bake: the views share storage, so nothing may ever write through them, and
+ * posed, sorted or rebuilt arrays must not pass here. The input arrays are only read.
+ */
+export function shareBakedPartStorage(frames: readonly (readonly SpotAnimEmbeddedPart[])[]): SpotAnimEmbeddedPart[][] {
+  let previousOpaque: SpotAnimEmbeddedPart | undefined;
+  let previousTransparent: SpotAnimEmbeddedPart | undefined;
+  return frames.map((parts) => {
+    let opaque: SpotAnimEmbeddedPart | undefined;
+    let transparent: SpotAnimEmbeddedPart | undefined;
+    const shared = parts.map((part): SpotAnimEmbeddedPart => {
+      const isTransparent = part.blend === 'normal';
+      const previous = isTransparent ? previousTransparent : previousOpaque;
+      const next: SpotAnimEmbeddedPart = {
+        ...part,
+        positions: sharedWith(part.positions, previous?.positions) ?? part.positions,
+        perVertexHslColors: sharedWith(part.perVertexHslColors, previous?.perVertexHslColors),
+        perVertexAlphas:
+          constantView(part.perVertexAlphas, ONE_BITS) ?? sharedWith(part.perVertexAlphas, previous?.perVertexAlphas),
+        perVertexFaceBias:
+          constantView(part.perVertexFaceBias, POSITIVE_ZERO_BITS) ??
+          sharedWith(part.perVertexFaceBias, previous?.perVertexFaceBias),
+      };
+      if (isTransparent) transparent = next;
+      else opaque = next;
+      return next;
+    });
+    previousOpaque = opaque;
+    previousTransparent = transparent;
+    return shared;
+  });
+}
+
 /**
  * The upload arrays of every opaque part of `frames`, in frame order: the parts of a spotanim's
  * resident source. A rebuild runs the same bake and this same function again.

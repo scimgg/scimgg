@@ -35,9 +35,11 @@ The base `SceneCompositor.build()` hands the displayed frame's events not yet pl
 while replay is paused.
 [`useAudioManager`](../../src/hooks/useAudioManager.ts) builds the player with every encounter's rules
 (`encounterAudioRules()`, each a row's optional `audioRules` in [`presentationModules.ts`](../../src/encounters/presentationModules.ts))
-and the core rules last, so warming covers every sound. Only the displayed encounter's rules and
-core's dispatch: `useEventAudioScope` resolves the displayed kind's presentation module (a variant
-resolves to its parent's) and hands the player those rules, then core's (`setDispatchRules`).
+and the core rules last. `useEventAudioScope` resolves the displayed kind's presentation module
+(a variant resolves to its parent's) and hands the player only those rules, then core's
+(`setDispatchRules`). Once the scene settles, those rules' sounds, the encounter's frame
+sounds and shared frame sounds [warm in idle time](audio-synth.md). A sound that is not
+ready can still load on first play.
 Replacing the displayed scene, including reloading the same kind, discards queued replay cues and
 stops scheduled or playing voices. Lookup stops at the first rule that returns something other than
 `pass`, so an encounter can override a core sound, but never another encounter's. Zuk's rules and gating decisions are in

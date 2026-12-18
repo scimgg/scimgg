@@ -505,7 +505,11 @@ export function encounterPresentationModuleForKind(kind: string): EncounterPrese
   return MODULE_BY_KIND.get(kind);
 }
 
-/** Every encounter's audio rules, in manifest order: the sounds the app's event-audio player preloads. */
+/**
+ * Every encounter's audio rules, in manifest order: the rule sets the app's event-audio player is
+ * built with. Each dispatches only while its encounter is displayed (`eventAudioRulesFor`), and is
+ * warmed only once that encounter's scene has settled (`sceneWarmSoundIds`).
+ */
 export function encounterAudioRules(): readonly SoundRules[] {
   return ENCOUNTER_PRESENTATION_MODULES.flatMap((module) => (module.audioRules ? [module.audioRules] : []));
 }

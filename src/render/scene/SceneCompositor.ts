@@ -2426,7 +2426,8 @@ export class SceneCompositor {
       this.locRenderer.setTerrainHeights(this.terrainHeights);
       this.locRenderer.setSpeedMultiplier(this.speedMultiplier);
       this.locRenderer.setHiddenLocIds(hiddenLocIds);
-      this.locRenderer.renderLocs(queue);
+      // The viewport draws this queue with this very camera, unchanged, so it may reject off-view LOCs.
+      this.locRenderer.renderLocs(queue, isCamera3D(projection) ? projection : null);
       frameProfiler.endPhase('locs');
 
       this.groundItemRenderer.render(queue);

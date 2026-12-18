@@ -1,12 +1,4 @@
-import {
-  type Breakpoint,
-  type Envelope,
-  type Filter,
-  type Modulator,
-  Shape,
-  type SoundPatch,
-  type Tone,
-} from './patch';
+import { type Breakpoint, type Filter, type Modulator, Shape, type SoundPatch, type Tone } from './patch';
 
 /**
  * Renders a decoded sound-effect patch to mono PCM. The model and the evidence behind each
@@ -37,6 +29,8 @@ const FILTER_GAIN_DB_PER_CODE = 0.003;
 /** Morphing filters refresh their coefficients this often (samples). */
 const FILTER_BLOCK = 32;
 const MAX_FILTER_ORDER = 8;
+/** Filter history ring size: a power of two above MAX_FILTER_ORDER. */
+const FILTER_HISTORY = 16;
 /** Echo feedback above 100% grows without bound; values are held here until the final clip. */
 const MAX_INTERNAL_LEVEL = 1e4;
 
@@ -59,32 +53,61 @@ const NOISE = (() => {
   return table;
 })();
 
-/** Level fraction (0..1) per sample: linear between breakpoints, held beyond the ends. */
-function sampleLevels(points: readonly Breakpoint[], n: number): Float64Array {
-  const out = new Float64Array(n);
-  if (points.length === 0) return out;
-  let k = 0;
-  for (let i = 0; i < n; i++) {
-    const pos = (i / n) * UNIT;
-    while (k < points.length - 1 && points[k + 1].position <= pos) k++;
-    const a = points[k];
-    const b = points[k + 1];
-    if (!b || pos <= a.position) {
-      out[i] = a.level / UNIT;
-    } else {
-      out[i] = (a.level + ((b.level - a.level) * (pos - a.position)) / (b.position - a.position)) / UNIT;
-    }
-  }
-  return out;
+/** Sample `i` of `n` as a curve position, 0..UNIT. */
+function curvePosition(i: number, n: number): number {
+  return (i / n) * UNIT;
 }
 
-/** Per-sample `min + (max - min) * level`; with `includeMin` false, only the swept part. */
-function sampleEnvelope(env: Envelope, n: number, includeMin = true): Float64Array {
-  const out = sampleLevels(env.points, n);
-  const span = env.max - env.min;
-  const base = includeMin ? env.min : 0;
-  for (let i = 0; i < n; i++) out[i] = base + span * out[i];
-  return out;
+/**
+ * The first sample in [from, to] whose curve position (of `n` samples) is at least `position`,
+ * or above it if `strict`; `to` when none is. Positions never decrease along the samples.
+ */
+function firstSampleAt(position: number, from: number, to: number, n: number, strict: boolean): number {
+  const reached = (i: number) => (strict ? curvePosition(i, n) > position : curvePosition(i, n) >= position);
+  let i = Math.min(to, Math.max(from, Math.ceil((position * n) / UNIT)));
+  while (i > from && reached(i - 1)) i--;
+  while (i < to && !reached(i)) i++;
+  return i;
+}
+
+/**
+ * Writes `base + span * level` for samples [0, n), where `level` (0..1) is linear between
+ * breakpoints and held beyond the ends. Runs of one value (held, or between equal levels) are
+ * filled whole; the per-sample formula gives exactly that value there.
+ */
+function fillCurve(out: Float64Array, n: number, points: readonly Breakpoint[], base: number, span: number): void {
+  if (points.length === 0) {
+    out.fill(base + span * 0, 0, n);
+    return;
+  }
+  const last = points.length - 1;
+  let k = 0;
+  let i = 0;
+  while (i < n) {
+    const pos = curvePosition(i, n);
+    while (k < last && points[k + 1].position <= pos) k++;
+    const a = points[k];
+    const held = base + span * (a.level / UNIT);
+    if (k === last) {
+      out.fill(held, i, n);
+      return;
+    }
+    const b = points[k + 1];
+    // Within this run, samples at or before `a` hold its level; the rest interpolate towards `b`.
+    const end = firstSampleAt(b.position, i, n, n, false);
+    const ramp = firstSampleAt(a.position, i, end, n, true);
+    out.fill(held, i, ramp);
+    if (a.level === b.level) {
+      out.fill(held, ramp, end);
+    } else {
+      const rise = b.level - a.level;
+      const width = b.position - a.position;
+      for (let j = ramp; j < end; j++) {
+        out[j] = base + span * ((a.level + (rise * (curvePosition(j, n) - a.position)) / width) / UNIT);
+      }
+    }
+    i = end;
+  }
 }
 
 /** Phase increment for `hz`, in 1/32768 cycles per sample. */
@@ -109,28 +132,66 @@ function wave(shape: number, phase: number): number {
   }
 }
 
-/** Per-sample LFO output: waveform times depth as a fraction (100% = 1). */
-function sampleModulator(mod: Modulator, n: number): Float64Array {
-  const rate = sampleEnvelope(mod.rate, n);
-  const depth = sampleEnvelope(mod.depth, n);
-  const out = new Float64Array(n);
-  let phase = 0;
-  for (let i = 0; i < n; i++) {
-    out[i] = (wave(mod.rate.shape, phase) * depth[i]) / 100;
-    phase += phaseStep(rate[i]);
-  }
-  return out;
-}
-
 function msToSamples(ms: number): number {
   return Math.round((ms * SYNTH_SAMPLE_RATE) / 1000);
 }
 
+/**
+ * Working arrays shared by the tones of a patch, each sized for the longest tone that uses it.
+ * Once the partials are summed, `pitch` and `level` are free for the gate's runs and the filter's morph.
+ */
+interface Scratch {
+  readonly out: Float64Array;
+  readonly pitch: Float64Array;
+  readonly level: Float64Array;
+  /** A vibrato's or tremolo's rate and depth curves. */
+  readonly rate: Float64Array;
+  readonly depth: Float64Array;
+}
+
+/** Whether a tone renders anything but silence. */
+function isSounding(tone: Tone): boolean {
+  return msToSamples(tone.durationMs) > 0 && tone.pitch.shape !== Shape.Off && tone.partials.length > 0;
+}
+
+function scratchFor(patch: SoundPatch): Scratch {
+  let longest = 0;
+  let longestModulated = 0;
+  for (const tone of patch.tones) {
+    if (!tone || !isSounding(tone)) continue;
+    const n = msToSamples(tone.durationMs);
+    longest = Math.max(longest, n);
+    if (tone.vibrato || tone.tremolo) longestModulated = Math.max(longestModulated, n);
+  }
+  return {
+    out: new Float64Array(longest),
+    pitch: new Float64Array(longest),
+    level: new Float64Array(longest),
+    rate: new Float64Array(longestModulated),
+    depth: new Float64Array(longestModulated),
+  };
+}
+
+/** Per-sample LFO output, in `scratch.depth`: waveform times depth as a fraction (100% = 1). */
+function sampleModulator(mod: Modulator, n: number, scratch: Scratch): Float64Array {
+  const { rate, depth } = scratch;
+  fillCurve(rate, n, mod.rate.points, mod.rate.min, mod.rate.max - mod.rate.min);
+  fillCurve(depth, n, mod.depth.points, mod.depth.min, mod.depth.max - mod.depth.min);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    depth[i] = (wave(mod.rate.shape, phase) * depth[i]) / 100;
+    phase += phaseStep(rate[i]);
+  }
+  return depth;
+}
+
 /** Sounding and silent runs alternate, starting sounding; both lengths use the off curve's range. */
-function applyGate(out: Float64Array, gate: NonNullable<Tone['gate']>): void {
-  const n = out.length;
-  const off = sampleEnvelope(gate.off, n, false);
-  const on = sampleEnvelope({ ...gate.on, min: gate.off.min, max: gate.off.max }, n, false);
+function applyGate(out: Float64Array, n: number, gate: NonNullable<Tone['gate']>, scratch: Scratch): void {
+  const span = gate.off.max - gate.off.min;
+  const off = scratch.pitch;
+  const on = scratch.level;
+  fillCurve(off, n, gate.off.points, 0, span);
+  fillCurve(on, n, gate.on.points, 0, span);
   let sounding = true;
   let count = 0;
   for (let i = 0; i < n; i++) {
@@ -143,11 +204,11 @@ function applyGate(out: Float64Array, gate: NonNullable<Tone['gate']>): void {
   }
 }
 
-function applyEcho(out: Float64Array, delayMs: number, volume: number): void {
+function applyEcho(out: Float64Array, n: number, delayMs: number, volume: number): void {
   const d = msToSamples(delayMs);
   if (d <= 0 || volume <= 0) return;
   const g = volume / 100;
-  for (let i = d; i < out.length; i++) {
+  for (let i = d; i < n; i++) {
     const v = out[i] + out[i - d] * g;
     out[i] = v > MAX_INTERNAL_LEVEL ? MAX_INTERNAL_LEVEL : v < -MAX_INTERNAL_LEVEL ? -MAX_INTERNAL_LEVEL : v;
   }
@@ -177,63 +238,75 @@ function stagePolynomial(poly: Float64Array, stages: Filter['zeros'], u: number)
 }
 
 /** Direct-form pole-zero filter whose stages and gain morph across the tone. */
-function applyFilter(out: Float64Array, filter: Filter): void {
-  const n = out.length;
-  const morph = filter.morph ? sampleLevels(filter.morph, n) : null;
+function applyFilter(out: Float64Array, n: number, filter: Filter, scratch: Scratch): void {
+  let morph: Float64Array | null = null;
+  if (filter.morph) {
+    morph = scratch.pitch;
+    fillCurve(morph, n, filter.morph, 0, 1);
+  }
   const b = new Float64Array(MAX_FILTER_ORDER + 1);
   const a = new Float64Array(MAX_FILTER_ORDER + 1);
-  // Past inputs (xs[0] = current) and outputs (ys[0] = previous), newest first.
-  const xs = new Float64Array(MAX_FILTER_ORDER + 1);
-  const ys = new Float64Array(MAX_FILTER_ORDER + 1);
+  // Recent inputs and outputs, sample i at [i % FILTER_HISTORY]; unwritten entries are the zero past.
+  const xs = new Float64Array(FILTER_HISTORY);
+  const ys = new Float64Array(FILTER_HISTORY);
+  const mask = FILTER_HISTORY - 1;
+  let nb = 0;
+  let na = 0;
+  let gain = 0;
+  let lastU = Number.NaN;
   for (let start = 0; start < n; start += FILTER_BLOCK) {
     const end = Math.min(n, start + FILTER_BLOCK);
     const u = morph ? morph[(start + end) >> 1] : 0;
-    const nb = stagePolynomial(b, filter.zeros, u);
-    const na = stagePolynomial(a, filter.poles, u);
-    const gainCode = filter.gain[0] + (filter.gain[1] - filter.gain[0]) * u;
-    const gain = 10 ** ((-gainCode * FILTER_GAIN_DB_PER_CODE) / 20);
+    // Coefficients depend only on u, so a block at the same morph position reuses them.
+    if (u !== lastU) {
+      lastU = u;
+      nb = stagePolynomial(b, filter.zeros, u);
+      na = stagePolynomial(a, filter.poles, u);
+      const gainCode = filter.gain[0] + (filter.gain[1] - filter.gain[0]) * u;
+      gain = 10 ** ((-gainCode * FILTER_GAIN_DB_PER_CODE) / 20);
+    }
     for (let i = start; i < end; i++) {
-      for (let k = MAX_FILTER_ORDER; k > 0; k--) xs[k] = xs[k - 1];
-      xs[0] = out[i];
+      xs[i & mask] = out[i];
       let acc = 0;
-      for (let k = 0; k <= nb; k++) acc += b[k] * xs[k];
+      for (let k = 0; k <= nb; k++) acc += b[k] * xs[(i - k) & mask];
       acc *= gain;
-      for (let k = 1; k <= na; k++) acc -= a[k] * ys[k - 1];
-      for (let k = MAX_FILTER_ORDER; k > 0; k--) ys[k] = ys[k - 1];
-      ys[0] = acc;
+      for (let k = 1; k <= na; k++) acc -= a[k] * ys[(i - k) & mask];
+      ys[i & mask] = acc;
       out[i] = acc;
     }
   }
 }
 
-/** Renders one tone, unpositioned: oscillators, then gate, echo and filter. */
-function renderTone(tone: Tone): Float64Array {
-  const n = msToSamples(tone.durationMs);
-  const out = new Float64Array(n);
-  if (n === 0 || tone.pitch.shape === Shape.Off || tone.partials.length === 0) return out;
-  const sweep = sampleEnvelope(tone.pitch, n, false);
-  const volume = sampleEnvelope(tone.volume, n);
-  const vibrato = tone.vibrato && sampleModulator(tone.vibrato, n);
-  const tremolo = tone.tremolo && sampleModulator(tone.tremolo, n);
-  const base = tone.pitch.min;
+/** Renders one sounding tone, unpositioned, into `scratch.out`: oscillators, then gate, echo and filter. */
+function renderTone(tone: Tone, n: number, scratch: Scratch): void {
+  const { out, pitch, level } = scratch;
+  out.fill(0, 0, n);
   // Vibrato at 100% depth swings the frequency by half the pitch envelope's range.
   const vibratoSpan = (tone.pitch.max - tone.pitch.min) / 2;
+  fillCurve(pitch, n, tone.pitch.points, 0, tone.pitch.max - tone.pitch.min);
+  if (tone.vibrato) {
+    const vibrato = sampleModulator(tone.vibrato, n, scratch);
+    for (let i = 0; i < n; i++) pitch[i] += vibrato[i] * vibratoSpan;
+  }
+  fillCurve(level, n, tone.volume.points, tone.volume.min, tone.volume.max - tone.volume.min);
+  if (tone.tremolo) {
+    const tremolo = sampleModulator(tone.tremolo, n, scratch);
+    for (let i = 0; i < n; i++) level[i] *= 1 + tremolo[i];
+  }
+  const base = tone.pitch.min;
   for (const partial of tone.partials) {
     const ratio = 2 ** (partial.detune / 120);
     const amp = partial.volume / 100;
     const delay = msToSamples(partial.delayMs);
     let phase = 0;
     for (let i = 0; i + delay < n; i++) {
-      const swept = vibrato ? sweep[i] + vibrato[i] * vibratoSpan : sweep[i];
-      const level = tremolo ? volume[i] * (1 + tremolo[i]) : volume[i];
-      out[i + delay] += ((level * amp) / 100) * wave(tone.pitch.shape, phase);
-      phase += phaseStep(base + swept * ratio);
+      out[i + delay] += ((level[i] * amp) / 100) * wave(tone.pitch.shape, phase);
+      phase += phaseStep(base + pitch[i] * ratio);
     }
   }
-  if (tone.gate) applyGate(out, tone.gate);
-  applyEcho(out, tone.echo.delayMs, tone.echo.volume);
-  if (tone.filter) applyFilter(out, tone.filter);
-  return out;
+  if (tone.gate) applyGate(out, n, tone.gate, scratch);
+  applyEcho(out, n, tone.echo.delayMs, tone.echo.volume);
+  if (tone.filter) applyFilter(out, n, tone.filter, scratch);
 }
 
 /** Samples in the rendered sound: the latest tone end. */
@@ -249,12 +322,15 @@ export function patchLength(patch: SoundPatch): number {
 export function renderPatch(patch: SoundPatch): PcmBuffer {
   const length = patchLength(patch);
   const mix = new Float64Array(length);
+  const scratch = scratchFor(patch);
   for (const tone of patch.tones) {
-    if (!tone) continue;
-    const pcm = renderTone(tone);
+    // Mix samples start at +0 and a sum is -0 only when both terms are, so a silent tone's zeros change nothing.
+    if (!tone || !isSounding(tone)) continue;
+    const n = msToSamples(tone.durationMs);
+    renderTone(tone, n, scratch);
     const offset = msToSamples(tone.startMs);
-    const end = Math.min(pcm.length, length - offset);
-    for (let i = 0; i < end; i++) mix[offset + i] += pcm[i];
+    const end = Math.min(n, length - offset);
+    for (let i = 0; i < end; i++) mix[offset + i] += scratch.out[i];
   }
   const samples = new Float32Array(length);
   for (let i = 0; i < length; i++) {

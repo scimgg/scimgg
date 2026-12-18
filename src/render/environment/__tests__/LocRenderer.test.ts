@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LocWithType } from '../../../cache/CacheManager';
 import { setArenaBounds } from '../../../core/constants';
 import {
@@ -2047,5 +2047,222 @@ describe('LocRenderer', () => {
       await renderer.load(loader, [makeLocWithType(30, 30)]);
       expect(renderer.isLoaded()).toBe(true);
     });
+  });
+});
+
+describe('LocRenderer view rejection of animated placements', () => {
+  const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+  /** A camera whose clip x and y are world x and y about (`centerX`, `centerY`) over `half`, w = 1. */
+  function squareView(centerX: number, centerY: number, half: number) {
+    const projection = new Float32Array([
+      1 / half,
+      0,
+      0,
+      0,
+      0,
+      1 / half,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      -centerX / half,
+      -centerY / half,
+      0,
+      1,
+    ]);
+    return { viewMatrix: vi.fn(() => IDENTITY), projectionMatrix: vi.fn(() => projection) };
+  }
+
+  /** A looping three-frame sequence, ten client cycles a frame. */
+  function loopingAnimation(frames: readonly LocMeshData[] = makeAnimatedLocData(3).frames): AnimatedLocMeshData {
+    return {
+      frames: [...frames],
+      seqType: {
+        frameIds: frames.map((_, index) => index),
+        frameLengths: frames.map(() => 10),
+        frameStep: frames.length,
+        heightOffset: 0,
+        isSkeletalSeq: () => false,
+        getSkeletalDuration: () => 0,
+        getFrameLength: () => 10,
+      } as unknown as SeqType,
+    };
+  }
+
+  /** Placements of one animated LOC id (one shared bake) at `xs` on row 30. */
+  async function row(xs: readonly number[], animation = loopingAnimation(), locType: Partial<LocType> = {}) {
+    const renderer = new LocRenderer();
+    renderer.setTerrainHeights(makeTerrainHeights(0));
+    await renderer.load(
+      createMockLoader({ animatedFn: () => animation }),
+      xs.map((x) => makeLocWithType(x, 30, { seqId: 42, ...locType }, 7)),
+    );
+    return renderer;
+  }
+
+  function drawn(renderer: LocRenderer, camera?: ReturnType<typeof squareView> | null): NpcMesh3DCommand[] {
+    const queue = createQueue();
+    renderer.renderLocs(queue, camera);
+    return meshCommands(queue);
+  }
+
+  /** World x range a command covers, through its own model matrix. */
+  function worldXRange(command: NpcMesh3DCommand): [number, number] {
+    let min = Infinity;
+    let max = -Infinity;
+    const m = command.modelMatrix;
+    for (let i = 0; i < command.positions.length; i += 3) {
+      const x = m[0] * command.positions[i] + m[4] * command.positions[i + 1] + m[8] * command.positions[i + 2] + m[12];
+      min = Math.min(min, x);
+      max = Math.max(max, x);
+    }
+    return [min, max];
+  }
+
+  const placedAt = (commands: readonly NpcMesh3DCommand[]) => commands.map((command) => command.modelMatrix[12]);
+
+  beforeEach(() => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    vi.spyOn(performance, 'now').mockReturnValue(1_000);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('leaves out only placements wholly past a side, keeping the rest in order as the same commands', async () => {
+    const renderer = await row([20, 28, 30, 34, 36]);
+    const all = drawn(renderer);
+    const at34 = all.find((command) => command.modelMatrix[12] === 34.5);
+    if (!at34) throw new Error('Expected the placement at 34');
+    const [, maxX] = worldXRange(at34);
+    // Right side through the middle of the placement at 34; the left side at 30.5 - (maxX - 30.5).
+    const view = squareView(30.5, 30.5, (34.5 + maxX) / 2 - 30.5);
+
+    const culled = drawn(renderer, view);
+
+    expect(placedAt(all)).toEqual([20.5, 28.5, 30.5, 34.5, 36.5]);
+    // One bake serves all of them: the one left out shares its arrays and mesh id with those kept.
+    expect(new Set(all.map((command) => command.positions)).size).toBe(1);
+    expect(placedAt(culled)).toEqual([28.5, 30.5, 34.5]);
+    expect(culled.every((command) => all.includes(command))).toBe(true);
+    // Back without a camera, every placement draws again.
+    expect(drawn(renderer)).toEqual(all);
+  });
+
+  it('keeps a placement that touches the side, and leaves it out once wholly past it', async () => {
+    const renderer = await row([30, 34]);
+    const at34 = drawn(renderer).find((command) => command.modelMatrix[12] === 34.5);
+    if (!at34) throw new Error('Expected the placement at 34');
+    const [minX] = worldXRange(at34);
+
+    expect(placedAt(drawn(renderer, squareView(30.5, 30.5, minX - 30.5)))).toEqual([30.5, 34.5]);
+    expect(placedAt(drawn(renderer, squareView(30.5, 30.5, minX - 30.5 - 0.01)))).toEqual([30.5]);
+  });
+
+  it('keeps every draw without a camera or with a non-finite one, and reads no camera without animated placements', async () => {
+    const renderer = await row([20, 30, 40]);
+    const nonFinite = squareView(30.5, 30.5, 1);
+    nonFinite.viewMatrix.mockReturnValue(new Float32Array(16).fill(Number.NaN));
+
+    expect(placedAt(drawn(renderer, null))).toEqual([20.5, 30.5, 40.5]);
+    expect(placedAt(drawn(renderer, nonFinite))).toEqual([20.5, 30.5, 40.5]);
+
+    const view = squareView(30.5, 30.5, 1);
+    drawn(renderer, view);
+    // One product per call, not one per placement.
+    expect(view.viewMatrix).toHaveBeenCalledOnce();
+
+    const staticOnly = new LocRenderer();
+    await staticOnly.load(createMockLoader(), [makeLocWithType(30, 30)]);
+    const unused = squareView(30.5, 30.5, 1);
+    const queue = createQueue();
+    staticOnly.renderLocs(queue, unused);
+    expect(queue.commands.length).toBeGreaterThan(0);
+    expect(unused.viewMatrix).not.toHaveBeenCalled();
+    expect(unused.projectionMatrix).not.toHaveBeenCalled();
+  });
+
+  it("advances a left-out placement's clock, so it comes back on the frame it would have shown", async () => {
+    const culled = await row([30, 36]);
+    const twin = await row([30, 36]);
+    const updates = [...culled['animatedLocs'].values()].map((animated) => vi.spyOn(animated, 'update'));
+    const view = squareView(30.5, 30.5, 3);
+    const now = vi.mocked(performance.now);
+    const frameIds = (commands: readonly NpcMesh3DCommand[]) => commands.map((command) => command.meshId);
+
+    // 230 frames 100 ms apart, five client cycles each: 1,151 cycles in all, far past the 100-cycle
+    // catch-up a looping sequence clamps a late update to, so a clock left still would come back on
+    // frame 0 where the steady one is on frame 1.
+    for (let frame = 0; frame < 230; frame++) {
+      now.mockReturnValue(1_000 + frame * 100);
+      expect(placedAt(drawn(culled, view))).toEqual([30.5]);
+      drawn(twin);
+    }
+    now.mockReturnValue(1_000 + 230 * 100);
+
+    expect(updates.map((update) => update.mock.calls.length)).toEqual([230, 230]);
+    const back = frameIds(drawn(culled));
+    expect(back).toEqual(frameIds(drawn(twin)));
+    expect(back[1]).toContain('-frame-1-');
+  });
+
+  it('keeps hidden placements hidden and their clocks still, in view or not', async () => {
+    const renderer = await row([30, 36]);
+    const updates = [...renderer['animatedLocs'].values()].map((animated) => vi.spyOn(animated, 'update'));
+    renderer.setHiddenLocIds(new Set([7]));
+
+    expect(drawn(renderer, squareView(30.5, 30.5, 3))).toEqual([]);
+    expect(drawn(renderer, squareView(30.5, 30.5, 20))).toEqual([]);
+    expect(updates.map((update) => update.mock.calls.length)).toEqual([0, 0]);
+  });
+
+  it('judges each contoured placement by its own bake and place', async () => {
+    const renderer = await row([30, 36], loopingAnimation(), { contouredGround: 0 });
+    const all = drawn(renderer);
+
+    expect(new Set(all.map((command) => command.meshId)).size).toBe(2);
+    expect(placedAt(drawn(renderer, squareView(30.5, 30.5, 3)))).toEqual([30.5]);
+    expect(placedAt(drawn(renderer, squareView(36.5, 30.5, 3)))).toEqual([36.5]);
+  });
+
+  it('keeps a placement while any of its frames reaches the view, whichever frame is current', async () => {
+    const [small, ,] = makeAnimatedLocData(3).frames;
+    // A second frame ten tiles wide (model units are 1/128 tile), reaching from 36.5 back past 31.
+    const wide = makeAnimatedLocData(1).frames[0];
+    if (!small || !wide) throw new Error('Expected frames');
+    const widePositions = new Float32Array([-1280, 0, 0, 1280, 0, 0, 0, 0, 10]);
+    const renderer = await row(
+      [36],
+      loopingAnimation([small, { ...wide, mesh: { ...wide.mesh, positions: widePositions } }]),
+    );
+    const [current] = drawn(renderer);
+
+    expect(current?.meshId).toContain('-frame-0-');
+    expect(placedAt(drawn(renderer, squareView(30.5, 30.5, 3)))).toEqual([36.5]);
+    expect(placedAt(drawn(renderer, squareView(20.5, 30.5, 3)))).toEqual([]);
+  });
+
+  it('keeps a placement with a non-finite vertex, which its bounds could not hold', async () => {
+    const frame = makeAnimatedLocData(1).frames[0];
+    if (!frame) throw new Error('Expected a frame');
+    const positions = new Float32Array(frame.mesh.positions);
+    positions[3] = Number.NaN;
+    const renderer = await row([20, 40], loopingAnimation([{ ...frame, mesh: { ...frame.mesh, positions } }]));
+
+    expect(placedAt(drawn(renderer, squareView(30.5, 30.5, 3)))).toEqual([20.5, 40.5]);
+  });
+
+  it('keeps a placement whose model matrix is not finite', async () => {
+    const animation = loopingAnimation();
+    const renderer = await row([20, 40], {
+      ...animation,
+      seqType: { ...animation.seqType, heightOffset: Number.NaN } as SeqType,
+    });
+
+    expect(placedAt(drawn(renderer, squareView(30.5, 30.5, 3)))).toEqual([20.5, 40.5]);
   });
 });

@@ -1,4 +1,4 @@
-import { mat4, vec3 } from 'gl-matrix';
+import { mat4 } from 'gl-matrix';
 import { log } from '../../util/Logger';
 import { ByteBuffer } from '../io/ByteBuffer';
 import { COSINE, SINE } from '../MathConstants';
@@ -13,8 +13,6 @@ import {
   VERTEX_NORMAL_STRIDE,
   type VertexNormalSums,
 } from './VertexNormal';
-
-const scaleVector = vec3.create();
 
 /**
  * `mergeNormals`' lookup of another model's vertices by coordinate hash: the vertices sorted by
@@ -63,8 +61,6 @@ export class ModelData extends Entity {
   private static animateOriginZ: number = 0;
 
   private static skeletalTransformMatrix: mat4 = mat4.create();
-  private static skeletalScalingMatrix: mat4 = mat4.create();
-  private static skeletalBoneMatrix: mat4 = mat4.create();
 
   private static resetAnimateOrigin(): void {
     ModelData.animateOriginX = 0;
@@ -2855,33 +2851,37 @@ export class ModelData extends Entity {
     if (!this.animMayaGroups) {
       return;
     }
+    // Sums `scale * finalMatrix` over the vertex's bones with the rounding of the gl-matrix
+    // `fromScaling` + `mul` + `add` it replaces: the scale, each product and each running sum are
+    // float32 (Math.fround, Float32Array stores). Only rows 0-2 are read by transformVertex.
+    // In the full multiply, zero times Infinity or NaN propagated NaN to the other rows of a
+    // column. Keep all three results nonfinite in that case so the vertex still stores as zero.
+    const matrix = ModelData.skeletalTransformMatrix;
     for (let v = 0; v < this.verticesCount; v++) {
       const group = this.animMayaGroups[v];
       if (group && group.length !== 0) {
         const scalings = this.animMayaScales[v];
-
         for (let j = 0; j < 16; j++) {
-          ModelData.skeletalTransformMatrix[j] = 0;
+          matrix[j] = 0;
         }
         for (let i = 0; i < group.length; i++) {
-          const boneId = group[i];
-          const bone = skeletalBase.getBone(boneId);
+          const bone = skeletalBase.getBone(group[i]);
           if (bone) {
-            const scale = scalings[i] / 255;
-            vec3.set(scaleVector, scale, scale, scale);
-            mat4.fromScaling(ModelData.skeletalScalingMatrix, scaleVector);
-
-            mat4.mul(ModelData.skeletalBoneMatrix, ModelData.skeletalScalingMatrix, bone.getFinalMatrix(poseId));
-
-            mat4.add(
-              ModelData.skeletalTransformMatrix,
-              ModelData.skeletalTransformMatrix,
-              ModelData.skeletalBoneMatrix,
-            );
+            const scale = Math.fround(scalings[i] / 255);
+            const boneMatrix = bone.getFinalMatrix(poseId);
+            for (let column = 0; column < 16; column += 4) {
+              const x = boneMatrix[column];
+              const y = boneMatrix[column + 1];
+              const z = boneMatrix[column + 2];
+              const nonfinite = (x + y + z + boneMatrix[column + 3]) * 0;
+              matrix[column] += Math.fround(x * scale + nonfinite);
+              matrix[column + 1] += Math.fround(y * scale + nonfinite);
+              matrix[column + 2] += Math.fround(z * scale + nonfinite);
+            }
           }
         }
 
-        this.transformVertex(v, ModelData.skeletalTransformMatrix);
+        this.transformVertex(v, matrix);
       }
     }
   }

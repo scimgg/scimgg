@@ -14,9 +14,9 @@ export type SoundBufferLoader = (soundId: number) => Promise<AudioBuffer | null>
 /** No sound source is wired in: every sound is unavailable, so nothing is fetched or rendered. */
 export const NO_SOUND_BUFFERS: SoundBufferLoader = async () => null;
 
-// The synth renders 22,050 Hz mono, so the whole catalog (ALL_SOUND_IDS at cache 2772: 286
-// sounds) is ~29 MiB of Float32 PCM. The budget holds all of it without within-fight eviction and
-// leaves room for the catalog to roughly double before eviction starts.
+// The synth renders 22,050 Hz mono Float32. At cache 2772 every rule and frame sound together is ~51 MiB,
+// and the largest encounter warm set (`sceneWarmSoundIds`, Sol Heredit's) ~34 MiB. The budget holds
+// any encounter's sounds, and those of the encounters visited before it, without within-fight eviction.
 const DEFAULT_DECODED_CACHE_BUDGET_BYTES = 64 * 1024 * 1024;
 
 /** Game-sound PCM the loader produced; excludes the synthesized metronome buffers. */
@@ -218,9 +218,9 @@ export class AudioEngine {
   }
 
   /**
-   * Loads sounds ahead of their first play, in idle time, without anyone waiting on it. The latest
-   * call's ids go to the front, in order (the displayed scene's before the rest of the catalog); ids
-   * already queued move rather than repeat, and ones already held are skipped.
+   * Loads sounds ahead of their first play, in idle time, without anyone waiting on it, in the given
+   * order. Each call replaces whatever earlier calls left queued (the scene just left's sounds); a
+   * load already under way finishes, and sounds already held are skipped.
    *
    * This is the only background scheduling: each idle callback starts loads while it has time left
    * (at least one), and the loader renders when asked, so a warm render runs inside that callback
@@ -230,12 +230,11 @@ export class AudioEngine {
    * ready.
    *
    * A sound the cache lacks is skipped. A load that fails (the cache itself did not load) clears the
-   * queue instead of failing once per sound; the next call, made once the cache loads, warms again.
+   * queue instead of failing once per sound; the next call warms again.
    */
   warmSounds(ids: readonly number[]): void {
     if (this.disposed) return;
-    const first = new Set(ids);
-    this.warmQueue = [...first, ...this.warmQueue.filter((id) => !first.has(id))];
+    this.warmQueue = [...new Set(ids)];
     this.drainWarmQueue();
   }
 
@@ -255,8 +254,9 @@ export class AudioEngine {
       // Re-read each time: a newer call may have reordered the queue, or a volume or focus muted it.
       do {
         if (!this.canWarm()) return;
-        let id = this.warmQueue.shift();
-        while (id !== undefined && (this.bufferCache.has(id) || this.failedLoads.has(id))) id = this.warmQueue.shift();
+        const queue = this.warmQueue;
+        let id = queue.shift();
+        while (id !== undefined && (this.bufferCache.has(id) || this.failedLoads.has(id))) id = queue.shift();
         if (id === undefined) return;
         // `null` (no such sound) resolves, so warming moves on; only a failed load rejects.
         const available = await this.requestBuffer(id).then(
@@ -264,7 +264,8 @@ export class AudioEngine {
           () => false,
         );
         if (!available) {
-          this.warmQueue = [];
+          // A newer request that replaced the queue meanwhile keeps its own.
+          if (this.warmQueue === queue) this.warmQueue = [];
           return;
         }
       } while (deadline.timeRemaining() > 0);

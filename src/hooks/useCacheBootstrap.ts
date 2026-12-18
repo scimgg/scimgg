@@ -1,6 +1,4 @@
 import { type MutableRefObject, useEffect, useState } from 'react';
-import type { EventAudioPlayer } from '../audio';
-import { FRAME_SOUND_IDS } from '../audio/frameSoundManifest';
 import type { CacheDownloadState, CacheManager } from '../cache/CacheManager';
 import { logLoadFailure } from '../cache/networkRetry';
 import type { AnimationSystem } from '../render/core/animation';
@@ -24,7 +22,6 @@ import type { EncounterManagerBindings } from './useEncounterManager';
 interface UseCacheBootstrapArgs {
   bindingsRef: MutableRefObject<EncounterManagerBindings | null>;
   cacheManagerRef: MutableRefObject<CacheManager>;
-  eventAudioPlayerRef: MutableRefObject<EventAudioPlayer>;
   /**
    * Dev UI harness: report "loaded, with nothing in the cache" without touching
    * the network. The app already renders that state — it is what every component
@@ -70,7 +67,6 @@ interface UseCacheBootstrapReturn {
 export function useCacheBootstrap({
   bindingsRef,
   cacheManagerRef,
-  eventAudioPlayerRef,
   devHarness,
 }: UseCacheBootstrapArgs): UseCacheBootstrapReturn {
   // Repeat the `import.meta.env.DEV` guard here rather than trusting the caller
@@ -167,10 +163,8 @@ export function useCacheBootstrap({
         setIsFullyLoaded(true);
         profiler.summary();
 
-        // Sounds render from the cache on the main thread (~1.4 s of desktop CPU for the whole
-        // catalog), so they are not part of the startup gate: they warm in idle time, the displayed
-        // scene's first, and a cue that is not warm yet renders on demand when it first plays.
-        eventAudioPlayerRef.current.warm(FRAME_SOUND_IDS);
+        // Sounds are not part of the startup gate, nor warmed here: an encounter warms its own once
+        // its scene settles (`useEventAudioScope`), and any other renders on its first play.
 
         // Deliberately not awaited: the startup gate is already open, and the encounter picker
         // art this warms is at least one click away. Blocking on it would trade every session's
@@ -187,7 +181,7 @@ export function useCacheBootstrap({
       cancelled = true;
       unsubscribe();
     };
-  }, [bindingsRef, cacheManagerRef, eventAudioPlayerRef, harnessMode]);
+  }, [bindingsRef, cacheManagerRef, harnessMode]);
 
   return {
     bootstrapState: {

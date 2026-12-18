@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { MeshBounds } from '../../core/meshSource';
 import { createProjection3D } from '../../projections/Projection3D';
-import { isBoundsOutsideView, writeViewProjection } from '../spotAnimViewRejection';
+import type { MeshBounds } from '../meshSource';
+import { isBoundsOutsideView, writeViewProjection } from '../viewRejection';
 
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 /** Clip space equals world space with w = 1, so the side planes are x = ±1 and y = ±1. */
