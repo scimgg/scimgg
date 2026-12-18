@@ -1,181 +1,162 @@
-# Scim.GG: OSRS combat simulator
+# Scim.GG
 
-A browser-based Old School RuneScape combat simulator for practicing hard boss encounters with
-tick-accurate mechanics and instant resets.
+A browser-based Old School RuneScape combat simulator. Practice boss fights, learn mechanics
+through guided lessons, and replay your attempts to work on the moments that matter.
 
-> [!IMPORTANT]
-> **This is the open-source release of Scim.GG.** It is published under the MIT license, with the
-> [exceptions listed under License](#license), so that anyone can fork it. Issues and pull requests
-> are welcome: read [CONTRIBUTING.md](./CONTRIBUTING.md) first. If you build on it, publish your
-> fork under **your own name** and [credit Scim.GG in your README](#if-you-build-on-this); the
-> Scim.GG name is not part of the license.
+Scim.GG runs locally in your browser. No account or backend is required.
 
-Join the [Scim.GG Discord](https://discord.gg/ScjNrusYeD) for community discussion and help.
-Use [GitHub issues](https://github.com/scimgg/scimgg/issues/new/choose) for bugs and mechanic reports.
+[Discord](https://discord.gg/ScjNrusYeD) · [Report a bug or mechanic](https://github.com/scimgg/scimgg/issues/new/choose) · [Contributing](./CONTRIBUTING.md) · [License](#license)
 
-## What is in it
+## Encounters
 
-- **Encounters:** Yama phase 3, including the Forfeit Breath, Glyphic Attenuation, Sensory
-  Clouding, Divine Severance and Bloodied Blows contracts; Sol Heredit (Fortis Colosseum wave 12)
-  with its modifiers; the Inferno, with TzKal-Zuk on wave 69; and a practice lobby.
-- An equipment and inventory loadout planner with presets.
-- Prayers, quick prayers and a flicking metronome.
-- Tile markers, NPC highlights, anti-drag and other RuneLite-style plugins.
-- Guided tutorials.
-- Local replay recording and playback, with seeking and practice takeover.
+| Encounter | What you can practice |
+|---|---|
+| Yama | Phase 3, with or without any of the five supported contracts |
+| The Inferno | Start from any of the 69 waves, including TzKal-Zuk |
+| Fortis Colosseum (Beta) | Start from any of the 12 waves, choose modifiers, and fight Sol Heredit |
+| Duke Sucellus (Beta) | Awakened mode, from the opening or a later phase |
+| The Leviathan (Beta) | Awakened mode, from the opening or enrage |
+| Vardorvis (Beta) | Awakened mode, from the opening or a later phase |
+| Zulrah (Beta) | All four rotations |
+| Great Olm (Beta) | All phases of the solo fight |
+| General Graardor (Beta) | Solo Graardor and his three sergeants |
 
-Everything runs locally in the browser.
+Beta encounters are still being developed. The [encounter notes](./docs/encounters/) document
+the evidence behind each fight, known limitations, and mechanics that still need verification.
 
-## What is not included
+## Practice tools
 
-There is no backend: no accounts, cloud sync or replay sharing. Settings and loadouts are saved in
-the browser's local storage, and replays are recorded and played back locally. Replays cannot be
-saved to a file or shared.
+- **Loadouts:** Start with an encounter preset or customize your equipment and inventory.
+- **Practice settings:** Restart a fight, adjust encounter-specific mechanics, or enable
+  infinite health, prayer, and special attack.
+- **Lessons:** Watch an example, follow guided instructions, or drill a mechanic at full speed.
+- **Replays:** Review a recording tick by tick and take over a compatible replay to try a
+  different approach.
+- **Plugins:** Customize tile markers, NPC highlights, prayer flicking aids, metronomes,
+  inventory anti-drag, and more.
 
-## Evidence first
-
-The point of this project is **accuracy**. Timings, attack patterns, projectiles, animations and
-formulas are built from evidence: recordings of the real game, the OSRS Wiki's articles and
-formulas, Jagex's own statements, and the game cache. Sources are cited beside the code, and
-observed facts are pinned by tests. A simulator that teaches the wrong timing is worse than none.
-
-Where the evidence runs out, that is written down rather than hidden. Each encounter's notes in
-[`docs/encounters/`](./docs/encounters/) separate what was measured from what was extrapolated or
-chosen as a policy; [`sol-heredit-unverified.md`](./docs/encounters/sol-heredit-unverified.md) is a
-good example. A test that pins a policy only proves the simulator is consistent, not that the game
-behaves that way.
-
-If you extend it, keep that standard. **Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you add or
-change a mechanic.** It covers what counts as evidence, how to record it, and the source rules every
-change must follow.
+Settings and loadouts are saved in your browser's local storage. Replay recording and playback
+are local; this release does not include cloud sync or replay sharing.
 
 ## Getting started
 
-You need Node.js 24 (recommended; 22.13 or newer also works), a few GB of free disk space (about
-1 GB for npm dependencies and the downloaded game cache, plus build output and any test browsers),
-and an internet connection for the one-time setup.
+You need Node.js 24 (recommended; minimum 22.13), npm, a browser with WebGL 2 support, and an
+internet connection for the initial setup.
+
+From the repository root:
 
 ```bash
 npm ci
-npm run setup   # one time: downloads the game cache and builds the game assets
-npm run dev     # open the Local URL Vite prints (normally http://127.0.0.1:5173)
+npm run setup
+npm run dev
 ```
 
-The npm scripts are the canonical commands. In a Bash-compatible shell, the optional `./dev` script
-is a shortcut for the common ones: `./dev` starts the dev server, `./dev harness` opens the [UI test
-harness](./docs/testing/ui-harness.md), and `./dev check` runs the type, lint and license checks.
-`./dev --help` lists them all.
+Open the Local URL printed by Vite, normally `http://127.0.0.1:5173`.
 
-To run someone else's pull request without giving its code your credentials, use `./dev-sandbox
---pr N` and `./dev-sandbox test --pr N`, which run it in Docker with no network and none of your
-files (see [`docs/sandbox.md`](./docs/sandbox.md)). They also run your own uncommitted changes with
-`--worktree`.
+### Game assets
 
-### Why there is a setup step
+The repository does not include Jagex game assets. `npm run setup` downloads a pinned OSRS
+game cache from the [OpenRS2 Archive](https://archive.openrs2.org/), fetches item icons and
+health bars from RuneLite, and generates the sprites, fonts, maps, and trimmed cache the
+simulator needs. These files are kept in git-ignored paths.
 
-No Jagex game assets are committed. `npm run setup` downloads them onto your machine from public
-sources and builds the files the app needs into git-ignored paths:
+Run setup again if the development server or build reports missing or outdated assets.
 
-| Download | From | Checked by |
-|---|---|---|
-| OSRS game cache: OpenRS2 cache ID 2772, game build 242 (about 203 MB) | [OpenRS2 Archive](https://archive.openrs2.org/) | size and SHA-256 |
-| Item icons | RuneLite's static icon host | SHA-256 per icon |
-| Health bar images | RuneLite's GitHub repository, at a pinned commit | SHA-256 per file |
+```bash
+npm run setup -- --check     # Check generated assets without downloading anything
+npm run setup -- --offline   # Rebuild using previously downloaded assets
+```
 
-From the cache, setup generates the interface sprites, the bitmap fonts, the Inferno arena map and
-test fixture, and a trimmed cache that the browser loads. Sound effects are not files at all: an
-independently written synthesizer renders them at runtime from the cache's sound data (see
-[`docs/architecture/audio-synth.md`](./docs/architecture/audio-synth.md)). It sounds close to the
-game, but not identical.
+See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for asset sources and licensing.
 
-The first run takes a couple of minutes. Useful flags:
+### Development commands
 
-- `npm run setup -- --check` reports what is missing or out of date, without downloading anything.
-- `npm run setup -- --offline` rebuilds without touching the network. It only works after an
-  earlier successful run, because it needs the cache in `.setup-cache/` and the icons and health
-  bars already in `public/assets/`.
-- If OpenRS2 ever stops serving cache 2772, put a copy of that cache's `disk.zip` at
-  `.setup-cache/openrs2-2772-disk.zip` and run `npm run setup` as normal. It uses your copy instead
-  of downloading one, but still needs the network for the icons and health bars on a fresh clone.
-  Setup refuses any file whose size or hash doesn't match the pin.
-- If RuneLite re-renders an icon, the hash check fails and lists it. Run
-  `npm run setup -- --accept-changed-icons` to take the new version.
-
-Without setup the app still starts, but interface art, fonts and models are missing.
-
-## Commands
-
-| Command | What it does |
+| Command | Description |
 |---|---|
-| `npm run setup` | Download and build the game assets (above) |
-| `npm run dev` | Development server |
-| `npm run build` | License check, asset check, a production build in `dist/`, then a check of the trimmed cache it ships |
-| `npm run preview` | Serve the production build |
-| `npm test` | The full Vitest suite |
-| `npm run typecheck` | `tsc -b` |
-| `npm run check` | Biome format and lint (writes fixes) |
-| `npm run check:lockfile` | Checks that every package in `package-lock.json` is a published version from the npm registry with a sha512 integrity hash; CI runs it before installing anything |
-| `npm run check:cache-runtime` | Optional, and takes minutes: runs the simulation and render loaders against the trimmed cache from `npm run setup`, failing on any archive they read that the trim left empty or production cannot decode (`CACHE_RUNTIME_TRIMMED_DIR=dist/osrs-cache` checks a build instead) |
+| `npm run dev` | Start the development server |
+| `npm test` | Run the Vitest suite |
+| `npm run typecheck` | Check TypeScript types |
+| `npm run lint` | Run Biome lint checks |
+| `npm run check` | Run Biome checks and write fixes |
+| `npm run check:licenses` | Check dependency and vendored licenses |
+| `npm run build` | Verify assets and licenses, build into `dist/`, and check the output |
+| `npm run preview` | Preview the production build locally |
 
-`npm test` passes on a fresh clone without setup: tests that need generated assets skip with a
-message. Set `SCIM_REQUIRE_SETUP=1` to make those skips fail instead. Some suites also need the
-older OpenRS2 cache 2437, which their expected values were recorded on, at `.test-cache/disk.zip` or
-the path in `SCIM_REAL_CACHE_PATH`. They skip without it, and their skip message says where to
-download it; set `SCIM_REQUIRE_REAL_CACHE=1` to make that skip fail instead.
+Tests that require unavailable game assets skip by default. Set `SCIM_REQUIRE_SETUP=1` to
+make missing setup assets fail the suite. Some tests also require a separate, older game
+cache; their skip messages explain how to obtain it.
 
-If you run your own copy:
+In a Bash-compatible shell, `./dev --help` lists optional shortcuts, including `./dev harness`
+for the [UI test harness](./docs/testing/ui-harness.md).
 
-- Run `npm audit` and update the dependencies before relying on them.
-- Deploy only the built `dist/` directory, from a static host over HTTPS, never the dev server.
-- `npm ci` deliberately skips the Chrome that the optional browser checks use. Install it with
-  `npx puppeteer browsers install chrome` if you need it.
+To host your own copy, serve the built `dist/` directory over HTTPS rather than exposing the
+development server.
 
-## Documentation
+## Project structure
 
-- [CONTRIBUTING.md](./CONTRIBUTING.md): the evidence standard, source rules and how to build an
-  encounter.
-- [AGENTS.md](./AGENTS.md) and [`docs/agent-reference.md`](./docs/agent-reference.md): project rules
-  for people and coding agents, including coordinates, testing and UI safeguards.
-- [`docs/architecture/`](./docs/architecture/): actors, combat, events, rendering, audio and
-  encounters.
-- [`docs/encounters/`](./docs/encounters/): the evidence, open questions and policies behind each
-  encounter.
-- [`docs/research/`](./docs/research/): sourced notes on individual weapons, spells and their
-  presentation.
-- [`docs/testing/`](./docs/testing/): the UI harness and the replay fixtures the capture-conformance
-  tests read.
-- [`docs/sandbox.md`](./docs/sandbox.md): running pull requests and other code you did not write in
-  a Docker sandbox.
-- [`DESIGN.md`](./DESIGN.md): the visual design system.
-- [SECURITY.md](./SECURITY.md): how to report a vulnerability privately.
+Scim.GG is written in TypeScript, with a React interface and a tick-based simulation engine.
+
+| Directory | Responsibility |
+|---|---|
+| [`src/core/`](./src/core/) | Simulation engine, combat, movement, and shared rules |
+| [`src/encounters/`](./src/encounters/) | Individual fights, their mechanics, and configuration |
+| [`src/npcs/`](./src/npcs/) | NPC definitions and behavior |
+| [`src/data/`](./src/data/) | Game data, equipment presets, and tile packs |
+| [`src/components/`](./src/components/) and [`src/hooks/`](./src/hooks/) | User interface and application state |
+| [`src/render/`](./src/render/) and [`src/audio/`](./src/audio/) | Rendering and sound |
+| [`src/replay/`](./src/replay/) | Replay capture, formats, and clips |
+| [`src/training/`](./src/training/) and [`src/tutorial/`](./src/tutorial/) | Practice lessons and guided tours |
+| [`scripts/`](./scripts/) | Asset generation, data tooling, and build checks |
+| [`docs/`](./docs/) | Architecture, mechanic research, design, and testing guides |
+
+Start with the [architecture overview](./docs/architecture/README.md) to see how the simulation,
+encounters, interface, and renderer fit together.
+
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](./CONTRIBUTING.md) before
+making changes.
+
+**Every mechanic needs evidence.** Follow the [evidence standard](./CONTRIBUTING.md#the-evidence-standard)
+and [source rules](./CONTRIBUTING.md#source-rules). For a new or changed mechanic, open an
+issue with your evidence and agree on the approach with a maintainer before implementing it.
+
+Useful references:
+
+- [Project guidelines](./AGENTS.md) and [detailed reference](./docs/agent-reference.md)
+- [Encounter evidence and open questions](./docs/encounters/), including
+  [unverified Sol Heredit behavior](./docs/encounters/sol-heredit-unverified.md)
+- [Mechanic research](./docs/research/) and [sound synthesis](./docs/architecture/audio-synth.md)
+- [Design system](./DESIGN.md) and [design guidelines](./docs/design/)
+- [Testing guides](./docs/testing/) and [Docker sandbox](./docs/sandbox.md)
+
+Use the sandbox when reviewing someone else's pull request. Report security vulnerabilities
+privately as described in [SECURITY.md](./SECURITY.md).
 
 ## License
 
-This project's own source code and documentation are [MIT](./LICENSE), copyright Scim.GG
-contributors. The MIT license covers the contributors' own work. It grants no rights in anything
-the contributors do not own. These exceptions apply:
+Scim.GG's own source code and documentation are licensed under the [MIT License](./LICENSE),
+copyright Scim.GG contributors. Third-party material retains its own terms.
 
-- **OSRS Wiki data.** `src/data/osrs/*.json` and the other files listed in
-  [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) are derived from the
-  [Old School RuneScape Wiki](https://oldschool.runescape.wiki/) and licensed under
-  [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). Its **non-commercial** and
-  share-alike terms apply to those files and to anything built from them.
-- **Vendored third-party code and data** keep their own licenses, listed in
-  [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md). That includes the parts of `src/rs/` adapted
-  from rs-map-viewer under its BSD-2-Clause license, and the committed bzip2 binaries.
-- **Game content.** RuneScape and Old School RuneScape are trademarks of Jagex Ltd. Game names and
-  text, the game cache and everything setup generates from it, and the item icons, belong to
-  Jagex. This is an unofficial fan project, not affiliated with or endorsed by Jagex.
-- **Downloaded files** stay under their own terms and are not covered by this repository's
-  license. That includes the health bar images, which come from RuneLite's repository under its
-  BSD license. [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) lists each download's terms.
+- **OSRS Wiki data:** Data derived from the [Old School RuneScape Wiki](https://oldschool.runescape.wiki/)
+  is licensed under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/).
+  Its attribution, non-commercial, and share-alike requirements apply.
+- **Third-party code and binaries:** Adapted code, including parts of `src/rs/` from
+  rs-map-viewer, and the bundled bzip2 binaries retain their respective licenses.
+- **Game content and downloads:** Jagex game content and assets downloaded or generated by
+  setup are not covered by this project's MIT license. RuneLite's health bar images are
+  licensed under BSD-2-Clause.
+
+See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for the complete list of sources,
+attributions, and terms.
+
+RuneScape and Old School RuneScape are trademarks of Jagex Ltd. Scim.GG is an unofficial fan
+project and is not affiliated with or endorsed by Jagex.
 
 ### If you build on this
 
-The MIT license requires you to keep the copyright and permission notice in [LICENSE](./LICENSE)
-with any copy of this code, and the third-party notices keep their own terms. Beyond that, we ask
-that any project built on this one says so in its README, for example:
+Keep the copyright and permission notice in [LICENSE](./LICENSE) and comply with the applicable
+third-party licenses. Publish your project under your own name, and please credit Scim.GG in
+your README, for example:
 
 > Based on [Scim.GG](https://github.com/scimgg/scimgg), an open-source OSRS combat simulator (MIT).
-
-Give your project its own name, and do not present it as Scim.GG or as its continuation.
