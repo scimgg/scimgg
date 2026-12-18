@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { LEVIATHAN_KIND } from '../../../encounters/catalog';
-import { LEVIATHAN_RUBBLE_LOC_ID, LEVIATHAN_SEQS } from '../../../encounters/leviathan/constants';
+import { LEVIATHAN_RUBBLE_LOC_ID, LEVIATHAN_SEQS, LEVIATHAN_SPOTANIMS } from '../../../encounters/leviathan/constants';
 import { leviathanMarkers } from '../../../encounters/leviathan/markers';
 import {
   isInsidePathfinderArea,
@@ -27,6 +27,7 @@ import { type NpcHighlightEntry, sceneNpcHighlights } from '../../../types/npcHi
 import type { Coordinate } from '../../../types/simulation';
 import { AnimationSystem } from '../../backends/picogl/AnimationSystem';
 import type { NpcMesh3DCommand, RenderQueue } from '../../core/commands';
+import { FLOOR_EFFECT_DEPTH_BIAS } from '../../effects/spotAnimRenderPolicy';
 import type { SceneObjectLocData } from '../../graphics/SceneObjectRenderer';
 import { CLIENT_TICK_MS } from '../../npc/animationTypes';
 import { NpcAnimationController } from '../../npc/NpcAnimationController';
@@ -398,4 +399,29 @@ describe.skipIf(skipWithoutRealCache('pinned'))('Leviathan clips on the pinned c
     },
     REAL_CACHE_TEST_TIMEOUT_MS,
   );
+});
+
+describe('Leviathan floor graphics', () => {
+  // The slabs' visible tops (106-108) stand over PLATFORM_TOP (104), where tile graphics are placed:
+  // the ground graphic rule's lift would leave these discs inside them.
+  it.each([
+    LEVIATHAN_SPOTANIMS.smokeSpitLanding,
+    LEVIATHAN_SPOTANIMS.rubbleCrumble,
+    LEVIATHAN_SPOTANIMS.lightningOrbLanding,
+    LEVIATHAN_SPOTANIMS.rockStay,
+  ])('keeps the legacy floor bias on tile graphic %i rather than the ground graphic rule', (spotAnimId) => {
+    const scene = new LeviathanSceneCompositor();
+    scene.setEncounterRenderConfig(LEVIATHAN_RENDER_CONFIG);
+    try {
+      const style = scene['encounterGraphicStyle']({
+        spotAnimId,
+        target: { kind: 'tile', position: [24, 36] },
+        delayCycles: 0,
+        height: 0,
+      });
+      expect(style).toEqual({ depthBias: FLOOR_EFFECT_DEPTH_BIAS });
+    } finally {
+      scene.dispose();
+    }
+  });
 });

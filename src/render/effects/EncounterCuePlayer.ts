@@ -258,15 +258,28 @@ export class EncounterCuePlayer {
       transform.position[2] = point.z;
       return transform;
     };
+    const style = this.graphicStyle(cue);
+    const ground = isGroundGraphic(cue, style);
     const playback = new OneShotSpotAnim({
       instanceId: id,
       spotAnimId: cue.spotAnimId,
       startCycle: start,
       transformSource: { kind: 'dynamic', resolve },
-      style: this.graphicStyle(cue),
-      heightOffsetMode: 'actor',
+      style: ground ? { ...style, ground: true } : style,
+      heightOffsetMode: ground ? 'sequence' : 'actor',
       fallbackDurationCycles: 0,
     });
     return { cue, start, playback, life };
   }
+}
+
+/**
+ * A tile graphic sent at height 0 that the scene does not depth-bias itself is a ground graphic: it
+ * stands on its sequence's height offset (SeqType opcode 16), as the renderer's other ground effects
+ * do, and on its sunken floor disc, with the ground tie-break bias. A nonzero cue height is the whole
+ * offset; a scene's own `depthBias`, even 0, keeps the placement it chose.
+ * See docs/architecture/rendering.md#ground-graphic-depth.
+ */
+function isGroundGraphic(cue: EncounterGraphicCue, style: SpotAnimStyle | undefined): boolean {
+  return cue.target.kind === 'tile' && cue.height === 0 && style?.depthBias === undefined;
 }

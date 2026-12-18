@@ -25,6 +25,13 @@ export type SpotAnimLifecycle =
 export interface SpotAnimStyle {
   zIndex?: number;
   depthBias?: number;
+  /**
+   * A ground graphic: its transform stands it on the floor. The renderer lifts it at least as far
+   * as its sunken floor disc lies under its origin (`sunkenFloorDiscDepth`), whatever its height
+   * mode, and draws it with `GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS` unless `depthBias` is set.
+   * See docs/architecture/rendering.md#ground-graphic-depth.
+   */
+  ground?: true;
   cullFace?: 'front' | 'back' | 'none';
   /** Force full per-instance transparent face sorting. Default is skipped (GPU back-face culling used instead). */
   requireTransparentSort?: boolean;

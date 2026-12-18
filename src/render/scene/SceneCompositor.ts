@@ -193,6 +193,8 @@ export const COLORS = {
  * (the same technique used for floor decals).
  */
 const NPC_CLICKBOX_OVERLAY_DEPTH_BIAS = 0.0005;
+/** A tile cue the render config lists in `floorSpotAnimIds`. */
+const FLOOR_TILE_STYLE: SpotAnimStyle = { depthBias: FLOOR_EFFECT_DEPTH_BIAS };
 
 /** One highlight to draw on one NPC, whichever plugin asked for it. */
 interface NpcHighlightDraw {
@@ -1208,12 +1210,14 @@ export class SceneCompositor {
     this.npcAnimationCycle = null;
   }
 
-  /** How the scene draws a cue graphic (depth bias, view culling): the floor bias for a tile cue the render config lists in `floorSpotAnimIds`, else the default style unless overridden. */
+  /**
+   * How the scene draws a cue graphic (depth bias, view culling): the floor bias for a tile cue the
+   * render config lists in `floorSpotAnimIds`, else none unless overridden. A tile graphic at height 0
+   * without a `depthBias` here is a ground graphic (`EncounterCuePlayer`).
+   */
   protected encounterGraphicStyle(cue: EncounterGraphicCue): SpotAnimStyle | undefined {
     if (cue.target.kind !== 'tile') return undefined;
-    return this.encounterRenderConfig?.floorSpotAnimIds?.includes(cue.spotAnimId)
-      ? { depthBias: FLOOR_EFFECT_DEPTH_BIAS }
-      : undefined;
+    return this.encounterRenderConfig?.floorSpotAnimIds?.includes(cue.spotAnimId) ? FLOOR_TILE_STYLE : undefined;
   }
 
   /** Snapshot ownership for effects that can be cancelled by encounter actions. */

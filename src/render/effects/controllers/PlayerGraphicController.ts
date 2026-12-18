@@ -5,9 +5,11 @@ import { getTerrainHeightInterpolated } from '../../shared/renderUtils';
 import type { PlayerGraphicDescriptor } from '../playerEffectDescriptors';
 import type { SpotAnimRenderer } from '../SpotAnimRenderer';
 import { updateOneShotSpotAnim } from '../spotAnimPlayback';
-import { getPlayerGraphicSpotAnimStyle } from '../spotAnimRenderPolicy';
+import type { SpotAnimStyle } from '../spotAnimTypes';
 
 const Z_PLAYER_GRAPHIC = 72;
+const PLAYER_GRAPHIC_STYLE: SpotAnimStyle = { zIndex: Z_PLAYER_GRAPHIC };
+const GROUND_PLAYER_GRAPHIC_STYLE: SpotAnimStyle = { zIndex: Z_PLAYER_GRAPHIC, ground: true };
 const CLIENT_TICKS_PER_GAME_TICK = 30;
 
 export const PLAYER_GRAPHIC_PRELOAD_IDS = [
@@ -89,7 +91,6 @@ export class PlayerGraphicController {
     }
 
     const active = this.activeGraphic;
-    const policyStyle = getPlayerGraphicSpotAnimStyle(active.spotAnimId);
     const status = updateOneShotSpotAnim(
       renderer,
       {
@@ -116,10 +117,9 @@ export class PlayerGraphicController {
         },
         heightOffsetMode: 'actor',
         fallbackDurationCycles: 3 * CLIENT_TICKS_PER_GAME_TICK,
-        style: {
-          zIndex: Z_PLAYER_GRAPHIC,
-          ...policyStyle,
-        },
+        // At height 0 it stands on the floor under the player: Mark of Darkness's and Death Charge's
+        // discs sit a unit under their origin, the demonbane casts' at it.
+        style: active.height === 0 ? GROUND_PLAYER_GRAPHIC_STYLE : PLAYER_GRAPHIC_STYLE,
       },
       input.interpolatedTick * CLIENT_TICKS_PER_GAME_TICK,
     );

@@ -17,9 +17,12 @@ import type { SurfaceHeightResolver } from '../controllers/ProjectileController'
 import { EncounterCuePlayer } from '../EncounterCuePlayer';
 import { advanceProjectileMotion } from '../projectileMotion';
 import { SpotAnimRenderer } from '../SpotAnimRenderer';
-import type { SpotAnimTransform } from '../spotAnimTypes';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../spotAnimRenderPolicy';
+import type { SpotAnimStyle, SpotAnimTransform } from '../spotAnimTypes';
 
 type History = { readonly frames: readonly ReplayDisplayFrame[]; readonly throughFrameIndex: number };
+/** A fixture effect for the ground graphic rule; its cache entry is set per test. */
+const GROUND_GRAPHIC_ID = 4001;
 /** A live frame's actors when no NPC is shown: no cue's actor life ends. */
 const NO_CUE_ACTORS = { npcs: [], currentTick: 0 } as const;
 
@@ -48,9 +51,12 @@ class ReplayedCuePlayer extends EncounterCuePlayer {
   }
 }
 
-function fixture(resolveSurfaceHeight?: SurfaceHeightResolver) {
+function fixture(
+  resolveSurfaceHeight?: SurfaceHeightResolver,
+  graphicStyle?: (cue: EncounterGraphicCue) => SpotAnimStyle | undefined,
+) {
   const renderer = new SpotAnimRenderer();
-  for (const spotAnimId of [1375, 1376, 1377, 448, 449, 450, 660, 444, 451]) {
+  for (const spotAnimId of [1375, 1376, 1377, 448, 449, 450, 660, 444, 451, GROUND_GRAPHIC_ID]) {
     renderer['meshCache'].set(spotAnimId, {
       static: [
         {
@@ -66,7 +72,7 @@ function fixture(resolveSurfaceHeight?: SurfaceHeightResolver) {
       heightOffset: 999,
     });
   }
-  const controller = new ReplayedCuePlayer(renderer);
+  const controller = new ReplayedCuePlayer(renderer, graphicStyle);
   let target: Coordinate | null = [10, 5];
   let attachment: SpotAnimTransform | null = null;
   const heights = Array.from({ length: 65 }, () => new Int32Array(65).fill(-128));
@@ -87,6 +93,8 @@ function fixture(resolveSurfaceHeight?: SurfaceHeightResolver) {
             {
               id: command.meshId,
               matrix: Array.from(command.modelMatrix),
+              // Absent unless biased: `toEqual` ignores an undefined property.
+              depthBias: command.depthBias,
             },
           ]
         : [],
@@ -1017,6 +1025,115 @@ describe('EncounterCuePlayer', () => {
     expect(pending).toEqual([]);
     expect(mesh?.matrix.slice(12, 15)).toEqual([3.5, 4.5, 1.5]);
     expect(update(325)).toEqual([]);
+  });
+
+  describe('zero-height tile graphics', () => {
+    const LANDING_TILE: { kind: 'tile'; position: Coordinate } = { kind: 'tile', position: [3, 4] };
+    const LANDING: EncounterGraphicCue = {
+      spotAnimId: GROUND_GRAPHIC_ID,
+      target: LANDING_TILE,
+      delayCycles: 70,
+      height: 0,
+    };
+
+    /** A landing with a cached sequence height offset of +5 over a uniform floor at -160. */
+    function landingFixture(
+      graphicStyle?: (cue: EncounterGraphicCue) => SpotAnimStyle | undefined,
+      sunkenFloorDiscDepth?: number,
+    ) {
+      const scene = fixture(undefined, graphicStyle);
+      const cache = scene.renderer['meshCache'].get(GROUND_GRAPHIC_ID);
+      if (!cache) expect.fail('Missing ground graphic fixture');
+      cache.heightOffset = 5;
+      cache.frameLengths = [10];
+      if (sunkenFloorDiscDepth !== undefined) cache.sunkenFloorDiscDepth = sunkenFloorDiscDepth;
+      for (const row of scene.heights) row.fill(-160);
+      return scene;
+    }
+
+    it('stands a landing on its sequence height offset with the tie-break bias, live and in replay', () => {
+      const lifted = { id: `effect-${GROUND_GRAPHIC_ID}`, depthBias: GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS };
+
+      const live = landingFixture();
+      live.controller.consumeEvents([event({ projectiles: [], graphics: [LANDING] })], NO_CUE_ACTORS);
+      expect(live.update(69.999)).toEqual([]);
+      const [mesh] = live.update(70);
+      expect(mesh).toMatchObject(lifted);
+      expect(mesh?.matrix.slice(12, 15)).toEqual([3.5, 4.5, 165 / 128]);
+      expect(live.update(79.999)).toHaveLength(1);
+      expect(live.update(80)).toEqual([]);
+
+      const replay = landingFixture();
+      const state = new SimulationEngine({ encounter: createZukWaveEncounter(1) }).getState();
+      const history = {
+        frames: [{ state, events: [event({ projectiles: [], graphics: [LANDING] })] }],
+        throughFrameIndex: 0,
+      };
+      replay.controller.reconstruct(history, { cycle: 75 });
+      const [restored] = replay.update(75);
+      expect(restored).toMatchObject(lifted);
+      expect(restored?.matrix.slice(12, 15)).toEqual([3.5, 4.5, 165 / 128]);
+      expect(replay.update(80)).toEqual([]);
+    });
+
+    it('lifts a landing onto a floor disc sunk deeper than its sequence offset', () => {
+      const { controller, update } = landingFixture(undefined, 7);
+      controller.consumeEvents([event({ projectiles: [], graphics: [LANDING] })], NO_CUE_ACTORS);
+
+      expect(update(70)[0]?.matrix[14]).toBe(167 / 128);
+    });
+
+    it('keeps the scene style beside the ground flag', () => {
+      const { controller, renderer, update } = landingFixture(() => ({ cullOutsideView: true }));
+      controller.consumeEvents([event({ projectiles: [], graphics: [LANDING] })], NO_CUE_ACTORS);
+
+      update(70);
+
+      const instance = [...renderer['activeInstances'].values()][0];
+      expect(instance?.heightOffsetMode).toBe('sequence');
+      expect(instance?.style).toEqual({ cullOutsideView: true, ground: true });
+    });
+
+    it.each<[string, Partial<EncounterGraphicCue>, SpotAnimStyle | undefined]>([
+      ['an attached graphic', { target: { kind: 'attached', actorId: 'player' } }, undefined],
+      ['an actor-targeted graphic', { target: projectile.target }, undefined],
+      ['an elevated tile graphic', { height: 92 }, undefined],
+      ['a tile graphic the scene biases', {}, { depthBias: 0.0005 }],
+      ['a tile graphic the scene pins at zero bias', {}, { depthBias: 0 }],
+    ])('leaves %s on the cue height with the scene style', (_name, overrides, style) => {
+      const { controller, renderer, update, attach } = landingFixture(() => style, 3);
+      attach({ position: [3.5, 4.5, 160 / 128] });
+      controller.consumeEvents([event({ projectiles: [], graphics: [{ ...LANDING, ...overrides }] })], NO_CUE_ACTORS);
+
+      const [mesh] = update(70);
+
+      const instance = [...renderer['activeInstances'].values()][0];
+      expect(instance?.heightOffsetMode).toBe('actor');
+      expect(instance?.style).toBe(style);
+      expect(mesh?.depthBias).toBe(style?.depthBias);
+      // The cue height alone: neither the +5 sequence offset nor the sunken disc.
+      expect(mesh?.matrix[14]).toBe((160 + (overrides.height ?? 0)) / 128);
+    });
+
+    it('keeps a projectile flying to the tile on actor height mode, unbiased', () => {
+      const { controller, renderer, update } = landingFixture();
+      controller.consumeEvents(
+        [
+          event({
+            projectiles: [{ ...projectile, spotAnimId: GROUND_GRAPHIC_ID, target: LANDING_TILE, endHeight: 0 }],
+          }),
+        ],
+        NO_CUE_ACTORS,
+      );
+
+      const [mesh] = update(12);
+
+      const instance = [...renderer['activeInstances'].values()][0];
+      expect(instance?.projectile).toBe(true);
+      expect(instance?.heightOffsetMode).toBe('actor');
+      expect(instance?.style?.ground).toBeUndefined();
+      expect(mesh?.depthBias).toBeUndefined();
+    });
   });
 
   it('isolates instances and clears owned effects for rewind', () => {

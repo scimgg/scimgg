@@ -18,15 +18,6 @@ import type { SpotAnimRenderer } from '../SpotAnimRenderer';
 const Z_FIREBALL = 70;
 const Z_FIREBALL_SHADOW = 55;
 const Z_EXPLOSION = 30;
-/**
- * The fireball's falling shadow and impact are flat decals that sit at exactly the
- * terrain height. Under the renderer's reversed-Z `GL_GREATER` depth test they tie the
- * ground depth and get culled. A tiny per-decal forward depth bias nudges them ahead of
- * the ground in depth-space only — the decal stays visually flat on the floor — mirroring
- * RuneLite's per-face `faceBias` for ground graphics. The value matches the other
- * coplanar-effect depth biases.
- */
-const GROUND_DECAL_DEPTH_BIAS = 0.0005;
 const COLORS_IMPACT: ColorRGBA = rgba(1, 0.4, 0, 0.5);
 const COLORS_EXPLOSION: ColorRGBA = rgba(1, 0.2, 0, 0.4);
 
@@ -227,7 +218,8 @@ export class FireballController {
         },
         lifecycle: { kind: 'manual' },
         frameProgress: progress,
-        style: { zIndex: Z_FIREBALL, depthBias: GROUND_DECAL_DEPTH_BIAS },
+        // A ground graphic: its disc lies a unit under its origin, which its +5 sequence offset clears.
+        style: { zIndex: Z_FIREBALL, ground: true },
       });
     }
   }
@@ -282,7 +274,7 @@ export class FireballController {
         },
         lifecycle: { kind: 'manual' },
         frameProgress: tileProgress,
-        style: { zIndex: Z_EXPLOSION, depthBias: GROUND_DECAL_DEPTH_BIAS },
+        style: { zIndex: Z_EXPLOSION, ground: true },
       });
     }
   }

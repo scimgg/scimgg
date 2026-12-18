@@ -33,6 +33,7 @@ import {
   spotAnimTransparentFaceMap,
   withResidentOpaqueParts,
 } from './spotAnimMeshParts';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS, sunkenFloorDiscDepth } from './spotAnimRenderPolicy';
 import type {
   SpotAnimFrameProgressResolver,
   SpotAnimLifecycle,
@@ -55,6 +56,11 @@ interface SpotAnimMeshCacheEntry {
   frameLengths: number[];
   frameStep: number;
   heightOffset: number;
+  /**
+   * How far under its origin the effect's floor disc lies (`sunkenFloorDiscDepth`), in OSRS units,
+   * for a `ground` style to lift. Absent for a skeletal effect, whose posed geometry is not baked: 0.
+   */
+  sunkenFloorDiscDepth?: number;
   /**
    * Kept so `getFrameStates` can hand `FrameSoundTracker` the same `frameSounds` the real
    * client reads off this spotanim's sequence. Absent for a static (unanimated) spotanim.
@@ -226,6 +232,7 @@ function bakeEntry(loader: SpotAnimModelLoader, id: number): SpotAnimMeshCacheEn
       : undefined;
   const parts = source ? withResidentOpaqueParts(embedded, source) : embedded;
   const bounds = spotAnimPartBounds(parts);
+  const sunkenDisc = sunkenFloorDiscDepth(meshes);
   if (!animation) {
     return {
       static: parts[0] ?? [],
@@ -233,6 +240,7 @@ function bakeEntry(loader: SpotAnimModelLoader, id: number): SpotAnimMeshCacheEn
       frameLengths: [],
       frameStep: -1,
       heightOffset: 0,
+      sunkenFloorDiscDepth: sunkenDisc,
       bounds,
       source,
       bakedFrom,
@@ -244,6 +252,7 @@ function bakeEntry(loader: SpotAnimModelLoader, id: number): SpotAnimMeshCacheEn
     frameLengths: animation.frameLengths,
     frameStep: animation.seqType.frameStep,
     heightOffset: animation.seqType.heightOffset,
+    sunkenFloorDiscDepth: sunkenDisc,
     seqType: animation.seqType,
     bounds,
     source,
@@ -1010,8 +1019,11 @@ export class SpotAnimRenderer {
     // After the render center, like view rejection: a hidden projectile still sounds from where it flies.
     if (this.hideProjectiles && instance.projectile) return;
     const sequenceHeightOffset = instance.heightOffsetMode === 'sequence' ? cacheEntry.heightOffset : 0;
-    const renderTransform =
-      sequenceHeightOffset === 0 ? transform : this.withHeightOffset(transform, sequenceHeightOffset * SCALE);
+    const heightOffset =
+      instance.style?.ground === true
+        ? Math.max(sequenceHeightOffset, cacheEntry.sunkenFloorDiscDepth ?? 0)
+        : sequenceHeightOffset;
+    const renderTransform = heightOffset === 0 ? transform : this.withHeightOffset(transform, heightOffset * SCALE);
 
     const frameProgress = this.resolveFrameProgress(instance, cacheEntry.frameLengths);
     const poser = this.skeletalPosers.get(instance.spotAnimId);
@@ -1098,7 +1110,7 @@ export class SpotAnimRenderer {
     cmd.depth = part.depth;
     cmd.blend = part.blend;
     cmd.zIndex = style?.zIndex ?? part.zIndex;
-    cmd.depthBias = style?.depthBias ?? part.depthBias;
+    cmd.depthBias = commandDepthBias(style, part);
     cmd.cullFace = style?.cullFace ?? part.cullFace ?? 'back';
     this.setInstanceAtlas(cmd, part);
     setDrawOverActor(cmd, style);
@@ -1137,7 +1149,7 @@ export class SpotAnimRenderer {
     cmd.depth = part.depth;
     cmd.blend = part.blend;
     cmd.zIndex = style?.zIndex ?? part.zIndex;
-    cmd.depthBias = style?.depthBias ?? part.depthBias;
+    cmd.depthBias = commandDepthBias(style, part);
     // Cached spotanim models use the same backface culling as actors and LOCs. Drawing
     // opaque backfaces can mask bright front surfaces; explicitly two-sided effects may opt out.
     cmd.cullFace = forceCullFace ?? style?.cullFace ?? part.cullFace ?? 'back';
@@ -1564,6 +1576,12 @@ export class SpotAnimRenderer {
     out[14] = transform.position[2];
     out[15] = 1;
   }
+}
+
+/** A ground graphic without its own bias takes the tie-break; anything else keeps its part's. */
+function commandDepthBias(style: SpotAnimStyle | undefined, part: SpotAnimMeshPart): number | undefined {
+  if (style?.depthBias !== undefined) return style.depthBias;
+  return style?.ground === true ? GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS : part.depthBias;
 }
 
 /** Writes a spawn request into an instance, as a fresh spawn of it would hold it. */

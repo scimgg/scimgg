@@ -116,9 +116,10 @@ export const LEVIATHAN_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
     },
   ],
   spotAnimIds: SPOT_ANIM_IDS,
-  // The falling rocks (and the other tile effects) carry flat shadow faces at and just under their tile's top, which
-  // the slabs would bury or z-fight: every one aimed at a tile draws over the floor, as Colosseum's and Zulrah's floor
-  // effects do.
+  // Every graphic aimed at a tile keeps the legacy floor bias rather than the ground graphic rule: it is placed at
+  // PLATFORM_TOP, 2 to 4 units under the slabs' visible tops (106-108), so its floor disc (the smoke landing's 2473, the
+  // rubble's 2474, the orb landing's 2504) lies inside them, deeper than the rule's lift reaches. Follow-up: a clearance
+  // to the slabs' visible top for ground graphics alone, leaving actors and flights at PLATFORM_TOP.
   floorSpotAnimIds: SPOT_ANIM_IDS,
   // Recorded (burst capture, 2026-12-01): the client draws ground graphics on the bridge surface, including the pool's
   // rim, where lightning beams stood 52-68 above our terrain height.

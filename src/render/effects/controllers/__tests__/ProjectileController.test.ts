@@ -712,7 +712,7 @@ describe('ProjectileController', () => {
     expect(impact[0]?.frame).toBe(30);
   });
 
-  it('applies depth bias to Demonbane impact spotanims', () => {
+  it('draws a Demonbane impact on the floor under its target as a ground graphic', () => {
     const controller = new ProjectileController();
     const renderer = new SpotAnimRenderer();
     vi.spyOn(renderer, 'isLoaded').mockReturnValue(true);
@@ -730,30 +730,26 @@ describe('ProjectileController', () => {
       expect.objectContaining({
         instanceId: expect.stringMatching(/^player-projectile-impact-/),
         spotAnimId: darkDemonbane.hitSpotanimId,
-        style: expect.objectContaining({
-          depthBias: 0.0005,
-        }),
+        style: { zIndex: 68, ground: true },
       }),
     );
   });
 
-  it('does not apply depth bias to unrelated impact spotanims', () => {
+  it('draws a raised impact where it is placed, unbiased', () => {
     const controller = new ProjectileController();
     const renderer = new SpotAnimRenderer();
     vi.spyOn(renderer, 'isLoaded').mockReturnValue(true);
     vi.spyOn(renderer, 'getFrameLengths').mockReturnValue([30, 30]);
     const upsert = vi.spyOn(renderer, 'upsert');
 
-    controller.scheduleImpactSpotanim(9999, 0, 10, [29, 28], 5, 0);
+    controller.scheduleImpactSpotanim(9999, 96, 10, [29, 28], 5, 0);
     controller.update(renderer, 10, 10.5, null, 1024);
 
     expect(upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         instanceId: expect.stringMatching(/^player-projectile-impact-/),
         spotAnimId: 9999,
-        style: expect.not.objectContaining({
-          depthBias: expect.any(Number),
-        }),
+        style: { zIndex: 68 },
       }),
     );
   });

@@ -64,8 +64,6 @@ export const VARDORVIS_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
     // The Darting Spikes' crack warning and spike, on their tiles.
     ...Object.values(SPIKE_SPOTANIMS),
   ],
-  // The crack warning and spike lie on the floor and flicker against it without the floor depth bias.
-  floorSpotAnimIds: Object.values(SPIKE_SPOTANIMS),
   // The Strangle interface's vortex, tendrils and spores, drawn over the view by `StrangleOverlay`.
   animatedModels: STRANGLE_INTERFACE_MODELS,
   // The Tendril wall around the arena, from the encounter snapshot.

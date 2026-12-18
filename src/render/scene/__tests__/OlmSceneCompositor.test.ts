@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isGreatOlmSnapshot } from '../../../core/encounters/snapshot';
-import { emitEncounterVisual } from '../../../core/events/encounterVisual';
+import { type EncounterGraphicCue, emitEncounterVisual } from '../../../core/events/encounterVisual';
 import { TickEvents } from '../../../core/events/TickEvents';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import {
@@ -62,6 +62,7 @@ import { DEFAULT_PLAYER_CONFIG } from '../../../types/player';
 import type { Coordinate } from '../../../types/simulation';
 import type { Projection2D } from '../../core/camera';
 import { createQueue } from '../../core/commands';
+import { FLOOR_EFFECT_DEPTH_BIAS } from '../../effects/spotAnimRenderPolicy';
 import {
   buildLocModelMatrix,
   DEFAULT_BOUNDARY_DISPLACEMENT,
@@ -1424,6 +1425,23 @@ describe('OlmSceneCompositor Deep Burn flame', () => {
         { spotAnimId: OLM_SPOTANIMS.lifeSiphonPool, part: 'opaque', drawOverActor: false },
         { spotAnimId: OLM_SPOTANIMS.lifeSiphonPool, part: 'translucent', drawOverActor: false },
       ]);
+    } finally {
+      compositor.dispose();
+    }
+  });
+
+  it('leaves floor tile graphics to the ground rule and keeps the floor bias on raised ones', () => {
+    const compositor = new OlmSceneCompositor();
+    const tile = { kind: 'tile', position: [33, 44] } as { kind: 'tile'; position: [number, number] };
+    try {
+      const style = (cue: Partial<EncounterGraphicCue>) =>
+        compositor['encounterGraphicStyle']({ spotAnimId: 1, target: tile, delayCycles: 0, height: 0, ...cue });
+      expect(style({ spotAnimId: OLM_SPOTANIMS.lifeSiphonPool })).toBeUndefined();
+      // Water Strike's douse splash, sent 32 up, reaches down to the floor.
+      expect(style({ spotAnimId: 95, height: 32 })).toEqual({ depthBias: FLOOR_EFFECT_DEPTH_BIAS });
+      expect(
+        style({ spotAnimId: OLM_SPOTANIMS.burnSpot, target: { kind: 'attached', actorId: 'player' }, height: 110 }),
+      ).toEqual({ drawOverActor: true });
     } finally {
       compositor.dispose();
     }

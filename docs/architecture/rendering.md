@@ -80,6 +80,73 @@ centers, events and replay data are unaffected; the view is scoped to one scene 
 not a density cap: wide views can keep every puff, and visible blending work is unaffected. The
 prepared Shield diagnostic uses the same platform-dependent scene builder.
 
+### Ground graphic depth
+
+OSRS paints a model over the floor it stands on, so a cache graphic may model its floor disc at
+height 0 or a few units below it. Under a depth test such a face ties with, or sinks under, the
+terrain and any type-22 ground decorations level with it, and flickers or disappears.
+
+A **ground graphic** is one whose style sets `ground: true` (`SpotAnimStyle`): its transform stands
+it on the floor. `SpotAnimRenderer` then:
+
+- lifts it by the larger of its sequence height offset (SeqType opcode 16, when its height mode
+  honors it) and its sunken floor disc (`sunkenFloorDiscDepth`). A disc is the visible (alpha at
+  least 0.01), level, upward-facing triangles at one depth, at most `SUNKEN_FLOOR_DISC_MAX_DEPTH`
+  (4) units under the origin, that cover at least 1/64 tile² in a single frame; the deepest over
+  the baked frames counts. The deepest substantial discs measured in the cache are 3 units down
+  (Leviathan's rubble and rocks); geometry meant to stay under the floor, such as Vardorvis's
+  spikes, starts 5 or more units down. Stray slivers, like two triangles in one of the Elder maul
+  special's 23 frames, do not count. Skeletal effects are not measured.
+- draws it with `GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS` unless the style sets `depthBias`: 32 D24
+  window-depth steps, `32 * 2 / (2^24 - 1)` NDC, toward the camera. A command bias is added to NDC z
+  unscaled (`gl_Position.z += u_zBias * w`), so its pull grows with the square of the distance:
+  about 0.02, 0.14 and 0.56 OSRS units at 5, 15 and 30 tiles (`faceBiasDepth.test.ts`). Only
+  geometry that close in front of the graphic can lose to it. `FLOOR_EFFECT_DEPTH_BIAS` (`0.0005`)
+  pulls about 72 units at 30 tiles and about 2 at 5.
+
+Who marks a graphic as ground:
+
+- `EncounterCuePlayer`: a `tile` cue at height 0 whose scene style sets no `depthBias` (an explicit
+  0 counts as set). It also switches the cue to `heightOffsetMode: 'sequence'`. Flights, `attached`
+  and `actor` cues and raised tile cues keep `'actor'` mode and the scene's style.
+- `PlayerGraphicController`: a player graphic at height 0, keeping `'actor'` mode.
+- `ProjectileController`: an impact at height 0 on its target's ground, keeping its mode.
+- `FireballController` and `dukeEffects`: the floor effects they place on the terrain.
+
+Representative cases; `spotAnimRenderPolicy.test.ts` pins every measured effect's offset and disc:
+
+| Effect | Offset, disc | Result |
+| --- | --- | --- |
+| Olm's bolt and pool 1356, 1363; Sunfire 2698; Duke's icicles 2439–2443 | +4 to +9, 0 | The offset clears the disc |
+| Vardorvis's crack warning 2510; Yama's falling rock 3262 | +5, 1 | The offset clears the disc |
+| Mark of Darkness 1852, Death Charge 1854/3288, the staff impacts 2811–2813 | 0, 1 | Lifted 1 onto the disc |
+| Demonbane casts and hits, Duke's orb burst 379, Zuk's sparks 659 | 0, 0 | Tie-break only |
+| Leviathan's tile graphics (rocks 2475–2480 at +5, disc up to 3; landings 2473, 2504; rubble 2474 at 0, 3) | — | Kept: `floorSpotAnimIds` and `FLOOR_EFFECT_DEPTH_BIAS` |
+| Raised tile cues that reach the floor: Colosseum's bee jar 2707 (height 1), crystal impact 2697 (height 128), Olm's douse splash 95 (height 32) | — | Kept: the scene's `FLOOR_EFFECT_DEPTH_BIAS`; the rule is for height 0 |
+| LOC decals: Olm's acid pools, the molten pools, Zulrah's clouds, Yama's glyphs | — | Kept: `FLOOR_EFFECT_DEPTH_BIAS` on the scene object |
+| Sol's shield slam, Zuk's and Inferno's ground NPCs | — | Kept: NPC `depthBias` |
+
+Leviathan stands everything at `PLATFORM_TOP` (104), the height the client places it at, but the
+slabs' visible tops are 106–108 (the edge walls 111), so its graphics' discs lie 2–4 units inside
+the slab mesh, deeper than the rule's lift. They keep the legacy bias. The follow-up is a clearance
+to the visible slab top for ground graphics alone, leaving actors, flights and the simulation at
+`PLATFORM_TOP`.
+
+The LOC decals are not ground graphics. Their level faces are already at or above their origin
+(Sol's molten sand at 0, Olm's acid pool 2 units up), yet they flickered on the `0.0001` decal
+default, about 420 D24 steps. The likely cause, not yet confirmed, is the contoured or overlaid
+floor under a flat model, which a tie-break would not settle.
+
+Rejected alternatives:
+
+- Biasing the terrain back: ground decorations level with a disc tie as well, and geometry within
+  the bias margin under the floor, such as feet or spike bases, would show through it.
+- `polygonOffset`: its constant term's step is implementation-dependent, and its slope term grows
+  on a floor seen at a grazing angle.
+- Changing the near/far planes or depth mode: the renderer is already reversed-Z, and these faces
+  are truly coplanar, so this is not a precision problem.
+- Detecting level faces in every model: a projectile's level faces are in the air.
+
 [`ProjectileFlight`](../../src/render/effects/ProjectileFlight.ts) owns true flight playback
 (motion, re-aiming, orientation, animation looping). It does not own cast/impact lifetimes, event
 scheduling, asset loading or replay-history selection.

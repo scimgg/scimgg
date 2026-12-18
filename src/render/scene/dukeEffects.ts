@@ -14,10 +14,12 @@ import { CLIENT_TICK_MS, GAME_TICK_MS } from '../core/animation';
 import { advanceProjectileMotion, createProjectileMotion, projectileDirection } from '../effects/projectileMotion';
 import type { SpotAnimRenderer } from '../effects/SpotAnimRenderer';
 import { updateOneShotSpotAnim } from '../effects/spotAnimPlayback';
-import type { TransformSource } from '../effects/spotAnimTypes';
+import type { SpotAnimStyle, TransformSource } from '../effects/spotAnimTypes';
 import { getTerrainHeightInterpolated } from '../shared/renderUtils';
 
 const CYCLES_PER_TICK = GAME_TICK_MS / CLIENT_TICK_MS;
+/** Duke's floor effects, drawn where he puts them: on the terrain at a tile's center. */
+const GROUND_STYLE: SpotAnimStyle = { ground: true };
 const [DUKE_MOUTH_X, DUKE_MOUTH_Y] = DUKE_MOUTH_POSITION;
 
 /**
@@ -145,6 +147,8 @@ export class DukeEffects {
           startCycle: startTick * CYCLES_PER_TICK,
           transformSource: atGroundPosition(position),
           heightOffsetMode: 'sequence',
+          // The orb burst (379) has a disc level with the floor.
+          style: GROUND_STYLE,
           fallbackDurationCycles: CYCLES_PER_TICK,
         },
         cycle,
@@ -199,6 +203,7 @@ export class DukeEffects {
           // Sequence 10196 is marked one-shot in the cache. Repeat it while the vent is active.
           frameProgress: ((time - idleTick) % DUKE_VENT_SMOKE_CYCLE_TICKS) / DUKE_VENT_SMOKE_CYCLE_TICKS,
           heightOffsetMode: 'sequence',
+          style: GROUND_STYLE,
         });
         activeIds.add(idleId);
       }

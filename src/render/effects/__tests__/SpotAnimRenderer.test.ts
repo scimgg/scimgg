@@ -31,6 +31,7 @@ import {
   spotAnimTransparentFaceMap,
   withResidentOpaqueParts,
 } from '../spotAnimMeshParts';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../spotAnimRenderPolicy';
 import type { SpotAnimSpawnRequest, SpotAnimStyle, SpotAnimTransform } from '../spotAnimTypes';
 
 const TRANSPARENT_SPOTANIM_ID = 9001;
@@ -2368,5 +2369,84 @@ describe('SpotAnimRenderer zero-area part skip', () => {
     );
     // The resident source keeps every part: nothing was removed from what the renderer uploads.
     expect(skipping.getResidentMeshSources()[0]?.parts).toHaveLength(2);
+  });
+});
+
+describe('ground graphics', () => {
+  /** One level, upward-facing face `depth` units under the origin, as a floor disc is modelled; opaque by default. */
+  function sunkenDisc(depth: number, alpha = 0) {
+    return priorityFixture([{ depth: 0, priority: 0, reverse: true, alpha }], false, (model) => {
+      model.verticesY = new Int32Array([depth, depth, depth]);
+      model.verticesZ = new Int32Array([0, 100, 0]);
+    });
+  }
+
+  function drawn(renderer: SpotAnimRenderer): Mesh3DCommand[] {
+    const queue: RenderQueue = { replayPresentationReady: true, commands: [] };
+    renderer.render(queue);
+    return queue.commands.filter((command): command is Mesh3DCommand => command.kind === 'mesh3d');
+  }
+
+  it('bakes how far under its origin the floor disc lies', () => {
+    expect(sunkenDisc(2).renderer['meshCache'].get(9004)?.sunkenFloorDiscDepth).toBe(2);
+    // Alpha 255 is fully transparent: the shader discards the face, so it is no floor disc.
+    expect(sunkenDisc(2, -1).renderer['meshCache'].get(9004)?.sunkenFloorDiscDepth).toBe(0);
+  });
+
+  it('lifts a ground graphic onto its floor disc and gives it the tie-break bias', () => {
+    const { renderer } = sunkenDisc(2);
+    spawnPriorityFixture(renderer, { ground: true }, { position: [3.5, 4.5, 1] });
+
+    const [command] = drawn(renderer);
+
+    expect(command?.modelMatrix[14]).toBe(1 + 2 / 128);
+    expect(command?.depthBias).toBe(GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS);
+  });
+
+  it("keeps a ground graphic's own bias, and leaves any other graphic where it is placed", () => {
+    const { renderer } = sunkenDisc(2);
+    spawnPriorityFixture(renderer, { ground: true, depthBias: 0.25 }, { position: [0, 0, 1] });
+    spawnPriorityFixture(renderer, undefined, { position: [0, 0, 1] });
+
+    const [own, plain] = drawn(renderer);
+
+    expect(own?.modelMatrix[14]).toBe(1 + 2 / 128);
+    expect(own?.depthBias).toBe(0.25);
+    expect(plain?.modelMatrix[14]).toBe(1);
+    expect(plain?.depthBias).toBeUndefined();
+  });
+
+  it('takes the larger of the sequence height offset and the floor disc', () => {
+    const { renderer, loader, sequence } = sunkenDisc(2);
+    const mesh = loader.loadSpotAnimMesh(9004);
+    if (!mesh) expect.fail('Expected the disc mesh');
+    sequence.heightOffset = 5;
+    loader.clearCache();
+    vi.spyOn(loader, 'loadAnimatedSpotAnim').mockReturnValue({
+      spotAnimId: 9004,
+      frames: [mesh],
+      frameLengths: [1],
+      seqType: sequence,
+    });
+    renderer.loadById(loader, 9004);
+    renderer.spawn({
+      spotAnimId: 9004,
+      lifecycle: { kind: 'manual' },
+      transform: { kind: 'static', value: { position: [0, 0, 1] } },
+      heightOffsetMode: 'sequence',
+      style: { ground: true },
+    });
+    renderer.spawn({
+      spotAnimId: 9004,
+      lifecycle: { kind: 'manual' },
+      transform: { kind: 'static', value: { position: [0, 0, 1] } },
+      heightOffsetMode: 'actor',
+      style: { ground: true },
+    });
+
+    const [sequenceMode, actorMode] = drawn(renderer);
+
+    expect(sequenceMode?.modelMatrix[14]).toBe(1 + 5 / 128);
+    expect(actorMode?.modelMatrix[14]).toBe(1 + 2 / 128);
   });
 });

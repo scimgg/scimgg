@@ -12,9 +12,11 @@ import { type ActorVisualPositionResolver, ProjectileAim } from '../projectileAi
 import { ReplayProjectileWork } from '../replayProjectileWork';
 import type { SpotAnimRenderer } from '../SpotAnimRenderer';
 import { updateOneShotSpotAnim } from '../spotAnimPlayback';
-import { getProjectileImpactSpotAnimStyle } from '../spotAnimRenderPolicy';
+import type { SpotAnimStyle } from '../spotAnimTypes';
 
 const Z_PROJECTILE = 68;
+const IMPACT_STYLE: SpotAnimStyle = { zIndex: Z_PROJECTILE };
+const GROUND_IMPACT_STYLE: SpotAnimStyle = { zIndex: Z_PROJECTILE, ground: true };
 const CLIENT_TICKS_PER_GAME_TICK = 30;
 
 export type SurfaceHeightResolver = (worldX: number, worldY: number) => number;
@@ -352,10 +354,8 @@ export class ProjectileController {
           },
           heightOffsetMode: impact.heightOffsetMode,
           fallbackDurationCycles: 3 * CLIENT_TICKS_PER_GAME_TICK,
-          style: {
-            zIndex: Z_PROJECTILE,
-            ...getProjectileImpactSpotAnimStyle(impact.spotAnimId),
-          },
+          // At height 0 on the target's ground it stands on the floor: the demonbane hits' discs.
+          style: !impact.useNpcCenterHeight && impact.heightOffset === 0 ? GROUND_IMPACT_STYLE : IMPACT_STYLE,
         },
         interpolatedTick * CLIENT_TICKS_PER_GAME_TICK,
       );

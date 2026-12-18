@@ -68,13 +68,18 @@ export interface ColosseumSceneOptions {
   readonly skipZeroAreaBeamParts?: boolean;
 }
 
-/** Tile effects (attack ripples, sand strikes) sit on the floor; actor effects ride their actor. */
-const FLOOR_STYLE: SpotAnimStyle = { depthBias: FLOOR_EFFECT_DEPTH_BIAS };
+/**
+ * A raised tile cue that reaches down to the floor keeps the floor bias: the bee jar's impact (2707)
+ * is sent at height 1, its disc a unit under the floor, and the crystal impact (2697, height 128)
+ * reaches within 3 units of it. A cue at height 0 is a ground graphic instead (`EncounterCuePlayer`).
+ */
+const RAISED_TILE_STYLE: SpotAnimStyle = { depthBias: FLOOR_EFFECT_DEPTH_BIAS };
 /**
  * Sol's melee puffs (Spear and Shield) may be left out of frames whose view excludes them; the
  * compositor decides whether a view is set at all. Their timelines go on regardless.
  */
-const SOL_MELEE_FLOOR_STYLE: SpotAnimStyle = { ...FLOOR_STYLE, cullOutsideView: true };
+const SOL_MELEE_STYLE: SpotAnimStyle = { cullOutsideView: true };
+const SOL_MELEE_RAISED_STYLE: SpotAnimStyle = { ...RAISED_TILE_STYLE, ...SOL_MELEE_STYLE };
 const SOL_MELEE_SPOT_ANIM_IDS: ReadonlySet<number> = new Set(COLOSSEUM_SPOTANIMS.solMelee);
 
 /**
@@ -84,7 +89,9 @@ const SOL_MELEE_SPOT_ANIM_IDS: ReadonlySet<number> = new Set(COLOSSEUM_SPOTANIMS
  */
 export function colosseumGraphicStyle(cue: EncounterGraphicCue): SpotAnimStyle | undefined {
   if (cue.target.kind !== 'tile') return undefined;
-  return SOL_MELEE_SPOT_ANIM_IDS.has(cue.spotAnimId) ? SOL_MELEE_FLOOR_STYLE : FLOOR_STYLE;
+  const melee = SOL_MELEE_SPOT_ANIM_IDS.has(cue.spotAnimId);
+  if (cue.height === 0) return melee ? SOL_MELEE_STYLE : undefined;
+  return melee ? SOL_MELEE_RAISED_STYLE : RAISED_TILE_STYLE;
 }
 
 /** Sol's crystal beams: the charge and fire lines and their impact, one batchable family. */
