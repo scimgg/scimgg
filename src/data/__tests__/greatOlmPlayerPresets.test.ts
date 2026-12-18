@@ -40,8 +40,12 @@ const ELDER_MAUL = 21003;
 const SCYTHE = 22325; // Scythe of Vitur (charged)
 const MASORI_MASK = 27235; // Masori mask (f)
 const BANDOS_GODSWORD = 11804;
-/** The melee switch: the main melee weapon over its defender (if any), in column 3 of rows 5-6. */
-const MELEE_SWITCH = [18, 22] as const;
+/**
+ * The melee switch: the main melee weapon over its defender (if any), in the next free column of rows
+ * 3-4 after the ranged switch: column 4, or column 3 after a three-piece ranged switch.
+ */
+const MELEE_SWITCH = [11, 15] as const;
+const MELEE_SWITCH_AFTER_SHORT_RANGED = [10, 14] as const;
 
 describe('Great Olm loadout presets', () => {
   it('offers the four sets, Max (Sanguinesti) first, then the fallback', () => {
@@ -156,8 +160,8 @@ describe('Great Olm loadout presets', () => {
       expect(preset(key).supplies?.quiverAmmo).toBeNull();
     }
     expect(inventoryNames('max_sang_tbow', MELEE_SWITCH)).toEqual(['Dragon hunter lance', 'Avernic defender']);
-    // The two-handed scythe has no defender; a brew takes the slot below it.
-    expect(inventoryNames('max_shadow_tbow', MELEE_SWITCH)).toEqual(['Scythe of Vitur', "Xeric's aid (+)(4)"]);
+    // The two-handed scythe has no defender; a boost takes the slot below it.
+    expect(inventoryNames('max_shadow_tbow', MELEE_SWITCH)).toEqual(['Scythe of Vitur', 'Stamina potion(4)']);
     expect(findEquipmentCatalogItem(SCYTHE)?.isTwoHanded).toBe(true);
   });
 
@@ -196,8 +200,21 @@ describe('Great Olm loadout presets', () => {
       "Black d'hide body",
       "Ava's accumulator",
     ]);
-    expect(inventoryNames('minimum_trident', MELEE_SWITCH)).toEqual(['Abyssal tentacle', 'Dragon defender']);
+    expect(inventoryNames('minimum_trident', MELEE_SWITCH_AFTER_SHORT_RANGED)).toEqual([
+      'Abyssal tentacle',
+      'Dragon defender',
+    ]);
     expect(preset('minimum_trident').supplies?.equippedAmmo).toEqual({ id: 9242 });
+  });
+
+  // Switch clusters at the top: every carried piece of gear sits in rows 1-4, so supplies fill the rest.
+  it.each(OLM_KEYS)('%s keeps every switch in rows 1-4', (key) => {
+    const gearSlots = preset(key).inventory.flatMap((item, slot) =>
+      item && findEquipmentCatalogItem(item.id) && item.id !== 27281 && item.id !== 12791 && item.id !== 25818
+        ? [slot]
+        : [],
+    );
+    expect(Math.max(...gearSlots)).toBeLessThan(16);
   });
 
   // No off-hand is worn at load (the special weapon is two-handed), and an off-hand's own slot

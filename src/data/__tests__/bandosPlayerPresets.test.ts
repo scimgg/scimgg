@@ -104,11 +104,12 @@ describe("Solo Melee, Max (Osmumten's fang)", () => {
     expect(preset.supplies?.runePouch?.kind).toBe('standard');
   });
 
-  it('keeps one free slot at the zig-zag stop after the magic switch, where the godsword drops the shield', () => {
+  it('puts the godsword at the zig-zag stop after the magic switch, with the one free slot for the shield under it', () => {
     expect([ids[0], ids[4]]).toEqual([KODAI_WAND, 26243]); // Kodai wand, Virtus robe top
-    expect(ids.indexOf(null)).toBe(1);
+    expect(ids[1]).toBe(11806); // Saradomin godsword, two-handed
+    // The one-handed wand keeps the shield on; the godsword drops it into the free slot directly under it.
+    expect(ids.indexOf(null)).toBe(1 + 4);
     expect(count(ids, null)).toBe(1);
-    expect(ids[5]).toBe(11806); // Saradomin godsword, two-handed
     expect(ids.flatMap((id, slot) => (id === 12695 ? [slot] : []))).toEqual([2, 3, 6]); // Super combat x3
     expect(ids.flatMap((id, slot) => (id === SUPER_RESTORE ? [slot] : []))).toEqual([7, 10, 11, 14, 15]);
     expect(ids.flatMap((id, slot) => (id === SARADOMIN_BREW ? [slot] : []))).toEqual([8, 9, 12, 13, 16, 17, 20, 21]);

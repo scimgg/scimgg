@@ -110,23 +110,23 @@ describe('Leviathan Wiki set, Max (Twisted bow)', () => {
     });
   });
 
-  it('zig-zags the elite Void switch through slots 1, 5, 2 and 6, with the special in the next row', () => {
-    // Void ranger helm, Elite void top, Elite void robe, Void knight gloves, in click order.
-    expect([ids[0], ids[4], ids[1], ids[5]]).toEqual([11664, 13072, 13073, 8842]);
-    expect(ids[8]).toBe(WEBWEAVER_BOW);
+  it('leads the enrage switch with the Webweaver bow, then zig-zags the elite Void through slots 5, 2, 6 and 3', () => {
+    // Webweaver bow, Void ranger helm, Elite void top, Elite void robe, Void knight gloves, in click order.
+    expect([ids[0], ids[4], ids[1], ids[5], ids[2]]).toEqual([WEBWEAVER_BOW, 11664, 13072, 13073, 8842]);
   });
 
-  it('puts boosts first, restores in column 4, each karambwan under an Anglerfish, and utilities bottom-right', () => {
-    expect([ids[2], ids[3], ids[6]]).toEqual([22461, 22461, 31638]); // Bastion ×2, Extended stamina
-    expect(ids.flatMap((id, slot) => (id === SUPER_RESTORE ? [slot] : []))).toEqual([7, 10, 11]);
-    expect(ids.filter((id) => id === ANGLERFISH)).toHaveLength(10);
+  it('puts boosts first, restores in columns 3-4, each karambwan under an Anglerfish, and utilities bottom-right', () => {
+    expect([ids[3], ids[6], ids[7]]).toEqual([22461, 22461, 31638]); // Bastion ×2, Extended stamina
+    expect(ids.flatMap((id, slot) => (id === SUPER_RESTORE ? [slot] : []))).toEqual([10, 11, 14]);
+    // The Awakener's orb, which the catalog lacks, is one more Anglerfish.
+    expect(ids.filter((id) => id === ANGLERFISH)).toHaveLength(11);
     expect(ids.filter((id) => id === KARAMBWAN)).toHaveLength(4);
     ids.forEach((id, slot) => {
       if (id === KARAMBWAN) expect(ids[slot - 4], `karambwan at ${slot}`).toBe(ANGLERFISH);
     });
-    // The free slot is the Awakener's orb's, which the catalog lacks.
-    expect(ids.slice(25)).toEqual([null, RING_OF_SHADOWS, DIVINE_RUNE_POUCH]);
-    expect(ids.filter((id) => id === null)).toHaveLength(1);
+    expect(ids.slice(25)).toEqual([ANGLERFISH, RING_OF_SHADOWS, DIVINE_RUNE_POUCH]);
+    // The worn bow and the Webweaver bow are both two-handed, so no off-hand drops and no slot is free.
+    expect(ids).not.toContain(null);
   });
 
   it('round-trips through an Inventory Setups export unchanged', () => {

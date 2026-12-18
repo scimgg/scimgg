@@ -48,6 +48,11 @@ describe('shipped preset equipment coverage', () => {
     expect(names.filter((name) => name === 'Halibut')).toHaveLength(3);
     expect(names.filter((name) => name === 'Anglerfish')).toHaveLength(9);
     expect(names.filter((name) => name === 'Arder-musca poison')).toHaveLength(1);
+    const slotsOf = (name: string) => names.flatMap((x, slot) => (x === name ? [slot] : []));
+    // Brews in columns 1-2 and restores in columns 3-4 from row 2, each Halibut under an Anglerfish.
+    expect(slotsOf('Saradomin brew(4)')).toEqual([5, 8, 9, 12, 13]);
+    expect(slotsOf('Super restore(4)')).toEqual([6, 7, 10, 11, 14]);
+    for (const slot of slotsOf('Halibut')) expect(names[slot - 4], `halibut at ${slot}`).toBe('Anglerfish');
     const poison = { id: ARDER_MUSCA_POISON_ITEM_ID };
     expect(inventory[27]).toEqual(poison);
     expect(normalizeEncounterLoadout({ equipment, inventory }).inventory[27]).toEqual(poison);
@@ -87,11 +92,17 @@ describe('shipped preset equipment coverage', () => {
     expect(ids.slice(0, 4)).toEqual([13652, 12695, 12695, 23685]); // Dragon claws, Super combat ×2, Divine super combat
     expect(count(6685)).toBe(4); // Saradomin brew(4)
     expect(count(3024)).toBe(3); // Super restore(4)
-    expect(count(13441)).toBe(9); // Anglerfish
+    expect(count(13441)).toBe(10); // Anglerfish: the listed 9, plus one in place of the Awakener's orb
     expect(count(HALIBUT_ITEM_ID)).toBe(4);
     expect(count(3144)).toBe(0); // no Cooked karambwan
-    // Bottom row: a free slot for the Awakener's orb, then Ring of shadows, Book of the dead and the rune pouch.
-    expect(ids.slice(24)).toEqual([undefined, 28327, 25818, 27281]);
+    // Brews in columns 1-2 and restores in columns 3-4 of rows 2-3.
+    const slotsOf = (id: number) => ids.flatMap((x, slot) => (x === id ? [slot] : []));
+    expect(slotsOf(6685)).toEqual([4, 5, 8, 9]);
+    expect(slotsOf(3024)).toEqual([6, 7, 10]);
+    // The worn axe and the claws are two-handed, so no off-hand drops and no slot is free. Bottom row:
+    // the Anglerfish in the Awakener's orb's slot, then Ring of shadows, Book of the dead and the rune pouch.
+    expect(ids).not.toContain(undefined);
+    expect(ids.slice(24)).toEqual([13441, 28327, 25818, 27281]);
     // Every Halibut has an Anglerfish directly above it for a double eat.
     ids.forEach((id, slot) => {
       if (id === HALIBUT_ITEM_ID) expect(ids[slot - 4], `halibut at ${slot}`).toBe(13441);

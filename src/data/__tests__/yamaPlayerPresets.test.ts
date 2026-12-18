@@ -43,6 +43,7 @@ const ACCEPTED_WEAPON_GAPS: Readonly<Record<number, readonly string[]>> = {
 
 const RESTORES: ReadonlySet<number> = new Set([3024, 10925]); // Super restore(4), Sanfew serum(4)
 const BREWS: ReadonlySet<number> = new Set([6685, 29183]); // Saradomin brew(4), Snowy knight mix(2)
+const MAIN_FOODS: ReadonlySet<number> = new Set([13441, 29143]); // Anglerfish, Cooked moonlight antelope
 
 /** Zig-zag click order for a two-row switch: down column 1, across to row 1 of column 2, down again. */
 const ZIG_ZAG = [0, 4, 1, 5, 2, 6, 3, 7] as const;
@@ -140,6 +141,14 @@ describe('Yama loadouts', () => {
       preset.inventory.some((item) => item && findEquipmentCatalogItem(item.id)?.isTwoHanded);
     // No contract placeholder: a contract is used up when the fight starts.
     expect(preset.inventory.filter((item) => item === null)).toHaveLength(dropsOffHand ? 1 : 0);
+    // The free slot sits directly under a two-handed weapon, so the off-hand drops beside it, and in the
+    // lower row of a two-row gear band (row 2 or 4), so it stays with the gear.
+    const free = preset.inventory.indexOf(null);
+    if (free !== -1) {
+      const above = preset.inventory[free - 4];
+      expect(above && findEquipmentCatalogItem(above.id)?.isTwoHanded, `above free slot ${free + 1}`).toBe(true);
+      expect([1, 3], `row of free slot ${free + 1}`).toContain(Math.floor(free / 4));
+    }
   });
 
   it.each(CASES)('$label keeps restores in columns 3-4 and brews in columns 1-2', (entry) => {
@@ -172,6 +181,13 @@ describe('Yama loadouts', () => {
     }
   });
 
+  it.each(CASES)('$label keeps each karambwan directly below an anglerfish or antelope', (entry) => {
+    const ids = presetOf(entry).inventory.map((item) => item?.id);
+    ids.forEach((id, slot) => {
+      if (id === 3144) expect(MAIN_FOODS.has(ids[slot - 4] ?? -1), `karambwan in slot ${slot + 1}`).toBe(true);
+    });
+  });
+
   it.each(CASES)('$label keeps the pouch and Book of the dead bottom-right', (entry) => {
     expect(tail(entry, 2)).toEqual(['Divine rune pouch', 'Book of the Dead']);
   });
@@ -180,23 +196,27 @@ describe('Yama loadouts', () => {
     it('max mage wears the mage gear and leaves the shadow switch a free slot for the ward', () => {
       const entry = find('yama_p3', 'max-mage');
       expect(presetOf(entry).equipment).toMatchObject({ weapon: 29594, shield: 27251, body: 21021, ring: 28313 });
-      expect(names(entry, [0, 1])).toEqual(["Tumeken's shadow", 'Saradomin godsword']);
-      // The ward drops into the first free slot: the next zig-zag stop after the one-piece switch.
+      // The ward drops into the one free slot, directly under the two-handed shadow.
       expect(presetOf(entry).inventory.indexOf(null)).toBe(ZIG_ZAG[1]);
+      // The special takes the next stop.
+      expect(names(entry, [ZIG_ZAG[0], ZIG_ZAG[2]])).toEqual(["Tumeken's shadow", 'Saradomin godsword']);
       expect(tail(entry, 3)).toEqual(['Divine rune pouch', 'Book of the Dead', 'Saturated heart']);
     });
 
-    it('melee wears the melee gear, zig-zags the magic switch and leaves the next stop for the defender', () => {
+    it('melee wears the melee gear, zig-zags the magic switch, and keeps the defender slot under the Elder maul', () => {
       const entry = find('yama_p3', 'melee');
       expect(presetOf(entry).equipment).toMatchObject({ weapon: 29589, shield: 22322, body: 30779 });
       expect(names(entry, ZIG_ZAG.slice(0, 3))).toEqual(['Purging staff', 'Occult necklace', 'Confliction gauntlets']);
-      expect(presetOf(entry).inventory.indexOf(null)).toBe(ZIG_ZAG[3]);
-      expect(names(entry, [2, 3, 6, 7])).toEqual([
+      // The Defence-reducing Elder maul's turn falls on slot 6, a lower-row slot, so it takes the top of
+      // the next column (3) with the defender's free slot under it (7); the claws fill the skipped slot 6,
+      // the godsword takes slot 4 and the boost slot 8.
+      expect(names(entry, [2, 5, 3, 7])).toEqual([
         'Elder maul',
         'Burning claws',
         'Saradomin godsword',
         'Divine super combat potion(4)',
       ]);
+      expect(presetOf(entry).inventory.indexOf(null)).toBe(6);
     });
 
     it('hybrid wears the melee gear and fills rows 1-2 with the magic switch in zig-zag order', () => {
@@ -212,9 +232,14 @@ describe('Yama loadouts', () => {
         'Magus ring',
         'Ancestral hat',
       ]);
-      // Row 3: the defender's free slot (the next zig-zag stop), the specials, then the shadow in column 4.
-      expect(presetOf(entry).inventory.indexOf(null)).toBe(8);
-      expect(names(entry, [9, 10, 11])).toEqual(['Elder maul', 'Saradomin godsword', "Tumeken's shadow"]);
+      // The specials continue the zig-zag in row 3, the Elder maul first (9) with the defender's free slot
+      // directly under it (13), then the godsword (10); the shadow off-weapon sits in column 4.
+      expect(names(entry, [8 + ZIG_ZAG[0], 8 + ZIG_ZAG[2], 11])).toEqual([
+        'Elder maul',
+        'Saradomin godsword',
+        "Tumeken's shadow",
+      ]);
+      expect(presetOf(entry).inventory.indexOf(null)).toBe(8 + ZIG_ZAG[1]);
       expect(tail(entry, 3)).toEqual(['Divine rune pouch', 'Book of the Dead', 'Saturated heart']);
     });
 
@@ -253,7 +278,9 @@ describe('Yama loadouts', () => {
         'Imbued Saradomin cape',
         'Magus ring',
       ]);
-      expect(names(entry, [3, 16, 17])).toEqual(["Tumeken's shadow", 'Elder maul', 'Saradomin godsword']);
+      // The shadow off-weapon sits in column 4 beside the magic switch; the specials continue the zig-zag
+      // past it (15, then 16), the Elder maul first.
+      expect(names(entry, [11, 14, 15])).toEqual(["Tumeken's shadow", 'Elder maul', 'Saradomin godsword']);
       expect(tail(entry, 3)).toEqual(['Divine rune pouch', 'Book of the Dead', 'Saturated heart']);
     });
 
@@ -291,7 +318,9 @@ describe('Yama loadouts', () => {
       const preset = presetOf(entry);
       expect(preset.equipment).toMatchObject({ weapon: 24417, shield: 22322 });
       expect(itemName(preset.equipment.weapon!)).toBe("Inquisitor's mace");
-      expect(names(entry, [0, 1, 3])).toEqual(['Elder maul', 'Saradomin godsword', 'Purging staff']);
+      // The specials lead, the Defence-reducing Elder maul in slot 1 with the defender's free slot directly
+      // under it, and the godsword at the next zig-zag stop.
+      expect(names(entry, [ZIG_ZAG[0], ZIG_ZAG[2], 3])).toEqual(['Elder maul', 'Saradomin godsword', 'Purging staff']);
       expect(preset.inventory.indexOf(null)).toBe(ZIG_ZAG[1]);
     });
 
@@ -299,9 +328,11 @@ describe('Yama loadouts', () => {
       const entry = find('yama_p3_sensory', 'mage');
       const preset = presetOf(entry);
       expect(preset.equipment).toMatchObject({ weapon: 29594, ring: 25975 });
-      expect(names(entry, [0, 1, 3])).toEqual(['Saradomin godsword', 'Accursed sceptre', 'Scorching bow']);
-      // The bow is two-handed: the ward drops into the slot below the specials.
-      expect(preset.inventory.indexOf(null)).toBe(ZIG_ZAG[1]);
+      // The Defence-reducing Condemn sceptre leads. The two-handed godsword's turn falls on slot 5, a
+      // lower-row slot, so it takes slot 2 with the ward's free slot under it (6), and the Scorching bow,
+      // the next gear, fills the skipped slot 5. The sceptre is one-handed and keeps the ward on.
+      expect(names(entry, [0, 1, 4])).toEqual(['Accursed sceptre', 'Saradomin godsword', 'Scorching bow']);
+      expect(preset.inventory.indexOf(null)).toBe(5);
       expect(preset.supplies?.equippedAmmo).toEqual({ id: 11212 });
       expect(tail(entry, 4)).toEqual(['Divine rune pouch', 'Book of the Dead', 'Saturated heart', 'Nature rune']);
     });
@@ -309,8 +340,10 @@ describe('Yama loadouts', () => {
     it('Divine Severance carries the Condemn sceptre beside the Demonbane staff', () => {
       const entry = find('yama_p3_divine', 'mage');
       expect(presetOf(entry).equipment).toMatchObject({ weapon: 29594, shield: 27251 });
-      expect(names(entry, [0, 1])).toEqual(['Saradomin godsword', 'Accursed sceptre']);
-      expect(presetOf(entry).inventory.indexOf(null)).toBe(ZIG_ZAG[1]);
+      // The one-handed sceptre keeps the ward on. The godsword's turn falls on slot 5, a lower-row slot, so
+      // it takes slot 2 with the ward's free slot under it (6); no gear is left, so an antelope fills slot 5.
+      expect(names(entry, [0, 1, 4])).toEqual(['Accursed sceptre', 'Saradomin godsword', 'Cooked moonlight antelope']);
+      expect(presetOf(entry).inventory.indexOf(null)).toBe(5);
       expect(tail(entry, 4)).toEqual(['Divine rune pouch', 'Book of the Dead', 'Saturated heart', 'Nature rune']);
     });
 
