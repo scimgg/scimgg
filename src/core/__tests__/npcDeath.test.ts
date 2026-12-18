@@ -230,6 +230,26 @@ describe('shared death animation rule', () => {
     expect(warbander.deathAnimationTick).toBe(killTick + expected);
     expect(queuedDeathAnimationTick(killTick + 1, warbander.lastStepTick)).toBe(killTick + expected);
   });
+
+  it('uses the step floor a definition stamps on its actors in place of the shared three ticks', () => {
+    const killTick = 100;
+    const twoTick = createNpcDefinition<object, undefined>({
+      id: 'test-two-tick-floor',
+      deathPolicy: 'queued',
+      deathAnimationAfterStepTicks: 2,
+    });
+    const actor = twoTick.createActor(npc(), {});
+    expect(actor.deathAnimationAfterStepTicks).toBe(2);
+    recordNpcLethalTransition(actor, killTick, 'hit-queue');
+    // The kill turn's step: two ticks after it, not three.
+    recordNpcStep(actor, killTick);
+    expect(actor.deathAnimationTick).toBe(killTick + 2);
+    // No later than processing for a kill well after the last step.
+    const still = twoTick.createActor(npc({ id: 'still' }), {});
+    recordNpcStep(still, killTick - 5);
+    recordNpcLethalTransition(still, killTick, 'hit-queue');
+    expect(still.deathAnimationTick).toBe(killTick + 1);
+  });
 });
 
 describe('death-animation release hook', () => {

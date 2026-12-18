@@ -22,6 +22,7 @@ import type { EffectiveCombatParams } from '../combat/weaponCombatData';
 import type { EncounterVisualBatch } from '../events/encounterVisual';
 import type { EmittableGameEvent, TickEvents } from '../events/TickEvents';
 import type { AttackKind, HitsplatType, OverheadTextSegment } from '../events/types';
+import type { NpcBounds } from '../movement';
 import type { NpcDefinitionCollection } from '../npcs';
 import type { WorldState } from '../WorldState';
 import type { EncounterCommand } from './commands';
@@ -162,7 +163,9 @@ export interface EncounterEngineRules {
    * damage reduction, temporary immunity, or a target that absorbs hits as healing).
    *
    * - `damage`: the hit deals this instead (a negative or non-finite value deals 0), and
-   *   `blockStatDrains` drops its stat-drain effects (`isStatDrainEffect`).
+   *   `blockStatDrains` drops its stat-drain effects (`isStatDrainEffect`). With it,
+   *   `defenceDrainBlockedMessage` is the game message for a dropped effect that would have lowered
+   *   Defence on this hit (`lowersDefence`); silent when absent.
    * - `heal`: the hit is absorbed. The target heals `amount` (a block splat if that heals nothing)
    *   and the hit does nothing else: no on-hit effects, equipment procs or bolt self-damage.
    */
@@ -229,6 +232,12 @@ export interface EncounterEngineRules {
    * (`EncounterContext.lockPlayerActionsUntil`) holds, which already drops every input.
    */
   playerStunned?: EncounterDynamic<boolean>;
+  /**
+   * An additional blocked rectangle for the player's routes: a walk, the approach to an NPC to attack
+   * or interact with, and the approach to an object. Read after the NPC band. The destination previews
+   * (`getLocInteractionDestination`) do not read it.
+   */
+  playerPathObstacle?: EncounterDynamic<NpcBounds | undefined>;
 }
 
 /** The worn ammunition slot and a worn Dizana's quiver, both stored in supplies rather than PlayerEquipment. */
@@ -381,11 +390,11 @@ export interface EncounterContext {
    */
   queueNpcHit?: (attack: NpcAttackRequest) => void;
   /**
-   * Resolve a committed NPC attack that reaches the player during hazard resolution. Uses the
+   * Resolve a committed NPC hit during a hazard or post-turn mechanic. Uses the
    * shared combat rules with the current HP and prayer, without starting another attack or
    * deferring the impact to the player's turn.
    */
-  applyNpcImpact?: (attack: Omit<NpcAttackRequest, 'impactDelayTicks'>) => void;
+  applyNpcImpact?: (attack: ImmediateNpcImpact) => void;
   /** Read the combat stream when the encounter calculates an NPC hit outside its normal turn. */
   rollCombat?: () => number;
   /** Tick-local player inputs the encounter may react to (parry clicks, etc.). */
@@ -493,7 +502,17 @@ export interface EncounterRunStartContext {
 export type EncounterCommandContext = Pick<
   EncounterContext,
   'playerPos' | 'tick' | 'world' | 'spawnNpc' | 'despawnNpc'
->;
+> &
+  Partial<Pick<EncounterContext, 'releasePlayerMovementBind'>> & {
+    /**
+     * Drops everything the player has aimed at any NPC, for a command that replaces the fight with
+     * actors that may reuse earlier ids (a practice phase jump): the attack in progress, the
+     * remembered last target the HUD reads, attack clicks still buffered for this tick's input band,
+     * and every thrall's memory of the player's target. The attack cooldown, special attack energy
+     * and every other input stand.
+     */
+    readonly resetPlayerHostileTargets?: () => void;
+  };
 
 export type EncounterCompletionOwnership = 'encounter-owned' | 'external-owned';
 
@@ -565,6 +584,11 @@ export interface EncounterPlayerAttackStartedInfo {
   readonly additionalHits?: readonly EncounterPlayerAttackHitRoll[];
   /** The spell cast, by its catalog name, when the attack is one. */
   readonly spellId?: string;
+  /**
+   * The primary hit's launch rolls gave it a poison effect (a Smoke spell's chance, a poisoned
+   * weapon's), which it applies on landing if it deals damage and the target can be poisoned.
+   */
+  readonly carriesPoison?: true;
   /** See {@link EncounterPlayerAttackInfo.via}. */
   readonly via?: 'thrall';
 }
@@ -610,6 +634,8 @@ export interface NpcAttackRequest {
   /** See {@link AttackResolution.splashesOnMiss}. */
   readonly splashesOnMiss?: true;
 }
+
+export type ImmediateNpcImpact = Omit<NpcAttackRequest, 'impactDelayTicks'> & Pick<AttackResolution, 'hitsplatType'>;
 
 export interface EnvironmentalDamage {
   baseDamage: DamageValue;
@@ -802,7 +828,7 @@ export interface DebugFlagInfo {
 export interface EncounterRouteQueryCodec {
   /** Every parameter name it reads or writes. */
   readonly params: readonly string[];
-  /** The mechanics `search` asks for; null when it carries none of `params`. A bad value falls back to a valid one, and it never throws. */
+  /** The mechanics `search` asks for; null leaves the saved setup in charge. A bad value falls back to a valid one, and it never throws. */
   readonly read: (search: URLSearchParams) => Partial<MechanicsConfig> | null;
   /** The raw query, without `?`, for the saved `mechanics`; '' for the default setup, so the plain route stays plain. */
   readonly write: (mechanics: Readonly<Partial<MechanicsConfig>>) => string;

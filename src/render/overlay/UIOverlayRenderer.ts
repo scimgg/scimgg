@@ -6,6 +6,7 @@ import {
   type OverheadTextAnchor,
   type OverheadTextSegment,
 } from '../../core/events/types';
+import type { EncounterPluginKey } from '../../data/encounterPlugins';
 import type { NpcSnapshot, SimulationState } from '../../types/simulation';
 import { PrayerType } from '../../types/simulation';
 import { type TzhaarHpTrackerOptions, tzhaarHpLocationFor, tzhaarHpTextColor } from '../../types/tzhaarHpTracker';
@@ -132,6 +133,7 @@ interface OverheadTextEntry {
   text: string;
   textColor: string;
   segments?: readonly OverheadTextSegment[];
+  plugin?: EncounterPluginKey;
   expiryTick: number;
 }
 
@@ -250,8 +252,19 @@ export class UIOverlayRenderer {
     }
     this.lastObservedTick = currentTick;
 
-    this.updateHitsplatState(currentTick, events);
-    this.updateOverheadTextState(events);
+    // In event order: a despawn clears what the old actor showed, and an actor reusing its id later in
+    // the same batch (a practice jump's replacement boss) keeps its own splats, bar and text.
+    for (const event of events) {
+      if (isCoreEvent(event, 'actor_despawned')) {
+        this.actorHitsplatState.delete(event.actorId);
+        this.overheadTextState.delete(UIOverlayRenderer.overheadAnchorKey({ kind: 'actor', actorId: event.actorId }));
+      } else if (isCoreEvent(event, 'hitsplat_spawned')) {
+        this.recordHitsplat(event);
+      } else if (isCoreEvent(event, 'overhead_text')) {
+        this.recordOverheadText(event);
+      }
+    }
+    this.expireHitsplatSlots(currentTick);
     this.pruneInactiveActorState(currentTick);
     this.pruneInactiveOverheadTextState(currentTick);
   }
@@ -271,26 +284,45 @@ export class UIOverlayRenderer {
     state: SimulationState,
     interpolatedTick: number,
     interpFraction = 0,
+    openingDialogue?: { readonly actorId: string; readonly text: string },
   ): void {
-    if (this.overheadTextState.size === 0) return;
-
+    if (openingDialogue) {
+      const anchor = { kind: 'actor', actorId: openingDialogue.actorId } as const;
+      const key = UIOverlayRenderer.overheadAnchorKey(anchor);
+      if (!this.overheadTextState.has(key)) {
+        this.appendOverheadText(queue, projection, state, interpFraction, key, {
+          anchor,
+          text: openingDialogue.text,
+          textColor: UIOverlayRenderer.OSRS_OVERHEAD_TEXT_COLOR,
+        });
+      }
+    }
     for (const [key, entry] of this.overheadTextState) {
       if (interpolatedTick >= entry.expiryTick) continue;
-
-      const screenPos = this.projectOverheadText(entry.anchor, projection, state, interpFraction);
-      if (!screenPos) continue;
-
-      if (!queue.overheadTexts) queue.overheadTexts = [];
-      queue.overheadTexts.push({
-        screenX: screenPos.screenX,
-        screenY: screenPos.screenY,
-        text: entry.text,
-        textColor: entry.textColor,
-        ...(entry.segments ? { segments: entry.segments } : {}),
-        fontSize: UIOverlayRenderer.OSRS_OVERHEAD_TEXT_FONT_SIZE,
-        key,
-      });
+      this.appendOverheadText(queue, projection, state, interpFraction, key, entry);
     }
+  }
+
+  private appendOverheadText(
+    queue: RenderQueue,
+    projection: Projection2D,
+    state: SimulationState,
+    interpFraction: number,
+    key: string,
+    { anchor, text, textColor, segments }: Pick<OverheadTextEntry, 'anchor' | 'text' | 'textColor' | 'segments'>,
+  ): void {
+    const screenPos = this.projectOverheadText(anchor, projection, state, interpFraction);
+    if (!screenPos) return;
+
+    if (!queue.overheadTexts) queue.overheadTexts = [];
+    queue.overheadTexts.push({
+      ...screenPos,
+      text,
+      textColor,
+      ...(segments ? { segments } : {}),
+      fontSize: UIOverlayRenderer.OSRS_OVERHEAD_TEXT_FONT_SIZE,
+      key,
+    });
   }
 
   buildPrayerOverheads(
@@ -368,9 +400,11 @@ export class UIOverlayRenderer {
     visualPos: readonly [number, number],
     interpolatedTick: number,
     ceilingY: number | null = null,
+    overheadTextPlugins?: readonly EncounterPluginKey[],
   ): void {
     const entry = this.overheadTextState.get(UIOverlayRenderer.overheadAnchorKey({ kind: 'actor', actorId: 'player' }));
     if (!entry || interpolatedTick >= entry.expiryTick) return;
+    if (entry.plugin && !overheadTextPlugins?.includes(entry.plugin)) return;
     this.pushSpeech(queue, projection, {
       speech: entry.text,
       visualPos,
@@ -713,27 +747,22 @@ export class UIOverlayRenderer {
     return PRAYER_OVERHEAD_ICON_PATHS[activePrayer];
   }
 
-  private updateOverheadTextState(events: GameEvent[]): void {
-    for (const event of events) {
-      if (!isCoreEvent(event, 'overhead_text')) {
-        continue;
-      }
-
-      const key = UIOverlayRenderer.overheadAnchorKey(event.anchor);
-      const text = event.overheadText.trim();
-      if (text.length === 0 || event.durationCycles <= 0) {
-        this.overheadTextState.delete(key);
-        continue;
-      }
-
-      this.overheadTextState.set(key, {
-        anchor: event.anchor,
-        text: event.overheadText,
-        textColor: event.overheadTextColor ?? UIOverlayRenderer.OSRS_OVERHEAD_TEXT_COLOR,
-        ...(event.overheadTextSegments ? { segments: event.overheadTextSegments } : {}),
-        expiryTick: event.tick + event.durationCycles / CLIENT_CYCLES_PER_TICK,
-      });
+  private recordOverheadText(event: Extract<GameEvent, { type: 'overhead_text' }>): void {
+    const key = UIOverlayRenderer.overheadAnchorKey(event.anchor);
+    const text = event.overheadText.trim();
+    if (text.length === 0 || event.durationCycles <= 0) {
+      this.overheadTextState.delete(key);
+      return;
     }
+
+    this.overheadTextState.set(key, {
+      anchor: event.anchor,
+      text: event.overheadText,
+      textColor: event.overheadTextColor ?? UIOverlayRenderer.OSRS_OVERHEAD_TEXT_COLOR,
+      ...(event.overheadTextSegments ? { segments: event.overheadTextSegments } : {}),
+      ...(event.overheadTextPlugin ? { plugin: event.overheadTextPlugin } : {}),
+      expiryTick: event.tick + event.durationCycles / CLIENT_CYCLES_PER_TICK,
+    });
   }
 
   private pruneInactiveOverheadTextState(currentTick: number): void {
@@ -821,36 +850,30 @@ export class UIOverlayRenderer {
     return `actor:${anchor.actorId}`;
   }
 
-  private updateHitsplatState(currentTick: number, events: GameEvent[]): void {
-    for (const event of events) {
-      if (event.type !== 'hitsplat_spawned') {
-        continue;
-      }
-
-      const hitsplatEvent = event as Extract<GameEvent, { type: 'hitsplat_spawned' }>;
-
-      const actorId = hitsplatEvent.targetId;
-      let actorState = this.actorHitsplatState.get(actorId);
-      if (!actorState) {
-        actorState = {
-          slots: [null, null, null, null],
-          roundRobin: 0,
-          healthBarVisibleUntilTick: -1,
-          lastSpawnTick: Number.NEGATIVE_INFINITY,
-          spawnTickCount: 0,
-        };
-        this.actorHitsplatState.set(actorId, actorState);
-      }
-
-      const type = hitsplatEvent.maxHit
-        ? 'max'
-        : (hitsplatEvent.otherSource && OTHER_SOURCE_OVERLAY_TYPE[hitsplatEvent.hitsplatType]) ||
-          // A recording can hold a type no longer emitted (`disease`); it draws as damage, as it did.
-          (OVERLAY_TYPE_BY_HITSPLAT_TYPE[hitsplatEvent.hitsplatType] ?? 'damage');
-      this.assignHitsplatSlot(actorState, hitsplatEvent.amount, type, hitsplatEvent.tick);
-      actorState.healthBarVisibleUntilTick = hitsplatEvent.tick + UIOverlayRenderer.HEALTHBAR_DURATION_TICKS;
+  private recordHitsplat(hitsplatEvent: Extract<GameEvent, { type: 'hitsplat_spawned' }>): void {
+    const actorId = hitsplatEvent.targetId;
+    let actorState = this.actorHitsplatState.get(actorId);
+    if (!actorState) {
+      actorState = {
+        slots: [null, null, null, null],
+        roundRobin: 0,
+        healthBarVisibleUntilTick: -1,
+        lastSpawnTick: Number.NEGATIVE_INFINITY,
+        spawnTickCount: 0,
+      };
+      this.actorHitsplatState.set(actorId, actorState);
     }
 
+    const type = hitsplatEvent.maxHit
+      ? 'max'
+      : (hitsplatEvent.otherSource && OTHER_SOURCE_OVERLAY_TYPE[hitsplatEvent.hitsplatType]) ||
+        // A recording can hold a type no longer emitted (`disease`); it draws as damage, as it did.
+        (OVERLAY_TYPE_BY_HITSPLAT_TYPE[hitsplatEvent.hitsplatType] ?? 'damage');
+    this.assignHitsplatSlot(actorState, hitsplatEvent.amount, type, hitsplatEvent.tick);
+    actorState.healthBarVisibleUntilTick = hitsplatEvent.tick + UIOverlayRenderer.HEALTHBAR_DURATION_TICKS;
+  }
+
+  private expireHitsplatSlots(currentTick: number): void {
     for (const actorState of this.actorHitsplatState.values()) {
       for (let i = 0; i < 4; i++) {
         const slot = actorState.slots[i];

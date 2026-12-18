@@ -18,6 +18,8 @@ export interface NpcRenderConfig {
   deathSeqId: number;
   deathRetentionTicks?: number;
   deathSpotAnimId?: number;
+  /** For encounters that can start before the primary actor spawns. */
+  snapshotOnly?: boolean;
 }
 
 export interface NpcDeathClipRenderConfig {
@@ -104,6 +106,8 @@ export type EncounterSceneObjectControllerFactory = () => SceneObjectController<
 export interface EncounterRenderConfig {
   primaryNpc?: NpcRenderConfig;
   preloadNpcTypes?: EncounterNpcTypeRenderConfig[];
+  /** NPC speech visible on the loaded opening frame before the fight advances. */
+  openingNpcDialogue?: { readonly actorId: string; readonly text: string };
   /**
    * Declare the projectile and graphic spot animations here. The base scene preloads them and waits
    * for them to settle before presenting a 3D replay frame.

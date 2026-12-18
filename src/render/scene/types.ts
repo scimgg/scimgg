@@ -1,6 +1,7 @@
 import type { LocWithType } from '../../cache/CacheManager';
 import type { GameEvent } from '../../core/events/types';
 import type { ReplayDisplayFrame } from '../../core/ReplayRecorder';
+import type { EncounterPluginKey } from '../../data/encounterPlugins';
 import type { OverlayTypeLoader, UnderlayTypeLoader } from '../../rs/config/flotype/FloTypeLoader';
 import type { LocModelLoader } from '../../rs/config/loctype/LocModelLoader';
 import type { LocationData, LocTypeInfoLoader, MapLoader } from '../../rs/map/MapLoader';
@@ -60,6 +61,7 @@ export interface SceneOptions {
   entityHider?: EntityHiderOptions | null;
   /** The TzHaar HP Tracker plugin's options; absent or `null` while it is off. */
   tzhaarHpTracker?: TzhaarHpTrackerOptions | null;
+  overheadTextPlugins?: readonly EncounterPluginKey[];
   /** The Inferno and Colosseum Additions plugins' options, each `null` while it is off. */
   pillarAdditions?: PillarAdditionsPlugins | null;
   /** The loaded encounter's plugin's drawing edits (Vardorvis Additions); absent or `null` for none. */

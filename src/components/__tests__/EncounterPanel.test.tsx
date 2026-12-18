@@ -10,6 +10,7 @@ import { EQUIPMENT_PRESETS } from '../../data/playerPresets';
 import { buildInfernoControls } from '../../encounters/inferno/controls';
 import { COLOSSEUM_START_WAVE_KEY } from '../../encounters/solHeredit/controls';
 import { SOL_HEREDIT_MODIFIERS } from '../../encounters/solHeredit/modifiers';
+import { VERZIK_CONTROLS, VERZIK_START_KEY } from '../../encounters/verzik/VerzikEncounter';
 import { YAMA_CONTRACTS } from '../../encounters/yamaP3/contracts';
 import { buildYamaControls } from '../../encounters/yamaP3/controls';
 import { loadUnifiedKeybindStore } from '../../hooks/keybindStore';
@@ -1383,5 +1384,30 @@ describe('EncounterPanel Colosseum preset sections', () => {
       ['Sol Heredit', 'true'],
       ['Waves', 'false'],
     ]);
+  });
+});
+
+describe('EncounterPanel Verzik start', () => {
+  it.each([
+    ['phase-two-entry', 'P2'],
+    ['phase-three', 'P3'],
+    ['enrage', 'Enrage'],
+    // An unknown saved value runs as the default P2 (readVerzikStart), so the card says P2 too.
+    ['phase-four', 'P2'],
+  ])('confirms the %s start as %s in the rail and the footer', (start, label) => {
+    render(
+      <EncounterPanel
+        {...panelProps({
+          encounterKind: 'verzik',
+          displayName: 'Verzik Vitur',
+          mechanicsConfig: { infiniteHealth: false, [VERZIK_START_KEY]: start },
+          mechanicsToggles: VERZIK_CONTROLS.mechanicsToggles,
+        })}
+      />,
+    );
+    const choices = screen.getByRole('radiogroup', { name: 'Start' });
+    expect(within(choices).getByRole('radio', { checked: true })).toHaveTextContent(label);
+    // The footer's line beside Start says the start in the rail's words, as Inferno's says its wave.
+    expect(document.querySelector('.configurer-start-summary strong')?.textContent).toBe(label);
   });
 });

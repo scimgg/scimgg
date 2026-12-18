@@ -19,6 +19,7 @@ import {
   ChevronGlyph,
   credibleSuggestions,
   HighlightedTitle,
+  isListedResult,
   partitionRows,
   type SearchContext,
   SearchGlyph,
@@ -227,10 +228,14 @@ function QuickSearchDialog({
   // Read when the list renders: both drawers stay mounted, so their anchors are current.
   const context: SearchContext = { layout, touchOnly };
   const rows: Row[] = trimmed
-    ? results.map((result) => ({
-        result,
-        unavailable: result.entry.kind === 'encounter' ? null : unavailability(result.entry, context),
-      }))
+    ? results
+        .map((result) => ({
+          result,
+          unavailable: result.entry.kind === 'encounter' ? null : unavailability(result.entry, context),
+        }))
+        .filter(
+          ({ result: { entry }, unavailable }) => entry.kind === 'encounter' || isListedResult(entry, unavailable),
+        )
     : // Before typing: the fights themselves, as the encounter switcher Ctrl+K always was.
       encounters
         .filter((entry) => entry.variantId === undefined)
@@ -366,13 +371,14 @@ function QuickSearchDialog({
   };
 
   const firstEncounter = encounters[0]?.title.toLowerCase();
+  // Counted on the rows listed, not the ranked results: a row can be left out (isListedResult).
   const heading = !trimmed
     ? 'Encounters'
-    : !suggested
-      ? `${results.length} ${results.length === 1 ? 'match' : 'matches'}`
-      : results.length > 0
+    : rows.length === 0
+      ? `Nothing found for “${trimmed}”.`
+      : suggested
         ? 'Possible matches'
-        : `Nothing found for “${trimmed}”.`;
+        : `${rows.length} ${rows.length === 1 ? 'match' : 'matches'}`;
   const enterHint = activeKey === MORE ? 'show all' : activeRow ? enterAction(activeRow) : null;
 
   return (
@@ -412,7 +418,7 @@ function QuickSearchDialog({
           <h3 className="drawer-search-results__heading" aria-live="polite">
             {heading}
           </h3>
-          {trimmed && results.length === 0 && (
+          {trimmed && rows.length === 0 && (
             <p className="drawer-search-results__empty">
               Try an encounter{firstEncounter ? ` such as “${firstEncounter}”` : ''}, or a setting such as “theme” or
               “keybinds”.

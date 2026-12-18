@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
+import type { OverlayTypeLoader } from '../../rs/config/flotype/FloTypeLoader';
 import { getMapSquareBlock } from '../../rs/map/mapSquareBlock';
+import { packHsl } from '../../rs/util/ColorUtil';
 import {
   createMinimapWheelHandler,
   type MinimapRaster,
@@ -13,6 +15,7 @@ import {
   resolveMinimapRaster,
   resolveMinimapZoom,
 } from '../Minimap';
+import { buildOverlayMinimapHsls } from '../minimapTerrain';
 
 const minimapSourcePath = fileURLToPath(new URL('../Minimap.tsx', import.meta.url));
 const minimapSource = readFileSync(minimapSourcePath, 'utf8');
@@ -337,5 +340,54 @@ describe('minimap raster across map squares', () => {
 
   it('hides a dot outside the circular aperture', () => {
     expect(minimapNpcDotPosition({ position: [28, 120], size: 1 }, 28, 63, 0, 4, 154)).toBeNull();
+  });
+});
+
+describe('buildOverlayMinimapHsls', () => {
+  const overlay = (fields: { color: number; secondaryColor?: number }) => ({
+    texture: -1,
+    secondaryColor: -1,
+    hue: 10,
+    saturation: 20,
+    lightness: 30,
+    secondaryHue: 40,
+    secondarySaturation: 50,
+    secondaryLightness: 60,
+    ...fields,
+  });
+  const loaderOf = (types: ReturnType<typeof overlay>[]) =>
+    ({
+      getCount: () => types.length,
+      load: (id: number) => types[id],
+      clearCache: () => {},
+    }) as unknown as OverlayTypeLoader;
+
+  it('lets a secondary color paint a magenta overlay, like Verzik floor overlay 100', () => {
+    const hsls = buildOverlayMinimapHsls(
+      loaderOf([
+        overlay({ color: 0xff00ff, secondaryColor: 0x222222 }),
+        overlay({ color: 0xff00ff }),
+        overlay({ color: 0x123456 }),
+      ]),
+      null,
+    );
+    expect(hsls.get(1)).toBe(packHsl(40, 50, 60));
+    expect(hsls.get(2)).toBe(-1);
+    expect(hsls.get(3)).toBe(packHsl(10, 20, 30));
+  });
+
+  it('wraps a negative hue into the 16-bit HSL instead of dropping the overlay, like Verzik carpet overlay 103', () => {
+    const carpet = { ...overlay({ color: 0x501840 }), hue: -31, saturation: 140, lightness: 80 };
+    const hsl = buildOverlayMinimapHsls(loaderOf([carpet]), null).get(1);
+    expect(packHsl(-31, 140, 80)).toBeLessThan(0);
+    expect(hsl).toBe(packHsl(-31, 140, 80) & 0xffff);
+    expect(hsl).toBeGreaterThanOrEqual(0);
+  });
+
+  it('leaves a textured overlay without a texture loader unpainted unless it has a secondary color', () => {
+    const textured = (secondaryColor = -1) => ({ ...overlay({ color: 0x123456, secondaryColor }), texture: 7 });
+    const hsls = buildOverlayMinimapHsls(loaderOf([textured(), textured(0x222222)]), null);
+    expect(hsls.get(1)).toBe(-1);
+    expect(hsls.get(2)).toBe(packHsl(40, 50, 60));
   });
 });

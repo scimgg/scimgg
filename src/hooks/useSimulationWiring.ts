@@ -1185,8 +1185,8 @@ export function useSimulationWiring({
   const countdownTicksRef = useRef<number | null>(null);
   countdownTicksRef.current = autoAdvance ? fightStartCountdownTicks : null;
   const countdownRunRef = useRef<CountdownRun | null>(null);
-  /** The engine whose fresh opening the countdown was last started or cancelled for, until it is left. */
-  const freshOpeningEngineRef = useRef<SimulationEngine | null>(null);
+  /** Where a fresh opening came from, retained while a tick-zero setup edit can restart its countdown. */
+  const freshOpeningRef = useRef<{ engine: SimulationEngine; start: 'entry' | 'restart' } | null>(null);
   const consumedCountdownKeyRef = useRef<number | null>(null);
   /** Close the positioning session without committing it: its run is being replaced or left. */
   const dropStartPreparation = useCallback(() => {
@@ -1212,18 +1212,17 @@ export function useSimulationWiring({
   }, [dropStartPreparation, replay.finalizeFreshStart]);
   commitStartPreparationRef.current = commitStartPreparation;
   /**
-   * `fresh` is a run starting from its opening (entry, Restart, an encounter's fresh restart);
-   * `restored` is a reconstructed boundary, which never moves even when it is tick 0.
+   * Entry and restart open a fresh run. A restored run stays on its recorded tile, even at tick 0.
    */
   const startFightStartCountdown = useCallback(
-    (provenance: 'fresh' | 'restored') => {
+    (provenance: 'entry' | 'restart' | 'restored') => {
       const engine = engineRef.current;
-      freshOpeningEngineRef.current = provenance === 'fresh' ? engine : null;
+      freshOpeningRef.current = provenance === 'restored' ? null : { engine, start: provenance };
       // A fresh run whose setup is started by the player's own first choice (a Colosseum wave start's
       // modifier offer) runs at once, as with the countdown off; any earlier run's countdown goes.
       if (
-        provenance === 'fresh' &&
-        !encounterCountsDownFightStart(engine.getEncounterKind(), engine.getMechanicsConfig())
+        provenance !== 'restored' &&
+        !encounterCountsDownFightStart(engine.getEncounterKind(), engine.getMechanicsConfig(), provenance)
       ) {
         countdownRunRef.current = null;
         dropStartPreparation();
@@ -1239,7 +1238,7 @@ export function useSimulationWiring({
       countdownRunRef.current = run;
       dropStartPreparation();
       // A restored boundary never moves; a fresh one opens a session the live permission gates.
-      if (provenance === 'fresh' && countdownTicksRef.current !== null && run.tick === SIMULATION_START_TICK) {
+      if (provenance !== 'restored' && countdownTicksRef.current !== null && run.tick === SIMULATION_START_TICK) {
         startPreparationRef.current = {
           run,
           engine: run.engine,
@@ -1255,7 +1254,7 @@ export function useSimulationWiring({
     [fightStartCountdown.start, fightStartCountdown.cancel, dropStartPreparation],
   );
   const cancelFightStartCountdown = useCallback(() => {
-    freshOpeningEngineRef.current = null;
+    freshOpeningRef.current = null;
     countdownRunRef.current = null;
     dropStartPreparation();
     fightStartCountdown.cancel();
@@ -1527,19 +1526,17 @@ export function useSimulationWiring({
     const current = engineRef.current;
     // A training baseline owns the run's mechanics; leaving training applies the player's.
     if (trainingRunRef.current?.engine === engineRef.current) return;
-    const countsDown = () => encounterCountsDownFightStart(current.getEncounterKind(), current.getMechanicsConfig());
+    const opening = freshOpeningRef.current;
+    const countsDown = () =>
+      encounterCountsDownFightStart(current.getEncounterKind(), current.getMechanicsConfig(), opening?.start);
     const countedDown = countsDown();
     current.setMechanicsConfig(activeMechanicsConfig);
     setSimulationState(current.getState());
     // A tick-zero edit can move a fresh opening between the player's own first choice and a fight (a
     // Colosseum start wave across Sol), whose countdown then starts or goes as at entry. A restored
     // run keeps its recorded setup, and a replay or a left scene has cleared the fresh opening.
-    if (
-      freshOpeningEngineRef.current === current &&
-      current.currentTick === SIMULATION_START_TICK &&
-      countsDown() !== countedDown
-    ) {
-      startFightStartCountdown('fresh');
+    if (opening?.engine === current && current.currentTick === SIMULATION_START_TICK && countsDown() !== countedDown) {
+      startFightStartCountdown(opening.start);
     }
   }, [activeMechanicsConfig, startFightStartCountdown]);
 
@@ -1593,7 +1590,7 @@ export function useSimulationWiring({
     if (sceneState.kind === 'loading' && sceneReady) {
       setSceneState({ kind: 'encounter', encounterKind: sceneState.targetEncounter });
       setFightStartPresentation('entry');
-      startFightStartCountdown('fresh');
+      startFightStartCountdown('entry');
     } else if (sceneState.kind !== 'encounter') {
       // Left for the lobby, or for another encounter that will count down when it is ready.
       cancelFightStartCountdown();
@@ -2118,7 +2115,7 @@ export function useSimulationWiring({
       !replay.replayMode
     ) {
       setFightStartPresentation('restart');
-      startFightStartCountdown('fresh');
+      startFightStartCountdown('restart');
     }
   };
   // The restart controls: a drill's run restarts through the drill.

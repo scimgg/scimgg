@@ -1,7 +1,7 @@
 import type { ActorFrameState, EventAudioPlayer, FrameSoundTracker } from '../../audio';
 import type { LocWithType } from '../../cache/CacheManager';
 import { getSpecialAttackDef } from '../../core/combat/player/specialAttacks/registry';
-import { GRID_SIZE, getArenaBounds, getWalkableTiles } from '../../core/constants';
+import { GRID_SIZE, getArenaBounds, getWalkableTiles, SIMULATION_START_TICK } from '../../core/constants';
 import { getArenaTileExtent } from '../../core/encounters/mapFootprint';
 import { type EncounterGraphicCue, isActorPresentationsRemovedEvent } from '../../core/events/encounterVisual';
 import { type GameEvent, isCoreEvent } from '../../core/events/types';
@@ -2761,6 +2761,7 @@ export class SceneCompositor {
       npcOverlayState,
       interpolatedTick ?? currentTick,
       this.npcInterpFraction,
+      currentTick === SIMULATION_START_TICK ? this.encounterRenderConfig?.openingNpcDialogue : undefined,
     );
     if (!hideLocalPlayer2D) {
       this.uiOverlayRenderer.buildPrayerOverheads(queue, projection, simulationState, visualPosition);
@@ -2820,6 +2821,7 @@ export class SceneCompositor {
           visualPosition,
           interpolatedTick ?? currentTick,
           numbersTop,
+          options.overheadTextPlugins,
         );
       }
     }

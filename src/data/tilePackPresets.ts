@@ -473,6 +473,55 @@ const LEVIATHAN_TILES: TilePackPreset = {
   defaultActive: true,
 };
 
+// User-supplied ToB Verzik export. Region 12611 is Verzik's origin square.
+// Keep the exact alpha byte of the signed ARGB color -2090309528 (#83686868).
+const VERZIK_TILES: TilePackPreset = {
+  id: 'verzik_tiles',
+  name: 'ToB Verzik',
+  description: 'Reference tiles around Verzik and the arena',
+  encounterKind: 'verzik',
+  markers: [
+    [26, 30],
+    [26, 29],
+    [38, 30],
+    [38, 29],
+    [40, 25],
+    [24, 25],
+    [40, 22],
+    [24, 22],
+    [25, 28],
+    [39, 28],
+    [29, 26],
+    [29, 27],
+    [29, 25],
+    [29, 24],
+    [30, 23],
+    [31, 23],
+    [32, 23],
+    [33, 23],
+    [34, 23],
+    [35, 24],
+    [35, 25],
+    [35, 26],
+    [35, 27],
+    [35, 28],
+    [34, 29],
+    [33, 29],
+    [32, 29],
+    [31, 29],
+    [30, 29],
+    [29, 28],
+    [40, 18],
+    [38, 17],
+    [26, 17],
+    [24, 18],
+    [32, 20],
+    [36, 24],
+    [28, 24],
+    [32, 28],
+  ].map(([x, y]) => ({ x, y, color: '#686868', opacity: 0x83 / 0xff })),
+};
+
 function rlTiles(aarrggbb: string, tiles: readonly (readonly [x: number, y: number])[]): TileMarker[] {
   return tiles.map(([x, y]) => rl(x, y, aarrggbb));
 }
@@ -1005,6 +1054,7 @@ registerPresets([LEVIATHAN_TILES]);
 registerPresets(COLOSSEUM_PRESETS);
 registerPresets(OLM_PRESETS);
 registerPresets([BANDOS_ALTAR_DOOR_MIDDLE_ROW, BANDOS_ALTAR_DOOR]);
+registerPresets([VERZIK_TILES]);
 
 /**
  * A variant kind answers with its parent's packs: Yama's contracts are the same arena and the

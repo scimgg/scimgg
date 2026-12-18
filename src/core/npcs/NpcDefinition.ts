@@ -35,6 +35,9 @@ export function createNpcDefinition<State extends object, Config>(
       ...actor,
       ...targetability(actor),
       ...(spec.deathPolicy === undefined ? {} : { deathPolicy: spec.deathPolicy }),
+      ...(spec.deathAnimationAfterStepTicks === undefined
+        ? {}
+        : { deathAnimationAfterStepTicks: spec.deathAnimationAfterStepTicks }),
       definition: identity,
       state,
     }),

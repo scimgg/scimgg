@@ -87,6 +87,15 @@ export class ThrallSystem {
     }
   }
 
+  /** Every thrall drops the player's target and waits, out of combat, for the player's next attack. */
+  forgetPlayerTargets(): void {
+    for (const thrall of this.thralls()) {
+      const state = thrall.state;
+      state.playerTargetId = null;
+      state.lastPlayerAttackTick = null;
+    }
+  }
+
   runTurn(thrall: NpcActor<ThrallState>, ctx: ThrallTurnContext): ThrallTurnResult {
     const state = thrallDefinition.getState(thrall);
     if (!state) throw new TypeError(`'${thrall.id}' is not a thrall`);

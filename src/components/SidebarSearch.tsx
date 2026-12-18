@@ -10,6 +10,7 @@ import {
   ChevronGlyph,
   credibleSuggestions,
   HighlightedTitle,
+  isListedResult,
   partitionRows,
   type SearchContext,
   SearchGlyph,
@@ -440,7 +441,9 @@ export function SidebarSearchResults({
   const matches = found.length > 0 ? found : suggested;
 
   // Read when the list renders: both drawers stay mounted, so their anchors are current.
-  const rows = matches.map((result) => ({ result, unavailable: unavailability(result.entry, context) }));
+  const rows = matches
+    .map((result) => ({ result, unavailable: unavailability(result.entry, context) }))
+    .filter(({ result, unavailable }) => isListedResult(result.entry, unavailable));
   const { shownUsable, shownElsewhere, hidden } = partitionRows(rows, showAll);
 
   useLayoutEffect(() => {
@@ -456,13 +459,14 @@ export function SidebarSearchResults({
   return (
     <section ref={scrollerRef} id={id} className="drawer-search-results" aria-labelledby={headingId}>
       <h3 id={headingId} className="drawer-search-results__heading" aria-live="polite">
-        {found.length > 0
-          ? `${found.length} ${found.length === 1 ? 'match' : 'matches'} in Settings and Plugins`
-          : suggested.length > 0
-            ? 'Possible matches'
-            : `No settings found for “${trimmed}”.`}
+        {/* Counted on the rows listed, not the ranked matches: a row can be left out (isListedResult). */}
+        {rows.length === 0
+          ? `No settings found for “${trimmed}”.`
+          : found.length > 0
+            ? `${rows.length} ${rows.length === 1 ? 'match' : 'matches'} in Settings and Plugins`
+            : 'Possible matches'}
       </h3>
-      {matches.length === 0 && (
+      {rows.length === 0 && (
         <p className="drawer-search-results__empty">
           Try a feature or effect, such as “health bar”, “bigger UI”, or “sound”.
         </p>

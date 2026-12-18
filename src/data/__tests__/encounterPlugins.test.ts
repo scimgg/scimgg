@@ -17,6 +17,7 @@ describe('isEncounterPluginShown', () => {
     expect(shownIn('sol_heredit')).toEqual(['colosseumAdditions', 'tzhaarHpTracker']);
     expect(shownIn('leviathan')).toEqual(['leviathanAdditions']);
     expect(shownIn('vardorvis')).toEqual(['vardorvisAdditions']);
+    expect(shownIn('verzik')).toEqual(['tobMistakes']);
     expect(shownIn('yama_p3')).toEqual([]);
     expect(shownIn('lobby')).toEqual([]);
     expect(shownIn(null)).toEqual([]);

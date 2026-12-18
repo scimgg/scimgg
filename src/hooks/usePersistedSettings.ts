@@ -543,6 +543,7 @@ export interface PersistedSettings {
   /** TzHaar HP Tracker plugin (the plugin-hub one), the basics of its config. Presentation only. */
   tzhaarHpTrackerEnabled: boolean;
   tzhaarHpTracker: TzhaarHpTrackerOptions;
+  tobMistakesEnabled: boolean;
   /** Inferno Additions plugin: Tzhaar/Colo Additions' (plugin hub) pillar options for the Inferno. Presentation only. */
   infernoAdditionsEnabled: boolean;
   infernoAdditions: PillarAdditionsOptions;
@@ -850,6 +851,7 @@ export const PERSISTED_SETTINGS_DEFAULTS: PersistedSettings = {
   entityHider: DEFAULT_ENTITY_HIDER_OPTIONS,
   tzhaarHpTrackerEnabled: false,
   tzhaarHpTracker: DEFAULT_TZHAAR_HP_TRACKER_OPTIONS,
+  tobMistakesEnabled: true,
   infernoAdditionsEnabled: false,
   infernoAdditions: DEFAULT_PILLAR_ADDITIONS_OPTIONS,
   colosseumAdditionsEnabled: false,
@@ -1380,6 +1382,7 @@ const PersistedSettingsShape = {
   entityHider: z.unknown().transform(parseEntityHiderOptions),
   tzhaarHpTrackerEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.tzhaarHpTrackerEnabled),
   tzhaarHpTracker: z.unknown().transform(parseTzhaarHpTrackerOptions),
+  tobMistakesEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.tobMistakesEnabled),
   infernoAdditionsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.infernoAdditionsEnabled),
   infernoAdditions: z.unknown().transform(parsePillarAdditionsOptions),
   colosseumAdditionsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.colosseumAdditionsEnabled),

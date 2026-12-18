@@ -50,6 +50,8 @@ import {
   infernoWaveInfobox,
 } from './inferno/practiceChrome';
 import { infernoWaveChapters } from './inferno/replayChapters';
+import { VERZIK_START_KEY } from './verzik/VerzikEncounter';
+import { VerzikSetup, verzikSetupSummary } from './verzik/VerzikSetup';
 
 /**
  * The run a setup control can act on, where one is live.
@@ -206,6 +208,13 @@ const SETUP_CONTROLS: Readonly<Record<string, EncounterSetupControls>> = {
       notOwned: colosseumModifiersNotOwned,
     },
   },
+  verzik: {
+    keys: [VERZIK_START_KEY],
+    railSection: 'Fight setup',
+    practiceSection: 'Jump to phase',
+    summary: verzikSetupSummary,
+    render: (props) => <VerzikSetup {...props} />,
+  },
 };
 
 /** The setup control `kind` draws in place of plain toggle rows, where it has one. */
@@ -264,6 +273,7 @@ export function ownedModifierSelection(presentation: EncounterModifierPresentati
  */
 export function encounterSetupStage(snapshot: EncounterSnapshot): number | null {
   if (isSolHereditSnapshot(snapshot)) return colosseumRunState(snapshot.state).wave;
+  if (snapshot.kind === 'verzik') return snapshot.state.stage ?? null;
   return infernoCurrentWave(snapshot);
 }
 

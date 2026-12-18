@@ -1430,6 +1430,28 @@ describe('UIOverlayRenderer', () => {
   });
 
   describe('overhead text', () => {
+    it('shows a Verzik mistake above the player only while its plugin is enabled', () => {
+      const state = createBaseState({ activePrayer: PrayerType.ProtectRange });
+      const projection = createMockProjection();
+      const position: [number, number] = [30, 24];
+      renderer.update(10, [
+        {
+          ...overheadTextEvent({ kind: 'actor', actorId: 'player' }, 'Bye!', 10, 90),
+          overheadTextPlugin: 'tobMistakes',
+        },
+      ]);
+
+      const shown = createQueue();
+      renderer.buildPrayerOverheads(shown, projection, state, position);
+      renderer.buildPlayerOverheadText(shown, projection, state, position, 10, null, ['tobMistakes']);
+      expect(shown.overheadTexts?.[0]?.text).toBe('Bye!');
+      expect(shown.overheadTexts?.[0]?.screenY).toBeLessThan(shown.overheadIcons![0].screenY);
+
+      const hidden = createQueue();
+      renderer.buildPlayerOverheadText(hidden, projection, state, position, 11);
+      expect(hidden.overheadTexts).toBeUndefined();
+    });
+
     it('projects active NPC speech below the NPC health bar', () => {
       const npc = createNpcState({
         id: 'test_boss',
@@ -2234,5 +2256,56 @@ describe('TzHaar HP Tracker HP text', () => {
     expect(texts[1]?.screenY).toBe((texts[0]?.screenY ?? 0) - 12);
     expect(texts[2]?.screenY).toBe((texts[0]?.screenY ?? 0) - 24);
     expect(texts[3]?.screenY).toBe(texts[0]?.screenY);
+  });
+});
+
+describe('a despawned actor and its same-id replacement', () => {
+  const ID = 'verzik-phase-three';
+  const hit = (eventId: number, tick: number, amount: number): GameEvent => ({
+    type: 'hitsplat_spawned',
+    eventId,
+    tick,
+    targetId: ID,
+    amount,
+    hitsplatType: 'damage',
+  });
+  const despawn = (eventId: number, tick: number): GameEvent => ({
+    type: 'actor_despawned',
+    eventId,
+    tick,
+    actorId: ID,
+  });
+  const drawn = (renderer: UIOverlayRenderer, tick: number) => {
+    const npc = createNpcState({ id: ID, size: 1 });
+    const queue = createQueue();
+    const projection = createMockProjection();
+    renderer.buildNpcHitsplats(queue, projection, [npc], tick, 0, tick);
+    renderer.buildNpcHealthBars(queue, projection, [npc], tick, new Set(), 0, tick);
+    renderer.buildOverheadTexts(queue, projection, createBaseState({ currentTick: tick, npcs: [npc] }), tick, 0);
+    return {
+      hitsplats: (queue.hitsplats ?? []).map((splat) => splat.amount),
+      healthBars: queue.healthBars?.length ?? 0,
+      overheadTexts: (queue.overheadTexts ?? []).map((text) => text.text),
+    };
+  };
+
+  it("drops the old actor's splats, bar and overhead text, but not the replacement's from the same batch", () => {
+    const renderer = new UIOverlayRenderer();
+    renderer.update(10, [hit(1, 10, 7), overheadTextEvent({ kind: 'actor', actorId: ID }, 'old', 10)]);
+    expect(drawn(renderer, 10).healthBars).toBe(1);
+
+    renderer.update(11, [despawn(2, 11)]);
+    expect(drawn(renderer, 11)).toEqual({ hitsplats: [], healthBars: 0, overheadTexts: [] });
+
+    renderer.update(12, [hit(3, 12, 4), overheadTextEvent({ kind: 'actor', actorId: ID }, 'stale', 12)]);
+    renderer.update(13, [despawn(4, 13), hit(5, 13, 9), overheadTextEvent({ kind: 'actor', actorId: ID }, 'new', 13)]);
+    const after = drawn(renderer, 13);
+    expect(after.healthBars).toBe(1);
+    expect(after.overheadTexts).toEqual(['new']);
+    expect(
+      getActorState(renderer, ID)
+        ?.slots.filter((slot) => slot !== null)
+        .map((slot) => slot!.amount),
+    ).toEqual([9]);
   });
 });

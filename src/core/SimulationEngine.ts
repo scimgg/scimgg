@@ -170,6 +170,7 @@ import type {
   EnvironmentalDamage,
   EquipmentClickSlot,
   HookResult,
+  ImmediateNpcImpact,
   InterfacePress,
   NpcAttackRequest,
   NpcInteractionReach,
@@ -487,7 +488,8 @@ export class SimulationEngine {
   private protectionPrayersDisabledUntilTick = Number.NEGATIVE_INFINITY;
   private lastTickEvents: GameEvent[] = [];
   /** The remaining input may still change the prayer this check is judged against. */
-  private selfDamageHitPending = false;
+  private selfDamageHitPending: { hpBeforeStall: number | undefined } | null = null;
+  private redemptionDamageCap: number | undefined;
   /** True while NPC turns run: an NPC registered then takes its first turn this tick. */
   private npcTurnsRunning = false;
   /** The tick each NPC registered outside NPC turns was added; it first moves and acts the next tick. */
@@ -522,6 +524,8 @@ export class SimulationEngine {
   private lastTickStunned = false;
   /** Run at the start of the next tick; see {@link queueEncounterCommand}. */
   private pendingEncounterCommands: EncounterCommand[] = [];
+  /** See {@link getHostileTargetResets}. Never reset: it only has to differ across a reset. */
+  private hostileTargetResets = 0;
   private completionOwnership: EncounterCompletionOwnership = 'encounter-owned';
   private pendingNpcDefeats: PendingNpcDefeat[] = [];
   private configuredStats: PlayerStats;
@@ -975,6 +979,7 @@ export class SimulationEngine {
       incomingDamageMultiplier: resolveDynamic(rules?.incomingDamageMultiplier, ctx),
       outgoingDamageMultiplier: resolveDynamic(rules?.outgoingDamageMultiplier, ctx),
       specDamageMultiplier: resolveDynamic(rules?.specialAttacks?.damageMultiplier, ctx),
+      redemptionDamageCap: this.redemptionDamageCap,
       resolveTargetHitDamage: this.targetHitResolver(),
       resolveCreditedTargetHits: rules?.resolveCreditedTargetHits === true,
       npcHitProtectionOverride: this.npcHitProtectionRule(),
@@ -1075,6 +1080,8 @@ export class SimulationEngine {
   }
 
   private initializeWorld(playerStart: Coordinate, inventory: Inventory): void {
+    this.selfDamageHitPending = null;
+    this.redemptionDamageCap = undefined;
     this.worldState.tick = SIMULATION_START_TICK;
     this.worldState.pendingHits = [];
     this.worldState.nextHitSequence = 0;
@@ -1605,15 +1612,17 @@ export class SimulationEngine {
     }
 
     // BAND 2 — INPUT. Every client op for this tick, in click order.
+    this.redemptionDamageCap = undefined;
     this.processInputBand(nextTick);
 
     // A self-damage item applied its HP loss mid-FIFO but could not adjudicate Redemption there,
     // because a prayer clicked after the item was not lit yet. Resolve it now, with the band
     // drained and before any other damage source runs: deferring further would let a hazard or NPC
     // hit land in between and kill a player whose proc was already earned.
-    if (this.selfDamageHitPending) {
-      this.selfDamageHitPending = false;
-      this.tryRedemption(nextTick);
+    if (this.selfDamageHitPending !== null) {
+      const { hpBeforeStall } = this.selfDamageHitPending;
+      this.selfDamageHitPending = null;
+      this.tryRedemption(nextTick, hpBeforeStall);
     }
 
     const encounterMechanics = this.getEncounterMechanics();
@@ -1667,6 +1676,8 @@ export class SimulationEngine {
     const shouldRun = effectiveRunning && player.runEnergy.energy > 0;
 
     let movementResult: MovementResult;
+    const obstacleRule = this.getEncounterRules()?.playerPathObstacle;
+    const obstacle = obstacleRule === undefined ? undefined : resolveDynamic(obstacleRule, this.buildEngineContext());
     // A bound player drops the walk target, keeping the attack intent (EncounterContext.bindPlayerMovementUntil).
     if (nextTick < this.playerMovementUnbindTick) this.walkTargetDiscarded = true;
     const attackNpc = player.attackTarget ? this.worldState.actors.get(player.attackTarget) : undefined;
@@ -1677,7 +1688,7 @@ export class SimulationEngine {
       movementResult = { position: [...player.position] as Coordinate, stepTiles: [] };
     } else if (interactionLoc) {
       // The route is the engine's, not the click target's: the nearest approach tile from here.
-      movementResult = playerMoveToApproachTiles(player.position, interactionLoc.approachTiles, shouldRun);
+      movementResult = playerMoveToApproachTiles(player.position, interactionLoc.approachTiles, shouldRun, obstacle);
     } else if (interactionNpc) {
       // Already in a widened reach (a ranged Douse), the player stays put; cardinal contact keeps
       // the route, which is empty beside the NPC anyway.
@@ -1685,7 +1696,7 @@ export class SimulationEngine {
       movementResult =
         reach !== DEFAULT_NPC_INTERACTION_REACH && this.isInNpcInteractionReach(player.position, interactionNpc, reach)
           ? { position: [...player.position] as Coordinate, stepTiles: [] }
-          : playerMoveToNpc(player.position, interactionNpc.position, interactionNpc.size, shouldRun);
+          : playerMoveToNpc(player.position, interactionNpc.position, interactionNpc.size, shouldRun, obstacle);
     } else if (attackNpc !== undefined && canPlayerStartAttackOn(player, attackNpc) && attackNpc.kind === 'npc') {
       const npc = attackNpc as NpcActor;
       const { attackRange, meleeReach } = resolvePlayerAttackParams(player, {
@@ -1701,10 +1712,10 @@ export class SimulationEngine {
       if (!underNpc && isInAttackRange(player.position, npc.position, npc.size, effectiveRange, true, effectiveReach)) {
         movementResult = { position: [...player.position] as Coordinate, stepTiles: [] };
       } else {
-        movementResult = playerMoveToNpc(player.position, npc.position, npc.size, shouldRun);
+        movementResult = playerMoveToNpc(player.position, npc.position, npc.size, shouldRun, obstacle);
       }
     } else {
-      movementResult = playerMoveAutopath(player.position, playerClickTarget, shouldRun);
+      movementResult = playerMoveAutopath(player.position, playerClickTarget, shouldRun, obstacle);
     }
     const didMove = this.applyPlayerMovement(player, movementResult);
 
@@ -2212,7 +2223,7 @@ export class SimulationEngine {
     );
   }
 
-  private applyNpcImpact(npcAttack: Omit<NpcAttackRequest, 'impactDelayTicks'>): void {
+  private applyNpcImpact(npcAttack: ImmediateNpcImpact): void {
     const attacker = this.worldState.getNpc(npcAttack.attackerId);
     if (!attacker) throw new Error(`applyNpcImpact: attacker '${npcAttack.attackerId}' is not registered`);
     const target = this.worldState.actors.get(npcAttack.targetId);
@@ -3896,7 +3907,12 @@ export class SimulationEngine {
       //
       // Deferred until the input FIFO finishes draining: a Redemption clicked after the item on
       // this same tick is not lit yet.
-      this.selfDamageHitPending = true;
+      this.selfDamageHitPending = {
+        hpBeforeStall:
+          track === undefined && def.consume.type === 'none'
+            ? state.playerHP
+            : this.selfDamageHitPending?.hpBeforeStall,
+      };
     }
 
     player.inventory = this.consumeInventoryItem(player.inventory, action.inventoryIndex, def);
@@ -4466,7 +4482,7 @@ export class SimulationEngine {
    * on this hit: a 0-damage hit while already under 10% procs (same source). Zeroing the prayers
    * here is also what stops a second hitsplat in the same tick from proccing again.
    */
-  private tryRedemption(tick: number): void {
+  private tryRedemption(tick: number, hpBeforeStall?: number): void {
     const player = this.player();
     if (!player.alive || player.activePrayer !== PrayerType.Redemption || player.prayerState.points <= 0) {
       return;
@@ -4478,6 +4494,7 @@ export class SimulationEngine {
 
     const heal = Math.floor(player.stats.prayer.max * REDEMPTION_HEAL_FRACTION);
     player.vitals.hp = Math.min(maxHp, hp + heal);
+    this.redemptionDamageCap = hpBeforeStall;
 
     this.finalizePrayerDepletion(tick);
     // Infinite Prayer keeps the points; the heal and the prayers going dark still apply, which is
@@ -4757,6 +4774,8 @@ export class SimulationEngine {
         playerPos: this.player().position,
         tick: this.worldState.tick,
         world: this.worldState,
+        releasePlayerMovementBind: () => this.releasePlayerMovementBind(),
+        resetPlayerHostileTargets: () => this.resetPlayerHostileTargets(),
         // Encounter commands are the practice aids, so everything they spawn is tagged here, once,
         // for every encounter. Mechanic toggles then leave these instances alone.
         spawnNpc: (actor) => {
@@ -4768,6 +4787,26 @@ export class SimulationEngine {
       this.mechanicsConfig,
     );
     return result ? (result.gameEvents ?? []) : null;
+  }
+
+  /**
+   * How many times an encounter command has reset the player's hostile targets
+   * ({@link EncounterCommandContext.resetPlayerHostileTargets}). A click aimed at an NPC before the
+   * count moved names the replaced fight, whatever now holds that id, so input still in flight
+   * outside the engine (the UI's input-lag buffer) compares it before it applies the click.
+   */
+  public getHostileTargetResets(): number {
+    return this.hostileTargetResets;
+  }
+
+  /** See {@link EncounterCommandContext.resetPlayerHostileTargets}. */
+  private resetPlayerHostileTargets(): void {
+    this.hostileTargetResets += 1;
+    const player = this.player();
+    clearPlayerAttackIntent(player);
+    player.lastAttackTarget = undefined;
+    player.pendingInputOps = player.pendingInputOps.filter((op) => op.type !== 'attack_target' || op.targetId === null);
+    this.thrallSystem.forgetPlayerTargets();
   }
 
   /**

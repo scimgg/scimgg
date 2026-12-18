@@ -12,6 +12,8 @@ import { ReplayFrameStore } from '../../core/replayFrameStore';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { TickProgressStore } from '../../core/tickProgressStore';
 import { encounterRegistry } from '../../encounters/registry';
+import { VERZIK_ACTOR_ID } from '../../encounters/verzik/constants';
+import { VERZIK_START_KEY, VerzikEncounter } from '../../encounters/verzik/VerzikEncounter';
 import { type NpcState, OSRS_TICK_MS, type SimulationState } from '../../types/simulation';
 import { BossHealthBarOverlay } from '../BossHealthBarOverlay';
 import { PackImage } from '../PackImage';
@@ -300,6 +302,24 @@ describe('BossHealthBarOverlay', () => {
     ]);
     const { container } = renderBossHealthBar({ ...state, lastAttackTarget: hp === 0 ? 'ranger' : 'missing' });
     expect(container.querySelector('.boss-hp__name')?.textContent).toBe('Zuk');
+  });
+
+  it('does not show the stand-in that reuses a target id after a practice jump replaces the fight', () => {
+    // Verzik's direct P2 -> P3 jump draws P2's exit clip on an untargetable 1-HP actor under P2's id.
+    const engine = new SimulationEngine({
+      encounter: new VerzikEncounter(),
+      enableIntro: false,
+      mechanics: { [VERZIK_START_KEY]: 'phase-two-combat', infiniteHealth: true },
+    });
+    engine.applyAction({ type: 'attackTarget', targetId: VERZIK_ACTOR_ID });
+    engine.advanceTick(engine.getState().playerPosition);
+    const before = renderBossHealthBar(engine.getState());
+    expect(before.container.querySelector('.boss-hp__values')?.textContent).toBe('2625/2625');
+    engine.queueEncounterCommand({ encounter: 'verzik', type: 'jump-to-phase', phase: 'phase-three' });
+    engine.advanceTick(engine.getState().playerPosition);
+    const state = engine.getState();
+    expect(state.npcs).toContainEqual(expect.objectContaining({ id: VERZIK_ACTOR_ID, hp: 1 }));
+    expect(renderBossHealthBar(state).container.firstChild).toBeNull();
   });
 
   it('shows values and percentage for the selected target', () => {

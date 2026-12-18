@@ -27,6 +27,17 @@ choice, not a measurement.
 Zuk's blast explicitly permits overkill: it is not limited by calculation-time HP. Clamping HP to
 zero on application is not a substitute for calculation-time capping.
 
+An NPC attack may instead declare `damageCap: 'impact-hp'` (`CombatSystem`'s attack request): the
+hit is capped, at the same point after protection-prayer mitigation, to the player's HP when it
+lands rather than when it was calculated, so food eaten in between raises the bound instead of
+tick-eating it. Verzik's green ball is the only user (`VerzikEncounter`, C:t515).
+
+One exception covers a Redemption proc caused by the player's own stall. When a self-damage item
+with no cooldown that is not used up (the locator orb, a Dwarven rock cake) lowers HP in the input
+band and Redemption then procs on that tick, the cap for that tick is the HP before the item, so
+neither the stall nor the Redemption heal moves the bound. Verzik's S1:t888 and H2:t966 fit that HP.
+Any other Redemption proc, and any tick without one, keeps the landing-time cap.
+
 ## Windup versus delayed impact
 
 A visual cue does not necessarily commit a hit. Encounter-owned windups end at the

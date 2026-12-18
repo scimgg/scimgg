@@ -36,6 +36,8 @@ import * as engineFactory from '../../encounters/simulationEngineFactory';
 import { serializeColosseumRetry } from '../../encounters/solHeredit/controls';
 import { SolHereditEncounter } from '../../encounters/solHeredit/SolHereditEncounter';
 import type { SolHereditPublicState } from '../../encounters/solHeredit/snapshot';
+import { VERZIK_PHASE_THREE_ID, VERZIK_TORNADO_ID } from '../../encounters/verzik/constants';
+import { VERZIK_START_KEY, VerzikEncounter } from '../../encounters/verzik/VerzikEncounter';
 import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
 import { runSyntheticInput } from '../../input/inputProvenance';
 import { diffResumableState } from '../../replay/resumableState';
@@ -545,6 +547,117 @@ describe('useSimulationWiring grapple input lag', () => {
     expect(replayEngine.getDamageHistory()).toEqual(engine.getDamageHistory());
     expect(replayEngine.getState().encounter).toEqual(engine.getState().encounter);
     expect(replayEngine.getState().playerEquipment).toEqual(equipment);
+  });
+});
+
+describe('useSimulationWiring delayed NPC clicks across a practice jump', () => {
+  let nowMs: number;
+  let frames: Map<number, FrameRequestCallback>;
+  let params: WiringParams;
+  const mechanics = { ...DEFAULT_MECHANICS_CONFIG, infiniteHealth: true, [VERZIK_START_KEY]: 'phase-three' };
+
+  beforeEach(() => {
+    nowMs = 0;
+    frames = new Map();
+    let nextId = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.set(++nextId, callback);
+      return nextId;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      frames.delete(id);
+    });
+    params = createParams({
+      autoAdvance: true,
+      isFullyLoaded: true,
+      inputLagMs: 1000,
+      sceneState: { kind: 'encounter', encounterKind: 'verzik' },
+      activeMechanicsConfig: mechanics,
+    });
+  });
+
+  afterEach(() => params.audioEngine.dispose());
+
+  function advanceFrame(timeMs: number): void {
+    nowMs = timeMs;
+    const queued = [...frames.values()];
+    frames.clear();
+    act(() => {
+      for (const callback of queued) callback(timeMs);
+    });
+  }
+
+  /** The wiring with the viewport's click handling, so the click takes its real lagged path. */
+  function mount(armedSpell: string | null) {
+    const view = renderHook(() => {
+      const wiring = useSimulationWiring(params);
+      const viewport = useViewportInteraction({
+        autoAdvance: params.autoAdvance,
+        graphicsHeld: false,
+        engineRef: wiring.engineRef,
+        dispatchInput: wiring.dispatchInput,
+        onEnterEncounter: () => {},
+        onSelectLobbyEncounter: () => {},
+        replay: wiring.replay,
+        getReplayUiState: params.getReplayUiState,
+        sceneState: params.sceneState,
+        publishEngineState: wiring.publishEngineState,
+        setSimulationState: wiring.setSimulationState,
+        setTargetTile: wiring.setTargetTile,
+        simulationState: wiring.simulationState,
+        targetTileRef: wiring.targetTileRef,
+        armedSpell,
+        setArmedSpell: () => {},
+        previewTargetTile: wiring.previewTargetTile,
+      });
+      return { ...wiring, handleTileClick: viewport.handleTileClick };
+    });
+    const engine = new SimulationEngine({
+      encounter: new VerzikEncounter(),
+      enableIntro: false,
+      startPos: [32, 22],
+      combatSeed: 1,
+      mechanics,
+    });
+    act(() => view.result.current.setEngine(engine));
+    return { result: view.result, engine };
+  }
+
+  it.each([
+    { click: 'attack', armedSpell: null, jump: false },
+    { click: 'attack', armedSpell: null, jump: true },
+    { click: 'manual cast', armedSpell: 'Ice Barrage', jump: false },
+    { click: 'manual cast', armedSpell: 'Ice Barrage', jump: true },
+  ])('lands a delayed $click on the clicked boss only while no jump has replaced it (jump: $jump)', ({
+    armedSpell,
+    jump,
+  }) => {
+    const { result, engine } = mount(armedSpell);
+    advanceFrame(600);
+    advanceFrame(1200);
+    // Sent at 1300, it reaches the engine at 2300: the tick at 2400 applies it.
+    nowMs = 1300;
+    act(() => result.current.handleTileClick([32, 30], false, VERZIK_PHASE_THREE_ID));
+    // Not lagged: the jump runs on the tick at 1800, replacing the boss under the same id.
+    if (jump) {
+      nowMs = 1400;
+      act(() =>
+        expect(
+          result.current.handleExecuteEncounterCommand({ encounter: 'verzik', type: 'jump-to-phase', phase: 'enrage' }),
+        ).toBe(true),
+      );
+    }
+    for (let tick = 3; tick <= 6; tick++) advanceFrame(tick * 600);
+
+    // The Enrage jump's replacement boss arrives with its tornado.
+    expect(engine.getState().npcs.some(({ id }) => id === VERZIK_TORNADO_ID)).toBe(jump);
+    const aimed = result.current.replay
+      .exportReplayData()
+      .frames.flatMap((frame) => frame.actions)
+      .filter((action) => 'targetId' in action && action.targetId === VERZIK_PHASE_THREE_ID);
+    expect(aimed).toHaveLength(jump ? 0 : 1);
+    if (armedSpell === null) expect(engine.getAttackTarget()).toBe(jump ? null : VERZIK_PHASE_THREE_ID);
   });
 });
 

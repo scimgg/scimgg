@@ -578,7 +578,7 @@ export class NpcInstanceManager {
 
     this.typeRegistry.set(npcTypeId, typeData);
 
-    if (this.isPrimaryNpcType(npcTypeId)) {
+    if (this.isPrimaryNpcType(npcTypeId) && !this.primaryNpcRenderConfig?.snapshotOnly) {
       const instance: NpcRenderInstance = {
         actorId: PRIMARY_NPC_ACTOR_ID,
         npcTypeId,
@@ -707,7 +707,7 @@ export class NpcInstanceManager {
     }
 
     for (const [id] of this.instanceRegistry) {
-      if (id === PRIMARY_NPC_ACTOR_ID) continue;
+      if (id === PRIMARY_NPC_ACTOR_ID && !this.primaryNpcRenderConfig?.snapshotOnly) continue;
       if (!seenIds.has(id)) {
         this.instanceRegistry.delete(id);
         this.pendingAttackTriggersByActor.delete(id);

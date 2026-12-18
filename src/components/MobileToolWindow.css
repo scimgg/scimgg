@@ -296,11 +296,15 @@
   gap: 0;
   padding: 0;
   border: 0;
+}
+/* The control's colours and shadowless text, also for a phase list an encounter draws on its own
+   (Verzik's jumps). `:is()` takes its arguments' class specificity, the same as `.boss-health`. */
+.osm-tools__practice-content :is(.boss-health, .boss-health-phases) {
   --hud-label: var(--color-secondary);
   --hud-value: var(--color-text-body);
   --hud-dim: var(--color-secondary);
 }
-.osm-tools__practice-content .boss-health :is(span, button) {
+.osm-tools__practice-content :is(.boss-health, .boss-health-phases) :is(span, button) {
   text-shadow: none;
 }
 .osm-tools__practice-content .boss-health-head {
@@ -348,29 +352,31 @@
 .osm-tools__phases > .boss-health > :is(.boss-health-head, .boss-health-slider) {
   display: none;
 }
-.osm-tools__phases legend {
+/* Every Practice phase list, the boss's or an encounter's own jumps, is a full-width column under the
+   page title, which names it. `:where` keeps these below the list's own hover colours. */
+.osm-tools__practice-content :where(.boss-health-phases) legend {
   display: none;
 }
-.osm-tools__phases .boss-health-presets {
+.osm-tools__practice-content :where(.boss-health-phases) .boss-health-presets {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-.osm-tools__phases .boss-health-preset {
+.osm-tools__practice-content :where(.boss-health-phases) .boss-health-preset {
   min-height: 44px;
   flex-direction: row;
   justify-content: space-between;
   padding: 4px;
 }
-.osm-tools__phases .boss-health-preset-label {
+.osm-tools__practice-content :where(.boss-health-phases) .boss-health-preset-label {
   text-align: left;
   font-family: "RuneScape Plain 12", sans-serif;
   color: var(--color-text-body);
 }
-.osm-tools__phases .boss-health-preset-hp {
+.osm-tools__practice-content :where(.boss-health-phases) .boss-health-preset-hp {
   margin-top: 0;
 }
-.osm-tools__phases .boss-health-preset-hp::after {
+.osm-tools__practice-content :where(.boss-health-phases) .boss-health-preset-hp::after {
   content: " HP";
   color: var(--color-secondary);
 }

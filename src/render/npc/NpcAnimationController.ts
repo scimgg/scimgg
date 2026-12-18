@@ -271,10 +271,9 @@ export class NpcAnimationController {
       const frameIndex = this.sampleSkeletalFrame(clip, track.elapsedTicks, track.mode);
       return { seqId: clip.seqId, seqType: clip.seqType, currentFrameIndex: frameIndex };
     }
-    const frameId = this.sampleFrameId(clip, track.elapsedTicks, track.mode);
-    if (frameId === null) return null;
-    const idx = clip.frameIds.indexOf(frameId);
-    return { seqId: clip.seqId, seqType: clip.seqType, currentFrameIndex: idx >= 0 ? idx : 0 };
+    // The same pose can appear at different positions in a sequence with different frame sounds.
+    const frameIndex = this.sampleFrameIndex(clip, track.elapsedTicks, track.mode);
+    return frameIndex === null ? null : { seqId: clip.seqId, seqType: clip.seqType, currentFrameIndex: frameIndex };
   }
 
   private consumeSignalQueue(): void {
@@ -568,6 +567,11 @@ export class NpcAnimationController {
   }
 
   private sampleFrameId(clip: FrameClipRef, elapsedTicks: number, mode: AnimPlayMode): number | null {
+    const index = this.sampleFrameIndex(clip, elapsedTicks, mode);
+    return index === null ? null : clip.frameIds[index];
+  }
+
+  private sampleFrameIndex(clip: FrameClipRef, elapsedTicks: number, mode: AnimPlayMode): number | null {
     if (clip.frameIds.length === 0) {
       return null;
     }
@@ -584,11 +588,11 @@ export class NpcAnimationController {
     for (let i = 0; i < clip.frameIds.length; i++) {
       accumulated += this.getFrameLengthTicks(clip, i);
       if (localTick < accumulated) {
-        return clip.frameIds[i];
+        return i;
       }
     }
 
-    return clip.frameIds[clip.frameIds.length - 1];
+    return clip.frameIds.length - 1;
   }
 
   private baseModeFor(state: NpcAnimState): AnimPlayMode {

@@ -237,11 +237,18 @@ export function useViewportInteraction({
       }
       if (manualSpell) setArmedSpell(null);
       const retireTargetPreview = previewTargetTile(null);
+      const hostileTargetResets = engineRef.current.getHostileTargetResets();
 
       // Lag-buffer the whole click (run/walk override + target/attack) so it
       // reaches the engine together at the tick boundary after it "arrives".
       dispatch(() => {
         if (npcInteraction && !engineRef.current.acceptsEncounterInput(interaction)) {
+          retireTargetPreview();
+          return;
+        }
+        // A practice jump that replaced the fight while the attack or cast was in flight also forgot
+        // what it was aimed at; the id may now name the replacement, so the click is dropped.
+        if (!npcInteraction && engineRef.current.getHostileTargetResets() !== hostileTargetResets) {
           retireTargetPreview();
           return;
         }

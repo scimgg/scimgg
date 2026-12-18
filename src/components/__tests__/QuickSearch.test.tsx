@@ -32,9 +32,15 @@ vi.mock('../settingsReveal', () => ({
 // A fixture kind the catalog treats as unlisted, so the search's filter stays covered whatever ships
 // unlisted today. Every other kind keeps the real answer.
 const UNLISTED_KIND = vi.hoisted(() => 'unlisted_fixture');
+// Real kinds a test needs unlisted whatever the catalog says today; cleared after each test.
+const FORCED_UNLISTED = vi.hoisted(() => new Set<string>());
 vi.mock('../../encounters/catalog', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../encounters/catalog')>();
-  return { ...actual, isEncounterListed: (kind: string) => kind !== UNLISTED_KIND && actual.isEncounterListed(kind) };
+  return {
+    ...actual,
+    isEncounterListed: (kind: string) =>
+      kind !== UNLISTED_KIND && !FORCED_UNLISTED.has(kind) && actual.isEncounterListed(kind),
+  };
 });
 
 // The real encounters' picker data, so the words the quick search indexes are the shipped ones.
@@ -237,6 +243,7 @@ describe('QuickSearch', () => {
   afterEach(() => {
     vi.mocked(getRevealAvailability).mockReset();
     vi.mocked(revealSetting).mockReset();
+    FORCED_UNLISTED.clear();
   });
 
   it('renders nothing while closed', () => {
@@ -332,6 +339,29 @@ describe('QuickSearch', () => {
     fireEvent.click(row);
     expect(revealSetting).not.toHaveBeenCalled();
     expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it('leaves out the rows of a plugin whose encounters are all unlisted, except inside one of them', () => {
+    FORCED_UNLISTED.add('verzik');
+    const trackerRows = () =>
+      [...document.querySelectorAll('[role="option"] .drawer-search-result__title')].filter(
+        (el) => el.textContent === 'ToB Mistake Tracker',
+      );
+    // Outside Verzik the Plugins drawer has no row for it (data/encounterPlugins.ts).
+    vi.mocked(getRevealAvailability).mockImplementation((id: string) =>
+      id.startsWith('plugins.tobMistakes') ? { ok: false, reason: 'Not available right now.' } : { ok: true },
+    );
+    const { unmount } = renderSearch();
+    type('mistake tracker');
+    expect(trackerRows()).toEqual([]);
+    expect(screen.queryByText('Available at Verzik Vitur.')).toBeNull();
+    unmount();
+
+    // Inside it, the row is there to open.
+    vi.mocked(getRevealAvailability).mockReturnValue({ ok: true });
+    renderSearch();
+    type('mistake tracker');
+    expect(trackerRows()).toHaveLength(1);
   });
 
   it("lists the Audio page with the replay's reason while a replay holds the game panel", () => {

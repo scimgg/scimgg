@@ -726,6 +726,23 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     keywords: ['pathfinder colour', 'pathfinder color', 'marker colour', 'marker color'],
   }),
 
+  plugin('tobMistakes', 'ToB Mistake Tracker', {
+    availability: 'At Verzik Vitur',
+    whenUnavailable: { reason: 'Available at Verzik Vitur.' },
+    keywords: [
+      'verzik',
+      'theatre of blood',
+      'tob mistake tracker',
+      'tob mistakes',
+      'bounce',
+      'urnbomb',
+      'cabbages',
+      'tank',
+      'webs',
+      'tornado',
+      'was i lucky',
+    ],
+  }),
   plugin('tzhaarHpTracker', 'TzHaar HP Tracker', {
     ...IN_INFERNO_OR_COLOSSEUM,
     keywords: [

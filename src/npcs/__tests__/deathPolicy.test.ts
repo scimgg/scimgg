@@ -13,6 +13,7 @@ import { createJad } from '../inferno/jad';
 import { createJadHealer } from '../inferno/jadHealer';
 import { createMager, createRanger } from '../inferno/setMonsters';
 import { createZuk } from '../inferno/zuk';
+import { createVerzikNylocas } from '../verzik/nylocas';
 import { createVoidFlareActor } from '../yama/voidFlare';
 import { createYamaActor } from '../yama/yama';
 
@@ -69,6 +70,13 @@ const ACTORS: Readonly<Record<string, () => NpcActor>> = {
   Bees: () => createBeeSwarms({ tiles: drawBeeSpawnTiles(1, () => 0), tick: 0, idPrefix: 'bees' })[0]!,
   'healing totem': () =>
     createHealingTotem({ id: 'totem', position: [10, 10], target: { id: 'sol' }, healAmount: 1, tick: 0 }),
+  'Verzik Nylocas': () =>
+    createVerzikNylocas({
+      id: 'nylo',
+      variant: { npcTypeId: 8381, name: 'Nylocas Ischyros' },
+      position: [10, 10],
+      tick: 0,
+    }),
 };
 
 describe('production NPC death policies', () => {
@@ -94,6 +102,7 @@ describe('production NPC death policies', () => {
       Solarflare: 'immediate',
       Bees: 'queued',
       'healing totem': 'immediate',
+      'Verzik Nylocas': 'queued',
     });
   });
 });

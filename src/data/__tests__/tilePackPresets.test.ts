@@ -123,6 +123,20 @@ describe('Leviathan tile pack', () => {
   });
 });
 
+describe('Verzik tile-marker preset', () => {
+  it('preserves the original region and alpha byte when exporting the supplied pack', () => {
+    const preset = getPresetsForEncounter('verzik').find(({ id }) => id === 'verzik_tiles');
+    expect(preset).toBeDefined();
+    expect(preset?.defaultActive).toBeFalsy();
+
+    const exported = exportRuneLiteMarkers(preset?.markers ?? [], 'verzik');
+    expect(exported).not.toBeNull();
+    const points: RuneLiteGroundMarkerPoint[] = JSON.parse(exported ?? '[]');
+    expect(points).toHaveLength(38);
+    for (const point of points) expect(point).toMatchObject({ regionId: 12611, z: 0, color: '#83686868' });
+  });
+});
+
 describe('Colosseum tile-marker preset', () => {
   function colosseumPack() {
     const preset = getPresetsForEncounter('sol_heredit').find((candidate) => candidate.id === 'sol_heredit_colosseum');

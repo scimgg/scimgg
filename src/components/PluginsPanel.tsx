@@ -356,6 +356,8 @@ interface PluginsPanelProps {
   entityHider: EntityHiderOptions;
   onEntityHiderOptionToggle: (option: keyof EntityHiderOptions) => void;
   tzhaarHpTrackerEnabled: boolean;
+  tobMistakesEnabled: boolean;
+  onTobMistakesToggle: () => void;
   onTzhaarHpTrackerToggle: () => void;
   tzhaarHpTracker: TzhaarHpTrackerOptions;
   onTzhaarHpTrackerChange: (options: TzhaarHpTrackerOptions) => void;
@@ -1096,6 +1098,8 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   entityHider,
   onEntityHiderOptionToggle,
   tzhaarHpTrackerEnabled,
+  tobMistakesEnabled,
+  onTobMistakesToggle,
   onTzhaarHpTrackerToggle,
   tzhaarHpTracker,
   onTzhaarHpTrackerChange,
@@ -1160,13 +1164,15 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   const showSetTimer = !!setTimer && isEncounterPluginShown('setTimer', encounterKind);
   const showLeviathanAdditions = isEncounterPluginShown('leviathanAdditions', encounterKind);
   const showVardorvisAdditions = isEncounterPluginShown('vardorvisAdditions', encounterKind);
+  const showTobMistakes = isEncounterPluginShown('tobMistakes', encounterKind);
   const hasEncounterPlugins =
     showHpTracker ||
     showInfernoAdditions ||
     showColosseumAdditions ||
     showSetTimer ||
     showLeviathanAdditions ||
-    showVardorvisAdditions;
+    showVardorvisAdditions ||
+    showTobMistakes;
   const encounterSectionName = hasEncounterPlugins ? encounterPluginSectionName(encounterKind) : null;
   // A pick made before the layout changed would otherwise sit armed behind the disabled slots and
   // complete a swap on the first click after switching back.
@@ -1303,6 +1309,18 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
               >
                 <LeviathanAdditionsSettings options={leviathanAdditions} onChange={onLeviathanAdditionsChange} />
               </PluginRow>
+            )}
+
+            {showTobMistakes && (
+              <PluginRow
+                label="ToB Mistake Tracker"
+                pluginKey="tobMistakes"
+                scope={ENCOUNTER_PLUGINS.tobMistakes.label}
+                isOn={tobMistakesEnabled}
+                onToggle={onTobMistakesToggle}
+                expanded={expandedPlugins.tobMistakes}
+                onToggleExpand={() => toggleExpand('tobMistakes')}
+              />
             )}
 
             {showHpTracker && (

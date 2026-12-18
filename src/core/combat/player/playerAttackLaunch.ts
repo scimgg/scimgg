@@ -109,6 +109,9 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
   const targetHpAtLaunch = input.target.vitals.hp;
   const equipmentHitEffects = captureEquipmentHitEffects(input.player.equipment, input.formulaStyle);
   const accuracySucceeded = !forcedMiss && firstHit.accurate;
+  // The primary hit's rolled effects, kept for the launch notification: resolveAttack rolls them
+  // before onAttackStarted runs.
+  let firstHitPostHitEffects: readonly SpecialAttackEffect[] | undefined;
   const playerAttackBridge = {
     events: input.deps.tickEvents,
     infiniteHealth: input.deps.infiniteHealth,
@@ -117,26 +120,29 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
     specDamageMultiplier: input.specialAttackDamageMultiplier,
     resolveTargetHitDamage: input.deps.resolveTargetHitDamage,
     getAttackSpeed: () => input.finalSpeed,
-    resolveAttack: (): Partial<AttackResolution> => ({
-      style: firstHit.style,
-      attackKind: firstHit.attackKind,
-      rolledDamage: firstHit.damage,
-      maxDamage: firstHit.maxDamage,
-      accuracySucceeded,
-      impactDelayTicks: firstHit.impactDelayTicks,
-      spellId: input.spellId,
-      usingSpecialAttack: input.isSpecialAttack,
-      onKillEffect,
-      postHitEffects: rollPostHitEffects(),
-      equipmentHitEffects,
-      weaponId: input.player.equipment.weapon,
-      ammoId: input.resources.kind === 'ammo' ? input.resources.ammoId : undefined,
-      ammoSource: input.resources.source,
-      expectedHit: input.expectedHit,
-      sourceSelfDamageRatio: accuracySucceeded ? firstHit.procSelfDamageRatio : undefined,
-      ...(input.ricochets === undefined ? {} : { ricochets: input.ricochets }),
-      ...(input.weaponMotion === undefined ? {} : { weaponMotion: input.weaponMotion }),
-    }),
+    resolveAttack: (): Partial<AttackResolution> => {
+      firstHitPostHitEffects = rollPostHitEffects();
+      return {
+        style: firstHit.style,
+        attackKind: firstHit.attackKind,
+        rolledDamage: firstHit.damage,
+        maxDamage: firstHit.maxDamage,
+        accuracySucceeded,
+        impactDelayTicks: firstHit.impactDelayTicks,
+        spellId: input.spellId,
+        usingSpecialAttack: input.isSpecialAttack,
+        onKillEffect,
+        postHitEffects: firstHitPostHitEffects,
+        equipmentHitEffects,
+        weaponId: input.player.equipment.weapon,
+        ammoId: input.resources.kind === 'ammo' ? input.resources.ammoId : undefined,
+        ammoSource: input.resources.source,
+        expectedHit: input.expectedHit,
+        sourceSelfDamageRatio: accuracySucceeded ? firstHit.procSelfDamageRatio : undefined,
+        ...(input.ricochets === undefined ? {} : { ricochets: input.ricochets }),
+        ...(input.weaponMotion === undefined ? {} : { weaponMotion: input.weaponMotion }),
+      };
+    },
     onDamageApplied: (info: DamageAppliedInfo): void => input.deps.onDamageApplied(info),
     onAttackStarted: (): void => {
       // Healing resolves HERE, on the fire tick, not on the hitsplat — see {@link LaunchHeal}. For
@@ -200,6 +206,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
               })),
             }),
         ...(input.spellId === undefined ? {} : { spellId: input.spellId }),
+        ...(firstHitPostHitEffects?.some(({ effect }) => effect === 'poison') ? { carriesPoison: true as const } : {}),
       });
     },
   };

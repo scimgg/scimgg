@@ -43,11 +43,14 @@ export function appliesOnAccurateHit(effect: SpecialAttackEffect): boolean {
 
 /** Whether an effect lowers the target's combat stats (a stat-drain special or spell). */
 export function isStatDrainEffect(effect: SpecialAttackEffect): boolean {
+  return lowersDefence(effect) || effect.effect === 'drain_magic' || effect.effect === 'drain_attack';
+}
+
+/** Whether a stat-drain effect lowers the target's Defence (`isStatDrainEffect`). */
+export function lowersDefence(effect: SpecialAttackEffect): boolean {
   return (
     effect.effect === 'drain_defence' ||
     effect.effect === 'drain_defence_by_magic' ||
-    effect.effect === 'drain_magic' ||
-    effect.effect === 'drain_attack' ||
     effect.effect === 'weaken' ||
     effect.effect === 'condemn'
   );

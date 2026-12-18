@@ -169,10 +169,13 @@ sequence's height offset. `floorDepthBias.cache.test.ts` pins every case below o
 | Inferno/Zuk mager 7699/7703 | Glow at the feet (5.6), 1–4 under for a few attack frames, 14 under in death | Tie-break; the glow hides in those frames |
 | Inferno pillar collapse 7710 | Rubble at the feet (7.85), 0.8 at 1–2 under | Tie-break |
 | Nibbler 7691, meleer 7697, Yt-HurKot 7701/7705, Jal-MejJak 7708 | No floor face | None |
+| Verzik 8371–8375, tornado 8386, Nylocas 8381–8385 | Translucent shadow at the feet (0.75–23.5 tile²; Ischyros and Toxobolos also 2.1 one unit under) on floor tiles level at 0 | Tie-break |
+| Verzik's throne 8380, pillars 8377/8378 | Throne's opaque base at bridge height over unconfirmed floor; pillars have no floor face | None |
 | Sol's molten sand 50746, modifier pool 50743 | Level faces at +1 (static and every despawn frame), and at +2/+3; nothing faces up below the floor | Tie-break |
 | Acid pool 30032 (Olm, Duke) | Level face at +4 on flat floors; decoration faces tie at +4 and tops reach +9 (Olm) and +31 (Duke) | Tie-break |
 | Yama's glyph hint 56335/6/8/9 | Translucent faces at +4/+8 (sequence +3) over static glyph 56337's translucent +4; decorations reach +14 | Tie-break; opacity and lift kept |
 | Zulrah's cloud 11700 | Contoured volume, at least 7.5 over the terrain and above the decorations at every site | `sceneMesh`, none |
+| Verzik's web 32734 | One translucent face at +3 on a flat floor tiled with decorations level at 0 whose edges reach +3 | Tie-break |
 
 NPC surface overlays (the clickbox highlight and the debug clickbox overlay) lie on the model's own
 faces. They draw with the model's depth bias and each face's own bias, as the NPC does, plus the

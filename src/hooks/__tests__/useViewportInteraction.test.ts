@@ -53,6 +53,7 @@ function makeEngine(paused: boolean, events: GameEvent[] = []): SimulationEngine
     advanceTick: vi.fn(),
     canAdvance: vi.fn(() => true),
     didLastTickDiscardWalkTarget: vi.fn(() => false),
+    getHostileTargetResets: vi.fn(() => 0),
     getLastTickEvents: vi.fn(() => events),
     getState: vi.fn(() => state),
     isTutorialPaused: vi.fn(() => paused),

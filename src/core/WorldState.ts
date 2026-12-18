@@ -71,6 +71,8 @@ export interface PendingHit {
   /** See `AttackResolution.maxDamage`. */
   readonly maxDamage?: number;
   readonly damageCapAtCalculation?: number;
+  /** Sample the HP cap on the impact tick. */
+  readonly capAtImpact?: true;
   accuracySucceeded: boolean;
   /**
    * Groups multiple hits from the same multi-hit spec (e.g., dragon claws 4-hit) for presentation

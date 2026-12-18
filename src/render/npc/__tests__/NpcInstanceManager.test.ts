@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AudioEngine } from '../../../audio/AudioEngine';
 import { type ActorFrameState, FrameSoundTracker } from '../../../audio/FrameSoundTracker';
+import { VERZIK_RENDER_CONFIG } from '../../../encounters/verzik/renderConfig';
 import { CacheSystem } from '../../../rs/cache/CacheSystem';
 import { Bzip2 } from '../../../rs/compression/Bzip2';
 import { NpcType } from '../../../rs/config/npctype/NpcType';
@@ -2439,7 +2440,7 @@ describe('NpcInstanceManager depth-enabled transparent ordering', () => {
     return faces;
   }
 
-  async function synthetic(config: NpcTypeLoadConfig = {}, primary = false) {
+  async function synthetic(config: NpcTypeLoadConfig = {}, primary: boolean | 'snapshot' = false) {
     const model = new ModelData();
     model.verticesCount = model.usedVertexCount = 12;
     model.faceCount = 4;
@@ -2465,12 +2466,23 @@ describe('NpcInstanceManager depth-enabled transparent ordering', () => {
         basePosition: [0, 0],
         size: 1,
         deathSeqId: -1,
+        snapshotOnly: primary === 'snapshot',
       });
     }
     await manager.loadNpcType(999, loader, undefined, config);
     const type = manager['typeRegistry'].get(999)!;
     return { manager, model, type, source: modelDataToMesh(model, type.litColors!) };
   }
+
+  it('keeps a snapshot-only primary absent until its phase begins and removes it on a seek back', async () => {
+    const { manager } = await synthetic({}, 'snapshot');
+    expect(manager['instanceRegistry'].has(PRIMARY_NPC_ACTOR_ID)).toBe(false);
+    const boss = makeSnapshot({ id: PRIMARY_NPC_ACTOR_ID, npcTypeId: 999, position: [12, 14], size: 1 });
+    manager.syncInstances([boss]);
+    expect(manager['instanceRegistry'].has(PRIMARY_NPC_ACTOR_ID)).toBe(true);
+    manager.syncInstances([]);
+    expect(manager['instanceRegistry'].has(PRIMARY_NPC_ACTOR_ID)).toBe(false);
+  });
 
   it('draws overlapping translucent faces far-to-near despite conflicting priorities', async () => {
     const { manager, source } = await synthetic();
@@ -2770,6 +2782,55 @@ describe('NpcInstanceManager depth-enabled transparent ordering', () => {
         manager.updateAnimations(0, 1, []);
         expect(pose('after')).toMatchObject({ seqId: 7561, currentFrameIndex: lastFrame });
         expect(meanHeight('after')).toBeCloseTo(rubble);
+      },
+      REAL_CACHE_TEST_TIMEOUT_MS,
+    );
+
+    it.each([
+      { npcId: 8381, clipId: 'explode', seqId: 8006, removalDelay: 3 },
+      { npcId: 8382, clipId: 'explode', seqId: 8000, removalDelay: 3 },
+      { npcId: 8383, clipId: 'explode', seqId: 7992, removalDelay: 3 },
+      { npcId: 8384, clipId: 'poison', seqId: 8078, removalDelay: 2 },
+      { npcId: 8385, clipId: 'absorb', seqId: 8097, removalDelay: 2 },
+    ])(
+      'keeps Verzik Nylocas $npcId in its $clipId pose until removal in live play and replay',
+      async ({ npcId, clipId, seqId, removalDelay }) => {
+        const manager = new NpcInstanceManager();
+        const config = VERZIK_RENDER_CONFIG.preloadNpcTypes?.find(({ npcTypeId }) => npcTypeId === npcId);
+        expect(config).toBeDefined();
+        await manager.loadNpcType(npcId, loader, animation, config);
+        const spawnTick = 1;
+        const exitTick = 10;
+        const exitCycle = exitTick * 30;
+        const removalTick = exitTick + removalDelay;
+        const add = { ...makeSnapshot({ id: 'nylocas', npcTypeId: npcId, position: [10, 10], size: 2 }), spawnTick };
+        const pose = () =>
+          manager
+            .getInstanceFrameStates()
+            .find(({ actorId }) => actorId === add.id)
+            ?.animController?.getFrameState();
+        const lastFrame = animation.loadSeqType(seqId)!.frameIds.length - 1;
+
+        manager.syncInstances([add], 0, exitCycle, exitTick);
+        manager.updateAnimations(0, 1, [{ actorId: add.id, trigger: 'attack', clipId, tick: exitTick }]);
+        expect(pose()).toMatchObject({ seqId, currentFrameIndex: 0 });
+        for (let cycle = exitCycle + 1; cycle < removalTick * 30; cycle++) {
+          manager.updateAnimations(CLIENT_TICK_MS, 1, []);
+          expect(pose()?.seqId).toBe(seqId);
+        }
+        expect(pose()?.currentFrameIndex).toBe(lastFrame);
+        manager.syncInstances([], 0, removalTick * 30, removalTick);
+        expect(pose()).toBeUndefined();
+
+        const timeline = new ReplayDeferredPrimaryIndex<AnimClipRef>();
+        timeline.append(0, exitTick, [{ cycle: exitCycle, clipId }]);
+        const lastCycle = removalTick * 30 - 1;
+        manager.syncInstances([add], 0, lastCycle, removalTick - 1);
+        manager.restoreDeferredReplayAnimation(add.id, timeline, { cycle: lastCycle, throughFrameIndex: 0, spawnTick });
+        manager.updateAnimations(0, 1, []);
+        expect(pose()).toMatchObject({ seqId, currentFrameIndex: lastFrame });
+        manager.syncInstances([], 0, removalTick * 30, removalTick);
+        expect(pose()).toBeUndefined();
       },
       REAL_CACHE_TEST_TIMEOUT_MS,
     );

@@ -270,6 +270,11 @@ export interface NpcActor<State extends object = object> extends ActorBase {
   deathCause?: string;
   /** When death processing runs; stamped from the definition. Absent means `immediate`. See `npcDeath.ts`. */
   deathPolicy?: NpcDeathPolicy;
+  /**
+   * A queued death's animation floor after the last step, stamped from the definition. Absent means
+   * `DEATH_ANIMATION_AFTER_STEP_TICKS`. See `npcDeath.ts`.
+   */
+  deathAnimationAfterStepTicks?: number;
   /** This life's death, from the first transition to 0 HP until revival. Mutate through `npcDeath.ts`. */
   death?: NpcDeathRecord;
   /** Advanced by every scripted revival, so hits queued against an earlier life never land. Absent is 0. */

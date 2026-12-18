@@ -52,7 +52,7 @@ Licensed under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3
   [below](#spellsjson). [`docs/legal/data-provenance.md`](./docs/legal/data-provenance.md) records
   each file's fields and the changes made to them.
 - **`src/data/playerPresets.ts`**: the loadouts that follow the Wiki's Inferno, Fortis Colosseum,
-  Yama, Duke Sucellus, Vardorvis, The Leviathan, Zulrah, Great Olm and General Graardor strategy
+  Yama, Duke Sucellus, Vardorvis, The Leviathan, Zulrah, Great Olm, General Graardor and Theatre of Blood strategy
   guides, each citing its page. The Zulrah sets keep the Wiki's Inventory Setups slot for slot, with
   the substitutions listed beside them. The file's other presets are not Wiki-derived: the Inferno
   replicas copy community players' published setups, each cited by screenshot and date, and the
@@ -83,6 +83,15 @@ Licensed under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3
   table's drain effects and stat boosts, and its conflict groups) and the test fixture
   `src/types/__tests__/fixtures/wikiPrayerTable.ts` (the same prayer table, transcribed separately to
   check against), each citing its article.
+- **The Normal Mode combat stats** in `src/encounters/verzik/constants.ts` (her solo HP),
+  `src/encounters/verzik/PhaseTwoCombat.ts`, `src/encounters/verzik/phaseThree.ts` and
+  `src/npcs/verzik/actors.ts` come from the [Verzik Vitur](https://oldschool.runescape.wiki/w/Verzik_Vitur),
+  [Nylocas Athanatos](https://oldschool.runescape.wiki/w/Nylocas_Athanatos),
+  [Nylocas Matomenos](https://oldschool.runescape.wiki/w/Nylocas_Matomenos?oldid=15434131),
+  [Nylocas Ischyros](https://oldschool.runescape.wiki/w/Nylocas_Ischyros?oldid=15359977),
+  [Nylocas Toxobolos](https://oldschool.runescape.wiki/w/Nylocas_Toxobolos?oldid=15359978) and
+  [Nylocas Hagios](https://oldschool.runescape.wiki/w/Nylocas_Hagios?oldid=15372974) infoboxes, as detailed in the
+  [Verzik facts spec](./docs/encounters/verzik-facts-spec.md#normal-mode-combat-stats).
 
 Elsewhere, Wiki articles are cited as evidence beside the code that implements individual mechanics.
 The published bolt damage caps in the [Duke capture analysis](./docs/encounters/duke-capture-analysis.md#magic-bolt-damage-rolls)
@@ -122,6 +131,7 @@ notice to accompany copies. Each adapted file names its upstream in a comment.
 | [kotori-plugins](https://github.com/OreoCupcakes/kotori-plugins/tree/0e7c60f6dac45e6a68e673a45950c06c5891f393) `PlayerAttackAnimations.java` (Matsyir, Mazhar) | BSD-2-Clause (the file's own header) | The attack-animation names in the same generated file. |
 | [Compact Orbs](https://github.com/its-cue/compact-orbs/tree/fd3678bc9ef569b5912bb707cfe1c38e012f2f0c) (cue) | BSD-2-Clause; its files' headers: (c) 2025, cue; its `LICENSE`: (c) 2025, its-cue | `src/types/compactOrbs.ts` and `minimapOrbGeometry.ts`: the compact orb layouts' names and the column-major slot order. Pinned at the last upstream commit before our file was written. |
 | [Tile Packs](https://github.com/TrevorMDev/tile-packs/tree/3f3f87c7d7b96e20cec644294314d732fdb01b77) (TrevorMDev) | BSD-2-Clause, Copyright (c) 2022, TrevorMDev | `src/data/tilePackPresets.ts`: the "Yama No Fly" pack (id 66 in its `tilePacks.jsonc`), recolored, and the six "CoX Olm" Great Olm packs (ids 6, 33, 87, 88, 92 and 93) in their own colors. |
+| [ToB Mistake Tracker](https://github.com/QuestingPet/TobMistakeTracker/tree/8db1f59e1855bc96137e216521cf2ce7b5e29e28) (Questing Pet) | BSD-2-Clause, Copyright (c) 2021, Questing Pet | `src/encounters/verzik/mistakes.ts`: the six overhead messages, verbatim from its `TobMistake.java`. |
 | [RuneMarkers](https://github.com/jamiegyoung/runemarkers/tree/b6fb9d0b3aa5706662267c2bdf0b00d4113dd158) (Jamie Young) | MIT, Copyright (c) 2024 Jamie Young | `src/data/tilePackPresets.ts`: the Zuk Inferno pack, from its `entities/inferno.json`, recolored. RuneMarkers credits those tiles to the We Do Raids community's `!infernotiles` command, and the UNSAFE label to Brew Time. |
 | [bryc/code `PRNGs.md`](https://github.com/bryc/code/blob/88c1317ea6f9b25c153afa9c369c365fed11b482/jshash/PRNGs.md#mulberry32) (Tommy Ettinger's Mulberry32) | Public domain (`PRNGs.md`); the original C is CC0 1.0 | `src/core/rng.ts`: `mulberry32`, hand-vendored. Both dedications are reproduced in `licenses.txt`. |
 | [Simple Icons](https://github.com/simple-icons/simple-icons/tree/801eaab5b70f4933137069397ebbd2ce5f9ad56e) | CC0 1.0 | `src/components/launcher/launcherIcons.tsx`: the GitHub mark, reduced to a monochrome pixel grid for the community links. |

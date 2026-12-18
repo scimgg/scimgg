@@ -478,5 +478,23 @@ describe('Pathfinder', () => {
       );
       expect(last(route)).toEqual([14, 20]);
     });
+
+    it("keeps out of an encounter's path obstacle, for one listed tile or several", () => {
+      // Verzik's web footprint between the player and an object's face (playerPathObstacle).
+      const obstacle = { minX: 8, maxX: 12, minY: 15, maxY: 17 };
+      const outside = ([x, y]: Coordinate) => x < 8 || x > 12 || y < 15 || y > 17;
+      for (const face of [
+        [[10, 20]],
+        [
+          [10, 20],
+          [11, 20],
+        ],
+      ] as Coordinate[][]) {
+        const route = findPathToAnyTile([10, 12], face, obstacle);
+        expect(route.every(outside)).toBe(true);
+        expect(face).toContainEqual(last(route));
+        expect(findPathToAnyTile([10, 12], face).every(outside)).toBe(false);
+      }
+    });
   });
 });

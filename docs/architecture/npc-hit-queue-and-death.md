@@ -94,7 +94,8 @@ t104→t108, endtime 140).
 - A timer kill (burn; poison is a MODEL extrapolated from burn) creates pending death at K+1. It never
   reopens the completed hit pass, and a due queued hit that kills first prevents the timer pulse.
 - Presentation: `deathAnimationTick = max(processTick, lastStepTick + 3)` for queued NPCs killed by a hit or a
-  timer; a scripted death (`markNpcDead`) animates at its `processTick`, with no movement floor. Record
+  timer; a scripted death (`markNpcDead`) animates at its `processTick`, with no movement floor. A definition
+  observed with another floor stamps its own (`deathAnimationAfterStepTicks`). Record
   `lastStepTick` when the engine applies movement, including a pending-death NPC's final permitted step.
   The floor never grants extra turns. Through the production rule (`warbandCapture.test.ts`) all 89 warband
   deaths in the three wave captures fit, 13 of them promoted to K. A fixed `K + 1` delay fits 82; the seven
@@ -249,6 +250,7 @@ which would let autocast phantom, and predates Ancient Magicks.
 | Yt-HurKot, Jal-MejJak | queued | A dying healer never heals and a dying NPC is never healed, even on its permitted turn |
 | Void flare (player kill) | queued | Detonation and `destroyVoidFlare` are scripted deaths at nonzero HP, whose queued hits are discarded |
 | Bees | queued | Retained for their own respawn: the teleport home is scheduled from the death animation (sequence + 3, 21/21 kills) |
+| Verzik's combat Nylocas | queued | Two-tick step floor (`lastStepTick + 2`, G:t121–125 and eight Hard Mode unpromoted kills; promotion unverified for these adds); a kill never explodes, and Verzik removes it two ticks into its death clip (`removeNpcIfDue`) |
 | Sol, Yama, TzKal-Zuk, glyph, crystals, Solarflare, healing totems, lobby/test actors | immediate | Custom lifecycles |
 
 [`deathPolicy.test.ts`](../../src/npcs/__tests__/deathPolicy.test.ts) pins every row except the two

@@ -12,11 +12,11 @@ given. It is accepted with limitations (`WEAPON_VERIFICATION_LIMITATIONS` in
 skeleton outside Verzik Vitur's room in the Theatre of Blood, breaks her shield in the fight's first
 phase, and crumbles once the shield is destroyed;
 [/w/Special_attacks](https://oldschool.runescape.wiki/w/Special_attacks) (rev 15410960) says "This
-weapon only works in the Theatre of Blood". The repository has no Theatre of Blood encounter, so none
-of that is modeled: the Dawnbringer can be equipped in a loadout like any other weapon and works
-against any target. Verzik's own damage caps on other weapons
+weapon only works in the Theatre of Blood". None of that is simulated: the Verzik encounter starts at
+Phase 2, so the Dawnbringer can be equipped in a loadout like any other weapon and works against any
+target. Phase 1's damage caps on other weapons
 ([/w/Verzik_Vitur](https://oldschool.runescape.wiki/w/Verzik_Vitur), rev 15391510) are not modeled
-either.
+either; the [Verzik facts spec](../encounters/verzik-facts-spec.md#phase-1) records what Phase 1 would need.
 
 ## Combat
 

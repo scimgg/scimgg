@@ -64,6 +64,7 @@ export type NpcFormulaActor = {
   readonly offensive: NpcOffensiveBonuses;
   readonly defensive: NpcDefensiveBonuses;
   readonly maxHit?: number;
+  readonly magicDefenceUsesDefenceLevel?: boolean;
   /** The Defence level a drain cannot take the target below (`NpcActor.defenceDrainFloor`). */
   readonly defenceDrainFloor?: number;
 };

@@ -38,6 +38,7 @@ import {
   appliesOnAccurateHit,
   applySpecialAttackEffects,
   isStatDrainEffect,
+  lowersDefence,
 } from './player/specialAttacks/postHitEffects';
 import type { OnKillEffect, SpecialAttackEffect } from './player/specialAttacks/types';
 import { scalePlayerHitDamage } from './playerHitApplication';
@@ -127,8 +128,8 @@ export interface AttackResolution {
   prayerReduction?: PrayerReduction;
   spellId?: string;
   /**
-   * Overrides the damage/block splat, e.g. a burn pulse. Honored ONLY on the direct
-   * `applyResolvedHit` path that burn pulses take: `resolveAttack` rebuilds its resolution from
+   * Overrides the damage/block splat on direct `applyResolvedHit` calls, including burn pulses
+   * and immediate NPC impacts. `resolveAttack` rebuilds its resolution from
    * the bridge result without copying this, and `PendingHit` has no field to carry it, so setting
    * it on an ordinary or delayed attack silently renders as a plain damage splat.
    */
@@ -162,7 +163,8 @@ export interface AttackResolution {
    * `src/npcs/yama/wretchedStrength.ts` for why the capture requires that.
    */
   damageBonusPercent?: number;
-  damageCap?: 'target-hp' | 'none';
+  /** `impact-hp` samples at landing, before any self-damage stall that triggered Redemption that tick. */
+  damageCap?: 'target-hp' | 'none' | 'impact-hp';
   /** Presentation only: the hops a ricocheting shot flies. Their hits are separate requests. */
   ricochets?: readonly RicochetFlight[];
   /** Presentation only: which of the weapon's swings this is (`WeaponMotion`). */
@@ -249,7 +251,13 @@ export interface NpcHitPrayerCheck {
 }
 
 export type TargetHitResolution =
-  | { readonly kind: 'damage'; readonly damage: number; readonly blockStatDrains?: boolean }
+  | {
+      readonly kind: 'damage';
+      readonly damage: number;
+      readonly blockStatDrains?: boolean;
+      /** The game message when `blockStatDrains` drops an effect that would have lowered the target's Defence. */
+      readonly defenceDrainBlockedMessage?: string;
+    }
   | { readonly kind: 'heal'; readonly amount: number };
 
 export interface CombatBridge {
@@ -259,6 +267,7 @@ export interface CombatBridge {
   incomingDamageMultiplier?: number;
   outgoingDamageMultiplier?: number;
   specDamageMultiplier?: number;
+  redemptionDamageCap?: number;
   /** The encounter's `EncounterEngineRules.resolveTargetHitDamage`, bound to its context. */
   resolveTargetHitDamage?(hit: TargetHitParams): TargetHitResolution;
   /** The encounter's `EncounterEngineRules.resolveCreditedTargetHits`. */
@@ -573,7 +582,11 @@ export class CombatSystem {
   ): boolean {
     const { attacker, target } = request;
     const npcPlayerHit = attacker.kind === 'npc' && target.kind === 'player';
-    const damageCapAtCalculation = npcPlayerHit && request.attack.damageCap !== 'none' ? target.vitals.hp : undefined;
+    const damageCapAtCalculation =
+      npcPlayerHit && (request.attack.damageCap === undefined || request.attack.damageCap === 'target-hp')
+        ? target.vitals.hp
+        : undefined;
+    const capAtImpact = npcPlayerHit && request.attack.damageCap === 'impact-hp';
     let attack = request.attack;
     if (npcPlayerHit) {
       const roll = this.normalizeNonNegativeInt(resolveDamage(attack.rolledDamage, this.random));
@@ -675,6 +688,7 @@ export class CombatSystem {
         rolledDamage: attack.accuracySucceeded ? damageRoll : 0,
         ...(attack.maxDamage === undefined ? {} : { maxDamage: attack.maxDamage }),
         damageCapAtCalculation,
+        ...(capAtImpact ? { capAtImpact: true } : {}),
         accuracySucceeded: attack.accuracySucceeded,
         damageBonusPercent: attack.damageBonusPercent,
         prayerCheckAt: attack.prayerCheckAt ?? DEFAULT_PRAYER_CHECK_TIMING,
@@ -711,7 +725,15 @@ export class CombatSystem {
       this.isDyingNpcSwingAtPlayer(attacker, target)
     )
       return true;
-    this.applyResolvedHit(world, attacker, target, attack, damageBridge, undefined, damageCapAtCalculation);
+    this.applyResolvedHit(
+      world,
+      attacker,
+      target,
+      attack,
+      damageBridge,
+      undefined,
+      capAtImpact ? (bridge.redemptionDamageCap ?? target.vitals.hp) : damageCapAtCalculation,
+    );
     return true;
   }
 
@@ -891,7 +913,7 @@ export class CombatSystem {
         // impact-time values in place, so all three are always written.
         { ...bridge, ...(pendingHit.launchDamageMultipliers ?? IDENTITY_DAMAGE_MULTIPLIERS) },
         pendingHit.judgedProtectionPrayer,
-        pendingHit.damageCapAtCalculation,
+        pendingHit.capAtImpact ? (bridge.redemptionDamageCap ?? target.vitals.hp) : pendingHit.damageCapAtCalculation,
         'standard',
         runtime.sourceLife,
         pendingHit.launchTick,
@@ -1237,6 +1259,7 @@ export class CombatSystem {
       rolledDamage === scaleRoll(attack.maxDamage);
 
     let blockStatDrains = false;
+    let defenceDrainBlockedMessage: string | undefined;
     // A thrall's hit, credited to the player: the encounter's target-hit rule sees it only if it asks to.
     const thrallHit =
       !this.isPlayerActor(source) && isPlayerCredited({ sourceId: source.id, creditedToId: attack.creditedToId });
@@ -1261,6 +1284,7 @@ export class CombatSystem {
       }
       baseDamage = this.normalizeNonNegativeInt(targetHit.damage);
       blockStatDrains = targetHit.blockStatDrains === true;
+      defenceDrainBlockedMessage = blockStatDrains ? targetHit.defenceDrainBlockedMessage : undefined;
       // A hit its target changed shows no max-hit splat: no capture has one on a changed hit. Leviathan
       // doubles magic at the wound and in the pathfinder's area, and none of its packet logs' 43s is on
       // a magic hit; its 43s are all ranged, which the wound passes through unchanged
@@ -1335,6 +1359,10 @@ export class CombatSystem {
             ? attack.postHitEffects.filter(appliesOnAccurateHit)
             : [];
       const eligible = blockStatDrains ? landed.filter((effect) => !isStatDrainEffect(effect)) : landed;
+      // Only a reduction the hit would really have made: one that landed, not a blocked target's every special.
+      if (defenceDrainBlockedMessage !== undefined && landed.some(lowersDefence)) {
+        bridge.events.emit({ type: 'game_message', kind: 'game', segments: [{ text: defenceDrainBlockedMessage }] });
+      }
       if (eligible.length > 0) {
         applySpecialAttackEffects(source, target, damageApplied.effectiveDamage, eligible, world.tick);
       }

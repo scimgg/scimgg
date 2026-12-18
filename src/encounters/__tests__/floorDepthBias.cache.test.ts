@@ -34,6 +34,10 @@ import { INFERNO_RENDER_CONFIG } from '../inferno/renderConfig';
 import { SOL_ARENA, SOL_MAP_SQUARE } from '../solHeredit/constants';
 import { SOL_HEREDIT_RENDER_CONFIG } from '../solHeredit/renderConfig';
 import { MOLTEN_SAND_DESPAWN_SEQ_ID } from '../solHeredit/SolHereditSceneObjectController';
+import { VERZIK_ROOM } from '../verzik/arena';
+import { VERZIK_MAP_SQUARE } from '../verzik/constants';
+import { VERZIK_RENDER_CONFIG } from '../verzik/renderConfig';
+import { VERZIK_WEB_LOC_ID } from '../verzik/sceneObjects';
 import { YAMA_OPENER_COLOUR_GLYPH_TILES, YAMA_OTHER_COLOUR_GLYPH_TILES } from '../yamaP3/YamaSceneObjectController';
 import { ZUK_MAP_SQUARE } from '../zuk/constants';
 import { INFERNO_FLOOR_FACE_DEPTH_BIAS } from '../zuk/renderConfig';
@@ -70,11 +74,26 @@ const NPC_FLOOR_FACES: Record<number, { atFeet: number; deepest: number }> = {
   7708: { atFeet: 0, deepest: 0 }, // Jal-MejJak
   7710: { atFeet: 7.854, deepest: 2 }, // the pillar's collapse
   [SOL_NPC_ID]: { atFeet: 1.706, deepest: 0 },
+  // Verzik's forms and her Nylocas: translucent shadows. The throne (8380, at bridge height) is left out.
+  8371: { atFeet: 1.527, deepest: 0 }, // leaving the throne
+  8372: { atFeet: 11.004, deepest: 0 }, // P2
+  8373: { atFeet: 21.098, deepest: 0 }, // P2 to P3
+  8374: { atFeet: 23.506, deepest: 0 }, // P3
+  8375: { atFeet: 1.466, deepest: 0 }, // death form
+  8377: { atFeet: 0, deepest: 0 }, // falling pillar
+  8378: { atFeet: 0, deepest: 0 }, // pillar rubble
+  8381: { atFeet: 2.897, deepest: 1 }, // Ischyros
+  8382: { atFeet: 1.387, deepest: 1 }, // Toxobolos
+  8383: { atFeet: 0.982, deepest: 0 }, // Hagios
+  8384: { atFeet: 3.687, deepest: 0 }, // Athanatos
+  8385: { atFeet: 2.373, deepest: 0 }, // Matomenos
+  8386: { atFeet: 0.746, deepest: 0 }, // tornado
 };
 
 const npcConfigs = (): EncounterNpcTypeRenderConfig[] => [
   ...(INFERNO_RENDER_CONFIG.preloadNpcTypes ?? []).filter(({ npcTypeId }) => npcTypeId in NPC_FLOOR_FACES),
   ...(SOL_HEREDIT_RENDER_CONFIG.preloadNpcTypes ?? []).filter(({ npcTypeId }) => npcTypeId === SOL_NPC_ID),
+  ...(VERZIK_RENDER_CONFIG.preloadNpcTypes ?? []).filter(({ npcTypeId }) => npcTypeId in NPC_FLOOR_FACES),
 ];
 
 describe('NPC floor depth bias', () => {
@@ -385,6 +404,25 @@ describe.skipIf(skipWithoutRealCache('pinned'))('floor depth bias on the pinned 
           // Translucent, so it writes no depth the hint could tie with.
           expect([staticGlyph.highestOpaque, ...levelHeights(staticGlyph)]).toEqual([Number.NEGATIVE_INFINITY, 4]);
         }
+      },
+      REAL_CACHE_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      "Verzik's web lies 3 units over the flat floor, as high as the room's floor tiles reach",
+      async () => {
+        const { faces, flat, decorationFaces } = await arena([{ ...VERZIK_MAP_SQUARE, dx: 0, dy: 0 }]);
+        expect(flat(VERZIK_ROOM)).toBe(true);
+        for (let rotation = 0; rotation < 4; rotation++) {
+          const web = faces(VERZIK_WEB_LOC_ID, LocModelType.NORMAL, rotation, [32, 20]);
+          // One translucent face, so it writes no depth.
+          expect([web.lowest, web.highestOpaque, ...levelHeights(web)]).toEqual([3, Number.NEGATIVE_INFINITY, 3]);
+        }
+        // Floor decorations tile the room: level with the floor, their raised edges reaching the web.
+        const floor = decorationFaces(VERZIK_ROOM);
+        expect(floor.length).toBeGreaterThan(500);
+        expect(Math.min(...floor.map(({ lowest }) => lowest))).toBeCloseTo(0, 6);
+        expect(Math.max(...floor.map(({ highestOpaque }) => highestOpaque))).toBe(3);
       },
       REAL_CACHE_TEST_TIMEOUT_MS,
     );

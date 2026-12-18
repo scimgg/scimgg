@@ -20,6 +20,7 @@ import { leviathanAudioRules } from '../audio/leviathanAudioRules';
 import { olmAudioRules } from '../audio/olmAudioRules';
 import { solHereditAudioRules } from '../audio/solHereditAudioRules';
 import { vardorvisAudioRules } from '../audio/vardorvisAudioRules';
+import { verzikAudioRules } from '../audio/verzikAudioRules';
 import { yamaAudioRules } from '../audio/yamaAudioRules';
 import { zukAudioRules } from '../audio/zukAudioRules';
 import { type EncounterSnapshot, isGreatOlmSnapshot } from '../core/encounters/snapshot';
@@ -42,6 +43,7 @@ import { createLobbySceneBuilder } from '../render/scene/lobbySceneBuilder';
 import { createOlmSceneBuilder } from '../render/scene/olmSceneBuilder';
 import type { SceneBuilderFactory } from '../render/scene/sceneBuilderFactory';
 import { createSolHereditSceneBuilder } from '../render/scene/solHereditSceneBuilder';
+import { createVerzikSceneBuilder } from '../render/scene/verzikSceneBuilder';
 import { createYamaSceneBuilder } from '../render/scene/yamaSceneBuilder';
 import { createZukSceneBuilder } from '../render/scene/zukSceneBuilder';
 import type { WidgetModelSource } from '../render/widgetModel/widgetModelPoser';
@@ -63,6 +65,7 @@ import { COLOSSEUM_START_WAVE_KEY } from './solHeredit/controls';
 import { vardorvisNpcHighlights } from './vardorvis/axeTrueTiles';
 import { StrangleOverlay } from './vardorvis/StrangleOverlay';
 import { strangleBlocksGameView } from './vardorvis/strangleInterface';
+import { VERZIK_PHASE_THREE_NPC_ID, VERZIK_PHASE_THREE_SEQS } from './verzik/constants';
 
 /** Orbit camera the scene opens on. Omit to accept the default south-facing view. */
 export interface EncounterCameraConfig {
@@ -226,6 +229,9 @@ const COLOSSEUM_WAVES_CAMERA: EncounterCameraConfig = { yaw: 270, pitch: INFERNO
 
 /** The view an encounter opens on when it declares no camera of its own. */
 export const FALLBACK_ENCOUNTER_CAMERA: EncounterCameraConfig = { yaw: 180, pitch: DEFAULT_ORBIT_PITCH };
+
+/** Verzik's room view, for every start that opens in the fight. */
+const VERZIK_FIGHT_CAMERA: EncounterCameraConfig = { yaw: 0, pitch: -54, zoom: 235 };
 
 /**
  * Event audio dispatches through the displayed encounter's rules, then the engine's own core rules
@@ -487,6 +493,30 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
         // Orbit past the statue's leftward gaze to face the title. Keep the horns in frame
         // through the idle, with the claws and crystal surround just above the bottom fade.
         framing: { yaw: -62, pitch: -16, focusHeight: 0.57, span: 1.06 },
+      },
+    },
+  },
+  {
+    kind: 'verzik',
+    sceneBuilder: createVerzikSceneBuilder,
+    // The throne view for the Phase 2 entry, which is also what an unset or unknown start runs as
+    // (`readVerzikStart`); the room view for every start that opens in the fight.
+    defaultCamera: { yaw: 0, pitch: -38, zoom: 160 },
+    setupCameras: (['phase-three', 'webs', 'enrage', 'phase-two-combat'] as const).map((verzikStart) => ({
+      mechanics: { verzikStart },
+      camera: VERZIK_FIGHT_CAMERA,
+    })),
+    audioRules: verzikAudioRules,
+    presentation: {
+      title: 'Verzik Vitur',
+      tagline: 'Theatre of Blood · Normal Mode',
+      setupContext: 'Verzik Vitur',
+      entryName: 'Verzik Vitur',
+      blurb: 'Start at Phase 2, Phase 3, webs or enrage.',
+      portrait: {
+        npcTypeId: VERZIK_PHASE_THREE_NPC_ID,
+        idleSeqId: VERZIK_PHASE_THREE_SEQS.idle,
+        framing: { yaw: -30, pitch: -12, focusHeight: 0.63, span: 0.65 },
       },
     },
   },

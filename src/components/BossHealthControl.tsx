@@ -88,19 +88,30 @@ export const BossHealthControl: React.FC<BossHealthControlProps> = ({
         }
       />
 
-      {hasPresets && (
-        <fieldset className="boss-health-phases">
-          <legend className="boss-health-name">Jump to phase</legend>
-          <div className="boss-health-presets">
-            {presets.map((preset) => (
-              <PresetButton key={preset.label} preset={preset} bossName={name} onApply={() => applyPreset(preset)} />
-            ))}
-          </div>
-        </fieldset>
-      )}
+      {hasPresets && <PhasePresetList presets={presets} bossName={name} onApply={applyPreset} />}
     </div>
   );
 };
+
+/**
+ * Practice's "Jump to phase" list: one button per preset. The boss health control applies a preset as
+ * its HP; an encounter's own setup (Verzik's phase jumps) runs its command. Mobile lays it out as a
+ * full-width list (MobileToolWindow.css).
+ */
+export const PhasePresetList: React.FC<{
+  presets: readonly BossHpPreset[];
+  bossName: string;
+  onApply: (preset: BossHpPreset, index: number) => void;
+}> = ({ presets, bossName, onApply }) => (
+  <fieldset className="boss-health-phases">
+    <legend className="boss-health-name">Jump to phase</legend>
+    <div className="boss-health-presets">
+      {presets.map((preset, index) => (
+        <PresetButton key={preset.label} preset={preset} bossName={bossName} onApply={() => onApply(preset, index)} />
+      ))}
+    </div>
+  </fieldset>
+);
 
 /**
  * One phase button. Its hint, when the encounter gives one, is a hover card under it. A preset named by

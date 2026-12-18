@@ -143,6 +143,44 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     // Version 1 plays back only.
     replayVersion: 2,
   },
+  // 2: an already-bound web can snap during the Phase 3 death sequence.
+  // 3: Phase 3 retains projectile style preference and uses a lower melee chance before enrage.
+  // 4: Phase 2 urnbomb flight uses the full distance to the mark.
+  // 5: Phase 3 holds the player's queued attack during Verzik's walk into webs.
+  // 6: Attacks clicked during the Phase 3 web walk drop until the spin starts.
+  // 7: Phase 3 yellows block new attacks until the blast lands.
+  // 8: Phase 2 stomps knock a player off Verzik's exact center tile.
+  // 9: Phase 2 snapshots project the attack timer, including the interval before repeat Reds.
+  // 10: Phase jumps clear movement binds from the previous phase.
+  // 11: A fresh Enrage setup anchors the tornado to the encounter's default player tile.
+  // 12: The Enrage opening tornado has a fixed tile; Nylocas close to melee contact at the room's edges;
+  //     a defeat from before a phase jump is ignored; thrall hits follow Verzik's target rules;
+  //     Athanatos is poisoned by any accurate hit of an attack and regenerates only on its own cycle.
+  // 13: A common Nylocas killed directly never explodes: its death clip starts at max(death processing,
+  //     last step + 2) and it is removed two ticks into the clip. An ordinary kill keeps its kill-tick
+  //     step; an overkill promoted by the hit queue loses it. Phase 3 has no melee option for a turn
+  //     that started with the player underneath, even when her step leaves them cardinal.
+  // 14: Phase 3 has no melee option for a player who was clear of her footprint as her turn began,
+  //     even when her step on the windup tick leaves them cardinal, and melees half of eligible
+  //     enraged windups. Enrage keeps an attack already due and otherwise restarts the five-tick
+  //     timer once she can move, yellow recovery included. The opening purple uses the ordinary one
+  //     in three. A solo Phase 3 Nylocas spawns north-east when she is near the north anchor, and an
+  //     add without contact explodes at age 26. The death morph waits five ticks after her last step.
+  //     A center stomp goes south, and a bounced player can attack from reaction +4. A chasing
+  //     Nylocas lights no new fuse after her death and dies at her bat morph; a blast reaches one band
+  //     less far on its south-east diagonal. The poison transfer rolls 65–75, and the throne
+  //     departure double-steps at +3. An uncovered yellow rolls 50–80. Version 13 plays back only.
+  // 15: Tornadoes spawn outside her footprint while the web spin locks it, from spin +0 through +29.
+  //     An Enrage practice jump draws its tornado from the combat stream, and a practice jump resets
+  //     every hostile target the player and their thrall held. Web launch delays no longer draw from
+  //     the combat stream. The engine rolls yellow and lightning damage as it lands, capped at the
+  //     previous tick's HP. A Nylocas reaching contact on her lethal tick lights no fuse. Version 14
+  //     plays back only.
+  // 16: During the web spin Verzik turns toward the tornado's 2:1 step from her centre to the player,
+  //     not the nearest octant, which also sets the death form's facing after a kill mid-spin. A
+  //     Webs practice start and jump open Phase 3 with her walk to the first web spin. Version 15
+  //     plays back only.
+  { kind: 'verzik', variantKinds: [], slug: 'verzik', registered: true, unlisted: true, replayVersion: 16 },
 ];
 
 const ENTRY_BY_KIND: ReadonlyMap<string, EncounterCatalogEntry> = new Map(

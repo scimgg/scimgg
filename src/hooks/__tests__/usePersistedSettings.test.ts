@@ -275,6 +275,7 @@ const MALFORMED_SETTINGS = {
   entityHider: 'everything',
   tzhaarHpTrackerEnabled: 1,
   tzhaarHpTracker: { showHp: 'sideways', highlightStyle: 'hull', recolorMenu: 'no', hideDead: null },
+  tobMistakesEnabled: 0,
   infernoAdditionsEnabled: 'on',
   infernoAdditions: {
     hidePillars: 1,
@@ -961,6 +962,15 @@ describe('usePersistedSettings RuneLite camera defaults', () => {
     const { result } = renderHook(() => usePersistedSettings());
 
     expect(result.current[0].statusBarsShowValues).toBe(false);
+  });
+
+  it('defaults the ToB Mistake Tracker to on and remembers turning it off', () => {
+    const first = renderHook(() => usePersistedSettings());
+    expect(first.result.current[0].tobMistakesEnabled).toBe(true);
+    first.unmount();
+    writeSettings({ tobMistakesEnabled: false });
+    const { result } = renderHook(() => usePersistedSettings());
+    expect(result.current[0].tobMistakesEnabled).toBe(false);
   });
 
   it('ships Entity Hider, TzHaar HP Tracker and the Inferno and Colosseum Additions off, with their plugin option defaults', () => {

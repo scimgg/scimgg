@@ -145,6 +145,7 @@ function resolveTarget(target: PlayerAttackRuntimeInput['target']): NpcFormulaAc
     },
     offensive: { ...stats.offensive },
     defensive: { ...stats.defensive },
+    ...(stats.magicDefenceUsesDefenceLevel ? { magicDefenceUsesDefenceLevel: true } : {}),
     ...(stats.maxHit === undefined ? {} : { maxHit: stats.maxHit }),
     ...(target.defenceDrainFloor === undefined ? {} : { defenceDrainFloor: target.defenceDrainFloor }),
   };

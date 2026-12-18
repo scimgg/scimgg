@@ -1181,6 +1181,44 @@ describe('processPlayerAutoAttack — first-party ordinary attack route', () => 
     );
   });
 
+  it.each([
+    [0, 0.5, true],
+    [0.5, 0, false],
+  ])("tells the encounter whether a Smoke cast's poison roll (%d) succeeded", (roll, laterRolls, carriesPoison) => {
+    const world = makeWorld(10, { formulaStats: FIRST_PARTY_TARGET_STATS });
+    const player = getRequiredPlayer(world);
+    player.equipment = { weapon: 11998 }; // Smoke battlestaff: the air and fire runes.
+    player.manualCastSpell = 'Smoke Barrage';
+    mockGetFormulaStyle.mockReturnValue('magic');
+    mockFormulaStyleToDamageType.mockReturnValue('magic');
+    mockFormulaStyleToAttackKind.mockReturnValue('magic_shadow');
+    // In flight, so the queued hit still holds the poison it rolled.
+    mockHitDelayFromEndTime.mockReturnValue(2);
+    // Accuracy, damage and the hit's poison roll draw `roll`; any later draw gives the opposite result,
+    // so a second poison roll for the notification would disagree with the queued hit.
+    const random = vi
+      .fn<() => number>()
+      .mockReturnValueOnce(roll)
+      .mockReturnValueOnce(roll)
+      .mockReturnValueOnce(roll)
+      .mockReturnValue(laterRolls);
+    const deps = { ...makeDeps(world, new CombatSystem()), random, onPlayerAttackStarted: vi.fn() };
+    deps.combatSupplies = {
+      ...deps.combatSupplies,
+      runePouch: { kind: 'standard', slots: [{ id: RUNE.blood }, { id: RUNE.death }, null] },
+    };
+
+    processPlayerAutoAttack(player, deps);
+
+    expect(deps.onPlayerAttackStarted).toHaveBeenCalledOnce();
+    const info = deps.onPlayerAttackStarted.mock.calls[0]?.[0];
+    expect(info).toMatchObject({ spellId: 'Smoke Barrage' });
+    const queuedPoison = world.pendingHits[0]?.postHitEffects?.some(({ effect }) => effect === 'poison') ?? false;
+    expect(queuedPoison).toBe(carriesPoison);
+    if (carriesPoison) expect(info).toMatchObject({ carriesPoison: true });
+    else expect(info).not.toHaveProperty('carriesPoison');
+  });
+
   it('reports no additional hits for a single-hit attack', () => {
     const world = makeWorld(10);
     const player = getRequiredPlayer(world);

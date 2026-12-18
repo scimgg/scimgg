@@ -1,4 +1,4 @@
-import { baseEncounterKind } from '../encounters/catalog';
+import { baseEncounterKind, isEncounterListed } from '../encounters/catalog';
 
 /**
  * Plugins that act only in certain encounters. The Plugins panel lists them, under the loaded
@@ -13,6 +13,7 @@ export const ENCOUNTER_PLUGINS = {
   infernoAdditions: { encounters: ['inferno'], label: 'Inferno' },
   // Only the Leviathan's tornado and pathfinder (types/leviathanAdditions.ts).
   leviathanAdditions: { encounters: ['leviathan'], label: 'Leviathan' },
+  tobMistakes: { encounters: ['verzik'], label: 'Verzik Vitur' },
   // Its NPC list covers the Inferno's waves and Zuk, and the Colosseum's warband (types/tzhaarHpTracker.ts).
   tzhaarHpTracker: { encounters: ['inferno', 'sol_heredit'], label: 'Inferno, Colosseum' },
   // Only Vardorvis' arena LOCs and his head's projectiles (types/vardorvisAdditions.ts).
@@ -33,6 +34,7 @@ const ENCOUNTER_PLUGIN_SECTION_NAMES: Readonly<Record<string, string>> = {
   leviathan: 'Leviathan',
   // Players name the fight by its boss; his arena has no other name in use.
   vardorvis: 'Vardorvis',
+  verzik: 'Verzik Vitur',
 };
 
 /** Whether `plugin` applies in the loaded encounter (a variant counts as its base encounter). */
@@ -40,6 +42,15 @@ export function isEncounterPluginShown(plugin: EncounterPluginKey, encounterKind
   if (!encounterKind) return false;
   const encounters: readonly string[] = ENCOUNTER_PLUGINS[plugin].encounters;
   return encounters.includes(baseEncounterKind(encounterKind));
+}
+
+/**
+ * Whether `key` names an encounter plugin whose encounters are all unlisted (catalog `unlisted`):
+ * it can be reached only from inside one of them, so nothing outside should point at it.
+ */
+export function isUnlistedEncounterPlugin(key: string): boolean {
+  if (!Object.hasOwn(ENCOUNTER_PLUGINS, key)) return false;
+  return ENCOUNTER_PLUGINS[key as EncounterPluginKey].encounters.every((kind) => !isEncounterListed(kind));
 }
 
 /**

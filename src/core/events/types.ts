@@ -1,3 +1,4 @@
+import type { EncounterPluginKey } from '../../data/encounterPlugins';
 import type { Coordinate, PrayerType } from '../../types/simulation';
 import type { ActorId, DamageType } from '../actors/types';
 import type { AttackResourceSource } from '../combat/attackResources';
@@ -225,6 +226,7 @@ export type CoreGameEvent =
       overheadText: string;
       overheadTextColor?: string;
       overheadTextSegments?: readonly OverheadTextSegment[];
+      overheadTextPlugin?: EncounterPluginKey;
       /**
        * How long the text shows, in client cycles (30 a tick): `NPC_OVERHEAD_TEXT_CYCLES` for an NPC's
        * chat, `PLAYER_OVERHEAD_TEXT_CYCLES` for the player's. Recordings made before it carried `overheadCycle` in game ticks (`legacyReplayEvents.ts`).

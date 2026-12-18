@@ -97,6 +97,8 @@ export interface NpcFormulaStats {
   demonbaneVulnerability?: number;
   /** The wiki's `elemental_weakness` fields: a spell of this element gains `percent` accuracy and base damage. */
   elementalWeakness?: { readonly element: SpellElement; readonly percent: number };
+  /** Whether incoming magic rolls against Defence instead of Magic. */
+  magicDefenceUsesDefenceLevel?: boolean;
   levels: {
     attack: number;
     strength: number;

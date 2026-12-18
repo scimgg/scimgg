@@ -17,6 +17,7 @@ import type { GameEvent } from '../core/events/types';
 import type { ReplayClickType, ReplayCursorTrack, ReplayViewportState } from '../core/ReplayRecorder';
 import { resolveReplayMobileChromeScale, resolveReplaySafeAreaInsets } from '../core/replayPresentation';
 import type { SimulationEngine } from '../core/SimulationEngine';
+import type { EncounterPluginKey } from '../data/encounterPlugins';
 import type { ItemActionOption } from '../data/itemEffects';
 import { weaponHasSimulatedSpecialAttack } from '../data/specialAttacks';
 import { withProfile } from '../debug/renderProfiler';
@@ -651,6 +652,7 @@ export interface GridProps {
   entityHider?: EntityHiderOptions | null;
   /** TzHaar HP Tracker plugin's options; null while it is off. */
   tzhaarHpTracker?: TzhaarHpTrackerOptions | null;
+  overheadTextPlugins?: readonly EncounterPluginKey[];
   /** Inferno and Colosseum Additions plugins' options, each null while it is off; null for neither. */
   pillarAdditions?: PillarAdditionsPlugins | null;
   /** The loaded encounter's plugin's drawing edits; null for none. */
@@ -1418,6 +1420,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     showNpcAttackTimerMetronome,
     entityHider = null,
     tzhaarHpTracker = null,
+    overheadTextPlugins,
     pillarAdditions = null,
     displayEdits = null,
     chatboxVisible = true,
@@ -3104,6 +3107,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         showNpcAttackTimerMetronome={showNpcAttackTimerMetronome}
                         entityHider={entityHider}
                         tzhaarHpTracker={tzhaarHpTracker}
+                        overheadTextPlugins={overheadTextPlugins}
                         pillarAdditions={pillarAdditions}
                         displayEdits={displayEdits}
                         onContextMenu={handleViewportContextMenu}
@@ -3180,6 +3184,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         showNpcAttackTimerMetronome={showNpcAttackTimerMetronome}
                         entityHider={entityHider}
                         tzhaarHpTracker={tzhaarHpTracker}
+                        overheadTextPlugins={overheadTextPlugins}
                         pillarAdditions={pillarAdditions}
                         displayEdits={displayEdits}
                         leftClickType={leftClickType}

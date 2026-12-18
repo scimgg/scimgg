@@ -93,7 +93,7 @@ function naiveCombatDestination(
  */
 export function standardNpcCombatMove(
   actor: NpcActor,
-  context: NpcDefinitionContext,
+  context: Pick<NpcDefinitionContext, 'tick' | 'world' | 'random' | 'decisions'>,
   ally?: ActorBase,
 ): NpcMovementRequest[] {
   if (
