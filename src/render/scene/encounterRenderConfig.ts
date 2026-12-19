@@ -1,4 +1,5 @@
 import { resolveEncounterMapFootprint } from '../../core/encounters/mapFootprint';
+import type { EncounterSnapshot } from '../../core/encounters/snapshot';
 import { baseEncounterKind } from '../../encounters/catalog';
 import { encounterRegistry } from '../../encounters/registry';
 import { ENCOUNTER_RENDER_CONFIGS } from '../../encounters/renderConfigs';
@@ -32,6 +33,8 @@ export interface EncounterNpcTypeRenderConfig {
   walkSeqId?: number;
   /** See {@link import('../npc/animationTypes').NpcAnimationSet.idlePlayMode}. */
   idlePlayMode?: AnimPlayMode;
+  /** Other colors the server draws this type in, by `NpcActor.modelVariant`: each replaces the type's own replacement colors, in order. */
+  recolors?: Readonly<Record<string, readonly number[]>>;
   attackClips?: Record<string, number>;
   /**
    * `attackClips` keys that take the sequence slot whatever is playing, skipping the forced-priority check: a clip the
@@ -53,6 +56,11 @@ export interface EncounterNpcTypeRenderConfig {
    * Keys of `attackClips` that play on as their cache sequence loops them (`frameStep`: the tail it loops back over, -1 holding the last frame) until a clip that outranks them, or the death clip, replaces them, rather than ending after one play. For a sequence the server sends once and the client keeps looping while the next one is due: between ticks the live view holds a snapshot until the next lands, and a one-play clip would drop the NPC into its idle there. The sequence's `maxLoops` is not modeled, so the encounter must cue the clip that ends one.
    */
   loopingAttackClips?: readonly string[];
+  /**
+   * The base pose's clock runs on when the pose changes (idle to turn or walk and back) instead of starting the new clip
+   * from its first frame. Recorded for the Whisperer's skeletal poses; whether every skeletal NPC does it is unknown.
+   */
+  keepsBasePhase?: boolean;
   /**
    * Death clips selected by the dead snapshot's `deathCause`, in place of `deathSeqId`. Each
    * entry's `durationMs` is its corpse retention, as `deathDurationMs` is for the default clip;
@@ -78,6 +86,11 @@ export interface EncounterNpcTypeRenderConfig {
    * primary NPC always does). For a boss drawn as an ordinary instance, e.g. Inferno's TzKal-Zuk.
    */
   bossDeathAnimationEnabled?: boolean;
+  /**
+   * Much of the model is out of sight below the ground or water. That part takes clicks over the NPC's own tiles only, not
+   * wherever it would show on screen. For NPCs larger than one tile, which are picked by their faces.
+   */
+  sunken?: true;
   depthBias?: number;
   /** Additional NDC depth offset for the translucent command, relative to whole-model depthBias. */
   transparentDepthBiasOffset?: number;
@@ -174,6 +187,14 @@ export interface EncounterRenderConfig {
    * one), rather than on the terrain. For an arena whose floor is partly bridge tiles.
    */
   groundGraphicsOnSurface?: boolean;
+  /**
+   * Another map square drawn in place of the arena's own while `isShown`: the same ground heights and collision under
+   * other floor colors and scenery (the Whisperer's Shadow Realm). For an arena of one square.
+   */
+  alternateArena?: {
+    readonly mapSquare: { readonly x: number; readonly y: number };
+    readonly isShown: (encounter: EncounterSnapshot) => boolean;
+  };
   createSceneObjectController?: EncounterSceneObjectControllerFactory;
 }
 

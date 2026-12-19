@@ -76,6 +76,8 @@ describe('HITSPLAT_SPRITE_BY_TYPE', () => {
       doom: 1,
       burn: 0,
       bleed: 1,
+      sanity_drain: 1,
+      sanity_restore: 1,
     });
   });
 });

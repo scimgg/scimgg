@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { NpcClickAction } from '../components/npcInteraction';
+import { isNpcInteractionAction, type NpcClickAction } from '../components/npcInteraction';
 import type { ReplayUiState } from '../core/ReplayRecorder';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import { LOBBY_NPC_ENCOUNTERS, LOBBY_PORTALS, type LobbyEncounterCard } from '../encounters/lobby/metadata';
@@ -216,11 +216,10 @@ export function useViewportInteraction({
 
       const interaction = { kind: 'npcInteraction', targetId: hoveredNpcActorId } as const;
       const npcInteraction = engineRef.current.acceptsEncounterInput(interaction);
-      const isEncounterNpcAction = npcAction !== undefined && npcAction !== 'Attack';
-      if (isEncounterNpcAction && !npcInteraction) return;
+      if (isNpcInteractionAction(npcAction) && !npcInteraction) return;
       if (npcAction === 'Attack' && npcInteraction) return;
-      const manualSpell = isEncounterNpcAction ? null : armedSpell;
-      // Keep the spell armed when the clicked NPC only offers an encounter interaction (Feed, Douse).
+      const manualSpell = isNpcInteractionAction(npcAction) ? null : armedSpell;
+      // Keep the spell armed when the clicked NPC only offers an interaction.
       if (manualSpell && npcInteraction) return;
       const dispatch = admitLearnerIntent(() => ({
         kind: 'action',

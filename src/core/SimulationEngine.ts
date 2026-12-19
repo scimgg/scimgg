@@ -506,6 +506,8 @@ export class SimulationEngine {
   private _tutorialPaused = false;
   private pendingEquipmentSlotClicks: EquipmentClickSlot[] = [];
   private pendingInterfaceClicks: EncounterInterfaceClick[] = [];
+  /** This tick's {@link EncounterInputState.usedItemIds}. */
+  private usedItemIds: number[] = [];
   /**
    * The first tick that accepts player input again ({@link EncounterContext.lockPlayerActionsUntil}):
    * every tick before it drops the player's inputs and walk.
@@ -665,6 +667,7 @@ export class SimulationEngine {
       inputs,
       npcMovements,
       setProtectionPrayer,
+      replaceInventoryItem: (fromId, toId): void => this.replaceInventoryItem(fromId, toId),
       disableProtectionPrayersUntil: (untilTick: number): void => this.disableProtectionPrayersUntil(untilTick),
       teleportPlayer: (position: Coordinate, facing: number): void => this.teleportPlayer(position, facing),
       forceMovePlayer: (position, options): void => this.forceMovePlayer(position, options),
@@ -720,6 +723,13 @@ export class SimulationEngine {
         : player.vitals.maxHp
       : Math.min(player.vitals.hp, player.vitals.maxHp);
     this.syncVitalsToStats();
+  }
+
+  /** See {@link EncounterContext.replaceInventoryItem}. */
+  private replaceInventoryItem(fromId: number, toId: number): void {
+    const player = this.player();
+    if (!player.inventory.some((item) => item?.id === fromId)) return;
+    player.inventory = player.inventory.map((item) => (item?.id === fromId ? { ...item, id: toId } : item));
   }
 
   /** See {@link EncounterContext.teleportPlayer}. */
@@ -1090,7 +1100,7 @@ export class SimulationEngine {
     this.openingIntro = introConfig;
     this._introActive = introConfig !== null;
 
-    const player = this.createPlayerActor(playerStart, inventory);
+    const player = this.createPlayerActor(playerStart, this.encounter.prepareInventory?.(inventory) ?? inventory);
     player.facing = this.openingFacing();
     this.worldState.actors.set(player.id, player);
     this.worldState.occupancy.add(player);
@@ -1365,7 +1375,7 @@ export class SimulationEngine {
   }
 
   public setInventory(inventory: Inventory): void {
-    this.player().inventory = inventory;
+    this.player().inventory = this.encounter.prepareInventory?.(inventory) ?? inventory;
     this.recalculateEquipmentStats();
   }
 
@@ -1605,6 +1615,7 @@ export class SimulationEngine {
     }
 
     // BAND 2 — INPUT. Every client op for this tick, in click order.
+    this.usedItemIds = [];
     this.processInputBand(nextTick);
 
     // A self-damage item applied its HP loss mid-FIFO but could not adjudicate Redemption there,
@@ -1622,7 +1633,11 @@ export class SimulationEngine {
     this.pendingEquipmentSlotClicks = [];
     const interfaceClicks = [...this.pendingInterfaceClicks];
     this.pendingInterfaceClicks = [];
-    const encounterInputs: EncounterInputState = { equipmentSlotClicks, interfaceClicks };
+    const encounterInputs: EncounterInputState = {
+      equipmentSlotClicks,
+      interfaceClicks,
+      usedItemIds: this.usedItemIds,
+    };
     const npcMovements = new Map<string, NpcMovementInfo>();
     const setProtectionPrayer = (prayer: PrayerType | null): void => this.forceSetProtectionPrayer(prayer);
 
@@ -3832,7 +3847,10 @@ export class SimulationEngine {
     if (!item) return tracklessItemUsed;
 
     const def = getItemAction(item.id, action.option);
-    if (!def) return tracklessItemUsed;
+    if (!def) {
+      if (action.option === 'default') this.usedItemIds.push(item.id);
+      return tracklessItemUsed;
+    }
 
     const { track, delayTicks } = def;
     const usesTrackCooldown = track !== undefined && delayTicks > 0;

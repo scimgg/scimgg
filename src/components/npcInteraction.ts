@@ -4,10 +4,16 @@ import type { NpcTypeLoader } from '../rs/config/npctype/NpcTypeLoader';
 import { log } from '../util/Logger';
 
 /** NPC actions supported by the viewport's actor-click path. */
-export type NpcClickAction = 'Attack' | 'Feed' | 'Douse';
+export type NpcClickAction = 'Attack' | NpcInteractionAction;
+/** The actions that walk up to an NPC and interact with it, for the encounter to answer: feeding the sleeping Duke, dousing a Great Olm Fire, disturbing the Odd Figure. */
+export type NpcInteractionAction = 'Feed' | 'Douse' | 'Disturb';
+
+export function isNpcInteractionAction(action: string | null | undefined): action is NpcInteractionAction {
+  return action === 'Feed' || action === 'Douse' || action === 'Disturb';
+}
 
 export function isNpcClickAction(action: string | null | undefined): action is NpcClickAction {
-  return action === 'Attack' || action === 'Feed' || action === 'Douse';
+  return action === 'Attack' || isNpcInteractionAction(action);
 }
 
 export function hasNpcClickAction(npcType: Pick<NpcType, 'actions'>): boolean {

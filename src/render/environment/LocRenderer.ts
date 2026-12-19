@@ -73,6 +73,9 @@ export interface StaticLocFootprint {
 const NO_LOC_IDS: ReadonlySet<number> = new Set();
 
 export class LocRenderer {
+  /** `idPrefix` sets this scenery's meshes apart from another renderer's in the same scene. */
+  constructor(private readonly idPrefix = '') {}
+
   private cachedLocMeshes: StaticLocMesh3DCommand[] = [];
   private locsLoading = false;
   /** The last load's inputs, for a rebuild when the hidden LOCs change; null until loaded. */
@@ -132,6 +135,7 @@ export class LocRenderer {
     try {
       const animatedFallbacks = new Map<string, number>();
       const recipe: StaticLocRecipe = {
+        sourceId: `${this.idPrefix}${STATIC_LOC_SOURCE_ID}`,
         loader: locModelLoader,
         locs: [...locsWithTypes],
         options,
@@ -226,7 +230,7 @@ export class LocRenderer {
           animated = {
             frames: bakeLocFrameGeometry({
               frames: animData.frames,
-              locKey: geometryKey ? `${SHARED_ANIMATED_LOC_PREFIX}${geometryKey}` : locKey,
+              locKey: `${this.idPrefix}${geometryKey ? `${SHARED_ANIMATED_LOC_PREFIX}${geometryKey}` : locKey}`,
               ...(contoured
                 ? {
                     contour: {
@@ -333,6 +337,7 @@ type PlaceAnimatedLoc = (placement: AnimatedLocPlacement) => number | null;
  * the cache: the loader, the map's placements and terrain, and the load's animated-loc outcome.
  */
 interface StaticLocRecipe {
+  readonly sourceId: string;
   readonly loader: LocModelLoader;
   readonly locs: readonly LocWithType[];
   readonly options: LocRenderOptions | undefined;
@@ -351,7 +356,7 @@ function createStaticLocSource(
   excluded: ReadonlySet<number>,
   firstBuild: readonly MeshUploadData[],
 ): ImmutableMeshSource {
-  return new ImmutableMeshSource(STATIC_LOC_SOURCE_ID, firstBuild, () => {
+  return new ImmutableMeshSource(recipe.sourceId, firstBuild, () => {
     const staged = stageStaticLocModels(recipe, ({ locKey }) => recipe.animatedFallbacks.get(locKey) ?? null);
     return finalizeStaticLocModels(excluded.size === 0 ? staged : staged.filter((model) => !excluded.has(model.locId)));
   });

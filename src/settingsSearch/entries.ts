@@ -121,6 +121,10 @@ const AT_VARDORVIS = {
   whenUnavailable: { reason: 'Available at Vardorvis.' },
   availability: 'At Vardorvis',
 } as const;
+const AT_WHISPERER = {
+  whenUnavailable: { reason: 'Available at the Whisperer.' },
+  availability: 'At the Whisperer',
+} as const;
 
 /**
  * Inferno Additions' and Colosseum Additions' entries: the same options (PillarAdditionsSettings),
@@ -834,6 +838,29 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     ...AT_VARDORVIS,
     description: "Stops drawing the unnamed decorations on the arena's floor. Tendrils, axes and cracks stay drawn.",
     keywords: ['ground objects', 'floor clutter', 'decorations', 'clean floor', 'object hider'],
+  }),
+  plugin('whispererAdditions', 'Whisperer Additions', {
+    ...AT_WHISPERER,
+    keywords: [
+      'whisperer',
+      'dt2',
+      'desert treasure',
+      'dt2 boss utilities',
+      'whisperer projectiles',
+      'clearer projectiles',
+      'swap projectiles',
+      'projectile swapper',
+    ],
+  }),
+  pluginOption('whispererAdditions', 'Whisperer Additions', 'Pillar hitpoints', {
+    ...AT_WHISPERER,
+    description: 'Writes the hitpoints left on each pillar of her Screech over its health bar, in the Shadow Realm.',
+    keywords: ['pillar hp', 'pillar health', 'floating column', 'screech', 'opponent information'],
+  }),
+  pluginOption('whispererAdditions', 'Whisperer Additions', 'Projectile style', {
+    ...AT_WHISPERER,
+    description: "Whose projectiles her shots are drawn as: her own, the Inferno's, CoX's, ToB's or ToA's.",
+    keywords: ['cox', 'chambers of xeric', 'tob', 'theatre of blood', 'toa', 'tombs of amascut'],
   }),
   plugin('antiDrag', 'Anti Drag', {
     keywords: ['drag', 'misclick', 'accidental drag', 'drag delay', 'inventory drag', 'antidrag', 'shift drag'],

@@ -162,6 +162,10 @@ export interface NpcActor<State extends object = object> extends ActorBase {
   despawnTimerLeadTicks?: number;
   /** Keep the health bar up for the NPC's whole targetable life instead of only after a hit. */
   alwaysShowHealthBar?: boolean;
+  /** A countdown drawn over the NPC in place of its health bar, such as the time left of a charged attack. Display only: the boss bar keeps its hitpoints. */
+  chargeBar?: { readonly remaining: number; readonly total: number };
+  /** Names one of its type's recolors (`EncounterNpcTypeRenderConfig.recolors`) for its model. Display only. */
+  modelVariant?: string;
   /** Optional values for an NPC's health bar when it represents encounter progress. */
   healthBarVitals?: Readonly<ActorVitals>;
   /**

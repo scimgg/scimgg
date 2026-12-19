@@ -458,7 +458,7 @@ describe('magic splash', () => {
       weaponId,
       visuals: { projectileId: 2339, hitSpotanim: accurate ? -1 : 85 },
       timing: getProjectileTiming(27665, true),
-      presentation: accurate ? {} : { impactHeightMode: 'actor' },
+      presentation: { impactHeightMode: 'actor' },
     });
     expect(effects).toContainEqual(expect.objectContaining({ kind: 'graphic', spotAnimId: 2338 }));
     if (!projectile) throw new Error('Expected Condemn projectile');

@@ -60,7 +60,12 @@ import { clampTileGridWidth, type TileGridStyle } from '../../types/tileGrid';
 import type { TileIndicatorConfig, TileIndicatorStyle } from '../../types/tileIndicators';
 import { DEFAULT_TILE_INDICATOR_CONFIG } from '../../types/tileIndicators';
 import { clampTileWidth, DEFAULT_TILE_MARKER_WIDTH, type TileMarker } from '../../types/tileMarkers';
-import { isTzhaarTrackedNpc, type TzhaarHpTrackerOptions, tzhaarHighlightColor } from '../../types/tzhaarHpTracker';
+import {
+  DEFAULT_TZHAAR_HP_TRACKER_OPTIONS,
+  isTzhaarTrackedNpc,
+  type TzhaarHpTrackerOptions,
+  tzhaarHighlightColor,
+} from '../../types/tzhaarHpTracker';
 import { frameProfiler } from '../../util/FrameProfiler';
 import { log } from '../../util/Logger';
 import { profiler } from '../../util/Profiler';
@@ -137,7 +142,7 @@ import {
 } from '../npc/NpcInstanceManager';
 import { isNpcStandingAt } from '../npc/npcStanding';
 import { speechLineAt } from '../overlay/overheadSpeech';
-import { UIOverlayRenderer } from '../overlay/UIOverlayRenderer';
+import { npcHealthBarKey, UIOverlayRenderer } from '../overlay/UIOverlayRenderer';
 import { applyColorOverride, type ColorOverride } from '../player/colorOverride';
 import { type PlayerAnimatedMeshPair, PlayerAnimationController } from '../player/PlayerAnimationController';
 import {
@@ -380,6 +385,9 @@ export class SceneCompositor {
   private npcLoadStarted = false;
 
   protected locRenderer = new LocRenderer();
+  private alternateLocTypes: LocTypeInfoLoader = () => undefined;
+  /** `EncounterRenderConfig.alternateArena` once loaded; until then the arena itself stands in. */
+  private alternateArena: { terrain: TerrainMesh3DCommand[]; readonly locs: LocRenderer } | null = null;
   private groundItemRenderer = new GroundItemRenderer();
   private groundItemLoaderSource: GroundItemLoaderSource | null = null;
   /** The step arrows' pop-ins, per tile. */
@@ -771,6 +779,14 @@ export class SceneCompositor {
         locTypeInfoLoader,
         enabled,
       );
+      const alternate = this.alternateArena;
+      if (alternate) {
+        this.loadAlternateTerrain()
+          .then((loaded) => {
+            if (loaded) alternate.terrain = loaded.terrain;
+          })
+          .catch((error) => log.error('SceneBuilder', 'Failed to load the alternate arena', error));
+      }
     }
   }
 
@@ -1737,6 +1753,70 @@ export class SceneCompositor {
     locModelLoader.setTextureLayerResolver(sharedModelTextureIndex.resolve);
     this.setSceneObjectLocModelLoader(locModelLoader);
     await this.locRenderer.load(locModelLoader, locsWithTypes, options);
+    await this.loadAlternateArena(locModelLoader, options);
+  }
+
+  private async loadAlternateArena(locModelLoader: LocModelLoader, options?: LocRenderOptions): Promise<void> {
+    if (this.alternateArena) return;
+    this.alternateLocTypes = (locId) => locModelLoader.loadLocType(locId);
+    try {
+      const loaded = await this.loadAlternateTerrain();
+      if (!loaded || this._disposed) return;
+      const locs = new LocRenderer('alternate-');
+      locs.setTerrainHeights(this.terrainHeights);
+      await locs.load(
+        locModelLoader,
+        loaded.locations.flatMap((location): LocWithType[] => {
+          const locType = locModelLoader.loadLocType(location.id);
+          if (!locType) return [];
+          return [
+            {
+              location,
+              locType,
+              modelType: location.type as LocModelType,
+              mapSquareOffset: { x: 0, y: 0 },
+              terrainHeightPlanes: loaded.context.tileHeights,
+              terrainContextOrigin: { x: loaded.context.coreOriginX, y: loaded.context.coreOriginY },
+            },
+          ];
+        }),
+        options,
+      );
+      if (this._disposed) locs.dispose();
+      else this.alternateArena = { terrain: loaded.terrain, locs };
+    } catch (error) {
+      // The fight plays on in the arena itself.
+      log.error('SceneBuilder', 'Failed to load the alternate arena', error);
+    }
+  }
+
+  private async loadAlternateTerrain(): Promise<{
+    terrain: TerrainMesh3DCommand[];
+    context: TerrainContext;
+    locations: LocationData[];
+  } | null> {
+    const square = this.encounterRenderConfig?.alternateArena?.mapSquare;
+    if (!square || !this.lastTerrainArgs) return null;
+    const { mapLoader, underlayLoader, overlayLoader } = this.lastTerrainArgs;
+    const loaded = await Promise.all(
+      getTerrainContextLoadOffsets([{ dx: 0, dy: 0 }]).map(async ({ dx, dy }) => {
+        const mapX = square.x + dx;
+        const mapY = square.y + dy;
+        return [`${mapX},${mapY}`, await mapLoader.loadMapSquare(mapX, mapY)] as const;
+      }),
+    );
+    const squares = new Map(loaded);
+    const mapData = squares.get(`${square.x},${square.y}`);
+    if (!mapData) return null;
+    const locations = (await mapLoader.loadLocations?.(square.x, square.y))?.locations ?? [];
+    const context = createTerrainContext(mapData, (x, y) => squares.get(`${x},${y}`) ?? undefined);
+    const contextLocations = this.getContextLocations(locations, 0, 0, context);
+    if (contextLocations) populateTileLightOcclusions(context, contextLocations, this.alternateLocTypes);
+    const levels = [...new Set(this.encounterRenderConfig?.locRender?.levels ?? [0])];
+    const terrain = levels.map((level) =>
+      this.buildTerrainCommand(context, level, square.x, square.y, 0, 0, underlayLoader, overlayLoader),
+    );
+    return { terrain, context, locations };
   }
 
   /**
@@ -1904,6 +1984,8 @@ export class SceneCompositor {
     this.reusableQueue = null;
 
     this.locRenderer.dispose();
+    this.alternateArena?.locs.dispose();
+    this.alternateArena = null;
     this.groundItemRenderer.dispose();
     this.sceneObjectRenderer?.clear();
     this.sceneObjectRenderer = null;
@@ -2420,13 +2502,17 @@ export class SceneCompositor {
     }
 
     if (!is2D) {
-      queue.commands.push(...this.cachedTerrainMeshes);
+      const alternate = this.encounterRenderConfig?.alternateArena?.isShown(simulationState.encounter)
+        ? this.alternateArena
+        : null;
+      queue.commands.push(...(alternate?.terrain ?? this.cachedTerrainMeshes));
 
       frameProfiler.beginPhase('locs');
-      this.locRenderer.setTerrainHeights(this.terrainHeights);
-      this.locRenderer.setSpeedMultiplier(this.speedMultiplier);
-      this.locRenderer.setHiddenLocIds(hiddenLocIds);
-      this.locRenderer.renderLocs(queue);
+      const locRenderer = alternate?.locs ?? this.locRenderer;
+      locRenderer.setTerrainHeights(this.terrainHeights);
+      locRenderer.setSpeedMultiplier(this.speedMultiplier);
+      locRenderer.setHiddenLocIds(hiddenLocIds);
+      locRenderer.renderLocs(queue);
       frameProfiler.endPhase('locs');
 
       this.groundItemRenderer.render(queue);
@@ -2866,6 +2952,19 @@ export class SceneCompositor {
           (npc) => isTzhaarTrackedNpc(npc.npcTypeId) && !isNpcOverlayHidden(npc, hidingPlugins, PLAYER_ACTOR_ID),
         ),
         tzhaarHpTracker,
+        this.npcInterpFraction,
+        simulationState.currentTick,
+      );
+    }
+    const hpTextNpcTypeIds = options.displayEdits?.hpTextNpcTypeIds;
+    if (hpTextNpcTypeIds?.size) {
+      // Only beside a health bar drawn this frame, so the number never tells more than the bar.
+      const withBar = new Set(queue.healthBars?.map(({ key }) => key));
+      this.uiOverlayRenderer.buildNpcHpTexts(
+        queue,
+        projection,
+        presentedNpcs.filter((npc) => hpTextNpcTypeIds.has(npc.npcTypeId) && withBar.has(npcHealthBarKey(npc.id))),
+        DEFAULT_TZHAAR_HP_TRACKER_OPTIONS,
         this.npcInterpFraction,
         simulationState.currentTick,
       );

@@ -17,6 +17,8 @@ export const ENCOUNTER_PLUGINS = {
   tzhaarHpTracker: { encounters: ['inferno', 'sol_heredit'], label: 'Inferno, Colosseum' },
   // Only Vardorvis' arena LOCs and his head's projectiles (types/vardorvisAdditions.ts).
   vardorvisAdditions: { encounters: ['vardorvis'], label: 'Vardorvis' },
+  // Only her volley's projectiles and her Screech's pillars (types/whispererAdditions.ts).
+  whispererAdditions: { encounters: ['whisperer'], label: 'Whisperer' },
   // The timer itself runs on wave 69 only (useZukSetTimer).
   setTimer: { encounters: ['inferno'], label: 'Inferno, Zuk wave' },
 } as const satisfies Record<string, { readonly encounters: readonly string[]; readonly label: string }>;
@@ -33,6 +35,7 @@ const ENCOUNTER_PLUGIN_SECTION_NAMES: Readonly<Record<string, string>> = {
   leviathan: 'Leviathan',
   // Players name the fight by its boss; his arena has no other name in use.
   vardorvis: 'Vardorvis',
+  whisperer: 'Whisperer',
 };
 
 /** Whether `plugin` applies in the loaded encounter (a variant counts as its base encounter). */

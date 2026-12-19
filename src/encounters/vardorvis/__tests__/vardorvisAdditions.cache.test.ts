@@ -4,11 +4,8 @@ import { ArchiveLocTypeLoader } from '../../../rs/config/loctype/LocTypeLoader';
 import { ArchiveSpotAnimTypeLoader } from '../../../rs/config/spotanimtype/SpotAnimTypeLoader';
 import { MapLoader, type MapSquareLocations } from '../../../rs/map/MapLoader';
 import { openRealCache, skipWithoutRealCache } from '../../../test/helpers/real-cache';
-import {
-  HEAD_PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS,
-  VARDORVIS_GROUND_CLUTTER_LOC_IDS,
-  VARDORVIS_PILLAR_LOC_IDS,
-} from '../../../types/vardorvisAdditions';
+import { PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS } from '../../../types/projectileStyles';
+import { VARDORVIS_GROUND_CLUTTER_LOC_IDS, VARDORVIS_PILLAR_LOC_IDS } from '../../../types/vardorvisAdditions';
 import { PILLARS } from '../arena';
 import { VARDORVIS_MAP_SQUARE } from '../constants';
 import { VARDORVIS_RENDER_CONFIG } from '../renderConfig';
@@ -74,7 +71,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))("Vardorvis Additions on the pinn
   });
 
   it('loads every replacement head projectile, each with a model', () => {
-    for (const id of HEAD_PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS) {
+    for (const id of PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS) {
       expect(VARDORVIS_RENDER_CONFIG.spotAnimIds).toContain(id);
       expect(spotAnimModel(id)).toBeGreaterThan(0);
     }

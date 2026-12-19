@@ -1,7 +1,7 @@
 import type { CombatSupplies } from '../types/encounterLoadout';
 import { createEmptyInventory, parseInventoryFromSetup } from '../types/inventory';
 import type { EncounterPreset } from '../types/player';
-import { ARDER_MUSCA_POISON_ITEM_ID, HALIBUT_ITEM_ID } from './itemIds';
+import { ARDER_MUSCA_POISON_ITEM_ID, BLACKSTONE_FRAGMENT_ITEM_ID, HALIBUT_ITEM_ID } from './itemIds';
 import { computeSetRequirements } from './itemRequirements';
 import { COMBINATION_RUNE, RUNE } from './spellRunes';
 
@@ -2332,6 +2332,42 @@ EQUIPMENT_PRESETS.vardorvis = {
     equipment: vardorvisEquipment,
     inventory: vardorvisInventory,
     supplies: YAMA_SUPPLIES,
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
+// Awakened Whisperer, from https://oldschool.runescape.wiki/w/The_Whisperer/Strategies (read 2026-12-13). Worn: the Magic table's first choice for each slot, with the Ancestral hat over the Slayer helmet, whose bonus the Awakened fight ignores. Inventory, from the page's recommendations: the Venator bow, the Saturated heart, food and restores, and its utilities bottom-right. Zorya's tome is left out, as the catalog has none.
+EQUIPMENT_PRESETS.whisperer = {
+  max_shadow: {
+    name: 'Max (Shadow)',
+    equipment: {
+      head: 21018, // Ancestral hat
+      cape: 21791, // Imbued saradomin cape
+      amulet: 12002, // Occult necklace
+      weapon: 27275, // Tumeken's shadow (two-handed)
+      body: 21021, // Ancestral robe top
+      legs: 21024, // Ancestral robe bottom
+      hands: 31106, // Confliction gauntlets
+      boots: 31097, // Avernic treads (max)
+      ring: 28313, // Magus ring
+    },
+    // The bow, the only switch, is top-left; food takes columns 1-2, restores 3-4, and the utilities the bottom rows.
+    inventory: parseInventoryFromSetup([
+      { id: 27610 }, // Venator bow
+      ANGLERFISH,
+      { id: 3024 }, // Super restore(4)
+      { id: 3024 }, // Super restore(4)
+      ...[0, 1, 2, 3].flatMap(() => [ANGLERFISH, ANGLERFISH, { id: 3024 }, { id: 3024 }]), // Anglerfish x2, Super restore(4) x2
+      ANGLERFISH,
+      { id: 27641 }, // Saturated heart
+      { id: 3024 }, // Super restore(4)
+      { id: 3024 }, // Super restore(4), in place of the Awakener's orb
+      { id: BLACKSTONE_FRAGMENT_ITEM_ID }, // Blackstone fragment
+      { id: 28327 }, // Ring of shadows
+      { id: 25818 }, // Book of the dead
+      { id: 27281 }, // Divine rune pouch
+    ]),
+    supplies: { ...YAMA_SUPPLIES, equippedAmmo: { id: 11212 } }, // Dragon arrows, for the bow
   },
   naked: NO_EQUIPMENT_FALLBACK,
 };

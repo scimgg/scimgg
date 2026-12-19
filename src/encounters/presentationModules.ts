@@ -20,6 +20,7 @@ import { leviathanAudioRules } from '../audio/leviathanAudioRules';
 import { olmAudioRules } from '../audio/olmAudioRules';
 import { solHereditAudioRules } from '../audio/solHereditAudioRules';
 import { vardorvisAudioRules } from '../audio/vardorvisAudioRules';
+import { whispererAudioRules } from '../audio/whispererAudioRules';
 import { yamaAudioRules } from '../audio/yamaAudioRules';
 import { zukAudioRules } from '../audio/zukAudioRules';
 import { type EncounterSnapshot, isGreatOlmSnapshot } from '../core/encounters/snapshot';
@@ -49,7 +50,7 @@ import type { NpcType } from '../rs/config/npctype/NpcType';
 import { YAMA_NPC_ID } from '../rs/model/NpcModelLoader';
 import type { SceneNpcHighlight } from '../types/npcHighlight';
 import type { Coordinate, MechanicsConfig } from '../types/simulation';
-import { BANDOS_KIND, DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from './catalog';
+import { BANDOS_KIND, DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WHISPERER_KIND } from './catalog';
 import { FIRST_COLOSSEUM_WAVE, LAST_COLOSSEUM_WAVE } from './colosseum/waves/waveTable';
 import { DUKE_SEQS } from './duke/constants';
 import { FIRST_INFERNO_WAVE, INFERNO_PRACTICE_START_TILE, WAVE_67_JAD_TILE, ZUK_WAVE } from './inferno/constants';
@@ -63,6 +64,8 @@ import { COLOSSEUM_START_WAVE_KEY } from './solHeredit/controls';
 import { vardorvisNpcHighlights } from './vardorvis/axeTrueTiles';
 import { StrangleOverlay } from './vardorvis/StrangleOverlay';
 import { strangleBlocksGameView } from './vardorvis/strangleInterface';
+import { whispererNpcHighlights } from './whisperer/columnOutlines';
+import { WhispererOverlay } from './whisperer/WhispererOverlay';
 
 /** Orbit camera the scene opens on. Omit to accept the default south-facing view. */
 export interface EncounterCameraConfig {
@@ -434,6 +437,22 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
         idleSeqId: LEVIATHAN_SEQS.idle,
         framing: { yaw: -30, pitch: -12, focusHeight: 0.85, span: 0.35 },
       },
+    },
+  },
+  {
+    kind: WHISPERER_KIND,
+    audioRules: whispererAudioRules,
+    interfaceOverlay: WhispererOverlay,
+    npcHighlights: whispererNpcHighlights,
+    // Looking south, toward her from the run's start.
+    defaultCamera: { yaw: 180, pitch: -40, zoom: 190 },
+    presentation: {
+      title: 'The Whisperer',
+      tagline: 'The Whisperer · Awakened',
+      setupContext: 'Awakened',
+      entryName: 'Awakened',
+      blurb: 'Practice her volleys, all three specials in both realms, the bind and the enrage.',
+      wikiUrl: 'https://oldschool.runescape.wiki/w/The_Whisperer/Strategies#Awakened_mode',
     },
   },
   {

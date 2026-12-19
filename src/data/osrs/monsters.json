@@ -1603,6 +1603,106 @@
   },
   {
     "ids": [
+      12204,
+      12205
+    ],
+    "name": "The Whisperer",
+    "version": "Awakened",
+    "size": 3,
+    "levels": {
+      "hitpoints": 2700,
+      "attack": 378,
+      "strength": 378,
+      "defence": 300,
+      "magic": 225,
+      "ranged": 243
+    },
+    "offensive": {
+      "attack": 140,
+      "strength": 30,
+      "magic": 190,
+      "magicDamage": 58,
+      "ranged": 160,
+      "rangedStrength": 70
+    },
+    "defensive": {
+      "stab": 180,
+      "slash": 300,
+      "crush": 220,
+      "magic": 10,
+      "ranged": 0,
+      "rangedLight": 300,
+      "rangedStandard": 300,
+      "rangedHeavy": 300,
+      "flatArmour": 0
+    },
+    "attributes": [],
+    "elementalWeakness": {
+      "element": "earth",
+      "percent": 60
+    },
+    "attackSpeed": 10,
+    "immunities": {
+      "burn": null,
+      "cannon": true,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 0
+    }
+  },
+  {
+    "ids": [
+      12204,
+      12205
+    ],
+    "name": "The Whisperer",
+    "version": "Post-quest",
+    "size": 3,
+    "levels": {
+      "hitpoints": 900,
+      "attack": 280,
+      "strength": 280,
+      "defence": 250,
+      "magic": 180,
+      "ranged": 180
+    },
+    "offensive": {
+      "attack": 140,
+      "strength": 30,
+      "magic": 190,
+      "magicDamage": 58,
+      "ranged": 160,
+      "rangedStrength": 70
+    },
+    "defensive": {
+      "stab": 180,
+      "slash": 300,
+      "crush": 220,
+      "magic": 10,
+      "ranged": 0,
+      "rangedLight": 300,
+      "rangedStandard": 300,
+      "rangedHeavy": 300,
+      "flatArmour": 0
+    },
+    "attributes": [],
+    "elementalWeakness": {
+      "element": "earth",
+      "percent": 60
+    },
+    "attackSpeed": 10,
+    "immunities": {
+      "burn": null,
+      "cannon": true,
+      "thrall": false,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 0
+    }
+  },
+  {
+    "ids": [
       12214
     ],
     "name": "The Leviathan",

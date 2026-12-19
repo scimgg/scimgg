@@ -205,7 +205,13 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
           if (isEquipInventoryAction(defaultAction)) {
             const preview = onEquipFromInventory?.(index);
             if (preview) setOptimisticInventory(preview);
-          } else if (action === 'eat' || action === 'drink' || action === 'invigorate' || action === 'use') {
+          } else if (
+            action === 'eat' ||
+            action === 'drink' ||
+            action === 'invigorate' ||
+            action === 'activate' ||
+            action === 'use'
+          ) {
             setOptimisticInventory(null);
             onUseItem?.(index);
             onReplayCursorClick?.(mouseDownEvent.clientX, mouseDownEvent.clientY, 'yellow', mouseDownEvent.timeStamp);

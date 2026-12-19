@@ -5,9 +5,11 @@ import { SimulationEngine } from '../../../core/SimulationEngine';
 import { LobbyEncounter } from '../../../encounters/lobby/LobbyEncounter';
 import { LOBBY_BOSS_NPCS } from '../../../encounters/lobby/metadata';
 import { INFERNO_WAVE_NPC_IDS } from '../../../npcs/inferno/constants';
+import { createColumn } from '../../../npcs/whisperer/adds';
 import { ZULRAH_RANGED_NPC_ID } from '../../../npcs/zulrah/constants';
 import { DEFAULT_ENTITY_HIDER_OPTIONS, type EntityHiderOptions } from '../../../types/entityHider';
 import type { NpcHighlightEntry, SceneNpcHighlight } from '../../../types/npcHighlight';
+import { NO_SCENE_DISPLAY_EDITS, type SceneDisplayEdits } from '../../../types/sceneDisplayEdits';
 import { type NpcState, PrayerType, type SimulationState } from '../../../types/simulation';
 import {
   DEFAULT_TZHAAR_HP_TRACKER_OPTIONS,
@@ -15,6 +17,7 @@ import {
   TZHAAR_DEAD_COLOR,
   type TzhaarHpTrackerOptions,
 } from '../../../types/tzhaarHpTracker';
+import { DEFAULT_WHISPERER_ADDITIONS_OPTIONS, whispererDisplayEdits } from '../../../types/whispererAdditions';
 import type { Projection2D } from '../../core/camera';
 import type { RenderQueue } from '../../core/commands';
 import { seed } from '../../npc/__tests__/npcFacingTestHarness';
@@ -57,6 +60,7 @@ const hitTestData = { modelMatrix: new Float32Array(16) } as NpcHitTestData;
 interface HidingPluginOptions {
   entityHider?: Partial<EntityHiderOptions>;
   tzhaarHpTracker?: Partial<TzhaarHpTrackerOptions>;
+  displayEdits?: SceneDisplayEdits;
 }
 
 function lobbyState(): SimulationState {
@@ -91,6 +95,7 @@ function buildFrame(
       tzhaarHpTracker: plugins.tzhaarHpTracker
         ? { ...DEFAULT_TZHAAR_HP_TRACKER_OPTIONS, ...plugins.tzhaarHpTracker }
         : null,
+      displayEdits: plugins.displayEdits ?? null,
       showNpcHighlights: npcHighlights.length > 0,
     },
     npcHighlights,
@@ -198,6 +203,34 @@ describe('SceneCompositor NPC hiding plugins', () => {
       [10, 10, alive],
       [20, 20, dead],
     ]);
+  });
+
+  it("writes a Whisperer pillar's hitpoints only where its health bar is drawn: in the Shadow Realm", () => {
+    const displayEdits = whispererDisplayEdits(DEFAULT_WHISPERER_ADDITIONS_OPTIONS);
+    const drawn = (shadowRealm: boolean, edits: SceneDisplayEdits | undefined = displayEdits) => {
+      const { npcTypeId, alwaysShowHealthBar, healthBarWhenUntargetable } = createColumn(
+        'c',
+        [10, 10],
+        60,
+        100,
+        shadowRealm,
+        0,
+      );
+      const pillar = npc('c', {
+        npcTypeId,
+        alwaysShowHealthBar,
+        healthBarWhenUntargetable,
+        untargetable: true,
+        size: 2,
+        hp: 60,
+        maxHp: 100,
+      });
+      const queue = build([pillar], { displayEdits: edits });
+      return [queue.healthBars?.length ?? 0, queue.overheadTexts?.map(({ text }) => text) ?? []];
+    };
+    expect(drawn(true)).toEqual([1, ['60']]);
+    expect(drawn(false)).toEqual([0, []]);
+    expect(drawn(true, NO_SCENE_DISPLAY_EDITS)).toEqual([1, []]);
   });
 
   it("hides TzHaar's dead NPC model and client 2D, sparing the bosses' healers", () => {

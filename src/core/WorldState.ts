@@ -370,6 +370,8 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
       ...(npc.hidden ? { hidden: true } : {}),
       ...(npc.despawnTimerLeadTicks === undefined ? {} : { despawnTimerLeadTicks: npc.despawnTimerLeadTicks }),
       ...(npc.alwaysShowHealthBar ? { alwaysShowHealthBar: true } : {}),
+      ...(npc.chargeBar ? { chargeBar: npc.chargeBar } : {}),
+      ...(npc.modelVariant ? { modelVariant: npc.modelVariant } : {}),
       ...(npc.healthBarVitals ? { healthBarVitals: npc.healthBarVitals } : {}),
       ...(npc.healthBarWhenUntargetable ? { healthBarWhenUntargetable: true } : {}),
       ...(npc.spawnOrigin === undefined ? {} : { spawnOrigin: npc.spawnOrigin }),

@@ -32,6 +32,7 @@ actor's rendered model, hidden while the actor is absent. The scene's `Encounter
 batches live and restores them in replay from `ReplayEffectIndex`, in every scene, the common one
 included: an encounter emits the batch and declares the clips and effects it names in its render
 config, and needs no scene code to play it ([presenting an encounter](encounters.md#presenting-it)).
+A graphic with `durationCycles` ends that long after its start, for one another takes the place of.
 A clip or an `attached` graphic belongs to the life of its actor it was emitted for, or, for an
 actor not yet present, to the actor's next life
 ([`actorCueLife.ts`](../../src/render/core/actorCueLife.ts)). The life ends at an explicit

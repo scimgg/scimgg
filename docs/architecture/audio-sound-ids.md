@@ -446,6 +446,31 @@ Live in [`leviathanAudioRules.ts`](../../src/audio/leviathanAudioRules.ts), thro
 
 7035 is also the frame sound of the crumble graphic 2474 after the kill, so it is in `extracted-frame-sounds.json` too; the landing's is the server's. The roar's `cam_shake` (on every debris tick above, `cam_reset` 5 ticks later) is not reproduced. Not played: the player's own sounds (weapons, prayers, potions, the 2766–2770 and 2841–2845 block sets).
 
+## 8b. The Whisperer
+
+Live in [`whispererAudioRules.ts`](../../src/audio/whispererAudioRules.ts), through the encounter's `whisperer_audio` cues ([`audioCues.ts`](../../src/encounters/whisperer/audioCues.ts)). Read off one recorded kill of the regular fight (Scim recorder, schema 8, 2026-12-15); an Awakened attempt recorded on 2026-12-18 sounded the same, and added the bind's cast and the heal to this table. The counts are the regular kill's unless they say otherwise.
+
+| Cause | Sound | Shape | Seen |
+|---|---|---|---|
+| She rises and throws the player back | 3201 | synth | 1 |
+| A shot's impact, ranged / magic | 7316 `RANGE_IMPACT_03` / 7343 `MAGIC_IMPACT_02` | synth | 25 / 14 |
+| A tentacle wave rises | 7301 `TENTACLE_SPAWN_04` | synth | 16 |
+| It lashes, 1 tick later | 7369 `delay=2`, 7367 `delay=7`, 7319 `delay=18`, 7364 `delay=21` | synth | 16 each |
+| It converges, 2 ticks after the rise | 7321 `TENTACLE_CENTRE_SPLASH_SEQ_02` `delay=21` | area, range 5, the tile it converges on; once a tentacle in game, once a wave here | every wave |
+| A lash hits | 7473 `WATER_SPLASH_PLAYER_IMPACT_05` | synth | 2 |
+| A hit on her | 7487 `HIT_01` | area, range 10, her centre | 40 or more |
+| The fragment pulses / a crossing starts | 1664 `MTA_DEPOSIT_ORB` / 3963 `TOB_SOTETSEG_TELEPORT_SHADOWREALM` | synth | 3 / 8 |
+| A light seed is stepped on / Corrupted Seeds ends | 7263 `EGG_HATCH_04` / 7480 `ALL_EGGS_HATCH_LAVRAE_RETURN_06` | synth | 13 / 1 |
+| Screech, her first breath | 7365, 7308 `delay=2`, 7275 `delay=3` | synth | 1 |
+| Screech, each blast | 7437, 7325, 7415 `delay=2`, 7293 `delay=5`, 7459 `delay=15` | synth | 3 |
+| Soul Siphon: pulse / souls land / a soul dies | 7412 / 7406 / 439 `GHOST_HIT` | synth | 1 / 1 / 9 |
+| Soul Siphon: chant ends / result | 7297, 7415, 7312 `delay=76` / 7310 `NIGHTMARE_01` (area, range 15, her centre) | synth | 1 / 1 |
+| The bind is cast | 151 `ENTANGLE_CAST_AND_FIRE` | synth | 3, and 8 in Awakened |
+| She heals into the enrage | 167 `SELFHEAL` | synth | 1 in each |
+| The bind lands | 7461 `GREEN_BIND_04` | synth | 3 |
+
+The sounds on her clips are frame sounds.
+
 ## 9. Deliberately silent
 
 Every remaining id in the 255-id inventory belongs to something outside the simulation: fire walls and the stepping-stone approach (10215, 2461) and the Inferno captures' remaining player-spell ids (104–106, 170/171). The thralls' ids moved to §3 when they were wired. When one of those is added, its ids are here. Vardorvis's 7139, 7078, 7145 and 7109 were here until the fight was simulated; they play now (§8), as do the Leviathan's 7028–7051 (§8a).

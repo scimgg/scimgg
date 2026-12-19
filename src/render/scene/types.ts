@@ -153,6 +153,8 @@ export interface NpcHitTestData {
    * `true` uses the posed model's projected AABB; absent or false uses per-face hit testing.
    */
   useBoundingBox?: boolean;
+  /** The NPC's size in tiles when its model's sunken part is clickable over those tiles only (`EncounterNpcTypeRenderConfig.sunken`). */
+  sunkenSize?: number;
 }
 
 export interface CoreSceneBuilder {

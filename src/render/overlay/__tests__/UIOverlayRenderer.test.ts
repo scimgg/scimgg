@@ -207,6 +207,28 @@ describe('crawl overlay sampling', () => {
     expect(queue.overheadTexts?.[0]?.screenX).toBe(x);
   });
 
+  it('draws a charge in place of the health bar', () => {
+    const renderer = new UIOverlayRenderer();
+    const npc = createNpcSnapshot({
+      position: [11, 20],
+      previousPosition: [11, 20],
+      size: 3,
+      alwaysShowHealthBar: true,
+    });
+    const draw = (snapshot: typeof npc) => {
+      const queue = createQueue();
+      renderer.buildNpcHealthBars(queue, createMockProjection(), [snapshot], 11, new Set(), 0, 11);
+      renderer.buildNpcTimerBars(queue, createMockProjection(), [snapshot], 11, 0, 11);
+      return queue;
+    };
+    const health = draw(npc);
+    const charge = draw({ ...npc, chargeBar: { remaining: 8, total: 32 } });
+    expect(health.timerBars).toBeUndefined();
+    expect(charge.healthBars).toBeUndefined();
+    const { screenX, screenY, width } = health.healthBars![0]!;
+    expect(charge.timerBars).toMatchObject([{ screenX, screenY, width, ratio: 0.25 }]);
+  });
+
   it('keeps fraction-zero overlays without crawl metadata on their authoritative tile', () => {
     const renderer = new UIOverlayRenderer();
     const npc = createNpcSnapshot({

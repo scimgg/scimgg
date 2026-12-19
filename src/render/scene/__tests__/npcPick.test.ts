@@ -218,6 +218,32 @@ function makeSmallEntry(
   };
 }
 
+describe('sunken NPC', () => {
+  // The cursor is on the one face, straight below the camera; `x` puts the ray's ground point off the NPC's tile.
+  const pickSunken = (height: number, x: number, sunken = true) => {
+    const entry = makeCenterEntry('sunken');
+    const { verticesY } = entry.hitTestData;
+    const scale = 1 / 128;
+    const hitTestData = {
+      ...entry.hitTestData,
+      // As an NPC's own model: its Y points down, its Z lies on the ground.
+      verticesY: new Int32Array(verticesY.length).fill(-height),
+      verticesZ: verticesY,
+      modelMatrix: new Float32Array([scale, 0, 0, 0, 0, 0, -scale, 0, 0, scale, 0, 0, 0, 0, 0, 1]),
+      ...(sunken ? { sunkenSize: 1 } : {}),
+    };
+    const ray = { ...RAY, origin: { ...RAY.origin, x } };
+    return pickNpcsAtScreen(CENTER, ray, [{ ...entry, hitTestData }], VIEW, IDENTITY, WIDTH, HEIGHT, identityResolver);
+  };
+
+  it('takes a click on its part below the ground over its own tiles only', () => {
+    expect(pickSunken(-10, 0)).toHaveLength(1);
+    expect(pickSunken(-10, 0.6)).toEqual([]);
+    expect(pickSunken(10, 0.6)).toHaveLength(1);
+    expect(pickSunken(-10, 0.6, false)).toHaveLength(1);
+  });
+});
+
 describe('size-1 NPC bounding-box clickbox', () => {
   const BESIDE_MODEL = { x: 520, y: 300 };
   const OUTSIDE_BOX = { x: 600, y: 300 };

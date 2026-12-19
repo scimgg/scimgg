@@ -1,3 +1,4 @@
+import type { Inventory } from '../../types/inventory';
 import type { MonsterStatOverrides } from '../../types/monsterStatOverride';
 import type { RestorableStat } from '../../types/playerState';
 import type { Coordinate, FailCondition, MechanicsConfig, PrayerType, SimulationEvent } from '../../types/simulation';
@@ -248,6 +249,8 @@ export interface EncounterInputState {
   equipmentSlotClicks: readonly EquipmentClickSlot[];
   /** On-screen interface components the player clicked this tick, in click order. */
   interfaceClicks: readonly EncounterInterfaceClick[];
+  /** Inventory items the player used this tick that have no action of their own (`ITEM_ACTIONS`), in click order. */
+  usedItemIds: readonly number[];
 }
 
 /**
@@ -396,6 +399,8 @@ export interface EncounterContext {
   setProtectionPrayer?: (prayer: PrayerType | null) => void;
   /** Refuse protection-prayer activation before `untilTick` (exclusive); never shortens a lockout. */
   disableProtectionPrayersUntil?: (untilTick: number) => void;
+  /** Turn every `fromId` in the player's inventory into `toId`, each in its own slot (an item that starts to glow). */
+  replaceInventoryItem?: (fromId: number, toId: number) => void;
   /**
    * Place the player on `position`, facing `facing` (OSRS angle), as a scripted teleport. Like the
    * game's forced-move primitive (RSMod `PathingEntityCommon.telemove` aborts the route and clears
@@ -886,6 +891,11 @@ export interface Encounter {
   getDefaultPlayerFacing?(mechanics: Readonly<Partial<MechanicsConfig>>): number | undefined;
 
   createNpcs(playerStart: Coordinate): NpcActor[];
+  /**
+   * The inventory a run is given, with what the fight cannot be played without. Asked whenever a loadout is
+   * installed, a recorded one included, so it must be pure and leave an inventory it has already prepared as it is.
+   */
+  prepareInventory?(inventory: Inventory): Inventory;
   /**
    * Applies the run setup. Called while the world is built (before `createNpcs`, so that can open
    * the configured setup) and again on every tick-zero mechanics edit; `ctx` lets an edit that

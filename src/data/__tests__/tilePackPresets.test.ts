@@ -123,6 +123,19 @@ describe('Leviathan tile pack', () => {
   });
 });
 
+describe('Awakened Whisperer tile pack', () => {
+  it("round-trips RuneLite's pack in her own region", () => {
+    const preset = getPresetsForEncounter('whisperer').find(({ id }) => id === 'whisperer_runelite_awakened');
+    expect(preset?.defaultActive).toBe(true);
+    const points: RuneLiteGroundMarkerPoint[] = JSON.parse(
+      exportRuneLiteMarkers(preset?.markers ?? [], 'whisperer') ?? '[]',
+    );
+    expect(points).toHaveLength(176);
+    expect(points.every(({ regionId, z }) => regionId === 10595 && z === 0)).toBe(true);
+    expect(points).toContainEqual(expect.objectContaining({ regionX: 32, regionY: 30, label: 'P' }));
+  });
+});
+
 describe('Colosseum tile-marker preset', () => {
   function colosseumPack() {
     const preset = getPresetsForEncounter('sol_heredit').find((candidate) => candidate.id === 'sol_heredit_colosseum');

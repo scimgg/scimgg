@@ -77,6 +77,7 @@ const BASE_KINDS = [
   'leviathan',
   'vardorvis',
   'great_olm',
+  'whisperer',
   'bandos',
 ] as const;
 const BETA_ENCOUNTERS = [
@@ -130,7 +131,16 @@ describe('encounter registration invariants', () => {
     const beta = ENCOUNTER_CORE_MODULES.flatMap((module) =>
       module.descriptor.isWorkInProgress ? [module.kind] : [],
     ).sort();
-    expect(beta).toEqual(['bandos', 'duke', 'great_olm', 'leviathan', 'sol_heredit', 'vardorvis', 'zulrah']);
+    expect(beta).toEqual([
+      'bandos',
+      'duke',
+      'great_olm',
+      'leviathan',
+      'sol_heredit',
+      'vardorvis',
+      'whisperer',
+      'zulrah',
+    ]);
     for (const variant of encounterRegistry.getDescriptor(YAMA_BASE_KIND)?.variants ?? []) {
       expect(variant.isWorkInProgress, variant.encounterKind).toBeUndefined();
     }
@@ -788,6 +798,7 @@ describe('encounter catalog invariants', () => {
         ['awakened-leviathan', 'leviathan'],
         ['awakened-vardorvis', 'vardorvis'],
         ['olm', 'great_olm'],
+        ['awakened-whisperer', 'whisperer'],
         ['bandos', 'bandos'],
       ]),
     );

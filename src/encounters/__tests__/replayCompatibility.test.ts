@@ -21,6 +21,7 @@ import { DUKE_NPC_ID, WARDEN_ID } from '../../npcs/duke/duke';
 import { LEVIATHAN_ID } from '../../npcs/leviathan/leviathan';
 import { OLM_LEFT_CLAW_ACTOR_ID, OLM_SPOTANIMS } from '../../npcs/olm/constants';
 import { VARDORVIS_ID } from '../../npcs/vardorvis/vardorvis';
+import { WHISPERER_ID } from '../../npcs/whisperer/whisperer';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
 import { DUKE_START_PHASE_KEY } from '../../types/duke';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
@@ -1334,6 +1335,27 @@ const SCENARIOS: readonly Scenario[] = [
           .npcs.map((npc) => npc.id)
           .sort(),
       ).toEqual([GRAARDOR_ACTOR_ID, 'bandos-grimspike', 'bandos-steelwill', 'bandos-strongstack']);
+    },
+  },
+  {
+    // Two volleys with their tentacles, then a step into her reach for a melee.
+    id: 'whisperer/volleys-and-melee',
+    kind: 'whisperer',
+    mechanics: { infiniteHealth: true },
+    seeds: { whispererSeed: 0x3e51 },
+    combatSeed: 0x3e52,
+    startPosition: [32, 44],
+    equipment: { weapon: TUMEKENS_SHADOW },
+    ticks: 52,
+    script: {
+      1: { actions: [{ type: 'npcInteraction', targetId: WHISPERER_ID }, protect(PrayerType.ProtectMagic)] },
+      14: { actions: [attack(WHISPERER_ID)] },
+      40: { walk: [32, 35] },
+    },
+    verify(run) {
+      expectExchange(run, WHISPERER_ID);
+      expect(taken(run).some((hit) => hit.source === 'Shadow tentacle')).toBe(true);
+      expect(taken(run).some((hit) => hit.attackType === 'melee')).toBe(true);
     },
   },
 ];

@@ -30,7 +30,7 @@ import {
   BANDOS_PLAYER_START,
 } from './bandos/constants';
 import { buildBandosControls } from './bandos/controls';
-import { BANDOS_KIND, DUKE_KIND, LEGACY_DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from './catalog';
+import { BANDOS_KIND, DUKE_KIND, LEGACY_DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WHISPERER_KIND } from './catalog';
 import { colosseumDefaultModifiers } from './colosseum/modifiers/defaults';
 import { SOL_WAVE } from './colosseum/waves/waveTable';
 import { START_TILE as DUKE_START } from './duke/arena';
@@ -64,6 +64,10 @@ import { BESIDE_BOSS_TILE as VARDORVIS_START } from './vardorvis/arena';
 import { VARDORVIS_MAP_SQUARE } from './vardorvis/constants';
 import { VARDORVIS_CONTROLS } from './vardorvis/controls';
 import { VardorvisEncounter } from './vardorvis/VardorvisEncounter';
+import { WHISPERER_MAP_SQUARE, START_TILE as WHISPERER_START } from './whisperer/constants';
+import { WHISPERER_CONTROLS } from './whisperer/controls';
+import { WHISPERER_SETUP_NOTES } from './whisperer/fragment';
+import { WhispererEncounter } from './whisperer/WhispererEncounter';
 import {
   BLOODIED_BLOWS_CONFIG,
   DIVINE_SEVERANCE_CONFIG,
@@ -387,6 +391,29 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
       },
     },
     controls: LEVIATHAN_CONTROLS,
+  },
+  {
+    kind: WHISPERER_KIND,
+    factory: () => new WhispererEncounter(),
+    descriptor: {
+      kind: WHISPERER_KIND,
+      displayName: 'The Whisperer',
+      description: 'Face the Whisperer in Awakened mode: her five-shot volleys, her tentacles and her melee.',
+      mapSquare: WHISPERER_MAP_SQUARE,
+      playerStart: [...WHISPERER_START],
+      setupNotes: WHISPERER_SETUP_NOTES,
+      loadsMapLocs: true,
+      isWorkInProgress: true,
+      collision: { mode: 'auto', seed: [...WHISPERER_START] },
+      credits: { authors: [{ name: 'Crecket', github: 'Crecket' }] },
+      victory: {
+        eyebrow: 'Triumphant',
+        title: 'VICTORY',
+        narrative: 'THE WHISPERER DEFEATED',
+        accent: 'gold',
+      },
+    },
+    controls: WHISPERER_CONTROLS,
   },
   {
     kind: VARDORVIS_KIND,

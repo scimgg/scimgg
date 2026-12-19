@@ -316,7 +316,8 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
           weaponId: event.weaponId ?? 0,
           visuals,
           timing: getProjectileTiming(event.weaponId, event.usingSpecialAttack, event.weaponMotion),
-          presentation: splashed ? { impactHeightMode: SPLASH_IMPACT.heightMode } : {},
+          // The hit graphic's height counts from the target's ground, where the projectile ends too: Tumeken's shadow's 2127 was sent at 124 on a three-tile boss, as spells' are.
+          presentation: { impactHeightMode: 'actor' },
         });
       for (const [hop, ricochet] of (event.ricochets ?? []).entries()) {
         const hopTarget = frame.state.npcs.find((candidate) => candidate.id === ricochet.targetId);

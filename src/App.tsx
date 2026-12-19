@@ -166,6 +166,7 @@ import { type MechanicsConfig, PrayerType } from './types/simulation';
 import type { TileGridStyle } from './types/tileGrid';
 import { DEFAULT_TILE_MARKER_WIDTH } from './types/tileMarkers';
 import { vardorvisDisplayEdits } from './types/vardorvisAdditions';
+import { whispererDisplayEdits } from './types/whispererAdditions';
 import { detectGpuStatus } from './util/gpuDetection';
 import { log } from './util/Logger';
 import { frameOrigin, sidebarOverlap } from './util/viewportLayout';
@@ -445,6 +446,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     leviathanAdditions,
     vardorvisAdditionsEnabled,
     vardorvisAdditions,
+    whispererAdditionsEnabled,
+    whispererAdditions,
     touchLongPressMs,
     touchMenuRowHeight,
     touchHapticsEnabled,
@@ -716,10 +719,18 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
   );
   // Drawn beside the player's own NPC Highlights by the same rule as an encounter's declared outlines (`sceneNpcHighlights`).
   const pluginNpcHighlights = useMemo(() => leviathanMarkers(activeLeviathanAdditions), [activeLeviathanAdditions]);
-  // The same object while the choice holds (vardorvisDisplayEdits).
-  const displayEdits = vardorvisDisplayEdits(
+  // Each the same object while its choice holds. At most one plugin's options apply at a time, as each acts in its own encounter only.
+  const vardorvisEdits = vardorvisDisplayEdits(
     encounterPluginOptions('vardorvisAdditions', settledEncounterKind, vardorvisAdditionsEnabled, vardorvisAdditions),
   );
+  const activeWhispererAdditions = encounterPluginOptions(
+    'whispererAdditions',
+    settledEncounterKind,
+    whispererAdditionsEnabled,
+    whispererAdditions,
+  );
+  const whispererEdits = useMemo(() => whispererDisplayEdits(activeWhispererAdditions), [activeWhispererAdditions]);
+  const displayEdits = activeWhispererAdditions ? whispererEdits : vardorvisEdits;
   // Restarts and the Combat tab's autocast pick read and write the scene's saved loadout.
   const getActiveSetupEquipment = useCallback(
     (kind: string) => getActiveSetupLoadout(kind).equipment,
@@ -3774,6 +3785,10 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
             onVardorvisAdditionsToggle={() => updateSetting('vardorvisAdditionsEnabled', !vardorvisAdditionsEnabled)}
             vardorvisAdditions={vardorvisAdditions}
             onVardorvisAdditionsChange={(options) => updateSetting('vardorvisAdditions', options)}
+            whispererAdditionsEnabled={whispererAdditionsEnabled}
+            onWhispererAdditionsToggle={() => updateSetting('whispererAdditionsEnabled', !whispererAdditionsEnabled)}
+            whispererAdditions={whispererAdditions}
+            onWhispererAdditionsChange={(options) => updateSetting('whispererAdditions', options)}
             uiScale={uiScale}
             stretchedModePluginEnabled={stretchedModePluginEnabled}
             onStretchedModePluginToggle={() => updateSetting('stretchedModePluginEnabled', !stretchedModePluginEnabled)}

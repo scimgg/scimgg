@@ -61,6 +61,8 @@ export interface NpcAnimationSet {
   idlePlayMode?: AnimPlayMode;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.holdFinishedClips}. */
   holdFinishedClips?: boolean;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.keepsBasePhase}. */
+  keepsBasePhase?: boolean;
 }
 
 export interface TurnState {

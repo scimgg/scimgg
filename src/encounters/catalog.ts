@@ -80,6 +80,7 @@ export const DUKE_KIND = 'duke';
 export const LEGACY_DUKE_KIND = 'duke_practice';
 export const LEVIATHAN_KIND = 'leviathan';
 export const VARDORVIS_KIND = 'vardorvis';
+export const WHISPERER_KIND = 'whisperer';
 export const BANDOS_KIND = 'bandos';
 
 export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
@@ -142,6 +143,16 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     // 2: the sergeants fight on after Graardor dies, and the fight is won once all four are dead.
     // Version 1 plays back only.
     replayVersion: 2,
+  },
+  {
+    kind: WHISPERER_KIND,
+    variantKinds: [],
+    slug: 'awakened-whisperer',
+    registered: true,
+    unlisted: true,
+    // 11: checked against both recordings again: cover is read once, as a blast's tick ends, and a near column is hit sooner, seeds go a tick after the step, a failed chant takes prayer, her heal into the enrage comes a tick later, the Shadow Realm lasts through her death, and the entrance is blocked. 10: fitted to an Awakened recording: volleys quicken after five specials, the second tentacle formation, the columns, souls, seeds and bind. 9: her special's damage reduction goes by a hit's launch. 8: failed seeds hurt by the light seeds left, dark ones less, a blast keeps the column it left for, and she waits to be disturbed. 7: a Screech's strong columns stand side by side, and failed seeds hit as their leeches land. 6: tentacles follow a volley's last shot, a screech is settled a tick after its blast, the seeds count from the pulse, and she walks after a bind. 5: Infinite Health keeps sanity full. 4: timings fitted to a recorded regular kill. 3: the Blackstone fragment is an inventory item, used by its own click rather than a button's. 2: her
+    // specials, the Shadow Realm, sanity, the bind and the enrage. 1 to 10 play back only.
+    replayVersion: 11,
   },
 ];
 

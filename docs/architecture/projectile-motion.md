@@ -84,7 +84,7 @@ without changing the homing integration.
   callback is rebound each 3D build. Before terrain contexts exist, and in standalone controllers,
   the point-based bilinear sampler over `terrainHeights` is used. A resolved zero is a valid height.
 
-Only flight references use this. Player impact graphics keep footprint/model-height anchors; encounter
+Only flight references use this. Player impact graphics stand at their own height above the target's footprint ground; encounter
 cue graphics keep point-terrain anchors. Dynamic injected tile meshes and nested moving worldviews are
 not modeled; flat terrain with zero raise yields the bare terrain height.
 

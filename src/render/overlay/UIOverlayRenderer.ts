@@ -56,6 +56,8 @@ const OVERLAY_TYPE_BY_HITSPLAT_TYPE: Readonly<Record<HitsplatType, HitsplatOverl
   heal: 'heal',
   burn: 'burn',
   bleed: 'bleed',
+  sanity_drain: 'sanity_drain',
+  sanity_restore: 'sanity_restore',
 };
 
 /**
@@ -72,7 +74,7 @@ const OTHER_SOURCE_OVERLAY_TYPE: Readonly<Partial<Record<HitsplatType, HitsplatO
  * How long each splat shows, in client cycles: its hitsplat definition's display cycles (cache 2772,
  * config index 2 group 32, decoded with RuneLite's HitSplatLoader, BSD-2-Clause). Damage (16, shown
  * as 28), another's damage (17, as 29), block (12, as 26), another's block (13, as 27), max hit (43,
- * as 48), poison (65, as 68), venom (5), heal (6), bleed (67) and doom (73) each give 50; burn (74) 30. None sets a fade (opcodes 11 and 14) or a scroll
+ * as 48), poison (65, as 68), venom (5), heal (6), bleed (67), sanity drained (71) and restored (72) and doom (73) each give 50; burn (74) 30. None sets a fade (opcodes 11 and 14) or a scroll
  * (opcodes 7 and 10), so a splat stands still at full opacity and then goes.
  */
 const HITSPLAT_DISPLAY_CYCLES: Readonly<Record<HitsplatOverlayType, number>> = {
@@ -87,6 +89,8 @@ const HITSPLAT_DISPLAY_CYCLES: Readonly<Record<HitsplatOverlayType, number>> = {
   bleed: 50,
   doom: 50,
   burn: 30,
+  sanity_drain: 50,
+  sanity_restore: 50,
 };
 
 interface ActorHitsplatState {
@@ -147,6 +151,11 @@ const RS_BOLD_DIGIT_ADVANCES = [9, 7, 9, 8, 8, 8, 9, 7, 9, 9] as const;
 const HP_TEXT_STACK_LINE_HEIGHT = 12;
 /** How far the overhead text layer's 16px line box reaches below the baseline ('RuneScape Bold 12' descent 18.75%). */
 const OVERHEAD_TEXT_DESCENT = 3;
+
+/** The key of an NPC's bar in the render queue. */
+export function npcHealthBarKey(npcId: string): string {
+  return `npc-healthbar-${npcId}`;
+}
 
 function digitsWidth(text: string, advances: readonly number[]): number {
   let width = 0;
@@ -956,7 +965,7 @@ export class UIOverlayRenderer {
     currentTick = interpolatedTick - interpFraction,
   ): void {
     for (const npc of npcs) {
-      if (!canShowNpcHealthBar(npc, interpolatedTick)) continue;
+      if (npc.chargeBar || !canShowNpcHealthBar(npc, interpolatedTick)) continue;
       const pinned = npc.alwaysShowHealthBar === true;
       const actorState = this.actorHitsplatState.get(npc.id);
 
@@ -997,7 +1006,7 @@ export class UIOverlayRenderer {
         height: headBar.height,
         frontUrl: headBar.front,
         backUrl: headBar.back,
-        key: `npc-healthbar-${npc.id}`,
+        key: npcHealthBarKey(npc.id),
         progress,
       });
     }
@@ -1012,7 +1021,8 @@ export class UIOverlayRenderer {
     currentTick = interpolatedTick - interpFraction,
   ): void {
     for (const npc of npcs) {
-      const ratio = npcDespawnTimerRatio(npc, interpolatedTick);
+      const charge = npc.alive ? npc.chargeBar : undefined;
+      const ratio = charge ? charge.remaining / charge.total : npcDespawnTimerRatio(npc, interpolatedTick);
       if (ratio === null) continue;
       const anchor = this.npcBarAnchor(npc, projection, interpFraction, currentTick);
       if (!anchor) continue;
@@ -1020,7 +1030,8 @@ export class UIOverlayRenderer {
       if (!queue.timerBars) queue.timerBars = [];
       queue.timerBars.push({
         screenX: anchor.x,
-        screenY: UIOverlayRenderer.stackedBarY(anchor.y, 1),
+        // A charge takes the health bar's own place.
+        screenY: UIOverlayRenderer.stackedBarY(anchor.y, charge ? 0 : 1),
         ratio,
         width: anchor.headBar.width,
         height: UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,

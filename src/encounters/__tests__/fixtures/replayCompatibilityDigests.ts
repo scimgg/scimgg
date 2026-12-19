@@ -526,4 +526,28 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=31,bandos=2': 'f2732667',
     'engine=32,bandos=2': 'f2732667',
   },
+  'whisperer/volleys-and-melee': {
+    // Unreleased: its timings wait for recordings, so restart it at 1 as they land, until it is listed.
+    'engine=28,whisperer=1': '15a86040',
+    'engine=28,whisperer=2': 'ff6c1f72',
+    // The Blackstone fragment in the inventory.
+    'engine=28,whisperer=3': '163cd287',
+    // Timings fitted to a recorded regular kill.
+    'engine=28,whisperer=4': '09ca4408',
+    // Her facing, emergence, clip ends and column bars fitted to the same kill, and Infinite Health keeping sanity full.
+    'engine=28,whisperer=5': '0da9b28d',
+    // Tentacles follow the last of the five shots, two ticks later than before.
+    'engine=28,whisperer=6': '3e475310',
+    // Column hitpoints and the failed seeds' hit, neither in this scenario.
+    'engine=28,whisperer=7': '3e475310',
+    // The scenario now disturbs the Odd Figure first, so the whole fight comes later.
+    'engine=28,whisperer=8': 'ead25b49',
+    // The damage reduction of her specials, none of which this scenario reaches.
+    'engine=28,whisperer=9': 'ead25b49',
+    // The Awakened recording: the opening volleys mix two and three.
+    'engine=28,whisperer=10': '754c26b2',
+    // A second pass over both recordings: the specials, the enrage's heal and her death, none of which this scenario reaches.
+    'engine=28,whisperer=11': '754c26b2',
+    'engine=32,whisperer=11': '754c26b2',
+  },
 };

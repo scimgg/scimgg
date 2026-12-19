@@ -12,6 +12,7 @@ import type { GroundItem } from './groundItems';
 import type { Inventory } from './inventory';
 import type { CombatTimers, CooldownTrackState, PlayerStats, RunEnergyState, SpecialAttackState } from './playerState';
 import { VARDORVIS_AXE_TRUE_TILES_KEY } from './vardorvis';
+import { WHISPERER_COLUMN_OUTLINES_KEY } from './whisperer';
 
 export interface MechanicsConfig {
   infiniteHealth: boolean;
@@ -131,6 +132,7 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'yamaStartGlyphs',
   DUKE_ALWAYS_BILE_KEY,
   VARDORVIS_AXE_TRUE_TILES_KEY,
+  WHISPERER_COLUMN_OUTLINES_KEY,
   'olmAttacks',
   'olmSpecials',
   'olmMageHandDead',
@@ -323,6 +325,10 @@ export interface NpcSnapshot {
   despawnTimerLeadTicks?: number;
   /** Health bar stays up while the NPC is targetable, not only after a hit. */
   alwaysShowHealthBar?: boolean;
+  /** A countdown drawn in place of its health bar (see `NpcActor.chargeBar`). */
+  chargeBar?: { readonly remaining: number; readonly total: number };
+  /** The recolor its model is drawn in (see `NpcActor.modelVariant`). */
+  modelVariant?: string;
   /** Values shown by health bars when they represent encounter progress. */
   healthBarVitals?: { readonly hp: number; readonly maxHp: number };
   /** Hits show its health bar even while it is untargetable (see `NpcActor`). */
