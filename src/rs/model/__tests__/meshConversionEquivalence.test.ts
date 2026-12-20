@@ -85,6 +85,22 @@ function npcDifference(model: ModelData, litColors: LitColors | undefined, label
       const { normals: _normals, ...withoutNormals } = expected;
       const unlit = firstDifference(modelDataToMesh(model, colors, { ...options, normals: false }), withoutNormals);
       if (unlit) return `${label} variant ${index}${colors ? '' : ' unlit'} without normals: ${unlit}`;
+      // The spotanim bake's conversion also writes over the arrays of the frame before, stale values
+      // and all: the same bytes, in the lent arrays.
+      if (options?.renderTexturedAsBlack && !options.resolveTextureLayer && !options.sortedFaceOrder) {
+        const lent = modelDataToMesh(model, colors, { ...options, normals: false });
+        for (const array of [lent.positions, lent.hslColors, lent.alphas, lent.faceBias]) array.fill(Number.NaN);
+        lent.modelFaceIndices.fill(0xffffffff);
+        const reused = modelDataToMesh(model, colors, { ...options, normals: false, reuse: lent });
+        const reusedDifference = firstDifference(reused, withoutNormals);
+        if (reusedDifference) {
+          return `${label} variant ${index}${colors ? '' : ' unlit'} reusing arrays: ${reusedDifference}`;
+        }
+        const kept = (['positions', 'hslColors', 'alphas', 'faceBias', 'modelFaceIndices'] as const).every(
+          (name) => reused[name] === lent[name],
+        );
+        if (!kept) return `${label} variant ${index}${colors ? '' : ' unlit'}: lent arrays not reused`;
+      }
     }
   }
   return null;

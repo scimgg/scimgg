@@ -29,9 +29,16 @@ interface LitColors {
 /** Spotanims draw with scene-base, which reads no normals, so their meshes carry none. */
 export type SpotAnimMeshData = UnlitNpcMeshData;
 
-function spotAnimModelToMesh(model: ModelData, litColors?: LitColors): SpotAnimMeshData {
-  return modelDataToMesh(model, litColors, { renderTexturedAsBlack: true, normals: false });
+/** `reuse`: an earlier mesh whose arrays this may write over; see `modelDataToMesh`. */
+function spotAnimModelToMesh(model: ModelData, litColors?: LitColors, reuse?: SpotAnimMeshData): SpotAnimMeshData {
+  return modelDataToMesh(model, litColors, { renderTexturedAsBlack: true, normals: false, reuse });
 }
+
+/**
+ * Takes one frame of {@link SpotAnimModelLoader.loadAnimatedSpotAnim}. The mesh's arrays may be
+ * overwritten once it returns, so it must copy whatever it keeps.
+ */
+export type SpotAnimFrameConsumer = (mesh: SpotAnimMeshData) => void;
 
 export interface AnimatedSpotAnimData {
   spotAnimId: number;
@@ -294,8 +301,14 @@ export class SpotAnimModelLoader {
    * Bakes every frame afresh and retains nothing. `SpotAnimRenderer` owns the cached, alpha-split
    * form of these frames; caching the unsplit intermediate here as well would hold a second copy of
    * every effect's geometry. Callers that only need a frame's extent should ask the renderer.
+   *
+   * With `consumeFrame`, each posed frame goes to it, in order, as soon as it is posed, instead of
+   * into `frames`. Every frame converts the same model with every face emitted, so each is written
+   * over the arrays of the one before rather than allocating a whole soup that a caller copying it
+   * (as the renderer's alpha split does) would drop at once. A sequence with no frames to pose
+   * still returns its one static mesh in `frames`, owned as usual: callers take both.
    */
-  loadAnimatedSpotAnim(spotAnimId: number): AnimatedSpotAnimData | null {
+  loadAnimatedSpotAnim(spotAnimId: number, consumeFrame?: SpotAnimFrameConsumer): AnimatedSpotAnimData | null {
     const spotAnimType = this.loadSpotAnimType(spotAnimId);
     if (!spotAnimType || spotAnimType.sequenceId < 0 || !this.seqTypeLoader) {
       return null;
@@ -326,6 +339,9 @@ export class SpotAnimModelLoader {
 
     const frames: SpotAnimMeshData[] = [];
     const frameLengths: number[] = [];
+    // The frame last handed over, whose arrays the next one reuses. Local to this call, so a nested
+    // or later call never writes over a frame still being consumed.
+    let consumed: SpotAnimMeshData | undefined;
 
     for (let i = 0; i < seqType.frameIds.length; i++) {
       const frameId = seqType.frameIds[i];
@@ -352,14 +368,19 @@ export class SpotAnimModelLoader {
       }
 
       const litColors = modelCopy.computeLitColors(ambient, contrast, -30, -50, -30);
-      const meshData = spotAnimModelToMesh(modelCopy, litColors);
-      frames.push(meshData);
+      const meshData = spotAnimModelToMesh(modelCopy, litColors, consumed);
+      if (consumeFrame) {
+        consumeFrame(meshData);
+        consumed = meshData;
+      } else {
+        frames.push(meshData);
+      }
       frameLengths.push(seqType.frameLengths[i] || 1);
     }
 
     log.info(
       'SpotAnimLoader',
-      `Loaded ${frames.length} animation frames for SpotAnim ${spotAnimId} (seqId ${spotAnimType.sequenceId})`,
+      `Loaded ${frameLengths.length} animation frames for SpotAnim ${spotAnimId} (seqId ${spotAnimType.sequenceId})`,
     );
     return { spotAnimId, frames, seqType, frameLengths };
   }

@@ -151,15 +151,27 @@ export function createSpotAnimMeshParts(
   mesh: SpotAnimMeshData,
   animated = false,
 ): SpotAnimEmbeddedPart[] {
-  const split = splitTriangleSoupByAlpha({
-    positions: mesh.positions,
-    hslColors: mesh.hslColors,
-    alphas: mesh.alphas,
-    faceBias: mesh.faceBias,
-    uvs: mesh.uvs,
-    textureIds: mesh.textureIds,
-    modelFaceIndices: mesh.modelFaceIndices,
-  });
+  return meshParts(meshId, mesh, animated, false);
+}
+
+/**
+ * {@link createSpotAnimMeshParts} for a baked frame whose arrays the caller overwrites afterwards
+ * (a `SpotAnimFrameConsumer`'s mesh). A soup all in one bucket is not split, so its part
+ * would keep those arrays: it gets exact-length copies instead.
+ */
+export function createSpotAnimMeshPartsFromTransient(meshId: string, mesh: SpotAnimMeshData): SpotAnimEmbeddedPart[] {
+  return meshParts(meshId, mesh, false, true);
+}
+
+function meshParts(
+  meshId: string,
+  mesh: SpotAnimMeshData,
+  animated: boolean,
+  transient: boolean,
+): SpotAnimEmbeddedPart[] {
+  const split = splitTriangleSoupByAlpha(mesh);
+  // A soup all in one bucket is not split: that bucket's arrays are the mesh's own.
+  const copy = transient && (!split.opaque || !split.transparent);
   const parts: SpotAnimEmbeddedPart[] = [];
   for (const [bucket, geometry] of [
     ['opaque', split.opaque],
@@ -182,10 +194,10 @@ export function createSpotAnimMeshParts(
     parts.push({
       meshId: `${meshId}-${bucket}`,
       materialId: 'osrs-npc',
-      positions: geometry.positions,
-      perVertexHslColors: geometry.hslColors,
-      perVertexAlphas: geometry.alphas,
-      perVertexFaceBias: geometry.faceBias,
+      positions: copy ? geometry.positions.slice() : geometry.positions,
+      perVertexHslColors: copy ? geometry.hslColors.slice() : geometry.hslColors,
+      perVertexAlphas: copy ? geometry.alphas.slice() : geometry.alphas,
+      perVertexFaceBias: copy ? geometry.faceBias?.slice() : geometry.faceBias,
       depth: bucket === 'opaque' ? 'readwrite' : 'read',
       blend: bucket === 'transparent' ? 'normal' : undefined,
       animated,

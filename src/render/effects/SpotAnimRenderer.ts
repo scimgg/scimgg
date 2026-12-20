@@ -26,6 +26,8 @@ import { getAnimFrameIndex } from '../shared/renderUtils';
 import { SkeletalSpotAnimPoser } from './SkeletalSpotAnimPoser';
 import {
   createSpotAnimMeshParts,
+  createSpotAnimMeshPartsFromTransient,
+  type SpotAnimEmbeddedPart,
   type SpotAnimMeshPart,
   type SpotAnimResidentGeometry,
   type SpotAnimTransparentSort,
@@ -212,16 +214,30 @@ function bakeEntry(loader: SpotAnimModelLoader, id: number): SpotAnimMeshCacheEn
     holders: new Set(),
     released: false,
   };
-  const { animation, meshes } = bakeSpotAnimMeshes(loader, id);
-  if (meshes.length === 0) {
+  // The loader hands each posed frame over in arrays it reuses for the next, so the bake splits and
+  // measures it at once and keeps no frame's whole soup. Frames it returns instead (the static mesh
+  // of a sequence with none to pose) are the result's own arrays.
+  let frames: SpotAnimEmbeddedPart[][] = [];
+  // The deepest disc over every frame, as `sunkenFloorDiscDepth` finds over all of them at once.
+  let sunkenDisc = 0;
+  const bakeFrame = (mesh: SpotAnimMeshData, transient: boolean): void => {
+    sunkenDisc = Math.max(sunkenDisc, sunkenFloorDiscDepth([mesh]));
+    const meshId = `spotanim-${id}-frame-${frames.length}`;
+    frames.push(transient ? createSpotAnimMeshPartsFromTransient(meshId, mesh) : createSpotAnimMeshParts(meshId, mesh));
+  };
+  const loaded = loader.loadAnimatedSpotAnim(id, (mesh) => bakeFrame(mesh, true));
+  for (const mesh of loaded?.frames ?? []) bakeFrame(mesh, false);
+  const animation = loaded && frames.length > 0 ? loaded : null;
+  if (!animation) {
+    const mesh = loader.loadSpotAnimMesh(id);
+    sunkenDisc = mesh ? sunkenFloorDiscDepth([mesh]) : 0;
+    frames = mesh ? [createSpotAnimMeshParts(`spotanim-${id}`, mesh)] : [];
+  }
+  if (frames.length === 0) {
     log.warn('SpotAnimRenderer', `Failed to load spotanim mesh ${id}`);
     return { static: [], frames: [], frameLengths: [], frameStep: -1, heightOffset: 0, bounds: null, bakedFrom };
   }
-  const embedded = shareBakedPartStorage(
-    meshes.map((mesh, frameIdx) =>
-      createSpotAnimMeshParts(animation ? `spotanim-${id}-frame-${frameIdx}` : `spotanim-${id}`, mesh),
-    ),
-  );
+  const embedded = shareBakedPartStorage(frames);
   const uploads = spotAnimOpaqueUploads(embedded);
   // Loader-scoped: the entry, and so the source, is shared by every scene drawing from this loader.
   const source =
@@ -235,7 +251,6 @@ function bakeEntry(loader: SpotAnimModelLoader, id: number): SpotAnimMeshCacheEn
       : undefined;
   const parts = source ? withResidentOpaqueParts(embedded, source) : embedded;
   const bounds = spotAnimPartBounds(parts);
-  const sunkenDisc = sunkenFloorDiscDepth(meshes);
   if (!animation) {
     return {
       static: parts[0] ?? [],
