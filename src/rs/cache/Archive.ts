@@ -184,6 +184,12 @@ export class Archive {
  * offset table instead of an object and buffer per file. A file's bytes are still its own buffer.
  */
 class SingleChunkArchive extends Archive {
+  /**
+   * The ids as decoded. `fileIds` is the caller's array and stays exposed and writable, so lookups
+   * use this copy; like the eager archive's map, a later edit to `fileIds` changes no file.
+   */
+  private readonly _ids: Int32Array;
+
   constructor(
     id: number,
     lastFileId: number,
@@ -196,6 +202,7 @@ class SingleChunkArchive extends Archive {
     private readonly _decoded: Map<number, ArchiveFile> = new Map(),
   ) {
     super(StringUtil.hashDjb2, id, lastFileId, fileCount, fileIds, fileNameHashes, _decoded);
+    this._ids = fileIds.slice();
   }
 
   override getFile(id: number): ArchiveFile | undefined {
@@ -212,7 +219,7 @@ class SingleChunkArchive extends Archive {
   }
 
   private fileAt(index: number): ArchiveFile {
-    const id = this.fileIds[index];
+    const id = this._ids[index];
     let file = this._decoded.get(id);
     if (!file) {
       file = new ArchiveFile(id, this.id, this._data.slice(this._offsets[index], this._offsets[index + 1]));
@@ -223,7 +230,7 @@ class SingleChunkArchive extends Archive {
 
   /** Binary search; `decode` only builds this archive when the ids are strictly increasing. */
   private indexOf(id: number): number {
-    const ids = this.fileIds;
+    const ids = this._ids;
     let lo = 0;
     let hi = ids.length - 1;
     while (lo <= hi) {

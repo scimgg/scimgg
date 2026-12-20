@@ -116,6 +116,38 @@ describe('Archive.decode', () => {
     });
   });
 
+  // The ids are the reference table's array, which callers can reach and write after the decode.
+  it.each([
+    { layout: 'one chunk', chunks: 1, edit: 'the array passed in' },
+    { layout: 'one chunk', chunks: 1, edit: 'archive.fileIds' },
+    { layout: 'two chunks', chunks: 2, edit: 'the array passed in' },
+    { layout: 'two chunks', chunks: 2, edit: 'archive.fileIds' },
+  ])('keeps the decoded ids when $edit is edited later ($layout)', ({ chunks, edit }) => {
+    const files = [[1, 2, 3], [], [4]];
+    const body = chunks === 1 ? [files] : [files, [[], [], []]];
+    const ids = Int32Array.from([3, 7, 8]);
+    const hashes = Int32Array.from(['a.dat', 'b.dat', 'c.dat'].map(StringUtil.hashDjb2));
+    const archive = Archive.decode(6, 8, 3, ids, hashes, new ByteBuffer(encodeArchive(body)));
+    const requested = archive.getFile(7);
+
+    const target = edit === 'archive.fileIds' ? archive.fileIds : ids;
+    target.set([8, 8, 2]);
+
+    expect(archive.fileIds).toBe(ids);
+    expect(Array.from(archive.fileIds)).toEqual([8, 8, 2]);
+    expect(archive.getFile(7)).toBe(requested);
+    expect(bytesOf(archive, 3)).toEqual([1, 2, 3]);
+    expect(archive.getFile(3)).toMatchObject({ id: 3, archiveId: 6 });
+    expect(bytesOf(archive, 8)).toEqual([4]);
+    expect(archive.getFile(2)).toBeUndefined();
+    expect(archive.getFileId('a.dat')).toBe(3);
+    expect(archive.getFileNamed('c.dat')).toBe(archive.getFile(8));
+    expect(archive.files.map((file) => file.id)).toEqual([3, 7, 8]);
+    for (const file of archive.files) {
+      expect(file).toBe(archive.getFile(file.id));
+    }
+  });
+
   it('joins each file across the chunks of a multi-chunk archive', () => {
     const archive = decode(
       [0, 5],

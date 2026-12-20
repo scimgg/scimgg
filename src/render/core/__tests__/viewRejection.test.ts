@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createProjection3D } from '../../projections/Projection3D';
+import { buildLocModelMatrix, resolveLocPlacement } from '../../environment/locPlacement';
+import { createProjection3D, INNER_ZOOM_LIMIT_MAX } from '../../projections/Projection3D';
 import type { MeshBounds } from '../meshSource';
 import { isBoundsOutsideView, writeViewProjection } from '../viewRejection';
 
@@ -23,27 +24,42 @@ function model(translateX: number, translateY = 0, scale = 1, angle = 0): Float3
   return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, scale, 0, translateX, translateY, 0, 1]);
 }
 
+/** `a × b` as `PicoGLRenderer` multiplies matrices: column-major, summed in doubles, stored in float32. */
+function float32Product(a: ArrayLike<number>, b: ArrayLike<number>): Float32Array {
+  const out = new Float32Array(16);
+  for (let col = 0; col < 4; col++) {
+    for (let row = 0; row < 4; row++) {
+      let sum = 0;
+      for (let k = 0; k < 4; k++) sum += a[k * 4 + row] * b[col * 4 + k];
+      out[col * 4 + row] = sum;
+    }
+  }
+  return out;
+}
+
 describe('writeViewProjection', () => {
-  it('multiplies projection by view in column-major order, as the renderer does', () => {
-    const view = new Float32Array(16).map((_, index) => (index * 7) % 5);
-    const proj = new Float32Array(16).map((_, index) => (index * 3) % 7);
+  it('multiplies projection by view in column-major order and rounds to float32, as the renderer does', () => {
+    const view = new Float32Array(16).map((_, index) => ((index * 7) % 5) + 0.1);
+    const proj = new Float32Array(16).map((_, index) => ((index * 3) % 7) + 0.3);
     const out = new Float64Array(16);
     expect(writeViewProjection({ viewMatrix: () => view, projectionMatrix: () => proj }, out)).toBe(true);
-    for (let col = 0; col < 4; col++) {
-      for (let row = 0; row < 4; row++) {
-        let sum = 0;
-        for (let k = 0; k < 4; k++) sum += proj[k * 4 + row] * view[col * 4 + k];
-        expect(out[col * 4 + row]).toBe(sum);
-      }
-    }
+    expect(Array.from(out)).toEqual(Array.from(float32Product(proj, view)));
   });
 
-  it('refuses a non-finite camera', () => {
+  it('refuses a non-finite camera, including one whose product overflows float32', () => {
     const view = new Float32Array(IDENTITY);
     view[12] = Number.NaN;
     expect(
       writeViewProjection({ viewMatrix: () => view, projectionMatrix: () => IDENTITY }, new Float64Array(16)),
     ).toBe(false);
+    // 3e38 × 2 is finite as a double but past float32's range, so the renderer's matrix holds Infinity.
+    const huge = new Float32Array(IDENTITY);
+    huge[0] = 3e38;
+    const doubled = new Float32Array(IDENTITY);
+    doubled[0] = 2;
+    expect(writeViewProjection({ viewMatrix: () => doubled, projectionMatrix: () => huge }, new Float64Array(16))).toBe(
+      false,
+    );
   });
 });
 
@@ -120,5 +136,45 @@ describe('isBoundsOutsideView', () => {
     expect(isBoundsOutsideView(viewProjection, at(16, 30.5), tile)).toBe(true);
     // Straight ahead of the camera, however far, the portrait view keeps it in its height.
     expect(isBoundsOutsideView(viewProjection, at(30.5, 36), tile)).toBe(false);
+  });
+
+  it('keeps a loc the renderer draws just inside the edge at the narrowest field of view', () => {
+    // Fully zoomed in, a freeform camera on a 480 × 1040 portrait viewport, beside a 1 × 1 loc.
+    const projection = createProjection3D({ width: 480, height: 1040, dpr: 3 });
+    projection.setCameraLimits({ innerZoomLimit: INNER_ZOOM_LIMIT_MAX });
+    projection.updateCamera({ fovScale: INNER_ZOOM_LIMIT_MAX });
+    projection.setCameraMode('freeform');
+    projection.updateFreeformCamera({
+      yaw: 45,
+      pitch: 0,
+      posX: 62.779923841798386,
+      posY: 62.21403934885426,
+      posZ: 0.5,
+    });
+    const locModel = buildLocModelMatrix({
+      placement: resolveLocPlacement({ type: 10, rotation: 0, sizeX: 1, sizeY: 1, boundaryDisplacement: 16 }),
+      localX: 62,
+      localY: 62,
+      terrainLocalX: 62,
+      terrainLocalY: 62,
+      terrainHeights: null,
+      animationHeightOffset: 0,
+    });
+    // The bounds of the triangle (0, -60, 0), (8, -60, 0), (0, -68, 0) in OSRS model units.
+    const triangle = box(0, 8, -68, -60, 0, 0);
+
+    // The renderer's matrices: projection × view, then × model. The triangle's edge from (0, -60, 0)
+    // to (0, -68, 0) runs past the top and bottom of the view; its midpoint (0, -64, 0) lies inside
+    // the view, about three-quarters of a pixel in from the right edge.
+    const mvp = float32Product(float32Product(projection.projectionMatrix(), projection.viewMatrix()), locModel);
+    const [x, y, z, w] = [0, 1, 2, 3].map((row) => mvp[4 + row] * -64 + mvp[12 + row]);
+    expect(Math.abs(x)).toBeLessThan(w);
+    expect(Math.abs(y)).toBeLessThan(w);
+    expect(Math.abs(z)).toBeLessThan(w);
+    expect(((w - x) / w) * ((480 * 3) / 2)).toBeGreaterThan(0.5);
+
+    const viewProjection = new Float64Array(16);
+    expect(writeViewProjection(projection, viewProjection)).toBe(true);
+    expect(isBoundsOutsideView(viewProjection, locModel, triangle)).toBe(false);
   });
 });

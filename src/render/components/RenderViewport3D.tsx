@@ -1103,11 +1103,22 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
 
     // Effects bake on the CPU while loading; queue their GPU upload now rather than at first cast,
     // so the bakes leave memory at load. The renderer drains the queue a bounded amount per frame,
-    // and only when its context is live.
+    // and only when its context is live. Collecting the sources can rebake them (an atlas rebuild),
+    // so it has its own checkpoint, apart from both the effect load and the renderer's queueing.
     const startup = sceneRuntimeRef.current.startup;
+    const collectSources = () => {
+      startup?.note('effectSources started');
+      try {
+        return sceneBuilder.getResidentMeshSources?.() ?? [];
+      } catch (error) {
+        startup?.failed('effectSources');
+        throw error;
+      }
+    };
     const uploadAhead = () => {
       if (!renderer.prepareResidentSources) return;
-      const sources = sceneBuilder.getResidentMeshSources?.() ?? [];
+      const sources = collectSources();
+      startup?.note('effectSources finished');
       startup?.note('effectQueue started');
       try {
         renderer.prepareResidentSources(sources);
@@ -1157,8 +1168,14 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         .loadPlayer(playerModelLoader, playerConfig.appearance, playerConfig.equipment)
         .then(() => {
           if (cancelled || sceneLoadVersionRef.current !== loadVersion) return;
-          startup?.note('player finished');
-          log.debug('Renderer', 'Player loaded successfully');
+          // The load resolves without a model when the loader produced none (or a load was already in
+          // flight); readiness stays with isPlayerLoaded, so only report success when it holds.
+          if (sceneBuilder.isPlayerLoaded()) {
+            startup?.note('player finished');
+            log.debug('Renderer', 'Player loaded successfully');
+          } else {
+            startup?.note('player unavailable');
+          }
           tryFireSceneReadyRef.current();
         })
         .catch((error: Error) => {

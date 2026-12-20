@@ -35,9 +35,13 @@ submitting the first frame, and when the renderer returns. A frame can be drawn 
 assets are ready, so look for `startup complete` on the first **ready** frame. Even without
 debug logging, the live frame error names the stage that threw.
 
-Putting effects in the upload queue is not the same as uploading them, and returning from
-`renderer.render()` does not mean the GPU has finished. The trace is local to the page. If the
-browser terminates the process, a log that stops at one step cannot by itself tell you why.
+The trace distinguishes preparing effect meshes (which can rebuild an instancing atlas) from
+queuing them for upload. Neither step confirms an upload, and a return from `renderer.render()`
+does not mean the GPU has finished. If the player load returns without a drawable model, the
+trace reports it as unavailable and the scene still waits for it.
+
+The trace is local to the page. If the browser terminates the process, a log that stops at one
+step cannot by itself tell you why.
 
 ## The ghost actor
 

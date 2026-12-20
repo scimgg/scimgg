@@ -12,7 +12,12 @@ import type { MeshBounds } from './meshSource';
  * holds only for the camera the frame is then drawn with, unchanged between the test and the draw.
  */
 
-/** `projection × view`, column-major: the matrix `PicoGLRenderer.render` multiplies every model by. */
+/**
+ * `projection × view`, column-major: the matrix `PicoGLRenderer.render` multiplies every model by.
+ * The renderer stores it in a `Float32Array`, so each coefficient is rounded to float32 here too:
+ * at a narrow field of view that rounding moves a vertex by more than the margin can absorb. A
+ * coefficient that overflows float32 is refused like any other non-finite one.
+ */
 export function writeViewProjection(
   camera: Pick<Camera3D, 'viewMatrix' | 'projectionMatrix'>,
   out: Float64Array,
@@ -21,11 +26,12 @@ export function writeViewProjection(
   const proj = camera.projectionMatrix();
   for (let col = 0; col < 4; col++) {
     for (let row = 0; row < 4; row++) {
-      const value =
+      const value = Math.fround(
         proj[row] * view[col * 4] +
-        proj[4 + row] * view[col * 4 + 1] +
-        proj[8 + row] * view[col * 4 + 2] +
-        proj[12 + row] * view[col * 4 + 3];
+          proj[4 + row] * view[col * 4 + 1] +
+          proj[8 + row] * view[col * 4 + 2] +
+          proj[12 + row] * view[col * 4 + 3],
+      );
       if (!Number.isFinite(value)) return false;
       out[col * 4 + row] = value;
     }

@@ -4476,7 +4476,14 @@ describe('RenderViewport3D startup diagnostics', () => {
       'first ready frame: renderer submission starting',
       'first ready frame: renderer returned; startup complete',
     ]);
-    for (const step of ['scenery', 'npc', 'effects', 'effectQueue', 'player']) {
+    expectInOrder(completed, [
+      'effects finished',
+      'effectSources started',
+      'effectSources finished',
+      'effectQueue started',
+      'effectQueue finished',
+    ]);
+    for (const step of ['scenery', 'npc', 'effects', 'effectSources', 'effectQueue', 'player']) {
       expectInOrder(completed, [
         'terrain finished',
         `${step} started`,
@@ -4557,6 +4564,103 @@ describe('RenderViewport3D startup diagnostics', () => {
     await waitFor(() => expect(reported).toHaveBeenCalledWith('Renderer', 'Failed to load terrain', error));
     expectInOrder(startupLines('lobby'), ['terrain started', 'terrain failed']);
     expect(allStartupLines().some((line) => line.includes(error.message))).toBe(false);
+  });
+
+  it.each([
+    ['loading', 'effectSources'],
+    ['loading', 'effectQueue'],
+    ['already loaded', 'effectSources'],
+    ['already loaded', 'effectQueue'],
+  ] as const)('when effects are %s, attributes a failure in %s to that step, not to the effect load', async (path, failing) => {
+    const error = new Error(`private ${failing} detail`);
+    const reported = vi.spyOn(log, 'error').mockImplementation(() => {});
+    let effectsLoaded = path === 'already loaded';
+    const getResidentMeshSources = vi.fn((): readonly ImmutableMeshSource[] => {
+      if (failing === 'effectSources') throw error;
+      return [];
+    });
+    const prepareResidentSources = vi.fn(() => {
+      if (failing === 'effectQueue') throw error;
+    });
+    const builder = {
+      ...makeSceneBuilder(),
+      loadSpotAnims: vi.fn(async () => {
+        effectsLoaded = true;
+      }),
+      isSpotAnimsLoaded: () => effectsLoaded,
+      getResidentMeshSources,
+    };
+    const onSceneReady = vi.fn();
+    const view = () => (
+      <RenderViewport3D
+        simulationState={lobbyState()}
+        onTileClick={() => {}}
+        showCoordinates={false}
+        renderer={{ ...renderer, prepareResidentSources }}
+        sceneBuilder={builder}
+        spotAnimModelLoader={{} as SpotAnimModelLoader}
+        onSceneReady={onSceneReady}
+      />
+    );
+
+    if (path === 'loading') {
+      render(view());
+      // The load's own catch keeps logging the original error, once, and still settles readiness.
+      await waitFor(() =>
+        expect(reported).toHaveBeenCalledExactlyOnceWith('Renderer', 'Failed to load spot anims', error),
+      );
+      expect(onSceneReady).toHaveBeenCalledOnce();
+    } else {
+      // A loaded effect set is queued inside the effect, so the original error still escapes it unlogged.
+      expect(() => render(view())).toThrow(error);
+      expect(reported).not.toHaveBeenCalled();
+    }
+
+    const lines = startupLines('lobby');
+    const prefix = path === 'loading' ? ['effects started', 'effects finished'] : ['effects finished'];
+    const expected =
+      failing === 'effectSources'
+        ? [...prefix, 'effectSources started', 'effectSources failed']
+        : [...prefix, 'effectSources started', 'effectSources finished', 'effectQueue started', 'effectQueue failed'];
+    expect(lines.filter((line) => /^effect/.test(line))).toEqual(expected);
+    expect(lines).not.toContain('effects failed');
+    expect(getResidentMeshSources).toHaveBeenCalledOnce();
+    expect(prepareResidentSources).toHaveBeenCalledTimes(failing === 'effectQueue' ? 1 : 0);
+    expect(allStartupLines().some((line) => line.includes(error.message))).toBe(false);
+  });
+
+  it('reports a player load that resolved without a model as unavailable, and its recovery as finished', async () => {
+    let playerLoaded = false;
+    let produceModel = false;
+    const loadPlayer = vi.fn(async () => {
+      playerLoaded = produceModel;
+    });
+    const builder = { ...makeSceneBuilder(), loadPlayer, isPlayerLoaded: () => playerLoaded };
+    const onSceneReady = vi.fn();
+    const props = {
+      simulationState: lobbyState(),
+      onTileClick: () => {},
+      showCoordinates: false,
+      renderer,
+      sceneBuilder: builder,
+      playerModelLoader: {} as PlayerModelLoader,
+      onSceneReady,
+    };
+    const { rerender } = render(<RenderViewport3D {...props} playerConfig={DEFAULT_PLAYER_CONFIG} />);
+
+    await waitFor(() => expect(startupLines('lobby')).toContain('player unavailable'));
+    expect(startupLines('lobby')).not.toContain('player finished');
+    expect(startupLines('lobby')).not.toContain('scene ready');
+    expect(onSceneReady).not.toHaveBeenCalled();
+    expect(debug).not.toHaveBeenCalledWith('Renderer', 'Player loaded successfully');
+
+    produceModel = true;
+    rerender(<RenderViewport3D {...props} playerConfig={{ ...DEFAULT_PLAYER_CONFIG }} />);
+
+    await waitFor(() => expect(onSceneReady).toHaveBeenCalledOnce());
+    expect(loadPlayer).toHaveBeenCalledTimes(2);
+    expectInOrder(startupLines('lobby'), ['player started', 'player unavailable', 'player finished', 'scene ready']);
+    expect(debug).toHaveBeenCalledWith('Renderer', 'Player loaded successfully');
   });
 
   it('ends a replaced scene at the switch and traces only the new scene after it', async () => {
