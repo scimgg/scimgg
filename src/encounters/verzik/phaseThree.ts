@@ -13,6 +13,7 @@ import {
   VERZIK_PHASE_THREE_SEQS,
   VERZIK_PHASE_THREE_SIZE,
   VERZIK_PHASE_THREE_SPOTS,
+  VERZIK_WEB_ANCHOR,
 } from './constants';
 
 export const ENRAGE_HP = SOLO_HP / 5;
@@ -33,7 +34,7 @@ export type PhaseThreeOpening = 'phase-three' | 'webs' | 'enrage';
 /**
  * Ticks from the active form's spawn to her first turn. +6 is the captured Phase 3 opening (all ten
  * captures) and +5 the Enrage opening, five ticks after its tornado appears. +1 for Webs is a
- * practice policy, not an OSRS rule: that turn starts her walk to the web anchor.
+ * practice policy, not an OSRS rule: that turn starts the web spin.
  */
 export function phaseThreeOpeningDelay(opening: PhaseThreeOpening): number {
   if (opening === 'webs') return 1;
@@ -42,10 +43,13 @@ export function phaseThreeOpeningDelay(opening: PhaseThreeOpening): number {
 
 export function createPhaseThreeBoss(opening: PhaseThreeOpening, spawnTick = 0): NpcActor {
   const enraged = opening === 'enrage';
+  const webs = opening === 'webs';
   const boss = createVerzikNpc({
     id: VERZIK_PHASE_THREE_ID,
     npcTypeId: VERZIK_PHASE_THREE_NPC_ID,
-    position: VERZIK_PHASE_THREE_POSITION,
+    // Webs opens as her walk to the anchor ends: facing south (createVerzikNpc) and without the
+    // target the walk drops.
+    position: webs ? VERZIK_WEB_ANCHOR : VERZIK_PHASE_THREE_POSITION,
     size: VERZIK_PHASE_THREE_SIZE,
     hp: SOLO_HP,
     tick: spawnTick,
@@ -64,7 +68,7 @@ export function createPhaseThreeBoss(opening: PhaseThreeOpening, spawnTick = 0):
       attackSpeed: enraged ? ENRAGE_INTERVAL : BASIC_INTERVAL,
       attackRange: 1,
       attackStyle: 'melee',
-      targetId: 'player',
+      targetId: webs ? null : 'player',
       nextActionTick: spawnTick + phaseThreeOpeningDelay(opening),
       animations: { ...boss.combat.animations, death: VERZIK_PHASE_THREE_SEQS.death },
     },

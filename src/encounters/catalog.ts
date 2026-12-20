@@ -94,7 +94,9 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   // Versions 1-3 play back only.
   // 5: adding General Graardor moved the statue blockers and opened the central aisle north. Versions
   // 1-4 play back only.
-  { kind: 'lobby', variantKinds: [], slug: null, registered: true, replayVersion: 5 },
+  // 6: adding Verzik Vitur moved the statue blockers and walled off tiles between neighbors. Versions
+  // 1-5 play back only.
+  { kind: 'lobby', variantKinds: [], slug: null, registered: true, replayVersion: 6 },
   // 2: the Fortis Colosseum waves before Sol, the Quartet warbander leaving at its death sequence + 3
   // and exploding with Volatility, molten pools, and a tick-zero start-wave edit rebuilding the opening
   // and its default modifiers; 1 plays back only.
@@ -144,7 +146,9 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     replayVersion: 2,
   },
   // 1: First released version.
-  { kind: 'verzik', variantKinds: [], slug: 'verzik', registered: true, unlisted: true, replayVersion: 1 },
+  // 2: the Webs start and jump open on the web anchor and spin on her first turn, without the walk.
+  // Version 1 plays back only.
+  { kind: 'verzik', variantKinds: [], slug: 'verzik', registered: true, replayVersion: 2 },
 ];
 
 const ENTRY_BY_KIND: ReadonlyMap<string, EncounterCatalogEntry> = new Map(

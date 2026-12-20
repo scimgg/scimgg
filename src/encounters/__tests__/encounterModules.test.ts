@@ -83,6 +83,7 @@ const BASE_KINDS = [
 const BETA_ENCOUNTERS = [
   { kind: 'sol_heredit', displayName: 'Fortis Colosseum', actorId: 'lobby-npc-2' },
   { kind: 'great_olm', displayName: 'Great Olm', actorId: 'lobby-npc-8' },
+  { kind: 'verzik', displayName: 'Verzik Vitur', actorId: 'lobby-npc-9' },
 ] as const;
 
 describe('encounter registration invariants', () => {
@@ -253,6 +254,20 @@ describe('encounter registration invariants', () => {
     }
   });
 
+  it('registers Verzik as a listed beta encounter routed at /verzik, credited to drgardner43', () => {
+    // Listed in Beta: the picker, search and her lobby statue offer her with the Beta badge (`isWorkInProgress`).
+    const entry = ENCOUNTER_CATALOG.find((candidate) => candidate.kind === 'verzik');
+    expect(entry).toMatchObject({ registered: true, slug: 'verzik' });
+    expect(entry?.unlisted).toBeUndefined();
+    expect(isEncounterListed('verzik')).toBe(true);
+    expect(encounterRegistry.getDescriptor('verzik')).toMatchObject({
+      displayName: 'Verzik Vitur',
+      isWorkInProgress: true,
+      credits: { authors: [{ name: 'drgardner43', github: 'drgardner43' }] },
+    });
+    expect(SLUG_TO_KIND.get('verzik')).toBe('verzik');
+  });
+
   it('registers the Leviathan as a listed beta encounter routed at /awakened-leviathan, credited to Crecket', () => {
     expect(ENCOUNTER_CATALOG.find((entry) => entry.kind === LEVIATHAN_KIND)).toMatchObject({
       registered: true,
@@ -319,6 +334,7 @@ describe('encounter registration invariants', () => {
     { kind: LEVIATHAN_KIND, actorId: 'lobby-npc-6' },
     { kind: BANDOS_KIND, actorId: 'lobby-npc-7' },
     { kind: 'great_olm', actorId: 'lobby-npc-8' },
+    { kind: 'verzik', actorId: 'lobby-npc-9' },
   ])("words the $kind statue's one card as its encounter's descriptor", ({ kind, actorId }) => {
     const descriptor = encounterRegistry.getDescriptor(kind);
     expect(Object.entries(LOBBY_NPC_ENCOUNTERS).filter(([, card]) => card.encounterKind === kind)).toEqual([

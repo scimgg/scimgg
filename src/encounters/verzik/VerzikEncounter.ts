@@ -74,6 +74,7 @@ import {
   VERZIK_TORNADO_NPC_ID,
   VERZIK_TRANSITION_ID,
   VERZIK_TRANSITION_NPC_ID,
+  VERZIK_WEB_ANCHOR,
   VERZIK_WEB_NPC_ID,
   VERZIK_WEB_PUSH_SEQ_ID,
 } from './constants';
@@ -150,7 +151,7 @@ export const VERZIK_CONTROLS: EncounterControls = {
     {
       key: VERZIK_START_KEY,
       label: 'Start',
-      info: 'P2 opens with the pillar collapse and continues into P3. Webs opens P3 with her walk to the web spin.',
+      info: 'P2 opens with the pillar collapse and continues into P3. Webs opens P3 on the web spin.',
       choices: [
         { value: 'phase-two-entry', label: 'P2' },
         { value: 'phase-three', label: 'P3' },
@@ -180,12 +181,11 @@ export const VERZIK_CONTROLS: EncounterControls = {
  * finishes are in the facts spec's Phase 3 rotation.
  */
 export const SPECIALS = ['nylocas', 'webs', 'yellows', 'green'] as const;
-const WEB_ANCHOR: Coordinate = [29, 21];
 const WEB_FOOTPRINT = {
-  minX: WEB_ANCHOR[0],
-  minY: WEB_ANCHOR[1],
-  maxX: WEB_ANCHOR[0] + VERZIK_PHASE_THREE_SIZE - 1,
-  maxY: WEB_ANCHOR[1] + VERZIK_PHASE_THREE_SIZE - 1,
+  minX: VERZIK_WEB_ANCHOR[0],
+  minY: VERZIK_WEB_ANCHOR[1],
+  maxX: VERZIK_WEB_ANCHOR[0] + VERZIK_PHASE_THREE_SIZE - 1,
+  maxY: VERZIK_WEB_ANCHOR[1] + VERZIK_PHASE_THREE_SIZE - 1,
 };
 const WEB_SPIN = 30;
 const WEB_DURATION = 40;
@@ -340,11 +340,13 @@ export class VerzikEncounter implements Encounter {
     this.jumpTornadoDue = false;
     this.tornadoMovesAt = 1;
     this.pendingTornadoHeal = 0;
-    // The Webs start's first turn is the first web walk, with the first spin's rules (webSpins 0).
+    // The Webs start opens where a walk from her Phase 3 spawn ends: on the anchor, facing south, the
+    // walk done before the run (`createPhaseThreeBoss`). Her first turn spins, with the first spin's
+    // rules (webSpins 0).
     this.nextSpecial = this.start === 'webs' ? SPECIALS.indexOf('webs') : 0;
     this.basics = this.start === 'webs' ? 4 : 0;
     this.previousProjectileStyle = null;
-    this.webWalk = null;
+    this.webWalk = this.start === 'webs' ? { tick: Number.NEGATIVE_INFINITY, spinFacing: 0 } : null;
     this.webStart = null;
     this.webSpins = 0;
     this.npcHitSoundTick = -1;
@@ -610,8 +612,8 @@ export class VerzikEncounter implements Encounter {
         this.basics === 4 &&
         SPECIALS[this.nextSpecial] === 'webs'
       ) {
-        const dx = WEB_ANCHOR[0] - npc.position[0];
-        const dy = WEB_ANCHOR[1] - npc.position[1];
+        const dx = VERZIK_WEB_ANCHOR[0] - npc.position[0];
+        const dy = VERZIK_WEB_ANCHOR[1] - npc.position[1];
         // In A:t377–380 and C:t393–395, the spin faces the dominant axis
         // of the full walk to center, including when the last step is diagonal.
         const spinFacing =
@@ -625,7 +627,7 @@ export class VerzikEncounter implements Encounter {
       if (ctx.tick >= npc.combat.nextActionTick && this.basics === 4 && SPECIALS[this.nextSpecial] === 'yellows') {
         return [];
       }
-      if (this.webWalk !== null) return stepToTile(npc, WEB_ANCHOR, findNpcTileRoute);
+      if (this.webWalk !== null) return stepToTile(npc, VERZIK_WEB_ANCHOR, findNpcTileRoute);
       if (this.webStart !== null) {
         if (ctx.tick < this.webStart + WEB_SPIN) return [];
         npc.combat.targetId = PLAYER_ACTOR_ID;
@@ -675,7 +677,7 @@ export class VerzikEncounter implements Encounter {
     if (this.basics === 4) {
       const special = SPECIALS[this.nextSpecial];
       if (special === 'webs') {
-        const atCenter = chebyshevDistance(npc.position, WEB_ANCHOR) === 0;
+        const atCenter = chebyshevDistance(npc.position, VERZIK_WEB_ANCHOR) === 0;
         if (!atCenter || this.webWalk?.tick === ctx.tick || ctx.npcMovements?.get(npc.id)?.moved) {
           // P:t250–251 and Wiki Sticky webs. Attack clicks drop on the walk. Once she reaches center,
           // the attack gate expires before the next tick's input so a fresh click can hit at spin start.
@@ -856,7 +858,7 @@ export class VerzikEncounter implements Encounter {
     return [];
   }
 
-  /** Her footprint while the web spin locks it (anchored at `WEB_ANCHOR`), through +29. */
+  /** Her footprint while the web spin locks it (anchored at `VERZIK_WEB_ANCHOR`), through +29. */
   private spinFootprint(tick: number, world: EncounterContext['world']): typeof WEB_FOOTPRINT | undefined {
     return this.webStart !== null && tick < this.webStart + WEB_SPIN && world.getNpc(VERZIK_PHASE_THREE_ID)?.alive
       ? WEB_FOOTPRINT
@@ -876,7 +878,7 @@ export class VerzikEncounter implements Encounter {
     return this.webWalk !== null &&
       this.webWalk.tick !== ctx.tick &&
       boss?.alive &&
-      chebyshevDistance(boss.position, WEB_ANCHOR) === 0 &&
+      chebyshevDistance(boss.position, VERZIK_WEB_ANCHOR) === 0 &&
       ctx.tick >= boss.combat.nextActionTick
       ? WEB_FOOTPRINT
       : undefined;

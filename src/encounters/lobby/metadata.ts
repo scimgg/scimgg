@@ -6,6 +6,7 @@ import { OLM_HEAD_NPC_ID, OLM_LOC_FIGURE } from '../../npcs/olm/constants';
 import { VARDORVIS_NPC_ID } from '../../npcs/vardorvis/vardorvis';
 import { ZULRAH_RANGED_NPC_ID } from '../../npcs/zulrah/constants';
 import { BANDOS_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from '../catalog';
+import { VERZIK_PHASE_THREE_NPC_ID } from '../verzik/constants';
 
 export interface PortalDefinition {
   position: [number, number];
@@ -28,6 +29,11 @@ interface LobbyStatue {
   npcTypeId: number;
   /** Draws the statue as this LOC model instead of the NPC's own. */
   locFigure?: typeof OLM_LOC_FIGURE;
+  /**
+   * How wide the drawn statue is across its facing, in tiles: the widest its idle reaches over the loop at its
+   * `displaySize` (pinned cache, checked by lobbyBossModels.test.ts). The gallery spaces the statues by it.
+   */
+  drawnWidth: number;
   /** What clicking the statue opens. A statue without one stands as an unavailable, shaded silhouette. */
   card?: LobbyEncounterCard;
   /** Scales the drawn statue only; its tile footprint and center stay fixed. */
@@ -58,29 +64,59 @@ export const LOBBY_FLOOR_RADIUS = 25;
 /** Every statue blocks, and is centered on, a square footprint this many tiles wide. */
 export const LOBBY_STATUE_SIZE = 3;
 
-// A 47-tile arc gives all nine statues a full tile or more between their blockers after snapping.
-// The narrow end statues stay inside the default camera even at 512x334 (lobbyBossModels.test.ts).
-const GALLERY_RADIUS = 22.5;
-const GALLERY_ARC = (120 / 180) * Math.PI;
-const GALLERY_MAX_STATUES = 9;
+// The arc keeps the end statues where nine stood, inside the default camera even at 512x334
+// (lobbyBossModels.test.ts); a wider one pushes them off screen.
+const GALLERY_RADIUS = 23;
+const GALLERY_ARC = (116 / 180) * Math.PI;
+const GALLERY_MAX_STATUES = 10;
+/** Along the arc from north to the center of each statue beside the aisle of an even roster. */
+const AISLE_HALF_WIDTH = 3;
 
 /** Rounds half away from zero, so stations mirrored about north snap to mirrored tiles. */
 function roundSymmetric(value: number): number {
   return Math.sign(value) * Math.round(Math.abs(value));
 }
 
-/** Where each of `count` statues stands, west to east. Throws for counts this arc cannot hold apart. */
-export function lobbyGalleryLayout(count: number): {
+/**
+ * Where statues of these drawn widths stand, west to east, along the arc in tiles east of north. The end statues
+ * stand at the ends of the arc. An even roster leaves the aisle north between its middle two; an odd one stands its
+ * middle statue on north, with the route splitting round it. Between those fixed statues, each half spaces its
+ * statues so the drawn gaps between neighbors are equal: a narrow statue does not leave a wider gap than a wide one.
+ */
+function galleryArcPositions(widths: readonly number[]): number[] {
+  const count = widths.length;
+  const end = (GALLERY_RADIUS * GALLERY_ARC) / 2;
+  const along = new Array<number>(count);
+  const fixed: Array<[index: number, at: number]> = [];
+  if (count % 2 === 1) fixed.push([(count - 1) / 2, 0]);
+  else if (count > 0) fixed.push([count / 2 - 1, -AISLE_HALF_WIDTH], [count / 2, AISLE_HALF_WIDTH]);
+  if (count > 2) fixed.push([0, -end], [count - 1, end]);
+  for (const [index, at] of fixed) along[index] = at;
+  fixed.sort((a, b) => a[0] - b[0]);
+  for (let f = 1; f < fixed.length; f++) {
+    const [from, start] = fixed[f - 1];
+    const [to, stop] = fixed[f];
+    if (to - from < 2) continue;
+    let widthsBetween = 0;
+    for (let i = from; i < to; i++) widthsBetween += (widths[i] + widths[i + 1]) / 2;
+    const gap = (stop - start - widthsBetween) / (to - from);
+    if (gap < 0) throw new RangeError(`The lobby gallery cannot hold statues ${from} to ${to} apart.`);
+    for (let i = from + 1; i < to; i++) along[i] = along[i - 1] + (widths[i - 1] + widths[i]) / 2 + gap;
+  }
+  return along;
+}
+
+/** Where statues of these drawn widths stand, west to east. Throws for rosters this arc cannot hold apart. */
+export function lobbyGalleryLayout(widths: readonly number[]): {
   stations: Array<{ position: [number, number]; facingAngle: number }>;
 } {
-  if (!Number.isInteger(count) || count < 0 || count > GALLERY_MAX_STATUES) {
+  if (widths.length > GALLERY_MAX_STATUES || !widths.every((width) => width > 0)) {
     throw new RangeError(
-      `The lobby gallery holds 0 to ${GALLERY_MAX_STATUES} statues, not ${count}; a larger gallery needs a new layout.`,
+      `The lobby gallery holds up to ${GALLERY_MAX_STATUES} statues of positive width, not [${widths.join(', ')}]; a larger gallery needs a new layout.`,
     );
   }
-  const step = count > 1 ? GALLERY_ARC / (count - 1) : 0;
-  const stations = Array.from({ length: count }, (_, i) => {
-    const bearing = (i - (count - 1) / 2) * step;
+  const stations = galleryArcPositions(widths).map((along) => {
+    const bearing = along / GALLERY_RADIUS;
     const offsetX = roundSymmetric(GALLERY_RADIUS * Math.sin(bearing));
     const offsetY = Math.round(GALLERY_RADIUS * Math.cos(bearing));
     const half = LOBBY_STATUE_SIZE / 2;
@@ -96,13 +132,14 @@ export function lobbyGalleryLayout(count: number): {
 }
 
 /**
- * West to east. Keep the Awakened fights together, the narrow serpents at the edges, and an aisle
- * on each side of Yama, with Zuk and the Colosseum either side of him and Olm east of the Colosseum,
- * his head turned toward the center. Preserve actor ids when reordering.
+ * West to east. Keep the Awakened fights together, the narrow serpents at the edges, and the aisle
+ * north between Yama and the Colosseum, with Zuk west of Yama and the raid bosses east of the
+ * Colosseum: Olm, his head turned toward the center, then Verzik. Preserve actor ids when reordering.
  */
 const GALLERY_STATUES: readonly LobbyStatue[] = [
   {
     actorId: 'lobby-npc-6',
+    drawnWidth: 1.6,
     npcTypeId: LEVIATHAN_NPC_ID,
     card: {
       encounterKind: LEVIATHAN_KIND,
@@ -116,6 +153,7 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-4',
+    drawnWidth: 2.6,
     npcTypeId: DUKE_NPC_ID,
     card: {
       encounterKind: 'duke',
@@ -129,6 +167,7 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-5',
+    drawnWidth: 2.15,
     npcTypeId: VARDORVIS_NPC_ID,
     displaySize: 3.7,
     card: {
@@ -139,6 +178,7 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-0',
+    drawnWidth: 3.6,
     npcTypeId: 7706, // TzKal-Zuk
     // The Zuk statue opens the whole Inferno, set to start at wave 69 (its retired `zuk` kind).
     card: {
@@ -151,6 +191,7 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-1',
+    drawnWidth: 5,
     npcTypeId: 14176, // Yama
     displaySize: 3.4,
     card: {
@@ -161,6 +202,7 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-2',
+    drawnWidth: 1.8,
     npcTypeId: SOL_NPC_ID,
     card: {
       encounterKind: 'sol_heredit',
@@ -171,6 +213,7 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-8',
+    drawnWidth: 3.6,
     npcTypeId: OLM_HEAD_NPC_ID,
     locFigure: OLM_LOC_FIGURE,
     card: {
@@ -183,7 +226,21 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
     displaySize: 3.2,
   },
   {
+    actorId: 'lobby-npc-9',
+    drawnWidth: 4.6,
+    // Her final form, as her encounter portrait shows her. Its idle (seq 8120, pinned cache) stands about
+    // 1.9 tiles tall at the default display size; this sets her about as tall as Zuk and Zulrah.
+    npcTypeId: VERZIK_PHASE_THREE_NPC_ID,
+    displaySize: 5.4,
+    card: {
+      encounterKind: 'verzik',
+      displayName: 'Verzik Vitur',
+      description: 'Fight Verzik in solo Normal Mode from Phase 2, Phase 3, webs, or enrage.',
+    },
+  },
+  {
     actorId: 'lobby-npc-7',
+    drawnWidth: 3.1,
     npcTypeId: GRAARDOR_NPC_ID,
     card: {
       encounterKind: BANDOS_KIND,
@@ -194,6 +251,7 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-3',
+    drawnWidth: 3.1,
     npcTypeId: ZULRAH_RANGED_NPC_ID,
     card: {
       encounterKind: 'zulrah',
@@ -208,7 +266,7 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
 ];
 
-const GALLERY = lobbyGalleryLayout(GALLERY_STATUES.length);
+const GALLERY = lobbyGalleryLayout(GALLERY_STATUES.map((statue) => statue.drawnWidth));
 
 export const LOBBY_BOSS_NPCS: LobbyBossNpcDefinition[] = GALLERY_STATUES.map(({ card, ...statue }, index) => ({
   ...statue,

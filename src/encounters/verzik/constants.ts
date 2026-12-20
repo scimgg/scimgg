@@ -57,6 +57,8 @@ export const VERZIK_DEATH_MORPH_AFTER_DEATH_TICKS = 2;
 export const VERZIK_DEATH_MORPH_AFTER_STEP_TICKS = 5;
 export const VERZIK_DEATH_FORM_TICKS = 6;
 export const VERZIK_PHASE_THREE_POSITION: Coordinate = [29, 23];
+/** Her southwest tile for every web spin (facts spec, Webs and yellow pools). */
+export const VERZIK_WEB_ANCHOR: Coordinate = [29, 21];
 export const VERZIK_PHASE_THREE_SIZE = 7;
 export const VERZIK_PHASE_THREE_SEQS = {
   idle: 8120,

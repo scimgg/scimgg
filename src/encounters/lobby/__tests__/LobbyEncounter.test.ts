@@ -10,6 +10,7 @@ import { createUnusedPlayerControlOps } from '../../../test/helpers/playerContro
 import type { Coordinate } from '../../../types/simulation';
 import { VARDORVIS_KIND } from '../../catalog';
 import { encounterDefaultCamera } from '../../presentationModules';
+import { VERZIK_PHASE_THREE_NPC_ID } from '../../verzik/constants';
 import { createLobbyArenaConfig, LobbyEncounter } from '../LobbyEncounter';
 import {
   LOBBY_BOSS_NPCS,
@@ -160,17 +161,18 @@ describe('lobby statue layout', () => {
   const walkable = new LobbyEncounter().getArenaConfig().walkableTiles ?? new Set<string>();
   const reached = reachableFromStart(walkable);
 
-  it('stands nine statues west to east, with Zuk and the Colosseum either side of Yama and the Great Olm east of them', () => {
+  it('stands ten statues west to east, with Yama and the Colosseum either side of the aisle and Verzik beside Olm', () => {
     expect(LOBBY_BOSS_NPCS.map((boss) => [boss.actorId, boss.npcTypeId, boss.position])).toEqual([
-      ['lobby-npc-6', LEVIATHAN_NPC_ID, [11, 35]],
-      ['lobby-npc-4', 12191, [14, 40]],
-      ['lobby-npc-5', VARDORVIS_NPC_ID, [19, 43]],
-      ['lobby-npc-0', 7706, [24, 46]],
-      ['lobby-npc-1', 14176, [30, 47]],
-      ['lobby-npc-2', 12821, [36, 46]],
-      ['lobby-npc-8', OLM_HEAD_NPC_ID, [41, 43]],
-      ['lobby-npc-7', GRAARDOR_NPC_ID, [46, 40]],
-      ['lobby-npc-3', 2042, [49, 35]],
+      ['lobby-npc-6', LEVIATHAN_NPC_ID, [10, 36]],
+      ['lobby-npc-4', 12191, [13, 40]],
+      ['lobby-npc-5', VARDORVIS_NPC_ID, [16, 43]],
+      ['lobby-npc-0', 7706, [21, 45]],
+      ['lobby-npc-1', 14176, [27, 47]],
+      ['lobby-npc-2', 12821, [33, 47]],
+      ['lobby-npc-8', OLM_HEAD_NPC_ID, [37, 46]],
+      ['lobby-npc-9', VERZIK_PHASE_THREE_NPC_ID, [42, 43]],
+      ['lobby-npc-7', GRAARDOR_NPC_ID, [47, 40]],
+      ['lobby-npc-3', 2042, [50, 36]],
     ]);
     // The gallery is listed in the order it stands: each statue is east of (clockwise from) the one before.
     const bearings = LOBBY_BOSS_NPCS.map(bearingOf);
@@ -178,20 +180,50 @@ describe('lobby statue layout', () => {
     expect(new Set(LOBBY_BOSS_NPCS.map((boss) => boss.actorId)).size).toBe(LOBBY_BOSS_NPCS.length);
   });
 
-  it('spaces the gallery symmetrically about north with a full tile between every pair of blockers', () => {
-    expectMirroredAboutNorth(LOBBY_BOSS_NPCS);
-    expect(statueCenter(LOBBY_BOSS_NPCS[4]).x).toBe(LOBBY_CENTER.x);
+  it('stands the ends and the aisle symmetrically about north, with the floor under every statue', () => {
+    expectMirroredAboutNorth([LOBBY_BOSS_NPCS[0], LOBBY_BOSS_NPCS[9]]);
+    expectMirroredAboutNorth([LOBBY_BOSS_NPCS[4], LOBBY_BOSS_NPCS[5]]);
     const floor = floorBetween([]);
     for (const boss of LOBBY_BOSS_NPCS) {
       const center = statueCenter(boss);
-      expect(Math.hypot(center.x - LOBBY_CENTER.x, center.y - LOBBY_CENTER.y), boss.actorId).toBeGreaterThan(21.8);
-      expect(Math.hypot(center.x - LOBBY_CENTER.x, center.y - LOBBY_CENTER.y), boss.actorId).toBeLessThan(23.2);
+      expect(Math.hypot(center.x - LOBBY_CENTER.x, center.y - LOBBY_CENTER.y), boss.actorId).toBeGreaterThan(22.3);
+      expect(Math.hypot(center.x - LOBBY_CENTER.x, center.y - LOBBY_CENTER.y), boss.actorId).toBeLessThan(23.7);
       const [x, y] = boss.position;
       for (let dx = 0; dx < LOBBY_STATUE_SIZE; dx++) {
         for (let dy = 0; dy < LOBBY_STATUE_SIZE; dy++) expect(floor.has(tileKey(x + dx, y + dy))).toBe(true);
       }
     }
-    for (const distance of neighborDistances(LOBBY_BOSS_NPCS)) expect(distance - 2 * 2.3).toBeGreaterThanOrEqual(1);
+  });
+
+  it("spaces each half of the gallery by its statues' drawn widths, so the gaps between them look even", () => {
+    // Center to center less half of each drawn width: the gap the eye sees. Each half spreads its gaps equally
+    // (2.16 tiles in the west, 1.63 in the east, where the wider statues stand) before snapping to whole tiles.
+    const drawnGaps = neighborDistances(LOBBY_BOSS_NPCS).map((distance, i) =>
+      Number((distance - (LOBBY_BOSS_NPCS[i].drawnWidth + LOBBY_BOSS_NPCS[i + 1].drawnWidth) / 2).toFixed(2)),
+    );
+    expect(drawnGaps).toEqual([2.9, 1.87, 2.51, 2.02, 2.6, 1.42, 1.73, 1.98, 1.9]);
+  });
+
+  it('gives a wider statue more room on either side', () => {
+    const even = lobbyGalleryLayout(Array(10).fill(LOBBY_STATUE_SIZE)).stations;
+    const wide = lobbyGalleryLayout([3, 3, 6, 3, 3, 3, 3, 3, 3, 3]).stations;
+    expect(neighborDistances(wide)[1]).toBeGreaterThan(neighborDistances(even)[1]);
+    expect(neighborDistances(wide)[2]).toBeGreaterThan(neighborDistances(even)[2]);
+    // The fixed statues stay put: the ends and the aisle.
+    for (const i of [0, 4, 5, 9]) expect(wide[i]).toEqual(even[i]);
+    // The other half is untouched.
+    expect(wide.slice(5)).toEqual(even.slice(5));
+  });
+
+  it('opens Verzik from a statue of her final form, with the copy of her encounter', () => {
+    const verzik = LOBBY_BOSS_NPCS.find((boss) => boss.npcTypeId === VERZIK_PHASE_THREE_NPC_ID);
+    expect(verzik).toMatchObject({ actorId: 'lobby-npc-9', available: true });
+    expect(verzik?.locFigure).toBeUndefined();
+    expect(LOBBY_NPC_ENCOUNTERS['lobby-npc-9']).toEqual({
+      encounterKind: 'verzik',
+      displayName: 'Verzik Vitur',
+      description: 'Fight Verzik in solo Normal Mode from Phase 2, Phase 3, webs, or enrage.',
+    });
   });
 
   it('represents both claws and the head with one Great Olm encounter statue', () => {
@@ -226,24 +258,25 @@ describe('lobby statue layout', () => {
   it('walks the floor the start reaches round the statues, and no pocket they wall off', () => {
     const floor = floorBetween(LOBBY_BOSS_NPCS);
     expect(walkable).toEqual(reachableFromStart(floor));
-    // The widened floor leaves 38 isolated tiles in pockets between the gallery and rim.
-    expect([floor.size, walkable.size]).toEqual([1774, 1736]);
-    expect(floor.has(tileKey(22, 47))).toBe(true);
-    expect(walkable.has(tileKey(22, 47))).toBe(false);
+    // 10 floor tiles are shut in between the statues and the rim, such as the one behind Vardorvis and Zuk.
+    expect([floor.size, walkable.size]).toEqual([1776, 1766]);
+    expect(floor.has(tileKey(19, 46))).toBe(true);
+    expect(walkable.has(tileKey(19, 46))).toBe(false);
     for (const boss of LOBBY_BOSS_NPCS) {
       const center = statueCenter(boss);
       expect(walkable.has(tileKey(Math.floor(center.x), Math.floor(center.y))), boss.actorId).toBe(false);
     }
   });
 
-  it('walks straight north to Yama and along either aisle beside him, and to every statue', () => {
-    const front = statueCenter(LOBBY_BOSS_NPCS[4]).y - 2.3;
-    for (let y = 25; y + 0.5 < front; y++) expect(reached.has(tileKey(31, y)), `aisle tile 31,${y}`).toBe(true);
-    expect(walkable.has(tileKey(31, Math.floor(front) + 1))).toBe(false);
+  it('walks straight north between Yama and the Colosseum to the rim, and to every statue', () => {
+    // The central aisle runs from the start tile due north to the floor's last row.
+    for (let y = 25; y + 0.5 <= LOBBY_CENTER.y + LOBBY_FLOOR_RADIUS; y++) {
+      expect(reached.has(tileKey(31, y)), `aisle tile 31,${y}`).toBe(true);
+    }
     const aisles = aisleBearingsOf(LOBBY_BOSS_NPCS);
-    expect(aisles).toHaveLength(2);
-    expect(aisles[0] + aisles[1]).toBeCloseTo(Math.PI, 12);
-    for (const bearing of aisles) expect(blockedAlongAisle(reached, bearing)).toEqual([]);
+    expect(aisles).toHaveLength(1);
+    expect(aisles[0]).toBeCloseTo(Math.PI / 2, 12);
+    expect(blockedAlongAisle(reached, aisles[0])).toEqual([]);
     expect(unreachableStatues(reached, LOBBY_BOSS_NPCS)).toEqual([]);
   });
 
@@ -256,29 +289,37 @@ describe('lobby statue layout', () => {
     }
   });
 
-  it('leaves the north aisle open between the middle two statues with an even roster', () => {
-    const { stations } = lobbyGalleryLayout(LOBBY_BOSS_NPCS.length - 1);
+  it("splits an odd roster's route north round its center statue, through an aisle either side", () => {
+    // The lobby's roster is even; a statue fewer stands one at the center, between the same two ends.
+    const { stations } = lobbyGalleryLayout(Array(LOBBY_BOSS_NPCS.length - 1).fill(LOBBY_STATUE_SIZE));
     expect(stations[0].position).toEqual(LOBBY_BOSS_NPCS[0].position);
     expect(stations.at(-1)?.position).toEqual(LOBBY_BOSS_NPCS.at(-1)?.position);
     expectMirroredAboutNorth(stations);
     for (const station of stations) expect(station.facingAngle).toBe(angleToCenter(station));
 
-    const evenWalkable = createLobbyArenaConfig(stations).walkableTiles ?? new Set<string>();
-    const evenFloor = floorBetween(stations);
-    expect(evenWalkable).toEqual(reachableFromStart(evenFloor));
-    expect([evenFloor.size, evenWalkable.size]).toEqual([1793, 1789]);
+    const oddWalkable = createLobbyArenaConfig(stations).walkableTiles ?? new Set<string>();
+    const oddFloor = floorBetween(stations);
+    expect(oddWalkable).toEqual(reachableFromStart(oddFloor));
+    expect([oddFloor.size, oddWalkable.size]).toEqual([1786, 1776]);
+
+    // The central approach runs from the start tile due north to the front of the center statue's blocker.
+    const middle = stations[(stations.length - 1) / 2];
+    const front = statueCenter(middle).y - 2.3;
+    for (let y = 25; y + 0.5 < front; y++) expect(oddWalkable.has(tileKey(31, y)), `approach tile 31,${y}`).toBe(true);
+    expect(oddWalkable.has(tileKey(31, Math.floor(front) + 1))).toBe(false);
+
     const aisles = aisleBearingsOf(stations);
-    expect(aisles).toHaveLength(1);
-    expect(aisles[0]).toBeCloseTo(Math.PI / 2, 12);
-    expect(blockedAlongAisle(evenWalkable, aisles[0])).toEqual([]);
-    expect(unreachableStatues(evenWalkable, stations)).toEqual([]);
+    expect(aisles).toHaveLength(2);
+    expect(aisles[0] + aisles[1]).toBeCloseTo(Math.PI, 12);
+    for (const bearing of aisles) expect(blockedAlongAisle(oddWalkable, bearing)).toEqual([]);
+    expect(unreachableStatues(oddWalkable, stations)).toEqual([]);
   });
 
-  it('lays out up to nine statues on distinct tiles, and refuses any other count', () => {
-    expect(lobbyGalleryLayout(0).stations).toEqual([]);
-    expect(lobbyGalleryLayout(1).stations).toEqual([{ position: [30, 47], facingAngle: 0 }]);
-    for (let count = 1; count <= 9; count++) {
-      const { stations } = lobbyGalleryLayout(count);
+  it('lays out up to ten statues on distinct tiles, and refuses more or a width that is not positive', () => {
+    expect(lobbyGalleryLayout([]).stations).toEqual([]);
+    expect(lobbyGalleryLayout([LOBBY_STATUE_SIZE]).stations).toEqual([{ position: [30, 47], facingAngle: 0 }]);
+    for (let count = 1; count <= 10; count++) {
+      const { stations } = lobbyGalleryLayout(Array(count).fill(LOBBY_STATUE_SIZE));
       expect(stations).toHaveLength(count);
       expectMirroredAboutNorth(stations);
       const tiles = new Set(
@@ -290,9 +331,11 @@ describe('lobby statue layout', () => {
       );
       expect(tiles.size, `${count} statues`).toBe(count * LOBBY_STATUE_SIZE ** 2);
     }
-    for (const count of [-1, 2.5, 10, Number.NaN]) {
-      expect(() => lobbyGalleryLayout(count), String(count)).toThrow(RangeError);
+    for (const widths of [Array(11).fill(LOBBY_STATUE_SIZE), [3, 0, 3], [3, -1, 3], [3, Number.NaN, 3]]) {
+      expect(() => lobbyGalleryLayout(widths), String(widths)).toThrow(RangeError);
     }
+    // Statues too wide for their half of the arc.
+    expect(() => lobbyGalleryLayout(Array(10).fill(12))).toThrow(RangeError);
   });
 
   it('opens Vardorvis from his statue, with the copy of his encounter', () => {

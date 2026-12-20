@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { LobbyEncounter } from '../../../../encounters/lobby/LobbyEncounter';
 import { LOBBY_BOSS_NPCS } from '../../../../encounters/lobby/metadata';
 import { encounterDefaultCamera } from '../../../../encounters/presentationModules';
+import { VERZIK_PHASE_THREE_NPC_ID, VERZIK_PHASE_THREE_SIZE } from '../../../../encounters/verzik/constants';
 import { GRAARDOR_NPC_ID, GRAARDOR_SIZE } from '../../../../npcs/bandos/constants';
 import { DUKE_NPC_ID } from '../../../../npcs/duke/duke';
 import { LEVIATHAN_NPC_ID } from '../../../../npcs/leviathan/leviathan';
@@ -188,14 +189,17 @@ describe('applyLobbyBossTransforms', () => {
       { baseX: 0, baseZ: 172 },
       { baseX: 7, baseZ: 16 },
       { baseX: 18, baseZ: 44 },
+      { baseX: -6, baseZ: 81 },
       { baseX: -22, baseZ: -40 },
     ];
     expect(bases).toHaveLength(LOBBY_BOSS_NPCS.length);
-    // Zuk, Duke and the Leviathan are size 7, Graardor size 4, Vardorvis size 2, the rest (the Olm head NPC too) size 5.
+    // Zuk, Duke, the Leviathan and Verzik are size 7, Graardor size 4, Vardorvis size 2, the rest (the Olm head NPC
+    // too) size 5.
     const sizes: Record<number, number> = {
       [ZUK_NPC_ID]: 7,
       [DUKE_NPC_ID]: 7,
       [LEVIATHAN_NPC_ID]: 7,
+      [VERZIK_PHASE_THREE_NPC_ID]: VERZIK_PHASE_THREE_SIZE,
       [GRAARDOR_NPC_ID]: GRAARDOR_SIZE,
       [VARDORVIS_NPC_ID]: 2,
     };
@@ -449,11 +453,22 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
       expect(tallest, String(npcTypeId)).toBeGreaterThan(2);
       expect(tallest, String(npcTypeId)).toBeLessThan(3.9);
     }
-    // The Leviathan's, Graardor's and the Great Olm's display sizes set them about as tall as Zuk and Zulrah.
+    // The Leviathan's, Graardor's, the Great Olm's and Verzik's display sizes set them about as tall as Zuk and Zulrah.
     const tallestOf = (npcTypeId: number) => report.find((entry) => entry.npcTypeId === npcTypeId)?.tallest ?? 0;
-    for (const npcTypeId of [LEVIATHAN_NPC_ID, GRAARDOR_NPC_ID, OLM_HEAD_NPC_ID]) {
+    for (const npcTypeId of [LEVIATHAN_NPC_ID, GRAARDOR_NPC_ID, OLM_HEAD_NPC_ID, VERZIK_PHASE_THREE_NPC_ID]) {
       expect(Math.abs(tallestOf(npcTypeId) - tallestOf(ZUK_NPC_ID)), String(npcTypeId)).toBeLessThan(0.3);
       expect(Math.abs(tallestOf(npcTypeId) - tallestOf(ZULRAH_RANGED_NPC_ID)), String(npcTypeId)).toBeLessThan(0.3);
+    }
+  });
+
+  it('declares each statue as wide across its facing as its idle reaches, which the gallery spaces it by', () => {
+    for (const boss of LOBBY_BOSS_NPCS) {
+      const center = footprintCenter(boss);
+      const angle = (boss.facingAngle / 2048) * 2 * Math.PI;
+      const across = poses.flatMap((pose) =>
+        pose.get(boss.npcTypeId)!.map(([x, y]) => (x - center.x) * Math.cos(angle) - (y - center.y) * Math.sin(angle)),
+      );
+      expect(Math.max(...across) - Math.min(...across), boss.actorId).toBeCloseTo(boss.drawnWidth, 1);
     }
   });
 

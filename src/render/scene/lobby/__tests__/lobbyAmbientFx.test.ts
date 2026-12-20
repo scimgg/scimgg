@@ -89,10 +89,10 @@ it('keeps the same mist and lighting when reduced motion stops the current', () 
   expect(still.perVertexHslColors).toEqual(current.perVertexHslColors);
 });
 
-it.each([5, 8, 9])('shares the fixed dust budget evenly across %i statues in every height band', (statueCount) => {
+it.each([5, 8, 9, 10])('shares the fixed dust budget evenly across %i statues in every height band', (statueCount) => {
   const baseZ = 2.5;
   const lights = getStatueLights(
-    lobbyGalleryLayout(statueCount).stations.map(({ position, facingAngle }) => ({
+    lobbyGalleryLayout(Array(statueCount).fill(LOBBY_STATUE_SIZE)).stations.map(({ position, facingAngle }) => ({
       x: position[0] + LOBBY_STATUE_SIZE / 2,
       y: position[1] + LOBBY_STATUE_SIZE / 2,
       facingAngle,

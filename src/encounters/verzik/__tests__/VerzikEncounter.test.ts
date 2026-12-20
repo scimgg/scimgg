@@ -2960,21 +2960,22 @@ describe('Verzik Phase 2 combat', () => {
     };
     const expectWebOpening = (engine: SimulationEngine, spawn: number) => {
       const boss = engine['worldState'].getNpc(BOSS)!;
-      expect(boss).toMatchObject({ npcTypeId: 8374, position: [29, 23], vitals: { hp: 2625 } });
+      // Practice policy: she opens where her walk to the anchor ends, facing south as a walk from her
+      // Phase 3 spawn would, with no target, and spins on her first turn at +1: no walk, and no basic
+      // attack before it.
+      expect(boss).toMatchObject({ npcTypeId: 8374, position: [29, 21], facing: 0, vitals: { hp: 2625 } });
+      expect(boss.combat.targetId).toBeNull();
       expect(boss.combat.attackSpeed).not.toBe(5);
-      // Practice policy: the walk starts on the next tick, steps at +1 and +2, and the spin follows at
-      // +3. Her first boss cue is the spin: no basic attack comes before it.
       const spin = firstBossClip(engine, spawn + 1);
-      expect(spin).toEqual({ tick: spawn + 3, clipId: 'web' });
+      expect(spin).toEqual({ tick: spawn + 1, clipId: 'web' });
       expect(boss.position).toEqual([29, 21]);
-      expect(boss.history.get(spawn + 1)).toEqual([29, 22]);
-      expect(boss.history.get(spawn + 2)).toEqual([29, 21]);
-      // A first spin facing south, the way she walked: no far-side opener, near-player volleys from +4.
+      expect(boss.lastStepTick).toBeUndefined();
+      // A first spin facing south: no far-side opener, near-player volleys from +4.
       expect(boss.facing).toBe(0);
       expect(webShotTicks(engine, spin.tick + 1, spin.tick + 6)).toEqual([spin.tick + 4, spin.tick + 5, spin.tick + 6]);
     };
 
-    it('opens a full-health Phase 3 whose first turn walks to the webs', () => {
+    it('opens a full-health Phase 3 on the anchor whose first turn spins the webs', () => {
       const engine = setup({ start: 'webs', tile: [32, 20], mechanics: { infiniteHealth: true } });
       expect(engine.getState().playerPosition).toEqual([32, 20]);
       expect(engine.getState().npcs.map(({ npcTypeId }) => npcTypeId)).toEqual([8374]);
@@ -2990,7 +2991,7 @@ describe('Verzik Phase 2 combat', () => {
       expectWebOpening(engine, 11);
     });
 
-    it('drops attacks on the walk and pushes a player out of the future footprint after a jump', () => {
+    it('pushes a player out of the spin footprint after a jump, then takes a fresh attack', () => {
       // The anchor footprint's centre tile, under her as she spawns: the spin pushes the player out of
       // the south edge.
       const inside: Coordinate = [32, 24];
@@ -3002,22 +3003,16 @@ describe('Verzik Phase 2 combat', () => {
       advance(engine, 1, inside);
       const boss = engine['worldState'].getNpc(BOSS)!;
       expect(boss.spawnTick).toBe(1);
-      for (const tick of [2, 3]) {
-        engine.applyAction({ type: 'attackTarget', targetId: BOSS });
-        advance(engine, tick, inside);
-        expect(playerAttacked()).toBe(false);
-        expect(engine.getAttackTarget()).toBeNull();
-      }
       expect(boss.position).toEqual([29, 21]);
-      advance(engine, 4);
+      advance(engine, 2, inside);
       expect(cue(engine)[0]?.animations[0].clipId).toBe('web');
       expect(engine.getLastTickEvents().find((event) => isCoreEvent(event, 'player_forced_move'))).toMatchObject({
         from: inside,
         to: [32, 20],
       });
-      // Out of the footprint and the walk over, a fresh click attacks.
+      // Out of the footprint and the spin started, a fresh click attacks.
       engine.applyAction({ type: 'attackTarget', targetId: BOSS });
-      advance(engine, 5);
+      advance(engine, 3);
       expect(playerAttacked()).toBe(true);
     });
   });

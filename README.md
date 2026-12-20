@@ -20,6 +20,7 @@ Scim.GG runs locally in your browser. No account or backend is required.
 | Zulrah (Beta) | All four rotations |
 | Great Olm (Beta) | All phases of the solo fight |
 | General Graardor (Beta) | Solo Graardor and his three sergeants |
+| Verzik Vitur (Beta) | Solo Normal Mode, from Phase 2, Phase 3, webs or enrage |
 
 Beta encounters are still being developed. The [encounter notes](./docs/encounters/) document
 the evidence behind each fight, known limitations, and mechanics that still need verification.

@@ -200,12 +200,14 @@ it('scatters stable, solid fragments from the rear panes to the gallery without 
   expect(regions.size).toBe(8);
 });
 
-it.each([7, 8, 9])('casts one backlight per station and grounds all %i statues independently', (count) => {
-  const centers = lobbyGalleryLayout(count).stations.map(({ position, facingAngle }) => ({
-    x: position[0] + LOBBY_STATUE_SIZE / 2,
-    y: position[1] + LOBBY_STATUE_SIZE / 2,
-    facingAngle,
-  }));
+it.each([7, 8, 9, 10])('casts one backlight per station and grounds all %i statues independently', (count) => {
+  const centers = lobbyGalleryLayout(Array(count).fill(LOBBY_STATUE_SIZE)).stations.map(
+    ({ position, facingAngle }) => ({
+      x: position[0] + LOBBY_STATUE_SIZE / 2,
+      y: position[1] + LOBBY_STATUE_SIZE / 2,
+      facingAngle,
+    }),
+  );
   const lights = getStatueLights(centers);
   for (const [i, { focus, radius, displaySize }] of lights.entries()) {
     expect(radius * 2).toBeGreaterThan(displaySize);

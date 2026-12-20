@@ -1525,15 +1525,15 @@ const SCENARIOS: readonly Scenario[] = [
       14: { walk: [30, 20] },
     },
     verify: ({ states, events }) => {
-      expect(states[0].npcs).toEqual([expect.objectContaining({ npcTypeId: 8374, hp: 2625, position: [29, 23] })]);
+      expect(states[0].npcs).toEqual([expect.objectContaining({ npcTypeId: 8374, hp: 2625, position: [29, 21] })]);
       expect(states[2].npcs).toEqual([expect.objectContaining({ npcTypeId: 8374, position: [29, 21] })]);
       const cues = events.flat().filter(isEncounterVisualEvent);
       const bossClips = cues.flatMap(({ tick, animations }) =>
         animations.filter(({ actorId }) => actorId === VERZIK_PHASE_THREE_ID).map(({ clipId }) => ({ tick, clipId })),
       );
-      expect(bossClips[0]).toEqual({ tick: 3, clipId: 'web' });
+      expect(bossClips[0]).toEqual({ tick: 1, clipId: 'web' });
       const volleys = cues.filter(({ projectiles }) => projectiles.some(({ spotAnimId }) => spotAnimId === 1601));
-      expect(volleys.map(({ tick }) => tick)).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+      expect(volleys.map(({ tick }) => tick)).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
     },
   },
 ];

@@ -501,6 +501,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
       loadsMapLocs: true,
       collision: { mode: 'auto', seed: [...VERZIK_PLAYER_START] },
       isWorkInProgress: true,
+      credits: { authors: [{ name: 'drgardner43', github: 'drgardner43' }] },
       victory: {
         eyebrow: 'Triumphant',
         title: 'VICTORY',

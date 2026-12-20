@@ -1652,11 +1652,12 @@ A direct `/verzik` link without a phase opens on **P2**, regardless of the previ
 Links can select `?phase=phase-three`, `?phase=webs` or `?phase=enrage` explicitly. **P3** opens on
 solo Normal Mode Phase 3 at 2,625 HP with the captured opener: her first attack six ticks after the
 active form spawns. With the fight-start countdown on, the start holds on the spawn tick until GO,
-which runs the next tick, so she first attacks five ticks after GO. **Webs** opens the same full-health Phase 3 at (29,23) with webs as the next
-special, due on the next tick: a practice policy, not an OSRS rule, since real runs reach the first
-spin after 69 ticks of basics and the Nylocas special. She steps south at +1, reaches the anchor at
-+2 and spins at +3 under the first-spin rules; the walk faces south, so there is no far-side opener
-and the first near-player volley is at +7. **Enrage** opens at 525 HP with its tornado on a fixed tile, (32,23),
+which runs the next tick, so she first attacks five ticks after GO. **Webs** opens the same full-health Phase 3 as her walk to the web anchor ends:
+on the anchor (29,21), facing south as a walk from (29,23) would, without a combat target, and with
+the spin due on the next tick: a practice policy, not an OSRS rule, since real runs reach the first
+spin after 69 ticks of basics and the Nylocas special. She spins at +1 (GO's tick with the countdown
+on) under the first-spin rules; facing south, there is no far-side opener and the first near-player
+volley is at +5. **Enrage** opens at 525 HP with its tornado on a fixed tile, (32,23),
 three tiles north of the Phase 3 player tile, and the first basic at +5. The fixed tile keeps the
 opening independent of collision, which the run's opening actors are built before. An in-fight jump
 to Enrage samples the tornado relative to the player's current tile. **P2** opens with the throne departure
