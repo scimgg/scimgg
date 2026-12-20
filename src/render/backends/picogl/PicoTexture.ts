@@ -88,7 +88,9 @@ export function createTextureArray(
   depth: number,
   options: PicoTextureOptions,
 ): Texture {
-  return new PicoTexture(app.gl, app.state, PicoGL.TEXTURE_2D_ARRAY, image, width, height, depth, true, options);
+  // picogl's data() parks a bare view in a module-level scratch array that outlives the texture,
+  // keeping the staged array alive. A one-level list uploads the same way, including mipmaps.
+  return new PicoTexture(app.gl, app.state, PicoGL.TEXTURE_2D_ARRAY, [image], width, height, depth, true, options);
 }
 
 const DEFAULT_TEXTURE_ARRAY_LAYERS = 2048;
