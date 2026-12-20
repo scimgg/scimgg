@@ -70,6 +70,15 @@ function createTestMeshCommand(overrides: Partial<TestMeshCommand> = {}): TestMe
   };
 }
 
+/** The test triangle with a texture-ID array, so it draws through the textured program builds. */
+function texturedMeshCommand(overrides: Partial<TestMeshCommand> = {}): TestMeshCommand & NpcMesh3DCommand {
+  return {
+    ...createTestMeshCommand(overrides),
+    perVertexTextureIds: new Float32Array([1, 1, 1]),
+    uvs: new Float32Array([0, 0, 1, 0, 0, 1]),
+  };
+}
+
 function createPositionedCommands(origins: readonly (readonly [number, number, number])[]): TestMeshCommand[] {
   return origins.map((origin, index) => {
     const modelMatrix = createIdentityMatrix();
@@ -2095,7 +2104,8 @@ describe('PicoGLRenderer', () => {
       renderer.resize(createMockViewport());
       renderer.loadTextures(createMockTextureLoader());
       const frame = createMockRenderFrame();
-      frame.queue.commands = [createTestMeshCommand()];
+      // Textured: only the textured builds scroll textures.
+      frame.queue.commands = [texturedMeshCommand()];
       const now = vi.spyOn(performance, 'now');
       // 20 ms client cycles: 127.995, a whole wrap, a tiny step and a large uptime.
       for (const ms of [0, 2559.9, 2560, 0.02, 1e13 + 7]) {
@@ -4299,7 +4309,7 @@ describe('PicoGLRenderer', () => {
   });
 
   describe('shader program failures', () => {
-    // Compile order is scene-base, then scene-effects.
+    // Compile order is scene-base, then scene-effects, then their untextured builds.
     it('keeps drawing through scene-base when scene-effects fails to link, reporting it once', () => {
       failProgramLink(mockGL, 2);
       vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -4308,15 +4318,60 @@ describe('PicoGLRenderer', () => {
 
       renderer.init(canvas);
       renderer.resize(createMockViewport());
-      const [baseProgram, effectsProgram] = vi.mocked(mockGL.createProgram).mock.results.map(({ value }) => value);
+      // scene-effects gets no untextured build: its draws use scene-base's builds.
+      const [baseProgram, effectsProgram, untexturedBaseProgram, ...others] = vi
+        .mocked(mockGL.createProgram)
+        .mock.results.map(({ value }) => value);
+      expect(others).toEqual([]);
       const frame = createMockRenderFrame();
-      frame.queue.commands = [createTestMeshCommand({ shaderId: 'scene-effects' })];
-      renderer.render(frame);
+      for (const [command, program] of [
+        [texturedMeshCommand({ shaderId: 'scene-effects' }), baseProgram],
+        [createTestMeshCommand({ meshId: 'untextured', shaderId: 'scene-effects' }), untexturedBaseProgram],
+      ] as const) {
+        vi.mocked(mockGL.drawArrays).mockClear();
+        frame.queue.commands = [command];
+        renderer.render(frame);
+        expect(lastNonNullArg(vi.mocked(mockGL.useProgram).mock.calls, 0)).toBe(program);
+        expect(mockGL.drawArrays).toHaveBeenCalledOnce();
+      }
 
       expect(reported).toHaveBeenCalledOnce();
       expect(mockGL.deleteProgram).toHaveBeenCalledWith(effectsProgram);
-      expect(lastNonNullArg(vi.mocked(mockGL.useProgram).mock.calls, 0)).toBe(baseProgram);
-      expect(mockGL.drawArrays).toHaveBeenCalled();
+      expect(renderer.getContextStatus()).toEqual({ kind: 'ok' });
+    });
+
+    it('draws through the textured build of a program whose untextured build fails, warning rather than reporting', () => {
+      // The third and fourth links are scene-base's and scene-effects' untextured builds.
+      let linkChecks = 0;
+      vi.mocked(mockGL.getProgramParameter).mockImplementation(((_program: unknown, pname: number) => {
+        if (pname === LINK_STATUS) return ++linkChecks < 3;
+        return 0;
+      }) as never);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+      const reported = vi.spyOn(log, 'error').mockImplementation(() => {});
+      const renderer = new PicoGLRenderer();
+
+      renderer.init(canvas);
+      renderer.resize(createMockViewport());
+      const [baseProgram, effectsProgram, untexturedBase, untexturedEffects] = vi
+        .mocked(mockGL.createProgram)
+        .mock.results.map(({ value }) => value);
+      expect(mockGL.deleteProgram).toHaveBeenCalledWith(untexturedBase);
+      expect(mockGL.deleteProgram).toHaveBeenCalledWith(untexturedEffects);
+      const frame = createMockRenderFrame();
+      for (const [shaderId, program] of [
+        ['scene-base', baseProgram],
+        ['scene-effects', effectsProgram],
+      ] as const) {
+        vi.mocked(mockGL.drawArrays).mockClear();
+        frame.queue.commands = [createTestMeshCommand({ meshId: shaderId, shaderId })];
+        renderer.render(frame);
+        expect(lastNonNullArg(vi.mocked(mockGL.useProgram).mock.calls, 0)).toBe(program);
+        expect(mockGL.drawArrays).toHaveBeenCalledOnce();
+      }
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(reported).not.toHaveBeenCalled();
       expect(renderer.getContextStatus()).toEqual({ kind: 'ok' });
     });
 
@@ -4325,6 +4380,337 @@ describe('PicoGLRenderer', () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
 
       expect(() => new PicoGLRenderer().init(canvas)).toThrow('Shader program failed to link');
+    });
+
+    it('treats a context lost while compiling an untextured build as lost, not as a failed build', () => {
+      vi.useFakeTimers();
+      try {
+        // The fifth source is scene-base's untextured vertex shader.
+        let sources = 0;
+        vi.mocked(mockGL.shaderSource).mockImplementation(() => {
+          if (++sources !== 5) return;
+          vi.mocked(mockGL.isContextLost).mockReturnValue(true);
+          throw new Error('lost during shader compilation');
+        });
+        const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+        const error = vi.spyOn(log, 'error').mockImplementation(() => {});
+        const renderer = new PicoGLRenderer();
+
+        renderer.init(canvas);
+
+        expect(renderer.getContextStatus()).toEqual({ kind: 'lost' });
+        expect(error).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalledWith('Renderer', expect.stringContaining('Untextured'), expect.anything());
+        renderer.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('untextured program builds', () => {
+    /**
+     * `source` as the GLSL preprocessor leaves it with `defines` defined: only the conditionals the
+     * scene shaders use (`#ifdef`, `#ifndef`, `#if` over `&&` of `defined()` and `!defined()`,
+     * `#else`, `#endif`, `#error`).
+     */
+    function preprocess(source: string, defines: readonly string[]): string {
+      const defined = new Set(defines);
+      const stack: boolean[] = [];
+      const active = () => stack.every(Boolean);
+      const kept: string[] = [];
+      for (const line of source.split('\n')) {
+        const [, directive, rest = ''] = /^\s*#\s*(\w+)\s*(.*)$/.exec(line) ?? [];
+        if (directive === 'ifdef' || directive === 'ifndef') {
+          stack.push(defined.has(rest.trim()) === (directive === 'ifdef'));
+        } else if (directive === 'if') {
+          stack.push(
+            rest.split('&&').every((term) => {
+              const [, not, name] = /^\s*(!?)\s*defined\s*\(\s*(\w+)\s*\)\s*$/.exec(term) ?? [];
+              if (name === undefined) throw new Error(`Unsupported #if ${rest}`);
+              return defined.has(name) !== (not === '!');
+            }),
+          );
+        } else if (directive === 'else') {
+          stack.push(!(stack.pop() as boolean));
+        } else if (directive === 'endif') {
+          stack.pop();
+        } else if (directive === 'error') {
+          if (active()) throw new Error(`#error ${rest}`);
+        } else if (active()) {
+          kept.push(line);
+        }
+      }
+      expect(stack).toEqual([]);
+      return kept.join('\n');
+    }
+
+    /** `qualifier type name` of each varying `storage` (`out` or `in`) the preprocessed source declares. */
+    function varyings(source: string, storage: 'in' | 'out'): string[] {
+      const declaration = new RegExp(`^\\s*(flat\\s+)?${storage}\\s+(\\w+)\\s+(v_\\w+)\\s*;`, 'gm');
+      return [...source.matchAll(declaration)].map(([, flat, type, name]) => `${flat ? 'flat ' : ''}${type} ${name}`);
+    }
+
+    const VARIANTS: readonly (readonly [string, string, readonly string[]])[] = [
+      ['scene-base', sceneBaseVertSource, []],
+      ['scene-base untextured', sceneBaseVertSource, ['UNTEXTURED']],
+      ['scene-base instanced', sceneBaseVertSource, ['INSTANCED_ATLAS', 'UNTEXTURED']],
+      ['scene-effects', sceneEffectsVertSource, []],
+      ['scene-effects untextured', sceneEffectsVertSource, ['UNTEXTURED']],
+    ];
+
+    it('gives every build matching stage interfaces, and the untextured builds no flat varying or texture input', () => {
+      for (const [name, vertSource, defines] of VARIANTS) {
+        const untextured = defines.includes('UNTEXTURED');
+        const vertex = preprocess(vertSource, defines);
+        const fragment = preprocess(sceneFragSource, untextured ? ['UNTEXTURED'] : []);
+        const outputs = varyings(vertex, 'out');
+        for (const input of varyings(fragment, 'in')) expect(outputs, `${name}: ${input}`).toContain(input);
+        if (untextured) {
+          expect(`${vertex}\n${fragment}`, name).not.toMatch(/\bflat\b|\ba_textureId\s*;|\bv_textureId\b|u_textures\b/);
+          expect(fragment, name).not.toMatch(/\btexture(Lod)?\s*\(/);
+          // Nor the texture scroll table, clock or lookup, not left to dead-code removal.
+          expect(vertex, name).not.toMatch(
+            /u_textureAnimations|u_textureAnimTime|textureAnimationOffset|TEXTURE_ANIM_/,
+          );
+        } else {
+          expect(outputs, name).toContain('flat float v_textureId');
+          expect(vertex, name).toContain('uniform vec4 u_textureAnimations[TEXTURE_ANIM_VEC4_COUNT];');
+          expect(vertex, name).toContain('uniform float u_textureAnimTime;');
+          expect(vertex, name).toContain('vec2 textureAnimationOffset(int layer) {');
+          expect(vertex, name).toContain('layout(location = 3) in float a_textureId;');
+          expect(fragment, name).toMatch(/\btextureLod\s*\(/);
+        }
+        // The textured and untextured paths share one color expression and one alpha discard.
+        expect(vertex.match(/\bhslToRgb\s*\(\s*hsl\s*\)/g), name).toHaveLength(1);
+        expect(fragment.match(/outColor\s*=\s*v_color\s*;/g), name).toHaveLength(1);
+      }
+      expect(() => preprocess(sceneBaseVertSource, ['INSTANCED_ATLAS'])).toThrow('#error');
+    });
+
+    it('keeps the default sources textured, each with one texture-scroll and one HSL expression', () => {
+      for (const source of [sceneBaseVertSource, sceneEffectsVertSource]) {
+        expect(
+          source.match(/a_texCoord\s*\+\s*textureAnimationOffset\s*\(\s*int\s*\(\s*a_textureId\s*\)\s*\)/g),
+        ).toHaveLength(1);
+        expect(source.match(/\bhslToRgb\s*\(\s*hsl\s*\)/g)).toHaveLength(1);
+        expect(preprocess(source, [])).toContain('flat out float v_textureId;');
+      }
+      expect(preprocess(sceneFragSource, [])).toContain('flat in float v_textureId;');
+    });
+
+    /** A renderer after init, with its four program builds in compile order. */
+    function initRenderer() {
+      const renderer = new PicoGLRenderer();
+      renderer.init(canvas);
+      renderer.resize(createMockViewport());
+      const [base, effects, untexturedBase, untexturedEffects, ...others] = vi
+        .mocked(mockGL.createProgram)
+        .mock.results.map(({ value }) => value as WebGLProgram);
+      expect(others).toEqual([]);
+      return { renderer, base, effects, untexturedBase, untexturedEffects };
+    }
+
+    /** The program `useProgram` last bound. */
+    function boundProgram(): unknown {
+      return vi.mocked(mockGL.useProgram).mock.calls.at(-1)?.[0] ?? null;
+    }
+
+    /** The program bound at each later draw, in draw order. */
+    function recordDrawPrograms(): unknown[] {
+      const programs: unknown[] = [];
+      vi.mocked(mockGL.drawArrays).mockImplementation(() => {
+        programs.push(boundProgram());
+      });
+      vi.mocked(mockGL.drawElements).mockImplementation(() => {
+        programs.push(boundProgram());
+      });
+      return programs;
+    }
+
+    function renderCommands(renderer: PicoGLRenderer, commands: Mesh3DCommand[]): void {
+      const frame = createMockRenderFrame();
+      frame.queue.commands = commands;
+      renderer.render(frame);
+    }
+
+    /** No draw may read a texture-ID constant other than the 0 the untextured builds assume. */
+    function expectTextureIdConstantZero(): void {
+      const constants = vi
+        .mocked(mockGL.vertexAttrib1f)
+        .mock.calls.filter(([location]) => location === 3)
+        .map(([, value]) => value);
+      expect(constants.length).toBeGreaterThan(0);
+      expect(new Set(constants)).toEqual(new Set([0]));
+    }
+
+    it('draws each embedded, resident, shared, effects and clip-space command through its uploaded layout’s build, frame after frame', () => {
+      const { renderer, base, effects, untexturedBase, untexturedEffects } = initRenderer();
+      const quad = (seed: number): MeshUploadData => ({
+        positions: new Float32Array(9).map((_, index) => seed * 100 + index),
+        perVertexHslColors: new Float32Array(3).fill(seed),
+      });
+      const build = (): MeshUploadData[] => [
+        quad(1),
+        quad(2),
+        { ...quad(3), perVertexTextureIds: new Float32Array([2, 2, 2]), uvs: new Float32Array(6) },
+      ];
+      const source = new ImmutableMeshSource('mixed-scenery', build(), build);
+      const resident = (part: number): ResidentMesh3DCommand => ({
+        kind: 'mesh3d',
+        meshId: `mixed-scenery-${part}`,
+        materialId: 'osrs-npc',
+        modelMatrix: createIdentityMatrix(),
+        meshSource: source,
+        meshSourcePart: part,
+      });
+      const clipSpaceMatrix = createIdentityMatrix();
+      clipSpaceMatrix[0] = 0.5;
+      const commands: Mesh3DCommand[] = [
+        createTestMeshCommand({ meshId: 'plain' }),
+        texturedMeshCommand({ meshId: 'textured' }),
+        resident(0),
+        resident(1),
+        resident(2),
+        createTestMeshCommand({ meshId: 'fx', shaderId: 'scene-effects', uniforms: { u_animParams: [1, 2, 3, 4] } }),
+        texturedMeshCommand({ meshId: 'fx-textured', shaderId: 'scene-effects' }),
+        createTestMeshCommand({ meshId: 'overlay', clipSpace: true, modelMatrix: clipSpaceMatrix }),
+      ];
+      const programs = recordDrawPrograms();
+      // The program bound whenever u_animParams is set, and every matrix uploaded, copied.
+      const animParams: unknown[] = [];
+      vi.mocked(mockGL.uniform4f).mockImplementation((location) => {
+        if (isMockUniformLocation(location) && location.name === 'u_animParams') animParams.push(boundProgram());
+      });
+      const matrices: number[][] = [];
+      vi.mocked(mockGL.uniformMatrix4fv).mockImplementation(((
+        _location: unknown,
+        _transpose: unknown,
+        value: Float32Array,
+      ) => {
+        matrices.push(Array.from(value));
+      }) as never);
+
+      // The second frame draws every command from its cached VAO or resident upload.
+      for (let frame = 0; frame < 2; frame++) {
+        programs.length = 0;
+        animParams.length = 0;
+        matrices.length = 0;
+        renderCommands(renderer, commands);
+        expect(programs).toEqual([
+          untexturedBase,
+          base,
+          untexturedBase,
+          untexturedBase,
+          base,
+          untexturedEffects,
+          effects,
+          untexturedBase,
+        ]);
+        expect(animParams).toEqual([untexturedEffects, effects]);
+        expect(matrices.at(-1)).toEqual(Array.from(clipSpaceMatrix));
+      }
+      // The first two resident parts share one untextured VAO; the textured part has its own.
+      expect(renderer['residentSources'].get('mixed-scenery')?.vaos.map((vao) => vao.textured)).toEqual([false, true]);
+      expectTextureIdConstantZero();
+    });
+
+    it('writes each sorted command’s depth through the build its color pass used', () => {
+      const { renderer, base, untexturedBase } = initRenderer();
+      const programs: unknown[] = [];
+      const drawColors: boolean[] = [];
+      vi.mocked(mockGL.drawArrays).mockImplementation(() => {
+        programs.push(boundProgram());
+        drawColors.push(vi.mocked(mockGL.colorMask).mock.calls.at(-1)?.[0] ?? true);
+      });
+
+      renderCommands(renderer, [
+        texturedMeshCommand({ meshId: 'player-textured', depth: 'sorted' }),
+        createTestMeshCommand({ meshId: 'player-untextured', depth: 'sorted' }),
+      ]);
+
+      expect(programs).toEqual([base, untexturedBase, base, untexturedBase]);
+      expect(drawColors).toEqual([true, true, false, false]);
+    });
+
+    it('draws both halves of a depth pre-pass through one build, and switches build when a posed mesh’s layout changes', () => {
+      const { renderer, base, untexturedBase } = initRenderer();
+      const programs = recordDrawPrograms();
+      const translucent = { depth: 'read', blend: 'normal', depthPrepass: true } as const;
+
+      renderCommands(renderer, [
+        texturedMeshCommand({ meshId: 'body-textured', ...translucent }),
+        createTestMeshCommand({ meshId: 'body', ...translucent }),
+      ]);
+      expect(programs).toEqual([base, base, untexturedBase, untexturedBase]);
+
+      programs.length = 0;
+      const posed = (textured: boolean) =>
+        textured
+          ? texturedMeshCommand({ meshId: 'npc-1-opaque', animated: true })
+          : createTestMeshCommand({ meshId: 'npc-1-opaque', animated: true });
+      for (const textured of [true, false, true]) renderCommands(renderer, [posed(textured)]);
+      expect(programs).toEqual([base, untexturedBase, base]);
+      expect(mockGL.deleteVertexArray).toHaveBeenCalledTimes(2);
+
+      // A static mesh keeps the VAO it was first uploaded with, and so the build of that layout.
+      programs.length = 0;
+      renderCommands(renderer, [createTestMeshCommand({ meshId: 'static' })]);
+      renderCommands(renderer, [texturedMeshCommand({ meshId: 'static' })]);
+      expect(programs).toEqual([untexturedBase, untexturedBase]);
+      expectTextureIdConstantZero();
+    });
+
+    it('binds no texture and sets no texture uniform for an untextured build', () => {
+      const { renderer, untexturedBase, untexturedEffects } = initRenderer();
+      renderer.loadTextures(createMockTextureLoader());
+      const textureUniformsOf = (program: unknown) =>
+        vi
+          .mocked(mockGL.getUniformLocation)
+          .mock.calls.filter(
+            ([owner, name]) => owner === program && /^u_(textures|hasTextures|textureAnim)/.test(name),
+          );
+      expect(textureUniformsOf(untexturedBase)).toEqual([]);
+      expect(textureUniformsOf(untexturedEffects)).toEqual([]);
+      vi.clearAllMocks();
+
+      renderCommands(renderer, [createTestMeshCommand()]);
+      const arrayBinds = () =>
+        vi.mocked(mockGL.bindTexture).mock.calls.filter(([target]) => target === mockGL.TEXTURE_2D_ARRAY);
+      expect(mockGL.drawArrays).toHaveBeenCalledOnce();
+      expect(arrayBinds()).toEqual([]);
+      expect(getUniform1fValues(mockGL, 'u_hasTextures')).toEqual([]);
+      expect(getUniform1fValues(mockGL, 'u_textureAnimTime')).toEqual([]);
+
+      renderCommands(renderer, [texturedMeshCommand({ meshId: 'textured' })]);
+      expect(arrayBinds()).toHaveLength(1);
+      expect(getUniform1fValues(mockGL, 'u_hasTextures')).toEqual([1]);
+      expect(getUniform1fValues(mockGL, 'u_textureAnimTime')).toHaveLength(1);
+    });
+
+    it('rebuilds every build on a restored context and deletes every build on dispose', () => {
+      vi.useFakeTimers();
+      try {
+        const { renderer } = initRenderer();
+        loseContext(canvas);
+        vi.mocked(mockGL.createProgram).mockClear();
+        restoreContext(canvas);
+        expect(renderer.getContextStatus()).toEqual({ kind: 'ok' });
+        const restored = vi.mocked(mockGL.createProgram).mock.results.map(({ value }) => value);
+        expect(restored).toHaveLength(4);
+        const [base, , untexturedBase] = restored;
+        const programs = recordDrawPrograms();
+        renderCommands(renderer, [createTestMeshCommand(), texturedMeshCommand({ meshId: 'textured' })]);
+        expect(programs).toEqual([untexturedBase, base]);
+
+        vi.mocked(mockGL.deleteProgram).mockClear();
+        renderer.dispose();
+        expect(new Set(vi.mocked(mockGL.deleteProgram).mock.calls.map(([program]) => program))).toEqual(
+          new Set(restored),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -4558,8 +4944,9 @@ describe('PicoGLRenderer', () => {
       const manager = renderer.getTextureArrayManager();
       const layersBefore = [1, 2, 3].map((id) => manager?.getTextureIndex(id));
       const frame = createMockRenderFrame();
-      // Animated, because that path could bufferSubData into the cached (dead) buffers.
-      frame.queue.commands = [createTestMeshCommand({ animated: true, indices: new Uint16Array([0, 1, 2]) })];
+      // Animated, because that path could bufferSubData into the cached (dead) buffers; textured, so
+      // its program binds the texture array.
+      frame.queue.commands = [texturedMeshCommand({ animated: true, indices: new Uint16Array([0, 1, 2]) })];
 
       renderer.render(frame);
       const isArrayTextureBind = (call: readonly unknown[]) => call[0] === mockGL.TEXTURE_2D_ARRAY;
@@ -4696,14 +5083,14 @@ describe('PicoGLRenderer', () => {
 
       vi.clearAllMocks();
       const frame = createMockRenderFrame();
-      frame.queue.commands = [createTestMeshCommand()];
+      frame.queue.commands = [texturedMeshCommand()];
       renderer.render(frame);
 
       expect(mockGL.drawArrays).toHaveBeenCalled();
       expect(vi.mocked(mockGL.bindTexture).mock.calls.some(([target]) => target === mockGL.TEXTURE_2D_ARRAY)).toBe(
         false,
       );
-      expect(getUniform1fValues(mockGL, 'u_hasTextures')).toContain(0);
+      expect(getUniform1fValues(mockGL, 'u_hasTextures')).toEqual([0]);
     });
 
     it('goes back to waiting when the context is lost again mid-restore, then recovers', () => {
@@ -5022,7 +5409,7 @@ describe('PicoGLRenderer', () => {
       expect([Array.from(staging.subarray(0, 16)), Array.from(staging.subarray(17, 33))]).toEqual(singly);
     });
 
-    it('compiles scene-base with INSTANCED_ATLAS defined once a frame has a run, and samples the atlas on unit 1', () => {
+    it('compiles untextured scene-base with INSTANCED_ATLAS defined once a frame has a run, and samples the atlas on unit 1', () => {
       const source = atlasSource();
       const renderer = initRenderer();
       render(renderer, atlasCommand(source, 0, 1));
@@ -5030,9 +5417,16 @@ describe('PicoGLRenderer', () => {
       render(renderer, atlasCommand(source, 0, 1), atlasCommand(source, 0, 2));
       const sources = vi.mocked(mockGL.shaderSource).mock.calls.map(([, text]) => text);
       expect(sources).toEqual([
-        sceneBaseVertSource.replace('#version 300 es\n', '#version 300 es\n#define INSTANCED_ATLAS\n'),
-        sceneFragSource,
+        sceneBaseVertSource.replace(
+          '#version 300 es\n',
+          '#version 300 es\n#define INSTANCED_ATLAS\n#define UNTEXTURED\n',
+        ),
+        sceneFragSource.replace('#version 300 es\n', '#version 300 es\n#define UNTEXTURED\n'),
       ]);
+      // An untextured build: no texture uniforms are looked up, so none is set.
+      const names = vi.mocked(mockGL.getUniformLocation).mock.calls.map(([, name]) => name);
+      expect(names).toContain('u_instanceAtlas');
+      expect(names.filter((name) => /^u_(textures|hasTextures|textureAnim)/.test(name))).toEqual([]);
       expect(vi.mocked(mockGL.uniform1i).mock.calls).toContainEqual([
         expect.objectContaining({ name: 'u_instanceAtlas' }),
         1,

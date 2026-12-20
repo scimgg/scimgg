@@ -350,6 +350,20 @@ resize uploads everything a rebuild would. Layout changes (an attribute appearin
 the program's need for normals, the index type) still rebuild the VAO. Grown storage is released
 with the VAO.
 
+### Texture layers and untextured draws
+
+The uploaded geometry determines whether a draw needs a texture layer. With a texture-ID
+array, the vertex shader passes the layer to the fragment shader with `flat` interpolation.
+Keep that path even if textures haven't loaded yet or only some faces use them. Without the
+array the layer is always zero, including on the untextured instance atlas. The renderer can
+use a program with no texture-layer varying for those draws, including the player's depth
+pass. It still applies vertex color, alpha and depth bias.
+
+Disabling the attribute alone doesn't have the same effect. A backend can rewrite triangle
+indices to supply the correct vertex's `flat` value based on the linked shader, even for a
+constant attribute. [ANGLE's Metal implementation](https://github.com/google/angle/commit/adaa3da39715972f740be97c7fbd70d0e35e4b5d)
+is one example. The choice of program doesn't change the order of geometry or split draws.
+
 ## Known limitation: format-3 face depth offsets
 
 Format-3 models (`ModelData.decodeV3`, the trailer read per RuneLite `ModelLoader.decodeType3`)

@@ -1,13 +1,17 @@
 #version 300 es
 precision highp float;
 
+// UNTEXTURED pairs with the vertex shaders' variant of that name: their v_textureId is always 0,
+// so only the untextured path is compiled.
 in vec3 v_worldPos;
+#ifndef UNTEXTURED
 in vec2 v_texCoord;
 flat in float v_textureId;
-in vec4 v_color;
-uniform float u_currentTick;
 uniform highp sampler2DArray u_textures;
 uniform float u_hasTextures;
+#endif
+in vec4 v_color;
+uniform float u_currentTick;
 uniform float u_colorBanding;
 uniform float u_brightness;
 uniform float u_contrast;
@@ -32,6 +36,7 @@ vec3 adjustSaturation(vec3 color, float saturation) {
 void main() {
     vec4 outColor;
 
+#ifndef UNTEXTURED
     if (v_textureId > 0.0 && u_hasTextures > 0.5) {
         vec3 texCoord = vec3(v_texCoord, v_textureId);
         vec4 texColor = texture(u_textures, texCoord).bgra;
@@ -50,7 +55,9 @@ void main() {
         if (u_discardAlpha > 0.5 && outColor.a < 0.01) {
             discard;
         }
-    } else {
+    } else
+#endif
+    {
         outColor = v_color;
         if (u_discardAlpha > 0.5 && outColor.a < 0.01) {
             discard;

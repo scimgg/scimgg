@@ -357,10 +357,23 @@ interface ShaderProgramEntry {
   };
 }
 
-/** scene-base with `INSTANCED_ATLAS` defined; see scene-base.vert.glsl and `instanceAtlas.ts`. */
-function instancedSceneBaseSource(source: string): string {
-  const defined = source.replace(/^(#version[^\n]*\n)/, '$1#define INSTANCED_ATLAS\n');
-  if (defined === source) throw new Error('scene-base has no #version line to define INSTANCED_ATLAS after');
+/**
+ * A scene program in its two builds. Draws whose vertex array has a texture-ID array use `textured`;
+ * the rest use `untextured`, built with `UNTEXTURED` defined, which gives them the same output
+ * without the flat texture-ID varying (some drivers rewrite the index data of every draw through a
+ * program with a flat varying). Null when that build failed: those draws then use `textured`.
+ */
+interface SceneProgram {
+  readonly textured: ShaderProgramEntry;
+  readonly untextured: ShaderProgramEntry | null;
+}
+
+/** `source` with each of `defines` defined right after its `#version` line. */
+function withDefines(source: string, defines: readonly string[]): string {
+  if (defines.length === 0) return source;
+  const lines = defines.map((name) => `#define ${name}\n`).join('');
+  const defined = source.replace(/^(#version[^\n]*\n)/, (version) => version + lines);
+  if (defined === source) throw new Error(`Shader source has no #version line to define ${defines.join(', ')} after`);
   return defined;
 }
 
@@ -421,6 +434,11 @@ interface MeshDraw {
    * vertex. Absent for a VAO of its own, drawn from the start.
    */
   readonly first?: number;
+  /**
+   * Whether the VAO has a texture-ID array. Without one, `a_textureId` reads the constant 0 that
+   * `createMeshVao` sets (and nothing sets otherwise), so the draw uses the untextured program build.
+   */
+  readonly textured: boolean;
 }
 
 interface CachedMeshVao extends MeshDraw {
@@ -446,6 +464,7 @@ type SortedMeshPassEntry = {
   indexType?: number;
   vertexCount: number;
   first: number;
+  textured: boolean;
   mvp: Float32Array;
 };
 
@@ -633,7 +652,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
   private app: App | null = null;
   private viewport: Viewport = { width: 800, height: 600, dpr: 1 };
   private features: WebGL2Features | null = null;
-  private programs = new Map<ShaderId, ShaderProgramEntry>();
+  private programs = new Map<ShaderId, SceneProgram>();
   private assetManager: PicoGLAssetManager;
   private contextStatus: RenderStatus = STATUS_OK;
   private readonly contextStatusListeners = new Set<(status: RenderStatus) => void>();
@@ -935,9 +954,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
       const lostAgain = this.gl?.isContextLost() === true;
       // On a live context the programs built so far are real GPU objects; on a lost
       // one they died with it and are only forgotten.
-      if (!lostAgain) {
-        for (const entry of this.programs.values()) entry.program.delete();
-      }
+      if (!lostAgain) this.deletePrograms();
       this.releaseContextResources();
       if (lostAgain) {
         // Lost again mid-restore; the browser sends another restored event to retry.
@@ -969,59 +986,67 @@ export class PicoGLRenderer implements ContextStatusRenderer {
   }
 
   /**
-   * Compiles each scene program on its own. Draws whose program is missing fall back
-   * to scene-base (see bindProgram), so only a scene-base failure, or a context lost
-   * mid-compile, throws; any other failure is reported and skipped.
+   * Compiles and links one build of a scene program from `vertSource` and scene.frag.glsl: both
+   * with `UNTEXTURED` defined for an untextured or instanced build, and the vertex shader with
+   * `INSTANCED_ATLAS` before it for the instanced one. An untextured build has no texture uniforms,
+   * so their locations are null and never set.
    */
   private createProgramEntry(
     app: App,
     gl: WebGL2RenderingContext,
     vertSource: string,
-    instanced = false,
+    build: 'textured' | 'untextured' | 'instanced',
   ): ShaderProgramEntry {
-    const picoProgram = app.createProgram(vertSource, sceneFragSource);
+    const untextured = build !== 'textured';
+    const instanced = build === 'instanced';
+    const fragDefines = untextured ? ['UNTEXTURED'] : [];
+    const picoProgram = app.createProgram(
+      withDefines(vertSource, [...(instanced ? ['INSTANCED_ATLAS'] : []), ...fragDefines]),
+      withDefines(sceneFragSource, fragDefines),
+    );
     if (!picoProgram.linked) {
       picoProgram.delete();
       throw new Error('Shader program failed to link');
     }
     const webglProgram = picoProgram.program;
+    const location = (name: string) => gl.getUniformLocation(webglProgram, name);
+    const textureLocation = (name: string) => (untextured ? null : location(name));
     return {
       program: picoProgram,
       uniformLocations: {
-        viewProjMatrix: gl.getUniformLocation(webglProgram, 'u_viewProjMatrix'),
-        currentTick: gl.getUniformLocation(webglProgram, 'u_currentTick'),
-        brightness: gl.getUniformLocation(webglProgram, 'u_brightness'),
-        contrast: gl.getUniformLocation(webglProgram, 'u_contrast'),
-        saturation: gl.getUniformLocation(webglProgram, 'u_saturation'),
-        colorBanding: gl.getUniformLocation(webglProgram, 'u_colorBanding'),
-        hasTextures: gl.getUniformLocation(webglProgram, 'u_hasTextures'),
-        textures: gl.getUniformLocation(webglProgram, 'u_textures'),
-        discardAlpha: gl.getUniformLocation(webglProgram, 'u_discardAlpha'),
-        zBias: gl.getUniformLocation(webglProgram, 'u_zBias'),
-        priorityStepNdc: gl.getUniformLocation(webglProgram, 'u_priorityStepNdc'),
-        animParams: gl.getUniformLocation(webglProgram, 'u_animParams'),
-        textureAnimations: gl.getUniformLocation(webglProgram, 'u_textureAnimations[0]'),
-        textureAnimTime: gl.getUniformLocation(webglProgram, 'u_textureAnimTime'),
-        instanceAtlas: instanced ? gl.getUniformLocation(webglProgram, 'u_instanceAtlas') : null,
+        viewProjMatrix: location('u_viewProjMatrix'),
+        currentTick: location('u_currentTick'),
+        brightness: location('u_brightness'),
+        contrast: location('u_contrast'),
+        saturation: location('u_saturation'),
+        colorBanding: location('u_colorBanding'),
+        hasTextures: textureLocation('u_hasTextures'),
+        textures: textureLocation('u_textures'),
+        discardAlpha: location('u_discardAlpha'),
+        zBias: location('u_zBias'),
+        priorityStepNdc: location('u_priorityStepNdc'),
+        animParams: location('u_animParams'),
+        textureAnimations: textureLocation('u_textureAnimations[0]'),
+        textureAnimTime: textureLocation('u_textureAnimTime'),
+        instanceAtlas: instanced ? location('u_instanceAtlas') : null,
       },
     };
   }
 
   /**
    * The instanced scene-base program, compiled the first time a frame has an atlas run, so a frame
-   * without one never pays for it. Null, for good, when it fails: every command then draws singly.
+   * without one never pays for it. Atlases hold no texture IDs, so it is the untextured build. Null,
+   * for good, when it fails: every command then draws singly.
    */
   private instancedProgramEntry(): ShaderProgramEntry | null {
     if (this.instancedProgram !== undefined) return this.instancedProgram;
     const { app, gl } = this;
     if (!app || !gl) return null;
     try {
-      const entry = this.createProgramEntry(app, gl, instancedSceneBaseSource(sceneBaseVertSource), true);
+      const entry = this.createProgramEntry(app, gl, sceneBaseVertSource, 'instanced');
       const bindWebGLProgram = gl.useProgram.bind(gl);
       bindWebGLProgram(entry.program.program);
       if (entry.uniformLocations.instanceAtlas) gl.uniform1i(entry.uniformLocations.instanceAtlas, ATLAS_TEXTURE_UNIT);
-      if (entry.uniformLocations.textureAnimations)
-        gl.uniform4fv(entry.uniformLocations.textureAnimations, this.textureAnimations);
       bindWebGLProgram(null);
       this.instancedProgram = entry;
     } catch (error) {
@@ -1031,32 +1056,69 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     return this.instancedProgram ?? null;
   }
 
+  /**
+   * Compiles each scene program on its own, textured builds first. Draws whose program is missing
+   * fall back to scene-base (see bindProgram), so only a scene-base failure, or a context lost
+   * mid-compile, throws; any other failure is reported and skipped. An untextured build is only an
+   * optimization: when it fails its draws use the textured build of the same program.
+   */
   private buildPrograms(app: App, gl: WebGL2RenderingContext): void {
     profiler.start('PicoGLRenderer.compileShaders');
     try {
-      for (const entry of this.programs.values()) {
-        entry.program.delete();
-      }
-      this.programs.clear();
-      this.instancedProgram?.program.delete();
-      this.instancedProgram = undefined;
+      this.deletePrograms();
 
       const sources = [
         ['scene-base', sceneBaseVertSource],
         ['scene-effects', sceneEffectsVertSource],
       ] as const;
+      // What is built before a throw stays in `programs` for the caller to delete or forget.
       for (const [shaderId, vertSource] of sources) {
         try {
-          this.programs.set(shaderId, this.createProgramEntry(app, gl, vertSource));
+          this.programs.set(shaderId, {
+            textured: this.createProgramEntry(app, gl, vertSource, 'textured'),
+            untextured: null,
+          });
         } catch (error) {
           if (shaderId === 'scene-base' || gl.isContextLost()) throw error;
           log.error('Renderer', `Shader program ${shaderId} failed - falling back to scene-base`, error);
+        }
+      }
+      for (const [shaderId, vertSource] of sources) {
+        const program = this.programs.get(shaderId);
+        if (!program) continue;
+        try {
+          this.programs.set(shaderId, {
+            ...program,
+            untextured: this.createProgramEntry(app, gl, vertSource, 'untextured'),
+          });
+        } catch (error) {
+          if (gl.isContextLost()) throw error;
+          log.warn(
+            'Renderer',
+            `Untextured build of shader program ${shaderId} failed - using its textured build`,
+            error,
+          );
         }
       }
       this.uploadTextureAnimations();
     } finally {
       profiler.end('PicoGLRenderer.compileShaders');
     }
+  }
+
+  /** Every scene program build, the instanced one included. */
+  private *programEntries(): Generator<ShaderProgramEntry> {
+    for (const { textured, untextured } of this.programs.values()) {
+      yield textured;
+      if (untextured) yield untextured;
+    }
+    if (this.instancedProgram) yield this.instancedProgram;
+  }
+
+  private deletePrograms(): void {
+    for (const entry of this.programEntries()) entry.program.delete();
+    this.programs.clear();
+    this.instancedProgram = undefined;
   }
 
   resize(newViewport: Viewport): void {
@@ -1160,7 +1222,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     // Bound rather than called directly so the linter's react-hooks rule does not
     // mistake `gl.useProgram` for a conditionally called hook, matching bindProgram.
     const bindWebGLProgram = gl.useProgram.bind(gl);
-    for (const entry of [...this.programs.values(), ...(this.instancedProgram ? [this.instancedProgram] : [])]) {
+    for (const entry of this.programEntries()) {
       const location = entry.uniformLocations.textureAnimations;
       if (!location) continue;
       bindWebGLProgram(entry.program.program);
@@ -1296,14 +1358,14 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     }
     const cached = this.createMeshVao({ positions, perVertexHslColors }, false, false);
     if (!cached) return null;
-    const { indexCount, indexType, vao } = cached;
+    const { indexCount, indexType, vao, textured } = cached;
     const indexBytes = indexType === gl.UNSIGNED_SHORT ? 2 : 4;
     for (let index = start, corner = 0; index < end; index++) {
       const count = (parts[index] as MeshUploadData).positions.length / 3;
       draws.push(
         indexCount === undefined
-          ? { vao, vertexCount: count, first: corner }
-          : { vao, vertexCount: count, indexCount: count, indexType, first: corner * indexBytes },
+          ? { vao, vertexCount: count, first: corner, textured }
+          : { vao, vertexCount: count, indexCount: count, indexType, first: corner * indexBytes, textured },
       );
       corner += count;
     }
@@ -1783,20 +1845,23 @@ export class PicoGLRenderer implements ContextStatusRenderer {
       }
     };
 
-    const bindProgram = (requestedShaderId: ShaderId): ShaderProgramEntry | null => {
+    /** Binds `requestedShaderId`'s build for a VAO with (`textured`) or without a texture-ID array. */
+    const bindProgram = (requestedShaderId: ShaderId, textured: boolean): ShaderProgramEntry | null => {
       const resolvedShaderId = this.programs.has(requestedShaderId) ? requestedShaderId : 'scene-base';
-      return bindProgramEntry(resolvedShaderId, this.programs.get(resolvedShaderId));
+      const program = this.programs.get(resolvedShaderId);
+      return bindProgramEntry(resolvedShaderId, (textured ? null : program?.untextured) ?? program?.textured);
     };
 
+    /** `resolvedShaderId` names the program, whichever build `entry` is; a build already bound is kept. */
     const bindProgramEntry = (
       resolvedShaderId: ShaderId | 'scene-base-instanced',
       entry: ShaderProgramEntry | null | undefined,
     ): ShaderProgramEntry | null => {
-      if (currentProgramEntry && currentShaderId === resolvedShaderId) {
-        return currentProgramEntry;
-      }
       if (!entry) {
         return null;
+      }
+      if (entry === currentProgramEntry) {
+        return entry;
       }
 
       const webglProgram = entry.program.program;
@@ -1838,7 +1903,8 @@ export class PicoGLRenderer implements ContextStatusRenderer {
         gl.uniform1f(textureAnimTime, this.textureAnimTimeCycles);
       }
 
-      if (this.hasTextures && this.textureArray) {
+      // An untextured build has neither texture uniform, and needs no texture bound.
+      if ((textures || hasTextures) && this.hasTextures && this.textureArray) {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.textureArray.texture);
         if (textures) {
@@ -1945,9 +2011,12 @@ export class PicoGLRenderer implements ContextStatusRenderer {
       const embedded = resident === undefined && hasEmbeddedMesh(cmd) ? cmd : null;
       const vertexCount = resident?.vertexCount ?? (embedded ? embedded.positions.length / 3 : 0);
       if (vertexCount === 0) return null;
+      // Uploaded before the program is chosen: the build follows the layout the VAO actually has.
+      const cached = resident ?? (embedded ? this.embeddedMeshVao(embedded, vertexCount) : undefined);
+      if (!cached) return null;
 
       const requestedShaderId: ShaderId = cmd.shaderId ?? 'scene-base';
-      const programEntry = bindProgram(requestedShaderId);
+      const programEntry = bindProgram(requestedShaderId, cached.textured);
       if (!programEntry) return null;
 
       const commandZBias = cmd.depthBias ?? passZBias;
@@ -1976,9 +2045,8 @@ export class PicoGLRenderer implements ContextStatusRenderer {
         }
       }
 
-      const cached = resident ?? (embedded ? this.embeddedMeshVao(embedded, vertexCount) : undefined);
-      if (cached) drawVao(cmd, cached);
-      return cached ?? null;
+      drawVao(cmd, cached);
+      return cached;
     };
 
     /** Draws `cached` with the program, uniforms and depth state already set for `cmd`. */
@@ -2056,6 +2124,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
             indexType: cached.indexType,
             vertexCount: cached.vertexCount,
             first: cached.first ?? 0,
+            textured: cached.textured,
             mvp: mvpCopy,
           });
         }
@@ -2094,8 +2163,9 @@ export class PicoGLRenderer implements ContextStatusRenderer {
       // sorted command is ever added, thread its cullFace through sortedVaos and apply it here.
       this.setDepthMask(gl, true);
       gl.colorMask(false, false, false, false);
-      const sortedProgram = bindProgram('scene-base');
       for (const entry of sortedVaos) {
+        // Each by its own layout's build: a textured build's discard of non-opaque texels shapes depth too.
+        const sortedProgram = bindProgram('scene-base', entry.textured);
         if (sortedProgram?.uniformLocations.viewProjMatrix) {
           gl.uniformMatrix4fv(sortedProgram.uniformLocations.viewProjMatrix, false, entry.mvp);
         }
@@ -2274,6 +2344,8 @@ export class PicoGLRenderer implements ContextStatusRenderer {
       vao,
       slots: [],
       vertexCount: mesh.positions.length / 3,
+      // A VAO is only returned with every buffer it was given, so this is the uploaded layout.
+      textured: mesh.perVertexTextureIds !== undefined,
       bytes: 0,
       lastUsedFrame: this.frameCounter,
     };
@@ -2404,12 +2476,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     this.instanceStaging = new Float32Array(0);
     this.packStaging = new Float32Array(0);
 
-    for (const entry of this.programs.values()) {
-      entry.program.delete();
-    }
-    this.programs.clear();
-    this.instancedProgram?.program.delete();
-    this.instancedProgram = undefined;
+    this.deletePrograms();
 
     this.textureArrayManager?.dispose();
     this.textureArrayManager = null;

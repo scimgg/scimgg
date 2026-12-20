@@ -1,10 +1,14 @@
 #version 300 es
 precision highp float;
 
+// UNTEXTURED: the renderer's variant for vertex arrays without texture IDs; see scene-base.vert.glsl.
 layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec3 a_normal;
+// Read by some animations as well as for texturing.
 layout(location = 2) in vec2 a_texCoord;
+#ifndef UNTEXTURED
 layout(location = 3) in float a_textureId;
+#endif
 layout(location = 4) in float a_hslColor;
 layout(location = 5) in vec2 a_tileCoord;
 layout(location = 6) in float a_alpha;
@@ -18,6 +22,7 @@ uniform vec4 u_animParams;
 
 const float OSRS_PALETTE_GAMMA = 0.6;
 
+#ifndef UNTEXTURED
 // Animated OSRS texture scroll - see scene-base.vert.glsl for the packing.
 #define TEXTURE_ANIM_MAX_LAYERS 256
 #define TEXTURE_ANIM_VEC4_COUNT 128
@@ -35,11 +40,14 @@ vec2 textureAnimationOffset(int layer) {
     vec2 anim = (lookupLayer & 1) == 0 ? layerPair.xy : layerPair.zw;
     return u_textureAnimTime * anim * TEXTURE_ANIM_UNIT;
 }
+#endif
 
 out vec3 v_normal;
 out vec3 v_worldPos;
+#ifndef UNTEXTURED
 out vec2 v_texCoord;
 flat out float v_textureId;
+#endif
 out vec4 v_color;
 
 float when_eq(float x, float y) {
@@ -333,8 +341,12 @@ void main() {
 
     v_normal = a_normal;
     v_worldPos = a_position;
+#ifdef UNTEXTURED
+    const float a_textureId = 0.0;
+#else
     v_texCoord = a_texCoord + textureAnimationOffset(int(a_textureId));
     v_textureId = a_textureId;
+#endif
 
     int hsl = int(a_hslColor);
     float hasTexture = step(0.5, a_textureId);
