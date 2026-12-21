@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PRIORITY_LAYER_FACE_BIAS, priorityLayerFaceBias } from '../../../render/core/priorityLayerBias';
 import { getEncounterRenderConfig } from '../../../render/scene/encounterRenderConfig';
@@ -6,7 +7,7 @@ import { locModelDataToMesh } from '../../config/loctype/LocModelLoader';
 import type { LocModelType } from '../../config/loctype/LocModelType';
 import { ModelData } from '../ModelData';
 import { type ModelToMeshOptions, modelDataToMesh } from '../NpcModelLoader';
-import type { TextureLayerResolver } from '../textureUv';
+import { modelHasTextures, type TextureLayerResolver } from '../textureUv';
 import { VERTEX_NORMAL_STRIDE } from '../VertexNormal';
 import {
   ENCOUNTER_KINDS,
@@ -67,18 +68,86 @@ function firstDifference(actual: unknown, expected: unknown, path = 'mesh'): str
   return Object.is(actual, expected) ? null : `${path}: ${String(actual)} vs ${String(expected)}`;
 }
 
-/** Every option combination the NPC, spotanim and model-preview callers use, plus a face order. */
+/**
+ * Flattens `value` exactly into a shape (keys, types, typed-array lengths, scalars, with -0 apart
+ * from 0) and the typed arrays' bytes in order. Throws on any object that is not plain, an array or
+ * a typed array, so new model state cannot slip past undigested.
+ */
+function flattenForDigest(value: unknown, shape: string[], bytes: Uint8Array[]): void {
+  if (ArrayBuffer.isView(value)) {
+    shape.push(`${value.constructor.name}(${value.byteLength})`);
+    bytes.push(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+  } else if (Array.isArray(value)) {
+    shape.push(`[${value.length}`);
+    for (const item of value) flattenForDigest(item, shape, bytes);
+    shape.push(']');
+  } else if (typeof value === 'object' && value !== null) {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== ModelData.prototype) {
+      throw new Error(`inputDigest cannot digest a ${prototype?.constructor?.name}`);
+    }
+    shape.push('{');
+    for (const [key, item] of Object.entries(value)) {
+      shape.push(`${key}=`);
+      flattenForDigest(item, shape, bytes);
+    }
+    shape.push('}');
+  } else {
+    shape.push(`${typeof value}:${Object.is(value, -0) ? '-0' : String(value)}`);
+  }
+}
+
+/** A digest of every field of the model and its lit colors: equal digests are identical inputs. */
+function inputDigest(model: ModelData, colors: LitColors): string {
+  const shape: string[] = [];
+  const bytes: Uint8Array[] = [];
+  flattenForDigest([model, colors], shape, bytes);
+  return createHash('sha256').update(shape.join(',')).update(Buffer.concat(bytes)).digest('hex');
+}
+
+type NpcVariant = (ModelToMeshOptions & { sortedFaceOrder?: number[] }) | undefined;
+
+/**
+ * The options of `variant` the reference can read for this model and colors: it reads
+ * `resolveTextureLayer` only when the model has textures, and `renderTexturedAsBlack` only on a
+ * visited face whose third colour is -2. Variants with the same key get the same reference mesh.
+ */
+function referenceOptionsKey(model: ModelData, colors: LitColors | undefined, variant: NpcVariant): string {
+  const textured = variant?.resolveTextureLayer !== undefined && modelHasTextures(model.faceTextures, model.faceCount);
+  let black = false;
+  if (variant?.renderTexturedAsBlack) {
+    const order = variant.sortedFaceOrder;
+    const count = order ? order.length : model.faceCount;
+    for (let i = 0; i < count && !black; i++) {
+      const face = order ? (order[i] as number) : i;
+      black = (colors?.faceColors3[face] ?? model.faceColors[face]) === -2;
+    }
+  }
+  return `${textured ? 'textured' : ''}:${black ? 'black' : ''}`;
+}
+
+/**
+ * Every option combination the NPC, spotanim and model-preview callers use, plus a face order.
+ * Each variant runs the production conversion; the reference runs once per set of options it can
+ * read ({@link referenceOptionsKey}), since this runs over every spotanim frame and pose.
+ */
 function npcDifference(model: ModelData, litColors: LitColors | undefined, label: string): string | null {
   const reversed = Array.from({ length: model.faceCount }, (_, face) => model.faceCount - 1 - face);
-  const variants: Array<(ModelToMeshOptions & { sortedFaceOrder?: number[] }) | undefined> = [
+  const variants: NpcVariant[] = [
     undefined,
     { resolveTextureLayer: resolveLayer },
     { renderTexturedAsBlack: true },
     { renderTexturedAsBlack: true, resolveTextureLayer: resolveLayer, sortedFaceOrder: reversed },
   ];
+  const references = new Map<string, ReturnType<typeof legacyModelDataToMesh>>();
   for (const [index, options] of variants.entries()) {
     for (const colors of litColors ? [litColors, undefined] : [undefined]) {
-      const expected = legacyModelDataToMesh(model, colors, options);
+      const key = `${colors ? 'lit' : 'unlit'}:${options?.sortedFaceOrder ? 'reversed' : ''}:${referenceOptionsKey(model, colors, options)}`;
+      let expected = references.get(key);
+      if (!expected) {
+        expected = legacyModelDataToMesh(model, colors, options);
+        references.set(key, expected);
+      }
       const difference = firstDifference(modelDataToMesh(model, colors, options), expected);
       if (difference) return `${label} variant ${index}${colors ? '' : ' unlit'}: ${difference}`;
       // Without render normals (spotanims) everything else is the same, byte for byte.
@@ -165,6 +234,124 @@ function litColorsFor(faceCount: number, thirdColour: (face: number) => number):
   };
 }
 
+/**
+ * The real models Sol Heredit, Yama and the Inferno build: their NPCs, their spotanims (static, frame-animated
+ * and skeletal poses) and their map locs (static and animated frames), converted from exactly the
+ * model and lit colors each loader hands its conversion, captured at `computeLitColors`.
+ *
+ * They run before the synthetic cases below, whose out-of-range face orders leave both
+ * conversions optimized for out-of-bounds reads; run after them, the spotanim case's thousands of
+ * conversions took about half as long again.
+ */
+/**
+ * The NPC and spotanim cases compare against a reference computed from the same input, so they run
+ * on the pinned cache setup downloads. The map case reads map squares with the golden cache's XTEA
+ * keys (`ENCOUNTER_MAP_SQUARES`), so it needs that cache.
+ */
+const noPinnedCache = skipWithoutRealCache('pinned');
+const noGoldenCache = skipWithoutRealCache('golden');
+
+describe('mesh conversion equivalence on the real Sol, Yama and Inferno models', () => {
+  const captured: Array<{ model: ModelData; colors: LitColors }> = [];
+  function captureLitColors(): void {
+    const original = ModelData.prototype.computeLitColors;
+    vi.spyOn(ModelData.prototype, 'computeLitColors').mockImplementation(function (this: ModelData, ...args) {
+      const colors = original.apply(this, args);
+      captured.push({ model: this, colors });
+      return colors;
+    });
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+    captured.length = 0;
+  });
+
+  it.skipIf(noPinnedCache)(
+    'NPC models',
+    async () => {
+      const loader = await openNpcModelLoader('pinned');
+      const npcIds = encounterNpcIds();
+      expect(npcIds.size).toBeGreaterThan(10);
+
+      let faces = 0;
+      for (const npcId of npcIds) {
+        const data = loader.loadNpcModelData(npcId);
+        expect(data?.mergedModel, `NPC ${npcId}`).toBeTruthy();
+        const model = data!.mergedModel!;
+        faces += model.faceCount;
+        expect(npcDifference(model, data!.litColors ?? undefined, `NPC ${npcId}`)).toBeNull();
+      }
+      expect(faces).toBeGreaterThan(10_000);
+    },
+    120_000,
+  );
+
+  it.skipIf(noPinnedCache)(
+    'spotanim models: static, frame-animated and every skeletal pose',
+    async () => {
+      const { loader, animation } = await openSpotAnimModelLoader('pinned');
+      const ids = encounterSpotAnimIds();
+
+      captureLitColors();
+      // Sequences repeat frames and spotanims share models, so many captures are byte-identical
+      // inputs; both conversions are pure functions of the model's state and colors, so each
+      // distinct input is checked once.
+      const checked = new Set<string>();
+      // The poser reuses one model, so each pose is checked before the next overwrites it.
+      const skeletalPoses = visitSpotAnimModels(loader, animation, ids, (label) => {
+        for (const { model, colors } of captured.splice(0)) {
+          const digest = inputDigest(model, colors);
+          if (checked.has(digest)) continue;
+          checked.add(digest);
+          expect(npcDifference(model, colors, label)).toBeNull();
+        }
+      });
+      expect(checked.size).toBeGreaterThan(ids.size);
+      expect(skeletalPoses).toBeGreaterThan(0);
+    },
+    300_000,
+  );
+
+  it.skipIf(noGoldenCache)(
+    'map loc models, static and animated',
+    async () => {
+      const { loader, maps } = await openLocModelLoader();
+      expect(ENCOUNTER_KINDS.map((kind) => getEncounterRenderConfig(kind)?.terrainMapSquare)).toEqual(
+        ENCOUNTER_MAP_SQUARES.map(({ x, y }) => ({ x, y })),
+      );
+
+      const placements = new Map<string, { id: number; type: LocModelType; rotation: number }>();
+      for (const square of ENCOUNTER_MAP_SQUARES) {
+        const placed = await maps.loadLocations(square.x, square.y, square.key);
+        expect(placed?.locations.length, `map ${square.x}_${square.y}`).toBeGreaterThan(0);
+        for (const { id, type, rotation } of placed!.locations) {
+          placements.set(`${id}:${type}:${rotation}`, { id, type: type as LocModelType, rotation });
+        }
+      }
+
+      captureLitColors();
+      let checked = 0;
+      let animatedFrames = 0;
+      for (const { id, type, rotation } of placements.values()) {
+        loader.loadLocMesh(id, type, rotation, 0, 0, 0);
+        const seqId = loader.loadLocType(id)?.seqId ?? -1;
+        if (seqId !== -1) {
+          const before = captured.length;
+          loader.loadAnimatedLocMeshFrames(id, type, rotation, seqId);
+          animatedFrames += captured.length - before;
+        }
+        for (const { model, colors } of captured.splice(0)) {
+          expect(locDifference(model, colors, `loc ${id} type ${type} rotation ${rotation}`)).toBeNull();
+          checked++;
+        }
+      }
+      expect(checked).toBeGreaterThan(500);
+      expect(animatedFrames).toBeGreaterThan(0);
+    },
+    300_000,
+  );
+});
+
 describe('mesh conversion equivalence with the pre-allocation implementations', () => {
   it.each([
     ['zero faces', 0, () => 5],
@@ -245,113 +432,4 @@ describe('mesh conversion equivalence with the pre-allocation implementations', 
       ).toBeNull();
     }
   });
-});
-
-/**
- * The real models Sol Heredit, Yama and the Inferno build: their NPCs, their spotanims (static, frame-animated
- * and skeletal poses) and their map locs (static and animated frames), converted from exactly the
- * model and lit colors each loader hands its conversion, captured at `computeLitColors`.
- */
-/**
- * The NPC and spotanim cases compare against a reference computed from the same input, so they run
- * on the pinned cache setup downloads. The map case reads map squares with the golden cache's XTEA
- * keys (`ENCOUNTER_MAP_SQUARES`), so it needs that cache.
- */
-const noPinnedCache = skipWithoutRealCache('pinned');
-const noGoldenCache = skipWithoutRealCache('golden');
-
-describe('mesh conversion equivalence on the real Sol, Yama and Inferno models', () => {
-  const captured: Array<{ model: ModelData; colors: LitColors }> = [];
-  function captureLitColors(): void {
-    const original = ModelData.prototype.computeLitColors;
-    vi.spyOn(ModelData.prototype, 'computeLitColors').mockImplementation(function (this: ModelData, ...args) {
-      const colors = original.apply(this, args);
-      captured.push({ model: this, colors });
-      return colors;
-    });
-  }
-  afterEach(() => {
-    vi.restoreAllMocks();
-    captured.length = 0;
-  });
-
-  it.skipIf(noPinnedCache)(
-    'NPC models',
-    async () => {
-      const loader = await openNpcModelLoader('pinned');
-      const npcIds = encounterNpcIds();
-      expect(npcIds.size).toBeGreaterThan(10);
-
-      let faces = 0;
-      for (const npcId of npcIds) {
-        const data = loader.loadNpcModelData(npcId);
-        expect(data?.mergedModel, `NPC ${npcId}`).toBeTruthy();
-        const model = data!.mergedModel!;
-        faces += model.faceCount;
-        expect(npcDifference(model, data!.litColors ?? undefined, `NPC ${npcId}`)).toBeNull();
-      }
-      expect(faces).toBeGreaterThan(10_000);
-    },
-    120_000,
-  );
-
-  it.skipIf(noPinnedCache)(
-    'spotanim models: static, frame-animated and every skeletal pose',
-    async () => {
-      const { loader, animation } = await openSpotAnimModelLoader('pinned');
-      const ids = encounterSpotAnimIds();
-
-      captureLitColors();
-      let checked = 0;
-      // The poser reuses one model, so each pose is checked before the next overwrites it.
-      const skeletalPoses = visitSpotAnimModels(loader, animation, ids, (label) => {
-        for (const { model, colors } of captured.splice(0)) {
-          expect(npcDifference(model, colors, label)).toBeNull();
-          checked++;
-        }
-      });
-      expect(checked).toBeGreaterThan(ids.size);
-      expect(skeletalPoses).toBeGreaterThan(0);
-    },
-    300_000,
-  );
-
-  it.skipIf(noGoldenCache)(
-    'map loc models, static and animated',
-    async () => {
-      const { loader, maps } = await openLocModelLoader();
-      expect(ENCOUNTER_KINDS.map((kind) => getEncounterRenderConfig(kind)?.terrainMapSquare)).toEqual(
-        ENCOUNTER_MAP_SQUARES.map(({ x, y }) => ({ x, y })),
-      );
-
-      const placements = new Map<string, { id: number; type: LocModelType; rotation: number }>();
-      for (const square of ENCOUNTER_MAP_SQUARES) {
-        const placed = await maps.loadLocations(square.x, square.y, square.key);
-        expect(placed?.locations.length, `map ${square.x}_${square.y}`).toBeGreaterThan(0);
-        for (const { id, type, rotation } of placed!.locations) {
-          placements.set(`${id}:${type}:${rotation}`, { id, type: type as LocModelType, rotation });
-        }
-      }
-
-      captureLitColors();
-      let checked = 0;
-      let animatedFrames = 0;
-      for (const { id, type, rotation } of placements.values()) {
-        loader.loadLocMesh(id, type, rotation, 0, 0, 0);
-        const seqId = loader.loadLocType(id)?.seqId ?? -1;
-        if (seqId !== -1) {
-          const before = captured.length;
-          loader.loadAnimatedLocMeshFrames(id, type, rotation, seqId);
-          animatedFrames += captured.length - before;
-        }
-        for (const { model, colors } of captured.splice(0)) {
-          expect(locDifference(model, colors, `loc ${id} type ${type} rotation ${rotation}`)).toBeNull();
-          checked++;
-        }
-      }
-      expect(checked).toBeGreaterThan(500);
-      expect(animatedFrames).toBeGreaterThan(0);
-    },
-    300_000,
-  );
 });

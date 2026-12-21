@@ -83,7 +83,7 @@ function sameBytes(a: ArrayBufferView, b: ArrayBufferView): boolean {
 
 /** Each sum's components as doubles, so values (not storage width) are compared. */
 function asDoubles(sums: VertexNormalSums): Float64Array {
-  return Float64Array.from(sums);
+  return new Float64Array(sums);
 }
 
 function legacySums(normals: readonly (LegacyVertexNormal | undefined)[], length: number): Float64Array {
@@ -107,10 +107,17 @@ function scratchDifference(model: ModelData, reference: ModelData): string | nul
 
   if (!!model.faceNormals !== !!legacy.faceNormals) return 'face normals presence differs';
   if (model.faceNormals && legacy.faceNormals) {
+    const faceNormals = model.faceNormals;
     for (let face = 0; face < model.faceCount; face++) {
       const expected = legacy.faceNormals[face];
-      const actual = Array.from(model.faceNormals.subarray(face * 3, face * 3 + 3));
-      if (expected ? !sameValues(actual, [expected.x, expected.y, expected.z]) : !sameValues(actual, [0, 0, 0])) {
+      // Element by element without allocating: this runs for every face of every spotanim pose.
+      const at = face * 3;
+      if (
+        at + 3 > faceNormals.length ||
+        !Object.is(faceNormals[at], expected ? expected.x : 0) ||
+        !Object.is(faceNormals[at + 1], expected ? expected.y : 0) ||
+        !Object.is(faceNormals[at + 2], expected ? expected.z : 0)
+      ) {
         return `face ${face} normal differs`;
       }
     }
@@ -133,10 +140,6 @@ function scratchDifference(model: ModelData, reference: ModelData): string | nul
     return 'render types differ';
   }
   return null;
-}
-
-function sameValues(a: readonly number[], b: readonly number[]): boolean {
-  return a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
 }
 
 /** The merge index as (hash, vertices) runs in hash order, from the new index or the reference's map. */
@@ -241,6 +244,132 @@ function randomModel(seed: number, vertexCount: number, faceCount: number, sprea
     ...(next(2) === 0 ? { contourY: vertices.map(([, y]) => y - next(64)) } : {}),
   };
 }
+
+/**
+ * The models Sol Heredit, Yama and Zuk light: every NPC, spotanim and LOC model whose colors are
+ * computed, checked at `computeLitColors` against a reference copy of its geometry. Staged static
+ * LOCs, whose normals merge across neighbors first, are checked after the merge instead, with the
+ * reference replaying the same merges.
+ *
+ * They run before the synthetic cases below, whose edge cases leave the lighting code optimized
+ * for them; run after them, the spotanim case took about a quarter longer.
+ */
+/**
+ * The NPC and spotanim cases compare against a reference computed from the same input, so they run
+ * on the pinned cache setup downloads. The map case reads map squares with the golden cache's XTEA
+ * keys (`ENCOUNTER_MAP_SQUARES`), so it needs that cache.
+ */
+const noPinnedCache = skipWithoutRealCache('pinned');
+const noGoldenCache = skipWithoutRealCache('golden');
+
+describe('lighting scratch equivalence on the real Sol, Yama and Zuk models', () => {
+  const failures: string[] = [];
+  let checked = 0;
+
+  function checkEveryLighting(label: () => string): void {
+    const original = ModelData.prototype.computeLitColors;
+    vi.spyOn(ModelData.prototype, 'computeLitColors').mockImplementation(function (this: ModelData, ...args) {
+      // Merged models are checked where they merge; a reference copy has no merges to replay.
+      const reference = this.mergedNormals ? undefined : referenceCopy(this);
+      const colors = original.apply(this, args);
+      if (reference) {
+        const expected = legacyComputeLitColors(reference, ...args);
+        const lit = (['faceColors1', 'faceColors2', 'faceColors3'] as const).find(
+          (key) => !sameBytes(colors[key], expected[key]),
+        );
+        const difference = lit ? `${lit} differ` : scratchDifference(this, reference);
+        if (difference) failures.push(`${label()}: ${difference}`);
+        checked++;
+      }
+      return colors;
+    });
+  }
+
+  afterEach(() => {
+    failures.length = 0;
+    checked = 0;
+  });
+
+  it.skipIf(noPinnedCache)(
+    'NPC models',
+    async () => {
+      const loader = await openNpcModelLoader('pinned');
+      let current = '';
+      checkEveryLighting(() => current);
+      for (const npcId of encounterNpcIds()) {
+        current = `NPC ${npcId}`;
+        expect(loader.loadNpcModelData(npcId)?.mergedModel, current).toBeTruthy();
+      }
+      expect(failures.slice(0, 5)).toEqual([]);
+      expect(checked).toBeGreaterThan(10);
+    },
+    120_000,
+  );
+
+  it.skipIf(noPinnedCache)(
+    'spotanim models: static, frame-animated and every skeletal pose',
+    async () => {
+      const { loader, animation } = await openSpotAnimModelLoader('pinned');
+      let current = '';
+      checkEveryLighting(() => current);
+      const ids = encounterSpotAnimIds();
+      const poses = visitSpotAnimModels(loader, animation, ids, (label) => {
+        current = label;
+      });
+      expect(failures.slice(0, 5)).toEqual([]);
+      expect(poses).toBeGreaterThan(0);
+      expect(checked).toBeGreaterThan(ids.size);
+    },
+    300_000,
+  );
+
+  it.skipIf(noGoldenCache)(
+    'map LOC models: staged static LOCs after their normal merges, and every other LOC model lit',
+    async () => {
+      const { loader, maps } = await openLocModelLoader();
+      let current = '';
+      checkEveryLighting(() => current);
+      let merges = 0;
+      let stagedChecked = 0;
+      onStagedMerge = (staged) => {
+        // Taken before the merge hides faces; like the merge's own isolation, each copy owns its
+        // render types and starts without merged normals.
+        const references = new Map<ModelData, ModelData>();
+        for (const { model } of staged) if (!references.has(model)) references.set(model, referenceCopy(model));
+        return (calls) => afterMerge(staged, references, calls);
+      };
+      const afterMerge = (
+        staged: readonly StagedStaticLoc[],
+        references: Map<ModelData, ModelData>,
+        calls: MergeCall[],
+      ) => {
+        for (const [model0, model1, x, y, z, hide] of calls) {
+          legacyMergeNormals(references.get(model0)!, references.get(model1)!, x, y, z, hide);
+        }
+        merges += calls.length;
+        for (const { model, ...entry } of staged) {
+          const ambient = (entry as { ambient?: number }).ambient ?? 64;
+          const contrast = (entry as { contrast?: number }).contrast ?? 768;
+          const difference = fullDifference(model, references.get(model)!, ambient, contrast);
+          if (difference) failures.push(`${current} staged ${entry.objectIndex}/${entry.partIndex}: ${difference}`);
+          stagedChecked++;
+        }
+      };
+
+      for (const { kind, locs, options } of await loadEncounterLocs(loader, maps)) {
+        current = kind;
+        const renderer = new LocRenderer();
+        await renderer.load(loader, locs, options);
+        renderer.dispose();
+      }
+      expect(failures.slice(0, 5)).toEqual([]);
+      expect(merges).toBeGreaterThan(1000);
+      expect(stagedChecked).toBeGreaterThan(1000);
+      expect(checked).toBeGreaterThan(1000);
+    },
+    300_000,
+  );
+});
 
 describe('lighting scratch equivalence with the object-based normals', () => {
   it.each([
@@ -562,127 +691,4 @@ describe('lighting scratch ownership', () => {
     legacyMergeNormals(references[0]!, references[1]!, 0, 0, 0, true);
     return { models, references };
   }
-});
-
-/**
- * The models Sol Heredit, Yama and Zuk light: every NPC, spotanim and LOC model whose colors are
- * computed, checked at `computeLitColors` against a reference copy of its geometry. Staged static
- * LOCs, whose normals merge across neighbors first, are checked after the merge instead, with the
- * reference replaying the same merges.
- */
-/**
- * The NPC and spotanim cases compare against a reference computed from the same input, so they run
- * on the pinned cache setup downloads. The map case reads map squares with the golden cache's XTEA
- * keys (`ENCOUNTER_MAP_SQUARES`), so it needs that cache.
- */
-const noPinnedCache = skipWithoutRealCache('pinned');
-const noGoldenCache = skipWithoutRealCache('golden');
-
-describe('lighting scratch equivalence on the real Sol, Yama and Zuk models', () => {
-  const failures: string[] = [];
-  let checked = 0;
-
-  function checkEveryLighting(label: () => string): void {
-    const original = ModelData.prototype.computeLitColors;
-    vi.spyOn(ModelData.prototype, 'computeLitColors').mockImplementation(function (this: ModelData, ...args) {
-      // Merged models are checked where they merge; a reference copy has no merges to replay.
-      const reference = this.mergedNormals ? undefined : referenceCopy(this);
-      const colors = original.apply(this, args);
-      if (reference) {
-        const expected = legacyComputeLitColors(reference, ...args);
-        const lit = (['faceColors1', 'faceColors2', 'faceColors3'] as const).find(
-          (key) => !sameBytes(colors[key], expected[key]),
-        );
-        const difference = lit ? `${lit} differ` : scratchDifference(this, reference);
-        if (difference) failures.push(`${label()}: ${difference}`);
-        checked++;
-      }
-      return colors;
-    });
-  }
-
-  afterEach(() => {
-    failures.length = 0;
-    checked = 0;
-  });
-
-  it.skipIf(noPinnedCache)(
-    'NPC models',
-    async () => {
-      const loader = await openNpcModelLoader('pinned');
-      let current = '';
-      checkEveryLighting(() => current);
-      for (const npcId of encounterNpcIds()) {
-        current = `NPC ${npcId}`;
-        expect(loader.loadNpcModelData(npcId)?.mergedModel, current).toBeTruthy();
-      }
-      expect(failures.slice(0, 5)).toEqual([]);
-      expect(checked).toBeGreaterThan(10);
-    },
-    120_000,
-  );
-
-  it.skipIf(noPinnedCache)(
-    'spotanim models: static, frame-animated and every skeletal pose',
-    async () => {
-      const { loader, animation } = await openSpotAnimModelLoader('pinned');
-      let current = '';
-      checkEveryLighting(() => current);
-      const ids = encounterSpotAnimIds();
-      const poses = visitSpotAnimModels(loader, animation, ids, (label) => {
-        current = label;
-      });
-      expect(failures.slice(0, 5)).toEqual([]);
-      expect(poses).toBeGreaterThan(0);
-      expect(checked).toBeGreaterThan(ids.size);
-    },
-    300_000,
-  );
-
-  it.skipIf(noGoldenCache)(
-    'map LOC models: staged static LOCs after their normal merges, and every other LOC model lit',
-    async () => {
-      const { loader, maps } = await openLocModelLoader();
-      let current = '';
-      checkEveryLighting(() => current);
-      let merges = 0;
-      let stagedChecked = 0;
-      onStagedMerge = (staged) => {
-        // Taken before the merge hides faces; like the merge's own isolation, each copy owns its
-        // render types and starts without merged normals.
-        const references = new Map<ModelData, ModelData>();
-        for (const { model } of staged) if (!references.has(model)) references.set(model, referenceCopy(model));
-        return (calls) => afterMerge(staged, references, calls);
-      };
-      const afterMerge = (
-        staged: readonly StagedStaticLoc[],
-        references: Map<ModelData, ModelData>,
-        calls: MergeCall[],
-      ) => {
-        for (const [model0, model1, x, y, z, hide] of calls) {
-          legacyMergeNormals(references.get(model0)!, references.get(model1)!, x, y, z, hide);
-        }
-        merges += calls.length;
-        for (const { model, ...entry } of staged) {
-          const ambient = (entry as { ambient?: number }).ambient ?? 64;
-          const contrast = (entry as { contrast?: number }).contrast ?? 768;
-          const difference = fullDifference(model, references.get(model)!, ambient, contrast);
-          if (difference) failures.push(`${current} staged ${entry.objectIndex}/${entry.partIndex}: ${difference}`);
-          stagedChecked++;
-        }
-      };
-
-      for (const { kind, locs, options } of await loadEncounterLocs(loader, maps)) {
-        current = kind;
-        const renderer = new LocRenderer();
-        await renderer.load(loader, locs, options);
-        renderer.dispose();
-      }
-      expect(failures.slice(0, 5)).toEqual([]);
-      expect(merges).toBeGreaterThan(1000);
-      expect(stagedChecked).toBeGreaterThan(1000);
-      expect(checked).toBeGreaterThan(1000);
-    },
-    300_000,
-  );
 });

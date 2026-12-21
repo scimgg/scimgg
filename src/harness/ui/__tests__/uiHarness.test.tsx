@@ -19,7 +19,7 @@ import { parseSurfaceList } from '../harnessSurfaces';
 import { TrainingStripPreview } from '../TrainingStripPreview';
 import { TRAINING_STRIP_FIXTURES } from '../trainingStripFixtures';
 import { UiHarnessApp } from '../UiHarnessApp';
-import { registerMountedAppEnvironment, waitForHarnessBoot } from './mountedAppEnvironment';
+import { registerMountedAppEnvironment, sceneFadeStepper, waitForHarnessBoot } from './mountedAppEnvironment';
 
 describe('parseHarnessOptions', () => {
   it('falls back to the defaults for an empty query string', () => {
@@ -501,7 +501,29 @@ describe('UiHarnessApp', () => {
     });
     const options = parseHarnessOptions('?encounter=yama_p3&outcome=death&practice=1&chrome=0');
     render(<UiHarnessApp options={options} />);
-    await waitFor(() => expect(navigation).toBeDefined(), { timeout: 15000 });
+    // The boot and the navigation each settle once their scene fade has cleared, which the
+    // environment's clock is stepped past while waiting for them, as waitForHarnessBoot does.
+    const stepFade = sceneFadeStepper();
+    await waitFor(
+      () => {
+        stepFade();
+        expect(navigation).toBeDefined();
+      },
+      { timeout: 15000 },
+    );
+    let settled = false;
+    navigation?.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    const navigating = new Error('The harness navigation is still settling');
+    await waitFor(
+      () => {
+        stepFade();
+        if (!settled) throw navigating;
+      },
+      { timeout: 15000 },
+    );
     await navigation;
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(ending).not.toHaveBeenCalled();

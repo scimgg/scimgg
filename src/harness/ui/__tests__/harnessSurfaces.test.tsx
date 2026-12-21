@@ -1,15 +1,16 @@
 // @vitest-environment happy-dom
 
 import { render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { resetPageActivityForTests } from '../../../hooks/pageActivity';
 import { setMobileLayoutEditing } from '../../../layout/mobileLayoutEdit';
 import { resetDeviceModeForTests } from '../../../util/deviceMode';
+import { saveSetting } from '../../../util/storage';
 import { installHarnessEnvironment, uninstallHarnessEnvironment } from '../harnessEnvironment';
 import { HARNESS_DEFAULT_OPTIONS, parseHarnessOptions } from '../harnessOptions';
 import { HARNESS_SURFACES, type HarnessSurface, type HarnessSurfaceEntry, harnessGpuStatus } from '../harnessSurfaces';
 import { UiHarnessApp } from '../UiHarnessApp';
-import { registerMountedAppEnvironment, waitForHarnessBoot } from './mountedAppEnvironment';
+import { registerMountedAppEnvironment, sceneFadeStepper, waitForHarnessBoot } from './mountedAppEnvironment';
 
 describe('harnessGpuStatus', () => {
   it('reports hardware unless a GPU surface is asked for', () => {
@@ -24,29 +25,18 @@ describe('UiHarnessApp boot surfaces (?open=)', () => {
   const { glContexts, requests } = registerMountedAppEnvironment();
 
   /**
-   * Entering an encounter fades the scene-transition overlay out, and the overlay unmounts on a
-   * 300 ms timer the boot waits for, idle, so screenshots never catch the black wash. Nothing here
-   * is about the fade, so the boot's timeouts run on a clock that follows real time (the app's
-   * polls, frames and loop run as they would) and is stepped past each fade as it starts: every
-   * timeout due in those 300 ms fires, as the real wait would fire it. Dates stay real. The
-   * overlay still unmounts on its own timer, and the harness still waits for it.
+   * The routes that wait on the live loop wait for real 600 ms ticks (three for the tick-timing
+   * sparkline). Nothing here is about the tick rate, so those boots play at the fastest speed a
+   * player can choose, which the loop and the readout honour as they do the default.
    */
-  const stepPastSceneFades = () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
-    const stepped = new WeakSet<Element>();
-    return () => {
-      const fading = document.querySelector('.transition-overlay:not(.active)');
-      if (!fading || stepped.has(fading)) return;
-      stepped.add(fading);
-      vi.advanceTimersByTime(300);
-    };
-  };
+  const playAtTopSpeed = () => saveSetting('osrs-yama-settings', { speedMultiplier: 2 });
 
   const boot = async (open: string[], encounter = 'yama_p3') => {
     // An earlier test's window blur would leave the page unfocused, which holds the live loop.
     resetPageActivityForTests();
     installHarnessEnvironment(open);
-    const stepFade = stepPastSceneFades();
+    if (open.includes('tick-timing')) playAtTopSpeed();
+    const stepFade = sceneFadeStepper();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter, open }} />);
     // Settles on either outcome: the failure cases assert the error themselves. waitFor retries on
     // every DOM mutation, which the booting app makes every animation frame, so this throws one
@@ -72,8 +62,6 @@ describe('UiHarnessApp boot surfaces (?open=)', () => {
     window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', code: 'AltLeft' }));
     // driver.js mounts the tour's popover on <body>, outside the rendered tree.
     for (const node of document.querySelectorAll('.driver-popover, .driver-overlay')) node.remove();
-    // A boot's fake clock goes before the app unmounts, and whatever it still had pending with it.
-    vi.useRealTimers();
   });
 
   // The encounter each surface needs, where the default yama_p3 will not do.
@@ -188,6 +176,7 @@ describe('UiHarnessApp boot surfaces (?open=)', () => {
     // loop on meanwhile cancels the boot, and the route must leave the loop running.
     resetPageActivityForTests();
     installHarnessEnvironment(['tick-timing']);
+    playAtTopSpeed();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, open: ['tick-timing'] }} />);
     // The route has the loop running: ticks advance without anyone stepping them.
     await waitFor(() => expect(window.uiHarness?.getEngine().getState().currentTick ?? 0).toBeGreaterThan(0), {

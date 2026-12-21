@@ -12,6 +12,12 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   } as unknown as typeof ResizeObserver;
 }
 
+// Neither DOM environment implements BroadcastChannel, so tests would get Node's, which delivers
+// across every worker thread in the process: with the `threads` pool, an app saving settings in
+// one test file overwrote the settings of an app running in another. A test that needs the
+// channel stubs it (see usePersistedSettings.test.ts).
+Reflect.deleteProperty(globalThis, 'BroadcastChannel');
+
 // React Testing Library registers afterEach(cleanup) as an import side-effect, which
 // only attaches to the first file that imports the (then-cached) module. Register it
 // explicitly here so every file unmounts its rendered trees after each test, instead

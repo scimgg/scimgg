@@ -42,6 +42,7 @@ function clearStorage(): void {
 beforeEach(clearStorage);
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   clearStorage();
 });
 
@@ -242,14 +243,16 @@ describe('malformed or foreign stored data', () => {
 
 describe('storage', () => {
   it('reads as empty and does not throw when storage is unavailable', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('SecurityError');
-    });
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('QuotaExceededError');
-    });
-    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
-      throw new Error('SecurityError');
+    // A stand-in, not spies on Storage.prototype: happy-dom binds a Storage method onto
+    // `localStorage` on its first access, so a prototype spy seen first stays bound for the rest of
+    // the file, and one seen after the binding never runs.
+    const throws = (name: string) => () => {
+      throw new Error(name);
+    };
+    vi.stubGlobal('localStorage', {
+      getItem: throws('SecurityError'),
+      setItem: throws('QuotaExceededError'),
+      removeItem: throws('SecurityError'),
     });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 

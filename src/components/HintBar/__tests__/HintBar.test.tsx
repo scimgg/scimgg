@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 
-import { act, fireEvent, render } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { __resetKeyStateForTest } from '../../../input/keyState';
 import { PANEL_DRAG_END_EVENT, PANEL_DRAG_START_EVENT } from '../../DraggablePanel';
 import { HintBar } from '../HintBar';
 
@@ -13,6 +14,13 @@ function renderHintBar(insets?: { left: number; right: number }) {
 }
 
 describe('HintBar', () => {
+  // keyState is module-global: an Alt left held would show the next test's bar. Unmount before
+  // the reset, which drops the store's subscribers.
+  afterEach(() => {
+    cleanup();
+    __resetKeyStateForTest();
+  });
+
   it('centers in the part of the frame the sidebars leave visible', () => {
     expect(renderHintBar({ left: 320, right: 0 }).anchor.style).toMatchObject({ left: '320px', right: '0px' });
   });

@@ -1242,8 +1242,27 @@ describe('usePersistedSettings NPC attack timer metronome overlay', () => {
   });
 });
 
+const pristineDevice = {
+  matchMedia: Object.getOwnPropertyDescriptor(window, 'matchMedia'),
+  userAgent: Object.getOwnPropertyDescriptor(navigator, 'userAgent'),
+  maxTouchPoints: Object.getOwnPropertyDescriptor(navigator, 'maxTouchPoints'),
+};
+
+/** Undoes {@link mockMobileDevice}, after every test in this file. */
+function restoreMobileDevice(): void {
+  const restore = (target: object, key: string, descriptor: PropertyDescriptor | undefined) => {
+    if (descriptor) Object.defineProperty(target, key, descriptor);
+    else Reflect.deleteProperty(target, key);
+  };
+  restore(window, 'matchMedia', pristineDevice.matchMedia);
+  restore(navigator, 'userAgent', pristineDevice.userAgent);
+  restore(navigator, 'maxTouchPoints', pristineDevice.maxTouchPoints);
+}
+
+afterEach(restoreMobileDevice);
+
 /**
- * Pretend the test is running on a mobile DEVICE (or not).
+ * Pretend the test is running on a mobile DEVICE (or not), until the test ends.
  *
  * `usePersistedSettings` switches the platform bucket on `useIsMobileDevice`
  * (see `isMobileDevice`), which reads the user agent, touch points and the
@@ -1526,7 +1545,6 @@ describe('Mobile layout placement (chosen by the layout on screen, not the devic
   afterEach(() => {
     localStorage.clear();
     resetDeviceModeForTests();
-    mockMobileDevice(false);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -1826,18 +1844,7 @@ describe('normalizeMobileOverrides (untrusted input parsing)', () => {
 });
 
 describe('usePersistedSettings Device Mode layout ownership', () => {
-  let deviceDescriptors: {
-    matchMedia: PropertyDescriptor | undefined;
-    userAgent: PropertyDescriptor | undefined;
-    maxTouchPoints: PropertyDescriptor | undefined;
-  };
-
   beforeEach(() => {
-    deviceDescriptors = {
-      matchMedia: Object.getOwnPropertyDescriptor(window, 'matchMedia'),
-      userAgent: Object.getOwnPropertyDescriptor(navigator, 'userAgent'),
-      maxTouchPoints: Object.getOwnPropertyDescriptor(navigator, 'maxTouchPoints'),
-    };
     localStorage.clear();
     resetDeviceModeForTests();
     mockMobileDevice(false);
@@ -1846,13 +1853,6 @@ describe('usePersistedSettings Device Mode layout ownership', () => {
   afterEach(() => {
     localStorage.clear();
     resetDeviceModeForTests();
-    for (const key of ['userAgent', 'maxTouchPoints'] as const) {
-      const descriptor = deviceDescriptors[key];
-      if (descriptor) Object.defineProperty(navigator, key, descriptor);
-      else Reflect.deleteProperty(navigator, key);
-    }
-    if (deviceDescriptors.matchMedia) Object.defineProperty(window, 'matchMedia', deviceDescriptors.matchMedia);
-    else Reflect.deleteProperty(window, 'matchMedia');
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });

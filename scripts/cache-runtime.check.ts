@@ -1218,6 +1218,11 @@ async function fightSpecial(
     scenario.confirm(`${what}: no style for the unsupported special to ride on, so it never launches`);
     return;
   }
+  // A special that needs worn gear (Break Shackles' moon armour) makes an ordinary attack without it.
+  const required = Object.entries(special.requiredEquipment ?? {}).map(([slot, ids]) => [slot, ids?.[0]]);
+  if (required.length > 0) {
+    session.engine.setEquipment({ ...session.engine.getState().playerEquipment, ...Object.fromEntries(required) });
+  }
   await fightBoss(session, { special: true, styleIndex }, scenario, what);
 }
 
@@ -1557,8 +1562,10 @@ async function runVerzik(): Promise<void> {
       play(session, 4);
       scenario.require(livingBoss(engine)?.npcTypeId === VERZIK_PHASE_THREE_NPC_ID, 'transition creates Phase 3');
 
+      // Cardinal to her south side without stepping under. Her first Phase 3 attack after a natural
+      // transition has no melee option and draws no warning, so play through her second.
       player.position = [32, 22];
-      play(session, 6);
+      play(session, 13);
       scenario.require(
         session.lastQueue?.overheadTexts?.some(({ text }) => text === 'Was I lucky?' || text === "I'm PKing my team!"),
         'a missed tank step-under draws the warning over the player',
