@@ -2,6 +2,7 @@
 // CPU per test file, and this setup runs for all ~400 of them while only the cache
 // suites touch IndexedDB. Those files import it directly instead.
 import { afterEach, vi } from 'vitest';
+import { disableReactOwnerStacks } from './reactOwnerStacks';
 
 // jsdom doesn't implement ResizeObserver — provide a minimal mock
 if (typeof globalThis.ResizeObserver === 'undefined') {
@@ -17,6 +18,15 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
 // one test file overwrote the settings of an app running in another. A test that needs the
 // channel stubs it (see usePersistedSettings.test.ts).
 Reflect.deleteProperty(globalThis, 'BroadcastChannel');
+
+// React's development build captures an owner stack for every element it creates, a large share
+// of the CPU of the suites that render the app. Switched off for tests; why, the trade-off and
+// the React internal it relies on (as of React 19.3.1) are in reactOwnerStacks.ts. A React that no longer has that
+// internal is left as it is, and src/test/__tests__/reactOwnerStacks.test.tsx fails.
+if (typeof document !== 'undefined') {
+  const react = await import('react');
+  disableReactOwnerStacks('default' in react ? react.default : react);
+}
 
 // React Testing Library registers afterEach(cleanup) as an import side-effect, which
 // only attaches to the first file that imports the (then-cached) module. Register it
