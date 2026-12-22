@@ -7,6 +7,7 @@ import {
   type NpcModelData,
   type NpcModelLoader,
 } from '../../rs/model/NpcModelLoader';
+import type { FrameTween } from '../../rs/model/seq/tweenSeqFrame';
 import type { SkeletalSeq } from '../../rs/model/skeletal/SkeletalSeq';
 import {
   type FaceTextureGeometry,
@@ -230,9 +231,9 @@ class NpcModelAdapter implements NpcAnimModelAdapter {
     this.model?.animateSkeletal(seq, frame);
   }
 
-  applyFrame(frameId: number): void {
+  applyFrame(frameId: number, tween?: FrameTween | null): void {
     if (!this.model) return;
-    const frame = this.animationSystem.loadFrame(frameId);
+    const frame = this.animationSystem.loadFrame(frameId, tween);
     if (frame) {
       this.model.animate(frame);
     }
@@ -404,6 +405,7 @@ export class NpcInstanceManager {
   private dyingActorIdsCacheDirty = true;
   private primaryNpcRenderConfig: NpcRenderConfig | null = null;
   private animSystem: AnimationSystem | null = null;
+  private animationSmoothing = false;
   private terrainHeights: Int32Array[] | null = null;
   private movementByActorId = new Map<string, boolean>();
   private sorterCameraX = 0;
@@ -435,6 +437,10 @@ export class NpcInstanceManager {
 
   setPrimaryNpcRenderConfig(config: NpcRenderConfig | null): void {
     this.primaryNpcRenderConfig = config;
+  }
+
+  setAnimationSmoothing(enabled: boolean): void {
+    this.animationSmoothing = enabled;
   }
 
   async loadNpcType(
@@ -806,6 +812,7 @@ export class NpcInstanceManager {
         speedMultiplier: 1,
         turn: { isTurning: false, turnDeltaSigned: 0 },
         movement: { isMoving: false },
+        animationSmoothing: this.animationSmoothing,
       });
     }
     this.refreshAnimationHeightOffset(dying.instance);
@@ -1108,6 +1115,7 @@ export class NpcInstanceManager {
         speedMultiplier,
         turn: { isTurning: false, turnDeltaSigned: 0 },
         movement: { isMoving: this.movementByActorId.get(actorId) === true },
+        animationSmoothing: this.animationSmoothing,
       });
       this.refreshAnimationHeightOffset(instance);
     }
@@ -1121,6 +1129,7 @@ export class NpcInstanceManager {
           speedMultiplier,
           turn: { isTurning: false, turnDeltaSigned: 0 },
           movement: { isMoving: false },
+          animationSmoothing: this.animationSmoothing,
         });
         this.refreshAnimationHeightOffset(dying.instance);
       }

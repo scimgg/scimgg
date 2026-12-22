@@ -161,6 +161,8 @@ export class VoidFlareController {
             },
             style: { zIndex: Z_FLARE },
             heightOffsetMode: 'sequence',
+            // The captures send it as a `spotanim` on the flare, not a `map_anim` on its tile.
+            onActor: true,
             fallbackDurationCycles: EXPLOSION_FALLBACK_CYCLES,
           },
           cycle,

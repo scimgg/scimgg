@@ -120,6 +120,7 @@ export class PlayerGraphicController {
           },
         },
         heightOffsetMode: 'actor',
+        onActor: true,
         fallbackDurationCycles: 3 * CLIENT_TICKS_PER_GAME_TICK,
         // At height 0 it stands on the floor under the player: Mark of Darkness's and Death Charge's
         // discs sit a unit under their origin, the demonbane casts' at it.

@@ -1,14 +1,16 @@
 import type { ActorFrameState } from '../../audio/FrameSoundTracker';
-import type { LocMesh, LocMeshData } from '../../rs/config/loctype/LocModelLoader';
+import type { LocFrames, LocMesh, LocMeshData } from '../../rs/config/loctype/LocModelLoader';
 import type { LocModelType } from '../../rs/config/loctype/LocModelType';
 import { resolveLocTransform } from '../../rs/config/loctype/LocType';
 import type { SeqType } from '../../rs/config/seqtype/SeqType';
 import { CLIENT_TICK_MS, GAME_TICK_MS } from '../core/animation';
+import { resolveFrameTween } from '../core/animationSmoothing';
 import type { NpcMesh3DCommand, RenderQueue } from '../core/commands';
 import {
   type BakeLocFrameGeometryInput,
   bakeLocFrameGeometry,
   type LocFrameGeometry,
+  LocFrameTweens,
   locFrameGeometryKey,
   placeLocFrameGeometry,
 } from '../environment/locMeshBaker';
@@ -73,7 +75,7 @@ export interface SceneObjectLocModelLoader {
     modelType: LocModelType,
     rotation: number,
     seqId: number,
-  ): { readonly frames: readonly LocMeshData[]; readonly seqType?: SeqType } | undefined;
+  ): LocFrames<LocMeshData> | undefined;
   loadSeqType?(seqId: number): SeqType | undefined;
   loadLocType?(locId: number): SceneObjectLocType | undefined;
 }
@@ -103,6 +105,7 @@ interface CachedSceneObject {
   readonly bakeTerrainRevision: number;
   readonly frameCommands: readonly (readonly NpcMesh3DCommand[])[];
   readonly seqType?: SeqType;
+  readonly tweens?: LocFrameTweens;
   /** Absent for contoured geometry, which is baked per placement. */
   readonly geometryKey?: string;
   startTick: number;
@@ -126,11 +129,12 @@ interface PolicyFrames {
   modelMatrix: Float32Array | null;
 }
 
-type SceneObjectBake = Pick<CachedSceneObject, 'frameCommands' | 'seqType' | 'geometryKey'>;
+type SceneObjectBake = Pick<CachedSceneObject, 'frameCommands' | 'seqType' | 'tweens' | 'geometryKey'>;
 
 interface SceneObjectGeometry {
   readonly frames: LocFrameGeometry;
   readonly seqType?: SeqType;
+  readonly tweens?: LocFrameTweens;
 }
 
 export class SceneObjectRenderer {
@@ -150,6 +154,7 @@ export class SceneObjectRenderer {
   private reanchorOnNextSync = false;
   /** The interpolated tick of the last {@link render}, for {@link getFrameStates}. */
   private lastRenderedTick: number | null = null;
+  private animationSmoothing = false;
 
   constructor(private readonly locModelLoader: SceneObjectLocModelLoader) {}
 
@@ -158,6 +163,13 @@ export class SceneObjectRenderer {
       this.terrainHeights = heights;
       this.terrainRevision++;
     }
+  }
+
+  setAnimationSmoothing(enabled: boolean): void {
+    if (this.animationSmoothing && !enabled) {
+      for (const { tweens } of [...this.sharedGeometry.values(), ...this.objects.values()]) tweens?.clear();
+    }
+    this.animationSmoothing = enabled;
   }
 
   /** Drops every object and the geometry nothing retains. */
@@ -282,14 +294,18 @@ export class SceneObjectRenderer {
       }
       if (hiddenLocIds.size > 0 && object.spec.data && hiddenLocIds.has(object.spec.data.locId)) return;
 
-      const frameIndex = resolveFrameIndex(object, interpolatedTick);
+      const { frame: frameIndex, cycles } = resolvePlayhead(object, interpolatedTick);
       const frame = object.frameCommands[frameIndex];
       if (!frame) {
         return;
       }
+      const { seqType, tweens } = object;
+      const tween =
+        this.animationSmoothing && seqType && tweens ? resolveFrameTween(seqType, frameIndex, cycles) : null;
       // Uniform values may be arrays edited in place, so commands carrying them are copied every frame.
-      if (object.spec.style?.uniforms !== undefined) {
-        for (const command of frame) {
+      // A tween lasts one client cycle, too short to keep its commands.
+      if (tween || object.spec.style?.uniforms !== undefined) {
+        for (const command of tween && tweens ? tweens.place(frame, frameIndex, tween) : frame) {
           queue.commands.push(applySpecPolicy(command, object.spec, specModelMatrix(object.spec, command.modelMatrix)));
         }
         return;
@@ -316,7 +332,7 @@ export class SceneObjectRenderer {
       states.push({
         actorId: `scene-object:${id}`,
         seqId: object.seqType.id,
-        currentFrame: resolveFrameIndex(object, tick),
+        currentFrame: resolvePlayhead(object, tick).frame,
         seqType: object.seqType,
         position: [placement[12] as number, placement[13] as number],
       });
@@ -415,6 +431,7 @@ export class SceneObjectRenderer {
         ...(policy.depthBias !== undefined ? { depthBias: policy.depthBias } : {}),
       }),
       ...(geometry.seqType ? { seqType: geometry.seqType } : {}),
+      ...(geometry.tweens ? { tweens: geometry.tweens } : {}),
       ...(geometryKey ? { geometryKey } : {}),
     };
   }
@@ -427,13 +444,13 @@ export class SceneObjectRenderer {
     contour: BakeLocFrameGeometryInput['contour'],
     opacity: number,
   ): SceneObjectGeometry | undefined {
+    const bakeInput = {
+      locKey,
+      ...(contour ? { contour } : {}),
+      ...(opacity !== 1 ? { alphaScale: opacity } : {}),
+    };
     const bake = (frames: readonly LocMeshData[], seqType: SeqType | undefined): SceneObjectGeometry => ({
-      frames: bakeLocFrameGeometry({
-        frames,
-        locKey,
-        ...(contour ? { contour } : {}),
-        ...(opacity !== 1 ? { alphaScale: opacity } : {}),
-      }),
+      frames: bakeLocFrameGeometry({ ...bakeInput, frames }),
       ...(seqType ? { seqType } : {}),
     });
 
@@ -441,7 +458,10 @@ export class SceneObjectRenderer {
     if (seqId >= 0) {
       const animated = this.locModelLoader.loadAnimatedLocMeshFrames(drawnLocId, loc.modelType, loc.rotation, seqId);
       if (animated && animated.frames.length > 0) {
-        return bake(animated.frames, animated.seqType);
+        return {
+          ...bake(animated.frames, animated.seqType),
+          ...(animated.tween ? { tweens: new LocFrameTweens(bakeInput, animated.tween) } : {}),
+        };
       }
       // A sequence without loadable frames still draws the static model with its height offset.
       seqType = animated?.seqType ?? this.locModelLoader.loadSeqType?.(seqId);
@@ -546,10 +566,10 @@ function sharedGeometryKey(loc: SceneObjectLocData, drawnLocId: number, seqId: n
 
 const EMPTY_BAKE: SceneObjectBake = { frameCommands: [] };
 
-function resolveFrameIndex(object: CachedSceneObject, interpolatedTick: number): number {
+function resolvePlayhead(object: CachedSceneObject, interpolatedTick: number): SeqPlayhead {
   const seqType = object.seqType;
   if (!seqType) {
-    return 0;
+    return FIRST_FRAME;
   }
 
   // `frameLengths` counts CLIENT ticks (20ms), so elapsed game ticks have to be converted before
@@ -557,18 +577,25 @@ function resolveFrameIndex(object: CachedSceneObject, interpolatedTick: number):
   // frame 0. `interpolatedTick` rather than the integer tick because at 30 client ticks per game
   // tick an integer one would jump 30 frames at a time and show roughly one frame in seven.
   const elapsedGameTicks = Math.max(0, interpolatedTick - object.startTick);
-  const elapsedClientTicks = Math.floor(elapsedGameTicks * CLIENT_TICKS_PER_GAME_TICK);
 
-  return resolveSeqFrameIndex(seqType, object.frameCommands.length, elapsedClientTicks);
+  return resolveSeqPlayhead(seqType, object.frameCommands.length, elapsedGameTicks * CLIENT_TICKS_PER_GAME_TICK);
 }
 
-export function resolveSeqFrameIndex(
+/** The frame a sequence shows, and the client ticks, whole or not, since it came up. */
+interface SeqPlayhead {
+  readonly frame: number;
+  readonly cycles: number;
+}
+
+const FIRST_FRAME: SeqPlayhead = { frame: 0, cycles: 0 };
+
+export function resolveSeqPlayhead(
   seqType: Pick<SeqType, 'frameLengths' | 'frameStep'>,
   frameCount: number,
   elapsedTicks: number,
-): number {
+): SeqPlayhead {
   if (frameCount <= 1) {
-    return 0;
+    return FIRST_FRAME;
   }
 
   const totalDuration = sumFrameDurations(seqType, 0, frameCount);
@@ -602,16 +629,16 @@ function findFrameByElapsed(
   start: number,
   end: number,
   elapsedTicks: number,
-): number {
+): SeqPlayhead {
   let remainingTicks = elapsedTicks;
   for (let frame = start; frame < end; frame++) {
     const duration = frameDuration(seqType, frame);
     if (remainingTicks < duration) {
-      return frame;
+      return { frame, cycles: remainingTicks };
     }
     remainingTicks -= duration;
   }
-  return end - 1;
+  return { frame: end - 1, cycles: remainingTicks };
 }
 
 function locMeshToFrame(locMesh: LocMesh): LocMeshData {

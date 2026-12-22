@@ -735,6 +735,23 @@ describe('ProjectileController', () => {
     );
   });
 
+  it('marks an impact on its target as an actor graphic, and one laid on a tile not', () => {
+    const controller = new ProjectileController();
+    const renderer = new SpotAnimRenderer();
+    vi.spyOn(renderer, 'isLoaded').mockReturnValue(true);
+    vi.spyOn(renderer, 'getFrameLengths').mockReturnValue([30, 30]);
+    const upsert = vi.spyOn(renderer, 'upsert');
+
+    controller.scheduleImpactSpotanim(9998, 0, 10, [29, 28], 5, 0, 'yama');
+    controller.scheduleImpactSpotanim(9999, 0, 10, [29, 28], 1, 0);
+    controller.update(renderer, 10, 10.5, null, 1024);
+
+    expect(upsert.mock.calls.map(([{ spotAnimId, onActor }]) => [spotAnimId, onActor])).toEqual([
+      [9998, true],
+      [9999, false],
+    ]);
+  });
+
   it('draws a raised impact where it is placed, unbiased', () => {
     const controller = new ProjectileController();
     const renderer = new SpotAnimRenderer();

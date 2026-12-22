@@ -61,7 +61,7 @@ import { installSyntheticSpotAnims, observeScene } from '../../../test/helpers/s
 import { DEFAULT_PLAYER_CONFIG } from '../../../types/player';
 import type { Coordinate } from '../../../types/simulation';
 import type { Projection2D } from '../../core/camera';
-import { createQueue } from '../../core/commands';
+import { createQueue, type NpcMesh3DCommand } from '../../core/commands';
 import { FLOOR_EFFECT_DEPTH_BIAS } from '../../effects/spotAnimRenderPolicy';
 import {
   buildLocModelMatrix,
@@ -925,6 +925,66 @@ describeWithCache('OlmSceneCompositor real-cache clickboxes', () => {
         // The comparison only means something if the sequence actually moves the head.
         expect(headSoups.some((soup) => soup.some((value, k) => value !== headSoups[0]![k]))).toBe(true);
       }
+    },
+    REAL_CACHE_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps Head's clickbox on the drawn model while animation smoothing tweens it",
+    async () => {
+      const { mapLoader, npcModelLoader, locModelLoader } = await openOlmRealCacheLoaders();
+      const compositor = new OlmSceneCompositor();
+      compositor.setEncounterRenderConfig(getEncounterRenderConfig('great_olm'));
+      await compositor.loadTerrain(mapLoader);
+      await compositor.loadNpc(npcModelLoader);
+      await compositor.loadLocs(locModelLoader, []);
+      const engine = new SimulationEngine({ encounter: new RisenOlmEncounter(42) });
+      engine.setMechanicsConfig({ [OLM_SIDE_KEY]: 'east', [OLM_START_PHASE_KEY]: '1' });
+      const state = engine.getState();
+
+      /** Head's visible clickbox triangles and the drawn head LOC's, each as model-space corners. */
+      const poseAt = (clientCycle: number, animationSmoothing: boolean) => {
+        const ctx = makeRenderContext(state, state.currentTick + (clientCycle + 0.5) / 30);
+        const queue = compositor.build({ ...ctx, options: { ...BASE_OPTIONS, animationSmoothing } }, DUMMY_PROJECTION, {
+          width: 1280,
+          height: 720,
+          dpr: 1,
+        });
+        const drawn = queue.commands.filter(
+          (command): command is NpcMesh3DCommand =>
+            command.kind === 'mesh3d' && command.meshId.startsWith(`scene-object-loc:${OLM_HEAD_ACTIVE_LOC_ID}:`),
+        );
+        const triangles = new Set<string>();
+        for (const { positions } of drawn) {
+          for (let i = 0; i < positions.length; i += 9) triangles.add(positions.slice(i, i + 9).join());
+        }
+        const hit = compositor.getAllNpcHitTestData().find((entry) => entry.actorId === PRIMARY_NPC_ACTOR_ID);
+        if (!hit) throw new Error('Expected the head to be clickable');
+        const { faceCount, faceColors3, indices1, indices2, indices3, verticesX, verticesY, verticesZ } =
+          hit.hitTestData;
+        const clicked: string[] = [];
+        for (let f = 0; f < faceCount; f++) {
+          if (faceColors3?.[f] === -2) continue;
+          clicked.push(
+            [indices1[f]!, indices2[f]!, indices3[f]!]
+              .flatMap((v) => [verticesX[v], verticesY[v], verticesZ[v]])
+              .join(),
+          );
+        }
+        return { meshIds: drawn.map((command) => command.meshId), triangles, clicked };
+      };
+
+      const tweened = [1, 2, 3, 4, 5, 6, 7, 8].map((cycle) => poseAt(cycle, true));
+      expect(tweened.some(({ meshIds }) => meshIds.some((id) => id.includes('-tween-')))).toBe(true);
+      expect(new Set(tweened.map(({ clicked }) => clicked.join(';'))).size).toBeGreaterThan(2);
+      for (const { clicked, triangles } of tweened) {
+        expect(clicked.length).toBeGreaterThan(500);
+        expect(clicked.filter((triangle) => !triangles.has(triangle))).toEqual([]);
+      }
+      const off = poseAt(3, false);
+      expect(off.meshIds.some((id) => id.includes('-tween-'))).toBe(false);
+      expect(off.clicked.filter((triangle) => !off.triangles.has(triangle))).toEqual([]);
+      compositor.dispose();
     },
     REAL_CACHE_TEST_TIMEOUT_MS,
   );

@@ -282,6 +282,8 @@ interface RenderViewport3DProps {
   playerOverheadNumbers?: PlayerOverheadNumbers;
   showAttackTimerMetronome?: boolean;
   showNpcAttackTimerMetronome?: boolean;
+  /** The Animation Smoothing plugin is on. */
+  animationSmoothing?: boolean;
   /** Entity Hider plugin's options; null while it is off. */
   entityHider?: EntityHiderOptions | null;
   /** TzHaar HP Tracker plugin's options; null while it is off. */
@@ -393,6 +395,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
   playerOverheadNumbers,
   showAttackTimerMetronome = false,
   showNpcAttackTimerMetronome = false,
+  animationSmoothing = false,
   entityHider = null,
   tzhaarHpTracker = null,
   overheadTextPlugins,
@@ -550,6 +553,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
   const playerOverheadNumbersRef = useRef(playerOverheadNumbers);
   const showAttackTimerMetronomeRef = useRef(showAttackTimerMetronome);
   const showNpcAttackTimerMetronomeRef = useRef(showNpcAttackTimerMetronome);
+  const animationSmoothingRef = useRef(animationSmoothing);
   const entityHiderRef = useRef(entityHider);
   const tzhaarHpTrackerRef = useRef(tzhaarHpTracker);
   const overheadTextPluginsRef = useRef(overheadTextPlugins);
@@ -714,6 +718,9 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
   useEffect(() => {
     showNpcAttackTimerMetronomeRef.current = showNpcAttackTimerMetronome;
   }, [showNpcAttackTimerMetronome]);
+  useEffect(() => {
+    animationSmoothingRef.current = animationSmoothing;
+  }, [animationSmoothing]);
   useEffect(() => {
     entityHiderRef.current = entityHider;
   }, [entityHider]);
@@ -2176,6 +2183,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
           playerOverheadNumbers: playerOverheadNumbersRef.current,
           showAttackTimerMetronome: showAttackTimerMetronomeRef.current,
           showNpcAttackTimerMetronome: showNpcAttackTimerMetronomeRef.current,
+          animationSmoothing: animationSmoothingRef.current,
           entityHider: entityHiderRef.current,
           tzhaarHpTracker: tzhaarHpTrackerRef.current,
           overheadTextPlugins: overheadTextPluginsRef.current,

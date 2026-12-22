@@ -5,6 +5,7 @@ import type { SeqType } from '../../rs/config/seqtype/SeqType';
 import type { ModelData } from '../../rs/model/ModelData';
 import type { SeqFrame } from '../../rs/model/seq/SeqFrame';
 import type { SeqFrameLoader } from '../../rs/model/seq/SeqFrameLoader';
+import type { FrameTween } from '../../rs/model/seq/tweenSeqFrame';
 import type { SkeletalSeq } from '../../rs/model/skeletal/SkeletalSeq';
 
 export const GAME_TICK_MS = 600;
@@ -79,7 +80,7 @@ export interface AnimationSystem {
   loadSkeletalSeq(skeletalId: number): SkeletalSeq | undefined;
   loadSeqType(seqId: number): SeqType | undefined;
   createSequenceFromSeqType(seqType: SeqType): AnimationSequence | undefined;
-  loadFrame(frameId: number): SeqFrame | undefined;
+  loadFrame(frameId: number, tween?: FrameTween | null): SeqFrame | undefined;
 
   createAnimatedModel(model: ModelData): AnimatedModel;
   startAnimation(animatedModel: AnimatedModel, sequence: AnimationSequence): void;

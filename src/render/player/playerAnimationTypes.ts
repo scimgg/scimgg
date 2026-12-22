@@ -1,3 +1,4 @@
+import type { FrameTween } from '../../rs/model/seq/tweenSeqFrame';
 import type { AnimationSequence } from '../core/animation';
 
 export const CLIENT_TICK_MS = 20;
@@ -42,6 +43,7 @@ export interface PlayerAnimationUpdateInput {
   targetAngle: number;
   speedMultiplier: number;
   isTurning: boolean;
+  animationSmoothing?: boolean;
 }
 
 export interface PlayerAttackSignal {
@@ -72,7 +74,7 @@ export type PlayerAnimationSignal = PlayerAttackSignal | PlayerConsumeSignal | P
 
 export interface PlayerAnimModelAdapter {
   resetPose(): void;
-  applyFrame(frameId: number): void;
+  applyFrame(frameId: number, tween?: FrameTween | null): void;
   applyFrameInterleaved(primaryFrameId: number, secondaryFrameId: number, interleaveOrder: number[]): void;
   commitPose(): void;
   applyMesh(meshPair: import('./PlayerAnimationController').PlayerAnimatedMeshPair): void;

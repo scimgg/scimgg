@@ -106,6 +106,8 @@ const baseProps: React.ComponentProps<typeof PluginsPanel> = {
   onRemoveNpcHighlight: noop,
   onRemoveAllNpcHighlightsForNpc: noop,
   onClearAllNpcHighlights: noop,
+  animationSmoothingEnabled: PERSISTED_SETTINGS_DEFAULTS.animationSmoothingEnabled,
+  onAnimationSmoothingToggle: noop,
   antiDragEnabled: ANTI_DRAG_DEFAULTS.enabled,
   onAntiDragToggle: noop,
   dragOnShiftOnly: ANTI_DRAG_DEFAULTS.onShiftOnly,
@@ -778,6 +780,22 @@ describe('PluginsPanel Status Bars values', () => {
     fireEvent.click(reset);
 
     expect(onStatusBarsShowValuesToggle).toHaveBeenCalledOnce();
+  });
+});
+
+describe('PluginsPanel Animation Smoothing', () => {
+  it('shows the setting on its switch and reports a toggle', () => {
+    const onAnimationSmoothingToggle = vi.fn();
+    const props = { ...baseProps, onAnimationSmoothingToggle };
+    const view = render(<PluginsPanel {...props} />);
+    const toggle = () => view.getByRole('switch', { name: 'Animation Smoothing' });
+
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(toggle());
+    expect(onAnimationSmoothingToggle).toHaveBeenCalledOnce();
+
+    view.rerender(<PluginsPanel {...props} animationSmoothingEnabled />);
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
   });
 });
 
@@ -1581,7 +1599,7 @@ describe('PluginsPanel groups', () => {
   ])('lists no encounter plugins and no group headings in %s', (encounterKind) => {
     const { container } = render(<PluginsPanel {...baseProps} encounterKind={encounterKind} setTimer={setTimer} />);
     const items = outline(container);
-    expect(items[0]).toBe('Anti Drag');
+    expect(items[0]).toBe('Animation Smoothing');
     expect(items.some((item) => item.startsWith('# '))).toBe(false);
     for (const name of [
       'Colosseum Additions',

@@ -537,6 +537,8 @@ export interface PersistedSettings {
    * switches the plugin on and never opens its settings.
    */
   statusBarsShowValues: boolean;
+  /** Animation Smoothing plugin (RuneLite's), off by default as there. Presentation only. */
+  animationSmoothingEnabled: boolean;
   /** Entity Hider plugin (RuneLite's): the switch, and what it hides while on. Presentation only. */
   entityHiderEnabled: boolean;
   entityHider: EntityHiderOptions;
@@ -847,6 +849,7 @@ export const PERSISTED_SETTINGS_DEFAULTS: PersistedSettings = {
   prayerFlickPosition: DEFAULT_PRAYER_FLICK_POSITION,
   statusBarsEnabled: false,
   statusBarsShowValues: true,
+  animationSmoothingEnabled: false,
   entityHiderEnabled: false,
   entityHider: DEFAULT_ENTITY_HIDER_OPTIONS,
   tzhaarHpTrackerEnabled: false,
@@ -1378,6 +1381,7 @@ const PersistedSettingsShape = {
   prayerFlickPosition: z.unknown().transform(parseStoredPosition),
   statusBarsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.statusBarsEnabled),
   statusBarsShowValues: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.statusBarsShowValues),
+  animationSmoothingEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.animationSmoothingEnabled),
   entityHiderEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.entityHiderEnabled),
   entityHider: z.unknown().transform(parseEntityHiderOptions),
   tzhaarHpTrackerEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.tzhaarHpTrackerEnabled),

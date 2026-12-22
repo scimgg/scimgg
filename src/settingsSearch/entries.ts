@@ -852,6 +852,20 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     description: "Stops drawing the unnamed decorations on the arena's floor. Tendrils, axes and cracks stay drawn.",
     keywords: ['ground objects', 'floor clutter', 'decorations', 'clean floor', 'object hider'],
   }),
+  plugin('animationSmoothing', 'Animation Smoothing', {
+    keywords: [
+      'smooth animations',
+      'smoother',
+      'interpolation',
+      'interpolate',
+      'tween',
+      'tweening',
+      'choppy animations',
+      'player animations',
+      'npc animations',
+      'object animations',
+    ],
+  }),
   plugin('antiDrag', 'Anti Drag', {
     keywords: ['drag', 'misclick', 'accidental drag', 'drag delay', 'inventory drag', 'antidrag', 'shift drag'],
   }),

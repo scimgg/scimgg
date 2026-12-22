@@ -83,11 +83,12 @@ describe('YamaAttackController', () => {
     expect(impact?.matrix[0]).toBeCloseTo(-1 / 128);
   });
 
-  it('maps each attack kind to its own cast and impact spotanims', () => {
-    const { controller, update } = fixture();
+  it('maps each attack kind to its own cast and impact spotanims, on Yama and on the player', () => {
+    const { controller, renderer, update } = fixture();
     controller.consumeEvents([castEvent(10, 'magic_shadow')]);
 
     const ids = update(11).map((mesh) => mesh.id);
+    expect([...renderer['activeInstances'].values()].map((instance) => instance.onActor)).toEqual([true, true]);
 
     expect(ids).toEqual([
       `${SpotAnimID.VFX_NPC_YAMA_MAGIC_SHADOW_SPOTANIM01}-0`,

@@ -162,7 +162,7 @@ describe('PlayerAnimationController', () => {
       sought.updatePlayerAnimation({ ...makeInput(), deltaMs: 600 });
 
       expect(sought.getFrameState()).toEqual(live.getFrameState());
-      expect(apply).toHaveBeenLastCalledWith(702);
+      expect(apply).toHaveBeenLastCalledWith(702, null);
       expect(sought.getConsumeAnimSnapshot()).toEqual(live.getConsumeAnimSnapshot());
       if (kind === 'consume') expect(sought['currentPlayerSequence']).toBe(animationSet.unarmed?.idle);
       sought.updatePlayerAnimation({ ...makeInput(), deltaMs: 10 });
@@ -1392,7 +1392,7 @@ describe('PlayerAnimationController', () => {
       replacement.applyInitialAnimationFrame();
 
       const eatFrameId = animSet.eat!.frameIds[snapshot!.primaryAnimFrame];
-      expect(applyFrameSpy).toHaveBeenCalledWith(eatFrameId);
+      expect(applyFrameSpy).toHaveBeenCalledWith(eatFrameId, null);
     });
 
     it('restoreConsumeAnim is a no-op if snapshot frame exceeds new eat sequence length', () => {
@@ -2185,5 +2185,81 @@ describe('PlayerAnimationController flinch (block) arbitration', () => {
       expect(controller.isIntroAnimComplete()).toBe(true);
       expect(controller.getIntroRemainingAnimMs()).toBeNull();
     });
+  });
+});
+
+describe('PlayerAnimationController animation smoothing', () => {
+  const lasting = (id: number, frameIds: number[], length: number, masks?: number[]): AnimationSequence => ({
+    ...createSequence(String(id), frameIds.length),
+    id,
+    frameIds,
+    frameLengths: frameIds.map(() => length),
+    masks,
+  });
+
+  /** Records every committed pose: a frame id, `frame>next interval/count` for a tween, `a+b` for a layered pair. */
+  function recording(attack = lasting(3, [20, 21, 22], 5)) {
+    const poses: string[] = [];
+    const animationSet = {
+      ...createMockAnimationSet(),
+      idle: lasting(1, [10, 11, 12], 3),
+      walk: lasting(2, [30, 31], 4),
+      attack,
+    };
+    const modelAdapter: PlayerAnimModelAdapter = {
+      ...createMockAdapter(),
+      applyFrame: (frameId, tween) =>
+        poses.push(tween ? `${frameId}>${tween.nextFrameId} ${tween.interval}/${tween.intervalCount}` : `${frameId}`),
+      applyFrameInterleaved: (primary, secondary) => poses.push(`${primary}+${secondary}`),
+    };
+    const playerModelData = createMockPlayerModelData();
+    const controller = new PlayerAnimationController({ playerModelData, animationSet, modelAdapter });
+    const update = (cycles: number, overrides: Partial<PlayerAnimationUpdateInput> = {}) =>
+      controller.updatePlayerAnimation({
+        ...makeInput(overrides),
+        deltaMs: cycles * CLIENT_TICK_MS,
+        animationSmoothing: overrides.animationSmoothing ?? true,
+      });
+    return { controller, poses, update };
+  }
+
+  it('advances the tween each client cycle, holds the last frame of a loop, and skips a cycle already posed', () => {
+    const { poses, update } = recording();
+    for (let half = 0; half < 20; half++) update(0.5);
+    expect(poses).toEqual(['10', '10>11 1/3', '10>11 2/3', '11', '11>12 1/3', '11>12 2/3', '12', '10', '10>11 1/3']);
+  });
+
+  it('tweens an action shown alone, but neither frame of one layered over the walk by its masks', () => {
+    const { controller, poses, update } = recording(lasting(3, [20, 21], 3, [1]));
+    controller.triggerAttack();
+    update(1);
+    update(1, { isMoving: true });
+    update(1, { isMoving: true });
+    expect(poses).toEqual(['20>21 1/3', '20+30', '21+30']);
+  });
+
+  it('shows a toggle while paused', () => {
+    const { poses, update } = recording();
+    update(1, { animationSmoothing: false });
+    update(0);
+    update(0, { animationSmoothing: false });
+    expect(poses).toEqual(['10', '10>11 1/3', '10']);
+  });
+
+  it('shows the same tween after a seek as playback does at that cycle', () => {
+    const attack = lasting(3, [20, 21, 22], 5);
+    const live = recording(attack);
+    const timeline = new ReplayPrimaryIndex<PrimarySpec<PlayerPrimaryClip>, PlayerPrimaryClip>([
+      { frameIndex: 0, tick: 0, value: playerPrimarySpec(attack, 'attack') },
+    ]);
+    live.controller.triggerAttack();
+    for (let cycle = 0; cycle < 15; cycle++) {
+      live.update(cycle === 0 ? 0 : 1);
+      const sought = recording(attack);
+      const { primary } = timeline.sample({ cycle: cycle + 0.5, throughFrameIndex: 0 }, attack, (spec) => spec);
+      sought.controller.restorePrimaryAt(primary);
+      sought.update(0);
+      expect(sought.poses.at(-1)).toBe(live.poses.at(-1));
+    }
   });
 });

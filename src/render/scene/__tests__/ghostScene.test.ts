@@ -1007,3 +1007,49 @@ describe('the scene’s step marks slot', () => {
     marked.scene.dispose();
   });
 });
+
+describe('the scene’s animation smoothing', () => {
+  it('reaches every renderer that poses models', () => {
+    const scene = new SceneCompositor();
+    scene['setSceneObjectLocModelLoader']({} as Parameters<(typeof scene)['setSceneObjectLocModelLoader']>[0]);
+    const setters = [
+      scene['npcInstanceManager'],
+      scene['locRenderer'],
+      scene['sceneObjectRenderer']!,
+      scene['spotAnimRenderer'],
+    ].map((renderer) => vi.spyOn(renderer, 'setAnimationSmoothing'));
+    scene.build(context({ options: { ...context().options, animationSmoothing: true } }), projection, viewport);
+    scene.build(context(), projection, viewport);
+    for (const setter of setters) expect(setter.mock.calls).toEqual([[true], [false]]);
+    scene.dispose();
+  });
+
+  it('shows a toggle on the live player and the ghost while paused', async () => {
+    const { scene } = await loadedScene();
+    const loadFrame = vi.spyOn(scene['playerAnimationSystem']!, 'loadFrame');
+    const build = (paused: boolean, animationSmoothing: boolean) =>
+      scene.build(
+        context({
+          ghost: ghostInput(),
+          frameDeltaMs: 100,
+          timeline: { timelineKey: 'live', paused },
+          options: { ...context().options, animationSmoothing },
+        }),
+        projection,
+        viewport,
+      );
+    build(false, false);
+    await settleGhostLoads();
+    build(false, false);
+    const intervals = (animationSmoothing: boolean) => {
+      loadFrame.mockClear();
+      build(true, animationSmoothing);
+      return loadFrame.mock.calls.map(([, tween]) => tween?.interval);
+    };
+    // The live player is ten cycles into its frame, the later-loaded ghost five.
+    expect(intervals(true)).toEqual([10, 5]);
+    expect(intervals(true)).toEqual([]);
+    expect(intervals(false)).toEqual([undefined, undefined]);
+    scene.dispose();
+  });
+});

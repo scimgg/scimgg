@@ -604,6 +604,7 @@ export class SceneCompositor {
       lifecycle: { kind: 'oneShot', startTick: outcome.decisiveTick },
       style: { zIndex: Z_LAYERS.EXPLOSION + 3 },
       groupId: PRIMARY_NPC_DEATH_SPOTANIM_GROUP,
+      onActor: true,
     });
   }
 
@@ -2105,6 +2106,11 @@ export class SceneCompositor {
     const queue = resetQueue(this.reusableQueue, COLORS.background);
     const { simulationState, events, options, interaction, interpolatedTick, speedMultiplier, frameDeltaMs } = ctx;
     const { currentTick, playerPosition, primaryNpcPosition, mechanicsConfig } = simulationState;
+    const animationSmoothing = options.animationSmoothing === true;
+    this.npcInstanceManager.setAnimationSmoothing(animationSmoothing);
+    this.locRenderer.setAnimationSmoothing(animationSmoothing);
+    this.sceneObjectRenderer?.setAnimationSmoothing(animationSmoothing);
+    this.spotAnimRenderer.setAnimationSmoothing(animationSmoothing);
     const timelineKey = ctx.timeline?.timelineKey;
     const history = ctx.replayHistory;
     this.primaryCycle = (ctx.timeline?.timeMs ?? interpolatedTick * OSRS_TICK_MS) / CLIENT_TICK_MS;
@@ -2677,6 +2683,7 @@ export class SceneCompositor {
       targetAngle: stepTargetAngle,
       speedMultiplier: this.speedMultiplier,
       isTurning,
+      animationSmoothing,
     });
 
     if (!is2D && this.playerAnimController) {
@@ -3546,6 +3553,7 @@ export class SceneCompositor {
         pose,
         deltaMs: paused ? 0 : ctx.frameDeltaMs,
         speedMultiplier: this.speedMultiplier,
+        animationSmoothing: ctx.options.animationSmoothing,
         groundZ,
         sorterCamera,
         opacity,

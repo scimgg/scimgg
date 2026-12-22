@@ -270,6 +270,7 @@ export class EncounterCuePlayer {
       transformSource: { kind: 'dynamic', resolve },
       style: ground ? { ...style, ground: true } : style,
       heightOffsetMode: ground ? 'sequence' : 'actor',
+      onActor: cue.target.kind !== 'tile',
       fallbackDurationCycles: 0,
     });
     return { cue, start, playback, life };

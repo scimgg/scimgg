@@ -2093,9 +2093,14 @@ describe('LocRenderer view rejection of animated placements', () => {
   }
 
   /** Placements of one animated LOC id (one shared bake) at `xs` on row 30. */
-  async function row(xs: readonly number[], animation = loopingAnimation(), locType: Partial<LocType> = {}) {
+  async function row(
+    xs: readonly number[],
+    animation = loopingAnimation(),
+    locType: Partial<LocType> = {},
+    terrain = makeTerrainHeights(0),
+  ) {
     const renderer = new LocRenderer();
-    renderer.setTerrainHeights(makeTerrainHeights(0));
+    renderer.setTerrainHeights(terrain);
     await renderer.load(
       createMockLoader({ animatedFn: () => animation }),
       xs.map((x) => makeLocWithType(x, 30, { seqId: 42, ...locType }, 7)),
@@ -2254,6 +2259,84 @@ describe('LocRenderer view rejection of animated placements', () => {
     const renderer = await row([20, 40], loopingAnimation([{ ...frame, mesh: { ...frame.mesh, positions } }]));
 
     expect(placedAt(drawn(renderer, squareView(30.5, 30.5, 3)))).toEqual([20.5, 40.5]);
+  });
+
+  describe('with animation smoothing', () => {
+    /** Placements like {@link row}'s that tween as frame 0 poses. At `1_000 + 20 * n` ms they are `1 + n` cycles in. */
+    async function smoothRow(xs: readonly number[], locType?: Partial<LocType>, terrain?: Int32Array[]) {
+      const tween = vi.fn(() => makeAnimatedLocData(1).frames[0]!);
+      const renderer = await row(xs, { ...loopingAnimation(), tween }, locType, terrain);
+      renderer.setAnimationSmoothing(true);
+      return { renderer, tween };
+    }
+    const setCycles = (cycles: number) => vi.mocked(performance.now).mockReturnValue(1_000 + cycles * 20);
+    const shapes = (commands: readonly NpcMesh3DCommand[]) => commands.map(({ positions }) => Array.from(positions));
+
+    it('draws the tween for the whole client cycles into the frame, and holds the last frame', async () => {
+      const { renderer, tween } = await smoothRow([30]);
+      const ids = [3.5, 3.9, 12, 22].map((cycles) => {
+        setCycles(cycles);
+        return drawn(renderer)[0]?.meshId;
+      });
+
+      expect(tween.mock.calls).toEqual([
+        [0, { nextFrameId: 1, interval: 4, intervalCount: 10 }],
+        [1, { nextFrameId: 2, interval: 3, intervalCount: 10 }],
+      ]);
+      expect(ids[1]).toBe(ids[0]);
+      expect(new Set(ids).size).toBe(3);
+      expect(ids[3]).toBe('loc-anim:7:10:0:42-frame-2-opaque');
+    });
+
+    it('bakes a tween once for every placement showing it, and drops it once off', async () => {
+      const { renderer, tween } = await smoothRow([28, 30]);
+      renderer.setAnimationSmoothing(false);
+      setCycles(3);
+      const baked = drawn(renderer);
+      expect(tween).not.toHaveBeenCalled();
+
+      renderer.setAnimationSmoothing(true);
+      const tweened = drawn(renderer);
+      drawn(renderer);
+      expect(tween).toHaveBeenCalledOnce();
+      expect(tweened[1]?.positions).toBe(tweened[0]?.positions);
+      expect(placedAt(tweened)).toEqual([28.5, 30.5]);
+
+      renderer.setAnimationSmoothing(false);
+      expect(drawn(renderer).every((command, index) => command === baked[index])).toBe(true);
+      renderer.setAnimationSmoothing(true);
+      drawn(renderer);
+      expect(tween).toHaveBeenCalledTimes(2);
+    });
+
+    it('contours a tweened frame to the ground under each placement, as its baked frames are', async () => {
+      const terrain = makeTerrainHeights(0);
+      terrain[30]![30] = -256;
+      terrain[34]![30] = -128;
+      const { renderer } = await smoothRow([30, 34], { contouredGround: 0 }, terrain);
+      setCycles(3);
+      const tweened = drawn(renderer);
+      renderer.setAnimationSmoothing(false);
+      const baked = drawn(renderer);
+
+      expect(new Set([...tweened, ...baked].map((command) => command.meshId)).size).toBe(4);
+      expect(shapes(tweened)).toEqual(shapes(baked));
+      expect(shapes(baked)[0]).not.toEqual(shapes(baked)[1]);
+    });
+
+    it('keeps a placement whose tween could reach into view, and does not bake one far off', async () => {
+      const { renderer, tween } = await smoothRow([30]);
+      setCycles(3);
+      renderer.setAnimationSmoothing(false);
+      const [, maxX] = worldXRange(drawn(renderer)[0]!);
+      const justPast = squareView(maxX + 5.01, 30.5, 5);
+      expect(drawn(renderer, justPast)).toEqual([]);
+
+      renderer.setAnimationSmoothing(true);
+      expect(drawn(renderer, squareView(50, 30.5, 5))).toEqual([]);
+      expect(tween).not.toHaveBeenCalled();
+      expect(drawn(renderer, justPast)).toHaveLength(1);
+    });
   });
 
   it('keeps a placement whose model matrix is not finite', async () => {

@@ -7,6 +7,7 @@ import {
 } from '../../data/weaponAnimations';
 import type { ModelData } from '../../rs/model/ModelData';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
+import type { FrameTween } from '../../rs/model/seq/tweenSeqFrame';
 import type { AnimationSequence, AnimationSystem } from '../core/animation';
 import type { PlayerAnimatedMeshPair } from './PlayerAnimationController';
 import type { PlayerAnimationSet, PlayerAnimModelAdapter, PlayerPoseSet } from './playerAnimationTypes';
@@ -37,8 +38,8 @@ export class PlayerModelAdapter implements PlayerAnimModelAdapter {
     }
   }
 
-  applyFrame(frameId: number): void {
-    const frame = this.animationSystem.loadFrame(frameId);
+  applyFrame(frameId: number, tween?: FrameTween | null): void {
+    const frame = this.animationSystem.loadFrame(frameId, tween);
     if (frame) {
       this.model.animate(frame);
     }

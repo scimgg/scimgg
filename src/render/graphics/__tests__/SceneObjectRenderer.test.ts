@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { LocMeshData } from '../../../rs/config/loctype/LocModelLoader';
 import { LocModelType } from '../../../rs/config/loctype/LocModelType';
@@ -1028,5 +1028,82 @@ describe('SceneObjectRenderer shared geometry', () => {
     expect(sharedGeometryCount(renderer)).toBe(0);
     renderAll(renderer, [a], 4);
     expect(loads.filter((load) => load === 'animated:7:0:3003')).toHaveLength(2);
+  });
+});
+
+describe('SceneObjectRenderer animation smoothing', () => {
+  /** Loc 1001 playing three four-cycle frames. */
+  function smoothScene(seqId = 819) {
+    const tween = vi.fn(() => makeFrame(1, 9));
+    const seqType = { ...makeSeqType([4, 4, 4]), id: seqId, frameSounds: new Map([[1, []]]) } as unknown as SeqType;
+    const loader = makeLoader();
+    loader.loadAnimatedLocMeshFrames = () => ({
+      frames: [makeFrame(1, 1), makeFrame(1, 2), makeFrame(1, 3)],
+      seqType,
+      tween,
+    });
+    const renderer = new SceneObjectRenderer(loader);
+    renderer.setAnimationSmoothing(true);
+    return { renderer, tween };
+  }
+
+  const meshAt = (renderer: SceneObjectRenderer, cycles: number, spec = makeSpec()) =>
+    onlyMesh(renderOne(renderer, spec, 0, (cycles + 0.5) / CLIENT_TICKS_PER_GAME_TICK));
+
+  it('draws the tween for the client cycles into the frame, holding the last frame and each first cycle', () => {
+    const { renderer, tween } = smoothScene();
+    const biases = [0, 3, 4, 6, 8, 11, 12].map((cycles) => meshAt(renderer, cycles).perVertexFaceBias?.[0]);
+
+    expect(biases).toEqual([1, 9, 2, 9, 3, 3, 1]);
+    expect(tween.mock.calls).toEqual([
+      [0, { nextFrameId: 1, interval: 3, intervalCount: 4 }],
+      [1, { nextFrameId: 2, interval: 2, intervalCount: 4 }],
+    ]);
+    // Frame sounds follow the frame.
+    meshAt(renderer, 6);
+    expect(renderer.getFrameStates(new Set([819])).map((state) => state.currentFrame)).toEqual([1]);
+  });
+
+  it('counts a cycle that game ticks give a hair short of whole', () => {
+    const { renderer, tween } = smoothScene();
+    const spec = { ...makeSpec(), data: { ...makeSpec().data!, animationStartTick: 10 } };
+    onlyMesh(renderOne(renderer, spec, 10, 302 / 30));
+    expect(tween).toHaveBeenCalledExactlyOnceWith(0, { nextFrameId: 1, interval: 2, intervalCount: 4 });
+  });
+
+  it('leaves the sequences RuneLite excludes as they are', () => {
+    const { renderer, tween } = smoothScene(6495);
+
+    expect(meshAt(renderer, 3).perVertexFaceBias?.[0]).toBe(1);
+    expect(tween).not.toHaveBeenCalled();
+  });
+
+  it('shares a tween between placements, each with its own place and policy, until they go or it is off', () => {
+    const { renderer, tween } = smoothScene();
+    const a = makeSpec({ classification: 'sceneMesh' });
+    const b = { ...makeSpec({ style: { depthBias: 0.002 } }), id: 'b', data: { ...a.data!, localX: 3 } };
+    const draw = () => {
+      const queue = createQueue();
+      renderer.sync([a, b], 0);
+      renderer.render(queue, 0, 2.5 / CLIENT_TICKS_PER_GAME_TICK);
+      return queue.commands.filter(isNpcMeshCommand);
+    };
+    const [first, second] = draw();
+    draw();
+
+    expect(tween).toHaveBeenCalledOnce();
+    expect(second?.positions).toBe(first?.positions);
+    expect(second?.meshId).toBe(first?.meshId);
+    expect([first?.modelMatrix[12], second?.modelMatrix[12]]).toEqual([1.5, 3.5]);
+    expect([first?.depthBias, second?.depthBias]).toEqual([undefined, 0.002]);
+
+    renderer.setAnimationSmoothing(false);
+    expect(draw()[0]?.perVertexFaceBias?.[0]).toBe(1);
+    renderer.setAnimationSmoothing(true);
+    draw();
+    expect(tween).toHaveBeenCalledTimes(2);
+    renderer.sync([], 0);
+    draw();
+    expect(tween).toHaveBeenCalledTimes(3);
   });
 });

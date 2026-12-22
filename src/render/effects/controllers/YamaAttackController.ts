@@ -148,6 +148,7 @@ export class YamaAttackController {
         transformSource: { kind: 'static', value: { position, yaw2048 } },
         style: { zIndex },
         heightOffsetMode: 'sequence',
+        onActor: true,
         fallbackDurationCycles: 3 * CLIENT_TICKS_PER_GAME_TICK,
       },
       interpolatedTick * CLIENT_TICKS_PER_GAME_TICK,

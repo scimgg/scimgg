@@ -648,6 +648,8 @@ export interface GridProps {
   /** Attack Timer Metronome's cooldown number; null when hidden. */
   attackCooldownTicks?: OverheadNumberPlacement | null;
   showNpcAttackTimerMetronome?: boolean;
+  /** The Animation Smoothing plugin is on. */
+  animationSmoothing?: boolean;
   /** Entity Hider plugin's options; null while it is off. */
   entityHider?: EntityHiderOptions | null;
   /** TzHaar HP Tracker plugin's options; null while it is off. */
@@ -1418,6 +1420,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     showAttackTimerMetronome,
     attackCooldownTicks = null,
     showNpcAttackTimerMetronome,
+    animationSmoothing = false,
     entityHider = null,
     tzhaarHpTracker = null,
     overheadTextPlugins,
@@ -3126,6 +3129,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         playerOverheadNumbers={playerOverheadNumbers}
                         showAttackTimerMetronome={showAttackTimerMetronome}
                         showNpcAttackTimerMetronome={showNpcAttackTimerMetronome}
+                        animationSmoothing={animationSmoothing}
                         entityHider={entityHider}
                         tzhaarHpTracker={tzhaarHpTracker}
                         overheadTextPlugins={overheadTextPlugins}
@@ -3203,6 +3207,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         playerOverheadNumbers={playerOverheadNumbers}
                         showAttackTimerMetronome={showAttackTimerMetronome}
                         showNpcAttackTimerMetronome={showNpcAttackTimerMetronome}
+                        animationSmoothing={animationSmoothing}
                         entityHider={entityHider}
                         tzhaarHpTracker={tzhaarHpTracker}
                         overheadTextPlugins={overheadTextPlugins}

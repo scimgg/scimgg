@@ -118,6 +118,8 @@ interface RenderViewportProps {
   playerOverheadNumbers?: PlayerOverheadNumbers;
   showAttackTimerMetronome?: boolean;
   showNpcAttackTimerMetronome?: boolean;
+  /** The Animation Smoothing plugin is on. */
+  animationSmoothing?: boolean;
   /** Entity Hider plugin's options; null while it is off. */
   entityHider?: EntityHiderOptions | null;
   /** TzHaar HP Tracker plugin's options; null while it is off. */
@@ -181,6 +183,7 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
   playerOverheadNumbers,
   showAttackTimerMetronome = false,
   showNpcAttackTimerMetronome = false,
+  animationSmoothing = false,
   entityHider = null,
   tzhaarHpTracker = null,
   overheadTextPlugins,
@@ -888,6 +891,8 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
   showAttackTimerMetronomeRef.current = showAttackTimerMetronome;
   const showNpcAttackTimerMetronomeRef = useRef(showNpcAttackTimerMetronome);
   showNpcAttackTimerMetronomeRef.current = showNpcAttackTimerMetronome;
+  const animationSmoothingRef = useRef(animationSmoothing);
+  animationSmoothingRef.current = animationSmoothing;
   const entityHiderRef = useRef(entityHider);
   entityHiderRef.current = entityHider;
   const tzhaarHpTrackerRef = useRef(tzhaarHpTracker);
@@ -1039,6 +1044,7 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
           playerOverheadNumbers: playerOverheadNumbersRef.current,
           showAttackTimerMetronome: showAttackTimerMetronomeRef.current,
           showNpcAttackTimerMetronome: showNpcAttackTimerMetronomeRef.current,
+          animationSmoothing: animationSmoothingRef.current,
           entityHider: entityHiderRef.current,
           tzhaarHpTracker: tzhaarHpTrackerRef.current,
           overheadTextPlugins: overheadTextPluginsRef.current,

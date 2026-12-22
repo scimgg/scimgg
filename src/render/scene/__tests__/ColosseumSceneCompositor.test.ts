@@ -1883,6 +1883,7 @@ describe('Colosseum waves 1-11 presentation', () => {
 
       draw(10.5, { simulationState: holding(state, 10, [MAGIC]) });
       expect(startOf(upsert, id(MAGIC))).toMatchObject({ kind: 'oneShot', startTick: 10 });
+      expect(upsert.mock.lastCall?.[0].onActor).toBe(true);
       const source = upsert.mock.lastCall?.[0].transform;
       const matrix = manager.getModelMatrix(PRIMARY_NPC_ACTOR_ID);
       expect(source?.kind === 'dynamic' ? source.resolve(10, 10.5, null)?.position : null).toEqual(

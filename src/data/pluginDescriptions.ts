@@ -24,6 +24,7 @@ export const PLUGIN_DESCRIPTIONS = {
   setTimer: "Times Zuk's sets by hand.",
   vardorvisAdditions: "Hides Vardorvis' pillars and floor clutter, and restyles his head's projectiles.",
   // The general list, in panel order.
+  animationSmoothing: 'Smooths the animations of players, NPCs and objects.',
   antiDrag: 'Delays inventory drags, so a click never becomes a drag.',
   attackTimerMetronome: 'Counts down the ticks to your next attack.',
   bossHealthBar: "Shows the boss's health in an OSRS-style bar.",

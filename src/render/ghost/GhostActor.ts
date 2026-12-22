@@ -42,6 +42,7 @@ export interface GhostBodyUpdate {
   /** Wall time to advance looping movement poses by, as the live player's: 0 while paused. */
   readonly deltaMs: number | undefined;
   readonly speedMultiplier: number;
+  readonly animationSmoothing?: boolean;
   /** World z of the ground at a world point (`-osrsHeight / 128`; +z is up). */
   readonly groundZ: (worldX: number, worldY: number) => number;
   readonly sorterCamera: SorterCamera | null;
@@ -301,6 +302,7 @@ export class GhostActor {
       targetAngle: visual.targetAngle,
       speedMultiplier: update.speedMultiplier,
       isTurning: visual.isTurning,
+      animationSmoothing: update.animationSmoothing,
     });
     const worldZ = ground + lift();
     controller.refreshSorterModelY(-worldZ * 128);

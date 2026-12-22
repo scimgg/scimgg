@@ -9,6 +9,7 @@ import { IndexSeqBaseLoader, type SeqBaseLoader } from '../../../rs/model/seq/Se
 import type { SeqFrame } from '../../../rs/model/seq/SeqFrame';
 import { Dat2SeqFrameLoader, type SeqFrameLoader } from '../../../rs/model/seq/SeqFrameLoader';
 import { SeqTransformType } from '../../../rs/model/seq/SeqTransformType';
+import { type FrameTween, loadTweenedFrame } from '../../../rs/model/seq/tweenSeqFrame';
 import type { SkeletalSeq } from '../../../rs/model/skeletal/SkeletalSeq';
 import { IndexSkeletalSeqLoader, type SkeletalSeqLoader } from '../../../rs/model/skeletal/SkeletalSeqLoader';
 import { log } from '../../../util/Logger';
@@ -164,7 +165,11 @@ export class AnimationSystem implements IAnimationSystem {
     };
   }
 
-  loadFrame(frameId: number): SeqFrame | undefined {
+  loadFrame(frameId: number, tween?: FrameTween | null): SeqFrame | undefined {
+    return loadTweenedFrame((id) => this.loadCachedFrame(id), frameId, tween);
+  }
+
+  private loadCachedFrame(frameId: number): SeqFrame | undefined {
     if (!this.seqFrameLoader) {
       return undefined;
     }

@@ -365,6 +365,7 @@ export class ProjectileController {
             },
           },
           heightOffsetMode: impact.heightOffsetMode,
+          onActor: impact.onActor,
           fallbackDurationCycles: 3 * CLIENT_TICKS_PER_GAME_TICK,
           style: ground ? GROUND_IMPACT_STYLE : IMPACT_STYLE,
         },

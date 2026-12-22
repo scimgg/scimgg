@@ -251,6 +251,14 @@ describe('Grid', () => {
     expect(viewportProps.current?.ghostActor).toBe(ghostActor);
   });
 
+  it('hands Animation Smoothing to the world view, off by default', () => {
+    const props = { ...gridProps, simulationState: mockState, rendererType: 'webgl' as const };
+    const { rerender } = render(<Grid {...props} />);
+    expect(viewportProps.current?.animationSmoothing).toBe(false);
+    rerender(<Grid {...props} animationSmoothing />);
+    expect(viewportProps.current?.animationSmoothing).toBe(true);
+  });
+
   it('frames the lobby from the measured scene on entry without resetting the camera when the scene narrows', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(720);

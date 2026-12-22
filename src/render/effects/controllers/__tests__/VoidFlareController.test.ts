@@ -224,6 +224,7 @@ describe('VoidFlareController', () => {
         instanceId: 'voidflare-explode-f1',
         spotAnimId: 3238,
         lifecycle: { kind: 'oneShot', startTick: 10, durationTicks: 50 / 30 },
+        onActor: true,
       }),
     );
     expect(renderer.upsert.mock.lastCall?.[0]).not.toHaveProperty('frameProgress');

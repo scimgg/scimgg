@@ -7,6 +7,7 @@ import {
 } from '../../rs/model/textureUv';
 import { writeUnitNormal } from '../../rs/model/VertexNormal';
 import type { AnimationSequence } from '../core/animation';
+import { resolveFrameTween } from '../core/animationSmoothing';
 import { type FaceSortInput, type SorterProjection, sortModelFaces } from '../core/FacePrioritySorter';
 import type { PlayerPrimaryClip } from '../core/replayPrimaryCues';
 import { canReplacePrimary, type PrimarySample } from '../core/replayPrimaryIndex';
@@ -94,11 +95,12 @@ export class PlayerAnimationController {
 
   private projectionDirty = false;
   /**
-   * Set by {@link reset}. Forces the next `updatePlayerAnimation` to resolve and
+   * Set by {@link reset} and an Animation Smoothing toggle. Forces the next `updatePlayerAnimation` to resolve and
    * commit a pose even when it is handed a zero delta — which is exactly the
    * case on a paused replay seek, where the compositor passes `deltaMs: 0`.
    */
   private poseRebuildPending = false;
+  private animationSmoothing = false;
 
   constructor(params: {
     playerModelData: PlayerModelData;
@@ -470,33 +472,19 @@ export class PlayerAnimationController {
       return;
     }
 
-    const poseFrameId = seq.frameIds[0];
-    let poseKey = `pose:${seq.id}:${poseFrameId}`;
-
-    let primaryFrameId: number | null = null;
-    if (!this.primaryAnimCompleted && this.primarySequence) {
-      primaryFrameId = this.primarySequence.frameIds[this.primaryAnimFrame];
-      poseKey += `+primary:${this.primarySequence.id}:${primaryFrameId}`;
-    }
-
-    this.modelAdapter.resetPose();
-    const hasPrimary = primaryFrameId !== null;
-    const idleSeq = this.activePoseSet.idle;
-    if (hasPrimary && this.primarySequence?.masks && idleSeq != null && seq.id !== idleSeq.id) {
-      this.modelAdapter.applyFrameInterleaved(primaryFrameId!, poseFrameId, this.primarySequence.masks);
-    } else if (hasPrimary) {
-      this.modelAdapter.applyFrame(primaryFrameId!);
-    } else {
-      this.modelAdapter.applyFrame(poseFrameId);
-    }
-    this.modelAdapter.commitPose();
-    this.lastPoseKey = poseKey;
-    this.projectionDirty = false;
+    this.lastPoseKey = null;
+    this.applyPose(seq, 0, 0);
   }
 
   updatePlayerAnimation(input: PlayerAnimationUpdateInput): void {
     if (!this.playerModelData?.mergedModel) {
       return;
+    }
+
+    const animationSmoothing = input.animationSmoothing === true;
+    if (animationSmoothing !== this.animationSmoothing) {
+      this.animationSmoothing = animationSmoothing;
+      this.poseRebuildPending = true;
     }
 
     while (this.signalQueue.length > 0) {
@@ -729,15 +717,26 @@ export class PlayerAnimationController {
       }
     }
 
-    const poseFrameId = seq.frameIds[this.playerAnimFrame];
-    let poseKey = `pose:${seq.id}:${poseFrameId}`;
+    this.applyPose(seq, this.playerAnimFrame, this.playerAnimFrameTick);
+  }
 
-    let primaryFrameId: number | null = null;
-    if (!this.primaryAnimCompleted && this.primarySequence) {
-      primaryFrameId = this.primarySequence.frameIds[this.primaryAnimFrame];
-      poseKey += `+primary:${this.primarySequence.id}:${primaryFrameId}`;
-    }
+  /** Poses the model at `poseFrame` of `seq` and the playing primary, unless `lastPoseKey` says it already is. */
+  private applyPose(seq: AnimationSequence, poseFrame: number, poseFrameTick: number): void {
+    const primary = this.primaryAnimCompleted ? null : this.primarySequence;
+    const idleSeq = this.activePoseSet.idle;
+    const masks = primary && idleSeq != null && seq.id !== idleSeq.id ? primary.masks : undefined;
 
+    // What shows alone; a primary layered over the pose by its masks is not tweened.
+    const shown = primary ?? seq;
+    const frame = primary ? this.primaryAnimFrame : poseFrame;
+    const frameTick = primary ? this.primaryAnimFrameTick : poseFrameTick;
+    const tween = this.animationSmoothing && !masks ? resolveFrameTween(shown, frame, frameTick) : null;
+
+    const poseFrameId = seq.frameIds[poseFrame];
+    const frameId = shown.frameIds[frame];
+    // A sequence can show one frame twice on the way to different ones, so a tween goes by its place.
+    const shownKey = tween ? `${frame}+${tween.interval}` : frameId;
+    const poseKey = `pose:${seq.id}:${poseFrameId}+primary:${primary?.id}:${shownKey}`;
     if (poseKey === this.lastPoseKey) {
       if (this.projectionDirty) {
         this.rebuildMeshOnly();
@@ -746,14 +745,10 @@ export class PlayerAnimationController {
     }
 
     this.modelAdapter.resetPose();
-    const hasPrimary = primaryFrameId !== null;
-    const idleSeq = this.activePoseSet.idle;
-    if (hasPrimary && this.primarySequence?.masks && idleSeq != null && seq.id !== idleSeq.id) {
-      this.modelAdapter.applyFrameInterleaved(primaryFrameId!, poseFrameId, this.primarySequence.masks);
-    } else if (hasPrimary) {
-      this.modelAdapter.applyFrame(primaryFrameId!);
+    if (masks) {
+      this.modelAdapter.applyFrameInterleaved(frameId, poseFrameId, masks);
     } else {
-      this.modelAdapter.applyFrame(poseFrameId);
+      this.modelAdapter.applyFrame(frameId, tween);
     }
     this.modelAdapter.commitPose();
     this.lastPoseKey = poseKey;

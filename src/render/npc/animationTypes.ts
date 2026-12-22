@@ -1,4 +1,5 @@
 import type { SeqType } from '../../rs/config/seqtype/SeqType';
+import type { FrameTween } from '../../rs/model/seq/tweenSeqFrame';
 import type { SkeletalSeq } from '../../rs/model/skeletal/SkeletalSeq';
 
 export const CLIENT_TICK_MS = 20;
@@ -83,6 +84,7 @@ export interface NpcAnimationUpdateInput {
   speedMultiplier: number;
   turn: TurnState;
   movement: MovementState;
+  animationSmoothing?: boolean;
 }
 
 export interface AttackSignal {
@@ -109,7 +111,7 @@ export interface TriggerAttackOptions {
 export interface NpcAnimModelAdapter {
   resetPose(): void;
   applySkeletal(seq: SkeletalSeq, frame: number): void;
-  applyFrame(frameId: number): void;
+  applyFrame(frameId: number, tween?: FrameTween | null): void;
   /** Interleave a primary (attack) frame over a secondary (pose) frame using the primary's masks. */
   applyFrameInterleaved(primaryFrameId: number, secondaryFrameId: number, masks: number[]): void;
   resize(): void;

@@ -6,7 +6,9 @@ import type { SpotAnimTypeLoader } from '../config/spotanimtype/SpotAnimTypeLoad
 import { ModelData } from './ModelData';
 import type { ModelLoader } from './ModelLoader';
 import { modelDataToMesh, type UnlitNpcMeshData } from './NpcModelLoader';
+import type { SeqFrame } from './seq/SeqFrame';
 import type { SeqFrameLoader } from './seq/SeqFrameLoader';
+import { type FrameTween, loadTweenedFrame } from './seq/tweenSeqFrame';
 import type { SkeletalSeq } from './skeletal/SkeletalSeq';
 
 export interface SpotAnimModelData {
@@ -45,6 +47,8 @@ export interface AnimatedSpotAnimData {
   frames: SpotAnimMeshData[];
   seqType: SeqType;
   frameLengths: number[];
+  /** Poses frame `frameIndex` part of the way to its next one. Absent when no sequence poses the frames. */
+  tween?: (frameIndex: number, tween: FrameTween) => SpotAnimMeshData;
 }
 
 export interface SkeletalSpotAnimModel {
@@ -337,16 +341,7 @@ export class SpotAnimModelLoader {
     const hasRetexture = spotAnimType.retextureFrom !== undefined && spotAnimType.retextureTo !== undefined;
     const hasScale = spotAnimType.widthScale !== 128 || spotAnimType.heightScale !== 128;
 
-    const frames: SpotAnimMeshData[] = [];
-    const frameLengths: number[] = [];
-    // The frame last handed over, whose arrays the next one reuses. Local to this call, so a nested
-    // or later call never writes over a frame still being consumed.
-    let consumed: SpotAnimMeshData | undefined;
-
-    for (let i = 0; i < seqType.frameIds.length; i++) {
-      const frameId = seqType.frameIds[i];
-      const seqFrame = this.seqFrameLoader.load(frameId);
-
+    const pose = (seqFrame: SeqFrame | undefined, reuse?: SpotAnimMeshData): SpotAnimMeshData => {
       const shallowAlphas = seqFrame ? !seqFrame.hasAlphaTransform : true;
       const modelCopy = ModelData.copyFrom(model, true, false, !hasRecolor, !hasRetexture, shallowAlphas);
 
@@ -368,7 +363,19 @@ export class SpotAnimModelLoader {
       }
 
       const litColors = modelCopy.computeLitColors(ambient, contrast, -30, -50, -30);
-      const meshData = spotAnimModelToMesh(modelCopy, litColors, consumed);
+      return spotAnimModelToMesh(modelCopy, litColors, reuse);
+    };
+
+    const { frameIds } = seqType;
+    const load = (frameId: number) => this.seqFrameLoader?.load(frameId);
+    const frames: SpotAnimMeshData[] = [];
+    const frameLengths: number[] = [];
+    // The frame last handed over, whose arrays the next one reuses. Local to this call, so a nested
+    // or later call never writes over a frame still being consumed.
+    let consumed: SpotAnimMeshData | undefined;
+
+    for (let i = 0; i < frameIds.length; i++) {
+      const meshData = pose(load(frameIds[i]), consumed);
       if (consumeFrame) {
         consumeFrame(meshData);
         consumed = meshData;
@@ -382,7 +389,13 @@ export class SpotAnimModelLoader {
       'SpotAnimLoader',
       `Loaded ${frameLengths.length} animation frames for SpotAnim ${spotAnimId} (seqId ${spotAnimType.sequenceId})`,
     );
-    return { spotAnimId, frames, seqType, frameLengths };
+    return {
+      spotAnimId,
+      frames,
+      seqType,
+      frameLengths,
+      tween: (frameIndex, tween) => pose(loadTweenedFrame(load, frameIds[frameIndex], tween)),
+    };
   }
 
   private loadStaticAnimatedFallback(spotAnimId: number, seqType: SeqType): AnimatedSpotAnimData | null {

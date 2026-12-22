@@ -5,6 +5,7 @@ import { log } from '../../util/Logger';
 import { perfFlags } from '../../util/PerfFlags';
 import { renderStats } from '../../util/RenderStats';
 import type { AnimationSystem } from '../core/animation';
+import { resolveFrameTween } from '../core/animationSmoothing';
 import type { Camera3D } from '../core/camera';
 import type { Mesh3DCommand, NpcMesh3DCommand, RenderQueue, ResidentMesh3DCommand } from '../core/commands';
 import {
@@ -69,6 +70,8 @@ interface SpotAnimMeshCacheEntry {
    * client reads off this spotanim's sequence. Absent for a static (unanimated) spotanim.
    */
   seqType?: SeqType;
+  /** The loader's tween between the baked frames, for Animation Smoothing. */
+  tween?: AnimatedSpotAnimData['tween'];
   /** Model-space bounds of every baked part, for framing. Absent or null when nothing is baked. */
   bounds?: MeshBounds | null;
   /** The resident source of the opaque parts; absent when the effect has none. */
@@ -272,6 +275,7 @@ function bakeEntry(loader: SpotAnimModelLoader, id: number): SpotAnimMeshCacheEn
     heightOffset: animation.seqType.heightOffset,
     sunkenFloorDiscDepth: sunkenDisc,
     seqType: animation.seqType,
+    tween: animation.tween,
     bounds,
     source,
     bakedFrom,
@@ -293,6 +297,10 @@ interface ActiveSpotAnimInstance {
   heightOffsetMode: 'sequence' | 'actor';
   /** See {@link SpotAnimSpawnRequest.projectile}. */
   projectile: boolean;
+  /** See {@link SpotAnimSpawnRequest.onActor}. */
+  onActor: boolean;
+  /** The tween last drawn, kept for the display frames within its client cycle. A rebake is another `entry`. */
+  lastTween?: { entry: SpotAnimMeshCacheEntry; frame: number; interval: number; parts: SpotAnimMeshPart[] };
   permuteBuffers?: UnlitPermuteOutputBuffers;
   /**
    * Tile this instance was last drawn at since its last spawn or upsert, when `hasRenderCenter`, so
@@ -431,6 +439,8 @@ export class SpotAnimRenderer {
   private hasViewRejection = false;
   /** See {@link setHideProjectiles}. */
   private hideProjectiles = false;
+  /** See {@link setAnimationSmoothing}. */
+  private animationSmoothing = false;
   /** An instance's model matrix, for the view test before its commands exist. */
   private readonly rejectionModelMatrix = new Float32Array(16);
   private readonly sorterProjection: SorterProjection = {
@@ -524,6 +534,11 @@ export class SpotAnimRenderer {
    */
   setHideProjectiles(hidden: boolean): void {
     this.hideProjectiles = hidden;
+  }
+
+  /** Animation Smoothing, for the graphics actors play (`SpotAnimSpawnRequest.onActor`). */
+  setAnimationSmoothing(enabled: boolean): void {
+    this.animationSmoothing = enabled;
   }
 
   setSorterProjection(
@@ -1046,14 +1061,14 @@ export class SpotAnimRenderer {
 
     const frameProgress = this.resolveFrameProgress(instance, cacheEntry.frameLengths);
     const poser = this.skeletalPosers.get(instance.spotAnimId);
-    if (this.hasViewRejection && instance.style?.cullOutsideView === true && !poser) {
+    if (this.hasViewRejection && instance.style?.cullOutsideView === true && !poser && !this.isSmoothed(instance)) {
       // The same matrix the instance's commands would get, against bounds spanning every frame.
       this.fillModelMatrix(this.rejectionModelMatrix, renderTransform);
       if (isBoundsOutsideView(this.viewRejection, this.rejectionModelMatrix, cacheEntry.bounds ?? null)) return;
     }
     const meshParts = poser
       ? poser.partsFor(poser.frameAt(frameProgress))
-      : this.resolveMeshParts(cacheEntry, frameProgress);
+      : this.resolveMeshParts(instance, cacheEntry, frameProgress);
     if (!meshParts || meshParts.length === 0) return;
     const skipZeroArea = !poser && this.zeroAreaSkipIds.has(instance.spotAnimId);
 
@@ -1199,6 +1214,7 @@ export class SpotAnimRenderer {
       lifecycle: copyLifecycle(undefined, req.lifecycle),
       heightOffsetMode: 'sequence',
       projectile: false,
+      onActor: false,
       renderCenter: [0, 0],
       hasRenderCenter: false,
     };
@@ -1324,11 +1340,45 @@ export class SpotAnimRenderer {
     return getAnimFrameIndex(frameProgress, cacheEntry.frameLengths, totalDuration);
   }
 
-  private resolveMeshParts(cacheEntry: SpotAnimMeshCacheEntry, frameProgress: number): SpotAnimMeshPart[] {
+  private resolveMeshParts(
+    instance: ActiveSpotAnimInstance,
+    cacheEntry: SpotAnimMeshCacheEntry,
+    frameProgress: number,
+  ): SpotAnimMeshPart[] {
     if (cacheEntry.frames.length === 0) {
       return cacheEntry.static;
     }
-    return cacheEntry.frames[this.resolveFrameIndex(cacheEntry, frameProgress)] ?? [];
+    const frame = this.resolveFrameIndex(cacheEntry, frameProgress);
+    const tweened = this.isSmoothed(instance) ? this.tweenedParts(instance, cacheEntry, frame, frameProgress) : null;
+    return tweened ?? cacheEntry.frames[frame] ?? [];
+  }
+
+  private isSmoothed(instance: ActiveSpotAnimInstance): boolean {
+    return this.animationSmoothing && instance.onActor;
+  }
+
+  /** The instance's frame posed toward the next one, or null while it shows as baked. */
+  private tweenedParts(
+    instance: ActiveSpotAnimInstance,
+    entry: SpotAnimMeshCacheEntry,
+    frame: number,
+    frameProgress: number,
+  ): SpotAnimMeshPart[] | null {
+    const { seqType, frameLengths } = entry;
+    if (!seqType || !entry.tween) return null;
+    let cycles = frameProgress * frameLengths.reduce((total, length) => total + length, 0);
+    for (let index = 0; index < frame; index++) cycles -= frameLengths[index] as number;
+    const tween = resolveFrameTween(seqType, frame, cycles);
+    if (!tween) return null;
+
+    const { interval } = tween;
+    const last = instance.lastTween;
+    if (last?.entry === entry && last.frame === frame && last.interval === interval) return last.parts;
+    // One id for all of a spotanim's tweens, `animated` so the backend rewrites that one mesh in
+    // place: an id per tween would leave new GPU buffers behind every client cycle.
+    const parts = createSpotAnimMeshParts(`spotanim-${instance.spotAnimId}-tween`, entry.tween(frame, tween), true);
+    instance.lastTween = { entry, frame, interval, parts };
+    return parts;
   }
 
   private getOrCreateCommand(index: number): NpcMesh3DCommand {
@@ -1613,5 +1663,6 @@ function assignRequest(instance: ActiveSpotAnimInstance, req: SpotAnimSpawnReque
   instance.frameProgress = req.frameProgress;
   instance.heightOffsetMode = req.heightOffsetMode ?? 'sequence';
   instance.projectile = req.projectile === true;
+  instance.onActor = req.onActor === true;
   instance.hasRenderCenter = false;
 }

@@ -271,6 +271,7 @@ const MALFORMED_SETTINGS = {
   prayerFlickPosition: { x: 'left', y: 0 },
   statusBarsEnabled: 'false',
   statusBarsShowValues: 'false',
+  animationSmoothingEnabled: 'true',
   entityHiderEnabled: 'true',
   entityHider: 'everything',
   tzhaarHpTrackerEnabled: 1,
@@ -971,6 +972,15 @@ describe('usePersistedSettings RuneLite camera defaults', () => {
     writeSettings({ tobMistakesEnabled: false });
     const { result } = renderHook(() => usePersistedSettings());
     expect(result.current[0].tobMistakesEnabled).toBe(false);
+  });
+
+  it('ships Animation Smoothing off, as RuneLite does, and remembers turning it on', () => {
+    const first = renderHook(() => usePersistedSettings());
+    expect(first.result.current[0].animationSmoothingEnabled).toBe(false);
+    first.unmount();
+    writeSettings({ animationSmoothingEnabled: true });
+    const { result } = renderHook(() => usePersistedSettings());
+    expect(result.current[0].animationSmoothingEnabled).toBe(true);
   });
 
   it('ships Entity Hider, TzHaar HP Tracker and the Inferno and Colosseum Additions off, with their plugin option defaults', () => {

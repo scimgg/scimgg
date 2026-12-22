@@ -32,6 +32,7 @@ import { rgbToHsl } from '../../rs/util/ColorUtil';
 import type { Coordinate, SimulationState } from '../../types/simulation';
 import { DEFAULT_TILE_MARKER_WIDTH } from '../../types/tileMarkers';
 import { CLIENT_TICK_MS, GAME_TICK_MS } from '../core/animation';
+import { resolveFrameTween } from '../core/animationSmoothing';
 import type { Projection2D, Viewport } from '../core/camera';
 import type { RenderQueue } from '../core/commands';
 import { rgbaFromHex } from '../core/types';
@@ -44,7 +45,7 @@ import {
   normalizeCardinalRotation,
   resolveLocPlacement,
 } from '../environment/locPlacement';
-import { resolveSeqFrameIndex } from '../graphics/SceneObjectRenderer';
+import { resolveSeqPlayhead } from '../graphics/SceneObjectRenderer';
 import { SceneCompositor } from './SceneCompositor';
 import type { NpcHitTestData, RenderContext, SceneCutsceneFrame } from './types';
 
@@ -117,7 +118,7 @@ const OLM_CLAW_BOX_INDICES_3 = new Int32Array([2, 3, 4, 4, 1, 5, 6, 2, 3, 7, 5, 
  * triangles active would let buried claw arms steal clicks on walkable floor tiles in front of Olm.
  */
 function stripUndergroundFaces(pose: AnimatedLocPartPoseFrames): AnimatedLocPartPoseFrames {
-  const frames: AnimatedLocPartPoseFrame[] = pose.frames.map((frame) => {
+  const strip = (frame: AnimatedLocPartPoseFrame): AnimatedLocPartPoseFrame => {
     const faceColors3 = new Int32Array(frame.faceColors3);
     const { verticesY, indices1, indices2, indices3, faceCount } = frame;
     for (let f = 0; f < faceCount; f++) {
@@ -127,8 +128,20 @@ function stripUndergroundFaces(pose: AnimatedLocPartPoseFrames): AnimatedLocPart
       }
     }
     return { ...frame, faceColors3 };
-  });
-  return { frames, ...(pose.seqType ? { seqType: pose.seqType } : {}) };
+  };
+  const { tween: poseTween } = pose;
+  let last: { readonly key: string; readonly frame: AnimatedLocPartPoseFrame } | undefined;
+  return {
+    ...pose,
+    frames: pose.frames.map(strip),
+    ...(poseTween && {
+      tween: (frameIndex, tween) => {
+        const key = `${frameIndex}:${tween.interval}`;
+        if (last?.key !== key) last = { key, frame: strip(poseTween(frameIndex, tween)) };
+        return last.frame;
+      },
+    }),
+  };
 }
 
 function overlayColor(hex: string, alpha: number) {
@@ -163,6 +176,7 @@ const FOV_BORDER = {
 export class OlmSceneCompositor extends SceneCompositor {
   private currentOlmState: OlmPresentationState | null = null;
   private currentInterpolatedTick = 0;
+  private animationSmoothing = false;
   private locModelLoader: LocModelLoader | null = null;
   private readonly olmPartPoseCache = new Map<string, AnimatedLocPartPoseFrames | null>();
   private readonly olmPlacementMatrixCache = new Map<string, Float32Array>();
@@ -191,6 +205,7 @@ export class OlmSceneCompositor extends SceneCompositor {
       ? olmPresentationState(ctx.simulationState.encounter.state)
       : null;
     this.currentInterpolatedTick = ctx.interpolatedTick;
+    this.animationSmoothing = ctx.options.animationSmoothing === true;
     return super.build(ctx, projection, viewport);
   }
 
@@ -312,11 +327,13 @@ export class OlmSceneCompositor extends SceneCompositor {
     }
     if (!pose) return null;
 
-    const elapsedClientTicks = Math.floor(
-      Math.max(0, this.currentInterpolatedTick - seqStartTick) * CLIENT_TICKS_PER_GAME_TICK,
-    );
-    const frameIndex = pose.seqType ? resolveSeqFrameIndex(pose.seqType, pose.frames.length, elapsedClientTicks) : 0;
-    const frame = pose.frames[frameIndex] ?? pose.frames[0];
+    const elapsedClientTicks = Math.max(0, this.currentInterpolatedTick - seqStartTick) * CLIENT_TICKS_PER_GAME_TICK;
+    let frame = pose.frames[0];
+    if (pose.seqType) {
+      const playhead = resolveSeqPlayhead(pose.seqType, pose.frames.length, elapsedClientTicks);
+      const tween = this.animationSmoothing ? resolveFrameTween(pose.seqType, playhead.frame, playhead.cycles) : null;
+      frame = (tween && pose.tween?.(playhead.frame, tween)) ?? pose.frames[playhead.frame] ?? frame;
+    }
     if (!frame) return null;
 
     const modelMatrix = this.getOlmPartPlacementMatrix(

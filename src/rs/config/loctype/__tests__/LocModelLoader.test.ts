@@ -8,6 +8,7 @@ import { SeqBase } from '../../../model/seq/SeqBase';
 import { SeqFrame } from '../../../model/seq/SeqFrame';
 import type { SeqFrameLoader } from '../../../model/seq/SeqFrameLoader';
 import { SeqTransformType } from '../../../model/seq/SeqTransformType';
+import { loadTweenedFrame } from '../../../model/seq/tweenSeqFrame';
 import { SeqType } from '../../seqtype/SeqType';
 import type { SeqTypeLoader } from '../../seqtype/SeqTypeLoader';
 import { LocModelLoader } from '../LocModelLoader';
@@ -378,5 +379,56 @@ describe('LocModelLoader.loadAnimatedLocPartPoseFrames', () => {
     expect(idleAnimated?.frames).toHaveLength(1);
     expect(idleAnimated?.frames[0]?.hasTransparency).toBe(false);
     expect(Array.from(idleAnimated?.frames[0]?.alphas ?? [])).toEqual([1, 1, 1]);
+  });
+});
+
+describe('LocModelLoader tweened frames', () => {
+  it.each([
+    [1, 'rotate90'],
+    [2, 'rotate180'],
+    [3, 'rotate270'],
+  ] as const)('poses the unrotated model, then turns it to rotation %i, for drawing and clicking alike', (rotation, turn) => {
+    const TWEEN = { nextFrameId: 2, interval: 3, intervalCount: 8 };
+    const base = new SeqBase(
+      1,
+      2,
+      [SeqTransformType.ROTATE, SeqTransformType.TRANSLATE],
+      [true, true],
+      new Uint16Array([0, 0]),
+      [[0], [0]],
+    );
+    const frame = (angle: number, slide: number) =>
+      new SeqFrame(1, base, 2, [0, 1], [0, slide], [angle, 0], [0, -2 * slide], [-1, -1], false);
+    const frames: Record<number, SeqFrame> = { 1: frame(10, 16), 2: frame(60, 80) };
+    const model = buildTestModel();
+    model.vertexSkins = new Int32Array([0, 0, 0]);
+    const locType = new LocType(1, TEST_CACHE_INFO);
+    locType.models = [[1000]];
+    locType.types = [LocModelType.NORMAL];
+    const seqType = new SeqType(200, TEST_CACHE_INFO);
+    seqType.frameIds = [1, 2];
+    seqType.frameLengths = [8, 8];
+    const loader = createTestLoader(model);
+    loader['locTypeLoader'] = { load: () => locType, getCount: () => 1, clearCache: () => {} };
+    loader['seqTypeLoader'] = { load: () => seqType, getCount: () => 1, clearCache: () => {} };
+    loader['seqFrameLoader'] = { load: (id) => frames[id], clearCache: () => {} };
+
+    const expected = ModelData.copyFrom(model, false, false, false, false);
+    expected.computeAnimationTables();
+    const tweenedFrame = loadTweenedFrame((id) => frames[id], 1, TWEEN);
+    if (!tweenedFrame) throw new Error('Expected a tweened frame');
+    expected.animate(tweenedFrame);
+    expected[turn]();
+
+    const drawn = loader.loadAnimatedLocMeshFrames(1, LocModelType.NORMAL, rotation, 200);
+    const clicked = loader.loadAnimatedLocPartPoseFrames(1, 0, rotation, 200)?.tween?.(0, TWEEN);
+
+    expect(Array.from(drawn?.tween?.(0, TWEEN).mesh.positions ?? [])).toEqual(trianglePositions(expected));
+    expect(drawn?.frames[0]?.mesh.positions).not.toEqual(drawn?.tween?.(0, TWEEN).mesh.positions);
+    expect([clicked?.verticesX, clicked?.verticesY, clicked?.verticesZ]).toEqual([
+      expected.verticesX,
+      expected.verticesY,
+      expected.verticesZ,
+    ]);
   });
 });

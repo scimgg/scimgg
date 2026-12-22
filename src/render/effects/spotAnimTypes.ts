@@ -44,7 +44,8 @@ export interface SpotAnimStyle {
   /**
    * Leave the instance's draws out of a frame whose view, set with `SpotAnimRenderer.setViewRejection`,
    * provably excludes its baked bounds. The instance itself stays live: its timeline, frame sounds
-   * and render center are unchanged. Not applied to skeletal spotanims, whose poses outgrow the bake.
+   * and render center are unchanged. Not applied to skeletal spotanims or ones Animation
+   * Smoothing tweens, whose poses outgrow the bake.
    */
   cullOutsideView?: boolean;
   /**
@@ -70,4 +71,9 @@ export interface SpotAnimSpawnRequest {
   heightOffsetMode?: 'sequence' | 'actor';
   /** A projectile in flight (`ProjectileFlight`), which Entity Hider's Hide projectiles leaves undrawn. */
   projectile?: boolean;
+  /**
+   * A graphic an actor is itself playing, which Animation Smoothing tweens, unlike a projectile or a
+   * graphic on a tile. `heightOffsetMode` does not say this: projectiles use `actor` too.
+   */
+  onActor?: boolean;
 }

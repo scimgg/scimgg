@@ -253,6 +253,7 @@ export class ColosseumSceneCompositor extends SceneCompositor {
             startCycle,
             transformSource: { kind: 'dynamic', resolve: this.heldOrbTransform(orb) },
             heightOffsetMode: 'actor',
+            onActor: true,
             fallbackDurationCycles: 0,
           },
         };

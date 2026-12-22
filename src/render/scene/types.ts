@@ -57,6 +57,8 @@ export interface SceneOptions {
   saturation: number;
   encounterDebugFlags: Record<string, boolean | number>;
   tileIndicatorConfig?: TileIndicatorConfig;
+  /** The Animation Smoothing plugin is on; see `core/animationSmoothing.ts`. */
+  animationSmoothing?: boolean;
   /** The Entity Hider plugin's options; absent or `null` while it is off. */
   entityHider?: EntityHiderOptions | null;
   /** The TzHaar HP Tracker plugin's options; absent or `null` while it is off. */

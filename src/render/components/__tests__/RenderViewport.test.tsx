@@ -545,6 +545,50 @@ describe.each([
     expect(build).toHaveBeenCalledTimes(2);
     expect(build.mock.lastCall?.[0].replayPaused).toBe(true);
   });
+
+  it.each([
+    { label: 'a paused fight', replaying: false },
+    { label: 'a stopped replay', replaying: true },
+  ])('hands Animation Smoothing to the next frame of $label, in the same scene', ({ replaying }) => {
+    const renderer = createRenderer();
+    const build = vi.fn((_context: RenderContext) => createQueue());
+    const sceneBuilder = createSceneBuilder(build);
+    const loadTerrain = vi.spyOn(sceneBuilder, 'loadTerrain');
+    const state = makeSimulationState();
+    const store = new ReplayFrameStore();
+    if (replaying) {
+      store.setHistory([{ state, events: [] }]);
+      store.set(0, undefined);
+    }
+    const tree = (animationSmoothing?: boolean) => (
+      <ReplayFrameProvider store={store}>
+        <ViewportComponent
+          simulationState={state}
+          onTileClick={vi.fn()}
+          showCoordinates={false}
+          renderer={renderer}
+          sceneBuilder={sceneBuilder}
+          replayIsReplaying={replaying}
+          replayPaused
+          animationSmoothing={animationSmoothing}
+        />
+      </ReplayFrameProvider>
+    );
+    const view = render(tree());
+    frameAt(1100);
+    expect(build.mock.lastCall?.[0]).toMatchObject({ replayPaused: true, options: { animationSmoothing: false } });
+    const loads = loadTerrain.mock.calls.length;
+
+    for (const [index, on] of [true, false].entries()) {
+      view.rerender(tree(on));
+      frameAt(1200 + index * 100);
+      expect(build).toHaveBeenCalledTimes(index + 2);
+      expect(build.mock.lastCall?.[0].options.animationSmoothing).toBe(on);
+    }
+    expect(renderer.render).toHaveBeenCalledTimes(3);
+    expect(renderer.init).toHaveBeenCalledOnce();
+    expect(loadTerrain).toHaveBeenCalledTimes(loads);
+  });
 });
 
 describe('RenderViewport displayed tick clock', () => {

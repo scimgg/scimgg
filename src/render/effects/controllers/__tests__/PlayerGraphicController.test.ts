@@ -82,6 +82,7 @@ describe('PlayerGraphicController', () => {
     expect(pending).toEqual([]);
     expect(replacement.map((mesh) => mesh.id)).toEqual(['101-0']);
     expect([...renderer['activeInstances'].keys()]).toEqual(['player-graphic-active']);
+    expect(renderer['activeInstances'].get('player-graphic-active')?.onActor).toBe(true);
   });
 
   it("starts a descriptor's graphic its delay cycles after the tick", () => {

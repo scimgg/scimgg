@@ -1,4 +1,5 @@
 import { type LocMeshData, PositiveModelHeight } from '../../rs/config/loctype/LocModelLoader';
+import type { FrameTween } from '../../rs/model/seq/tweenSeqFrame';
 import type { NpcMesh3DCommand } from '../core/commands';
 import type { MeshBounds } from '../core/meshSource';
 import { splitTriangleSoupByAlpha } from '../core/splitMeshByAlpha';
@@ -152,7 +153,7 @@ export function locFrameGeometryBounds(geometry: LocFrameGeometry): MeshBounds |
 
 export interface LocFramePlacement {
   readonly modelMatrix: Float32Array;
-  readonly zIndex: number;
+  readonly zIndex?: number;
   readonly depthBias?: number;
 }
 
@@ -167,4 +168,33 @@ export function placeLocFrameGeometry(geometry: LocFrameGeometry, placement: Loc
       ...depthBiasFields,
     })),
   );
+}
+
+/**
+ * The tweened frames of one baked geometry, shared by its placements as the baked ones are. Each is
+ * baked when it is first drawn: every client cycle of a sequence up front would be several times the frames.
+ */
+export class LocFrameTweens {
+  private readonly geometry = new Map<string, LocFrameGeometry>();
+
+  /** `bake` is what the baked frames were baked with, and `pose` the loader's tween between them. */
+  constructor(
+    private readonly bake: Omit<BakeLocFrameGeometryInput, 'frames'>,
+    private readonly pose: (frameIndex: number, tween: FrameTween) => LocMeshData,
+  ) {}
+
+  /** Frame `frameIndex` under `tween`, placed as `baked`, its commands, are. */
+  place(baked: readonly NpcMesh3DCommand[], frameIndex: number, tween: FrameTween): readonly NpcMesh3DCommand[] {
+    const key = `${this.bake.locKey}-tween-${frameIndex}-${tween.interval}`;
+    let geometry = this.geometry.get(key);
+    if (!geometry) {
+      geometry = bakeLocFrameGeometry({ ...this.bake, locKey: key, frames: [this.pose(frameIndex, tween)] });
+      this.geometry.set(key, geometry);
+    }
+    return baked[0] ? placeLocFrameGeometry(geometry, baked[0])[0] : baked;
+  }
+
+  clear(): void {
+    this.geometry.clear();
+  }
 }

@@ -10,6 +10,10 @@ import { SeqSoundEffect, SeqType } from '../../../rs/config/seqtype/SeqType';
 import { ModelData } from '../../../rs/model/ModelData';
 import { IndexModelLoader } from '../../../rs/model/ModelLoader';
 import { modelDataToMesh, type NpcMeshData, type NpcModelData, NpcModelLoader } from '../../../rs/model/NpcModelLoader';
+import { SeqBase } from '../../../rs/model/seq/SeqBase';
+import { SeqFrame } from '../../../rs/model/seq/SeqFrame';
+import { SeqTransformType } from '../../../rs/model/seq/SeqTransformType';
+import { type FrameTween, loadTweenedFrame } from '../../../rs/model/seq/tweenSeqFrame';
 import { readCacheZipFiles } from '../../../test/helpers/cacheZipFiles';
 import {
   findProjectCacheZip,
@@ -3041,5 +3045,51 @@ describe('NpcInstanceManager hidden and transforming NPCs', () => {
     manager.syncInstances([npc], 1);
     manager.syncInstances([{ ...npc, npcTypeId: 9001 }], 1);
     expect(manager['instanceRegistry'].get('mob')?.npcTypeId).toBe(9001);
+  });
+});
+
+describe('NpcInstanceManager animation smoothing', () => {
+  it('poses standing, dying and later NPCs part of the way to their next frame, and a toggle with no time passing', () => {
+    const base = new SeqBase(1, 1, [SeqTransformType.TRANSLATE], [true], new Uint16Array([0]), [[0]]);
+    const slide = (x: number) => new SeqFrame(1, base, 1, [0], [x], [0], [0], [-1], false);
+    const frames: Record<number, SeqFrame> = { 0: slide(0), 1: slide(40), 100: slide(0), 101: slide(400) };
+    const model = new ModelData();
+    model.verticesCount = model.usedVertexCount = 1;
+    model.verticesX = new Int32Array(1);
+    model.verticesY = new Int32Array(1);
+    model.verticesZ = new Int32Array(1);
+    model.vertexLabels = [new Int32Array([0])];
+    const manager = new NpcInstanceManager();
+    manager['animSystem'] = {
+      loadFrame: (id: number, tween?: FrameTween) => loadTweenedFrame((frameId) => frames[frameId], id, tween),
+    } as unknown as AnimationSystem;
+    const entry = makeTypeRegistryEntry(9100, 1, 32);
+    manager['typeRegistry'].set(9100, {
+      ...entry,
+      modelData: { ...entry.modelData, mergedModel: model },
+      animationSet: { idle: presentationClip('idle', 0, [4, 4]), death: presentationClip('death', 100, [4, 4]) },
+      restVerticesX: new Int32Array(1),
+      restVerticesY: new Int32Array(1),
+      restVerticesZ: new Int32Array(1),
+    });
+    const mob = (id: string, alive = true) => ({
+      ...makeSnapshot({ id, npcTypeId: 9100, position: [12, 14], size: 1 }),
+      alive,
+    });
+    const x = (id: string) =>
+      (manager['instanceRegistry'].get(id) ?? manager['dyingInstances'].get(id)?.instance)?.posedVerticesX?.[0];
+
+    manager.syncInstances([mob('standing'), mob('dying')], 1);
+    manager.syncInstances([mob('standing'), mob('dying', false)], 1);
+    manager.updateAnimations(CLIENT_TICK_MS, 1, []);
+    expect([x('standing'), x('dying')]).toEqual([0, 0]);
+
+    manager.setAnimationSmoothing(true);
+    manager.updateAnimations(0, 1, []);
+    expect([x('standing'), x('dying')]).toEqual([10, 100]);
+
+    manager.syncInstances([mob('standing'), mob('late')], 1);
+    manager.updateAnimations(CLIENT_TICK_MS, 1, []);
+    expect([x('standing'), x('late')]).toEqual([20, 10]);
   });
 });

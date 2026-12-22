@@ -1131,6 +1131,8 @@ describe('EncounterCuePlayer', () => {
 
       const instance = [...renderer['activeInstances'].values()][0];
       expect(instance?.heightOffsetMode).toBe('actor');
+      // On an actor whichever way it follows it; a raised tile graphic shares the height mode only.
+      expect(instance?.onActor).toBe((overrides.target ?? LANDING_TILE).kind !== 'tile');
       expect(instance?.style).toBe(style);
       expect(mesh?.depthBias).toBe(style?.depthBias);
       // The cue height alone: neither the +5 sequence offset nor the sunken disc.
@@ -1152,6 +1154,7 @@ describe('EncounterCuePlayer', () => {
 
       const instance = [...renderer['activeInstances'].values()][0];
       expect(instance?.projectile).toBe(true);
+      expect(instance?.onActor).toBe(false);
       expect(instance?.heightOffsetMode).toBe('actor');
       expect(instance?.style?.ground).toBeUndefined();
       expect(mesh?.depthBias).toBeUndefined();

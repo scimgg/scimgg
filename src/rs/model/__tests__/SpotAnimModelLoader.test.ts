@@ -621,6 +621,31 @@ describe('SpotAnimModelLoader frame consumer', () => {
   });
 });
 
+it('poses a tweened spotanim frame with every other step of its baked frame', () => {
+  const { loader, model } = posedSpotAnimLoader(TEST_SPOTANIM_ID, [{ down: 0 }, { down: 40, translucent: [1] }]);
+  model.faceTextures = new Int16Array([12, -1]);
+  Object.assign(loader.loadSpotAnimType(TEST_SPOTANIM_ID) ?? expect.fail('Expected a type'), {
+    recolorFrom: [1100],
+    recolorTo: [2200],
+    retextureFrom: [12],
+    retextureTo: [13],
+    widthScale: 64,
+    heightScale: 256,
+    orientation: 90,
+    ambient: 10,
+    contrast: 20,
+  });
+  const loaded = expectLoaded(loader.loadAnimatedSpotAnim(TEST_SPOTANIM_ID));
+  const [baked, next] = loaded.frames;
+  const tween = (interval: number) =>
+    expectLoaded(loaded.tween?.(0, { nextFrameId: 1, interval, intervalCount: 4 }) ?? null);
+
+  // No cycles in is the baked frame; all of them in is the next frame's pose, still with its own alphas.
+  expect(tween(0)).toEqual(baked);
+  expect(tween(4).positions).toEqual(next.positions);
+  expect(tween(4).alphas).toEqual(baked.alphas);
+});
+
 describe('SpotAnimModelLoader skeletal posing', () => {
   const SKELETAL_SEQ_ID = 997;
 

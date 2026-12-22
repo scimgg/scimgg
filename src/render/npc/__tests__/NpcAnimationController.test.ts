@@ -918,3 +918,90 @@ describe("NpcAnimationController idle 'loopFrameStep' mode", () => {
     expect(sampleFrameIndices({ idle }, 7)).toEqual([0, 1, 2, 3, 0, 1, 2, 3]);
   });
 });
+
+describe('NpcAnimationController animation smoothing', () => {
+  const smooth = (overrides: Partial<NpcAnimationUpdateInput> = {}) =>
+    makeInput({ animationSmoothing: true, ...overrides });
+  const still = smooth({ deltaMs: 0 });
+
+  /** Records every committed pose: a frame id, `frame>next interval/count` for a tween, `a+b` for a layered pair. */
+  function recording(animationSet: NpcAnimationSet) {
+    const poses: string[] = [];
+    const modelAdapter: NpcAnimModelAdapter = {
+      ...createMockAdapter(),
+      applyFrame: (frameId, tween) =>
+        poses.push(tween ? `${frameId}>${tween.nextFrameId} ${tween.interval}/${tween.intervalCount}` : `${frameId}`),
+      applyFrameInterleaved: (primary, secondary) => poses.push(`${primary}+${secondary}`),
+    };
+    return { controller: new NpcAnimationController({ animationSet, modelAdapter }), poses };
+  }
+
+  it('advances the tween each client cycle, holds the last frame of a loop, and skips a cycle already posed', () => {
+    const { controller, poses } = recording({ idle: createFrameClip('idle', [10, 11, 12], [2, 3, 2]) });
+    // Two display frames per client cycle.
+    for (let half = 0; half < 18; half++) controller.update(smooth({ deltaMs: CLIENT_TICK_MS / 2 }));
+    expect(poses).toEqual(['10', '10>11 1/2', '11', '11>12 1/3', '11>12 2/3', '12', '10', '10>11 1/2', '11']);
+  });
+
+  it('tells apart two showings of one frame that lead to different frames', () => {
+    const { controller, poses } = recording({ idle: createFrameClip('idle', [10, 11, 10, 12], [2, 2, 2, 2]) });
+    controller.update(smooth());
+    controller.update(smooth({ deltaMs: 4 * CLIENT_TICK_MS }));
+    expect(poses).toEqual(['10>11 1/2', '10>12 1/2']);
+  });
+
+  it('tells apart two sequences played by clips of one name', () => {
+    const { controller, poses } = recording({ idle: createFrameClip('idle', [10], [1]) });
+    // Zulrah's opening rise and its later emerge are both its `spawn`.
+    for (const [seqId, length] of [
+      [5071, 5],
+      [5073, 3],
+    ] as const) {
+      const spec = npcPrimarySpec({ ...createFrameClip('spawn', [20, 21], [length, length]), seqId });
+      controller.restorePrimaryAt({ ...spec, elapsedTicks: 1, delayClientTicks: 0, remainderMs: 0 });
+      controller.update(still);
+    }
+    expect(poses).toEqual(['20>21 1/5', '20>21 1/3']);
+  });
+
+  it('tweens an attack shown alone, but neither frame of one layered over the walk by its masks', () => {
+    const attack = createFrameClip('attack', [20, 21], [3, 3]);
+    attack.seqType.masks = [1];
+    const walk = createFrameClip('walk', [30, 31], [3, 3]);
+    const { controller, poses } = recording({ idle: createFrameClip('idle', [10], [1]), walk, attack });
+    controller.triggerAttack();
+    controller.update(still);
+    controller.update(smooth());
+    controller.update(smooth({ movement: { isMoving: true } }));
+    controller.update(smooth({ movement: { isMoving: true } }));
+    expect(poses).toEqual(['20', '20>21 1/3', '20+30', '21+30']);
+  });
+
+  it('shows a toggle with no time passing', () => {
+    const { controller, poses } = recording({ idle: createFrameClip('idle', [10, 11], [4, 4]) });
+    controller.update(makeInput());
+    controller.update(still);
+    controller.update(makeInput({ deltaMs: 0 }));
+    expect(poses).toEqual(['10', '10>11 1/4', '10']);
+  });
+
+  it('shows the same tween after a seek as playback does at that cycle, for the attack and the base under it', () => {
+    const attack = createFrameClip('attack', [20, 21, 22], [5, 7, 4]);
+    const animationSet = { idle: createFrameClip('idle', [10, 11, 12], [6, 5, 3]), attack };
+    const live = recording(animationSet);
+    const timeline = new ReplayPrimaryIndex<PrimarySpec<AnimClipRef>, AnimClipRef>([
+      { frameIndex: 0, tick: 0, value: npcPrimarySpec(attack) },
+    ]);
+    live.controller.triggerAttack();
+    live.controller.update(still);
+    for (let cycle = 0; cycle <= 40; cycle++) {
+      if (cycle > 0) live.controller.update(smooth());
+      const sought = recording(animationSet);
+      const { primary } = timeline.sample({ cycle: cycle + 0.5, throughFrameIndex: 0 }, animationSet, (spec) => spec);
+      sought.controller.restorePrimaryAt(primary);
+      sought.controller.restoreBaseAt(cycle + 0.5, false);
+      sought.controller.update(still);
+      expect(sought.poses.at(-1)).toBe(live.poses.at(-1));
+    }
+  });
+});

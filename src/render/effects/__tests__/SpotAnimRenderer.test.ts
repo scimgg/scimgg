@@ -36,7 +36,7 @@ import {
   withResidentOpaqueParts,
 } from '../spotAnimMeshParts';
 import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS, sunkenFloorDiscDepth } from '../spotAnimRenderPolicy';
-import type { SpotAnimSpawnRequest, SpotAnimStyle, SpotAnimTransform } from '../spotAnimTypes';
+import type { SpotAnimSpawnRequest, SpotAnimStyle, SpotAnimTransform, TransformSource } from '../spotAnimTypes';
 
 const TRANSPARENT_SPOTANIM_ID = 9001;
 const OPAQUE_SPOTANIM_ID = 9002;
@@ -2810,5 +2810,133 @@ describe('ground graphics', () => {
     expect(cleared?.modelMatrix[14]).toBe(1 + 7 / 128);
     expect(sequenceWins?.modelMatrix[14]).toBe(1 + 5 / 128);
     expect(raised?.modelMatrix[14]).toBe(1 + 5 / 128);
+  });
+});
+
+describe('SpotAnimRenderer animation smoothing', () => {
+  const ID = 9030;
+  /** Frames of 1, 2, 3 and 4 cycles: they start at cycles 0, 1, 3 and 6, and the sequence ends at 10. */
+  const FRAMES = [{ down: 0 }, { down: 10 }, { down: 40, translucent: [1] }, { down: 100 }] as const;
+
+  function fixture() {
+    const posed = posedSpotAnimLoader(ID, FRAMES);
+    const renderer = new SpotAnimRenderer();
+    renderer.loadById(posed.loader, ID);
+    renderer.setAnimationSmoothing(true);
+    return { ...posed, renderer };
+  }
+
+  function play(renderer: SpotAnimRenderer, request: Partial<SpotAnimSpawnRequest> = {}): void {
+    renderer.upsert({
+      instanceId: 'graphic',
+      spotAnimId: ID,
+      transform: { kind: 'static', value: { position: [0, 0, 0] } },
+      lifecycle: { kind: 'oneShot', startTick: 0 },
+      onActor: true,
+      ...request,
+    });
+  }
+
+  function draw(renderer: SpotAnimRenderer, cycle: number): Mesh3DCommand[] {
+    renderer.tick(Math.floor(cycle / 30), cycle / 30);
+    const queue = createQueue();
+    renderer.render(queue);
+    return queue.commands.filter((command): command is Mesh3DCommand => command.kind === 'mesh3d');
+  }
+
+  /** How far down the drawn frame moved the model: face 0 is level, at the frame's own depth. */
+  function depth(renderer: SpotAnimRenderer, cycle: number): number | undefined {
+    renderer.tick(Math.floor(cycle / 30), cycle / 30);
+    const queue = createQueue();
+    renderEmbedded(renderer, queue);
+    return queue.commands.find(isNpcMeshCommand)?.positions[1];
+  }
+
+  // Mid-cycle: within a client cycle the pose holds.
+  const CYCLES = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5];
+
+  it('steps an actor graphic toward its next frame each client cycle, and holds the last frame', () => {
+    const { renderer } = fixture();
+    play(renderer);
+    expect(CYCLES.map((cycle) => depth(renderer, cycle))).toEqual([0, 10, 25, 40, 60, 80, 100, 100, 100, 100]);
+  });
+
+  it.each<[string, Partial<SpotAnimSpawnRequest>, { smoothing?: boolean; seqId?: number }]>([
+    ['a projectile', { projectile: true, onActor: undefined, heightOffsetMode: 'actor' }, {}],
+    ['a graphic on a tile', { onActor: false }, {}],
+    ['a sequence that is not interpolatable (ELEMENTAL_WHEEL_SPIN)', {}, { seqId: 1051 }],
+    ['every graphic while off', {}, { smoothing: false }],
+  ])('leaves %s on its baked frames', (_name, request, { smoothing = true, seqId = 1 }) => {
+    const { renderer, sequence } = fixture();
+    Object.assign(sequence, { id: seqId });
+    renderer.setAnimationSmoothing(smoothing);
+    play(renderer, request);
+    expect(CYCLES.map((cycle) => depth(renderer, cycle))).toEqual([0, 10, 10, 40, 40, 40, 100, 100, 100, 100]);
+  });
+
+  it('draws a tween as an ordinary mesh rewritten in place, with the state of the baked frame', () => {
+    perfFlags.skipTransparentSort = true;
+    const { renderer } = fixture();
+    renderer.setBatchableSpotAnimFamilies([[ID]]);
+    play(renderer, { style: { zIndex: 7, depthBias: 0.25, drawOverActor: true } });
+    // Read before the next draw reuses the pooled commands.
+    const drawn = (cycle: number) =>
+      draw(renderer, cycle).map((command) => ({
+        meshId: command.meshId,
+        rewritten: isNpcMeshCommand(command) && command.animated === true,
+        batched: command.instanceAtlas !== undefined,
+        state: [
+          command.depth,
+          command.blend,
+          command.cullFace,
+          command.zIndex,
+          command.depthBias,
+          command.drawOverActor,
+          Array.from(command.modelMatrix),
+        ],
+      }));
+    const baked = drawn(3.5);
+    expect(baked.map(({ batched }) => batched)).toEqual([true, true]);
+    // One id per bucket however many cycles are drawn, so the backend keeps one set of buffers.
+    const expected = ['opaque', 'transparent'].map((bucket, index) => ({
+      meshId: `spotanim-${ID}-tween-${bucket}`,
+      rewritten: true,
+      batched: false,
+      state: baked[index]?.state,
+    }));
+    expect(drawn(4.5)).toEqual(expected);
+    expect(drawn(5.5)).toEqual(expected);
+  });
+
+  it('poses once per client cycle, and again after a rebake or from a replacement loader', () => {
+    const { renderer, loader, model } = fixture();
+    const pose = vi.spyOn(ModelData, 'copyFrom');
+    // Re-requested every display frame, as the scene does.
+    const at = (cycle: number) => {
+      play(renderer);
+      return depth(renderer, cycle);
+    };
+    expect([at(4.2), at(4.8)]).toEqual([60, 60]);
+    expect(pose).toHaveBeenCalledTimes(1);
+
+    model.verticesY = model.verticesY.map((y) => y + 1000);
+    loader.clearCache();
+    expect(at(4.8)).toBe(1060);
+
+    renderer.bindLoader(posedSpotAnimLoader(ID, [{ down: 0 }, { down: 10 }, { down: 70 }, { down: 100 }]).loader);
+    expect(at(4.8)).toBe(80);
+  });
+
+  it('never rejects a tweened graphic by the bounds of its baked frames', () => {
+    const { renderer } = fixture();
+    const style: SpotAnimStyle = { cullOutsideView: true };
+    const transform: TransformSource = { kind: 'static', value: { position: [10, 0, 0] } };
+    play(renderer, { style, transform });
+    const identity = () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    renderer.setViewRejection({ viewMatrix: identity, projectionMatrix: identity });
+
+    expect(draw(renderer, 4.5)).toHaveLength(2);
+    play(renderer, { style, transform, onActor: false });
+    expect(draw(renderer, 4.5)).toEqual([]);
   });
 });
