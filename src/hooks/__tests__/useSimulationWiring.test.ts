@@ -21,6 +21,7 @@ import { type InfernoSnapshot, isSolHereditSnapshot } from '../../core/encounter
 import type { EncounterContext, EncounterInput, EquipmentClickSlot } from '../../core/encounters/types';
 import { isEncounterVisualEvent } from '../../core/events/encounterVisual';
 import { ReplayRecorder } from '../../core/ReplayRecorder';
+import { frameIndexAtMs, frameStartMs } from '../../core/replayTimeline';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import type { WorldState } from '../../core/WorldState';
 import { colosseumDefaultModifiers } from '../../encounters/colosseum/modifiers/defaults';
@@ -1390,12 +1391,12 @@ describe('useSimulationWiring focus suspension', () => {
       'protectionPrayer',
     ]);
 
-    // The next tick is a full interval after the late one actually ran, not on the old grid.
+    // The next tick makes the 12 ms up: it is due one interval after the late one was, not after it ran.
     nowMs = 700;
     act(() => result.current.handleRunToggle());
-    advanceFrame(1200);
+    advanceFrame(1199);
     expect(engine.getState().currentTick).toBe(1);
-    advanceFrame(1212);
+    advanceFrame(1200);
     expect(engine.getState().currentTick).toBe(2);
     expect(result.current.replay.exportReplayData().frames[2]?.actions.map((action) => action.type)).toEqual([
       'runToggle',
@@ -2437,6 +2438,53 @@ describe('useSimulationWiring late ticks', () => {
     expect(recorded[3]?.timing).toBeUndefined();
   });
 
+  // Rates at which 600 ms is not a whole number of frames, so every tick waits for one.
+  it.each([59, 144])('averages 600 ms a tick at %i Hz, and records and replays each at its real length', (hz) => {
+    const { result, engine } = renderWithYama();
+    const ticks = 20;
+    const frameMs = 1000 / hz;
+    const ranAtMs: number[] = [];
+    for (let frame = 1; frame * frameMs < ticks * 600 + frameMs; frame++) {
+      const before = engine.getState().currentTick;
+      advanceFrame(frame * frameMs);
+      if (engine.getState().currentTick > before) ranAtMs.push(nowMs);
+    }
+
+    expect(ranAtMs).toHaveLength(ticks);
+    // Never early, and never more than the frame it waited for behind the 600 ms schedule.
+    for (const [index, atMs] of ranAtMs.entries()) {
+      const lateMs = atMs - (index + 1) * 600;
+      expect(lateMs).toBeGreaterThanOrEqual(0);
+      expect(lateMs).toBeLessThan(frameMs);
+    }
+    const frames = recording(result).frames;
+    const lengths = frames.slice(1).map((frame, index) => (frame.startMs ?? 0) - (frames[index]?.startMs ?? 0));
+    expect(Math.min(...lengths)).toBeLessThan(600);
+    expect(Math.max(...lengths)).toBeGreaterThan(600);
+    for (const [index, atMs] of ranAtMs.entries()) {
+      expect(frames[index + 1]?.startMs).toBeCloseTo(atMs);
+      expect(frameIndexAtMs(frames, frameStartMs(frames, index + 1))).toBe(index + 1);
+      expect(frameIndexAtMs(frames, frameStartMs(frames, index + 1) - 0.01)).toBe(index);
+    }
+    expect(frames.some((frame) => frame.timing)).toBe(false);
+  });
+
+  it.each([
+    { lateMs: 50, nextMs: 1200 },
+    { lateMs: 51, nextMs: 1251 },
+  ])('after a tick $lateMs ms late, runs the next one at $nextMs ms', ({ lateMs, nextMs }) => {
+    const { engine } = renderWithYama();
+    advanceFrame(600 + lateMs);
+    expect(engine.getState().currentTick).toBe(1);
+    // The Prayer Flick bar ends where the tick does.
+    const flickWindow = prayerFlickTimeline.getSnapshot().window;
+    expect(flickWindow).toMatchObject({ tick: 1, startTime: 600 + lateMs, durationMs: nextMs - 600 - lateMs });
+    advanceFrame(nextMs - 1);
+    expect(engine.getState().currentTick).toBe(1);
+    advanceFrame(nextMs);
+    expect(engine.getState().currentTick).toBe(2);
+  });
+
   it.each([
     0, 20,
   ])('leaves an input arriving exactly when a late tick runs to the next tick with %i ms lag', (inputLagMs) => {
@@ -2512,7 +2560,7 @@ describe('useSimulationWiring late ticks', () => {
     ]);
   });
 
-  /** Each tick's frame lasts its interval plus the lateness recorded for the tick after it. */
+  /** For ticks on time or over the catch-up limit: each frame lasts its interval plus the next tick's recorded lateness. */
   function expectTimelineAgreesWithLateness(result: { current: ReturnType<typeof useSimulationWiring> }) {
     const frames = recording(result).frames;
     for (let index = 2; index < frames.length; index++) {

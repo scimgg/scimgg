@@ -27,9 +27,9 @@ export interface PrayerFlickClick {
 
 /**
  * The tick the bars are measured against: the tick that is running, the
- * wall-clock time it actually ran at, and how long a tick lasts at the current
- * speed (600ms / speedMultiplier). Published by the real-time tick loop, which
- * owns that clock.
+ * wall-clock time it actually ran at, and how long until the next one is due
+ * (600ms / speedMultiplier, less any small lateness this tick makes up).
+ * Published by the real-time tick loop, which owns that clock.
  *
  * Ticks are not evenly spaced: one that ran late was a longer tick, and a speed
  * change alters the length mid-history. So the ticks behind the running one are

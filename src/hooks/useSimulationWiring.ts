@@ -225,6 +225,18 @@ const NO_PRAYER_BITS: PrayerBits = {};
 const NO_SENT_STAMP = (): void => {};
 
 /**
+ * The most lateness the next tick makes up. A tick waits for an animation frame, so nearly every one
+ * runs a few milliseconds late; carrying that forward would slow the whole fight (about 610 ms a tick
+ * at 60 Hz). A longer stall is not made up: the tick after it keeps its full interval to react in.
+ */
+const MAX_TICK_CATCH_UP_MS = 50;
+
+/** When the tick after one that was due at `scheduledMs` and ran at `ranAtMs` is due. */
+function nextTickBoundaryMs(scheduledMs: number, ranAtMs: number, intervalMs: number): number {
+  return (ranAtMs - scheduledMs <= MAX_TICK_CATCH_UP_MS ? scheduledMs : ranAtMs) + intervalMs;
+}
+
+/**
  * The running tick loop's schedule, on the active clock. Shared with the reset and engine-swap
  * paths, which restart it for the new recording.
  */
@@ -1781,10 +1793,12 @@ export function useSimulationWiring({
    *
    * - The first animation frame at or after the scheduled boundary runs the tick, then and there.
    *   A frame that arrives late makes the tick late, and the tick before it longer, the way a
-   *   lagging server's tick is; nothing is shortened to make up for it.
+   *   lagging server's tick is.
    * - The tick takes every input that arrived strictly before it actually ran, including those
    *   from the late stretch.
-   * - The next boundary is one full interval after the tick actually ran.
+   * - The next boundary is one interval after this tick was due, so waiting for a frame shortens the
+   *   next tick instead of slowing the fight. After a stall longer than {@link MAX_TICK_CATCH_UP_MS}
+   *   it is one full interval after the tick actually ran.
    * - Time the tick is not running is excluded from it: suspended time by the clock, and time the
    *   engine cannot advance (a tutorial hold) or the loop is stopped (a manual pause, a covering
    *   modal, a 3D view that cannot draw, the start-of-fight countdown, a speed change, replay
@@ -1792,8 +1806,8 @@ export function useSimulationWiring({
    *   Each freeze starts when the pause does: a tick or its subscribers stopping the engine
    *   freeze at that tick's run time, {@link setTutorialPaused} at its call, the loop stopping in
    *   its cleanup. Only a pause set straight on the engine waits for the next frame to find it.
-   *   The recorder freezes and resumes with it, so every tick's frame lasts its interval plus
-   *   exactly the lateness recorded for the next one, and no paused time reaches the replay.
+   *   The recorder freezes and resumes with it, so every tick's frame lasts exactly as long
+   *   as the tick ran, short or long, and no paused time reaches the replay.
    * - A new recording normally starts a full tick from then. A genuine countdown release
    *   instead runs tick 1 in that release turn for a fresh fight. A restored boundary opens a
    *   full input interval at GO, without spending the next simulation tick before the player acts.
@@ -1908,7 +1922,7 @@ export function useSimulationWiring({
         if (ranAtMs >= schedule.boundaryMs) {
           const scheduledMs = schedule.countdownKey !== null ? ranAtMs : schedule.boundaryMs;
           tickTimingRef.current.recordTick();
-          schedule.boundaryMs = ranAtMs + tickIntervalMs;
+          schedule.boundaryMs = nextTickBoundaryMs(scheduledMs, ranAtMs, tickIntervalMs);
           // Published before the tick's inputs are applied and its subscribers run, so an input
           // they dispatch is measured against the tick that has just started.
           nextTickBoundaryRef.current = schedule.boundaryMs;
@@ -1946,7 +1960,7 @@ export function useSimulationWiring({
           // The tick window the Prayer Flick bars are measured against. This
           // loop owns that clock, so it is published from here rather than
           // reconstructed from a tick number after the fact.
-          prayerFlickTimeline.recordTickWindow(newState.currentTick, ranAtMs, tickIntervalMs);
+          prayerFlickTimeline.recordTickWindow(newState.currentTick, ranAtMs, schedule.boundaryMs - ranAtMs);
           replay.recordFrameTiming({
             lateByMs: ranAtMs - scheduledMs,
             ...(rafGapMs === undefined ? {} : { rafGapMs }),
