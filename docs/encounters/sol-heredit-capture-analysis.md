@@ -785,8 +785,8 @@ capture tests that.
 - **Sand/selection/modifiers:** earliest pool persists ≥1,853 ticks
   (L:3982..5835). L's enrage singles (L:5756..5822) stay on the three-tick
   grid; two enrage placement attempts fit L's skips better (6/26 empty slots;
-  one attempt predicts 11.8, P(≤6) = 0.014; two predict 5.6), but are not
-  modeled. L:5628→5650 rules out a three-regular special minimum;
+  one attempt predicts 11.8, P(≤6) = 0.014; two predict 5.6); §15 replaces
+  both with one roll over the arena's tiles. L:5628→5650 rules out a three-regular special minimum;
   the selection model is now §14's.
   Solarflare route/timing matches,
   including post-death hit L:5838 and D+11 removal L:5844.
@@ -847,8 +847,47 @@ alternation. K/M/N/L: 10 of 38, about a 0.5% result under an even split, unexpla
 alternate within a style in 1,239 of 1,240 cases.
 
 **Leads, not modeled.** Beam warnings come 21 ticks after a fire 14 times, below the modeled
-minimum of 22. Enrage sand singles follow the last transition batch by 5–13 ticks (101 runs), outside the
-modeled 6–8 range in 43, though the later ones may be skipped slots.
+minimum of 22.
+
+## 15. Molten sand placement recount
+
+Sources: K/M/N/L's lightning, and the pools in 100 recorded Blert wave-12 fights (386 ordinary
+transition bursts, 88 enrage bursts). Blert is a third-party recorder, not a packet capture. No Blert
+pool lies outside the arena or on an older pool. Strikes center on the tile the player starts the
+emission tick on: 474 of 474 Blert bursts include it.
+
+**Candidates come from inside the arena (CAPTURE-FIT).** Each enrage slot after the first landed single
+tests one roll. The expected counts use each slot's player tile and burning pools:
+
+| Rule | Blert, 253 slots | L, 25 slots |
+| --- | --- | --- |
+| Observed | 196 | 19 |
+| One roll over the whole 9x9 | 171.8 (z +3.4) | 13.2 |
+| Two rolls over the whole 9x9 | 223.9 (z −5.7) | not computed |
+| One roll over the 9x9's arena tiles, not the player's own | 202.2 (z −1.0) | 17.3 |
+
+This replaces §13's two-attempt reading. No single is underfoot: 0 of 296 in Blert, where an even draw
+including the player's tile expects 5.3 (0.5% for none), and 0 of L's 20.
+
+Burst sizes agree, with six independent candidates, the first underfoot:
+
+| Tiles in the burst | 3 or fewer | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- |
+| Ordinary, observed | 2 | 23 | 103 | 258 |
+| Ordinary, arena tiles only | 3.6 | 26.7 | 113.8 | 241.8 |
+| Ordinary, whole 9x9 | 45.0 | 73.2 | 123.9 | 143.9 |
+| Enrage, observed | 0 | 16 | 28 | 44 |
+| Enrage, arena tiles only | 3.1 | 14.2 | 35.4 | 35.2 |
+
+Six distinct tiles instead fit the ordinary bursts worse (log-likelihood −302 against −281) and the
+enrage bursts about equally (−86 against −88), so a repeated candidate is lost.
+
+**The enrage burst rolls six (VERIFIED).** L:5749 and 44 of the 88 Blert enrage bursts have six tiles, so
+the Wiki's five is not a maximum.
+
+**First enrage single (MODEL).** Blert offsets from the burst: +5 18, +6 21, +7 29, +8 3, +9 7, +10 5,
++11 1, +13 1, none before death 3. A first slot uniform over +5..+7, then every three ticks until one
+lands, predicts 24, 23, 23, 4, 4, 4, 1, 0 and 4. M's +8 is then a first slot at +5 that yielded nothing.
 
 ## Appendix A. Identical geometry, different graphic ids
 

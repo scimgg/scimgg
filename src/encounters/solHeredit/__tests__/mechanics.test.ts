@@ -42,7 +42,7 @@ import {
   startSolGrapple,
 } from '../../../npcs/colosseum/grapple';
 import { solDefinition } from '../../../npcs/colosseum/sol';
-import { INITIAL_SOL_VARIANT_MEMORY, selectSolVariant } from '../../../npcs/colosseum/solAttacks';
+import { INITIAL_SOL_VARIANT_MEMORY, isInsideArena, selectSolVariant } from '../../../npcs/colosseum/solAttacks';
 import { createEncounterActorOps } from '../../../test/helpers/encounterActorOps';
 import { runEncounterNpcActions } from '../../../test/helpers/encounterNpcBand';
 import { createUnusedPlayerControlOps } from '../../../test/helpers/playerControlStubs';
@@ -548,15 +548,20 @@ describe('molten sand', () => {
     });
   });
 
-  it('keeps every pool inside the arena', () => {
-    const sand = new MoltenSand();
-    sand.strike([SOL_ARENA.minX, SOL_ARENA.minY], 6, 0, rolls(0.01, 0.01, 0.2, 0.2, 0.9, 0.9));
-    sand.advance(SAND_POOL_DELAY_TICKS);
-    for (const [x, y] of sand.getActivePools()) {
-      expect(x).toBeGreaterThanOrEqual(SOL_ARENA.minX);
-      expect(x).toBeLessThanOrEqual(SOL_ARENA.maxX);
-      expect(y).toBeGreaterThanOrEqual(SOL_ARENA.minY);
-      expect(y).toBeLessThanOrEqual(SOL_ARENA.maxY);
+  it('draws each enrage single evenly from the arena tiles around the player, losing none to the edge', () => {
+    const player: Coordinate = [SOL_ARENA.minX, SOL_ARENA.minY + 1];
+    // Beside the south-west corner the 9x9 keeps 5 columns and 6 rows, less the missing corner tile and the player's own.
+    const reachable = 5 * 6 - 2;
+    const struck = Array.from({ length: reachable }, (_, index) => {
+      const { tiles } = new MoltenSand().strike(player, 1, 0, () => index / reachable + 1e-9, false);
+      expect(tiles).toHaveLength(1);
+      return tiles[0];
+    });
+    expect(new Set(struck.map(String)).size).toBe(reachable);
+    expect(struck).not.toContainEqual(player);
+    for (const tile of struck) {
+      expect(isInsideArena(tile, SOL_ARENA)).toBe(true);
+      expect(Math.max(tile[0] - player[0], tile[1] - player[1])).toBeLessThanOrEqual(SAND_PLACEMENT_RADIUS);
     }
   });
 });

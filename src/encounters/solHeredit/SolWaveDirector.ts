@@ -56,7 +56,6 @@ import { solarflareDefinition } from '../colosseum/modifiers/solarflare';
 import { SolBeamRounds } from './beams';
 import type { SolHereditEncounterCommand } from './commands';
 import {
-  ENRAGE_SAND_BATCH_SIZE,
   ENRAGE_SAND_FIRST_SINGLE_DELAY_TICKS,
   ENRAGE_SAND_INTERVAL_TICKS,
   SAND_BATCH_SIZE,
@@ -490,16 +489,7 @@ export class SolWaveDirector {
     for (const entry of due) {
       switch (entry.kind) {
         case 'sand':
-          this.strikeSand(
-            ctx,
-            mechanics,
-            this.sand.strike(
-              ctx.playerPos,
-              isEnraged(this.phase) ? ENRAGE_SAND_BATCH_SIZE : SAND_BATCH_SIZE,
-              ctx.tick,
-              this.random,
-            ),
-          );
+          this.strikeSand(ctx, mechanics, this.sand.strike(ctx.playerPos, SAND_BATCH_SIZE, ctx.tick, this.random));
           break;
         case 'crystal':
           if (mechanics.solHereditBeams !== false) this.addCrystal(ctx);

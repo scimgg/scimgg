@@ -114,7 +114,8 @@ sample has.
 | Sand damage interval | every tick per Wiki | `moltenSand.ts` | No sustained tanking sample | WIKI-ONLY |
 | Pool lifetime | Until death in model; observed ≥1,853t without expiry | `moltenSand.ts` | L:3982..5835 earliest pool; all 47 survive to death and cleanup, agreeing with K/M/N | VERIFIED lower bound; longer natural expiry UNVERIFIED |
 | Enrage drip grid | 3t | E `ENRAGE_SAND_INTERVAL_TICKS` | Observed grid gaps (14) | VERIFIED |
-| First enrage single | random +6..8 model | E `ENRAGE_SAND_FIRST_SINGLE_DELAY_TICKS` | N +6, K +7, M +8, L +7 (L:5749→5756) (4); no evidence for a random law | MODEL; distribution UNVERIFIED |
+| Transition and enrage sand burst | six candidates, the first underfoot, the rest drawn from the arena's other tiles in the 9x9, as each enrage single is; covered or repeated tiles yield nothing | E `SAND_BATCH_SIZE`; `moltenSand.ts` `strike` | L:5749 and 44 of 88 Blert enrage bursts have six tiles; Blert enrage slots landed 196 of 253, 202.2 expected ([§15](./sol-heredit-capture-analysis.md#15-molten-sand-placement-recount)) | VERIFIED count; CAPTURE-FIT placement |
+| First enrage single | first slot uniform +5..7 after the burst, then the 3t grid | E `ENRAGE_SAND_FIRST_SINGLE_DELAY_TICKS` | N +6, K +7, M +8, L +7 (L:5749→5756); 85 Blert singles at +5..+13 ([§15](./sol-heredit-capture-analysis.md#15-molten-sand-placement-recount)) | MODEL |
 | Beam warning → charge | +3t; in an ordinary fight, warnings go out on Sol launches, including grapples | E `BEAM_PREPARATION_LEAD_TICKS` | 26 K/M/N warnings plus 57 L; grapple warning L:5478 | VERIFIED |
 | First crystal → charge | spawn+8 | `beams.ts` | First crystals (3) | VERIFIED |
 | Beam charge → fire | 4t ordinary / 3t enraged | E `BEAM_CHARGE_TICKS`, `BEAM_ENRAGE_CHARGE_TICKS` | Completed rounds (19/5) | VERIFIED |

@@ -785,7 +785,7 @@ describe('Sol regeneration', () => {
 });
 
 describe('enraged sand drip', () => {
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('starts 6-8 ticks after entering enrage, then every 3 (seed %i)', (seed) => {
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('starts 5-7 ticks after entering enrage, then every 3 (seed %i)', (seed) => {
     const { engine, world } = setup(seed);
     engine.setMechanicsConfig({ infiniteHealth: true, solHereditAttacks: false, solHereditBeams: false });
     const player = world.getPlayer();
@@ -803,10 +803,33 @@ describe('enraged sand drip', () => {
         .some((event) => event.graphics.some((cue) => cue.spotAnimId === COLOSSEUM_SPOTANIMS.sunfireLightning));
       if (struck) strikes.push(engine.getState().currentTick);
     }
-    // K +7, M +8, N +6 after the enrage burst (analysis section 3).
-    expect(strikes[0] - start).toBeGreaterThanOrEqual(6);
-    expect(strikes[0] - start).toBeLessThanOrEqual(8);
+    // Blert's first singles come from +5, as late as +7 before a slot must have been skipped (analysis section 15).
+    expect(strikes[0] - start).toBeGreaterThanOrEqual(5);
+    expect(strikes[0] - start).toBeLessThanOrEqual(7);
     for (const tick of strikes) expect((tick - strikes[0]) % ENRAGE_SAND_INTERVAL_TICKS).toBe(0);
+  });
+});
+
+describe('transition sand burst', () => {
+  it.each([
+    { name: '90%', previousHp: 1500, hp: 1350 },
+    { name: 'enrage', previousHp: 375, hp: 150 },
+  ])('strikes six tiles on open floor at the $name transition', ({ previousHp, hp }) => {
+    const { encounter, sol, world, context } = setup();
+    encounter.syncBossHp(previousHp, { world });
+    let roll = 0;
+    encounter['random'] = () => (roll++ % 10) / 10;
+    sol.state.scheduler.nextAttackTick = 10;
+    sol.vitals.hp = hp;
+    runEncounterNpcActions(encounter, { ...context, tick: 10 }, {});
+    const tickEvents = new TickEvents();
+    runEncounterNpcActions(encounter, { ...context, tick: 11, tickEvents }, {});
+    const struck = tickEvents
+      .flush()
+      .filter(isEncounterVisualEvent)
+      .flatMap((event) => event.graphics)
+      .filter((cue) => cue.spotAnimId === COLOSSEUM_SPOTANIMS.sunfireLightning);
+    expect(struck).toHaveLength(6);
   });
 });
 
@@ -1292,17 +1315,17 @@ describe('practice controls', () => {
       return { engine, advance, armedAt };
     }
 
-    it('starts the drip 6-8 ticks after the raw HP set, stops it on leaving and re-arms on re-entry', () => {
+    it('starts the drip 5-7 ticks after the raw HP set, stops it on leaving and re-arms on re-entry', () => {
       const { engine, advance, armedAt } = rawHp();
       advance(2);
       for (let entry = 0; entry < 2; entry++) {
         const start = engine.getState().currentTick;
         engine.setBossHp(150);
-        expect(armedAt()).toBeGreaterThanOrEqual(start + 6);
-        expect(armedAt()).toBeLessThanOrEqual(start + 8);
+        expect(armedAt()).toBeGreaterThanOrEqual(start + 5);
+        expect(armedAt()).toBeLessThanOrEqual(start + 7);
         const strikes = advance(12);
-        expect(strikes[0] - start).toBeGreaterThanOrEqual(6);
-        expect(strikes[0] - start).toBeLessThanOrEqual(8);
+        expect(strikes[0] - start).toBeGreaterThanOrEqual(5);
+        expect(strikes[0] - start).toBeLessThanOrEqual(7);
         engine.setBossHp(1500);
         expect(armedAt()).toBeNull();
         expect(advance(12)).toEqual([]);
@@ -1325,8 +1348,8 @@ describe('practice controls', () => {
         const start = engine.getState().currentTick;
         engine.applyBossHpPreset(150);
         const armed: number | null = encounter['nextEnrageSandTick'];
-        expect(armed).toBeGreaterThanOrEqual(start + 6);
-        expect(armed).toBeLessThanOrEqual(start + 8);
+        expect(armed).toBeGreaterThanOrEqual(start + 5);
+        expect(armed).toBeLessThanOrEqual(start + 7);
         return count;
       };
       expect(draws(false)).toBe(draws(true));

@@ -43,7 +43,10 @@ export const TRANSITION_ATTACK_RESUME_TICKS = 7;
 /** Wiki: candidates come from the 9x9 centered on the player; observed maximum distance is 4. */
 export const SAND_PLACEMENT_RADIUS = 4;
 
-/** Wiki: six tiles per transition. Observed batches are 4-6 because covered tiles yield nothing. */
+/**
+ * Wiki: six tiles per transition; covered tiles yield nothing. The Wiki's five for the enrage burst is
+ * contradicted by recorded bursts of six (L:5749 and 44 of 88 Blert enrages; capture analysis §15).
+ */
 export const SAND_BATCH_SIZE = 6;
 
 /** VERIFIED: LOC appearance at emission+5 (29 batches). Visual only; damage starts earlier. */
@@ -58,20 +61,17 @@ export const SAND_POOL_DELAY_TICKS = 5;
  */
 export const SAND_DAMAGE_ONSET_TICKS = 3;
 
-/** Wiki enrage: five initial tiles, then one every three ticks (K:4207/4210/4213/4216/4219). */
-export const ENRAGE_SAND_BATCH_SIZE = 5;
 /**
- * VERIFIED: enrage singles follow a three-tick grid; some slots yield no new tile. One placement
- * roll per slot is a known under-fit (two attempts fit L better); the attempt count is UNVERIFIED.
- * See docs/encounters/sol-heredit-unverified.md#sand--pools and capture analysis §13.
+ * VERIFIED: enrage singles follow a three-tick grid (K:4207/4210/4213/4216/4219). Each slot takes one
+ * roll, so one that picks a covered tile yields nothing.
  */
 export const ENRAGE_SAND_INTERVAL_TICKS = 3;
 
 /**
- * UNVERIFIED: first singles are +6 (N 7725->7731), +7 (K and L 5749->5756), +8 (M); four offsets
- * do not establish the seeded random law used by the model.
+ * MODEL: the first slot is a uniform 5-7 ticks after the burst. Blert's first singles come 5 to 13 ticks
+ * after it (18 at +5); those past 7, like M's +8, fit a first slot that yielded nothing (analysis §15).
  */
-export const ENRAGE_SAND_FIRST_SINGLE_DELAY_TICKS: readonly [number, number] = [6, 8];
+export const ENRAGE_SAND_FIRST_SINGLE_DELAY_TICKS: readonly [number, number] = [5, 7];
 
 /** Wiki: "approximately 6-8 per tick". K:4067's 8 is only inferred to be sand and precedes the LOC. */
 export const SAND_MIN_DAMAGE = 6;

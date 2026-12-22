@@ -297,6 +297,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=32,sol_heredit=4': 'eac86462',
     'engine=33,sol_heredit=4': 'eac86462',
     'engine=34,sol_heredit=4': 'eac86462',
+    // Unchanged: the run ends before any molten sand.
+    'engine=34,sol_heredit=5': 'eac86462',
   },
   'sol_heredit/colosseum-modifiers': {
     'engine=17,sol_heredit=1': '6bf76cc7',
@@ -321,6 +323,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=32,sol_heredit=4': '1e444d01',
     'engine=33,sol_heredit=4': '1e444d01',
     'engine=34,sol_heredit=4': '1e444d01',
+    // Unchanged: the run ends before any molten sand.
+    'engine=34,sol_heredit=5': '1e444d01',
   },
   'duke/feed-and-opening': {
     'engine=17,duke=1': '8b346f41',
