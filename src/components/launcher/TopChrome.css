@@ -161,6 +161,52 @@
   color: var(--color-primary);
 }
 
+/* Explore uses the primary button's warm fill, with the launcher's pixel ink and a brass edge.
+   Touch browsers can keep :hover after a tap, so only lift the fill for a hovering pointer. */
+.launcher-btn--featured,
+.launcher-btn--featured:hover {
+  background: color-mix(in srgb, var(--color-secondary) 8%, var(--color-bg-elevated));
+  border-color: var(--color-primary);
+  color: var(--color-heading);
+  transition-duration: 90ms;
+}
+
+.launcher-btn--featured:not(.launcher-btn--icon) {
+  gap: 6px;
+}
+
+@media (hover: hover) {
+  .launcher-btn--featured:hover {
+    background: color-mix(in srgb, var(--color-secondary) 18%, var(--color-bg-elevated));
+    border-color: var(--color-primary-hover);
+  }
+}
+
+.launcher-btn--featured:active {
+  background: var(--color-surface-inset);
+  border-color: var(--color-primary-hover);
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launcher-btn--featured,
+  .launcher-btn--featured:hover {
+    transition: none;
+  }
+}
+
+/* Mobile keeps a full-size tap target beside the system stones, below the drawers. */
+.launcher-btn--mobile-explore {
+  position: fixed;
+  z-index: 67;
+  height: 44px;
+  padding: 0 8px;
+  white-space: normal;
+  text-align: left;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 /* Pressable (it explains itself on hover) but plainly off. Never `opacity`: that drops the label to
    grayscale AA. */
 .launcher-btn[aria-disabled="true"],

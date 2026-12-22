@@ -410,7 +410,7 @@ Depth is **quiet**. Most separation comes from borders and surface shifts, not s
 
 **The Opacity Rule (binding).** A Scim-owned surface is translucent if and only if it is click-through. Glass (a translucent fill, `--hud-bg`, or a backdrop blur) is only for overlays the player looks and clicks through, whose content layer is `pointer-events: none`: the infoboxes and the plugin overlays (XP drops, the DPS overlay, the prayer flick helper, the Zuk set timer, the boss health bar, the hint bar). Everything that takes a click or a tap is opaque, on `--color-bg-solid` or another opaque token: the launcher row and its Practice, Actions and Menu panes, Plugins, the replay bar, the sidebars, dialogs and sheets, hover cards, toasts, tutorial cards, and the Mobile tool window. An opaque control also keeps its text's LCD antialiasing. The one exception is client-faithful: the transparent chatbox reproduces the client's own setting, in either click mode. (The FPS readout's small backing is opaque yet click-through: a readout rather than a surface, kept opaque so it stays legible over the game's art and keeps LCD text.) `src/__tests__/surfaceOpacity.test.ts` enforces the rule: a new glass surface is listed there with the component that renders it click-through; a new interactive surface is listed with the rule that paints its opaque fill.
 
-**Reduced motion.** Honor `prefers-reduced-motion: reduce` in any new motion. Collapse to plain opacity, skip transforms, and keep all content visible.
+**Reduced motion.** Honor `prefers-reduced-motion: reduce` in new interface motion. Collapse to plain opacity, skip transforms, and keep all content visible. The 3D lobby's camera, creatures and mist are game animation and keep moving.
 
 ## Shapes
 
@@ -449,6 +449,16 @@ Mobile tools belong to the app, not the native stone interface. The compact pane
 - **Replay uses the same material**, with a labeled tick field, clearly weighted transport glyphs and an enclosed More affordance. Secondary actions form a left-aligned list with body-color titles and readable supporting text. There is no nested floating bar or ornamental frame.
 - **Scrolling content paints its own opaque background.** A slim token-colored native scrollbar signals overflow. No outer shadow, blur or transform animation is used on these text surfaces; controls respond immediately rather than adding decorative movement.
 - **Unusable slots show a quiet notice**, not cut-off controls. The compact notice uses the same opaque material and native hint face; unavailable footer glyphs use muted ink without fading the whole surface.
+
+### Lobby Gallery
+
+The open glass floor belongs to the player. Beneath each boss, a faint reflection follows the figure's pose and fades into the glass. Keep the tiles visible through it. Avoid stamped oval shadows, tracks, display platforms or a central spotlight. The ordinary launcher row and game panels frame the view.
+
+The broken bridge behind the bosses uses the arena's square glass panes. Leave open sky between its crumbling end and the intact floor. Mist softens the worn pillars and the edges of the bridge as they recede into the starfield. Keep the rim of the arena clear.
+
+In Explore, the figures themselves are the illustrations. Keep their silhouettes clear, with the name below each figure in the native display face and the available starts in quieter ink. Give lettering a close-fitting dark ground rather than framing the whole figure.
+
+The section guide reads as a fine scale with short labels and distinct position marks. Pick out the current section, chosen start and primary action in brass. Keep the other actions on the same baseline in darker fittings.
 
 ### Encounter Setup Rail
 

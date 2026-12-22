@@ -1,12 +1,14 @@
-import { LOBBY_BOSS_NPCS, LOBBY_CENTER, LOBBY_STATUE_SIZE } from '../../../encounters/lobby/metadata';
+import { LOBBY_CENTER, LOBBY_STATUE_SIZE, type LobbyStageStation } from '../../../encounters/lobby/metadata';
 import type { Mesh3DCommand } from '../../core/commands';
 
 export interface EmbeddedMeshCommand extends Mesh3DCommand {
   positions: Float32Array;
   normals: Float32Array;
+  uvs?: Float32Array;
   perVertexHslColors: Float32Array;
   perVertexAlphas?: Float32Array;
   indices?: Uint16Array | Uint32Array;
+  animated?: boolean;
 }
 
 export interface LobbyRenderContext {
@@ -27,12 +29,9 @@ export const LIGHT_DIR_X = -0.4;
 export const LIGHT_DIR_Y = 0.3;
 export const LIGHT_DIR_Z = -0.85;
 
-export function getLobbyBossCenter(index: number): { x: number; y: number } {
-  const boss = LOBBY_BOSS_NPCS[index];
-  return {
-    x: boss.position[0] + LOBBY_DISPLAY_SIZE / 2,
-    y: boss.position[1] + LOBBY_DISPLAY_SIZE / 2,
-  };
+/** The center of a statue's footprint. */
+export function lobbyStationCenter({ position }: Pick<LobbyStageStation, 'position'>): { x: number; y: number } {
+  return { x: position[0] + LOBBY_DISPLAY_SIZE / 2, y: position[1] + LOBBY_DISPLAY_SIZE / 2 };
 }
 
 export function faceLuminanceShift(nx: number, ny: number, nz: number): number {

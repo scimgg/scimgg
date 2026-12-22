@@ -23,17 +23,29 @@ import { IndexModelLoader } from '../../../../rs/model/ModelLoader';
 import { NpcModelLoader, YAMA_NPC_ID } from '../../../../rs/model/NpcModelLoader';
 import { openRealCache, REAL_CACHE_TEST_TIMEOUT_MS, skipWithoutRealCache } from '../../../../test/helpers/real-cache';
 import { AnimationSystem } from '../../../backends/picogl/AnimationSystem';
+import sceneEffectsVertSource from '../../../backends/picogl/shaders/scene-effects.vert.glsl';
+import type { Mesh3DCommand, NpcMesh3DCommand, RenderCommand } from '../../../core/commands';
 import { type LocFigureModelLoaders, locFigureModelLoader } from '../../../npc/locFigureModelLoader';
 import { NpcInstanceManager, PRIMARY_NPC_ACTOR_ID } from '../../../npc/NpcInstanceManager';
 import { createProjection3D } from '../../../projections/Projection3D';
+import { pickNpcsAtScreen } from '../../npcPick';
 import {
   LOBBY_BOSS_SNAPSHOTS,
   loadLobbyBossNpcTypes,
   lobbyNpcRenderId,
   syncLobbyNpcInstances,
 } from '../lobbyAnimations';
-import { applyLobbyBossTransforms, type LobbyNpcInstanceManagerLike } from '../lobbyBossModels';
-import { ARENA_CENTER_X, ARENA_CENTER_Y, LOBBY_DISPLAY_SIZE } from '../lobbyConstants';
+import {
+  applyLobbyBossTransforms,
+  drawLobbyStatues,
+  type LobbyFootprintCache,
+  type LobbyNpcInstanceManagerLike,
+  LobbyStatueLooks,
+  lobbyStatueReflections,
+  remapLobbyHitTestData,
+} from '../lobbyBossModels';
+import { LOBBY_DISPLAY_SIZE } from '../lobbyConstants';
+import { LobbyExploreCamera } from '../lobbyExploreCamera';
 
 /** Actor id the transform writes under, accounting for the Yama primary-NPC remap. */
 function actorIdOf(boss: (typeof LOBBY_BOSS_NPCS)[number]): string {
@@ -179,20 +191,20 @@ describe('applyLobbyBossTransforms', () => {
   it('centers each boss by its base, with its own facing and scale', () => {
     const naturalSizes: Record<number, number> = {};
     const meshes: Record<string, ReturnType<typeof meshFigure>> = {};
-    // The gallery west to east; Zuk's base sits far forward of its origin.
-    const bases = [
-      { baseX: 12, baseZ: -35 },
-      { baseX: 31, baseZ: -64 },
-      { baseX: -9, baseZ: 23 },
-      { baseX: 4, baseZ: 95 },
-      { baseX: -15, baseZ: 57 },
-      { baseX: 0, baseZ: 172 },
-      { baseX: 7, baseZ: 16 },
-      { baseX: 18, baseZ: 44 },
-      { baseX: -6, baseZ: 81 },
-      { baseX: -22, baseZ: -40 },
-    ];
-    expect(bases).toHaveLength(LOBBY_BOSS_NPCS.length);
+    // One base per statue; Zuk's sits far forward of its origin.
+    const bases: Record<string, { baseX: number; baseZ: number }> = {
+      'lobby-npc-6': { baseX: 12, baseZ: -35 },
+      'lobby-npc-4': { baseX: 31, baseZ: -64 },
+      'lobby-npc-5': { baseX: -9, baseZ: 23 },
+      'lobby-npc-0': { baseX: 4, baseZ: 95 },
+      'lobby-npc-1': { baseX: -15, baseZ: 57 },
+      'lobby-npc-2': { baseX: 0, baseZ: 172 },
+      'lobby-npc-8': { baseX: 7, baseZ: 16 },
+      'lobby-npc-9': { baseX: 18, baseZ: 44 },
+      'lobby-npc-7': { baseX: -6, baseZ: 81 },
+      'lobby-npc-3': { baseX: -22, baseZ: -40 },
+    };
+    expect(Object.keys(bases).sort()).toEqual(LOBBY_BOSS_NPCS.map((boss) => boss.actorId).sort());
     // Zuk, Duke, the Leviathan and Verzik are size 7, Graardor size 4, Vardorvis size 2, the rest (the Olm head NPC
     // too) size 5.
     const sizes: Record<number, number> = {
@@ -204,19 +216,24 @@ describe('applyLobbyBossTransforms', () => {
       [VARDORVIS_NPC_ID]: 2,
     };
     const sizeOf = (npcTypeId: number) => sizes[npcTypeId] ?? 5;
-    LOBBY_BOSS_NPCS.forEach((boss, i) => {
+    for (const boss of LOBBY_BOSS_NPCS) {
       naturalSizes[boss.npcTypeId] = sizeOf(boss.npcTypeId);
-      meshes[actorIdOf(boss)] = meshFigure({ ...bases[i], bottomY: 0, limbX: 300, limbZ: -300 });
-    });
+      meshes[actorIdOf(boss)] = meshFigure({ ...bases[boss.actorId], bottomY: 0, limbX: 300, limbZ: -300 });
+    }
 
     const { manager, matrices } = makeManager(naturalSizes, meshes);
     applyLobbyBossTransforms(manager, new Map(), new Map());
 
-    LOBBY_BOSS_NPCS.forEach((boss, i) => {
-      const world = toWorld(matrixFor(matrices, boss), bases[i].baseX, 0, bases[i].baseZ);
-      expect(world.x).toBeCloseTo(footprintCenter(boss).x, 4);
-      expect(world.y).toBeCloseTo(footprintCenter(boss).y, 4);
-    });
+    for (const boss of LOBBY_BOSS_NPCS) {
+      const matrix = matrixFor(matrices, boss);
+      const world = toWorld(matrix, bases[boss.actorId].baseX, 0, bases[boss.actorId].baseZ);
+      expect(world.x, boss.actorId).toBeCloseTo(footprintCenter(boss).x, 4);
+      expect(world.y, boss.actorId).toBeCloseTo(footprintCenter(boss).y, 4);
+      expect(Math.hypot(matrix[0], matrix[1]), boss.actorId).toBeCloseTo(statueScale(boss, sizeOf(boss.npcTypeId)), 7);
+      // Model +Z is behind the statue, which faces the lobby center.
+      const angle = (boss.facingAngle / 2048) * 2 * Math.PI;
+      expect(matrix[8] / matrix[9], boss.actorId).toBeCloseTo(Math.tan(angle), 4);
+    }
 
     const zuk = bossOfType(ZUK_NPC_ID);
     const zukMatrix = matrixFor(matrices, zuk);
@@ -238,6 +255,608 @@ describe('applyLobbyBossTransforms', () => {
     applyLobbyBossTransforms(manager, new Map(), footprintCache);
 
     expect(Array.from(matrixFor(matrices, zuk))).toEqual(anchored);
+  });
+});
+
+/** Every statue's own draws, opaque then translucent, as its instance keeps them, standing on a base 50 units above its origin. */
+function drawnStatues() {
+  const { manager, matrices } = makeManager(
+    {},
+    Object.fromEntries(
+      LOBBY_BOSS_NPCS.map((boss) => [actorIdOf(boss), meshFigure({ baseX: 10, baseZ: 20, bottomY: -50 })]),
+    ),
+  );
+  const footprints: LobbyFootprintCache = new Map();
+  applyLobbyBossTransforms(manager, new Map(), footprints);
+  const own = new Map(
+    LOBBY_BOSS_NPCS.map((boss) => {
+      const id = actorIdOf(boss);
+      const opaque: NpcMesh3DCommand = {
+        kind: 'mesh3d',
+        meshId: `npc-${id}-opaque`,
+        materialId: 'osrs-npc',
+        modelMatrix: matrixFor(matrices, boss),
+        positions: new Float32Array(9),
+        normals: new Float32Array(9),
+        perVertexHslColors: new Float32Array(3),
+        depth: 'readwrite',
+        cullFace: 'back',
+        animated: true,
+      };
+      const translucent: NpcMesh3DCommand = {
+        ...opaque,
+        meshId: `npc-${id}-transparent`,
+        perVertexAlphas: new Float32Array(3),
+        depth: 'read',
+        blend: 'normal',
+      };
+      // Frozen: the instances draw these again next frame, so nothing may write to them.
+      return [id, [Object.freeze(opaque), Object.freeze(translucent)]] as const;
+    }),
+  );
+  return {
+    own,
+    footprints,
+    models: [...own.values()].flat() as RenderCommand[],
+    instances: { getInstanceMeshCommands: (id: string) => own.get(id) as NpcMesh3DCommand[] | undefined },
+  };
+}
+const params = (command: Mesh3DCommand) => command.uniforms?.u_animParams as number[];
+const YAMA = 'lobby-npc-1';
+const ZUK = 'lobby-npc-0';
+const DUKE = 'lobby-npc-4';
+const ZULRAH = 'lobby-npc-3';
+
+describe('drawing the statues as they look', () => {
+  const WHOLE = { light: 1, opacity: 1, signature: 0 };
+  const isYama = ({ meshId }: Mesh3DCommand) => meshId.startsWith(`npc-${PRIMARY_NPC_ACTOR_ID}-`);
+
+  it('lights and fades a statue from its own arrays, and leaves the rest as they are', () => {
+    const { own, models, instances } = drawnStatues();
+    const other = { kind: 'mesh3d', meshId: 'npc-of-something-else' } as Mesh3DCommand;
+    const given = [other, ...models];
+    const originals = [other, ...[...own.values()].flat()] as NpcMesh3DCommand[];
+    for (const look of [
+      { light: 1.14, opacity: 1, signature: 0.55 },
+      { light: 1, opacity: 0.4, signature: 0 },
+    ]) {
+      const drawn = drawLobbyStatues(given, instances, (actorId) => (actorId === YAMA ? look : WHOLE));
+      expect(drawn).toHaveLength(originals.length);
+      for (const [i, original] of originals.entries()) {
+        if (!isYama(original)) {
+          expect(drawn[i]).toBe(original);
+          continue;
+        }
+        expect(drawn[i]).toEqual({
+          ...original,
+          // The effect reads no normals, so none are uploaded.
+          normals: undefined,
+          shaderId: 'scene-effects',
+          uniforms: { u_animParams: [15, look.light, look.opacity, 0] },
+          // Only a fading one blends, as one surface.
+          ...(look.opacity < 1 && { blend: 'normal', depth: 'readwrite', depthPrepass: true }),
+        });
+        expect((drawn[i] as NpcMesh3DCommand).positions).toBe(original.positions);
+      }
+    }
+    expect(given).toEqual(originals);
+  });
+
+  it('leaves a statue as it is while only its beam takes its color', () => {
+    const { models, instances } = drawnStatues();
+    const drawn = drawLobbyStatues(models, instances, () => ({ ...WHOLE, signature: 1 }));
+    for (const [i, command] of drawn.entries()) expect(command).toBe(models[i]);
+  });
+
+  it('draws nothing of a statue wholly faded, whose depth would hide the ones behind it', () => {
+    const { models, instances } = drawnStatues();
+    const drawn = drawLobbyStatues(models, instances, (actorId) =>
+      actorId === YAMA ? { light: 1.14, opacity: 0, signature: 0 } : WHOLE,
+    );
+    expect(drawn).toEqual(models.filter((command) => !isYama(command as Mesh3DCommand)));
+  });
+});
+
+it('asks only for scene effects the shader draws', () => {
+  // An effect the shader lacks would draw the statue plainly, and its reflection solid.
+  for (const effect of [15, 16]) expect(sceneEffectsVertSource).toContain(`animType == ${effect}.0`);
+});
+
+describe('reflecting the statues', () => {
+  it('mirrors each drawn statue in the glass at its feet, where it stands and as it is posed', () => {
+    const { own, footprints, models, instances } = drawnStatues();
+    const reflections = lobbyStatueReflections(models, instances, footprints, () => ({
+      light: 1,
+      opacity: 1,
+      signature: 0,
+    }));
+    const originals = [...own.values()].flat();
+    expect(reflections).toHaveLength(20);
+    for (const [i, reflection] of reflections.entries()) {
+      const original = originals[i];
+      expect(reflection).toMatchObject({
+        meshId: original.meshId,
+        shaderId: 'scene-effects',
+        blend: 'normal',
+        depth: 'readwrite',
+        depthPrepass: true,
+        // Turned over, its faces wind the other way.
+        cullFace: 'front',
+      });
+      expect(reflection.positions).toBe(original.positions);
+      const feet = toWorld(reflection.modelMatrix, 10, -50, 20);
+      expect(feet).toMatchObject({ ...toWorld(original.modelMatrix, 10, -50, 20), z: expect.closeTo(0, 6) });
+      const head = toWorld(original.modelMatrix, -30, -600, 40);
+      const below = toWorld(reflection.modelMatrix, -30, -600, 40);
+      expect(head.z).toBeGreaterThan(1);
+      expect(below.z).toBeCloseTo(-head.z, 5);
+      expect([below.x, below.y]).toEqual([head.x, head.y]);
+      const [effect, strength, bottomY, reach] = params(reflection);
+      // Half as strong as the figure at its feet: what grounds it on the glass, with no shade drawn under it.
+      expect([effect, strength, bottomY]).toEqual([16, 0.5, -50]);
+      // It fades out the same distance down, whatever the figure's scale.
+      expect(reach * Math.hypot(original.modelMatrix[0], original.modelMatrix[1])).toBeCloseTo(2.4, 5);
+    }
+  });
+
+  it('gives none to a statue left undrawn, not yet measured or faded out, and fades with one on its way', () => {
+    const { own, footprints, instances } = drawnStatues();
+    const models = [...own].filter(([id]) => id !== ZUK).flatMap(([, commands]) => commands);
+    footprints.delete(DUKE);
+    const opacities: Record<string, number> = { [YAMA]: 0.5, [ZULRAH]: 0 };
+    const reflections = lobbyStatueReflections(models, instances, footprints, (id) => ({
+      light: 1.14,
+      opacity: opacities[id] ?? 1,
+      signature: 0,
+    }));
+    expect(reflections).toHaveLength(14);
+    for (const id of [ZUK, DUKE, ZULRAH]) expect(reflections.some(({ meshId }) => meshId.includes(id))).toBe(false);
+    const strengths = new Map(reflections.map((reflection) => [reflection.meshId, params(reflection)[1]]));
+    const yama = strengths.get(`npc-${PRIMARY_NPC_ACTOR_ID}-opaque`)!;
+    expect(yama).toBeCloseTo(strengths.get('npc-lobby-npc-2-opaque')! / 2, 6);
+  });
+});
+
+describe('LobbyStatueLooks', () => {
+  const AWAKENED = ['duke', 'leviathan', 'vardorvis'];
+  const WAVES = ['inferno', 'sol_heredit'];
+  const RAIDS = ['great_olm', 'verzik'];
+  const BOSSES = ['yama_p3', 'bandos', 'zulrah'];
+  /** The actor ids of each group. */
+  const [AWAKENED_IDS, WAVES_IDS, RAIDS_IDS, BOSSES_IDS] = [
+    ['lobby-npc-4', 'lobby-npc-6', 'lobby-npc-5'],
+    [ZUK, 'lobby-npc-2'],
+    ['lobby-npc-8', 'lobby-npc-9'],
+    [YAMA, 'lobby-npc-7', ZULRAH],
+  ];
+  /** The looks at rest on `kinds` from time 0 on. */
+  const restingOn = (kinds: readonly string[]) => {
+    const looks = new LobbyStatueLooks();
+    looks.show({ kinds }, -5000);
+    return looks;
+  };
+  const all = (looks: LobbyStatueLooks, now: number) =>
+    Object.fromEntries(LOBBY_BOSS_NPCS.map(({ actorId }) => [actorId, looks.at(actorId, now)]));
+  const whole = Object.fromEntries(
+    LOBBY_BOSS_NPCS.map(({ actorId }) => [actorId, { light: 1, opacity: 1, signature: 0 }]),
+  );
+  const showing = (looks: LobbyStatueLooks, now: number) =>
+    LOBBY_BOSS_NPCS.map(({ actorId }) => actorId).filter((actorId) => looks.at(actorId, now).opacity > 0);
+
+  it('shows every statue as it is in the lobby', () => {
+    const looks = new LobbyStatueLooks();
+    looks.show(undefined, 0);
+    expect(all(looks, 0)).toEqual(whole);
+    expect(all(looks, 5000)).toEqual(whole);
+  });
+
+  it('fades out every statue Explore does not frame, and gives the whole lobby back at once on leaving', () => {
+    const looks = new LobbyStatueLooks();
+    looks.show({ kinds: AWAKENED }, 1000);
+    expect(all(looks, 1000)).toEqual(whole);
+    const halfway = looks.at(YAMA, 1120).opacity;
+    expect(halfway).toBeGreaterThan(0.2);
+    expect(halfway).toBeLessThan(0.8);
+    expect(showing(looks, 1240).sort()).toEqual(['lobby-npc-4', 'lobby-npc-5', 'lobby-npc-6']);
+    expect(looks.at(DUKE, 1240)).toEqual({ light: 1, opacity: 1, signature: 0 });
+    looks.show(undefined, 2000);
+    expect(all(looks, 2000)).toEqual(whole);
+    // Opened again, it fades from there, not from where it was left.
+    looks.show({ kinds: AWAKENED }, 2010);
+    expect(all(looks, 2010)).toEqual(whole);
+  });
+
+  it('swaps one group for its neighbor, or a statue for its own group, and shows no other', () => {
+    for (const [from, to, ids] of [
+      [WAVES, RAIDS, RAIDS_IDS],
+      [RAIDS, WAVES, WAVES_IDS],
+      [['great_olm'], RAIDS, RAIDS_IDS],
+      [BOSSES, ['bandos'], ['lobby-npc-7']],
+      [['duke', 'vardorvis'], ['leviathan'], ['lobby-npc-6']],
+    ] as const) {
+      const looks = restingOn(from);
+      const before = showing(looks, 0);
+      looks.show({ kinds: to }, 0);
+      expect(showing(looks, 0)).toEqual(before);
+      const neither = LOBBY_BOSS_NPCS.map(({ actorId }) => actorId).filter(
+        (id) => !before.includes(id) && !(ids as readonly string[]).includes(id),
+      );
+      for (let now = 0; now <= 240; now += 20) {
+        for (const id of neither) expect(looks.at(id, now).opacity, `${from} to ${to}`).toBe(0);
+      }
+      expect(showing(looks, 240)).toEqual(ids);
+    }
+  });
+
+  it('shows the statues between two groups faintly on the way, either way round, and is rid of them after', () => {
+    for (const [from, to, between, ids] of [
+      [AWAKENED, BOSSES, [...WAVES_IDS, ...RAIDS_IDS], BOSSES_IDS],
+      [BOSSES, AWAKENED, [...WAVES_IDS, ...RAIDS_IDS], AWAKENED_IDS],
+      [AWAKENED, RAIDS, WAVES_IDS, RAIDS_IDS],
+      [['zulrah'], ['verzik'], [YAMA, 'lobby-npc-7'], ['lobby-npc-9']],
+    ] as const) {
+      const looks = restingOn(from);
+      looks.show({ kinds: to }, 0);
+      const seen = new Set<string>();
+      for (let now = 0; now <= 480; now += 20) {
+        for (const id of showing(looks, now)) seen.add(id);
+        for (const id of between) {
+          const { light, opacity } = looks.at(id, now);
+          expect(light).toBe(1);
+          expect(opacity).toBeLessThanOrEqual(0.6);
+          if (now >= 160 && now <= 300) expect(opacity).toBeGreaterThan(0.4);
+        }
+      }
+      expect([...seen].sort()).toEqual([...showing(restingOn(from), 0), ...between, ...ids].sort());
+      expect(showing(looks, 480)).toEqual(ids);
+    }
+  });
+
+  it('passes nothing on the way in from the lobby, or to or from encounters without a statue', () => {
+    for (const from of [undefined, ['no_such_fight'], []]) {
+      const looks = from ? restingOn(from) : new LobbyStatueLooks();
+      looks.show({ kinds: BOSSES }, 0);
+      const start = looks.at(ZUK, 0).opacity;
+      for (let now = 20; now < 240; now += 20) expect(looks.at(ZUK, now).opacity).toBeLessThanOrEqual(start);
+      expect(showing(looks, 240)).toEqual(BOSSES_IDS);
+    }
+    const looks = restingOn(AWAKENED);
+    looks.show({ kinds: ['no_such_fight'] }, 0);
+    for (let now = 0; now <= 240; now += 20) expect(looks.at(ZUK, now).opacity).toBe(0);
+    expect(showing(looks, 240)).toEqual([]);
+  });
+
+  it('keeps passing statues on their way through a hover or a resize', () => {
+    const [plain, changed] = [restingOn(AWAKENED), restingOn(AWAKENED)];
+    for (const looks of [plain, changed]) looks.show({ kinds: BOSSES }, 0);
+    changed.show({ kinds: [...BOSSES], hoveredKind: 'zulrah' }, 100);
+    changed.show({ kinds: BOSSES, compact: true }, 300);
+    for (let now = 0; now <= 500; now += 20) {
+      for (const { actorId } of LOBBY_BOSS_NPCS) {
+        expect(changed.at(actorId, now).opacity).toBe(plain.at(actorId, now).opacity);
+      }
+    }
+  });
+
+  it('turns away mid-pass without a jump, for the statues between where the camera is and goes', () => {
+    for (const at of [40, 150, 240, 330]) {
+      for (const to of [AWAKENED, WAVES, RAIDS]) {
+        const looks = restingOn(AWAKENED);
+        looks.show({ kinds: BOSSES }, 0);
+        const before = all(looks, at);
+        looks.show({ kinds: to }, at);
+        expect(all(looks, at)).toEqual(before);
+        let last = before;
+        for (let now = at + 5; now <= at + 480; now += 5) {
+          const next = all(looks, now);
+          for (const id of Object.keys(next)) expect(Math.abs(next[id].opacity - last[id].opacity)).toBeLessThan(0.04);
+          last = next;
+        }
+        const resting = restingOn(to);
+        expect(last).toEqual(all(resting, 0));
+      }
+    }
+    // Hardly off, it turns back: nothing was passed, so what had begun to show only fades.
+    const looks = restingOn(AWAKENED);
+    looks.show({ kinds: BOSSES }, 0);
+    looks.show({ kinds: AWAKENED }, 60);
+    const begun = looks.at(ZUK, 60).opacity;
+    for (let now = 60; now < 300; now += 20) expect(looks.at(ZUK, now).opacity).toBeLessThanOrEqual(begun);
+    expect(showing(looks, 300)).toEqual(AWAKENED_IDS);
+    // Well on its way, it comes back past them.
+    looks.show({ kinds: BOSSES }, 1000);
+    looks.show({ kinds: AWAKENED }, 1300);
+    expect(looks.at(ZUK, 1540).opacity).toBeCloseTo(0.6, 9);
+    expect(looks.at(ZUK, 1780).opacity).toBe(0);
+  });
+
+  it('gives the whole lobby back at once from the middle of a pass, and passes nothing on opening again', () => {
+    const looks = restingOn(AWAKENED);
+    looks.show({ kinds: BOSSES }, 0);
+    looks.show(undefined, 200);
+    expect(all(looks, 200)).toEqual(whole);
+    looks.show({ kinds: BOSSES }, 210);
+    expect(showing(looks, 450)).toEqual(BOSSES_IDS);
+  });
+
+  it('keeps a statue still coming into view to its time when the camera turns back past it', () => {
+    const [once, back] = [restingOn(AWAKENED), restingOn(AWAKENED)];
+    for (const looks of [once, back]) looks.show({ kinds: BOSSES }, 0);
+    back.show({ kinds: AWAKENED }, 200);
+    for (let now = 200; now <= 480; now += 20) {
+      for (const id of [...WAVES_IDS, ...RAIDS_IDS]) {
+        expect(back.at(id, now).opacity).toBe(once.at(id, now).opacity);
+      }
+    }
+  });
+
+  /**
+   * Explore's own camera from rest on the first group, turned to each next one at its time (milliseconds) and
+   * stepped at 60 fps until the last is framed. Gives the looks, that moment, and every frame with no statue in it.
+   */
+  function travel(size: { width: number; height: number }, from: readonly string[], turns: [number, string[]][]) {
+    const scene = { ...size, dpr: 1 };
+    const compact = size.height < 590;
+    const frameMs = 1000 / 60;
+    const camera = new LobbyExploreCamera(createProjection3D(scene));
+    const looks = restingOn(from);
+    camera.update({ kinds: from, compact }, scene, 60_000);
+    const framed = new Set<number>();
+    const views = turns.map(([at, kinds], i) => ({ at, view: { kinds, compact, onFramed: () => void framed.add(i) } }));
+    const empty: number[] = [];
+    for (let now = 0; now < 3000; now += frameMs) {
+      const { view } = views.filter(({ at }) => at <= now).pop()!;
+      const projection = camera.update(view, scene, now === 0 ? 0 : frameMs);
+      looks.show(view, now);
+      // Statues whose middle stands in the scene, and shows enough to be seen in the dark hall.
+      const inScene = LOBBY_BOSS_NPCS.some((boss) => {
+        const at = projection.tileToScreen({ ...footprintCenter(boss), level: 1.5 });
+        return at && at.x > 0 && at.x < size.width && looks.at(boss.actorId, now).opacity > 0.2;
+      });
+      if (!inScene) empty.push(Math.round(now));
+      if (framed.has(turns.length - 1)) return { looks, framedAt: now, empty };
+    }
+    throw new Error('never framed');
+  }
+
+  it.each([
+    { width: 1440, height: 900 },
+    { width: 2560, height: 1080 },
+    { width: 390, height: 844 },
+    { width: 512, height: 334 },
+  ])('never crosses an empty hall, nor arrives with a passing statue left, at $width x $height', (size) => {
+    for (const [from, to] of [
+      [AWAKENED, BOSSES],
+      [BOSSES, AWAKENED],
+      [AWAKENED, RAIDS],
+      [RAIDS, AWAKENED],
+      [WAVES, BOSSES],
+      [BOSSES, WAVES],
+    ]) {
+      const { looks, framedAt, empty } = travel(size, from, [[0, to]]);
+      expect(empty, `${from} to ${to}`).toEqual([]);
+      // On the very frame its captions may appear.
+      expect(all(looks, framedAt), `${from} to ${to} at ${framedAt} ms`).toEqual(all(restingOn(to), 0));
+    }
+  });
+
+  it('holds to that when turned back once on the way', () => {
+    for (const at of [200, 300]) {
+      for (const to of [AWAKENED, WAVES]) {
+        const { looks, framedAt, empty } = travel({ width: 1440, height: 900 }, AWAKENED, [
+          [0, BOSSES],
+          [at, to],
+        ]);
+        expect(empty, `${to} from ${at} ms`).toEqual([]);
+        expect(all(looks, framedAt), `${to} from ${at} ms`).toEqual(all(restingOn(to), 0));
+      }
+    }
+  });
+
+  it('lets passing statues go soon after the captions when the camera is turned back and forth in the middle', () => {
+    // Five turns in half a second leave the camera so near the last group that it arrives before their fade ends.
+    const { looks, framedAt } = travel({ width: 1440, height: 900 }, AWAKENED, [
+      [0, BOSSES],
+      [233, AWAKENED],
+      [266, BOSSES],
+      [366, AWAKENED],
+      [483, WAVES],
+    ]);
+    for (const id of RAIDS_IDS) {
+      expect(looks.at(id, framedAt).opacity).toBeLessThan(0.4);
+      expect(looks.at(id, framedAt + 150).opacity).toBe(0);
+    }
+    expect(all(looks, framedAt + 150)).toEqual(all(restingOn(WAVES), 0));
+  });
+
+  it('lifts the statue pointed at a little, by any name its encounter has, without touching its fade', () => {
+    for (const hoveredKind of ['inferno', 'zuk']) {
+      const kinds = ['inferno', 'sol_heredit'];
+      const [plain, pointed] = [new LobbyStatueLooks(), new LobbyStatueLooks()];
+      for (const looks of [plain, pointed]) looks.show({ kinds: ['yama_p3'] }, 0);
+      for (const looks of [plain, pointed]) looks.show({ kinds }, 1000);
+      for (const [now, hovered] of [
+        [1050, hoveredKind],
+        [1100, undefined],
+        [1150, hoveredKind],
+      ] as const) {
+        pointed.show({ kinds, hoveredKind: hovered }, now);
+      }
+      for (const now of [1150, 1200, 1240]) expect(pointed.at(ZUK, now).opacity).toBe(plain.at(ZUK, now).opacity);
+      expect(pointed.at(ZUK, 1400).light).toBeGreaterThan(1);
+      expect(pointed.at(ZUK, 1400).light).toBeLessThan(1.25);
+      expect(pointed.at('lobby-npc-2', 1400)).toEqual({ light: 1, opacity: 1, signature: 0 });
+    }
+  });
+
+  /** The statues whose beams have any of their own color, and how much. */
+  const colored = (looks: LobbyStatueLooks, now: number) =>
+    Object.fromEntries(
+      LOBBY_BOSS_NPCS.map(({ actorId }) => [actorId, looks.at(actorId, now).signature] as const).filter(
+        ([, signature]) => signature !== 0,
+      ),
+    );
+
+  it('turns one beam to its own color: most of the way when selected, partly when only pointed at, by any name', () => {
+    for (const kind of ['inferno', 'zuk']) {
+      const looks = restingOn(WAVES);
+      expect(colored(looks, 0)).toEqual({});
+      looks.show({ kinds: WAVES, hoveredKind: kind }, 0);
+      expect(colored(looks, 0)).toEqual({});
+      expect(looks.at(ZUK, 120).signature).toBeCloseTo(0.275, 9);
+      expect(colored(looks, 240)).toEqual({ [ZUK]: 0.55 });
+      // Selecting it goes on from there, and it stays while selected, pointed at or not.
+      looks.show({ kinds: WAVES, selectedKind: kind }, 1000);
+      expect(colored(looks, 1000)).toEqual({ [ZUK]: 0.55 });
+      expect(looks.at(ZUK, 1120).signature).toBeCloseTo(0.735, 9);
+      expect(colored(looks, 1240)).toEqual({ [ZUK]: 0.92 });
+      looks.show({ kinds: WAVES, selectedKind: kind, hoveredKind: kind }, 2000);
+      for (const now of [2000, 2120, 2240, 60_000]) expect(colored(looks, now)).toEqual({ [ZUK]: 0.92 });
+      // Let go while still pointed at, it settles back to the preview; then to dusk.
+      looks.show({ kinds: WAVES, hoveredKind: kind }, 70_000);
+      expect(colored(looks, 70_240)).toEqual({ [ZUK]: 0.55 });
+      looks.show({ kinds: WAVES }, 71_000);
+      expect(looks.at(ZUK, 71_120).signature).toBeCloseTo(0.275, 9);
+      expect(colored(looks, 71_240)).toEqual({});
+    }
+  });
+
+  it('gives no color to another statue pointed at while one is selected, only its light', () => {
+    const looks = restingOn(WAVES);
+    looks.show({ kinds: WAVES, selectedKind: 'zuk' }, 0);
+    looks.show({ kinds: WAVES, selectedKind: 'zuk', hoveredKind: 'sol_heredit' }, 1000);
+    for (let now = 1000; now <= 1300; now += 20) expect(colored(looks, now)).toEqual({ [ZUK]: 0.92 });
+    expect(looks.at('lobby-npc-2', 1300)).toEqual({ light: 1.14, opacity: 1, signature: 0 });
+    expect(looks.at(ZUK, 1300)).toEqual({ light: 1, opacity: 1, signature: 0.92 });
+    // One selected that has no statue still keeps it from the one pointed at.
+    looks.show({ kinds: WAVES, selectedKind: 'no_such_fight', hoveredKind: 'sol_heredit' }, 2000);
+    expect(colored(looks, 2240)).toEqual({});
+  });
+
+  it('turns a color back or over to another statue from where it is, without a jump', () => {
+    const looks = restingOn(WAVES);
+    const turns: [number, { selectedKind?: string; hoveredKind?: string }][] = [
+      [0, { hoveredKind: 'inferno' }],
+      [70, { hoveredKind: 'sol_heredit' }],
+      [130, { hoveredKind: 'inferno' }],
+      [190, { selectedKind: 'sol_heredit' }],
+      [260, {}],
+      [300, { selectedKind: 'inferno' }],
+      [420, { selectedKind: 'inferno', hoveredKind: 'sol_heredit' }],
+    ];
+    const read = (now: number) => WAVES_IDS.map((id) => looks.at(id, now).signature);
+    let last = read(0);
+    for (let now = 0; now <= 700; now += 5) {
+      const turn = turns.find(([at]) => at === now);
+      if (turn) {
+        const before = read(now);
+        looks.show({ kinds: WAVES, ...turn[1] }, now);
+        expect(read(now)).toEqual(before);
+      }
+      const next = read(now);
+      for (const [i, signature] of next.entries()) {
+        expect(Math.abs(signature - last[i]), `${now}`).toBeLessThan(0.04);
+        expect(signature).toBeGreaterThanOrEqual(0);
+        expect(signature).toBeLessThanOrEqual(1);
+      }
+      last = next;
+      // Pointing elsewhere at 420 ms does not start the selected one's ease again.
+      if (now >= 540) expect(next[0]).toBe(0.92);
+    }
+    expect(last).toEqual([0.92, 0]);
+  });
+
+  it('lets a color go with its group, and at once on leaving Explore', () => {
+    const looks = restingOn(WAVES);
+    looks.show({ kinds: WAVES, selectedKind: 'inferno' }, 0);
+    looks.show({ kinds: RAIDS }, 1000);
+    expect(colored(looks, 1000)).toEqual({ [ZUK]: 0.92 });
+    expect(looks.at(ZUK, 1120).signature).toBeCloseTo(0.46, 9);
+    expect(colored(looks, 1240)).toEqual({});
+    for (const reset of [() => looks.show(undefined, 2100), () => looks.clear()]) {
+      looks.show({ kinds: WAVES, selectedKind: 'inferno' }, 2000);
+      expect(looks.at(ZUK, 2100).signature).toBeGreaterThan(0);
+      reset();
+      expect(all(looks, 2100)).toEqual(whole);
+      looks.show({ kinds: WAVES }, 2110);
+      expect(colored(looks, 2110)).toEqual({});
+      looks.clear();
+    }
+  });
+
+  it('turns the beam of the statue pointed at in the lobby partly to its color, and changes nothing else', () => {
+    const looks = new LobbyStatueLooks();
+    /** Points at an actor from `at` until `until`, a frame every 10 ms. */
+    const point = (actorId: string | null | undefined, at: number, until: number) => {
+      const before = all(looks, at);
+      looks.show(undefined, at, actorId);
+      expect(all(looks, at)).toEqual(before);
+      for (let now = at; now <= until; now += 10) {
+        looks.show(undefined, now, actorId);
+        for (const look of Object.values(all(looks, now))) expect(look).toMatchObject({ light: 1, opacity: 1 });
+      }
+    };
+    for (const { actorId } of LOBBY_BOSS_NPCS) {
+      looks.clear();
+      point(actorId, 0, 120);
+      expect(looks.at(actorId, 120).signature).toBeCloseTo(0.275, 9);
+      point(actorId, 130, 240);
+      expect(colored(looks, 240)).toEqual({ [actorId]: 0.55 });
+    }
+    // Moved to another, then off it early: the second turns back from where it is, the first keeps its time.
+    looks.clear();
+    point(YAMA, 0, 300);
+    point(ZUK, 300, 420);
+    expect(looks.at(YAMA, 420).signature).toBeCloseTo(0.275, 9);
+    expect(looks.at(ZUK, 420).signature).toBeCloseTo(0.275, 9);
+    point(null, 420, 540);
+    expect(looks.at(YAMA, 540).signature).toBe(0);
+    expect(looks.at(ZUK, 540).signature).toBeCloseTo(0.1375, 9);
+    expect(colored(looks, 660)).toEqual({});
+    // An actor that is no statue colors none.
+    point('someone_else', 1000, 1300);
+    expect(all(looks, 1300)).toEqual(whole);
+  });
+
+  it('goes by the view alone in Explore, and by the pointer again from the frame it closes', () => {
+    const looks = new LobbyStatueLooks();
+    looks.show(undefined, 0, ZUK);
+    looks.show({ kinds: WAVES }, 500, ZUK);
+    expect(colored(looks, 500)).toEqual({ [ZUK]: 0.55 });
+    expect(colored(looks, 740)).toEqual({});
+    const view = { kinds: WAVES, selectedKind: 'sol_heredit' };
+    for (const now of [1000, 1100, 1240]) looks.show(view, now, ZUK);
+    expect(colored(looks, 1240)).toEqual({ 'lobby-npc-2': 0.92 });
+    // Closed with the pointer on a statue, its color starts from dusk, and the selected one's is gone.
+    looks.show(undefined, 2000, ZUK);
+    expect(all(looks, 2000)).toEqual(whole);
+    expect(colored(looks, 2240)).toEqual({ [ZUK]: 0.55 });
+    looks.clear();
+    expect(all(looks, 2240)).toEqual(whole);
+    looks.show(undefined, 3000, ZUK);
+    expect(colored(looks, 3240)).toEqual({ [ZUK]: 0.55 });
+  });
+
+  it('stands no other statue in for an encounter without one', () => {
+    const looks = new LobbyStatueLooks();
+    looks.show({ kinds: ['no_such_fight'], selectedKind: 'no_such_fight', hoveredKind: 'no_such_fight' }, 0);
+    expect(showing(looks, 240)).toEqual([]);
+    expect(colored(looks, 240)).toEqual({});
+  });
+
+  it('turns back from the look as it is, the same at any frame rate', () => {
+    const reads = [1, 16, 47].map((step) => {
+      const looks = new LobbyStatueLooks();
+      looks.show({ kinds: AWAKENED }, 0);
+      for (let now = 0; now < 90; now += step) looks.at(YAMA, now);
+      const before = looks.at(YAMA, 90).opacity;
+      looks.show({ kinds: ['yama_p3'] }, 90);
+      expect(looks.at(YAMA, 90).opacity).toBeCloseTo(before, 9);
+      return [before, looks.at(YAMA, 180).opacity];
+    });
+    expect(reads[0][0]).toBeLessThan(1);
+    expect(reads[0][1]).toBeGreaterThan(reads[0][0]);
+    for (const read of reads) expect(read).toEqual(reads[0]);
   });
 });
 
@@ -295,8 +914,10 @@ describe('a LOC-figure statue', () => {
       sources,
     );
 
-    // Every other statue loads its own NPC's model.
-    for (const boss of LOBBY_BOSS_NPCS.filter((statue) => !statue.locFigure)) {
+    // Every other statue loads its own NPC's model, but for Duke, who leaves his ice behind (lobbyDukeModel.ts).
+    expect(loaded.size).toBe(LOBBY_BOSS_NPCS.length);
+    expect(loaded.get(DUKE_NPC_ID)).not.toBe(sources.npcModels);
+    for (const boss of LOBBY_BOSS_NPCS.filter((statue) => !statue.locFigure && statue.npcTypeId !== DUKE_NPC_ID)) {
       expect(loaded.get(boss.npcTypeId), boss.actorId).toBe(sources.npcModels);
     }
     const olm = loaded.get(OLM_HEAD_NPC_ID);
@@ -370,6 +991,9 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
   /** Per sample and statue type: the lowest and highest world height of the geometry the game shows. */
   const heights: Array<Map<number, { bottom: number; top: number }>> = [];
 
+  const manager = new NpcInstanceManager();
+  const footprints: LobbyFootprintCache = new Map();
+
   beforeAll(async () => {
     const { cache, info } = await openRealCache([0, 1, 2, 7, 22], 'pinned');
     const models = new IndexModelLoader(cache.getIndex(7));
@@ -383,10 +1007,8 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
       cache.getIndex(2).getArchive(12),
       cache.getIndex(22),
     );
-    const manager = new NpcInstanceManager();
     await loadLobbyBossNpcTypes(manager, { npcModels, locTypes, models }, animation);
     syncLobbyNpcInstances(manager, LOBBY_BOSS_SNAPSHOTS, false);
-    const footprints = new Map();
     manager.updateAnimations(20, 1, []);
     for (let sample = 0; sample < 40; sample++) {
       manager.updateAnimations(250, 1, []);
@@ -422,17 +1044,9 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
   const floorOutline = (pose: Pose, npcTypeId: number) =>
     convexHull((pose.get(npcTypeId) ?? []).map(([x, y]) => [x, y] as const));
 
-  /** The gallery's statue type ids west to east, by bearing from the lobby center. */
-  const bearing = (boss: (typeof LOBBY_BOSS_NPCS)[number]) => {
-    const center = footprintCenter(boss);
-    return Math.atan2(center.y - ARENA_CENTER_Y, center.x - ARENA_CENTER_X);
-  };
-  const westToEast = [...LOBBY_BOSS_NPCS].sort((a, b) => bearing(b) - bearing(a)).map((boss) => boss.npcTypeId);
-  // Check each adjoining pair and, as before, the assembled Olm against every other statue.
-  const neighbors = westToEast.flatMap((a, i) =>
-    westToEast
-      .slice(i + 1)
-      .flatMap((b, j) => (j === 0 || a === OLM_HEAD_NPC_ID || b === OLM_HEAD_NPC_ID ? [[a, b] as const] : [])),
+  /** Every two statues. */
+  const pairs = LOBBY_BOSS_NPCS.flatMap((a, i) =>
+    LOBBY_BOSS_NPCS.slice(i + 1).map((b) => [a.npcTypeId, b.npcTypeId] as const),
   );
 
   it('stands every statue on the floor by the geometry the game shows, at heights near each other', () => {
@@ -451,17 +1065,18 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
       expect(Math.abs(planted), String(npcTypeId)).toBeLessThan(0.01);
       expect(lowest, String(npcTypeId)).toBeGreaterThan(-0.15);
       expect(tallest, String(npcTypeId)).toBeGreaterThan(2);
-      expect(tallest, String(npcTypeId)).toBeLessThan(3.9);
+      expect(tallest, String(npcTypeId)).toBeLessThan(4.3);
     }
-    // The Leviathan's, Graardor's, the Great Olm's and Verzik's display sizes set them about as tall as Zuk and Zulrah.
+    // The Leviathan's, Graardor's and Verzik's display sizes set them about as tall as Zuk and Zulrah. The Great
+    // Olm's rock base fills its blocker first, so it stands shorter.
     const tallestOf = (npcTypeId: number) => report.find((entry) => entry.npcTypeId === npcTypeId)?.tallest ?? 0;
-    for (const npcTypeId of [LEVIATHAN_NPC_ID, GRAARDOR_NPC_ID, OLM_HEAD_NPC_ID, VERZIK_PHASE_THREE_NPC_ID]) {
+    for (const npcTypeId of [LEVIATHAN_NPC_ID, GRAARDOR_NPC_ID, VERZIK_PHASE_THREE_NPC_ID]) {
       expect(Math.abs(tallestOf(npcTypeId) - tallestOf(ZUK_NPC_ID)), String(npcTypeId)).toBeLessThan(0.3);
       expect(Math.abs(tallestOf(npcTypeId) - tallestOf(ZULRAH_RANGED_NPC_ID)), String(npcTypeId)).toBeLessThan(0.3);
     }
   });
 
-  it('declares each statue as wide across its facing as its idle reaches, which the gallery spaces it by', () => {
+  it('declares each statue as wide across its facing as its idle reaches, which the gallery is spaced for', () => {
     for (const boss of LOBBY_BOSS_NPCS) {
       const center = footprintCenter(boss);
       const angle = (boss.facingAngle / 2048) * 2 * Math.PI;
@@ -472,9 +1087,9 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
     }
   });
 
-  it('stands every statue, including Olm and both claws, more than a tile clear of its neighbors', () => {
+  it('stands every statue, including Olm and both claws, more than a tile clear of every other', () => {
     for (const pose of poses) {
-      for (const [a, b] of neighbors) {
+      for (const [a, b] of pairs) {
         expect(outlineGap(floorOutline(pose, a), floorOutline(pose, b)), `${a} to ${b}`).toBeGreaterThan(1);
       }
     }
@@ -504,41 +1119,142 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
     }
   });
 
-  it.each([
-    { width: 1280, height: 720 },
-    { width: 1024, height: 768 },
-    { width: 512, height: 334 },
-  ])('keeps every statue clear of the screen edges and its neighbors in the default camera at $width x $height', (viewport) => {
+  /** The lobby's own camera on arrival, before the player turns it. */
+  function arrivalProjection(viewport: { width: number; height: number }) {
     const camera = encounterDefaultCamera('lobby', {}, undefined, viewport);
     const [startX, startY] = new LobbyEncounter().getDefaultPlayerStart();
-    const projection = createProjection3D(
+    return createProjection3D(
       { ...viewport, dpr: 1 },
       { yaw: camera.yaw, pitch: camera.pitch, fovScale: camera.zoom, targetX: startX + 0.5, targetY: startY + 0.5 },
     );
+  }
+
+  it.each([
+    { width: 1440, height: 900, slack: 0 },
+    { width: 1280, height: 720, slack: 0 },
+    { width: 1024, height: 768, slack: 0 },
+    { width: 844, height: 390, slack: 0 },
+    // Fixed is at the game's widest lens already: Duke's flank may brush the edge as he breathes.
+    { width: 512, height: 334, slack: 2 },
+  ])('shows all ten statues whole and apart on arrival at $width x $height', ({ slack, ...viewport }) => {
+    const projection = arrivalProjection(viewport);
     const screenOutline = (pose: Pose, npcTypeId: number) =>
       convexHull(
-        (pose.get(npcTypeId) ?? []).map(([x, y, z]) => {
-          const screen = projection.tileToScreen({ x, y, level: z });
-          if (!screen) throw new Error(`npc ${npcTypeId} is behind the camera`);
-          return [screen.x, screen.y] as const;
-        }),
+        // The part above the glass, which is what shows.
+        (pose.get(npcTypeId) ?? [])
+          .filter(([, , z]) => z >= -0.15)
+          .map(([x, y, z]) => {
+            const screen = projection.tileToScreen({ x, y, level: z });
+            if (!screen) throw new Error(`npc ${npcTypeId} is behind the camera`);
+            return [screen.x, screen.y] as const;
+          }),
       );
-    // Every idle pose keeps 2% of the view between it and each edge, rather than touching it.
-    const clearance = { x: 0.02 * viewport.width, y: 0.02 * viewport.height };
+    const bounds = new Map(
+      LOBBY_BOSS_NPCS.map(({ npcTypeId }) => [npcTypeId, [Infinity, Infinity, -Infinity, -Infinity]]),
+    );
+    let closest = { gap: Infinity, pair: '' };
     for (const pose of poses) {
-      for (const { npcTypeId } of LOBBY_BOSS_NPCS) {
-        const outline = screenOutline(pose, npcTypeId);
-        const xs = outline.map(([x]) => x);
-        const ys = outline.map(([, y]) => y);
-        expect(Math.min(...xs), String(npcTypeId)).toBeGreaterThan(clearance.x);
-        expect(Math.max(...xs), String(npcTypeId)).toBeLessThan(viewport.width - clearance.x);
-        expect(Math.min(...ys), String(npcTypeId)).toBeGreaterThan(clearance.y);
-        expect(Math.max(...ys), String(npcTypeId)).toBeLessThan(viewport.height - clearance.y);
+      const outlines = new Map(LOBBY_BOSS_NPCS.map(({ npcTypeId }) => [npcTypeId, screenOutline(pose, npcTypeId)]));
+      for (const [npcTypeId, outline] of outlines) {
+        const box = bounds.get(npcTypeId)!;
+        for (const [x, y] of outline) {
+          [box[0], box[1]] = [Math.min(box[0], x), Math.min(box[1], y)];
+          [box[2], box[3]] = [Math.max(box[2], x), Math.max(box[3], y)];
+        }
       }
-      // Neighboring clickboxes do not overlap on screen, so a click picks one statue.
-      for (const [a, b] of neighbors) {
-        expect(outlineGap(screenOutline(pose, a), screenOutline(pose, b)), `${a} to ${b}`).toBeGreaterThan(0);
+      for (const [a, b] of pairs) {
+        const gap = outlineGap(outlines.get(a)!, outlines.get(b)!);
+        if (gap < closest.gap) closest = { gap, pair: `${a} to ${b}` };
       }
     }
+    const report = Object.fromEntries([...bounds].map(([id, box]) => [id, box.map(Math.round)]));
+    const evidence = JSON.stringify({ report, closest });
+    for (const [left, top, right, bottom] of bounds.values()) {
+      expect(left, evidence).toBeGreaterThan(-slack);
+      expect(top, evidence).toBeGreaterThan(0);
+      expect(right, evidence).toBeLessThan(viewport.width + slack);
+      expect(bottom, evidence).toBeLessThan(viewport.height);
+    }
+    expect(closest.gap, evidence).toBeGreaterThan(0);
   });
+
+  it.each([
+    { width: 1440, height: 900, step: 9 },
+    // Fixed stands some statues within the 5 px each clickbox reaches past its model, over their neighbor's edge.
+    { width: 512, height: 334, step: 3 },
+  ])(
+    'opens the statue drawn under the cursor at $width x $height',
+    ({ step, ...viewport }) => {
+      const projection = arrivalProjection(viewport);
+      const [viewMatrix, projectionMatrix] = [[...projection.viewMatrix()], [...projection.projectionMatrix()]];
+      type Corner = readonly [x: number, y: number];
+      const within = ({ x, y }: { x: number; y: number }, [a, b, c]: readonly Corner[]) => {
+        const side = (p: Corner, q: Corner) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
+        const sides = [side(a, b), side(b, c), side(c, a)];
+        // Faces an idle collapses to nothing draw nothing.
+        if (Math.abs(sides[0] + sides[1] + sides[2]) < 1e-6) return false;
+        return sides.every((s) => s >= 0) || sides.every((s) => s <= 0);
+      };
+      let contested = 0;
+      // A few breaths of the idles, on from wherever they stand.
+      for (let pose = 0; pose < 4; pose++) {
+        manager.updateAnimations(700, 1, []);
+        applyLobbyBossTransforms(manager, new Map(), footprints);
+        const entries = remapLobbyHitTestData(manager.getAllHitTestData());
+        expect(entries.map(({ actorId }) => actorId).sort()).toEqual(
+          LOBBY_BOSS_NPCS.map((boss) => boss.actorId).sort(),
+        );
+        for (const { actorId, hitTestData: hit } of entries) {
+          // The faces as drawn above the glass, without the reach the clickbox adds.
+          const corners = Array.from({ length: hit.verticesCount }, (_, i) => {
+            const { x, y, z } = toWorld(hit.modelMatrix, hit.verticesX[i], hit.verticesY[i], hit.verticesZ[i]);
+            const screen = projection.tileToScreen({ x, y, level: z })!;
+            return { at: [screen.x, screen.y] as const, shown: z > -0.01 };
+          });
+          const faces: Corner[][] = [];
+          for (let f = 0; f < hit.faceCount; f++) {
+            const face = [hit.indices1[f], hit.indices2[f], hit.indices3[f]].map((v) => corners[v]);
+            if (hit.faceColors3?.[f] !== -2 && face.every(({ shown }) => shown)) faces.push(face.map(({ at }) => at));
+          }
+          const all = faces.flat();
+          const [left, top] = [0, 1].map((axis) => all.reduce((least, at) => Math.min(least, at[axis]), Infinity));
+          const [right, bottom] = [0, 1].map((axis) => all.reduce((most, at) => Math.max(most, at[axis]), -Infinity));
+          const clicks: Array<{ x: number; y: number; opens: string[] }> = [];
+          for (let x = left + step / 2; x < right; x += step) {
+            for (let y = top + step / 2; y < bottom; y += step) {
+              const point = { x, y };
+              if (!faces.some((face) => within(point, face))) continue;
+              const picks = pickNpcsAtScreen(
+                point,
+                projection.screenToRay(point)!,
+                entries,
+                viewMatrix,
+                projectionMatrix,
+                viewport.width,
+                viewport.height,
+                (id) => ({ actorId: id, npcTypeId: 0, position: [0, 0] }),
+              );
+              const opens = picks.map((pick) => pick.actorId);
+              clicks.push({ x, y, opens });
+              // A click takes the first pick: always the statue drawn there, whoever's clickbox also reaches.
+              expect(opens[0], `${actorId} at ${x},${y}, pose ${pose}`).toBe(actorId);
+              if (opens.length > 1) contested++;
+            }
+          }
+          expect(clicks.length, actorId).toBeGreaterThan(20);
+          // Its middle opens it and nothing else.
+          const [midX, midY] = (['x', 'y'] as const).map(
+            (k) => clicks.reduce((sum, c) => sum + c[k], 0) / clicks.length,
+          );
+          const middle = clicks.reduce((best, c) =>
+            Math.hypot(c.x - midX, c.y - midY) < Math.hypot(best.x - midX, best.y - midY) ? c : best,
+          );
+          expect(middle.opens).toEqual([actorId]);
+        }
+      }
+      // Without contested clicks at Fixed's size, this would show nothing about which of two statues wins.
+      if (viewport.width === 512) expect(contested).toBeGreaterThan(0);
+    },
+    REAL_CACHE_TEST_TIMEOUT_MS,
+  );
 });

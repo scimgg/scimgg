@@ -36,7 +36,13 @@ import { OLM_HEAD_NPC_ID, OLM_LOC_FIGURE } from '../npcs/olm/constants';
 import { VARDORVIS_NPC_ID } from '../npcs/vardorvis/vardorvis';
 import { ZULRAH_RANGED_NPC_ID, ZULRAH_SEQS } from '../npcs/zulrah/constants';
 import type { BossPortraitConfig } from '../render/preview/bossPortraitFraming';
-import { OSRS_DEFAULT_PITCH } from '../render/projections/Projection3D';
+import {
+  getOsrsCameraDistance,
+  OSRS_DEFAULT_PITCH,
+  OSRS_MIN_FOV_SCALE,
+  OSRS_VIEWPORT_MAGIC,
+  zoomToLensStrength,
+} from '../render/projections/Projection3D';
 import { createDukeSceneBuilder, DUKE_ASLEEP_MENU_TYPE } from '../render/scene/dukeSceneBuilder';
 import { createLeviathanSceneBuilder } from '../render/scene/leviathanSceneBuilder';
 import { createLobbySceneBuilder } from '../render/scene/lobbySceneBuilder';
@@ -60,6 +66,7 @@ import { LEVIATHAN_CENTER, START_TILE as LEVIATHAN_START_TILE } from './leviatha
 import { LEVIATHAN_SEQS } from './leviathan/constants';
 import { LEVIATHAN_START_PHASE_KEY } from './leviathan/controls';
 import { PATHFINDER_CORNERS } from './leviathan/pathfinder';
+import { LOBBY_BOSS_NPCS, LOBBY_CENTER, LOBBY_STATUE_SIZE } from './lobby/metadata';
 import { ENCOUNTER_CORE_MODULES, encounterKindsOf } from './modules';
 import { COLOSSEUM_START_WAVE_KEY } from './solHeredit/controls';
 import { vardorvisNpcHighlights } from './vardorvis/axeTrueTiles';
@@ -79,12 +86,19 @@ export interface EncounterCameraConfig {
   readonly zoom?: number;
 }
 
-type OpeningViewport = { readonly width: number; readonly height: number };
+type OpeningViewport = {
+  readonly width: number;
+  readonly height: number;
+  /** Fixed's own scene height, when it is drawn magnified (`Viewport.logicalHeight`): its camera stands nearer. */
+  readonly logicalHeight?: number;
+};
 
 /** Display-only chrome for the encounter picker (hero art, thumbnails, taglines). */
 export interface EncounterPresentation {
   /** Short title for the rail entry and detail headline (falls back to descriptor displayName). */
   readonly title?: string;
+  /** The encounter picker's section for the fight; absent, it is listed under Bosses. */
+  readonly section?: 'Waves' | 'Awakened' | 'Raids';
   /** Full hero render (transparent PNG), shown in the detail pane. */
   readonly heroArt?: string;
   /** When true, render the hero as a full standing figure anchored right (vs. a centered bust). */
@@ -96,6 +110,8 @@ export interface EncounterPresentation {
   readonly tagline?: string;
   /** Short phase/wave identity retained when setup hides the descriptive copy. */
   readonly setupContext?: string;
+  /** One line under the library portrait when the setup context alone doesn't distinguish the available starts. */
+  readonly librarySummary?: string;
   /** The picker's name for the one row of an encounter without contracts. Defaults to "Standard Fight". */
   readonly entryName?: string;
   /** One short sentence in the detail hero. */
@@ -247,6 +263,7 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       title: 'Yama',
       tagline: 'Phase 3 · The Judge of the Dead',
       setupContext: 'Phase 3',
+      librarySummary: 'Phase 3 · Optional contracts',
       blurb: 'Face Yama in the final phase of the fight.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Yama/Strategies',
       // Negative yaw orbits the camera west of the NPC's southward facing, which turns the face
@@ -261,11 +278,57 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     kind: 'lobby',
     sceneBuilder: (opts) => createLobbySceneBuilder(opts),
     defaultCamera: (viewport) => {
-      // The lens doubles every 256 zoom units. Use the extra horizontal room for the gallery,
-      // but don't keep magnifying it on ultrawide displays. Fixed's short viewport needs a wider lens.
-      const aspect = viewport && viewport.height > 0 ? viewport.width / viewport.height : 0;
-      const extra = Math.round(256 * Math.log2(Math.max(1, aspect / 1.5)));
-      return { yaw: 0, pitch: -24, zoom: Math.min(225, 155 + extra) };
+      // The gallery opens as near as all ten statues stand clear: below the top buttons, inside the sides, and
+      // beside or below the minimap, which covers the top right corner of a full-size scene. Fixed draws its minimap
+      // beside the scene. The view stops at the game's own widest lens; where that would cut the outer pair (Fixed
+      // with its chat hidden), it looks down more steeply, which moves the camera away, but no more steeply than
+      // keeps the far heads in view. A portrait phone sees the middle of the gallery at any angle.
+      const opening: OpeningViewport = viewport && viewport.height > 0 ? viewport : { width: 1440, height: 900 };
+      const { width, height, logicalHeight = height } = opening;
+      const minimap = logicalHeight < 590 ? { width: 0, height: 0 } : { width: 204, height: 224 };
+      const statues = LOBBY_BOSS_NPCS.map(({ position, drawnWidth }) => ({
+        out: Math.abs(position[0] + LOBBY_STATUE_SIZE / 2 - LOBBY_CENTER.x) + drawnWidth / 2,
+        north: position[1] + LOBBY_STATUE_SIZE / 2 - LOBBY_CENTER.y,
+      }));
+      const headHeight = 4;
+      const bodyHeight = 1.5;
+      const widest = (height * zoomToLensStrength(OSRS_MIN_FOV_SCALE)) / OSRS_VIEWPORT_MAGIC;
+      const depthAt = (pitch: number, north: number, up: number) => {
+        const down = (-pitch * Math.PI) / 180;
+        return getOsrsCameraDistance(pitch, logicalHeight) + north * Math.cos(down) - up * Math.sin(down);
+      };
+      const holdsAll = (pitch: number, side = 0.49) =>
+        statues.every(({ out, north }) => (widest * out) / depthAt(pitch, north, bodyHeight) <= side * width);
+      const usualPitch = -42;
+      // Fixed alone names its logical height. With its chat hidden, any steeper lifts Vardorvis's axes behind the
+      // launchers in the top left corner, and any less steep cuts the outer pair: this leaves both a few pixels.
+      const steepest =
+        opening.logicalHeight === undefined
+          ? [-60, -63.5].find((pitch) => holdsAll(pitch))
+          : [-60.5].find((pitch) => holdsAll(pitch, 0.497));
+      const pitch = [usualPitch, -45, -48, -51, -54, -57].find((pitch) => holdsAll(pitch)) ?? steepest ?? usualPitch;
+      // Zulrah's wings reach further east than anything does west: with no room to spare, a slight turn evens the sides.
+      const yaw = pitch === usualPitch ? 0 : -2;
+
+      const down = (-pitch * Math.PI) / 180;
+      // A point stands `focal * offset / depth` from the middle of the scene, so each limit on where a statue's
+      // outer top corner may stand is a limit on the focal length.
+      const focal = Math.min(
+        ...statues.map(({ out, north }) => {
+          const depth = depthAt(pitch, north, headHeight);
+          const up = north * Math.sin(down) + headHeight * Math.cos(down);
+          const across = (room: number) => (Math.max(1, room) * depth) / out;
+          const above = (room: number) => (Math.max(1, room) * depth) / up;
+          return Math.min(
+            across(0.48 * width),
+            above(height / 2 - 40),
+            Math.max(across(width / 2 - minimap.width), above(height / 2 - minimap.height)),
+          );
+        }),
+      );
+      // The lens doubles every 256 zoom units from 128 at zoom 0 (zoomToLensStrength).
+      const zoom = 256 * (Math.log2((focal * OSRS_VIEWPORT_MAGIC) / height) - 7);
+      return { yaw, pitch, zoom: Math.max(OSRS_MIN_FOV_SCALE, Math.round(zoom)) };
     },
   },
   {
@@ -287,8 +350,10 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       // The whole Colosseum; Sol Heredit is its wave 12 and stays the portrait. The tagline's parts
       // are the quick search's words for it, so "sol" still finds it.
       title: 'Fortis Colosseum',
+      section: 'Waves',
       tagline: 'Colosseum · Waves 1–11 · Sol Heredit',
       setupContext: 'Waves 1–12',
+      librarySummary: 'Waves 1–12 · Sol Heredit',
       blurb: 'Practice the Fortis Colosseum from any wave, or go straight to Sol Heredit at wave 12.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Fortis_Colosseum/Strategies',
       // Include the tall crest while centering the face and shoulders, not the helmet alone.
@@ -327,9 +392,11 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     ],
     presentation: {
       title: 'The Inferno',
+      section: 'Waves',
       // Its parts are the quick search's words for it, so "zuk" finds the Inferno.
       tagline: 'Inferno · Waves 1–68 · TzKal-Zuk',
       setupContext: 'Waves 1–69',
+      librarySummary: 'Waves 1–69 · TzKal-Zuk',
       blurb: 'Practice the Inferno from any wave, or go straight to TzKal-Zuk at wave 69.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Inferno',
       // TzKal-Zuk stays the encounter's face. The idle is the one the render config loads, named so
@@ -350,7 +417,9 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     defaultCamera: { yaw: 0, pitch: -57, zoom: 235 },
     presentation: {
       title: 'Duke Sucellus',
+      section: 'Awakened',
       tagline: 'Duke Sucellus · Awakened',
+      librarySummary: 'Opening, vents, bile, orbs or enrage',
       // Awakened is the only mode the simulator plays, so it names the picker's one row and the
       // configurer's context, where the other modes would be offered beside it.
       setupContext: 'Awakened',
@@ -429,7 +498,9 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     ],
     presentation: {
       title: 'The Leviathan',
+      section: 'Awakened',
       tagline: 'The Leviathan · Awakened',
+      librarySummary: 'Opening or enrage',
       setupContext: 'Awakened',
       entryName: 'Awakened',
       blurb: 'Start at full health or jump straight to enrage.',
@@ -449,7 +520,9 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     defaultCamera: { yaw: 180, pitch: -57, zoom: 235 },
     presentation: {
       title: 'Vardorvis',
+      section: 'Awakened',
       tagline: 'Vardorvis · Awakened',
+      librarySummary: 'Opening, heads, pairs or enrage',
       // Awakened is the only mode the simulator plays, so it names the picker's one row and the
       // configurer's context, where the other modes would be offered beside it.
       setupContext: 'Awakened',
@@ -487,8 +560,10 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     },
     presentation: {
       title: 'Great Olm',
+      section: 'Raids',
       tagline: 'Chambers of Xeric · Final Boss',
       setupContext: 'Chambers of Xeric',
+      librarySummary: 'Chambers of Xeric · Solo',
       blurb: 'Face the Great Olm across all three phases and the head phase.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm',
       portrait: {
@@ -513,6 +588,7 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     audioRules: verzikAudioRules,
     presentation: {
       title: 'Verzik Vitur',
+      section: 'Raids',
       tagline: 'Theatre of Blood · Normal Mode',
       setupContext: 'Verzik Vitur',
       entryName: 'Verzik Vitur',

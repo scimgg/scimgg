@@ -34,6 +34,7 @@ describe('the launcher icon set', () => {
       'actions',
       'close',
       'discord',
+      'explore',
       'github',
       'keyboard',
       'layout',
@@ -77,6 +78,7 @@ describe('the launcher icon set', () => {
     // 13 wide: no middle pixel, so one more on the right (centered to the half pixel).
     expect(margins('replay')).toEqual({ left: 7, right: 8, top: 8, bottom: 8 });
     // 14x13: one more below.
+    expect(margins('explore')).toEqual({ left: 7, right: 7, top: 7, bottom: 8 });
     expect(margins('search')).toEqual({ left: 7, right: 7, top: 7, bottom: 8 });
     // The wide keyboard bleeds a pixel either side of the cell, odd pixel right and below.
     expect(margins('keyboard')).toEqual({ left: 5, right: 6, top: 8, bottom: 9 });

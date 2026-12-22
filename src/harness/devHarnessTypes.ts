@@ -1,3 +1,4 @@
+import type { EncounterSelection } from '../components/QuickSearch';
 import type { TooltipContent } from '../components/Tooltip/tooltipTypes';
 import type { EncounterModifierSelection } from '../core/encounters/encounterFactory';
 import type { SimulationEngine } from '../core/SimulationEngine';
@@ -54,7 +55,8 @@ export interface DevHarnessSource {
   ui: {
     setSettingsOpen: (open: boolean) => void;
     setPluginsOpen: (open: boolean) => void;
-    openEncounterPicker: () => void;
+    /** The encounter picker (Explore in the lobby), on `selection` as choosing it in the quick search opens it. */
+    openEncounterPicker: (selection?: EncounterSelection) => void;
     openQuickSearch: () => void;
     /** `presentation` forces the chooser docked (`panel`) or centred, wherever it would show. */
     openTutorialPicker: (presentation?: 'panel' | 'centred') => void;

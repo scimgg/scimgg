@@ -697,6 +697,12 @@ export class PicoGLRenderer implements ContextStatusRenderer {
    */
   private boundVao: WebGLVertexArrayObject | null | undefined = undefined;
   /**
+   * The command each animated VAO was last rewritten from, so a figure and its reflection compare the
+   * arrays they share once. Commands and their arrays must not change during {@link renderCommands};
+   * between calls animation edits them in place, so this is forgotten at both ends, as `boundVao` is.
+   */
+  private readonly rewrittenFrom = new Map<CachedMeshVao, EmbeddedMeshCommand>();
+  /**
    * Instancing atlases by source id (`Mesh3DCommand.instanceAtlas`): uploaded, or null when one
    * cannot be (its commands then always draw singly). Released with their sources; see `releaseSources`.
    */
@@ -1769,6 +1775,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
   private forgetDrawState(): void {
     this.boundVao = undefined;
     this.depthMaskState = undefined;
+    this.rewrittenFrom.clear();
   }
 
   private multiplyMatrices(result: Float32Array, a: Float32Array, b: Float32Array): void {
@@ -2287,7 +2294,8 @@ export class PicoGLRenderer implements ContextStatusRenderer {
    * would upload, indices and tile coordinates included, into buffers that only ever grow. The
    * draw counts follow the new arrays, so storage past them is never drawn. An attribute whose
    * bytes its buffer already starts with is skipped: an unchanged pose, colors that no pose
-   * changes, or the same contents drawn again through a VAO that several draws share.
+   * changes, or the same contents drawn again through a VAO that several draws share. The very array
+   * the VAO's previous rewrite in this {@link renderCommands} took needs no comparison.
    */
   private rewriteMeshVao(
     gl: WebGL2RenderingContext,
@@ -2298,10 +2306,12 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     // The index buffer binding belongs to whichever VAO is bound, and a draw leaves its VAO bound.
     // Rewriting with this mesh's own VAO bound rebinds its own index buffer, changing nothing else.
     this.bindVertexArray(gl, cached.vao);
+    // Not across a resize: the rewrite before it may have left out its indices and tile coordinates.
+    const previous = resized ? undefined : this.rewrittenFrom.get(cached);
     for (const slot of cached.slots) {
       if (!resized && (slot.attribute === 'indices' || slot.attribute === 'tileCoords')) continue;
       const data = cmd[slot.attribute];
-      if (!data) continue;
+      if (!data || data === previous?.[slot.attribute]) continue;
       // Set only while the slot keeps contents, as animated meshes' slots do.
       const words = slot.contents ? wordsOf(data) : undefined;
       if (words && slot.contents && startsWith(slot.contents, words)) continue;
@@ -2323,6 +2333,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
       cached.vertexCount = cmd.positions.length / 3;
       cached.indexCount = cmd.indices?.length;
     }
+    this.rewrittenFrom.set(cached, cmd);
   }
 
   /**

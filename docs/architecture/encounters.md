@@ -133,9 +133,87 @@ registry, presentation, slug and lobby agreement, opening cameras, and an
 import boundary: no `src/core` runtime import from `src/encounters` (the pure catalog excepted),
 `src/render` or `src/components`.
 
+### Lobby and encounter library
+
+The player arrives on foot with the normal HUD. Clicking a statue opens its setup.
+Its hover text, menu and custom menu swaps all use **Configure** and the encounter
+name, not the combat options of the NPC that supplies the model.
+[`LOBBY_BOSS_NPCS`](../../src/encounters/lobby/metadata.ts) gives each statue its actor
+ID, footprint and facing. The [walkable floor](../../src/encounters/lobby/LobbyEncounter.ts),
+rendered NPCs and picking all use those same positions. A selection never moves a blocker.
+Where two statues' click margins overlap, a face under the pointer wins over a margin
+alone. This preference is specific to the gallery and doesn't change combat targeting.
+
+The [causeway](../../src/render/scene/lobby/lobbyCauseway.ts) beyond the north edge
+uses the arena's glass panes, but its near span has collapsed. It is scenery, not
+walkable floor or an exit. The first piers stand far enough back to keep the player
+visible when looking south from the edge.
+
+**[Explore encounters](../../src/components/LobbyExplore.tsx)** is another view of that
+live lobby, not another encounter. App routes encounter selection there in the playable
+lobby and uses the [dialog](./modal-family.md#encounter-selection) elsewhere. Grid hides
+the game controls and gives Explore the full frame, including in Fixed.
+The [gallery](../../src/components/lobbyExploreLayout.ts) keeps the same groups at every
+size. A swipe or wheel step from Awakened goes to Waves on a phone just as it does on
+desktop. The section name opens the group; a mark beneath it picks a particular boss.
+A section with more than three encounters can span several views. Encounters
+without statues get their own views so their labels never point at the wrong figure.
+
+The [camera](../../src/render/scene/lobby/lobbyExploreCamera.ts) fits the figures' idle poses, not just
+their tile footprints: a foot can reach well below the tile center on screen. The same
+projection places each name below its figure. On narrow screens, selecting a boss can
+bring it closer to make room for its controls. Tap the boss again or the group name
+to see the others. When adding or resizing a statue, check
+the [posed model tests](../../src/render/scene/lobby/__tests__/lobbyExploreCamera.test.ts)
+against the pinned cache before adjusting its outline.
+
+The camera signals when the new group lines up with its labels. Until then, the
+statues' names and hit targets stay hidden, so a click can't select a different boss
+as the camera turns. The section guide, swipes and search can interrupt the turn.
+
+Hovering over a statue previews its color in the light behind it. In the playable
+lobby, the light follows the tooltip's target, even when statues overlap. In
+Explore, clicking or tapping deepens the color and keeps it on the selected boss
+even when the pointer crosses another statue on the way to a control.
+
+The [compositor](../../src/render/scene/lobby/LobbySceneCompositor.ts) hides the player
+and fades other groups out of the shot. On a long turn, the statues between the two
+groups come briefly into view. A statue's lights and reflection fade with it.
+The first pose fixes its footprint. While the statue is fully hidden, its animation
+clock keeps running without having to rebuild and sort the mesh. The first visible
+frame uses the current pose, even when closing Explore restores the full gallery
+and the player's own camera in a single frame.
+
+Explore and the dialog use the same listed encounter cards. The section guide, swiping
+and search reach the full collection without walking.
+
+[Practice starts](../../src/components/lobbyStarts.ts) distinguish a match on the boss
+description from a specific wave, phase or contract. For example, choosing Verzik's Webs
+means starting at Webs even if the saved start was P2. The Inferno's
+[named wave jumps](../../src/encounters/inferno/waveInfo.ts) supply search terms as well
+as labels: `3 Jads` means wave 68, while `3` means wave 3. Browsing and searching do not
+edit a setup. **Start** and **Configure** pass the chosen encounter kind and its start overrides
+through the same entry points as a setup link. The remaining setup and loadout still come
+from the encounter manager.
+
+**Configure** opens [setup](./encounter-configurer.md#setup-persistence) over the current
+Explore view. The gallery keeps its camera and selection, but hides its controls while
+setup is open. Closing setup returns to the same boss with the latest saved phase, wave
+or contract. Starting the fight closes both views. Clicking a statue outside Explore
+still opens setup over the player's own view.
+
+The gallery exposes the backs of models that normally sit against a wall.
+The [lobby's Duke loader](../../src/render/scene/lobby/lobbyDukeModel.ts) removes the ice
+alcove and closes the exposed rim with a rounded back that follows the idle animation.
+Picking uses that same geometry. The fight still loads the original model.
+
+The 3D lobby treats camera travel, statue idles and ambient effects as game animation. They play even
+when the device requests reduced motion. This does not change how menus or panels animate.
+
 ### Alias kinds
 
-Zuk is Inferno wave 69. `/zuk` and the Zuk lobby entry open `inferno` with start wave 69.
+Zuk is Inferno wave 69. `/zuk` and clicking the Zuk statue open `inferno` with start wave 69.
+The **Inferno** entry in Explore offers all waves, including the saved start.
 
 In code, `zuk` is an alias kind, listed in the Inferno's catalog entry as `retiredKinds` in
 [`catalog.ts`](../../src/encounters/catalog.ts). It has no factory and is never live.

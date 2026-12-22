@@ -107,20 +107,6 @@ export function hasOpenedTutorialPicker(): boolean {
   return (loadAllProgress() as Record<string, unknown>)._pickerSeen === true;
 }
 
-/**
- * Whether the desktop menu has opened by itself on a new player's first lobby visit (TopChrome
- * `menu.openOnce`). It does so once, ever.
- */
-export function hasShownFirstRunMenu(): boolean {
-  return (loadAllProgress() as Record<string, unknown>)._firstRunMenuShown === true;
-}
-
-export function markFirstRunMenuShown(): void {
-  const map = loadAllProgress();
-  (map as Record<string, unknown>)._firstRunMenuShown = true;
-  saveAllProgress(map);
-}
-
 export function markTutorialPickerOpened(): void {
   const map = loadAllProgress();
   (map as Record<string, unknown>)._pickerSeen = true;

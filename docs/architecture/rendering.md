@@ -203,14 +203,17 @@ tie-break.
 
 ## Transparent effect sorting
 
-- The transparent bucket draws commands marked `transparentOrder: 'first'`, then everything else far
-  to near by origin distance, then commands with `depthPrepass` (today only
-  [the ghost actor](#the-ghost-actor)). A depth pre-pass writes the shared depth buffer, so it goes
-  last: nothing translucent can then be rejected by it.
+- The transparent bucket draws commands marked `transparentOrder: 'first'` in submission order.
+  The [lobby reflections](../../src/render/scene/lobby/lobbyBossModels.ts) reuse the figures'
+  posed meshes and draw before the glass, with `depthPrepass` to hide the far side of each figure.
+  The rest draw far to near by origin distance, with `depthPrepass` commands such as
+  [the ghost actor](#the-ghost-actor) last so their depth writes don't hide other translucent effects.
 - NPCs also use depth-enabled opaque/alpha passes: opaque faces write depth and translucent faces
   read it. Their posed translucent triangles sort back-to-front in quantized camera-depth buckets,
   without face-priority interleaving. Alpha animation updates pass membership and face mappings
-  before sorting. The player keeps its priority-sorted rendering policy.
+  before sorting. A sort can be reused if the pose, camera and placement it read are unchanged.
+  Compare placement at the sort itself: a scene can temporarily replace the model matrix
+  between sorts. The player keeps its priority-sorted rendering policy.
 - NPC type config may add `transparentDepthBiasOffset` in NDC relative to the whole-model
   `depthBias`; the resolved opaque/translucent command values survive animation, instance sync and
   death retention. Highlights still use only whole-model bias. Sol's healing totem alone opts in:
@@ -349,6 +352,11 @@ in place and only grow; draw counts follow the new arrays, so storage past them 
 resize uploads everything a rebuild would. Layout changes (an attribute appearing or disappearing,
 the program's need for normals, the index type) still rebuild the VAO. Grown storage is released
 with the VAO.
+
+Keep commands and their vertex arrays unchanged while `renderCommands` runs. Within that call,
+if the same VAO draws the same array again without a resize or an intervening rewrite from another
+array, the renderer can skip comparing its bytes. A figure and its reflection share a pose this
+way. Between calls, animation can edit arrays in place, so the first rewrite checks the bytes again.
 
 ### Texture layers and untextured draws
 

@@ -18,6 +18,7 @@ import {
   buildViewportContextMenu,
   type InventoryTagMenuContext,
   type LineMarkerContext,
+  type NpcHighlightMenuContext,
   type PickedNpc,
   type Ray3D,
   rayFindInteractiveLoc,
@@ -407,6 +408,89 @@ describe('resolveViewportLeftClickSwap — an entity behind the nearest one', ()
 
   it('reports nothing when no rule matches any entry under the cursor', () => {
     expect(resolveStacked('use,*')).toBeNull();
+  });
+});
+
+describe('an NPC with an option of its own', () => {
+  /** Yama as a statue of its own option, over an ordinary flare. */
+  const statueContext = (overrides: Partial<ViewportEntityContext> = {}): ViewportEntityContext => ({
+    ...stackedEntityContext(),
+    npcOwnOption: (actorId) => (actorId === 'yama' ? { action: 'Configure', target: 'Yama (Phase 3)' } : undefined),
+    onNpcOwnOption: vi.fn(),
+    npcMenuColor: () => '#ff0000',
+    attackTargetActorId: 'yama',
+    ...overrides,
+  });
+  const highlights = (): NpcHighlightMenuContext => ({
+    shiftKey: true,
+    isHighlighted: () => false,
+    getHighlightColor: () => undefined,
+    onToggleHighlight: vi.fn(),
+  });
+  const lines = (content: ReturnType<typeof buildViewportContextMenu>) =>
+    content?.entries.map(({ action, target }) => (target ? `${action} ${target}` : action));
+
+  it('offers only that option, in place of its ops, level and tags, and leaves the NPC behind it its own', () => {
+    const onNpcActionByTarget = vi.fn();
+    const entityContext = statueContext();
+    const content = buildViewportContextMenu({
+      tile: TILE,
+      entityContext,
+      ray: RAY,
+      screenPx: SCREEN_PX,
+      onNpcActionByTarget,
+      npcHighlightContext: highlights(),
+      tileMarkerContext: tileMarkerContext(),
+    });
+    expect(lines(content)).toEqual([
+      'Configure Yama (Phase 3)',
+      'Attack Void flare  (level-1)',
+      'Tag Void flare  (level-1)',
+      'Mark tile',
+      'Walk here',
+      'Examine Yama (Phase 3)',
+      'Examine Void flare  (level-1)',
+      'Cancel',
+    ]);
+    const [configure, attack] = content?.entries ?? [];
+    expect(configure).toMatchObject({ clickType: 'red' });
+    expect(configure?.targetColor).not.toBe('#ff0000');
+    expect(attack?.targetColor).toBe('#ff0000');
+
+    configure?.onClick?.();
+    expect(entityContext.onNpcOwnOption).toHaveBeenCalledExactlyOnceWith('yama', [30, 32]);
+    expect(onNpcActionByTarget).not.toHaveBeenCalled();
+    attack?.onClick?.();
+    expect(onNpcActionByTarget).toHaveBeenCalledExactlyOnceWith('flare', [31, 33], 'Attack');
+  });
+
+  it.each([
+    ['op-less', loaderFor({ 14176: npcType(14176, 'Yama', 700, []) })],
+    ['unreadable', loaderFor({})],
+    ['absent', undefined],
+  ])('needs nothing of its cache type (%s)', (_name, npcTypeLoader) => {
+    const content = buildViewportContextMenu({
+      tile: TILE,
+      entityContext: statueContext({ npcTypeLoader }),
+      ray: RAY,
+      screenPx: SCREEN_PX,
+    });
+    expect(lines(content)?.[0]).toBe('Configure Yama (Phase 3)');
+  });
+
+  it('is what a swap rule matches, and its Attack is not', () => {
+    const swap = (rules: string) =>
+      resolveViewportLeftClickSwap({
+        tile: TILE,
+        entityContext: statueContext(),
+        ray: RAY,
+        screenPx: SCREEN_PX,
+        customMenuSwaps: parseCustomMenuSwaps(rules),
+      });
+    expect(swap('configure,yama*')?.entry).toMatchObject({ action: 'Configure', target: 'Yama (Phase 3)' });
+    expect(swap('attack,yama*')).toBeNull();
+    expect(swap('attack,*')?.entry.target).toContain('Void flare');
+    expect(swap('walk here')?.kind).toBe('walk');
   });
 });
 

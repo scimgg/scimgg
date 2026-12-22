@@ -37,6 +37,11 @@ const CLICK_THROUGH_GLASS: Readonly<Record<string, string>> = {
 const OPAQUE_SURFACES: readonly (readonly [file: string, selector: string])[] = [
   ['components/launcher/TopChrome.css', '.launcher-btn'],
   ['components/launcher/TopChrome.css', '.launcher-pane'],
+  ['components/LobbyExplore.css', '.lobby-explore__ink'],
+  ['components/LobbyExplore.css', '.lobby-explore__key'],
+  ['components/LobbyExplore.css', '.lobby-explore__choice'],
+  ['components/LobbyExplore.css', '.lobby-explore__search'],
+  ['components/LobbyExplore.css', '.lobby-explore__field input'],
   ['components/MobileToolWindow.css', '.osm-tools__window'],
   ['components/ReplayControls.css', '.replay-bar'],
   ['components/ReplayPractice.css', '.practice-retry-bar'],
@@ -69,6 +74,7 @@ const OPAQUE_SURFACES: readonly (readonly [file: string, selector: string])[] = 
  * own opaque fill or every glyph in it loses LCD text (docs/agent-reference.md, LCD text).
  */
 const SCROLLING_TEXT_BOXES: readonly (readonly [file: string, selector: string])[] = [
+  ['components/LobbyExplore.css', '.lobby-explore__list'],
   ['components/launcher/EncounterWorkbench.css', '.encounter-workbench__body'],
   ['components/SpawnLayoutMap.css', '.spawn-picker'],
   ['components/launcher/TopChrome.css', '.launcher-pane__body'],

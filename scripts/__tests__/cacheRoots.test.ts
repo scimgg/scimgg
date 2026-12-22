@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { LOBBY_BOSS_NPCS } from '../../src/encounters/lobby/metadata';
 import {
   collectDeclaredNpcSeqIds,
   collectDeclaredSpotAnimIds,
@@ -132,6 +133,7 @@ describe('collectCacheRoots', () => {
 
   it('roots the lobby bosses and the lobby map square with its terrain ring', () => {
     for (const npcTypeId of [7706, 14176, 12821, 7554]) expect(roots.npcs.has(npcTypeId)).toBe(true);
+    for (const statue of LOBBY_BOSS_NPCS) expect(roots.npcs.has(statue.npcTypeId), statue.actorId).toBe(true);
     for (const locId of [29881, 29884, 29887]) expect(roots.locs.has(locId)).toBe(true);
     for (const seqId of [7338, 7355, 7351]) expect(roots.seqs.has(seqId)).toBe(true);
     expect(roots.mapSquares.has('25,73')).toBe(true);

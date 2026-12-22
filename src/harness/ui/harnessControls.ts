@@ -1,3 +1,4 @@
+import { encounterSearchSources } from '../../components/QuickSearch';
 import type { TooltipContent } from '../../components/Tooltip/tooltipTypes';
 import type { EncounterModifierSelection } from '../../core/encounters/encounterFactory';
 import type { SimulationEngine } from '../../core/SimulationEngine';
@@ -5,6 +6,7 @@ import { resolveEncounterEntry } from '../../encounters/modules';
 import { ALL_ENCOUNTER_KINDS, encounterRegistry } from '../../encounters/registry';
 import type { GamePanelTab } from '../../hooks/keybindStore';
 import { setMobileLayoutEditing } from '../../layout/mobileLayoutEdit';
+import { encounterSearchEntries } from '../../settingsSearch/encounters';
 import { getTutorialById, TUTORIAL_REGISTRY } from '../../tutorial/content';
 import type { SimulationState } from '../../types/simulation';
 import { setDeviceMode } from '../../util/deviceMode';
@@ -269,7 +271,19 @@ export function createHarnessControls(
       );
       if (!stopped(signal)) press('.replay-action--clip', "replay bar's Clip");
     },
-    'encounter-picker': () => ui().openEncounterPicker(),
+    // With a kind, on the selection its quick search row opens: the same list, so a kind the app does
+    // not offer (unlisted, or a contract not yet playable) is refused here too.
+    'encounter-picker': (kind) => {
+      if (kind === undefined) return ui().openEncounterPicker();
+      const listed = encounterSearchEntries(encounterSearchSources(encounterRegistry));
+      const row = listed.find(({ exactKind }) => exactKind === kind);
+      if (!row) {
+        throw new Error(
+          `'${kind}' is not a listed encounter. Known: ${listed.map(({ exactKind }) => exactKind).join(', ')}`,
+        );
+      }
+      ui().openEncounterPicker({ kind: row.encounterKind, variantId: row.variantId });
+    },
     'encounter-panel': (arg) => {
       const current = read(sourceRef).encounterKind;
       const kind = arg ?? (current === 'lobby' ? 'yama_p3' : current);

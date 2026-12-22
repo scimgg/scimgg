@@ -13,8 +13,7 @@ in [DESIGN.md, Top Chrome](../../DESIGN.md#top-chrome-launchers-practice-and-act
 Keep combat controls one press away while covering as little of the fight as possible.
 
 - **Nothing sits in the middle of the scene by default.** There is no readout card. The fight's
-  stats live in Practice's Stats tab; nothing is open until the player opens it, except the first-run
-  lobby menu below.
+  stats live in Practice's Stats tab; nothing is open until the player opens it.
 - **Protect the play area.** `protectedPlayArea` (`layout/chromeBreakpoints.ts`) is the ground the
   player clicks to walk on: a band 0.2 of the scene's height either side of its center, from 0.3 of
   its height down to its bottom. Panes keep out of it except in the narrow-window tool window and
@@ -111,17 +110,23 @@ the open workbench is the explanation.
 row's icon form. The menu's first row is
 Settings (32px, plain text, ruled off from the rest), which toggles the Settings drawer and closes the
 menu; then Return to Lobby (in an encounter only), Encounters, Quick search and Lessons.
+Until the player has opened Lessons, its row in the menu carries a muted
+"Start here" note on the label's baseline, 8px after it.
 While the drawer is open the whole row moves right past it (`leftInset`, one gap from its edge) on
 the drawer's own slide, and stays usable; a pane open from it follows, placed again. A drawer that
 covers the whole window (narrow windows) hides the row instead.
 
-**First run.** A new player's first lobby visit opens the menu once, after the lobby has held for
-800ms (the scene starts as the lobby even on a route to an encounter). Never in an encounter or a
-tour; a persisted flag (`_firstRunMenuShown` in the tutorial progress map) keeps it from opening
-again. It closes like any menu. Until the player has opened Lessons, its row carries a muted
-"Start here" note on the label's baseline, 8px after it.
+**Lobby.** The menu stays closed on arrival. **Explore encounters** opens the
+[gallery](./encounters.md#lobby-and-encounter-library) from beside Practice. On desktop,
+the row accounts for the HUD and open drawers. The other launchers switch to icons first
+so Explore can keep its label. With chat collapsed, Fixed uses the compact row to keep
+Sol and Olm in view.
 
-**Labels or icons** follow the viewport alone (`launcherRowUsesIcons`, with the line in
+On Mobile, Explore stays beside the system stones. On narrow or short screens the
+label wraps to keep the button clear of the minimap and the bosses' heads. Where
+the safe area leaves too little room, the button drops the spyglass, not the name.
+
+**Labels or icons** outside the lobby follow the viewport alone (`launcherRowUsesIcons`, with the line in
 `layout/chromeBreakpoints.ts`, `LAUNCHER_ROW_MAX_SHARE`). The row has two forms: all labeled, or
 every launcher, Menu too, as its icon. It is labeled where the labeled row covers at most half
 the scene from where it starts to the scene's right inset, and icons otherwise. The measured

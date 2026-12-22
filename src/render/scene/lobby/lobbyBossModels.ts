@@ -1,10 +1,12 @@
-import { LOBBY_BOSS_NPCS } from '../../../encounters/lobby/metadata';
-import { YAMA_NPC_ID } from '../../../rs/model/NpcModelLoader';
+import { baseEncounterKind } from '../../../encounters/catalog';
+import { LOBBY_BOSS_NPCS, LOBBY_NPC_ENCOUNTERS, type LobbyBossNpcDefinition } from '../../../encounters/lobby/metadata';
 import { packHsl } from '../../../rs/util/ColorUtil';
-import type { Mesh3DCommand } from '../../core/commands';
+import type { Mesh3DCommand, NpcMesh3DCommand, RenderCommand } from '../../core/commands';
 import { PRIMARY_NPC_ACTOR_ID } from '../../npc/NpcInstanceManager';
-import { getLocCenterHeight } from '../../shared/renderUtils';
+import { getLocCenterHeight, getTerrainHeightInterpolated } from '../../shared/renderUtils';
 import type { NpcHitTestData } from '../types';
+import { lobbyNpcRenderId } from './lobbyAnimations';
+import type { LobbyExploreView } from './lobbyExploreCamera';
 import { LOBBY_DISPLAY_SIZE, unpackHsl, YAMA_LOBBY_ACTOR_ID } from './lobbyShared';
 
 type LobbyMeshCommand = Mesh3DCommand & {
@@ -26,8 +28,11 @@ export type LobbyCelShadedCache = Map<string, { colors: Float32Array; alphas: Fl
 /** Ground contact is measured once per scene; remeasuring idle animation frames makes the statue slide. */
 export type LobbyFootprintCache = Map<string, PosedFootprint>;
 
+/** The meshes of the player's own body: its opaque and translucent parts (`SceneCompositor.buildPlayerMesh3D`). */
+const PLAYER_MESH_PREFIX = 'player-model-';
+
 export function forceTransparentPlayerMeshToOpaque(command: Mesh3DCommand): Mesh3DCommand {
-  if (!command.meshId.startsWith('player-model-') || !command.meshId.endsWith('-transparent')) {
+  if (!command.meshId.startsWith(PLAYER_MESH_PREFIX) || !command.meshId.endsWith('-transparent')) {
     return command;
   }
 
@@ -45,7 +50,7 @@ export function forceTransparentPlayerMeshToOpaque(command: Mesh3DCommand): Mesh
 const FOOTPRINT_SLAB_FRACTION = 0.15;
 
 /** Where an instance's drawn geometry meets the floor, in OSRS model units. */
-interface PosedFootprint {
+export interface PosedFootprint {
   /** Center of the base geometry (`x` = east/west, `z` = north/south). */
   centerX: number;
   centerZ: number;
@@ -111,13 +116,18 @@ function measurePosedFootprint(
   return { centerX: sumX / count, centerZ: sumZ / count, bottomY };
 }
 
+/** The render instance that draws `boss`. */
+function statueRenderId({ actorId, npcTypeId }: Pick<LobbyBossNpcDefinition, 'actorId' | 'npcTypeId'>): string {
+  return lobbyNpcRenderId({ id: actorId, npcTypeId });
+}
+
 export function applyLobbyBossTransforms(
   npcInstanceManager: LobbyNpcInstanceManagerLike,
   celShadedCache: LobbyCelShadedCache,
   footprintCache: LobbyFootprintCache,
 ): void {
   for (const boss of LOBBY_BOSS_NPCS) {
-    const actorId = boss.npcTypeId === YAMA_NPC_ID ? PRIMARY_NPC_ACTOR_ID : boss.actorId;
+    const actorId = statueRenderId(boss);
     const naturalSize = npcInstanceManager.getNpcTypeSize(boss.npcTypeId) || 1;
     const scaleFactor = (boss.displaySize ?? LOBBY_DISPLAY_SIZE) / naturalSize;
     const scale = (1 / 128) * scaleFactor;
@@ -254,11 +264,296 @@ export function applyLobbyBossTransforms(
   }
 }
 
+/** How far below the glass a reflection fades out, in tiles. */
+const REFLECTION_REACH = 2.4;
+/** How much of a figure the glass gives back at its feet. */
+const REFLECTION_STRENGTH = 0.5;
+
+/**
+ * One draw of a figure mirrored in the glass, fading with depth (scene effect 16). It shares the draw's own
+ * geometry and pose, so it moves with it.
+ *
+ * @param glassY The model height that stands on the glass, in OSRS units (`+Y` is down).
+ */
+function reflectionOf(command: NpcMesh3DCommand, glassY: number, opacity = 1): NpcMesh3DCommand {
+  const modelMatrix = command.modelMatrix.slice();
+  // The model's height runs down the world's by `scale`; turn it over at the glass.
+  const scale = -modelMatrix[6];
+  modelMatrix[6] = scale;
+  modelMatrix[14] -= 2 * glassY * scale;
+  return {
+    ...command,
+    modelMatrix,
+    // Mirrored, its faces wind the other way.
+    cullFace: command.cullFace === 'none' ? 'none' : command.cullFace === 'front' ? 'back' : 'front',
+    shaderId: 'scene-effects',
+    // This effect reads none, and leaving them out saves uploading them with every pose.
+    normals: undefined,
+    uniforms: { u_animParams: [16, REFLECTION_STRENGTH * opacity, glassY, REFLECTION_REACH / scale] },
+    // One surface, without its far side showing through the near one.
+    blend: 'normal',
+    depth: 'readwrite',
+    depthPrepass: true,
+  };
+}
+
+/**
+ * Each drawn statue mirrored in the glass it stands on. The reflections are neither picked nor walked round.
+ *
+ * @param models The statues' draws this frame; one left undrawn has no reflection.
+ */
+export function lobbyStatueReflections(
+  models: readonly RenderCommand[],
+  npcInstanceManager: Pick<LobbyNpcInstanceManagerLike, 'getInstanceMeshCommands'>,
+  footprintCache: LobbyFootprintCache,
+  lookAt: (actorId: string) => LobbyStatueLook,
+): NpcMesh3DCommand[] {
+  const drawn = new Set(models);
+  const reflections: NpcMesh3DCommand[] = [];
+  for (const boss of LOBBY_BOSS_NPCS) {
+    const renderId = statueRenderId(boss);
+    const footprint = footprintCache.get(renderId);
+    const { opacity } = lookAt(boss.actorId);
+    if (!footprint || opacity === 0) continue;
+    for (const command of npcInstanceManager.getInstanceMeshCommands(renderId) ?? []) {
+      if (drawn.has(command)) {
+        reflections.push(reflectionOf(command as NpcMesh3DCommand, footprint.bottomY, opacity));
+      }
+    }
+  }
+  return reflections;
+}
+
+/**
+ * The player's body, wherever `commands` draws it, mirrored in the glass as the statues are. A player hidden or
+ * still loading has none.
+ */
+export function lobbyPlayerReflections(
+  commands: readonly RenderCommand[],
+  terrainHeights: Int32Array[] | null,
+): NpcMesh3DCommand[] {
+  return commands.flatMap((command) => {
+    if (command.kind !== 'mesh3d' || !command.meshId.startsWith(PLAYER_MESH_PREFIX)) return [];
+    const body = command as NpcMesh3DCommand;
+    const { modelMatrix } = body;
+    // Its matrix lifts the whole body by its rest pose and animation, so the glass is found from there: every part
+    // turns over at the same height, not at its own lowest point.
+    const floorZ = -getTerrainHeightInterpolated(terrainHeights, modelMatrix[12], modelMatrix[13]) / 128;
+    return [reflectionOf(body, (modelMatrix[14] - floorZ) / -modelMatrix[6])];
+  });
+}
+
+/**
+ * How a statue is drawn: `light` is the share of its own light it stands in, `opacity` how much of it shows, and
+ * `signature` how far the beam over it has turned from the shared dusk (0) to the statue's own color (1).
+ */
+export interface LobbyStatueLook {
+  readonly light: number;
+  readonly opacity: number;
+  readonly signature: number;
+}
+
+/** What the statue pointed at gains. */
+const POINTED_LIGHT = 1.14;
+/** How far the beam of the statue pointed at turns to its own color, while none is selected. */
+const POINTED_SIGNATURE = 0.55;
+/** How far the selected statue's beam turns to its own color. */
+const SELECTED_SIGNATURE = 0.92;
+/** How long a statue takes to change its light or its beam's color, or to come or go. */
+const EASE_MS = 240;
+/** The most a statue shows as the camera passes it by. */
+const PASSING_OPACITY = 0.6;
+
+const eased = (from: number, to: number, t: number) => from + (to - from) * t * t * (3 - 2 * t);
+
+/** One level per statue, `rest` until set. Each change starts from the level as it is, so it never jumps. */
+class EasedLevels {
+  private readonly changes = new Map<string, { from: number; via?: number; to: number; start: number }>();
+
+  constructor(private readonly rest: number) {}
+
+  set(actorId: string, to: number, now: number): void {
+    const change = this.changes.get(actorId);
+    if (to === (change?.to ?? this.rest) && change?.via === undefined) return;
+    this.changes.set(actorId, { from: this.at(actorId, now), to, start: now });
+  }
+
+  /**
+   * Eases to `via`, then straight on to `to`. One still on its way to `via` keeps its time: quick turns back and
+   * forth would otherwise hold it there.
+   */
+  setVia(actorId: string, via: number, to: number, now: number): void {
+    const change = this.changes.get(actorId);
+    if (change?.via === via && change.to === to && now - change.start < EASE_MS) return;
+    this.changes.set(actorId, { from: this.at(actorId, now), via, to, start: now });
+  }
+
+  at(actorId: string, now: number): number {
+    const change = this.changes.get(actorId);
+    if (!change) return this.rest;
+    const { from, via, to } = change;
+    const t = Math.max(0, now - change.start) / EASE_MS;
+    if (via === undefined) return t >= 1 ? to : eased(from, to, t);
+    return t >= 2 ? to : t >= 1 ? eased(via, to, t - 1) : eased(from, via, t);
+  }
+
+  clear(): void {
+    this.changes.clear();
+  }
+}
+
+/** Each statue's actor id, by the base kind of the encounter it opens. */
+const STATUE_BY_KIND: ReadonlyMap<string, string> = new Map(
+  Object.entries(LOBBY_NPC_ENCOUNTERS).map(([actorId, card]) => [baseEncounterKind(card.encounterKind), actorId]),
+);
+
+/** The statue that opens `kind`'s encounter, by actor id, or none: a kind without a statue is nobody's. */
+function statueOfKind(kind: string | undefined): string | undefined {
+  return kind === undefined ? undefined : STATUE_BY_KIND.get(baseEncounterKind(kind));
+}
+
+/** The statues that open an encounter, west to east: the way Explore's camera travels them. */
+const GALLERY = [...STATUE_BY_KIND.values()];
+
+/** The statues the camera passes from one group to another: those standing between the two, none for neighbors. */
+function statuesBetween(from: readonly string[], to: readonly string[]): ReadonlySet<string> {
+  const [a, b] = [from, to].map((kinds) =>
+    kinds.map((kind) => GALLERY.indexOf(statueOfKind(kind) ?? '')).filter((place) => place >= 0),
+  );
+  if (a.length === 0 || b.length === 0) return new Set();
+  // Groups that share statues, or one within the other, leave nothing between.
+  const [after, before] = Math.max(...a) < Math.min(...b) ? [a, b] : [b, a];
+  return new Set(GALLERY.slice(Math.max(...after) + 1, Math.min(...before)));
+}
+
+/**
+ * Which statues show, and in what light. The lobby shows all ten as they are. Explore leaves only the ones it
+ * frames, so no other fills the view or passes for a choice, and lights the one pointed at. The rest fade where
+ * they stand; closing Explore gives the whole lobby back at once, with the player's own camera.
+ *
+ * One beam at most is given its statue's color: the one pointed at, in the lobby or in Explore, or in Explore the
+ * selected one's, more strongly and before any other.
+ *
+ * On the way to a group further along, the statues between show faintly as the camera sweeps by, so it never
+ * crosses an empty hall. They are gone again before it arrives, or just after when turned back and forth quickly.
+ */
+export class LobbyStatueLooks {
+  private view: LobbyExploreView | undefined;
+  /** The actor pointed at in the lobby itself. */
+  private hovered: string | null | undefined;
+  /** The kinds the camera last set off from, and when. */
+  private from: readonly string[] = [];
+  private leftAt = -Infinity;
+  private readonly opacity = new EasedLevels(1);
+  private readonly light = new EasedLevels(1);
+  private readonly signature = new EasedLevels(0);
+
+  /**
+   * Turns to `view`, or to the lobby itself, from `now` (milliseconds) on.
+   *
+   * @param hoveredActorId The actor pointed at in the lobby. Explore goes by its view alone.
+   */
+  show(view: LobbyExploreView | undefined, now: number, hoveredActorId?: string | null): void {
+    if (!view) {
+      if (this.view) this.clear();
+      if (hoveredActorId === this.hovered) return;
+      this.hovered = hoveredActorId;
+      this.color(hoveredActorId, POINTED_SIGNATURE, now);
+      return;
+    }
+    if (view === this.view) return;
+    const kinds = this.view?.kinds;
+    this.view = view;
+    if (kinds?.length !== view.kinds.length || view.kinds.some((kind, i) => kind !== kinds[i])) {
+      // Turned again this soon, the camera is still nearer the group it left than the one it was heading for.
+      if (now - this.leftAt >= EASE_MS / 2) {
+        this.from = kinds ?? [];
+        this.leftAt = now;
+      }
+      const framed = new Set(view.kinds.map(statueOfKind));
+      const passed = statuesBetween(this.from, view.kinds);
+      for (const { actorId } of LOBBY_BOSS_NPCS) {
+        if (passed.has(actorId)) this.opacity.setVia(actorId, PASSING_OPACITY, 0, now);
+        else this.opacity.set(actorId, framed.has(actorId) ? 1 : 0, now);
+      }
+    }
+    const pointed = statueOfKind(view.hoveredKind);
+    for (const { actorId } of LOBBY_BOSS_NPCS) {
+      this.light.set(actorId, actorId === pointed ? POINTED_LIGHT : 1, now);
+    }
+    // A selection keeps the color to itself, even one without a statue.
+    if (view.selectedKind === undefined) this.color(pointed, POINTED_SIGNATURE, now);
+    else this.color(statueOfKind(view.selectedKind), SELECTED_SIGNATURE, now);
+  }
+
+  /** Turns the beam of `colored` to its own color by `signature`, and every other back to dusk. */
+  private color(colored: string | null | undefined, signature: number, now: number): void {
+    for (const { actorId } of LOBBY_BOSS_NPCS) {
+      this.signature.set(actorId, actorId === colored ? signature : 0, now);
+    }
+  }
+
+  at(actorId: string, now: number): LobbyStatueLook {
+    return {
+      light: this.light.at(actorId, now),
+      opacity: this.opacity.at(actorId, now),
+      signature: this.signature.at(actorId, now),
+    };
+  }
+
+  clear(): void {
+    this.view = undefined;
+    this.hovered = undefined;
+    this.leftAt = -Infinity;
+    this.opacity.clear();
+    this.light.clear();
+    this.signature.clear();
+  }
+}
+
+/**
+ * The statues' draws `models` as they look (scene effect 15). One changed is a copy sharing its arrays: the
+ * instances draw the originals again next frame. One as it is, and any draw that is no statue's, stays the same
+ * command, and one wholly faded is left out.
+ */
+export function drawLobbyStatues(
+  models: readonly RenderCommand[],
+  npcInstanceManager: Pick<LobbyNpcInstanceManagerLike, 'getInstanceMeshCommands'>,
+  lookAt: (actorId: string) => LobbyStatueLook,
+): RenderCommand[] {
+  const looks = new Map<RenderCommand, LobbyStatueLook>();
+  for (const boss of LOBBY_BOSS_NPCS) {
+    const look = lookAt(boss.actorId);
+    if (look.light === 1 && look.opacity === 1) continue;
+    for (const command of npcInstanceManager.getInstanceMeshCommands(statueRenderId(boss)) ?? []) {
+      looks.set(command, look);
+    }
+  }
+  return models.flatMap((command) => {
+    const look = looks.get(command);
+    if (!look) return [command];
+    if (look.opacity === 0) return [];
+    const drawn: NpcMesh3DCommand = {
+      ...(command as NpcMesh3DCommand),
+      shaderId: 'scene-effects',
+      normals: undefined,
+      uniforms: { u_animParams: [15, look.light, look.opacity, 0] },
+      // Fades as one surface, without its far side showing through the near one.
+      ...(look.opacity < 1 && { blend: 'normal', depth: 'readwrite', depthPrepass: true }),
+    };
+    return [drawn];
+  });
+}
+
+/**
+ * The statues' clickboxes under their own ids. Statues stand close together, and a click opens an encounter, so
+ * the one drawn under the cursor goes before a nearer one whose clickbox merely reaches that far.
+ */
 export function remapLobbyHitTestData(
   entries: Array<{ actorId: string; hitTestData: NpcHitTestData }>,
 ): Array<{ actorId: string; hitTestData: NpcHitTestData }> {
   return entries.map(({ actorId, hitTestData }) => ({
     actorId: actorId === PRIMARY_NPC_ACTOR_ID ? YAMA_LOBBY_ACTOR_ID : actorId,
-    hitTestData,
+    hitTestData: { ...hitTestData, prefersDrawnFaces: true },
   }));
 }

@@ -27,6 +27,7 @@ import { NpcVisualTracker } from '../../core/interpolation';
 import { sharedModelTextureIndex } from '../../core/modelTextures';
 import { ReplayDeferredPrimaryIndex } from '../../core/replayDeferredPrimaryIndex';
 import { ReplayPrimaryIndex } from '../../core/replayPrimaryIndex';
+import { splitTriangleSoupByAlpha } from '../../core/splitMeshByAlpha';
 import { getLocCenterHeight } from '../../shared/renderUtils';
 import { type AnimClipRef, CLIENT_TICK_MS, type FrameClipRef } from '../animationTypes';
 import { NpcAnimationController, npcPrimarySpec } from '../NpcAnimationController';
@@ -2640,6 +2641,244 @@ describe('NpcInstanceManager depth-enabled transparent ordering', () => {
     expect(type.unsortedTransparentStatic!.hslColors).toEqual(originalStatic);
   });
 
+  describe('posing again', () => {
+    const drawn = (instance: ReturnType<typeof spawn>) =>
+      instance.instanceMeshCommands.map((command) => ({
+        positions: Array.from(command.positions!),
+        normals: Array.from(command.normals!),
+        colors: Array.from(command.perVertexHslColors!),
+        alphas: Array.from(command.perVertexAlphas!),
+        bias: Array.from(command.perVertexFaceBias ?? []),
+      }));
+
+    it.each([
+      false,
+      true,
+    ])('writes only positions when nothing else changed, as a whole build would (alphaAnimated=%s)', async (alphaAnimated) => {
+      const { manager, model, type } = await synthetic();
+      manager.setSorterProjection(camera);
+      const [moved, other, whole] = ['moved', 'other', 'whole'].map((id) => {
+        const instance = spawn(manager, 999, id);
+        instance.alphaAnimated = alphaAnimated;
+        manager['instanceRegistry'].set(id, instance);
+        return instance;
+      });
+      const builds = vi.spyOn(manager as unknown as { buildAnimatedMesh(): unknown }, 'buildAnimatedMesh');
+      /** Poses the shared model for every instance; how many of the two under test were built whole. */
+      const pose = () => {
+        builds.mockClear();
+        manager['commitPosedMesh'](moved, type);
+        manager['commitPosedMesh'](other, type);
+        const built = builds.mock.calls.length;
+        whole.builtMesh = undefined;
+        manager['commitPosedMesh'](whole, type);
+        expect(drawn(moved)).toEqual(drawn(whole));
+        // The sort hands the commands arrays of its own, which the next pose must take back.
+        manager.updateTransparentSort();
+        expect(drawn(moved)).toEqual(drawn(whole));
+        expect(drawn(other)).toEqual(drawn(whole));
+        return built;
+      };
+      expect(pose()).toBe(2);
+      model.verticesZ[1] += 30;
+      model.verticesX[10] -= 7;
+      const before = drawn(moved);
+      expect(pose()).toBe(0);
+      expect(drawn(moved)).not.toEqual(before);
+
+      if (alphaAnimated) {
+        // One face turns translucent and another opaque, then the pose moves on with that split.
+        model.faceAlphas!.set([64, 0, 192, 32]);
+        expect(pose()).toBe(2);
+        model.verticesY[4] += 11;
+        expect(pose()).toBe(0);
+        model.faceAlphas!.set([64, 128, 192, 0]);
+        expect(pose()).toBe(2);
+      }
+
+      // A resized or skeletal pose drops the normals the model was lit with.
+      model.invalidate();
+      expect(pose()).toBe(2);
+      expect(pose()).toBe(0);
+    });
+
+    it('is not fooled by a pose another instance of the type made in between', async () => {
+      const { manager, model, type } = await synthetic();
+      const [a, b] = ['a', 'b'].map((id) => {
+        const instance = spawn(manager, 999, id);
+        instance.alphaAnimated = true;
+        return instance;
+      });
+      manager['commitPosedMesh'](a, type);
+      const shown = drawn(a);
+      model.faceAlphas!.set([0, 0, 192, 32]);
+      model.verticesX[0] += 5;
+      manager['commitPosedMesh'](b, type);
+      expect(drawn(a)).toEqual(shown);
+      manager['commitPosedMesh'](a, type);
+      expect(drawn(a)).toEqual(drawn(b));
+      expect(drawn(a)).not.toEqual(shown);
+    });
+  });
+
+  describe('sorting again', () => {
+    /** One translucent NPC under a camera, and whether the next sort does any work: each one hands out new views. */
+    async function sorted() {
+      const { manager, model, type, source } = await synthetic();
+      const snapshot = makeSnapshot({ id: 'npc', npcTypeId: 999, size: 1, position: [0, 0] });
+      manager.syncInstances([snapshot]);
+      expect(assertSortedMesh(manager, 'npc', source)).toEqual([1, 2, 0]);
+      const instance = manager['instanceRegistry'].get('npc')!;
+      const transparent = instance.instanceMeshCommands.find((command) => command.meshId.includes('-transparent'))!;
+      const sorts = () => {
+        const before = transparent.positions;
+        manager.updateTransparentSort();
+        return transparent.positions !== before;
+      };
+      return { manager, model, type, source, snapshot, instance, transparent, sorts };
+    }
+    /** What is drawn is what a sort from scratch gives in this placement, pose and camera. */
+    const expectSorted = (scene: Awaited<ReturnType<typeof sorted>>) => {
+      const kept = scene.transparent.positions!.slice();
+      scene.instance.transparentSortDirty = true;
+      scene.manager.updateTransparentSort();
+      expect(scene.transparent.positions).toEqual(kept);
+    };
+
+    it('waits for the pose, the camera or the placement to change', async () => {
+      const scene = await sorted();
+      const { manager, type, snapshot, instance, sorts } = scene;
+      expect(sorts()).toBe(false);
+      manager.setSorterProjection(camera);
+      manager.syncInstances([snapshot]);
+      expect(sorts()).toBe(false);
+
+      manager.setSorterProjection({ ...camera, cameraX: 40 });
+      expect(sorts()).toBe(true);
+      expectSorted(scene);
+      expect(sorts()).toBe(false);
+
+      manager['applyUpdatedMeshToInstance'](instance, type, manager['buildAnimatedMesh'](type.modelData!, true, null)!);
+      expect(sorts()).toBe(true);
+      expectSorted(scene);
+      expect(sorts()).toBe(false);
+    });
+
+    it.each([
+      ['east', { position: [1, 0] }],
+      ['north', { position: [0, 1] }],
+      ['turned', { facingAngle: 512 }],
+      ['turned right round', { facingAngle: 1024 }],
+    ] as const)('sorts one moved %s', async (_, change) => {
+      const scene = await sorted();
+      const moved = { ...scene.snapshot, ...change } as NpcSnapshot;
+      scene.manager.syncInstances([moved]);
+      expect(scene.sorts()).toBe(true);
+      expectSorted(scene);
+      scene.manager.syncInstances([moved]);
+      expect(scene.sorts()).toBe(false);
+    });
+
+    it('sorts one raised by the ground or an animation, and one its scene places or turns itself', async () => {
+      const scene = await sorted();
+      const { manager, instance, sorts } = scene;
+      const raised = new Float32Array(instance.currentModelMatrix);
+      raised[14] += 0.5;
+      manager.setInstanceModelMatrix('npc', raised);
+      expect(sorts()).toBe(true);
+      expectSorted(scene);
+      manager.setInstanceFacingAngle('npc', [0, 0], 1, 300);
+      expect(sorts()).toBe(true);
+      expectSorted(scene);
+      expect(sorts()).toBe(false);
+    });
+
+    it('is not fooled by a matrix rewritten to and fro between sorts', async () => {
+      const { manager, snapshot, instance, sorts } = await sorted();
+      // As the lobby does each frame: the synced tile when sorting, its own placement when drawing.
+      for (let frame = 0; frame < 3; frame++) {
+        const own = new Float32Array(instance.currentModelMatrix);
+        own[12] += 3;
+        manager.setInstanceModelMatrix('npc', own);
+        manager.syncInstances([snapshot]);
+        expect(sorts()).toBe(false);
+      }
+      // As a fight does: the snapshot's facing, then the smoothed one.
+      manager.setInstanceFacingAngle('npc', [0, 0], 1, 200);
+      expect(sorts()).toBe(true);
+      manager.syncInstances([snapshot]);
+      manager.setInstanceFacingAngle('npc', [0, 0], 1, 200);
+      expect(sorts()).toBe(false);
+    });
+  });
+
+  describe('instances left undrawn', () => {
+    function idling(manager: NpcInstanceManager, id: string) {
+      const posed: number[] = [];
+      const instance = manager['instanceRegistry'].get(id)!;
+      instance.animController = new NpcAnimationController({
+        animationSet: { idle: presentationClip('idle', 1), walk: presentationClip('walk', 11, [1, 1, 1]) },
+        modelAdapter: {
+          resetPose() {},
+          applySkeletal() {},
+          applyFrame: (frameId) => posed.push(frameId),
+          applyFrameInterleaved() {},
+          resize() {},
+          commitPose: () => {
+            instance.transparentSortDirty = true;
+          },
+        },
+      });
+      return posed;
+    }
+
+    it('go on moving, turning and playing, and are posed and sorted on the first frame they are drawn', async () => {
+      const { manager } = await synthetic();
+      const at = (x: number) =>
+        ['seen', 'unseen'].map((id) => ({
+          ...makeSnapshot({ id, npcTypeId: 999, size: 1, position: [x, 0] }),
+          facingAngle: 100 * x,
+        }));
+      manager.syncInstances(at(0));
+      const posed = { seen: idling(manager, 'seen'), unseen: idling(manager, 'unseen') };
+      const views = (id: string) =>
+        manager['instanceRegistry'].get(id)!.instanceMeshCommands.find(({ meshId }) => /-transparent/.test(meshId))!;
+      const frame = (x: number) => {
+        manager.syncInstances(at(x));
+        manager.updateAnimations(20, 1, []);
+        manager.setSorterProjection({ ...camera, cameraX: x });
+        manager.updateTransparentSort();
+      };
+      frame(0);
+      expect(posed.unseen).toEqual(posed.seen);
+
+      const before = [...posed.unseen];
+      const kept = views('unseen').positions;
+      manager.setUndrawnInstances(new Set(['unseen', 'someone-else']));
+      for (const x of [1, 2, 3]) {
+        frame(x);
+        expect(posed.unseen).toEqual(before);
+        expect(views('unseen').positions).toBe(kept);
+        const [seen, unseen] = ['seen', 'unseen'].map((id) => manager['instanceRegistry'].get(id)!);
+        expect(unseen.currentModelMatrix).toEqual(seen.currentModelMatrix);
+        expect(unseen.animController!.getFrameState()).toEqual(seen.animController!.getFrameState());
+      }
+      expect(posed.seen.length).toBeGreaterThan(before.length + 1);
+
+      manager.setUndrawnInstances(new Set());
+      frame(4);
+      expect(posed.unseen).toEqual([...before, posed.seen.at(-1)]);
+      expect(views('unseen').positions).toEqual(views('seen').positions);
+    });
+
+    it('are forgotten with the scene', async () => {
+      const { manager } = await synthetic();
+      manager.setUndrawnInstances(new Set(['npc']));
+      manager.dispose();
+      expect(manager['undrawnInstances'].size).toBe(0);
+    });
+  });
+
   const cachePath = findProjectCacheZip('pinned') ?? '';
 
   describe.skipIf(skipWithoutRealCache('pinned'))('real-cache posed geometry', () => {
@@ -2991,6 +3230,37 @@ describe('NpcInstanceManager animated mesh scratch', () => {
     const after = manager['animMeshScratch']!;
     expect(after).toBe(scratch);
     expect([after.positions, after.hslColors, after.uvs!, after.textureIds!].map((a) => a.buffer)).toEqual(backing);
+  });
+
+  it('builds a textured model whole on every pose, since its UVs follow the vertices', async () => {
+    sharedModelTextureIndex.setMapper((textureId) => textureId + 1);
+    const manager = new NpcInstanceManager();
+    const model = buildModel(6, true, 5);
+    // Every textured face is mapped by one texture triangle of the model's own vertices, so its UVs move with them.
+    model.textureCoords = new Int8Array(6);
+    model.textureMappingP = new Int16Array([0]);
+    model.textureMappingM = new Int16Array([4]);
+    model.textureMappingN = new Int16Array([8]);
+    const { type } = await load(manager, 521, model);
+    const instance = spawn(manager, 521, 'textured');
+    const uvsSeen = new Set<string>();
+    for (let pose = 0; pose < 3; pose++) {
+      for (let vertex = 0; vertex < model.verticesCount; vertex += 2) model.verticesX[vertex] += 9 * (vertex + 1);
+      manager['commitPosedMesh'](instance, type);
+      const posed = splitTriangleSoupByAlpha(
+        modelDataToMesh(model, type.litColors!, { resolveTextureLayer: sharedModelTextureIndex.resolve }),
+      );
+      for (const [part, expected] of [
+        ['-opaque', posed.opaque!],
+        ['-transparent', posed.transparent!],
+      ] as const) {
+        const command = instance.instanceMeshCommands.find(({ meshId }) => meshId.includes(part))!;
+        expect(Array.from(command.positions!)).toEqual(Array.from(expected.positions));
+        expect(Array.from(command.uvs!)).toEqual(Array.from(expected.uvs!));
+      }
+      uvsSeen.add([...posed.opaque!.uvs!, ...posed.transparent!.uvs!].join());
+    }
+    expect(uvsSeen.size).toBe(3);
   });
 
   it('keeps each instance mesh intact after the scratch is reused for another type', async () => {

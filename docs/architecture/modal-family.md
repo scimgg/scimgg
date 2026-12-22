@@ -4,6 +4,8 @@ The ordinary navigation dialogs share Scim's visual language, not a universal la
 
 ## Encounter selection
 
+In the live lobby, **Explore encounters** opens the [gallery](./encounters.md#lobby-and-encounter-library) in the scene. The dialog described here is for choosing an encounter elsewhere, including from a running fight.
+
 `EncounterPicker` separates encounter navigation from contract actions. Each available contract carries Configure and Enter beside its terms; unavailable contracts have neither action. No preliminary row selection is required. Search has arrow and Enter handling, and Enter configures the highlighted result. Hover does not change that search selection. The registry's defaults, contract order, reward descriptions, Beta labels and tutorial eligibility are authoritative.
 
 The desktop card is bounded to 860 by 560px and to the viewport. Identity and contract terms share one scrolling region, so short landscapes can scroll past the identity to reach every contract and its actions. At phone width, a labeled encounter select replaces the rail and each contract's actions wrap under its text. Return to Lobby is a text-only framed button below the navigation rail on desktop and landscape, and in a separate bottom navigation strip on phones. It keeps its full label and 44px minimum height at every size; Close stays in the upper corner and contract actions stay beside their terms. Reward sprites use `PixelSprite`; their adjacent text paints an opaque backing independently of the canvas.

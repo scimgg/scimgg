@@ -193,7 +193,7 @@ export class NpcAnimationController {
 
     // Death is terminal — play the death clip alone, no state transitions.
     if (this.primaryTrack && this.primaryTrack.state === 'death') {
-      this.applyPose();
+      if (!input.skipPose) this.applyPose();
       return;
     }
 
@@ -209,7 +209,7 @@ export class NpcAnimationController {
 
     this.updateBaseTrack(input, wholeTicks);
 
-    this.applyPose();
+    if (!input.skipPose) this.applyPose();
   }
 
   /**

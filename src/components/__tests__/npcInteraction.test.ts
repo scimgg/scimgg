@@ -126,6 +126,19 @@ describe('resolveInteractiveNpcPick', () => {
     expect(resolved?.npcType).toBeUndefined();
   });
 
+  it('takes an NPC with its own option wherever it stands, op-less, unreadable or with no loader at all', () => {
+    const ownOption = { action: 'Configure', target: 'Zulrah' };
+    const own = (actorId: string) => (actorId === 'statue' ? ownOption : undefined);
+    for (const npcTypeId of [7707, 9999, 7706]) {
+      const statue = makePick('statue', npcTypeId, 100);
+      for (const loader of [LOADER, undefined])
+        expect(resolveInteractiveNpcPick([statue, HEALER], loader, own)).toEqual({ picked: statue, ownOption });
+    }
+    // Only for that NPC: nearer and ordinary ones resolve as ever.
+    expect(resolveInteractiveNpcPick([HEALER, makePick('statue', 7707, 900)], LOADER, own)?.picked).toBe(HEALER);
+    expect(resolveInteractiveNpcPick([GLYPH], LOADER, own)).toBeNull();
+  });
+
   it('resolves nothing without a type loader', () => {
     expect(resolveInteractiveNpcPick([HEALER], undefined)).toBeNull();
   });

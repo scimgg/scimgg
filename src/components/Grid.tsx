@@ -21,9 +21,11 @@ import type { EncounterPluginKey } from '../data/encounterPlugins';
 import type { ItemActionOption } from '../data/itemEffects';
 import { weaponHasSimulatedSpecialAttack } from '../data/specialAttacks';
 import { withProfile } from '../debug/renderProfiler';
-import { LOBBY_BOSS_NPCS } from '../encounters/lobby/metadata';
+import { LOBBY_BOSS_NPCS, LOBBY_NPC_ENCOUNTERS } from '../encounters/lobby/metadata';
 import { type EncounterCameraConfig, encounterDefaultCamera } from '../encounters/presentationModules';
+import { loadUnifiedKeybindStore } from '../hooks/keybindStore';
 import { type CameraKeybindMap, DEFAULT_CAMERA_KEYBINDS } from '../hooks/useCameraKeybinds';
+import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import type { GamePanelTab } from '../hooks/useGamePanelShortcuts';
 import {
   type InfoboxPinTarget,
@@ -38,7 +40,14 @@ import {
   type PrayerPresentation,
 } from '../hooks/useSimulationWiring';
 import type { ZukSetTimerControls } from '../hooks/useZukSetTimer';
-import { getModifiers, subscribeModifiers } from '../input/keyState';
+import { isCapturingKeybind } from '../input/keybindCapture';
+import {
+  getModifiers,
+  isEditableTarget,
+  MOUSE_BUTTON_BIT,
+  subscribeModifiers,
+  suppressKeyUntilRelease,
+} from '../input/keyState';
 import { REPLAY_CLICK_OWNER_ATTRIBUTE, REPLAY_CLICK_OWNERS } from '../input/replayClickFeedback';
 import { chatboxClearance, chatboxPlacement } from '../layout/chatboxLayout';
 import { isNarrowWindow } from '../layout/chromeBreakpoints';
@@ -95,6 +104,7 @@ import { replayViewportStateOf } from '../render/projections/replayViewportMappe
 import { resolveEncounterLocRenderOptions } from '../render/scene/encounterLocRenderOptions';
 import type { EncounterRenderConfig } from '../render/scene/encounterRenderConfig';
 import { pickGroundItemsAtScreen } from '../render/scene/groundItemPick';
+import type { LobbyExploreView } from '../render/scene/lobby/lobbyExploreCamera';
 import { type PickedNpc, pickNpcsAtScreen } from '../render/scene/npcPick';
 import { isNpcModelHidden, type NpcHidingPlugins } from '../render/scene/npcPluginVisibility';
 import { PLAYER_ACTOR_ID } from '../render/scene/SceneCompositor';
@@ -146,6 +156,7 @@ import {
 import { type TzhaarHpTrackerOptions, tzhaarMenuColor } from '../types/tzhaarHpTracker';
 import { DEFAULT_VISUAL_TICKS_OPTIONS, layoutVisualTicks, type VisualTicksOptions } from '../types/visualTicks';
 import { readActualZukSetCountdown } from '../types/zukSetTimer';
+import { matchesKeyboardKey } from '../util/hotkey';
 import { equipmentEqual } from '../util/loadoutUtils';
 import type { TickColorOverrides } from '../util/tickColor';
 import { toElementLocalPoint } from '../util/viewportBounds';
@@ -182,6 +193,7 @@ import { getEncounterLocInteractions, getEncounterMapFootprint } from './gridEnc
 import { HintBar } from './HintBar';
 import { InfoBoxOverlay, InfoBoxPanel } from './InfoBox';
 import { selectInfoboxes } from './InfoBox/selectInfoboxes';
+import { LobbyExplore, type LobbyExploreProps } from './LobbyExplore';
 import { TopChrome, type TopChromeProps } from './launcher/TopChrome';
 import { Minimap, type MinimapHandle } from './Minimap';
 import { MobileLayoutEditBar } from './MobileLayoutEditBar';
@@ -189,6 +201,7 @@ import { MobileToolWindow } from './MobileToolWindow';
 import {
   hasNpcClickAction,
   type NpcClickAction,
+  type NpcOwnOption,
   ordinaryNpcClickAction,
   resolveInteractiveNpcPick,
 } from './npcInteraction';
@@ -283,11 +296,67 @@ const OVERLAP_GUIDE_Z = 25;
  */
 const RENDER_STATUS_OK: RenderStatus = { kind: 'ok' };
 
+/**
+ * The lobby's Explore view, which App hands over only while it is open. Grid lays it out over the
+ * scene and passes the scene its camera view; everything else is App's.
+ */
+export type GridLobbyExplore = Omit<LobbyExploreProps, 'width' | 'height' | 'mobile' | 'webgl' | 'onViewChange'>;
+
+/**
+ * Keeps the game's keys (side-panel tabs, camera) from acting out of sight while Explore covers the
+ * game. Typing, the Close overlay key and Ctrl/Cmd chords (the quick search, the browser's own) go on.
+ * Window capture, before every hotkey listener; the camera polls held keys instead, so a held-back key
+ * is also dropped from that store.
+ *
+ * An encounter's setup open over Explore (`configuring`) has keys of its own, so there they reach it
+ * first and act as over any lobby. Only the side-panel tabs' keys stop, at `document`: past the setup,
+ * short of the tabs' window listener. The camera takes no keys while the scene holds Explore's view.
+ */
+function useGameKeysHeldBack(active: boolean, configuring: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const isGameKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || ['Control', 'Alt', 'Meta'].includes(event.key)) return false;
+      if (event.isComposing || isCapturingKeybind() || isEditableTarget(event.target)) return false;
+      return !matchesKeyboardKey(event.key, loadUnifiedKeybindStore().ui.closeOverlay);
+    };
+    if (configuring) {
+      const holdBackTabs = (event: KeyboardEvent) => {
+        const tabKeys = Object.values(loadUnifiedKeybindStore().gamePanel);
+        if (!isGameKey(event) || !tabKeys.some((key) => key && matchesKeyboardKey(event.key, key))) return;
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      document.addEventListener('keydown', holdBackTabs);
+      return () => document.removeEventListener('keydown', holdBackTabs);
+    }
+    const holdBack = (event: KeyboardEvent) => {
+      if (!isGameKey(event)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      suppressKeyUntilRelease(event);
+    };
+    // The store listens first, so it has recorded the press this drops.
+    getModifiers();
+    window.addEventListener('keydown', holdBack, true);
+    return () => window.removeEventListener('keydown', holdBack, true);
+  }, [active, configuring]);
+}
+
 /** The side panel the Mobile tool window keeps clear of during playback: open, on the right. */
 
 const LOBBY_BOSS_BY_ACTOR_ID: Record<string, (typeof LOBBY_BOSS_NPCS)[number]> = Object.fromEntries(
   LOBBY_BOSS_NPCS.map((boss) => [boss.actorId, boss]),
 );
+
+/** What pressing each lobby statue does, by actor id: open its encounter's setup, at the setup it stands for. */
+const LOBBY_STATUE_OPTIONS = new Map<string, NpcOwnOption>(
+  Object.entries(LOBBY_NPC_ENCOUNTERS).map(([actorId, { displayName, setupLabel }]) => [
+    actorId,
+    { action: 'Configure', target: setupLabel ? `${displayName} (${setupLabel})` : displayName },
+  ]),
+);
+const lobbyStatueOption = (actorId: string) => LOBBY_STATUE_OPTIONS.get(actorId);
 
 const SCENE_BUILDER_LIFECYCLE_DELIMITER = '@';
 
@@ -468,6 +537,8 @@ export interface GridProps {
   /** Monotonic scene-instance token; changes even when the encounter kind is reloaded in place. */
   sceneLoadId?: number;
   onReturnToLobby?: () => void;
+  /** The lobby's Explore view, present only while it is open (`GridLobbyExplore`). */
+  lobbyExplore?: GridLobbyExplore;
   cacheManager: CacheManager;
   eventAudioPlayer?: EventAudioPlayer;
   frameSoundTracker?: FrameSoundTracker;
@@ -683,7 +754,7 @@ export interface GridProps {
    */
   topChrome?: Pick<
     TopChromeProps,
-    'menu' | 'settings' | 'plugins' | 'modifiers' | 'training' | 'showFps' | 'elevated' | 'replaySuppressed'
+    'menu' | 'settings' | 'plugins' | 'explore' | 'modifiers' | 'training' | 'showFps' | 'elevated' | 'replaySuppressed'
   >;
   /** Compact Orbs plugin: hide the minimap and pack the orbs into a block. */
   compactOrbs?: boolean;
@@ -834,6 +905,8 @@ const ViewportContextMenuBridge: React.FC<{
   onOpenNpcTagColorPicker?: (npcName: string, npcTypeId: number, mode: NpcHighlightMode, currentColor: string) => void;
   customMenuSwaps?: readonly CustomMenuSwap[];
   rightClickMovesCamera: boolean;
+  /** Another view covers the game: a menu left open over it closes. */
+  covered: boolean;
   projection3D: Projection3D;
   children: (
     handler: (
@@ -870,10 +943,14 @@ const ViewportContextMenuBridge: React.FC<{
   onOpenNpcTagColorPicker,
   customMenuSwaps,
   rightClickMovesCamera,
+  covered,
   projection3D,
   children,
 }) => {
-  const { showContextMenu } = useContextMenu();
+  const { showContextMenu, hideContextMenu, visible } = useContextMenu();
+  useEffect(() => {
+    if (covered && visible) hideContextMenu();
+  }, [covered, visible, hideContextMenu]);
   const hasMarker = useCallback(
     (tile: Coordinate) => {
       return tileMarkers.some((marker) => marker.x === tile[0] && marker.y === tile[1]);
@@ -1019,7 +1096,10 @@ interface ViewportHover {
   readonly key: string;
   readonly tooltip: TooltipContent | null;
   readonly clickType: 'red' | 'yellow';
+  /** The NPC a plain click acts on; null for a menu swap, whose entry carries its own target. */
   readonly npcId: string | null;
+  /** The NPC whose own option (`npcOwnOption`) the tooltip names, swapped or not. */
+  readonly optionNpcId: string | null;
 }
 
 const ViewportEntityBridge: React.FC<{
@@ -1037,7 +1117,7 @@ const ViewportEntityBridge: React.FC<{
   /** Receives the hover-text probe while mounted, and null after (training's pointer). */
   onTooltipProbeChange?: (probe: TooltipProbe | null) => void;
   children: (
-    onHoveredTileChange: (tile: Coordinate | null, screenPx: { x: number; y: number }) => void,
+    onHoveredTileChange: (tile: Coordinate | null, screenPx: { x: number; y: number }) => string | null,
     leftClickType: 'yellow' | 'red',
   ) => React.ReactNode;
 }> = ({
@@ -1078,7 +1158,8 @@ const ViewportEntityBridge: React.FC<{
         tooltip: TooltipContent | null,
         clickType: 'red' | 'yellow',
         npcId: string | null,
-      ): ViewportHover => ({ key, tooltip, clickType, npcId });
+        optionNpcId: string | null = null,
+      ): ViewportHover => ({ key, tooltip, clickType, npcId, optionNpcId });
 
       if (screenPx.x < 0) {
         return hover('none', null, 'yellow', null);
@@ -1120,21 +1201,26 @@ const ViewportEntityBridge: React.FC<{
           return hover('swap:walk', null, 'yellow', null);
         }
         if (swapped) {
-          const { action, target, targetColor } = swapped.entry;
+          const { action, target, targetColor, ownOptionActorId } = swapped.entry;
           return hover(
             `swap:${action}:${target ?? ''}:${targetColor ?? ''}`,
             buildMenuEntryTooltip(swapped.entry),
             'red',
             null,
+            ownOptionActorId,
           );
         }
       }
 
       // Every NPC under the cursor, nearest first, reduced to the one that owns the
       // menu - op-less NPCs like the Zuk shield are see-through.
-      const resolved = resolveInteractiveNpcPick(picks, entityContext.npcTypeLoader);
+      const resolved = resolveInteractiveNpcPick(picks, entityContext.npcTypeLoader, entityContext.npcOwnOption);
       if (resolved) {
-        const { picked, npcType } = resolved;
+        const { picked, npcType, ownOption } = resolved;
+        if (ownOption) {
+          const { actorId } = picked;
+          return hover(`npc-option:${actorId}`, buildMenuEntryTooltip(ownOption), 'red', actorId, actorId);
+        }
         if (!npcType) {
           // NPC hit but its type failed to load - still mark it as the hovered target.
           return hover(`npc-no-tooltip:${picked.actorId}`, null, 'yellow', picked.actorId);
@@ -1196,11 +1282,12 @@ const ViewportEntityBridge: React.FC<{
     ],
   );
 
+  /** Applies the hover, and returns its `optionNpcId` for the scene to light. */
   const handleHoveredTileChange = useCallback(
-    (tile: Coordinate | null, screenPx: { x: number; y: number }) => {
+    (tile: Coordinate | null, screenPx: { x: number; y: number }): string | null => {
       lastHoverScreenPxRef.current = screenPx;
-      const { key, tooltip, clickType, npcId } = resolveHover(tile, screenPx, getModifiers().shift);
-      if (lastHoverKeyRef.current === key) return;
+      const { key, tooltip, clickType, npcId, optionNpcId } = resolveHover(tile, screenPx, getModifiers().shift);
+      if (lastHoverKeyRef.current === key) return optionNpcId;
       lastHoverKeyRef.current = key;
       if (tooltip) {
         showTooltip(tooltip);
@@ -1209,6 +1296,7 @@ const ViewportEntityBridge: React.FC<{
       }
       setLeftClickType(clickType);
       onHoveredNpcChange(npcId);
+      return optionNpcId;
     },
     [resolveHover, showTooltip, hideTooltip, onHoveredNpcChange],
   );
@@ -1302,6 +1390,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     encounterKind,
     sceneLoadId = 0,
     onReturnToLobby,
+    lobbyExplore,
     cacheManager,
     eventAudioPlayer,
     frameSoundTracker,
@@ -2053,9 +2142,48 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   // When Auto changes, the transport grows from the bottom center of its available room.
   useZoomTransition(transportZoomRef, chromeScale, 'center bottom');
 
+  // Explore takes the whole frame, over the same live scene, and puts the HUD out of sight and reach
+  // until it closes. The HUD stays mounted and laid out, so every panel comes back as it was.
+  const explore = encounterKind === 'lobby' && viewportMeasured && !graphicsHeld ? lobbyExplore : undefined;
+  const exploring = explore !== undefined;
+  const [exploreView, setExploreView] = useState<LobbyExploreView | undefined>(undefined);
+  // A view outlives no Explore: opened again, the scene waits for the new one's.
+  if (!exploring && exploreView !== undefined) setExploreView(undefined);
+  // An encounter's setup, open over Explore, which stays as it was under it. App's own Escape closes
+  // the setup, from a lower layer than this one's.
+  const configuring = explore?.configuringKind !== undefined;
+  useEscapeLayer(ESC_PRIORITY.ENCOUNTER_PICKER, exploring && !configuring, () => explore?.onClose());
+  useGameKeysHeldBack(exploring, configuring);
+  const exploreLayerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The setup over Explore is App's, outside this layer.
+    const layer = configuring ? document.documentElement : exploreLayerRef.current;
+    if (!exploring || !layer) return;
+    // Two gestures the game takes from anywhere in the window: a middle drag turns the player's
+    // camera, and Alt+wheel resizes the panel last hovered.
+    const holdDrag = (event: MouseEvent) => {
+      if (event.buttons & MOUSE_BUTTON_BIT.middle) event.stopPropagation();
+    };
+    const holdWheel = (event: WheelEvent) => {
+      if (!event.altKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    layer.addEventListener('mousemove', holdDrag);
+    layer.addEventListener('wheel', holdWheel, { passive: false });
+    return () => {
+      layer.removeEventListener('mousemove', holdDrag);
+      layer.removeEventListener('wheel', holdWheel);
+    };
+  }, [exploring, configuring]);
+  // Hidden twice over: a panel's Alt outline sets its own `visibility`, which only opacity covers.
+  const hudHiddenStyle: React.CSSProperties | undefined = exploring ? { visibility: 'hidden', opacity: 0 } : undefined;
+
+  // Null where the scene is the whole frame: the resizable layouts, Mobile, and Fixed under Explore,
+  // whose stone chrome is hidden with the rest.
   const fixedSceneRect = useMemo(
-    () => (isFixedLayout ? scaleRect(fixedScene, fixedStretchScale) : null),
-    [isFixedLayout, fixedScene, fixedStretchScale],
+    () => (isFixedLayout && !exploring ? scaleRect(fixedScene, fixedStretchScale) : null),
+    [isFixedLayout, exploring, fixedScene, fixedStretchScale],
   );
   // The part of the scene the sidebars leave visible, in frame pixels: what the scene's
   // centered overlays (the boss bar's default slot) center on, as the scene's own offset keeps
@@ -2113,9 +2241,10 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     width: fixedSceneRect ? fixedSceneRect.width : '100%',
     height: fixedSceneRect ? fixedSceneRect.height : '100%',
     // Fixed is pinned to the stone frame; resizable scenes retain their sidebar shift.
-    transform: !fixedSceneRect && viewportOffsetX ? `translateX(${viewportOffsetX}px)` : undefined,
+    transform: !isFixedLayout && viewportOffsetX ? `translateX(${viewportOffsetX}px)` : undefined,
     transition: layoutTransition('transform'),
-    willChange: !fixedSceneRect && viewportOffsetX ? 'transform' : undefined,
+    // Not under Explore, whose text a promoted layer would cost its LCD antialiasing.
+    willChange: !isFixedLayout && viewportOffsetX && !exploring ? 'transform' : undefined,
   };
   const fixedFrameChrome = useMemo(
     () =>
@@ -2182,11 +2311,18 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
   const webglRenderer = useMemo(() => createPicoGLRenderer(), []);
   const canvas2DRenderer = useMemo(() => createCanvas2DRenderer(), []);
+  // What an opening view is framed for: the scene the player sees and, where Fixed magnifies it, the
+  // client height its camera distance follows, as the viewport is given below.
+  const fixedLogicalHeight = fixedSceneRect ? fixedScene.height : undefined;
+  const cameraScene = useMemo(
+    () => ({ width: visibleSceneRect.width, height: visibleSceneRect.height, logicalHeight: fixedLogicalHeight }),
+    [visibleSceneRect, fixedLogicalHeight],
+  );
   const defaultCamera = encounterDefaultCamera(
     encounterKind,
     simulationState.mechanicsConfig,
     simulationState.encounter,
-    visibleSceneRect,
+    cameraScene,
   );
   const sceneBuilderLifecycleKey = getSceneBuilderLifecycleKey(encounterKind, sceneLoadId);
   const sceneBuilder = useMemo(() => {
@@ -2271,7 +2407,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
   const previousEncounterKindRef = useRef(encounterKind);
   const openingCameraRef = useRef(defaultCamera);
-  const openingViewportRef = useRef<typeof visibleSceneRect | null>(null);
+  const openingViewportRef = useRef<typeof cameraScene | null>(null);
   // Present only while the live engine is one adopted from a replay (Take Over), which its next
   // fresh run replaces (GridProviders).
   const restoredBoundary = simulationContext?.restoredPresentation !== undefined;
@@ -2281,12 +2417,12 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     const kindChanged = previousEncounterKindRef.current !== encounterKind;
     // The first measured scene replaces the window-size estimate. Freeze it on entry: resizing
     // the frame or opening a sidebar isn't a new camera setup, even while still on tick zero.
-    if (viewportMeasured && (kindChanged || !openingViewportRef.current)) openingViewportRef.current = visibleSceneRect;
+    if (viewportMeasured && (kindChanged || !openingViewportRef.current)) openingViewportRef.current = cameraScene;
     const cam = encounterDefaultCamera(
       encounterKind,
       simulationState.mechanicsConfig,
       simulationState.encounter,
-      openingViewportRef.current ?? visibleSceneRect,
+      openingViewportRef.current ?? cameraScene,
     );
     // Within one encounter the player's camera carries over restarts, unless the new run opens on a
     // different view (a restart into or out of the Inferno's wave 1 or 69). Only an unstarted live run
@@ -2324,7 +2460,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     replaying,
     restoredBoundary,
     viewportMeasured,
-    visibleSceneRect,
+    cameraScene,
     simulationState.currentTick,
     simulationState.encounter,
     simulationState.mechanicsConfig,
@@ -2519,6 +2655,12 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     [sceneBuilder],
   );
 
+  // The menu's own click on a lobby statue: the same click on it a left press makes.
+  const handleNpcOwnOption = useCallback(
+    (actorId: string, position: Coordinate) => onTileClick(position, getModifiers().ctrl, actorId),
+    [onTileClick],
+  );
+
   const entityContext = useMemo(
     (): ViewportEntityContext => ({
       // The no-ray footprint menu offers the same primary NPC as the coarse ray box, or none.
@@ -2536,6 +2678,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       pickGroundItems,
       objTypeLoader,
       npcMenuColor,
+      npcOwnOption: encounterKind === 'lobby' ? lobbyStatueOption : undefined,
+      onNpcOwnOption: handleNpcOwnOption,
     }),
     [
       fallbackPrimaryNpc,
@@ -2549,6 +2693,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       pickGroundItems,
       objTypeLoader,
       npcMenuColor,
+      encounterKind,
+      handleNpcOwnOption,
     ],
   );
 
@@ -2558,7 +2704,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   }, []);
 
   // An encounter interface open over the game view blocks it: the scene takes no click, menu or hover until it closes.
-  const sceneInputBlocked = encounterInterfaceBlocksGameView(simulationState.encounter);
+  // So does Explore, which covers it: its hover text and outline end as it opens.
+  const sceneInputBlocked = exploring || encounterInterfaceBlocksGameView(simulationState.encounter);
 
   // An ordinary click on an NPC carries the action its type binds a left click to, as its menu entry would.
   const ordinaryNpcActionOf = useCallback(
@@ -2645,8 +2792,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
         }
       }
 
-      const resolved = resolveInteractiveNpcPick(pickNpcs(ray, screenPx), npcTypeLoader);
-      if (resolved?.npcType && hasNpcClickAction(resolved.npcType)) {
+      const resolved = resolveInteractiveNpcPick(pickNpcs(ray, screenPx), npcTypeLoader, entityContext.npcOwnOption);
+      if (resolved && (resolved.ownOption || (resolved.npcType && hasNpcClickAction(resolved.npcType)))) {
         wrappedOnTileClick(resolved.picked.position, ctrlKey, resolved.picked.actorId);
         return true;
       }
@@ -3071,6 +3218,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
               onOpenNpcTagColorPicker={handleOpenNpcTagColorPicker}
               customMenuSwaps={activeMenuSwaps}
               rightClickMovesCamera={is3D && cameraPluginEnabled && cameraRightClickMovesCamera}
+              covered={exploring}
               projection3D={projection3DRef.current}
             >
               {(handleViewportContextMenu) => (
@@ -3143,7 +3291,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         cameraKeybinds={cameraKeybinds}
                         width={fixedSceneRect ? fixedSceneRect.width : size.width}
                         height={fixedSceneRect ? fixedSceneRect.height : size.height}
-                        logicalHeight={fixedSceneRect ? fixedScene.height : undefined}
+                        logicalHeight={fixedLogicalHeight}
                         paintScale={framePaintScale}
                         onCameraChange={handleCameraChange}
                         speedMultiplier={speedMultiplier}
@@ -3156,6 +3304,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         overheadTextPlugins={overheadTextPlugins}
                         pillarAdditions={pillarAdditions}
                         displayEdits={displayEdits}
+                        lobbyExplore={exploring ? exploreView : undefined}
                         onContextMenu={handleViewportContextMenu}
                         onHoveredTileChange={handleHoveredTileChange}
                         sceneInputBlocked={sceneInputBlocked}
@@ -3278,6 +3427,27 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                     />
                   )}
 
+                  {explore && (
+                    // biome-ignore lint/a11y/noStaticElementInteractions: only keeps the browser's menu off the gallery, as over the scene.
+                    <div
+                      ref={exploreLayerRef}
+                      className="lobby-explore-layer"
+                      style={{ ...sceneViewportStyle, zIndex: ENCOUNTER_INTERFACE_Z }}
+                      onContextMenu={(event) => {
+                        if (!isEditableTarget(event.target)) event.preventDefault();
+                      }}
+                    >
+                      <LobbyExplore
+                        {...explore}
+                        width={size.width}
+                        height={size.height}
+                        mobile={isMobileLayout}
+                        webgl={is3D}
+                        onViewChange={setExploreView}
+                      />
+                    </div>
+                  )}
+
                   {sceneOverlay && (
                     <div
                       className="scene-presentation"
@@ -3301,6 +3471,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                       height: '100%',
                       pointerEvents: 'none',
                       zIndex: 20,
+                      ...hudHiddenStyle,
                     }}
                   >
                     <TooltipOverlay />
@@ -3535,10 +3706,13 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           onRestart={onRestart}
                           frameRef={containerRef}
                           fixed={isFixedLayout}
+                          chatboxVisible={chatboxVisible}
                           zoom={chromeScale}
                           layoutKey={topChromeLayoutKey}
                           settings={topChrome.settings}
                           elevated={topChrome.elevated}
+                          hidden={exploring}
+                          explore={topChrome.explore}
                           menu={topChrome.menu}
                           plugins={topChrome.plugins}
                           modifiers={topChrome.modifiers}
@@ -3733,7 +3907,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         survive a recording's layout coming and going under it. In the window it is
                         viewer chrome: its hints escape the workspace beneath it, as the transport's do. */}
                     <WorkspacePortal surface="transport">
-                      <div data-replay-viewer-chrome={toolsInWindow ? '' : undefined}>
+                      <div data-replay-viewer-chrome={toolsInWindow ? '' : undefined} style={hudHiddenStyle}>
                         {toolsFrame && (
                           <MobileToolWindow
                             onRestart={onRestart}

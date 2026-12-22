@@ -2,7 +2,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { type ComponentProps, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeReplayPractice } from '../components/__tests__/ReplayPractice.fixtures';
@@ -13,18 +13,22 @@ import type { BarTextTarget, BarValuePaintSpec } from '../components/GamePanel/s
 import { Grid } from '../components/Grid';
 import { PanelSnapRegistryProvider } from '../components/snap/PanelSnapRegistry';
 import type { TooltipProbe } from '../components/Tooltip/tooltipTypes';
+import { GamePanelTabProvider } from '../contexts/GamePanelTabContext';
 import { ReplayPresentationProvider } from '../contexts/ReplayPresentationContext';
 import { type SimulationGridContextValue, SimulationProvider } from '../contexts/SimulationContext';
 import { WorkspaceDockContext } from '../contexts/WorkspaceDockContext';
+import { GamePanelTabStore } from '../core/gamePanelTabStore';
 import type { ReplayCursorTrack } from '../core/ReplayRecorder';
 import type { ReplayPresentationState } from '../core/replayPresentation';
 import type { SimulationEngine } from '../core/SimulationEngine';
+import { LOBBY_BOSS_NPCS, LOBBY_NPC_ENCOUNTERS } from '../encounters/lobby/metadata';
 import { encounterDefaultCamera } from '../encounters/presentationModules';
 import { YAMA_START_POS } from '../encounters/yamaP3/constants';
-import { __resetKeyStateForTest } from '../input/keyState';
+import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
+import { __resetKeyStateForTest, isKeyHeld } from '../input/keyState';
 import { osmLeftColumnRight } from '../layout/osmFrame';
 import { DEFAULT_MOBILE_TOOL_WINDOW } from '../layout/osmToolWindowState';
-import { FIXED_SCENE, FIXED_VIEWPORT, type Rect } from '../layout/osrsClientLayout';
+import { FIXED_FRAME, FIXED_SCENE, FIXED_VIEWPORT, type Rect } from '../layout/osrsClientLayout';
 import type { RenderStatus } from '../render/core/renderer';
 import { OSRS_DEFAULT_FOV_SCALE } from '../render/projections/Projection3D';
 import type { NpcTypeLoader } from '../rs/config/npctype/NpcTypeLoader';
@@ -43,6 +47,7 @@ import {
   createDefaultTimers,
 } from '../types/playerState';
 import type { Coordinate, NpcState, SimulationState } from '../types/simulation';
+import { DEFAULT_VISUAL_TICKS_OPTIONS } from '../types/visualTicks';
 
 const WATCH_GATE_ATTR = 'data-tutorial-watch-input-gated';
 
@@ -97,6 +102,32 @@ vi.mock('../components/BossHealthBarOverlay', async (importOriginal) => {
     BossHealthBarOverlay: (props: ComponentProps<typeof actual.BossHealthBarOverlay>) => {
       bossBarProps.current = props as unknown as Record<string, unknown>;
       return <actual.BossHealthBarOverlay {...props} />;
+    },
+  };
+});
+
+// Explore is tested on its own: a stub that hands the test the props Grid gives it, and reports a view
+// as it lays out and none as it goes, as the real one does.
+const EXPLORE_VIEW = vi.hoisted(() => ({ kinds: ['duke', 'leviathan', 'vardorvis'] }));
+const exploreProps = vi.hoisted(() => ({
+  current: null as ComponentProps<typeof import('../components/LobbyExplore').LobbyExplore> | null,
+}));
+vi.mock('../components/LobbyExplore', async () => {
+  const { useLayoutEffect } = await import('react');
+  return {
+    LobbyExplore: (props: ComponentProps<typeof import('../components/LobbyExplore').LobbyExplore>) => {
+      exploreProps.current = props;
+      const { onViewChange } = props;
+      useLayoutEffect(() => {
+        onViewChange(EXPLORE_VIEW);
+        return () => onViewChange(undefined);
+      }, [onViewChange]);
+      return (
+        <div role="dialog" aria-label="Explore encounters">
+          <button type="button">Webs</button>
+          <input aria-label="Search encounters" />
+        </div>
+      );
     },
   };
 });
@@ -266,6 +297,7 @@ describe('Grid', () => {
     const { rerender } = render(<Grid {...props} encounterKind="lobby" />);
     const projection = viewportProps.current?.projection3D;
     if (!projection) throw new Error('Expected the 3D viewport props');
+    expect(viewportProps.current?.logicalHeight).toBeUndefined();
     const zoom = (width: number) => encounterDefaultCamera('lobby', {}, undefined, { width, height: 720 }).zoom;
     expect(projection.getCameraState().fovScale).toBe(zoom(1280));
     projection.updateCamera({ yaw: 77, fovScale: 300 });
@@ -275,6 +307,75 @@ describe('Grid', () => {
     rerender(<Grid {...narrow} encounterKind="inferno" />);
     rerender(<Grid {...narrow} encounterKind="lobby" />);
     expect(projection.getCameraState().fovScale).toBe(zoom(960));
+  });
+
+  it.each([
+    { chatboxVisible: true, scene: FIXED_VIEWPORT },
+    { chatboxVisible: false, scene: FIXED_SCENE },
+  ])('frames the lobby for the magnified Fixed scene it enters on, and holds that view (chat open $chatboxVisible)', ({
+    chatboxVisible,
+    scene,
+  }) => {
+    const sized = (scale: number) => {
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(FIXED_FRAME.width * scale);
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(FIXED_FRAME.height * scale);
+    };
+    const resizes: Array<() => void> = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resizes.push(() => callback([], this));
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    try {
+      sized(3);
+      const props = {
+        ...gridProps,
+        rendererType: 'webgl' as const,
+        simulationState: { ...mockState, currentTick: 0 },
+        clientLayoutMode: 'fixed' as const,
+        encounterKind: 'lobby',
+        chatboxVisible,
+      };
+      const { rerender } = render(<Grid {...props} />);
+      const projection = viewportProps.current?.projection3D ?? expect.fail('Expected the 3D viewport props');
+      const magnified = { width: scene.width * 3, height: scene.height * 3 };
+      const opening = encounterDefaultCamera('lobby', {}, undefined, { ...magnified, logicalHeight: scene.height });
+      // Framed for a scene truly this tall, the outer statues are cut off. (With the chat closed the
+      // taller scene is at the widest zoom either way.)
+      if (chatboxVisible) {
+        expect(opening.zoom).not.toBe(encounterDefaultCamera('lobby', {}, undefined, magnified).zoom);
+      }
+      const view = () => {
+        const { yaw, pitch, fovScale } = projection.getCameraState();
+        return { yaw, pitch, zoom: fovScale };
+      };
+      expect(view()).toEqual(opening);
+      expect(viewportProps.current?.logicalHeight).toBe(scene.height);
+
+      // Resized, its chat toggled or under Explore, an unstarted lobby still keeps the view it opened on.
+      sized(2);
+      act(() => {
+        for (const resized of resizes) resized();
+      });
+      expect(viewportProps.current?.width).toBe(scene.width * 2);
+      expect(view()).toEqual(opening);
+      rerender(<Grid {...props} chatboxVisible={!chatboxVisible} />);
+      expect(view()).toEqual(opening);
+      const lobbyExplore = {} as ComponentProps<typeof Grid>['lobbyExplore'];
+      rerender(<Grid {...props} lobbyExplore={lobbyExplore} />);
+      expect(viewportProps.current?.width).toBe(FIXED_FRAME.width * 2);
+      expect(view()).toEqual(opening);
+      rerender(<Grid {...props} />);
+      expect(view()).toEqual(opening);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('keeps the player’s camera over restarts, and opens a restart onto a different opening view on that view', () => {
@@ -2065,6 +2166,571 @@ describe('Grid', () => {
       expect(document.querySelector('.infobox-strip--osm-buff-bar')).not.toBeNull();
       expect(infoboxPanels()).toHaveLength(0);
       expect(tickCounters()).toHaveLength(1);
+    });
+  });
+
+  describe('the lobby', () => {
+    type Explore = NonNullable<ComponentProps<typeof Grid>['lobbyExplore']>;
+    const explore = (overrides: Partial<Explore> = {}): Explore => ({
+      registry: {} as Explore['registry'],
+      getSavedMechanics: () => ({}),
+      onEnter: vi.fn(),
+      onConfigure: vi.fn(),
+      onTutorialMode: vi.fn(),
+      onClose: vi.fn(),
+      ...overrides,
+    });
+    const sized = (width: number, height: number) => {
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height);
+    };
+    const lobbyGrid = (props: Partial<ComponentProps<typeof Grid>> = {}) => (
+      <Grid
+        {...gridProps}
+        rendererType="webgl"
+        simulationState={mockState}
+        encounterKind="lobby"
+        mechanicsConfig={defaultMechanicsConfig}
+        onMechanicsConfigChange={vi.fn()}
+        mechanicsToggles={[]}
+        debugActions={[]}
+        onExecuteEncounterCommand={vi.fn()}
+        {...props}
+      />
+    );
+    afterEach(() => {
+      exploreProps.current = null;
+      viewportProps.current = null;
+      topChromeProps.current = null;
+      __resetKeyStateForTest();
+    });
+
+    describe('picking its statues', () => {
+      const npcTypeLoader = {
+        load: () => ({ name: 'Statue', combatLevel: 0, actions: ['Attack'] }),
+      } as unknown as NpcTypeLoader;
+      /** The lobby with `actorId`, and any `behind` it, drawn under one screen point, nearest first. */
+      const drawing = (
+        actorId: string,
+        extra: Partial<ComponentProps<typeof Grid>> = {},
+        behind: readonly string[] = [],
+      ) => {
+        const statue = LOBBY_BOSS_NPCS.find((boss) => boss.actorId === actorId) ?? expect.fail(actorId);
+        const onTileClick = vi.fn();
+        const grid = (more: Partial<ComponentProps<typeof Grid>> = {}) =>
+          lobbyGrid({ onTileClick, npcTypeLoader, ...extra, ...more });
+        const { rerender } = render(grid());
+        const props = viewportProps.current;
+        const projection = props?.projection3D;
+        if (!props?.sceneBuilder || !projection) throw new Error('Expected the 3D viewport props');
+        const at = { x: statue.position[0] + 1.5, y: statue.position[1] + 1.5, level: 0 };
+        projection.updateViewport({ width: 800, height: 600, dpr: 1 });
+        projection.updateCamera({ yaw: 0, targetX: at.x, targetY: at.y, targetZ: 0 });
+        const screenPx = projection.tileToScreen(at) ?? expect.fail('Expected the statue on screen');
+        vi.spyOn(props.sceneBuilder, 'getAllNpcHitTestData').mockReturnValue(
+          [actorId, ...behind].map((drawn, depth) => ({
+            actorId: drawn,
+            hitTestData: {
+              verticesX: new Int32Array([-1, 1, 0]),
+              verticesY: new Int32Array([0, 0, 0]),
+              verticesZ: new Int32Array([-1, -1, 1]),
+              verticesCount: 3,
+              indices1: new Int32Array([0]),
+              indices2: new Int32Array([1]),
+              indices3: new Int32Array([2]),
+              faceCount: 1,
+              faceColors3: null,
+              modelMatrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, at.x, at.y + depth / 4, 0, 1]),
+            },
+          })),
+        );
+        /** Hovers `at`, as every frame does under a still cursor; returns the statue the scene lights. */
+        const hover = (at = screenPx, tile: Coordinate | null = null) => {
+          let lit: string | null | undefined;
+          act(() => {
+            lit = viewportProps.current?.onHoveredTileChange?.(tile, at);
+          });
+          return lit;
+        };
+        /** A right click or long press there, over the floor tile behind the statue. */
+        const openMenu = (shift = false) => {
+          act(() => viewportProps.current?.onContextMenu?.([30, 30], 100, 100, screenPx, shift));
+          return screen
+            .getAllByRole('menuitem')
+            .map((item) => [...item.childNodes].map((part) => part.textContent).join(' '));
+        };
+        return { statue, hover, screenPx, onTileClick, openMenu, show: (more = {}) => rerender(grid(more)) };
+      };
+      /** Press the open menu's entry; the overlay finds it by where it is laid out. */
+      const choose = (name: string) => {
+        const item = screen.getByRole('menuitem', { name });
+        vi.spyOn(item, 'getBoundingClientRect').mockReturnValue(new DOMRect(500, 500, 100, 15));
+        fireEvent.mouseDown(item, { button: 0, clientX: 510, clientY: 505 });
+      };
+      /** The game tooltip (`TooltipOverlay`): the card above everything, on the body. */
+      const hoverText = () =>
+        [...document.body.children].find((el) => el instanceof HTMLElement && el.style.zIndex === '99999')
+          ?.textContent ?? null;
+
+      it('names what each statue opens and clicks it by its own id and place', () => {
+        for (const { actorId, position } of LOBBY_BOSS_NPCS) {
+          const { hover, screenPx, onTileClick } = drawing(actorId);
+          const card = LOBBY_NPC_ENCOUNTERS[actorId];
+          hover();
+          expect(hoverText(), actorId).toContain(`Configure ${card.displayName}`);
+          expect(hover(), actorId).toBe(actorId);
+          expect(viewportProps.current?.onVoidClick?.(screenPx, false), actorId).toBe(true);
+          expect(onTileClick, actorId).toHaveBeenCalledExactlyOnceWith(position, false, actorId);
+          cleanup();
+        }
+        // The Zuk statue also picks a setup, and says so.
+        drawing('lobby-npc-0').hover();
+        expect(hoverText()).toBe('Configure The Inferno (Wave 69)');
+      });
+
+      it('lists that same option in the menu, which opens the statue’s setup as a click does', () => {
+        for (const { actorId, position } of LOBBY_BOSS_NPCS) {
+          const { hover, openMenu, onTileClick } = drawing(actorId);
+          hover();
+          const option = hoverText() ?? expect.fail(actorId);
+          expect(openMenu(), actorId).toEqual([option, 'Walk here', option.replace('Configure', 'Examine'), 'Cancel']);
+          choose(option);
+          expect(onTileClick, actorId).toHaveBeenCalledExactlyOnceWith(position, false, actorId);
+          expect(screen.queryByRole('menu')).toBeNull();
+          cleanup();
+        }
+      });
+
+      it('keeps Walk here and the tile markers beside it under Shift, and offers no tag the statue would not draw', () => {
+        const { openMenu, onTileClick, hover, screenPx } = drawing('lobby-npc-3', {
+          npcHighlights: [{ npcName: 'Zulrah', npcTypeId: 2042, mode: 'trueTile', color: '#6fb0ae' }],
+          showNpcHighlights: true,
+          npcHighlightColorMenuEntries: true,
+          onToggleNpcHighlight: vi.fn(),
+          showTileMarkers: true,
+          onMarkTile: vi.fn(),
+          onUnmarkTile: vi.fn(),
+        });
+        expect(openMenu(true)).toEqual(['Configure Zulrah', 'Mark tile', 'Walk here', 'Examine Zulrah', 'Cancel']);
+        choose('Walk here');
+        expect(onTileClick).toHaveBeenCalledExactlyOnceWith([30, 30], undefined, null);
+
+        // Shift still makes the left click a walk, past the statue.
+        hover();
+        act(() => void fireEvent.keyDown(window, { key: 'Shift', code: 'ShiftLeft', shiftKey: true }));
+        expect(hoverText()).toBeNull();
+        expect(viewportProps.current?.onVoidClick?.(screenPx, false)).toBe(false);
+      });
+
+      it('lists overlapping statues nearest first, each opening its own setup', () => {
+        const { openMenu, onTileClick } = drawing('lobby-npc-3', {}, ['lobby-npc-0']);
+        expect(openMenu()?.slice(0, 2)).toEqual(['Configure Zulrah', 'Configure The Inferno (Wave 69)']);
+        choose('Configure The Inferno (Wave 69)');
+        const zuk = LOBBY_BOSS_NPCS.find((boss) => boss.actorId === 'lobby-npc-0');
+        expect(onTileClick).toHaveBeenCalledExactlyOnceWith(zuk?.position, false, 'lobby-npc-0');
+      });
+
+      it('lights the statue its hover text names, a swapped one too, without lending it to a click', () => {
+        const swapped = drawing(
+          'lobby-npc-3',
+          { customMenuSwapsEnabled: true, customMenuSwaps: 'configure,the inferno*' },
+          ['lobby-npc-0'],
+        );
+        expect(swapped.hover()).toBe('lobby-npc-0');
+        expect(swapped.hover()).toBe('lobby-npc-0');
+        expect(hoverText()).toBe('Configure The Inferno (Wave 69)');
+        viewportProps.current?.onTileClick([30, 30]);
+        expect(swapped.onTileClick).toHaveBeenCalledExactlyOnceWith([30, 30], undefined, null);
+
+        // Without the rule the nearer statue is named, under the same still cursor.
+        swapped.show({ customMenuSwaps: '' });
+        expect(swapped.hover()).toBe('lobby-npc-3');
+        expect(hoverText()).toBe('Configure Zulrah');
+
+        swapped.show({ customMenuSwaps: 'walk here' });
+        expect(swapped.hover(swapped.screenPx, [30, 30])).toBeNull();
+        expect(hoverText()).toBeNull();
+      });
+
+      it('lights none off the scene or under Shift, whose click walks', () => {
+        const { hover } = drawing('lobby-npc-3');
+        expect(hover()).toBe('lobby-npc-3');
+        expect(hover({ x: -1, y: -1 })).toBeNull();
+        expect(hover()).toBe('lobby-npc-3');
+        act(() => void fireEvent.keyDown(window, { key: 'Shift', code: 'ShiftLeft', shiftKey: true }));
+        expect(hover()).toBeNull();
+        expect(hoverText()).toBeNull();
+        act(() => void fireEvent.keyUp(window, { key: 'Shift', code: 'ShiftLeft' }));
+        expect(hover()).toBe('lobby-npc-3');
+      });
+
+      it('follows a menu swap that names the option, and none that names an attack', () => {
+        const swaps = (customMenuSwaps: string) =>
+          drawing('lobby-npc-3', { customMenuSwapsEnabled: true, customMenuSwaps }, ['lobby-npc-0']);
+        const named = swaps('configure,the inferno*');
+        named.hover();
+        expect(hoverText()).toBe('Configure The Inferno (Wave 69)');
+        expect(viewportProps.current?.onVoidClick?.(named.screenPx, false)).toBe(true);
+        expect(named.onTileClick).toHaveBeenCalledExactlyOnceWith(expect.anything(), false, 'lobby-npc-0');
+        expect(named.openMenu()?.[0]).toBe('Configure The Inferno (Wave 69)');
+        cleanup();
+
+        const attack = swaps('attack,*');
+        attack.hover();
+        expect(hoverText()).toBe('Configure Zulrah');
+        expect(viewportProps.current?.onVoidClick?.(attack.screenPx, false)).toBe(true);
+        expect(attack.onTileClick).toHaveBeenCalledExactlyOnceWith(expect.anything(), false, 'lobby-npc-3');
+      });
+
+      it.each<[string, NpcTypeLoader | undefined]>([
+        ['has no options', { load: () => ({ name: 'Statue', actions: [] }) } as unknown as NpcTypeLoader],
+        [
+          'cannot be read',
+          {
+            load: () => {
+              throw new Error('missing type');
+            },
+          } as unknown as NpcTypeLoader,
+        ],
+        ['has not loaded', undefined],
+      ])('still opens its setup when its cache type %s', (_name, loader) => {
+        const { hover, openMenu, screenPx, onTileClick } = drawing('lobby-npc-3', { npcTypeLoader: loader });
+        hover();
+        expect(hoverText()).toBe('Configure Zulrah');
+        expect(viewportProps.current?.onVoidClick?.(screenPx, false)).toBe(true);
+        expect(onTileClick).toHaveBeenCalledExactlyOnceWith(expect.anything(), false, 'lobby-npc-3');
+        expect(openMenu()?.[0]).toBe('Configure Zulrah');
+      });
+
+      it('leaves a fight’s NPC its own options, whatever its id', () => {
+        const { statue, hover, openMenu, onTileClick } = drawing('lobby-npc-3', {
+          encounterKind: 'zulrah',
+          npcTypeLoader: {
+            load: () => ({ name: 'Zulrah', combatLevel: 725, actions: ['Attack'] }),
+          } as unknown as NpcTypeLoader,
+        });
+        expect(hover()).toBeNull();
+        expect(hoverText()).toBe('Attack Zulrah  (level-725)');
+        expect(openMenu()).toEqual([
+          'Attack Zulrah  (level-725)',
+          'Walk here',
+          'Examine Zulrah  (level-725)',
+          'Cancel',
+        ]);
+        choose('Attack Zulrah (level-725)');
+        expect(onTileClick).toHaveBeenCalledExactlyOnceWith(statue.position, false, 'lobby-npc-3', 'Attack');
+      });
+
+      it('closes an open menu as Explore covers it, and does not bring it back', () => {
+        const { openMenu, show } = drawing('lobby-npc-3');
+        openMenu();
+        show({ lobbyExplore: explore() });
+        expect(screen.queryByRole('menuitem')).toBeNull();
+        show();
+        expect(screen.queryByRole('menuitem')).toBeNull();
+      });
+
+      it('is off under Explore', () => {
+        const { hover, show } = drawing(LOBBY_BOSS_NPCS[0].actorId);
+        hover();
+        expect(viewportProps.current?.sceneInputBlocked).toBe(false);
+        show({ lobbyExplore: explore() });
+        expect(viewportProps.current?.sceneInputBlocked).toBe(true);
+        show();
+        expect(viewportProps.current?.sceneInputBlocked).toBe(false);
+      });
+    });
+
+    describe('with Explore open', () => {
+      const layer = () => document.querySelector<HTMLElement>('.lobby-explore-layer');
+      const scene = () => document.querySelector<HTMLElement>('.scene-viewport');
+      const panel = (name: string) => document.querySelector<HTMLElement>(`[data-tutorial="${name}"]`);
+
+      it('covers the scene, taking its presses, and hands the scene the view only while open', () => {
+        sized(1440, 900);
+        const open = explore();
+        const { rerender } = render(lobbyGrid());
+        expect(layer()).toBeNull();
+        expect(viewportProps.current?.lobbyExplore).toBeUndefined();
+
+        rerender(lobbyGrid({ lobbyExplore: open }));
+        for (const field of ['top', 'left', 'width', 'height', 'transform'] as const)
+          expect(layer()?.style[field]).toBe(scene()?.style[field]);
+        expect(layer()?.style.pointerEvents).toBe('');
+        expect(Number(layer()?.style.zIndex)).toBeGreaterThan(Number(scene()?.style.zIndex));
+        expect(exploreProps.current).toMatchObject({ ...open, width: 1440, height: 900, mobile: false, webgl: true });
+        expect(viewportProps.current?.lobbyExplore).toBe(EXPLORE_VIEW);
+
+        rerender(lobbyGrid());
+        expect(layer()).toBeNull();
+        expect(viewportProps.current?.lobbyExplore).toBeUndefined();
+      });
+
+      it('never opens outside the lobby, nor while the scene cannot draw', () => {
+        const { rerender } = render(lobbyGrid({ lobbyExplore: explore(), encounterKind: 'zulrah' }));
+        expect(layer()).toBeNull();
+        rerender(lobbyGrid({ lobbyExplore: explore(), graphicsHeld: true }));
+        expect(layer()).toBeNull();
+        expect(viewportProps.current?.lobbyExplore).toBeUndefined();
+      });
+
+      it.each([
+        'modern',
+        'classic',
+        'fixed',
+        'mobile',
+      ] as const)('takes the whole %s frame and returns the same HUD, scene and camera on close', (clientLayoutMode) => {
+        const frame = clientLayoutMode === 'mobile' ? { width: 390, height: 844 } : FIXED_FRAME;
+        sized(frame.width, frame.height);
+        const props = {
+          clientLayoutMode,
+          visualTicks: DEFAULT_VISUAL_TICKS_OPTIONS,
+          topChrome: { menu: { items: null, pinned: false } } as unknown as ComponentProps<typeof Grid>['topChrome'],
+        };
+        const { rerender } = render(lobbyGrid(props));
+        const viewport = screen.getByRole('button', { name: 'Open viewport menu' });
+        const projection = viewportProps.current?.projection3D;
+        const before = {
+          scene: scene()?.getAttribute('style'),
+          size: [viewportProps.current?.width, viewportProps.current?.height, viewportProps.current?.logicalHeight],
+          minimap: panel('minimap'),
+          minimapStyle: panel('minimap')?.getAttribute('style'),
+          panel: panel('game-panel'),
+          panelStyle: panel('game-panel')?.getAttribute('style'),
+          tools: document.querySelector('.osm-tools'),
+          camera: projection?.getCameraState(),
+        };
+        const visualTicks = document.querySelector('.visual-ticks');
+        expect(before.minimap).toBeVisible();
+        expect(before.panel).toBeVisible();
+        expect(visualTicks).toBeVisible();
+
+        rerender(lobbyGrid({ ...props, lobbyExplore: explore() }));
+        expect(exploreProps.current).toMatchObject({ ...frame, mobile: clientLayoutMode === 'mobile' });
+        expect(viewportProps.current).toMatchObject(frame);
+        expect(viewportProps.current?.logicalHeight).toBeUndefined();
+        // Hidden, not unmounted.
+        expect(panel('minimap')).toBe(before.minimap);
+        expect(before.minimap).not.toBeVisible();
+        expect(before.panel).not.toBeVisible();
+        expect(visualTicks).not.toBeVisible();
+        if (clientLayoutMode === 'mobile') expect(before.tools).not.toBeVisible();
+        else expect(topChromeProps.current?.hidden).toBe(true);
+        expect(screen.getByRole('dialog', { name: 'Explore encounters' })).toBeVisible();
+
+        rerender(lobbyGrid(props));
+        expect({
+          scene: scene()?.getAttribute('style'),
+          size: [viewportProps.current?.width, viewportProps.current?.height, viewportProps.current?.logicalHeight],
+          minimap: panel('minimap'),
+          minimapStyle: panel('minimap')?.getAttribute('style'),
+          panel: panel('game-panel'),
+          panelStyle: panel('game-panel')?.getAttribute('style'),
+          tools: document.querySelector('.osm-tools'),
+          camera: projection?.getCameraState(),
+        }).toEqual(before);
+        expect(before.minimap).toBeVisible();
+        expect(before.panel).toBeVisible();
+        expect(visualTicks).toBeVisible();
+        if (clientLayoutMode === 'mobile') expect(before.tools).toBeVisible();
+        else expect(topChromeProps.current?.hidden).toBe(false);
+        // The same canvas and projection throughout.
+        expect(screen.getByRole('button', { name: 'Open viewport menu' })).toBe(viewport);
+        expect(viewportProps.current?.projection3D).toBe(projection);
+      });
+
+      it('closes on Escape once, and leaves Escape alone when closed', () => {
+        const onClose = vi.fn();
+        const { rerender } = render(lobbyGrid({ lobbyExplore: explore({ onClose }) }));
+        fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape' });
+        expect(onClose).toHaveBeenCalledOnce();
+        fireEvent.keyUp(document.body, { key: 'Escape', code: 'Escape' });
+        rerender(lobbyGrid());
+        fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape' });
+        expect(onClose).toHaveBeenCalledOnce();
+      });
+
+      it('keeps the game’s keys from the side panel and camera, and gives them back on close', () => {
+        const store = new GamePanelTabStore('inventory');
+        const grid = (props: Partial<ComponentProps<typeof Grid>> = {}) => (
+          <GamePanelTabProvider store={store}>
+            {lobbyGrid({ onActiveGamePanelTabChange: store.set, ...props })}
+          </GamePanelTabProvider>
+        );
+        const press = (target: Element, key: string) => {
+          const allowed = fireEvent.keyDown(target, { key, code: key });
+          const held = isKeyHeld(key);
+          fireEvent.keyUp(target, { key, code: key });
+          return { allowed, held };
+        };
+        const heard = vi.fn();
+        window.addEventListener('keydown', heard);
+        try {
+          const { rerender } = render(grid({ lobbyExplore: explore() }));
+          for (const key of ['F1', 'F5', 'ArrowLeft', ' ', 'Tab']) {
+            expect(press(document.body, key), key).toEqual({ allowed: false, held: false });
+          }
+          expect(store.getSnapshot()).toBe('inventory');
+          expect(heard).not.toHaveBeenCalled();
+
+          // Typing in Explore's own search, and the app's chords, go on.
+          expect(press(screen.getByRole('textbox', { name: 'Search encounters' }), 'z').allowed).toBe(true);
+          fireEvent.keyDown(document.body, { key: 'k', code: 'KeyK', ctrlKey: true });
+          expect(heard).toHaveBeenCalledTimes(2);
+          fireEvent.keyUp(document.body, { key: 'k', code: 'KeyK' });
+
+          rerender(grid());
+          expect(press(document.body, 'ArrowLeft').held).toBe(true);
+          press(document.body, 'F5');
+          expect(store.getSnapshot()).not.toBe('inventory');
+        } finally {
+          window.removeEventListener('keydown', heard);
+        }
+      });
+
+      describe('and a setup opened from it', () => {
+        /** Stands for the setup App draws outside the grid: a control with keys, over App's own Escape. */
+        const Setup = ({ onKey, onClose }: { onKey: (key: string) => void; onClose: () => void }) => {
+          useEscapeLayer(ESC_PRIORITY.CACHE_EXPLORER + 10, true, onClose);
+          return (
+            <button type="button" onKeyDown={(event) => onKey(event.key)}>
+              Slot
+            </button>
+          );
+        };
+
+        it.each([
+          'modern',
+          'fixed',
+          'mobile',
+        ] as const)('leaves the gallery, its view and the hidden HUD as they are in %s', (clientLayoutMode) => {
+          const frame = clientLayoutMode === 'mobile' ? { width: 390, height: 844 } : FIXED_FRAME;
+          sized(frame.width, frame.height);
+          const grid = (configuringKind?: string) =>
+            lobbyGrid({ clientLayoutMode, lobbyExplore: explore({ configuringKind }) });
+          const { rerender } = render(grid());
+          const state = () => ({
+            layer: layer(),
+            gallery: screen.getByRole('dialog', { name: 'Explore encounters' }),
+            scene: scene()?.getAttribute('style'),
+            size: [viewportProps.current?.width, viewportProps.current?.height, viewportProps.current?.logicalHeight],
+            blocked: viewportProps.current?.sceneInputBlocked,
+            minimap: panel('minimap')?.getAttribute('style'),
+            panel: panel('game-panel')?.getAttribute('style'),
+            camera: viewportProps.current?.projection3D?.getCameraState(),
+          });
+          const before = state();
+          expect(before).toMatchObject({ size: [frame.width, frame.height, undefined], blocked: true });
+
+          for (const kind of ['yama_p3', 'yama_p3_bloodied', undefined]) {
+            rerender(grid(kind));
+            expect(exploreProps.current?.configuringKind).toBe(kind);
+            expect(viewportProps.current?.lobbyExplore).toBe(EXPLORE_VIEW);
+            expect(state()).toEqual(before);
+            expect(state().gallery).toBe(before.gallery);
+            expect(panel('game-panel')).not.toBeVisible();
+          }
+        });
+
+        it('leaves Escape to the setup, then takes the next one', () => {
+          const onClose = vi.fn();
+          const closeSetup = vi.fn();
+          const page = (configuringKind?: string) => (
+            <>
+              {lobbyGrid({ lobbyExplore: explore({ onClose, configuringKind }) })}
+              {configuringKind && <Setup onKey={vi.fn()} onClose={closeSetup} />}
+            </>
+          );
+          const pressEscape = () => {
+            fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape' });
+            fireEvent.keyUp(document.body, { key: 'Escape', code: 'Escape' });
+          };
+          const { rerender } = render(page('zulrah'));
+          pressEscape();
+          expect(closeSetup).toHaveBeenCalledOnce();
+          expect(onClose).not.toHaveBeenCalled();
+          rerender(page());
+          pressEscape();
+          expect(closeSetup).toHaveBeenCalledOnce();
+          expect(onClose).toHaveBeenCalledOnce();
+        });
+
+        it('gives the setup its keys, and still none to the side panel behind', () => {
+          const store = new GamePanelTabStore('inventory');
+          const onKey = vi.fn();
+          const page = (configuringKind?: string) => (
+            <GamePanelTabProvider store={store}>
+              {lobbyGrid({ onActiveGamePanelTabChange: store.set, lobbyExplore: explore({ configuringKind }) })}
+              <Setup onKey={onKey} onClose={vi.fn()} />
+            </GamePanelTabProvider>
+          );
+          const { rerender } = render(page('zulrah'));
+          const slot = screen.getByRole('button', { name: 'Slot' });
+          for (const key of ['ArrowDown', 'Enter', 'F5']) {
+            // Only the tab's own key is spent: an arrow still scrolls and Enter still presses.
+            expect(fireEvent.keyDown(slot, { key, code: key }), key).toBe(key !== 'F5');
+            expect(onKey).toHaveBeenLastCalledWith(key);
+            fireEvent.keyUp(slot, { key, code: key });
+          }
+          fireEvent.keyDown(document.body, { key: 'F5', code: 'F5' });
+          fireEvent.keyUp(document.body, { key: 'F5', code: 'F5' });
+          expect(store.getSnapshot()).toBe('inventory');
+
+          rerender(page());
+          onKey.mockClear();
+          expect(fireEvent.keyDown(slot, { key: 'ArrowDown', code: 'ArrowDown' })).toBe(false);
+          expect(onKey).not.toHaveBeenCalled();
+        });
+
+        it('keeps Alt+wheel over the setup from the panels behind', () => {
+          const page = (
+            <>
+              {lobbyGrid({ lobbyExplore: explore({ configuringKind: 'zulrah' }) })}
+              <Setup onKey={vi.fn()} onClose={vi.fn()} />
+            </>
+          );
+          render(page);
+          const heard = vi.fn();
+          window.addEventListener('wheel', heard);
+          try {
+            const slot = screen.getByRole('button', { name: 'Slot' });
+            const altWheel = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
+            Object.defineProperty(altWheel, 'altKey', { value: true });
+            expect(fireEvent(slot, altWheel)).toBe(false);
+            expect(heard).not.toHaveBeenCalled();
+            // The setup still scrolls.
+            expect(fireEvent.wheel(slot, { deltaY: 100 })).toBe(true);
+            expect(heard).toHaveBeenCalledOnce();
+          } finally {
+            window.removeEventListener('wheel', heard);
+          }
+        });
+      });
+
+      it('keeps a middle drag and Alt+wheel over it from the camera and panels behind', () => {
+        render(lobbyGrid({ lobbyExplore: explore() }));
+        const target = screen.getByRole('button', { name: 'Webs' });
+        const heard = vi.fn();
+        window.addEventListener('mousemove', heard);
+        window.addEventListener('wheel', heard);
+        try {
+          fireEvent.mouseMove(target, { buttons: 4 });
+          const altWheel = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
+          // happy-dom's WheelEvent drops modifier flags from its init dict.
+          Object.defineProperty(altWheel, 'altKey', { value: true });
+          expect(fireEvent(target, altWheel)).toBe(false);
+          expect(heard).not.toHaveBeenCalled();
+          fireEvent.mouseMove(target, { buttons: 0 });
+          fireEvent.wheel(target, { deltaY: 100 });
+          expect(heard).toHaveBeenCalledTimes(2);
+        } finally {
+          window.removeEventListener('mousemove', heard);
+          window.removeEventListener('wheel', heard);
+        }
+        // The browser's menu stays off the gallery, but a text field keeps its own.
+        expect(fireEvent.contextMenu(target)).toBe(false);
+        expect(fireEvent.contextMenu(screen.getByRole('textbox', { name: 'Search encounters' }))).toBe(true);
+      });
     });
   });
 });

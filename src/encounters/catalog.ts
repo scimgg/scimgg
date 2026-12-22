@@ -96,7 +96,9 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   // 1-4 play back only.
   // 6: adding Verzik Vitur moved the statue blockers and walled off tiles between neighbors. Versions
   // 1-5 play back only.
-  { kind: 'lobby', variantKinds: [], slug: null, registered: true, replayVersion: 6 },
+  // 7-10: the blockers moved to three stations, then five, then farther apart twice.
+  // 11: all ten statues now block at their permanent gallery positions. Versions 1-10 play back only.
+  { kind: 'lobby', variantKinds: [], slug: null, registered: true, replayVersion: 11 },
   // 2: the Fortis Colosseum waves before Sol, the Quartet warbander leaving at its death sequence + 3
   // and exploding with Volatility, molten pools, and a tick-zero start-wave edit rebuilding the opening
   // and its default modifiers; 1 plays back only.

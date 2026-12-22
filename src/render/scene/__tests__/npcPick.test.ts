@@ -114,6 +114,55 @@ describe('screenNpcModelHitDepth', () => {
 
     expect(screenNpcModelHitDepth(CENTER, entry.hitTestData, VIEW, IDENTITY, WIDTH, HEIGHT)).toBe(20550);
   });
+
+  describe('at the edges of a model', () => {
+    const hits = (x: number, y: number, { hitTestData }: ReturnType<typeof makeCenterEntry>, projection = IDENTITY) =>
+      screenNpcModelHitDepth({ x, y }, hitTestData, VIEW, projection, WIDTH, HEIGHT) !== null;
+
+    it('reaches exactly 5 px past the model on every side', () => {
+      // One face from 200 to 600 across and 150 to 450 down.
+      const entry = makeCenterEntry('square');
+      entry.hitTestData.verticesX = new Int32Array([-64, 64, 0]);
+      entry.hitTestData.verticesY = new Int32Array([-64, -64, 64]);
+      for (const [x, y, outX, outY] of [
+        [195, 300, -1, 0],
+        [605, 300, 1, 0],
+        [400, 145, 0, -1],
+        [400, 455, 0, 1],
+      ]) {
+        expect(hits(x, y, entry), `${x},${y}`).toBe(true);
+        expect(hits(x + outX * 0.001, y + outY * 0.001, entry), `past ${x},${y}`).toBe(false);
+      }
+    });
+
+    it('follows the pose, not where the model was a frame ago', () => {
+      const entry = makeCenterEntry('moving');
+      expect([hits(400, 300, entry), hits(700, 300, entry)]).toEqual([true, false]);
+      entry.hitTestData.verticesX = new Int32Array([46, 146, 96]);
+      expect([hits(400, 300, entry), hits(700, 300, entry)]).toEqual([false, true]);
+    });
+
+    it('misses between two faces, and where only a hidden face or an unused vertex reaches', () => {
+      const entry = makeCenterEntry('spread', { vertexZ: [0, 0] });
+      entry.hitTestData.verticesX = new Int32Array([-110, -90, -100, 90, 110, 100]);
+      expect([hits(88, 300, entry), hits(400, 300, entry), hits(712, 300, entry)]).toEqual([true, false, true]);
+      entry.hitTestData.faceColors3 = new Int32Array([0, -2]);
+      expect([hits(88, 300, entry), hits(712, 300, entry)]).toEqual([true, false]);
+      entry.hitTestData.faceColors3 = null;
+      entry.hitTestData.faceCount = 1;
+      expect([hits(88, 300, entry), hits(712, 300, entry)]).toEqual([true, false]);
+    });
+
+    it('still hits the faces in front of the camera when others of the model are behind it', () => {
+      // `w` is the distance in front of the camera, which stands 5 tiles up looking down.
+      const perspective = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0];
+      const entry = makeCenterEntry('straddling', { vertexZ: [0, 6 * 128] });
+      expect(hits(CENTER.x, CENTER.y, entry, perspective)).toBe(true);
+      // A face with one corner behind the camera is skipped whole.
+      entry.hitTestData.verticesZ = new Int32Array([0, 0, 6 * 128, 6 * 128, 6 * 128, 6 * 128]);
+      expect(hits(CENTER.x, CENTER.y, entry, perspective)).toBe(false);
+    });
+  });
 });
 
 function pickAll(
@@ -244,5 +293,56 @@ describe('size-1 NPC bounding-box clickbox', () => {
       makeCenterEntry('boss', { tz: 2 }),
     ]);
     expect(picked.map((hit) => hit.actorId)).toEqual(['boss', 'healer']);
+  });
+});
+
+describe('models that prefer their drawn faces', () => {
+  /** Outside the slope of the near triangle, but inside its face's bounds. */
+  const BESIDE_SLOPE = { x: CENTER.x - 120, y: CENTER.y - 90 };
+  const prefer = (entry: ReturnType<typeof makeCenterEntry>) => ({
+    ...entry,
+    hitTestData: { ...entry.hitTestData, prefersDrawnFaces: true },
+  });
+  /** One face over the whole viewport, behind the center triangle. */
+  const wide = (actorId: string, tz: number) => {
+    const entry = makeCenterEntry(actorId, { tz });
+    entry.hitTestData.verticesX = new Int32Array([-1000, 1000, 0]);
+    entry.hitTestData.verticesY = new Int32Array([-1000, -1000, 1000]);
+    return entry;
+  };
+  const [far, near] = [wide('far', 0), makeCenterEntry('near', { tz: 2 })];
+
+  it('puts the one drawn under the cursor before a nearer one that only reaches it', () => {
+    // The client's order, by depth alone, for models that do not ask.
+    const plain = pickAll(BESIDE_SLOPE, [far, near]);
+    expect(plain.map(({ actorId }) => actorId)).toEqual(['near', 'far']);
+    const picks = pickAll(BESIDE_SLOPE, [prefer(far), prefer(near)]);
+    // Both are still there, at the depths they had.
+    expect(picks).toEqual([plain[1], plain[0]]);
+  });
+
+  it('keeps depth order where both are drawn, and where neither is', () => {
+    expect(pickAll(CENTER, [prefer(far), prefer(near)]).map(({ actorId }) => actorId)).toEqual(['near', 'far']);
+    const pair = [prefer(makeCenterEntry('behind', { tz: 0 })), prefer(near)];
+    expect(pickAll(BESIDE_SLOPE, pair).map(({ actorId }) => actorId)).toEqual(['near', 'behind']);
+  });
+
+  it('keeps the margin around a model standing alone', () => {
+    expect(pick(BESIDE_SLOPE, [prefer(near)])).toEqual(pick(BESIDE_SLOPE, [near]));
+    expect(pick(BESIDE_SLOPE, [near])).not.toBeNull();
+  });
+
+  it('counts neither a hidden face nor one collapsed to nothing as drawn', () => {
+    const collapsed = makeCenterEntry('collapsed', { tz: 2, vertexZ: [0, 0] });
+    // The second face, all at one point beside the cursor, stands within its margin.
+    collapsed.hitTestData.verticesX = new Int32Array([-50, 50, 0, -38, -38, -38]);
+    collapsed.hitTestData.verticesY = new Int32Array([-50, -50, 50, 38, 38, 38]);
+    expect(pickAll(BESIDE_SLOPE, [prefer(collapsed), prefer(far)]).map(({ actorId }) => actorId)).toEqual([
+      'far',
+      'collapsed',
+    ]);
+    const hidden = wide('hidden', 2);
+    hidden.hitTestData.faceColors3 = new Int32Array([-2]);
+    expect(pickAll(BESIDE_SLOPE, [prefer(hidden), prefer(far)]).map(({ actorId }) => actorId)).toEqual(['far']);
   });
 });

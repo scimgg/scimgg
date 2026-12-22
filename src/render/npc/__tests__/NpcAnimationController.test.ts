@@ -883,6 +883,68 @@ describe('NpcAnimationController.reset (replay timeline discontinuity)', () => {
     expect(controller.getFrameState()?.currentFrameIndex).toBe(before);
   });
 });
+describe('NpcAnimationController.update with skipPose', () => {
+  /** Two controllers on one clip set, updated alike but for `skipPose`; `posed` lists the frames each was posed on. */
+  function pair() {
+    const animationSet: NpcAnimationSet = {
+      idle: createFrameClip('idle', [100, 101, 102, 103], [2, 2, 2, 2]),
+      walk: createFrameClip('walk', [110, 111, 112], [3, 3, 3]),
+      attack: createFrameClip('attack', [120, 121], [4, 4]),
+      death: createFrameClip('death', [130, 131, 132], [2, 2, 2]),
+    };
+    return [0, 1].map(() => {
+      const posed: number[] = [];
+      let applied = -1;
+      const modelAdapter: NpcAnimModelAdapter = {
+        ...createMockAdapter(),
+        applyFrame: (frameId) => {
+          applied = frameId;
+        },
+        commitPose: () => posed.push(applied),
+      };
+      return { controller: new NpcAnimationController({ animationSet, modelAdapter }), posed };
+    });
+  }
+
+  it('plays every clip on unposed, and poses the frame it has reached on the first update without it', () => {
+    const [drawn, undrawn] = pair();
+    for (let cycle = 0; cycle < 60; cycle++) {
+      const skipPose = cycle >= 3 && cycle % 20 !== 19;
+      // Idle, then an attack over it, then a walk, at a frame rate that leaves part cycles over.
+      if (cycle === 12) for (const { controller } of [drawn, undrawn]) controller.triggerAttack();
+      const input = makeInput({ deltaMs: 1000 / 60, movement: { isMoving: cycle > 35 } });
+      const before = undrawn.posed.length;
+      drawn.controller.update(input);
+      undrawn.controller.update({ ...input, skipPose });
+      expect(undrawn.controller.getFrameState()).toEqual(drawn.controller.getFrameState());
+      expect(undrawn.controller.getActiveState()).toBe(drawn.controller.getActiveState());
+      if (skipPose) expect(undrawn.posed).toHaveLength(before);
+      else expect(undrawn.posed.at(-1)).toBe(drawn.posed.at(-1));
+    }
+    expect(undrawn.posed.length).toBeLessThan(drawn.posed.length);
+  });
+
+  it('leaves a death clip unposed too, and catches it up', () => {
+    const [drawn, undrawn] = pair();
+    for (const { controller } of [drawn, undrawn]) controller.triggerDeath();
+    for (let cycle = 0; cycle < 3; cycle++) {
+      drawn.controller.update(makeInput());
+      undrawn.controller.update(makeInput({ skipPose: true }));
+    }
+    expect(undrawn.posed).toEqual([]);
+    for (const { controller } of [drawn, undrawn]) controller.update(makeInput({ deltaMs: 0 }));
+    expect(undrawn.posed).toEqual([drawn.posed.at(-1)]);
+  });
+
+  it('does not pose again a model whose pose never changed meanwhile', () => {
+    const [{ controller, posed }] = pair();
+    controller.update(makeInput({ deltaMs: 0 }));
+    controller.update(makeInput({ deltaMs: 8 * CLIENT_TICK_MS, skipPose: true }));
+    controller.update(makeInput({ deltaMs: 0 }));
+    expect(posed).toEqual([100]);
+  });
+});
+
 describe("NpcAnimationController idle 'loopFrameStep' mode", () => {
   function createIdleFrameClip(frameIds: number[], frameLengths: number[], frameStep: number): FrameClipRef {
     const clip = createFrameClip('idle', frameIds, frameLengths);

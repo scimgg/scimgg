@@ -2374,13 +2374,15 @@ describe('PicoGLRenderer', () => {
 
     /**
      * A recorded renderer whose rewrites always upload every attribute, as one without the
-     * unchanged-upload skip would: each rewrite first forgets the copies the skip compares with.
+     * unchanged-upload skip would: each rewrite first forgets the copies the skip compares with, and
+     * the arrays it need not compare.
      */
     function fullUploadRenderer() {
       const reference = recordedRenderer();
       const rewrite = reference.renderer['rewriteMeshVao'].bind(reference.renderer);
       reference.renderer['rewriteMeshVao'] = (gl, cached, cmd, resized) => {
         for (const slot of cached.slots) slot.contents = undefined;
+        reference.renderer['rewrittenFrom'].clear();
         rewrite(gl, cached, cmd, resized);
       };
       return reference;
@@ -2559,6 +2561,166 @@ describe('PicoGLRenderer', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    describe('arrays drawn again through one VAO', () => {
+      /** `cmd` turned over and drawn after it from the same arrays, as the lobby's glass reflects a figure. */
+      function mirrored(cmd: NpcMesh3DCommand): NpcMesh3DCommand {
+        return {
+          ...cmd,
+          normals: undefined,
+          shaderId: 'scene-effects',
+          uniforms: { u_animParams: [16, 0.5, 0, 400] },
+          cullFace: 'front',
+          depth: 'readwrite',
+          blend: 'normal',
+          transparentOrder: 'first',
+          depthPrepass: true,
+        };
+      }
+
+      /** An animated soup whose alphas and face bias are not constant, so a static build keeps them too. */
+      function pose(vertexCount: number, seed: number, extra: Partial<NpcMesh3DCommand> = {}): NpcMesh3DCommand {
+        return embedded('figure', vertexCount, seed, {
+          animated: true,
+          perVertexAlphas: new Float32Array(vertexCount).map((_, index) => (index % 2 ? 0.5 : 1)),
+          ...extra,
+        });
+      }
+
+      /** One frame through `render`, or through `renderCommands` alone. */
+      function drawFrame(harness: ReturnType<typeof recordedRenderer>, commands: Mesh3DCommand[], direct: boolean) {
+        if (!direct) return recordFrame(harness, commands);
+        const first = harness.recorder.draws.length;
+        harness.renderer['renderCommands'](commands, createIdentityMatrix(), 0, 0.6, 1, 1, 0, 0, 0);
+        return harness.recorder.draws.slice(first);
+      }
+
+      /** The arrays rewritten since the last call. */
+      function takeUploads({ gl }: ReturnType<typeof recordedRenderer>): unknown[] {
+        const uploaded = vi.mocked(gl.bufferSubData).mock.calls.map(([, , data]) => data);
+        vi.mocked(gl.bufferSubData).mockClear();
+        return uploaded;
+      }
+
+      const attributesOf = (draws: string[]) => draws.map((draw) => JSON.parse(draw).attributes);
+
+      it('takes a shared array once per call, and again in the next', () => {
+        const harness = recordedRenderer();
+        const figure = pose(6, 1);
+        const arrays = [figure.positions, figure.perVertexHslColors, figure.perVertexAlphas, figure.perVertexFaceBias];
+        // A VAO built for a static mesh keeps no copies, so every array a rewrite does not skip is uploaded.
+        recordFrame(harness, [{ ...figure, animated: false } as NpcMesh3DCommand]);
+        for (const direct of [false, true, true]) {
+          takeUploads(harness);
+          drawFrame(harness, [figure, mirrored(figure), mirrored(figure)], direct);
+          expect(takeUploads(harness)).toEqual(arrays);
+        }
+        expect(harness.gl.createVertexArray).toHaveBeenCalledOnce();
+      });
+
+      it('draws poses that take turns in one VAO, sharing some arrays', () => {
+        const harness = recordedRenderer();
+        const first = pose(6, 1);
+        const second: NpcMesh3DCommand = { ...first, positions: float32(18, 2) };
+        const recolored: NpcMesh3DCommand = { ...second, perVertexHslColors: float32(6, 5, 10) };
+        const frame = [first, second, first, first, recolored, second, first];
+
+        for (let repeat = 0; repeat < 2; repeat++) {
+          takeUploads(harness);
+          const draws = drawFrame(harness, frame, true);
+          expect(attributesOf(draws).map((read) => [read[0], read[4]])).toEqual(
+            frame.map((cmd) => [Array.from(cmd.positions), Array.from(cmd.perVertexHslColors ?? [])]),
+          );
+          // The first draw finds its pose there already: built from it, then left with it.
+          expect(takeUploads(harness)).toEqual([
+            second.positions,
+            first.positions,
+            recolored.positions,
+            recolored.perVertexHslColors,
+            second.perVertexHslColors,
+            first.positions,
+          ]);
+        }
+        expect(harness.recorder.errors).toEqual([]);
+      });
+
+      it('draws arrays edited in place between calls, by the figure and its reflection alike', () => {
+        const harness = recordedRenderer();
+        const figure = pose(6, 1);
+        const frame = [figure, mirrored(figure)];
+        drawFrame(harness, frame, true);
+        for (const [step, direct] of [true, true, false, false, true].entries()) {
+          takeUploads(harness);
+          figure.positions[step] = 1000 + step;
+          const draws = drawFrame(harness, frame, direct);
+          // The figure, then its reflection's depth and color.
+          expect(attributesOf(draws).map((read) => read[0])).toEqual(
+            Array.from({ length: 3 }, () => Array.from(figure.positions)),
+          );
+          expect(takeUploads(harness)).toEqual([figure.positions]);
+        }
+      });
+
+      it('uploads the indices and tile coordinates a resize needs, though the draw before it had the same arrays', () => {
+        const harness = recordedRenderer();
+        const [indices, tileCoords] = [new Uint16Array([5, 4, 3, 2, 1, 0]), float32(18, 3)];
+        const withIndices = (cmd: NpcMesh3DCommand, own: Uint16Array, tiles: Float32Array) =>
+          ({ ...cmd, indices: own, tileCoords: tiles }) as NpcMesh3DCommand;
+        const built = withIndices(pose(6, 1), new Uint16Array([0, 1, 2, 3, 4, 5]), float32(18, 4));
+        // At the count the VAO has, a rewrite leaves both out.
+        const sameCount = withIndices(pose(6, 2), indices, tileCoords);
+        const resized = withIndices(pose(9, 3), indices, tileCoords);
+
+        const [draw] = drawFrame(harness, [built, sameCount, resized], true).slice(-1);
+        const [alone] = drawFrame(recordedRenderer(), [resized], true);
+        expect(attributesOf([draw ?? ''])).toEqual(attributesOf([alone ?? '']));
+        expect(harness.gl.createVertexArray).toHaveBeenCalledOnce();
+      });
+
+      it('reads what a full upload would as a shared id is reflected, resized and rebuilt within a call', () => {
+        const [harness, reference] = [recordedRenderer(), fullUploadRenderer()];
+        const small = pose(6, 1);
+        const large = pose(9, 2);
+        // The first corners of `large`, drawn with its longer arrays.
+        const shrunk: NpcMesh3DCommand = { ...large, positions: large.positions.subarray(0, 9) };
+        const textured = pose(6, 1, { ...small, uvs: float32(12, 6), perVertexTextureIds: float32(6, 7) });
+        const frames = [
+          [small, mirrored(small), large, mirrored(large)],
+          [large, shrunk, large, mirrored(shrunk)],
+          [small, textured, mirrored(textured), small, mirrored(small)],
+          [small, mirrored(small)],
+        ];
+        for (const [index, commands] of [...frames, ...frames].entries()) {
+          const direct = index % 2 === 1;
+          const actual = drawFrame(harness, commands, direct);
+          expect(attributesOf(actual), `frame ${index}`).toEqual(attributesOf(drawFrame(reference, commands, direct)));
+          expect(storedBytes(harness, 'figure'), `frame ${index}`).toEqual(storedBytes(reference, 'figure'));
+        }
+        expect(harness.recorder.errors).toEqual([]);
+      });
+
+      it('holds no command after a call, also when a draw throws, and then draws the arrays as they are', () => {
+        const harness = recordedRenderer();
+        const figure = pose(6, 1);
+        const frame = [figure, mirrored(figure)];
+        const { renderer, gl } = harness;
+        drawFrame(harness, frame, true);
+        drawFrame(harness, frame, true);
+        expect(renderer['rewrittenFrom'].size).toBe(0);
+
+        vi.mocked(gl.drawArrays).mockImplementationOnce(() => {
+          throw new Error('draw failed');
+        });
+        expect(() => drawFrame(harness, frame, true)).toThrow('draw failed');
+        expect(renderer['rewrittenFrom'].size).toBe(0);
+
+        figure.positions.reverse();
+        const draws = drawFrame(harness, frame, true);
+        expect(attributesOf(draws).map((read) => read[0])).toEqual(
+          Array.from({ length: 3 }, () => Array.from(figure.positions)),
+        );
+      });
     });
 
     describe('indexed immutable soups', () => {

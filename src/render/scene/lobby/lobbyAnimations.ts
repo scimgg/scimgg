@@ -1,4 +1,5 @@
 import { LOBBY_BOSS_NPCS } from '../../../encounters/lobby/metadata';
+import { DUKE_NPC_ID } from '../../../npcs/duke/duke';
 import type { NpcModelLoader } from '../../../rs/model/NpcModelLoader';
 import { YAMA_NPC_ID } from '../../../rs/model/NpcModelLoader';
 import type { NpcSnapshot, NpcState } from '../../../types/simulation';
@@ -7,6 +8,7 @@ import type { RenderQueue } from '../../core/commands';
 import { type LocFigureModelLoaders, locFigureModelLoader } from '../../npc/locFigureModelLoader';
 import { PRIMARY_NPC_ACTOR_ID } from '../../npc/NpcInstanceManager';
 import type { RenderContext } from '../types';
+import { lobbyDukeModelLoader } from './lobbyDukeModel';
 import type { EmbeddedMeshCommand } from './lobbyShared';
 import { LOBBY_DISPLAY_SIZE } from './lobbyShared';
 
@@ -86,7 +88,9 @@ export async function loadLobbyBossNpcTypes(
   for (const boss of LOBBY_BOSS_NPCS) {
     const npcModelLoader = boss.locFigure
       ? locFigureModelLoader(boss.npcTypeId, boss.locFigure, loaders, animSystem)
-      : loaders.npcModels;
+      : boss.npcTypeId === DUKE_NPC_ID
+        ? lobbyDukeModelLoader(loaders)
+        : loaders.npcModels;
     await target.loadNpcType(boss.npcTypeId, npcModelLoader, animSystem);
   }
 }

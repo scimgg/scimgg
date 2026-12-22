@@ -87,6 +87,7 @@ import {
   type Projection3D,
 } from '../projections/Projection3D';
 import { replayViewportStateToOrbitCameraState } from '../projections/replayViewportMapper';
+import { LobbyExploreCamera, type LobbyExploreView } from '../scene/lobby/lobbyExploreCamera';
 import type { RenderContext, SceneBuilderLike, TextureIndexMapper } from '../scene/types';
 import { didOrbitCameraStateChange } from './cameraChangeDetection';
 import { HITSPLAT_SPRITE_BY_TYPE, HITSPLAT_TEXT_OFFSET_Y_BY_TYPE } from './hitsplatSprites';
@@ -177,6 +178,8 @@ interface SceneRuntime {
   consecutiveLiveFailures: number;
   /** Opt-in startup diagnostics; null while debug logging is off and once startup completes. */
   startup: StartupTrace | null;
+  /** The camera the lobby's Explore view draws with; null while it is closed, when the player's own draws. */
+  exploreCamera: LobbyExploreCamera | null;
 }
 
 function createSceneRuntime(state: SimulationState, nowMs: number): SceneRuntime {
@@ -200,6 +203,7 @@ function createSceneRuntime(state: SimulationState, nowMs: number): SceneRuntime
     sceneReadyFired: false,
     consecutiveLiveFailures: 0,
     startup: StartupTrace.create(state.encounter?.kind),
+    exploreCamera: null,
   };
 }
 
@@ -295,6 +299,11 @@ interface RenderViewport3DProps {
   pillarAdditions?: PillarAdditionsPlugins | null;
   /** The loaded encounter's plugin's drawing edits; null for none. */
   displayEdits?: SceneDisplayEdits | null;
+  /**
+   * The statues the lobby's Explore view frames; absent while it is closed. While set in the lobby, Explore's own
+   * camera draws the scene and takes no input, and the player's camera waits unchanged for it to close.
+   */
+  lobbyExplore?: LobbyExploreView;
   onContextMenu?: (
     tile: Coordinate | null,
     clientX: number,
@@ -302,7 +311,8 @@ interface RenderViewport3DProps {
     canvasScreenPx?: { x: number; y: number },
     shiftKey?: boolean,
   ) => ViewportInputOwnership;
-  onHoveredTileChange?: (tile: Coordinate | null, screenPx: { x: number; y: number }) => void;
+  /** Returns the actor the scene is given as `InteractionState.hoveredNpcActorId`; null for none. */
+  onHoveredTileChange?: (tile: Coordinate | null, screenPx: { x: number; y: number }) => string | null;
   /**
    * An encounter interface covers the game view and blocks it (`EncounterPresentationModule.interfaceBlocksGameView`): no left click, right-click menu or long press reaches the scene, and nothing is hovered. The camera (middle drag, wheel, keys, touch) still turns, and a menu already open stays usable.
    */
@@ -404,6 +414,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
   overheadTextPlugins,
   pillarAdditions = null,
   displayEdits = null,
+  lobbyExplore,
   onContextMenu: onContextMenuProp,
   onHoveredTileChange,
   sceneInputBlocked = false,
@@ -620,7 +631,21 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
   replayHistoryRef.current = replayHistory;
   restoredPresentationRef.current = restoredPresentation;
 
+  // A view left over from the lobby must not hold the camera of the fight or replay that replaced it.
+  const exploring =
+    lobbyExplore !== undefined && !replayIsReplaying && effectiveSimulationState.encounter?.kind === 'lobby';
+  // Read by the render loop each frame, so a new group moves the camera without a scene reload.
+  const lobbyExploreRef = useRef<LobbyExploreView | undefined>(undefined);
+  lobbyExploreRef.current = exploring ? lobbyExplore : undefined;
+
   const replayOwnsCamera = replayIsReplaying && Boolean(replayViewportState);
+  /** A recorded replay view or the lobby's Explore view holds the camera against the player's input. */
+  const isCameraHeld = useCallback(
+    () =>
+      lobbyExploreRef.current !== undefined ||
+      (replayIsReplayingRef.current && Boolean(replayViewportStateRef.current)),
+    [],
+  );
   useEffect(() => {
     if (replayOwnsCamera) cameraDragButtonRef.current = null;
   }, [replayOwnsCamera]);
@@ -635,8 +660,9 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
 
   const onHoveredTileChangeRef = useRef(onHoveredTileChange);
   onHoveredTileChangeRef.current = onHoveredTileChange;
-  const sceneInputBlockedRef = useRef(sceneInputBlocked);
-  sceneInputBlockedRef.current = sceneInputBlocked;
+  const worldInputBlocked = sceneInputBlocked || exploring;
+  const sceneInputBlockedRef = useRef(worldInputBlocked);
+  sceneInputBlockedRef.current = worldInputBlocked;
   const rightClickMovesCameraRef = useRef(rightClickMovesCamera);
   rightClickMovesCameraRef.current = rightClickMovesCamera;
   const leftClickTypeRef = useRef(leftClickType);
@@ -792,7 +818,8 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     onWorldToClientChange((worldX, worldY) => {
       const canvas = canvasRef.current;
       if (!canvas) return null;
-      return canvasPointToClient(canvas, projection3DRef.current.tileToScreen({ x: worldX, y: worldY }));
+      const drawn = sceneRuntimeRef.current.exploreCamera?.projection ?? projection3DRef.current;
+      return canvasPointToClient(canvas, drawn.tileToScreen({ x: worldX, y: worldY }));
     });
     return () => onWorldToClientChange(null);
   }, [onWorldToClientChange]);
@@ -1206,26 +1233,47 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     }
   }, [playerModelLoader, playerConfig, sceneBuilder, terrainLoaded]);
 
-  useEffect(() => {
-    // A refused lock fires pointerlockerror, never pointerlockchange, so
-    // handlePointerLockChange below never runs for it. Without this the camera sits
-    // in freeform with no mouse look — keyboard pan live, cursor free, nothing on
-    // screen saying why. Reads the mode off the projection rather than the
-    // `cameraMode` closure so it stays correct between this effect's re-runs.
-    const abandonFreeform = () => {
-      const projection3D = projection3DRef.current;
-      if (projection3D.getCameraMode() !== 'freeform') return;
-      projection3D.setCameraMode('orbit');
-      setCameraMode('orbit');
-    };
+  // A refused lock fires pointerlockerror, never pointerlockchange, so
+  // handlePointerLockChange below never runs for it. Without this the camera sits
+  // in freeform with no mouse look — keyboard pan live, cursor free, nothing on
+  // screen saying why. Reads the mode off the projection rather than the
+  // `cameraMode` closure so it stays correct whenever it runs.
+  const abandonFreeform = useCallback(() => {
+    const projection3D = projection3DRef.current;
+    if (projection3D.getCameraMode() !== 'freeform') return;
+    projection3D.setCameraMode('orbit');
+    setCameraMode('orbit');
+  }, []);
 
+  const lockFreeformPointer = useCallback(() => {
+    // Chrome rate-limits repeated lock requests by rejecting the promise this
+    // returns; browsers with the void signature return undefined,
+    // so it cannot just be `.catch()`. An unhandled rejection here reaches the
+    // global handler and is reported as a crash for a keypress the browser is
+    // allowed to refuse.
+    const pendingLock: unknown = canvasRef.current?.requestPointerLock();
+    if (pendingLock instanceof Promise) pendingLock.catch(abandonFreeform);
+  }, [abandonFreeform]);
+
+  // Explore needs the cursor, which a freeform camera has locked. The mode itself waits, and takes the
+  // cursor back on return.
+  useEffect(() => {
+    if (!exploring) return;
+    cameraDragButtonRef.current = null;
+    if (canvasRef.current && document.pointerLockElement === canvasRef.current) document.exitPointerLock();
+    return () => {
+      if (projection3DRef.current.getCameraMode() === 'freeform') lockFreeformPointer();
+    };
+  }, [exploring, lockFreeformPointer]);
+
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
       const toggleKey = cameraKeybindsRef.current.toggleFreeform;
       if (toggleKey && matchesKeyboardKey(e.key, toggleKey)) {
-        if (replayIsReplayingRef.current) return;
+        if (replayIsReplayingRef.current || lobbyExploreRef.current) return;
         e.preventDefault();
         const projection3D = projection3DRef.current;
         const newMode = projection3D.getCameraMode() === 'orbit' ? 'freeform' : 'orbit';
@@ -1233,13 +1281,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         setCameraMode(newMode);
 
         if (newMode === 'freeform') {
-          // Chrome rate-limits repeated lock requests by rejecting the promise this
-          // returns; browsers with the void signature return undefined,
-          // so it cannot just be `.catch()`. An unhandled rejection here reaches the
-          // global handler and is reported as a crash for a keypress the browser is
-          // allowed to refuse.
-          const pendingLock: unknown = canvasRef.current?.requestPointerLock();
-          if (pendingLock instanceof Promise) pendingLock.catch(abandonFreeform);
+          lockFreeformPointer();
         } else if (document.pointerLockElement) {
           document.exitPointerLock();
         }
@@ -1254,7 +1296,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
 
     const handlePointerLockChange = () => {
       isPointerLockedRef.current = document.pointerLockElement === canvasRef.current;
-      if (!isPointerLockedRef.current && cameraMode === 'freeform') {
+      if (!isPointerLockedRef.current && cameraMode === 'freeform' && !lobbyExploreRef.current) {
         const projection3D = projection3DRef.current;
         projection3D.setCameraMode('orbit');
         setCameraMode('orbit');
@@ -1270,7 +1312,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       document.removeEventListener('pointerlockchange', handlePointerLockChange);
       document.removeEventListener('pointerlockerror', abandonFreeform);
     };
-  }, [cameraMode]);
+  }, [cameraMode, abandonFreeform, lockFreeformPointer]);
 
   const updateOverheadIcons = useCallback((icons: OverheadIcon[]) => {
     const root = overheadContainerRef.current;
@@ -2071,7 +2113,8 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       // Both gates belong here rather than on the store's keydown path: filtering at
       // record time strands any key held across the moment focus enters a text field
       // or a replay starts, because the keyup is then filtered too.
-      const cameraKeysInert = replayCameraLocked || isEditableTarget(document.activeElement);
+      const explore = lobbyExploreRef.current;
+      const cameraKeysInert = replayCameraLocked || explore !== undefined || isEditableTarget(document.activeElement);
       const isActionActive = (action: CameraAction): boolean => {
         if (cameraKeysInert) return false;
         const key = cameraKeybindsRef.current[action];
@@ -2161,12 +2204,25 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         }
       }
 
+      // The player's camera above goes on following the player underneath; only the drawing changes hands.
+      let drawnProjection = projection3D;
+      if (explore) {
+        sceneRuntimeRef.current.exploreCamera ??= new LobbyExploreCamera(projection3D);
+        drawnProjection = sceneRuntimeRef.current.exploreCamera.update(explore, viewport, deltaTime);
+        drawnProjection.setTerrainHeights(sceneBuilder.getTerrainHeights?.() ?? null);
+      } else {
+        sceneRuntimeRef.current.exploreCamera = null;
+      }
+
+      let hoveredNpcActorId: string | null = null;
       if (lastCanvasMouseRef.current.x >= 0) {
         const pos = lastCanvasMouseRef.current;
         const tile = projection3D.screenToTile(pos);
         const newTile = tile ? ([tile.x, tile.y] as Coordinate) : null;
         sceneRuntimeRef.current.hoveredTile = newTile;
-        onHoveredTileChangeRef.current?.(newTile, pos);
+        const hoveredActorId = onHoveredTileChangeRef.current?.(newTile, pos) ?? null;
+        // A block can reach a frame before its effect below drops the cursor; a replay never drops it.
+        if (!sceneInputBlockedRef.current && !replayIsReplayingRef.current) hoveredNpcActorId = hoveredActorId;
       }
 
       const replayNpcHighlights = replayPresentation && getReplayNpcHighlightsRef.current?.(currentState);
@@ -2195,6 +2251,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
           overheadTextPlugins: overheadTextPluginsRef.current,
           pillarAdditions: pillarAdditionsRef.current,
           displayEdits: displayEditsRef.current,
+          lobbyExplore: explore,
           brightness: brightnessRef.current,
           contrast: contrastRef.current,
           saturation: saturationRef.current,
@@ -2208,6 +2265,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
             : getTargetTileRef.current
               ? getTargetTileRef.current()
               : targetTileRef.current,
+          hoveredNpcActorId,
         },
         interpolatedTick,
         frameDeltaMs: replayPresentation ? replayDeltaMs / speedMultiplierRef.current : actorDeltaMs,
@@ -2235,7 +2293,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       frameStage = 'scene build';
       startup?.frameStage(frameStage);
       frameProfiler.beginPhase('sceneBuild');
-      const queue = sceneBuilder.build(ctx, projection3D, viewport);
+      const queue = sceneBuilder.build(ctx, drawnProjection, viewport);
       frameProfiler.endPhase('sceneBuild');
       if (
         replayPresentation &&
@@ -2250,7 +2308,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       };
       tracker.setPrimaryAnimBlocking(updatedBlock.blocksRunning, updatedBlock.blocksWalking);
 
-      const camera = createCamera3D(projection3D);
+      const camera = createCamera3D(drawnProjection);
 
       frameStage = 'renderer submission';
       startup?.frameStage(frameStage);
@@ -2445,12 +2503,14 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     [onContextMenuProp],
   );
 
-  const startRightDrag = useCallback((clientX: number, clientY: number) => {
-    if (cameraDragButtonRef.current === 'middle' || (replayIsReplayingRef.current && replayViewportStateRef.current))
-      return;
-    cameraDragButtonRef.current = 'right';
-    lastMouseRef.current = { x: clientX, y: clientY };
-  }, []);
+  const startRightDrag = useCallback(
+    (clientX: number, clientY: number) => {
+      if (cameraDragButtonRef.current === 'middle' || isCameraHeld()) return;
+      cameraDragButtonRef.current = 'right';
+      lastMouseRef.current = { x: clientX, y: clientY };
+    },
+    [isCameraHeld],
+  );
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -2542,8 +2602,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
   // hover rule below.
   const isTouchOnly = useIsTouchOnly();
   const pinchBaseFovScaleRef = useRef(0);
-  const isTouchCameraBlocked = () =>
-    isWatchInputGated() || (replayIsReplayingRef.current && Boolean(replayViewportStateRef.current));
+  const isTouchCameraBlocked = () => isWatchInputGated() || isCameraHeld();
   useTouchCamera(canvasRef, {
     rotate: (dx, dy) => {
       if (!isTouchCameraBlocked()) rotateCameraByDrag(dx, dy, TOUCH_DRAG_SPEED_MULTIPLIER);
@@ -2573,7 +2632,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     (sample: MouseMoveSample) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      if (isWatchInputGated() || (replayIsReplayingRef.current && replayViewportStateRef.current)) {
+      if (isWatchInputGated() || isCameraHeld()) {
         cameraDragButtonRef.current = null;
         return;
       }
@@ -2615,7 +2674,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
           lastCanvasMouseRef.current = toElementLocalPoint(canvas, sample.clientX, sample.clientY);
       }
     },
-    [invertPitch, invertYaw, onCameraChange, rotateCameraByDrag],
+    [invertPitch, invertYaw, isCameraHeld, onCameraChange, rotateCameraByDrag],
   );
 
   // Whichever pointer last moved or pressed anywhere: a touch pointer's (see `isTouchPointer`)
@@ -2686,7 +2745,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     const handleWindowMouseDown = (e: MouseEvent) => {
       if (e.button !== 1) return;
       if (isWatchInputGated()) return;
-      if (replayIsReplayingRef.current && replayViewportStateRef.current) return;
+      if (isCameraHeld()) return;
       e.preventDefault(); // suppress browser middle-click autoscroll
       cameraDragButtonRef.current = 'middle';
       lastMouseRef.current = { x: e.clientX, y: e.clientY };
@@ -2716,7 +2775,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       window.removeEventListener('mousemove', handleWindowMouseMove);
       window.removeEventListener('mouseup', handleWindowMouseUp);
     };
-  }, [handleCameraMouseMove, stopDrag]);
+  }, [handleCameraMouseMove, isCameraHeld, stopDrag]);
 
   // Safety net: clear drag on window blur (alt-tab, ctrl+alt+delete, OS dialogs)
   // and on visibility change (tab switch).
@@ -2752,7 +2811,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       if (e.altKey) return;
       e.stopPropagation();
       if (isWatchInputGated()) return;
-      if (replayIsReplayingRef.current && replayViewportStateRef.current) return;
+      if (isCameraHeld()) return;
       // A horizontal-only gesture is not a zoom, and 0 must not fall through to
       // the zoom-in branch the way `deltaY > 0 ? out : in` did.
       if (e.deltaY === 0) return;
@@ -2776,15 +2835,15 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
 
     container.addEventListener('wheel', handleWheel, { passive: false });
     return () => container.removeEventListener('wheel', handleWheel);
-  }, [onCameraChange]);
+  }, [isCameraHeld, onCameraChange]);
 
-  // A blocking interface opening ends the hover at once, under a still cursor or mid camera drag; the render loop would otherwise keep re-projecting it.
+  // A blocking interface or Explore opening ends the hover at once, under a still cursor or mid camera drag; the render loop would otherwise keep re-projecting it.
   useEffect(() => {
-    if (!sceneInputBlocked) return;
+    if (!worldInputBlocked) return;
     lastCanvasMouseRef.current = { x: -1, y: -1 };
     sceneRuntimeRef.current.hoveredTile = null;
     onHoveredTileChangeRef.current?.(null, { x: -1, y: -1 });
-  }, [sceneInputBlocked]);
+  }, [worldInputBlocked]);
 
   const handleAuxClick = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     if (e.button === 1) {

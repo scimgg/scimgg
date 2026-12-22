@@ -85,6 +85,8 @@ export interface NpcAnimationUpdateInput {
   turn: TurnState;
   movement: MovementState;
   animationSmoothing?: boolean;
+  /** The model is not drawn: its clips play on, but it is posed only by the next update without this. */
+  skipPose?: boolean;
 }
 
 export interface AttackSignal {

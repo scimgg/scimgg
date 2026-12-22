@@ -202,6 +202,7 @@ export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand
     baseZ,
   );
 
+  const streaks: number[] = [];
   const shootingStars = buildLayer(
     'starfield-streaks',
     12,
@@ -217,64 +218,29 @@ export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand
       const nny = ny / nLen;
       const nnz = nz / nLen;
 
-      const worldDownZ = -1.0;
-      const dotDown = nnz * worldDownZ;
-      let fallDirX = -nnx * dotDown;
-      let fallDirY = -nny * dotDown;
-      let fallDirZ = worldDownZ - nnz * dotDown;
-      const fallLen = Math.sqrt(fallDirX * fallDirX + fallDirY * fallDirY + fallDirZ * fallDirZ) || 1;
-      fallDirX /= fallLen;
-      fallDirY /= fallLen;
-      fallDirZ /= fallLen;
-
-      const dotValue = nnx * 269.5 + nny * 183.3;
-      const sinValue = Math.sin(dotValue) * 43758.5453;
-      const lateralSeed = sinValue - Math.floor(sinValue);
-
-      let latX = nny * fallDirZ - nnz * fallDirY;
-      let latY = nnz * fallDirX - nnx * fallDirZ;
-      let latZ = nnx * fallDirY - nny * fallDirX;
-      const latLen = Math.sqrt(latX * latX + latY * latY + latZ * latZ) || 1;
-      latX /= latLen;
-      latY /= latLen;
-      latZ /= latLen;
-
-      const latOffset = (lateralSeed - 0.5) * 1.2;
-      let dirX = fallDirX + latX * latOffset;
-      let dirY = fallDirY + latY * latOffset;
-      let dirZ = fallDirZ + latZ * latOffset;
-      const dirLen = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ) || 1;
-      dirX /= dirLen;
-      dirY /= dirLen;
-      dirZ /= dirLen;
-
-      const perpX = nny * dirZ - nnz * dirY;
-      const perpY = nnz * dirX - nnx * dirZ;
-      const perpZ = nnx * dirY - nny * dirX;
-      const width = size * 0.012 + nextRand() * 0.008;
-
-      const roll = nextRand();
-      let hue = 0;
-      let sat = 0;
-      let lum = 200 + nextRand() * 55;
-      if (roll < 0.4) {
-        hue = 0;
-        sat = 192;
-        lum = 160 + nextRand() * 40;
+      // Mode 8 aligns the whole stroke with the flight. Its UVs give distances
+      // along the wake and across it, independent of the opacity debug control.
+      const width = size * 0.031 + 0.04;
+      const head = packHsl(23, 88, 211 + nextRand() * 30);
+      const tail = packHsl(12, 172, 136);
+      for (const [along, breadth, alpha, color] of [
+        [0, 0.12, 0, head],
+        [0.04, 1, 1, head],
+        [0.28, 0.72, 0.47, tail],
+        [1, 0.09, 0, tail],
+      ]) {
+        const row = mesh.vIdx();
+        for (const across of [-1, 0, 1]) {
+          mesh.addVertex(x, y, z, nnx, nny, nnz, color, across ? 0 : alpha);
+          streaks.push(size * along, across * width * breadth);
+        }
+        if (!along) continue;
+        for (const a of [row, row + 1]) mesh.indices.push(a - 3, a - 2, a, a, a - 2, a + 1);
       }
-
-      const color = packHsl(hue, sat, lum);
-      const centerIdx = mesh.vIdx();
-      mesh.addVertex(x, y, z, nnx, nny, nnz, color, 1.0);
-      mesh.addVertex(x + perpX * width, y + perpY * width, z + perpZ * width, nnx, nny, nnz, color, 0.5);
-      mesh.addVertex(x - perpX * width, y - perpY * width, z - perpZ * width, nnx, nny, nnz, color, 0.5);
-      mesh.addVertex(x, y, z, nnx, nny, nnz, color, 0.0);
-      mesh.indices.push(centerIdx, centerIdx + 1, centerIdx + 3);
-      mesh.indices.push(centerIdx, centerIdx + 3, centerIdx + 2);
     },
     rand,
     baseZ,
   );
 
-  return [nebula, farStars, midStars, closeStars, shootingStars];
+  return [nebula, farStars, midStars, closeStars, { ...shootingStars, uvs: new Float32Array(streaks) }];
 }

@@ -76,16 +76,6 @@ export function createLobbyMeshBuilder() {
     return start;
   };
 
-  /** A horizontal pool of light or shade, clear at its outer edge. */
-  const addFalloff = (x: number, y: number, z: number, radius: number, color: number, alpha: number, sides = 12) => {
-    const center = addVertex(x, y, z, 0, 0, 1, color, alpha);
-    for (let i = 0; i < sides; i++) {
-      const t = (i * 2 * Math.PI) / sides;
-      const v = addVertex(x + radius * Math.cos(t), y + radius * Math.sin(t), z, 0, 0, 1, color, 0);
-      indices.push(center, v, i === sides - 1 ? center + 1 : v + 1);
-    }
-  };
-
   const toCommand = (meshId: string, zIndex: number, options: LobbyMeshCommandOptions = {}): EmbeddedMeshCommand => {
     const command: EmbeddedMeshCommand = {
       kind: 'mesh3d',
@@ -125,7 +115,6 @@ export function createLobbyMeshBuilder() {
     indices,
     addVertex,
     addQuad,
-    addFalloff,
     vIdx: () => vIdx,
     toCommand,
   };

@@ -15,11 +15,11 @@ import {
   modelHasTextures,
   writeFaceTextureAttributes,
 } from '../../rs/model/textureUv';
-import { writeUnitNormal } from '../../rs/model/VertexNormal';
+import { type VertexNormalSums, writeUnitNormal } from '../../rs/model/VertexNormal';
 import { type Coordinate, type NpcSnapshot, OSRS_TICK_MS } from '../../types/simulation';
 import type { AnimatedModel, AnimationSystem } from '../core/animation';
 import type { NpcMesh3DCommand, RenderQueue } from '../core/commands';
-import { type FaceSortInput, type SorterProjection, sortModelFaces } from '../core/FacePrioritySorter';
+import { type FaceSortInput, type SorterProjection, sortTransparentFacesOnly } from '../core/FacePrioritySorter';
 import { sharedModelTextureIndex } from '../core/modelTextures';
 import type { ReplayActorDestination, ReplayDeferredPrimaryIndex } from '../core/replayDeferredPrimaryIndex';
 import type { ReplayEffectDestination } from '../core/replayEffectIndex';
@@ -73,6 +73,7 @@ function deathClipDurationsMs(config: NpcTypeLoadConfig | undefined): Record<str
 }
 const PLAYER_ACTOR_ID = 'player';
 const DEFAULT_NPC_Z_INDEX = 45;
+const NO_INSTANCES: ReadonlySet<string> = new Set();
 const TRIG_EPSILON = 1e-6;
 const TILE_TO_OSRS = 128;
 const MODEL_SCALE = 1 / 128;
@@ -80,6 +81,11 @@ export const CLIENT_TICKS_PER_GAME_TICK = OSRS_TICK_MS / CLIENT_TICK_MS;
 
 export function usesBoundingBoxClickboxForNpcSize(npcSize: number): boolean {
   return npcSize === 1;
+}
+
+/** Whether two model matrices turn and place a model alike, as far as a transparent sort reads them. */
+function samePlacement(a: Float32Array, b: Float32Array): boolean {
+  return a[0] === b[0] && a[8] === b[8] && a[12] === b[12] && a[13] === b[13] && a[14] === b[14];
 }
 
 /** Model geometry never contributes lift; only the active sequence's cache heightOffset does. */
@@ -199,6 +205,58 @@ function ensureAnimMeshScratch(
   return next;
 }
 
+/** The model vertex each corner of a split mesh is posed from, in the order of the split's buffers. */
+interface SplitCorners {
+  readonly opaque: Uint32Array;
+  readonly transparent: Uint32Array;
+}
+
+function splitCornersOf(
+  splitMap: FaceSplitMap,
+  model: NonNullable<NpcModelData['mergedModel']>,
+  faceColors3: Int32Array,
+): SplitCorners {
+  // The split counts only the triangles drawn, which leaves out the faces `buildAnimatedMesh` does.
+  const drawnFaces = new Uint32Array(model.faceCount);
+  let drawn = 0;
+  for (let face = 0; face < model.faceCount; face++) if (faceColors3[face] !== -2) drawnFaces[drawn++] = face;
+  const cornersOf = (triangles: Uint32Array) => {
+    const corners = new Uint32Array(triangles.length * 3);
+    for (let i = 0; i < triangles.length; i++) {
+      const face = drawnFaces[triangles[i]];
+      corners[i * 3] = model.indices1[face];
+      corners[i * 3 + 1] = model.indices2[face];
+      corners[i * 3 + 2] = model.indices3[face];
+    }
+    return corners;
+  };
+  return { opaque: cornersOf(splitMap.opaqueTriIndices), transparent: cornersOf(splitMap.transparentTriIndices) };
+}
+
+function writeCornerPositions(
+  corners: Uint32Array,
+  {
+    verticesX,
+    verticesY,
+    verticesZ,
+  }: Pick<NonNullable<NpcModelData['mergedModel']>, 'verticesX' | 'verticesY' | 'verticesZ'>,
+  out: Float32Array,
+): void {
+  for (let corner = 0, at = 0; corner < corners.length; corner++, at += 3) {
+    const vertex = corners[corner];
+    out[at] = verticesX[vertex];
+    out[at + 1] = verticesY[vertex];
+    out[at + 2] = verticesZ[vertex];
+  }
+}
+
+function sameFaceAlphas(a: Int8Array | null | undefined, b: Int8Array | null | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  if (a.length !== b.length) return false;
+  for (let face = 0; face < a.length; face++) if (a[face] !== b[face]) return false;
+  return true;
+}
+
 class NpcModelAdapter implements NpcAnimModelAdapter {
   constructor(
     private model: NpcModelData['mergedModel'],
@@ -209,8 +267,7 @@ class NpcModelAdapter implements NpcAnimModelAdapter {
     private widthScale: number,
     private heightScale: number,
     private animationSystem: AnimationSystem,
-    private buildMeshFn: () => AnimatedNpcMeshData | null,
-    private applyMeshFn: (mesh: AnimatedNpcMeshData) => void,
+    private commitMeshFn: () => void,
     private snapshotPosedVerticesFn?: (vx: Int32Array, vy: Int32Array, vz: Int32Array) => void,
   ) {
     const restFaceAlphas = originalFaceAlphas ?? model?.faceAlphas ?? null;
@@ -264,10 +321,7 @@ class NpcModelAdapter implements NpcAnimModelAdapter {
     if (this.snapshotPosedVerticesFn && this.model) {
       this.snapshotPosedVerticesFn(this.model.verticesX, this.model.verticesY, this.model.verticesZ);
     }
-    const mesh = this.buildMeshFn();
-    if (mesh) {
-      this.applyMeshFn(mesh);
-    }
+    this.commitMeshFn();
   }
 }
 
@@ -321,13 +375,21 @@ interface NpcRenderInstance {
   posedVerticesZ: Int32Array | null;
   instanceFaceSplitMap: FaceSplitMap | null;
   instanceSplitBuffers: SplitMapBuffers | null;
+  /** The normals the mesh was last built whole with. Absent before the first build, and for a textured model. */
+  builtMesh?: { readonly normals: VertexNormalSums | undefined };
   alphaAnimated: boolean;
   dynamicTransparentFaceMap: TransparentFaceMap | null;
   dynamicTransparentStatic: TransparentStaticAttrs | null;
   dynamicFaceAlphas: Int8Array | null;
   dynamicFaceColors3: Int32Array | null;
   lastAttackTriggerTick: number;
+  /** The pose or the camera changed since the last transparent sort. */
   transparentSortDirty: boolean;
+  /**
+   * The model matrix the last transparent sort read. A move is found by comparing with it when sorting, not as the
+   * matrix is written: turning NPCs and scenes that place a model themselves rewrite it to and fro within a frame.
+   */
+  sortedModelMatrix?: Float32Array;
   permuteSortOutputBuffers: PermuteOutputBuffers | null;
   /**
    * Last render position + size written into `currentModelMatrix` by
@@ -431,9 +493,21 @@ export class NpcInstanceManager {
   // Set on a replay timeline discontinuity so the next facing pass snaps every
   // NPC to its resolved target instead of rotating from a stale future angle.
   private facingSnapPending = false;
+  /** Built for a split the first time a pose keeps it. A type whose alphas never change has one split for all. */
+  private readonly splitCorners = new WeakMap<FaceSplitMap, SplitCorners>();
   /** Scratch for deriving transparent model-face indices without a per-frame allocation. */
   private transparentFaceIndexScratch: Uint32Array | null = null;
   private primaryNpcSmoothedFacingAngle: number | undefined = undefined;
+  private undrawnInstances: ReadonlySet<string> = NO_INSTANCES;
+
+  /**
+   * The live instances, by render id, that the scene leaves out of its next frames, until set again. Their clips,
+   * movement and facing go on; posing and sorting them waits for the first frame they are not in the set. Until
+   * then their meshes and hit-test vertices keep the last pose, so a scene must not draw or pick them.
+   */
+  setUndrawnInstances(renderIds: ReadonlySet<string>): void {
+    this.undrawnInstances = renderIds;
+  }
 
   setPrimaryNpcRenderConfig(config: NpcRenderConfig | null): void {
     this.primaryNpcRenderConfig = config;
@@ -498,10 +572,8 @@ export class NpcInstanceManager {
           modelData.widthScale,
           modelData.heightScale,
           effectiveAnimSystem,
-          () => this.buildAnimatedMesh(modelData, animController !== null, animatedModel),
-          (updatedMesh) => {
-            if (!instanceRef) return;
-            this.applyUpdatedMeshToInstance(instanceRef, typeData, updatedMesh);
+          () => {
+            if (instanceRef) this.commitPosedMesh(instanceRef, typeData);
           },
           (vx, vy, vz) => {
             if (!instanceRef) return;
@@ -677,13 +749,6 @@ export class NpcInstanceManager {
       );
 
       const modelMatrix = instance.currentModelMatrix;
-      const prevM0 = modelMatrix[0];
-      const prevM1 = modelMatrix[1];
-      const prevM8 = modelMatrix[8];
-      const prevM9 = modelMatrix[9];
-      const prevM12 = modelMatrix[12];
-      const prevM13 = modelMatrix[13];
-      const prevM14 = modelMatrix[14];
       const interpPos = held?.position ?? interpolateNpcPosition(npc, interpFraction, currentTick);
       this.computeModelMatrixInto(
         modelMatrix,
@@ -697,17 +762,6 @@ export class NpcInstanceManager {
       instance.lastRenderSize = typeData.size;
       instance.lastRenderFacingAngle = npc.facingAngle;
       instance.currentFacingIntent = deriveNpcRenderFacingIntent(npc);
-      if (
-        prevM0 !== modelMatrix[0] ||
-        prevM1 !== modelMatrix[1] ||
-        prevM8 !== modelMatrix[8] ||
-        prevM9 !== modelMatrix[9] ||
-        prevM12 !== modelMatrix[12] ||
-        prevM13 !== modelMatrix[13] ||
-        prevM14 !== modelMatrix[14]
-      ) {
-        instance.transparentSortDirty = true;
-      }
 
       for (const cmd of instance.instanceMeshCommands) {
         cmd.modelMatrix = modelMatrix;
@@ -823,13 +877,6 @@ export class NpcInstanceManager {
     const instance = this.instanceRegistry.get(actorId);
     if (!instance) return;
     const modelMatrix = instance.currentModelMatrix;
-    const prevM0 = modelMatrix[0];
-    const prevM1 = modelMatrix[1];
-    const prevM8 = modelMatrix[8];
-    const prevM9 = modelMatrix[9];
-    const prevM12 = modelMatrix[12];
-    const prevM13 = modelMatrix[13];
-    const prevM14 = modelMatrix[14];
     this.computeModelMatrixInto(
       modelMatrix,
       position,
@@ -838,17 +885,6 @@ export class NpcInstanceManager {
       npcModelLiftFromAnimationHeightOffset(instance.animController?.getAnimationHeightOffset()),
       this.typeRegistry.get(instance.npcTypeId)?.heightOffset ?? 0,
     );
-    if (
-      prevM0 !== modelMatrix[0] ||
-      prevM1 !== modelMatrix[1] ||
-      prevM8 !== modelMatrix[8] ||
-      prevM9 !== modelMatrix[9] ||
-      prevM12 !== modelMatrix[12] ||
-      prevM13 !== modelMatrix[13] ||
-      prevM14 !== modelMatrix[14]
-    ) {
-      instance.transparentSortDirty = true;
-    }
     for (const cmd of instance.instanceMeshCommands) {
       cmd.modelMatrix = modelMatrix;
     }
@@ -1000,7 +1036,6 @@ export class NpcInstanceManager {
     const instance = this.instanceRegistry.get(actorId);
     if (!instance) return;
     instance.currentModelMatrix = modelMatrix;
-    instance.transparentSortDirty = true;
     for (const cmd of instance.instanceMeshCommands) {
       cmd.modelMatrix = modelMatrix;
     }
@@ -1052,8 +1087,8 @@ export class NpcInstanceManager {
   updateTransparentSort(): void {
     if (!this.hasSorterProjection) return;
 
-    for (const [, instance] of this.instanceRegistry) {
-      this.sortTransparentForInstance(instance);
+    for (const [actorId, instance] of this.instanceRegistry) {
+      if (!this.undrawnInstances.has(actorId)) this.sortTransparentForInstance(instance);
     }
     for (const [, dying] of this.dyingInstances) {
       this.sortTransparentForInstance(dying.instance);
@@ -1116,6 +1151,7 @@ export class NpcInstanceManager {
         turn: { isTurning: false, turnDeltaSigned: 0 },
         movement: { isMoving: this.movementByActorId.get(actorId) === true },
         animationSmoothing: this.animationSmoothing,
+        skipPose: this.undrawnInstances.has(actorId),
       });
       this.refreshAnimationHeightOffset(instance);
     }
@@ -1596,6 +1632,7 @@ export class NpcInstanceManager {
     this.instanceRegistry.clear();
     this.dyingInstances.clear();
     this.snapshotActorIds = new Set();
+    this.undrawnInstances = NO_INSTANCES;
     this.pendingAttackTriggersByActor.clear();
     this.markDyingActorIdsCacheDirty();
     this.dyingActorIdsCache = null;
@@ -1694,10 +1731,7 @@ export class NpcInstanceManager {
       typeData.widthScale,
       typeData.heightScale,
       this.animSystem,
-      () => this.buildAnimatedMesh(typeData.modelData!, true, null),
-      (updatedMesh) => {
-        this.applyUpdatedMeshToInstance(instance, typeData, updatedMesh);
-      },
+      () => this.commitPosedMesh(instance, typeData),
       (vx, vy, vz) => {
         if (!instance.posedVerticesX) instance.posedVerticesX = new Int32Array(vx.length);
         if (!instance.posedVerticesY) instance.posedVerticesY = new Int32Array(vy.length);
@@ -1844,10 +1878,7 @@ export class NpcInstanceManager {
         typeData.widthScale,
         typeData.heightScale,
         this.animSystem,
-        () => this.buildAnimatedMesh(typeData.modelData!, true, null),
-        (updatedMesh) => {
-          this.applyUpdatedMeshToInstance(instance, typeData, updatedMesh);
-        },
+        () => this.commitPosedMesh(instance, typeData),
         (vx, vy, vz) => {
           if (!instance.posedVerticesX) instance.posedVerticesX = new Int32Array(vx.length);
           if (!instance.posedVerticesY) instance.posedVerticesY = new Int32Array(vy.length);
@@ -1975,6 +2006,41 @@ export class NpcInstanceManager {
     // slice(), not subarray(): the map retains this array, so it must not alias
     // the scratch buffer the next frame overwrites.
     return buildTransparentFaceMap(scratch.slice(0, count));
+  }
+
+  /** Brings an instance's mesh to the pose its type's shared model now holds. */
+  private commitPosedMesh(instance: NpcRenderInstance, typeData: NpcTypeRenderData): void {
+    const { modelData } = typeData;
+    if (!modelData?.mergedModel || this.moveBuiltMesh(instance, typeData)) return;
+    const mesh = this.buildAnimatedMesh(modelData, true, null);
+    if (!mesh) return;
+    this.applyUpdatedMeshToInstance(instance, typeData, mesh);
+    instance.builtMesh = mesh.uvs ? undefined : { normals: modelData.mergedModel.normals };
+  }
+
+  /**
+   * Nearly every pose only moves vertices. The split, colors, alphas, bias and normals of the last build then still
+   * stand, so only positions are written. False when the mesh must be built whole: its first pose, new face alphas or
+   * normals, or a textured model, whose UVs follow the pose.
+   */
+  private moveBuiltMesh(instance: NpcRenderInstance, typeData: NpcTypeRenderData): boolean {
+    const model = typeData.modelData?.mergedModel;
+    const { builtMesh, instanceFaceSplitMap: splitMap, instanceSplitBuffers: buffers } = instance;
+    if (!model || !typeData.litColors || !builtMesh || !splitMap || !buffers) return false;
+    if (builtMesh.normals !== model.normals || !sameFaceAlphas(instance.dynamicFaceAlphas, model.faceAlphas)) {
+      return false;
+    }
+    let corners = this.splitCorners.get(splitMap);
+    if (!corners) {
+      corners = splitCornersOf(splitMap, model, typeData.litColors.faceColors3);
+      this.splitCorners.set(splitMap, corners);
+    }
+    writeCornerPositions(corners.opaque, model, buffers.opaquePositions);
+    writeCornerPositions(corners.transparent, model, buffers.transparentPositions);
+    // The last sort, and the lobby's recoloring, put arrays of their own on the commands.
+    this.applySplitBuffersToCommands(instance.instanceMeshCommands, buffers);
+    instance.transparentSortDirty = true;
+    return true;
   }
 
   private applyUpdatedMeshToInstance(
@@ -2710,7 +2776,11 @@ export class NpcInstanceManager {
   }
 
   private sortTransparentForInstance(instance: NpcRenderInstance): void {
-    if (!instance.transparentSortDirty) return;
+    const mat = instance.currentModelMatrix;
+    const sorted = instance.sortedModelMatrix;
+    if (!instance.transparentSortDirty && sorted && samePlacement(sorted, mat)) return;
+    if (sorted) sorted.set(mat);
+    else instance.sortedModelMatrix = new Float32Array(mat);
 
     const typeData = this.typeRegistry.get(instance.npcTypeId);
     const model = typeData?.modelData?.mergedModel;
@@ -2737,7 +2807,6 @@ export class NpcInstanceManager {
     const vy = instance.posedVerticesY ?? typeData.restVerticesY ?? model.verticesY;
     const vz = instance.posedVerticesZ ?? typeData.restVerticesZ ?? model.verticesZ;
 
-    const mat = instance.currentModelMatrix;
     const worldTx = mat[12];
     const worldTy = mat[13];
     const worldTz = mat[14];
@@ -2777,7 +2846,7 @@ export class NpcInstanceManager {
       faceColors3,
     };
 
-    const sorted = sortModelFaces(sortInput, projection);
+    const sortedFaces = sortTransparentFacesOnly(faceMap.triToModelFace, sortInput, projection);
 
     const splitBuffers = instance.instanceSplitBuffers;
     if (!splitBuffers) {
@@ -2798,7 +2867,7 @@ export class NpcInstanceManager {
       };
     }
     const permuted = permuteTransparentTriangles(
-      sorted.transparentFaces,
+      sortedFaces,
       faceMap,
       splitBuffers.transparentPositions,
       splitBuffers.transparentNormals,

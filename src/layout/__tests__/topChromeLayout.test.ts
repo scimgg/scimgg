@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { infoboxContentScale } from '../../components/InfoBox/InfoBoxPanel';
 import { LAUNCHER_ROW_MAX_SHARE, launcherRowFits, protectedPlayArea, sceneInFrame } from '../chromeBreakpoints';
+import { type FrameInsets, osmChromeScale } from '../osmClientLayout';
+import { osmFrame } from '../osmFrame';
 import {
   balancedColumns,
   bossBarDefault,
@@ -11,6 +13,7 @@ import {
   intersects,
   launcherRowPosition,
   launcherRowUsesIcons,
+  mobileExplorePlacement,
   type PanePlacementInput,
   placePane,
   pluginsClearOfRow,
@@ -75,6 +78,61 @@ describe('the launcher row', () => {
     // In the margin above a Fixed frame it stays at the window's top.
     const margins: ChromeFrame = { rect: { x: 258, y: 149, width: 765, height: 503 }, fixed: true };
     expect(launcherRowPosition(ROW, margins, 1, 320)).toEqual({ x: 324, y: 4 });
+  });
+});
+
+describe('Mobile Explore', () => {
+  const phone = (width: number, height: number, insets: Partial<FrameInsets> = {}) => {
+    const viewport = { width, height };
+    const safeAreaInsets = { left: 0, top: 0, right: 0, bottom: 0, ...insets };
+    const scale = osmChromeScale({ viewport, safeAreaInsets, devicePixelRatio: 2, interfaceScaling: 400 });
+    return osmFrame(viewport, safeAreaInsets, scale);
+  };
+
+  it('wraps in short landscape and keeps the icon without a left inset', () => {
+    expect(mobileExplorePlacement(phone(568, 320), false)).toEqual({
+      style: { left: 41, top: 4, width: 'min-content' },
+      showIcon: true,
+    });
+    expect(mobileExplorePlacement(phone(844, 390), false)).toEqual({ style: { left: 49, top: 4 }, showIcon: true });
+  });
+
+  it('drops only the icon when a left inset crowds the figures in short landscape', () => {
+    const short = phone(568, 320, { left: 28, right: 28, bottom: 20 });
+    expect(mobileExplorePlacement(short, false)).toEqual({
+      style: { left: 65, top: 4, width: 'min-content' },
+      showIcon: false,
+    });
+    const taller = phone(844, 390, { left: 47, right: 47, bottom: 21 });
+    expect(mobileExplorePlacement(taller, false)).toEqual({
+      style: { left: 94, top: 4, width: 'min-content' },
+      showIcon: true,
+    });
+  });
+
+  it('wraps beside the stones in portrait unless hiding the minimap frees enough room', () => {
+    expect(mobileExplorePlacement(phone(360, 640), false)).toEqual({
+      style: { left: 46, top: 4, width: 'min-content' },
+      showIcon: true,
+    });
+    const frame = phone(390, 844, { top: 47 });
+    expect(mobileExplorePlacement(frame, false)).toEqual({
+      style: { left: 49, top: 51, width: 'min-content' },
+      showIcon: true,
+    });
+    expect(mobileExplorePlacement(frame, true)).toEqual({ style: { left: 49, top: 51 }, showIcon: true });
+  });
+
+  it('keeps both words on the top row even when the safe area leaves no room for the icon', () => {
+    expect(mobileExplorePlacement(phone(320, 568), false)).toEqual({
+      style: { left: 41, top: 4, width: 'min-content' },
+      showIcon: true,
+    });
+    const slim = phone(320, 568, { left: 20, right: 20 });
+    expect(mobileExplorePlacement(slim, false)).toEqual({
+      style: { left: 56, top: 4, width: 'min-content' },
+      showIcon: false,
+    });
   });
 });
 

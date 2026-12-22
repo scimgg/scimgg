@@ -6,8 +6,10 @@ import type { EncounterCredits } from '../../core/encounters/encounterFactory';
 import { resolveEncounterMapFootprint } from '../../core/encounters/mapFootprint';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { THRALL_KIND_VISUALS, THRALL_VARIANTS } from '../../core/thralls/thrallData';
+import { FIXED_SCENE, FIXED_VIEWPORT } from '../../layout/osrsClientLayout';
 import { HEALING_TOTEM_NPC_ID } from '../../npcs/colosseum/constants';
 import { ZUK_HEALER_NPC_ID, ZUK_SEQS } from '../../npcs/inferno/constants';
+import { createProjection3D, OSRS_MIN_FOV_SCALE } from '../../render/projections/Projection3D';
 import { getEncounterRenderConfig } from '../../render/scene/encounterRenderConfig';
 import { createSceneBuilderForKind } from '../../render/scene/sceneBuilderFactory';
 import { YamaSceneCompositor } from '../../render/scene/YamaSceneCompositor';
@@ -24,7 +26,13 @@ import {
   RETIRED_ENCOUNTER_KINDS,
 } from '../catalog';
 import { LEVIATHAN_CENTER, START_TILE as LEVIATHAN_START_TILE } from '../leviathan/arena';
-import { LOBBY_BOSS_NPCS, LOBBY_NPC_ENCOUNTERS, LOBBY_PORTALS } from '../lobby/metadata';
+import {
+  LOBBY_BOSS_NPCS,
+  LOBBY_CENTER,
+  LOBBY_NPC_ENCOUNTERS,
+  LOBBY_PORTALS,
+  LOBBY_STATUE_SIZE,
+} from '../lobby/metadata';
 import {
   ENCOUNTER_CORE_MODULES,
   encounterControlsForKind,
@@ -289,10 +297,7 @@ describe('encounter registration invariants', () => {
     // The badge is what marks the fight as not final; dropping it presents it as finished.
     expect(encounterRegistry.getDescriptor(kind)?.isWorkInProgress).toBe(true);
     expect(LOBBY_NPC_ENCOUNTERS[actorId]).toMatchObject({ encounterKind: kind, displayName });
-    expect(LOBBY_BOSS_NPCS.find((npc) => npc.actorId === actorId)).toMatchObject({
-      actorId,
-      available: true,
-    });
+    expect(LOBBY_BOSS_NPCS.find((npc) => npc.actorId === actorId)).toMatchObject({ available: true });
   });
 
   it.each(BETA_ENCOUNTERS)('keeps internal build-status prose out of every player-facing $displayName string', ({
@@ -479,14 +484,71 @@ describe('encounter registration invariants', () => {
     expect(orbitYawToward([34, 44], [27, 37])).toBe(135);
   });
 
+  // The posed models are checked against these views in lobbyBossModels.test.ts; this holds the opening camera to
+  // the HUD: the top buttons, and the minimap and its orbs in the top right of a full-size scene.
+  it.each([
+    { width: 1440, height: 900, minimap: true },
+    { width: 1920, height: 1080, minimap: true },
+    { width: 2560, height: 1080, minimap: true },
+    { width: 1280, height: 720, minimap: true },
+    { width: 844, height: 390, minimap: false },
+    { width: 512, height: 334, minimap: false },
+    // Fixed magnified keeps the camera distance of the 334 px client.
+    { width: 1024, height: 668, minimap: false, logicalHeight: 334 },
+    { width: 1536, height: 1002, minimap: false, logicalHeight: 334 },
+  ])('opens the lobby on the whole gallery, clear of the HUD, at $width x $height', ({ minimap, ...scene }) => {
+    const { yaw, pitch, zoom } = encounterDefaultCamera('lobby', {}, undefined, scene);
+    const projection = createProjection3D(
+      { ...scene, dpr: 1 },
+      { yaw, pitch, fovScale: zoom, targetX: LOBBY_CENTER.x, targetY: LOBBY_CENTER.y },
+    );
+    for (const { actorId, position, drawnWidth } of LOBBY_BOSS_NPCS) {
+      const [x, y] = [position[0] + LOBBY_STATUE_SIZE / 2, position[1] + LOBBY_STATUE_SIZE / 2];
+      // The body at half height, and the head.
+      const west = projection.tileToScreen({ x: x - drawnWidth / 2, y, level: 2 })!;
+      const east = projection.tileToScreen({ x: x + drawnWidth / 2, y, level: 2 })!;
+      const head = projection.tileToScreen({ x, y, level: 4 })!;
+      expect(west.x, actorId).toBeGreaterThan(0);
+      expect(east.x, actorId).toBeLessThan(scene.width);
+      expect(head.y, actorId).toBeGreaterThan(36);
+      if (minimap) expect(east.x < scene.width - 204 || head.y > 222, actorId).toBe(true);
+    }
+  });
+
+  it('looks down more steeply only where the widest lens would cut the outer statues', () => {
+    const open = (width: number, height: number, logicalHeight?: number) =>
+      encounterDefaultCamera('lobby', {}, undefined, { width, height, logicalHeight });
+    for (const [width, height, zoom] of [
+      [1440, 900, 156],
+      [1280, 720, OSRS_MIN_FOV_SCALE],
+      [1024, 768, OSRS_MIN_FOV_SCALE],
+      [844, 390, 150],
+      [FIXED_VIEWPORT.width, FIXED_VIEWPORT.height, OSRS_MIN_FOV_SCALE],
+      // No angle holds the gallery in a portrait phone.
+      [390, 844, OSRS_MIN_FOV_SCALE],
+    ]) {
+      expect(open(width, height), `${width}x${height}`).toEqual({ yaw: 0, pitch: -42, zoom });
+    }
+    // Fixed with its chat hidden, at every magnification. The posed statues are checked in lobbyExploreCamera.test.ts.
+    const { width, height } = FIXED_SCENE;
+    for (const scale of [1, 1.5, 2, 3]) {
+      expect(open(width * scale, height * scale, height), `x${scale}`).toEqual({
+        yaw: -2,
+        pitch: -60.5,
+        zoom: OSRS_MIN_FOV_SCALE,
+      });
+    }
+  });
+
   it('uses the opening viewport to frame the lobby only', () => {
-    const wide = { width: 1280, height: 720 };
-    const fixed = { width: 512, height: 334 };
-    expect(encounterDefaultCamera('lobby', {}, undefined, wide).zoom).toBe(218);
-    expect(encounterDefaultCamera('lobby', {}, undefined, fixed).zoom).toBe(163);
+    const phone = { width: 390, height: 844 };
+    expect(encounterDefaultCamera('lobby', {}, undefined, phone).zoom).toBe(OSRS_MIN_FOV_SCALE);
+    expect(encounterDefaultCamera('lobby', {}, undefined, { width: 0, height: 0 })).toEqual(
+      encounterDefaultCamera('lobby'),
+    );
     for (const { kind } of ENCOUNTER_PRESENTATION_MODULES) {
       if (kind === 'lobby') continue;
-      for (const viewport of [wide, fixed]) {
+      for (const viewport of [{ width: 1280, height: 720 }, { width: 512, height: 334 }, phone]) {
         expect(encounterDefaultCamera(kind, {}, undefined, viewport), kind).toEqual(encounterDefaultCamera(kind));
       }
     }
@@ -494,7 +556,7 @@ describe('encounter registration invariants', () => {
 
   it("preserves each encounter's opening camera", () => {
     // Pinned so a manifest edit cannot silently reframe an encounter's entry shot.
-    expect(encounterDefaultCamera('lobby')).toEqual({ yaw: 0, pitch: -24, zoom: 155 });
+    expect(encounterDefaultCamera('lobby')).toEqual({ yaw: 0, pitch: -42, zoom: 156 });
     // The Inferno's ordinary waves open facing south, looking down at -50, somewhat zoomed out; wave 1 looks south from the
     // landing tile zoomed well out, wave 67 turns toward its Jad, wave 68 looks south further out over
     // all three, and wave 69 faces Zuk, north of its start tile, as TzKal-Zuk's own entry did.

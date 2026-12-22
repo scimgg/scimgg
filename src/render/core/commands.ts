@@ -106,12 +106,13 @@ export interface Mesh3DCommand {
   transparentOrder?: 'first';
   /**
    * Transparent pass only, for a translucent body that should read as one surface. The command
-   * draws after every other translucent command (far to near among such commands), first its depth
-   * alone (color writes off), then its color where a fragment lies at the depth it wrote. For faces
+   * draws its depth alone (color writes off), then its color where a fragment lies at the depth it
+   * wrote. These commands draw last, far to near, unless `transparentOrder: 'first'` gives them
+   * an explicit place in submission order (e.g. reflections under the glass). For faces
    * at distinct depths each pixel blends the body's nearest surface once; faces at exactly that
    * depth all blend, in command order, and a fragment tied with depth already in the scene may
-   * show. Drawing last means it can tint a translucent effect that is nearer the camera, but never
-   * hides one. Needs `depth: 'readwrite'`. Ignored on a command with an `instanceAtlas`.
+   * show. Drawing last means it can tint a nearer translucent effect. Drawing first writes depth
+   * that can hide later effects. Needs `depth: 'readwrite'`. Ignored on a command with an `instanceAtlas`.
    */
   depthPrepass?: true;
   /**

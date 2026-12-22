@@ -1,7 +1,7 @@
 import { mulberry32 } from '../../../core/rng';
 import { packHsl } from '../../../rs/util/ColorUtil';
 import { OSRS_TICK_MS } from '../../../types/simulation';
-import { DEBRIS_ALPHA } from '../lobbyEffectConfig';
+import { DEBRIS_ALPHA, FALLEN_COLUMNS_ALPHA } from '../lobbyEffectConfig';
 import { jitterLuminance } from './lobbyColorUtils';
 import { ARENA_CENTER_X, ARENA_CENTER_Y, type EmbeddedMeshCommand, faceLuminanceShift } from './lobbyConstants';
 import { createLobbyMeshBuilder } from './lobbyMeshBuilder';
@@ -22,10 +22,10 @@ const columns = [
   // The rest of the ruin, well beyond the edge. Vary both the gaps
   // and the depth; leave the sky directly behind each statue open.
   [-28.5, 27, 2.6, 7.6, 1.62, 0.98],
-  [-31.5, 40, 2.5, 2.6, -0.48, 0.56],
+  [-26.5, 32, 7.2, 2.6, -0.48, 0.56],
   [-18, 58, 8.6, 3.2, 0.56, 0.58],
   [18, 51, 7.8, 5.1, 1.83, 0.65],
-  [31, 24, 6.3, 5.1, -0.43, 0.71],
+  [31, 24, 7.1, 5.1, -0.21, 0.71],
   [44, -14, 4, 5.8, 1.72, 0.67],
   [35, -34, 2.6, 5.5, -0.42, 0.75],
   [17, -39, 9.8, 5.6, -1.34, 0.72],
@@ -55,7 +55,8 @@ export function buildFallenColumnsMesh(baseZ: number) {
     const dy = north / distance;
     const rise = Math.sin(tilt);
     const run = Math.cos(tilt);
-    const alpha = 0.16 / Math.max(1, distance / 38, -height / 4);
+    // Dark against the light behind the stage; dimmer the deeper or farther they drift.
+    const alpha = FALLEN_COLUMNS_ALPHA / Math.max(1, distance / 38, -height / 4);
     const anchor = { x: ARENA_CENTER_X + east, y: ARENA_CENTER_Y + north, z: baseZ + height };
     // 80–144 seconds per turn, alternating direction.
     const degreesPerSecond = (2.5 + 2 * spin()) * (index % 2 ? -1 : 1);
@@ -120,7 +121,7 @@ export function buildFallenColumnsMesh(baseZ: number) {
   return { ...command, uvs: new Float32Array(spins) };
 }
 
-// Offsets from arrival and radius, from the gallery to the rear panes.
+// Offsets from arrival and radius, from the stage to the rear panes.
 // A handful of broken edges with a loose chip or two, not a ring of gravel.
 const stones = [
   [4.3, 7.1, 0.19],

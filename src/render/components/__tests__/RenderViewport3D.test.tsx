@@ -12,6 +12,7 @@ import { ReplaySafetyError } from '../../../core/replaySafety';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { INFERNO_RENDER_CONFIG } from '../../../encounters/inferno/renderConfig';
 import { LobbyEncounter } from '../../../encounters/lobby/LobbyEncounter';
+import { LOBBY_BOSS_NPCS, LOBBY_NPC_ENCOUNTERS, LOBBY_STATUE_SIZE } from '../../../encounters/lobby/metadata';
 import { SolHereditEncounter } from '../../../encounters/solHeredit/SolHereditEncounter';
 import { DEFAULT_CAMERA_KEYBINDS } from '../../../hooks/useCameraKeybinds';
 import { PERSISTED_SETTINGS_DEFAULTS, resolveAntialias } from '../../../hooks/usePersistedSettings';
@@ -48,6 +49,7 @@ import type { StartPositionPreparation } from '../../../types/startPositionPrepa
 import { LogLevel, log } from '../../../util/Logger';
 import { AnimationSystem } from '../../backends/picogl/AnimationSystem';
 import { createPicoGLRenderer, type PicoGLRenderer } from '../../backends/picogl/PicoGLRenderer';
+import type { Projection2D } from '../../core/camera';
 import {
   createQueue,
   isResidentMesh3DCommand,
@@ -69,10 +71,16 @@ import type { FightStartCountdownPhase } from '../../graphics/sceneObjectTypes';
 import { createProjection3D, getOsrsCameraDistance, type Projection3D } from '../../projections/Projection3D';
 import { orbitCameraStateToReplayViewportState } from '../../projections/replayViewportMapper';
 import { InfernoSceneCompositor } from '../../scene/InfernoSceneCompositor';
+import {
+  createLobbyExploreProjection,
+  type LobbyExploreView,
+  lobbyExploreAnchors,
+} from '../../scene/lobby/lobbyExploreCamera';
 import { THRALL_NPC_RENDER_TYPES } from '../../scene/thrallRenderConfig';
 import type { RenderContext, SceneBuilderLike, SceneCutsceneFrame } from '../../scene/types';
 import { createZukSceneBuilder } from '../../scene/zukSceneBuilder';
 import { MAX_CONSECUTIVE_LIVE_FRAME_FAILURES, RenderViewport3D } from '../RenderViewport3D';
+import type { WorldToClient } from '../worldToClient';
 
 function makeSimulationState(): SimulationState {
   const playerPosition: [number, number] = [31, 37];
@@ -2294,7 +2302,7 @@ const renderer = {
   supports: () => true,
   init: () => {},
   resize: () => {},
-  render: () => {},
+  render: (_frame: RenderFrame) => {},
   assets: createNullAssetManager(),
   dispose: () => {},
   loadTextures: () => {},
@@ -4374,6 +4382,332 @@ describe('RenderViewport3D teleports and cutscenes', () => {
       pitch: before.pitch,
       fovScale: before.fovScale,
     });
+  });
+});
+
+describe('RenderViewport3D lobby Explore camera', () => {
+  const lobbyState = () => new SimulationEngine({ encounter: new LobbyEncounter() }).getState();
+  const AWAKENED: LobbyExploreView = { kinds: ['duke', 'leviathan', 'vardorvis'] };
+  const RAIDS: LobbyExploreView = { kinds: ['great_olm', 'verzik'] };
+  const VIEWPORT = { width: 800, height: 600, dpr: 1 };
+
+  type ViewportProps = ComponentProps<typeof RenderViewport3D>;
+
+  function exploreView(initial: Partial<ViewportProps> = {}) {
+    let frame: FrameRequestCallback | undefined;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frame = callback;
+      return 1;
+    });
+    let nowMs = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+    const projection = makeProjection3D();
+    const contexts: RenderContext[] = [];
+    const drawn: Projection3D[] = [];
+    const renderer = { ...makeRenderer(), init: vi.fn(), render: vi.fn((_frame: RenderFrame) => {}) };
+    const sceneBuilder = {
+      ...makeSceneBuilder(),
+      build: vi.fn((context: RenderContext, projected: Projection2D) => {
+        contexts.push(context);
+        drawn.push(projected as Projection3D);
+        return createQueue();
+      }),
+      loadTerrain: vi.fn(() => Promise.resolve()),
+    };
+    const handlers = {
+      onTileClick: vi.fn(),
+      onVoidClick: vi.fn(() => false),
+      onContextMenu: vi.fn(() => ({ kind: 'camera-drag' }) as const),
+      onCameraChange: vi.fn(),
+      onHoveredTileChange: vi.fn<NonNullable<ViewportProps['onHoveredTileChange']>>(() => null),
+    };
+    let props: ViewportProps = {
+      ...handlers,
+      showCoordinates: false,
+      renderer,
+      sceneBuilder,
+      projection3D: projection,
+      simulationState: lobbyState(),
+      ...initial,
+    };
+    const view = render(<RenderViewport3D {...props} />);
+    const canvas = screen.getByLabelText('3D Game Grid');
+    stubCanvasRect(canvas);
+    const step = (frames = 1, ms = 16) => {
+      for (let i = 0; i < frames; i++) {
+        nowMs += ms;
+        act(() => frame?.(nowMs));
+      }
+    };
+    return {
+      ...handlers,
+      projection,
+      canvas,
+      contexts,
+      drawn,
+      renderer,
+      sceneBuilder,
+      step,
+      unmount: view.unmount,
+      set: (next: Partial<ViewportProps>) => {
+        props = { ...props, ...next };
+        view.rerender(<RenderViewport3D {...props} />);
+      },
+    };
+  }
+
+  it('moves its own camera from the player’s view to the framed statues, drawing between ticks', () => {
+    const view = exploreView();
+    view.step(2);
+    expect(view.drawn.at(-1)).toBe(view.projection);
+    expect(view.contexts.at(-1)?.options.lobbyExplore).toBeUndefined();
+
+    view.set({ lobbyExplore: AWAKENED });
+    view.step();
+    const camera = view.drawn.at(-1);
+    expect(camera).not.toBe(view.projection);
+    expect(view.contexts.at(-1)?.options.lobbyExplore).toBe(AWAKENED);
+    const submitted = view.renderer.render.mock.lastCall?.[0].camera;
+    expect(submitted).toMatchObject({ kind: '3d' });
+    expect(submitted?.kind === '3d' && submitted.camera).toBe(camera);
+    view.step(150);
+    expect(camera?.getViewMatrix()).toEqual(createLobbyExploreProjection(AWAKENED, VIEWPORT).getViewMatrix());
+
+    // Another section carries on with the same camera, from where it stands.
+    view.set({ lobbyExplore: RAIDS });
+    view.step();
+    expect(view.drawn.at(-1)).toBe(camera);
+    expect(camera?.getViewMatrix()).not.toEqual(createLobbyExploreProjection(RAIDS, VIEWPORT).getViewMatrix());
+    view.step(150);
+    expect(camera?.getViewMatrix()).toEqual(createLobbyExploreProjection(RAIDS, VIEWPORT).getViewMatrix());
+    expect(view.renderer.init).toHaveBeenCalledOnce();
+  });
+
+  it('moves the same way for a player who asked for reduced motion', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query.includes('prefers-reduced-motion'),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    const view = exploreView({ lobbyExplore: AWAKENED });
+    view.step(3);
+    const settled = createLobbyExploreProjection(AWAKENED, VIEWPORT).getCameraWorldPosition();
+    const { x, y } = view.drawn.at(-1)!.getCameraWorldPosition();
+    expect(Math.hypot(x - settled.x, y - settled.y)).toBeGreaterThan(1);
+    view.step(150);
+    expect(view.drawn.at(-1)!.getCameraWorldPosition()).toEqual(settled);
+  });
+
+  it('returns at once to the player’s exact view, which no input moved meanwhile', () => {
+    const view = exploreView();
+    view.projection.updateCamera({ yaw: 77, pitch: -40, fovScale: 333 });
+    view.step(200);
+    const before = view.projection.getCameraState();
+    const matrix = view.projection.getViewMatrix();
+    view.set({ lobbyExplore: AWAKENED });
+    view.step();
+    view.onCameraChange.mockClear();
+    view.onHoveredTileChange.mockClear();
+
+    fireEvent.wheel(getViewportContainer(), { deltaY: -100 });
+    fireEvent.keyDown(window, { key: 'ArrowLeft', code: 'ArrowLeft' });
+    fireEvent.keyDown(window, { key: 'ArrowUp', code: 'ArrowUp' });
+    fireEvent.mouseDown(view.canvas, { button: 1, buttons: 4, clientX: 400, clientY: 300 });
+    fireEvent.mouseMove(window, { buttons: 4, clientX: 500, clientY: 340 });
+    fireEvent.mouseUp(window, { button: 1 });
+    fireEvent.mouseDown(view.canvas, { button: 2, buttons: 2, clientX: 400, clientY: 300 });
+    fireEvent.mouseMove(window, { buttons: 2, clientX: 500, clientY: 340 });
+    fireEvent.mouseUp(window, { button: 2 });
+    fireEvent.mouseDown(view.canvas, { button: 0, buttons: 1, clientX: 400, clientY: 300 });
+    fireEvent.mouseMove(view.canvas, { clientX: 410, clientY: 300 });
+    fireEvent.keyDown(window, { key: 'F10' });
+    view.step(20);
+    fireEvent.keyUp(window, { key: 'ArrowLeft', code: 'ArrowLeft' });
+    fireEvent.keyUp(window, { key: 'ArrowUp', code: 'ArrowUp' });
+
+    expect(view.projection.getCameraState()).toEqual(before);
+    expect(view.projection.getCameraMode()).toBe('orbit');
+    expect(view.onCameraChange).not.toHaveBeenCalled();
+    expect(view.onHoveredTileChange).not.toHaveBeenCalled();
+    expect(view.onTileClick).not.toHaveBeenCalled();
+    expect(view.onVoidClick).not.toHaveBeenCalled();
+    expect(view.onContextMenu).not.toHaveBeenCalled();
+
+    view.set({ lobbyExplore: undefined });
+    view.step();
+    expect(view.drawn.at(-1)).toBe(view.projection);
+    expect(view.projection.getCameraState()).toEqual(before);
+    expect(view.projection.getViewMatrix()).toEqual(matrix);
+    expect(view.contexts.at(-1)?.options.lobbyExplore).toBeUndefined();
+
+    // The player has the camera again.
+    fireEvent.wheel(getViewportContainer(), { deltaY: -100 });
+    expect(view.projection.getCameraState().fovScale).toBeGreaterThan(before.fovScale);
+  });
+
+  it('holds the camera against a finger’s drag and pinch', () => {
+    const view = exploreView({ lobbyExplore: AWAKENED });
+    view.step(3);
+    const before = view.projection.getCameraState();
+    const touch = (type: string, id: number, x: number) =>
+      fireEvent(
+        view.canvas,
+        new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: id, clientX: x, clientY: 200 }),
+      );
+    touch('pointerdown', 1, 100);
+    touch('pointermove', 1, 100 + TOUCH_SLOP_PX);
+    touch('pointermove', 1, 220);
+    touch('pointerdown', 2, 300);
+    touch('pointermove', 2, 420);
+    touch('pointerup', 2, 420);
+    touch('pointerup', 1, 220);
+    expect(view.projection.getCameraState()).toEqual(before);
+  });
+
+  it('lets go of a hover and a drag already under way when it opens', () => {
+    const view = exploreView();
+    view.step(2);
+    fireEvent.mouseMove(view.canvas, { clientX: 400, clientY: 300 });
+    expect(view.onHoveredTileChange.mock.lastCall?.[0]).not.toBeNull();
+    fireEvent.mouseDown(view.canvas, { button: 1, buttons: 4, clientX: 400, clientY: 300 });
+    const before = view.projection.getCameraState();
+    view.set({ lobbyExplore: AWAKENED });
+    expect(view.onHoveredTileChange).toHaveBeenLastCalledWith(null, { x: -1, y: -1 });
+    view.step();
+    expect(view.contexts.at(-1)?.interaction.hoveredTile).toBeNull();
+    view.set({ lobbyExplore: undefined });
+    fireEvent.mouseMove(window, { buttons: 4, clientX: 500, clientY: 340 });
+    expect(view.projection.getCameraState()).toEqual(before);
+  });
+
+  it('hands the scene the hovered statue each frame, and none once the hover ends or may not reach it', () => {
+    const view = exploreView();
+    const lit = () => {
+      view.step();
+      return view.contexts.at(-1)?.interaction.hoveredNpcActorId;
+    };
+    const hover = () => fireEvent.mouseMove(view.canvas, { clientX: 400, clientY: 300 });
+    view.onHoveredTileChange.mockReturnValue('lobby-npc-3');
+    view.step(2);
+    expect(lit()).toBeNull();
+    hover();
+    expect(lit()).toBe('lobby-npc-3');
+    expect(lit()).toBe('lobby-npc-3');
+    // A frame resolves the hover once: the scene takes that answer.
+    view.onHoveredTileChange.mockClear();
+    view.step();
+    expect(view.onHoveredTileChange).toHaveBeenCalledOnce();
+    // Whatever is under the still cursor now has no option to name.
+    view.onHoveredTileChange.mockReturnValueOnce(null);
+    expect(lit()).toBeNull();
+    expect(lit()).toBe('lobby-npc-3');
+
+    fireEvent.pointerLeave(view.canvas);
+    expect(lit()).toBeNull();
+
+    for (const [blocked, open] of [
+      [{ lobbyExplore: AWAKENED }, { lobbyExplore: undefined }],
+      [{ sceneInputBlocked: true }, { sceneInputBlocked: false }],
+    ] satisfies [Partial<ViewportProps>, Partial<ViewportProps>][]) {
+      hover();
+      expect(lit()).toBe('lobby-npc-3');
+      view.set(blocked);
+      expect(lit()).toBeNull();
+      // Nor does it come back with the scene, until the mouse moves.
+      view.set(open);
+      expect(lit()).toBeNull();
+    }
+
+    hover();
+    fireEvent(window, new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 1 }));
+    hover();
+    expect(lit()).toBeNull();
+    fireEvent(window, new PointerEvent('pointermove', { pointerType: 'mouse', pointerId: 2 }));
+    hover();
+    expect(lit()).toBe('lobby-npc-3');
+
+    view.set({ replayIsReplaying: true, replayPaused: true });
+    const drawn = view.contexts.length;
+    expect(lit()).toBeNull();
+    expect(view.contexts.length).toBeGreaterThan(drawn);
+  });
+
+  it('frees the cursor of a freeform camera while open, then gives it back with its place and mode', () => {
+    const view = exploreView();
+    const requestPointerLock = vi.fn();
+    Object.defineProperty(view.canvas, 'requestPointerLock', { configurable: true, value: requestPointerLock });
+    const lock = (element: Element | null) => {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: element });
+      fireEvent(document, new Event('pointerlockchange'));
+    };
+    const exitPointerLock = vi.fn(() => lock(null));
+    Object.defineProperty(document, 'exitPointerLock', { configurable: true, value: exitPointerLock });
+
+    fireEvent.keyDown(window, { key: 'F10' });
+    lock(view.canvas);
+    view.projection.updateFreeformCamera({ posX: 20, posY: 12, posZ: 9, pitch: -20, yaw: 100 });
+    const place = view.projection.getFreeformState();
+    expect(requestPointerLock).toHaveBeenCalledOnce();
+
+    view.set({ lobbyExplore: AWAKENED });
+    expect(exitPointerLock).toHaveBeenCalledOnce();
+    fireEvent.keyDown(window, { key: 'w', code: 'KeyW' });
+    view.step(20);
+    fireEvent.keyUp(window, { key: 'w', code: 'KeyW' });
+    expect(view.projection.getCameraMode()).toBe('freeform');
+    expect(view.projection.getFreeformState()).toEqual(place);
+
+    view.set({ lobbyExplore: undefined });
+    expect(requestPointerLock).toHaveBeenCalledTimes(2);
+    // A browser that refuses falls back to the orbit camera, as it does for the hotkey.
+    fireEvent(document, new Event('pointerlockerror'));
+    expect(view.projection.getCameraMode()).toBe('orbit');
+  });
+
+  it('projects world points through the camera being drawn', () => {
+    let project: WorldToClient | null = null;
+    const view = exploreView({
+      onWorldToClientChange: (next) => {
+        project = next;
+      },
+    });
+    Object.defineProperty(view.canvas, 'offsetWidth', { configurable: true, value: 800 });
+    Object.defineProperty(view.canvas, 'offsetHeight', { configurable: true, value: 600 });
+    view.set({ lobbyExplore: AWAKENED });
+    view.step(150);
+    const anchors = lobbyExploreAnchors(AWAKENED, 800, 600);
+    const duke = LOBBY_BOSS_NPCS.find(({ actorId }) => LOBBY_NPC_ENCOUNTERS[actorId].encounterKind === 'duke')!;
+    const point = project!(duke.position[0] + LOBBY_STATUE_SIZE / 2, duke.position[1] + LOBBY_STATUE_SIZE / 2);
+    expect(point?.x).toBeCloseTo(anchors[0].x, 0);
+    expect(point?.y).toBeCloseTo(anchors[0].y, 0);
+  });
+
+  it('never holds the camera of a fight or a replay a stale view reaches', () => {
+    const fight = exploreView({ simulationState: makeSimulationState(), lobbyExplore: AWAKENED });
+    fight.step(2);
+    expect(fight.drawn.at(-1)).toBe(fight.projection);
+    expect(fight.contexts.at(-1)?.options.lobbyExplore).toBeUndefined();
+    const { fovScale } = fight.projection.getCameraState();
+    fireEvent.wheel(getViewportContainer(), { deltaY: -100 });
+    expect(fight.projection.getCameraState().fovScale).toBeGreaterThan(fovScale);
+    fight.unmount();
+
+    const launched = exploreView({ lobbyExplore: AWAKENED });
+    launched.step(5);
+    expect(launched.drawn.at(-1)).not.toBe(launched.projection);
+    // The fight's first frame is the player's camera: nothing plays out first.
+    launched.set({ simulationState: makeSimulationState() });
+    launched.step();
+    expect(launched.drawn.at(-1)).toBe(launched.projection);
+    launched.unmount();
+
+    const replay = exploreView({ lobbyExplore: AWAKENED, replayIsReplaying: true, replayPaused: true });
+    replay.step(2);
+    expect(replay.drawn.every((projection) => projection === replay.projection)).toBe(true);
   });
 });
 

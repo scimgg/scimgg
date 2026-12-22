@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import './EncounterPicker.css';
 import type {
   EncounterCredits as Credits,
@@ -52,14 +52,16 @@ interface EncounterPickerProps {
   encounterRegistry: EncounterRegistry;
 }
 
-interface BossCard {
+export interface BossCard {
   /** The rail key: the encounter's base kind, or the group's id for an encounter group. */
   kind: string;
   title: string;
   description: string;
   /** The line under the title in the rail. */
   subtitle: string;
-  /** What a search matches the card itself on; its rows match on their own words. */
+  /** The rail section it is listed under: its presentation's, else Bosses. */
+  section: string;
+  /** What a search matches the card itself on (its section's name too); its rows match on their own words. */
   searchText: string;
   isWorkInProgress: boolean;
   /** The kind Train loads, when a tutorial targets this card's encounter (or a stage of it). */
@@ -97,8 +99,23 @@ function RewardGlyph() {
   );
 }
 
+/**
+ * The rail's sections, each holding its cards in the order given (registry order). A section comes
+ * where its first card does, so the rail's first card stays the list's first, the one the picker
+ * falls back to selecting; a section with no cards is not listed.
+ */
+function railSections(cards: readonly BossCard[]): { section: string; cards: BossCard[] }[] {
+  const sections = new Map<string, BossCard[]>();
+  for (const card of cards) {
+    const section = sections.get(card.section);
+    if (section) section.push(card);
+    else sections.set(card.section, [card]);
+  }
+  return [...sections].map(([section, sectionCards]) => ({ section, cards: sectionCards }));
+}
+
 /** Group variants by their `group` field, preserving order; ungrouped first. */
-function groupVariants(variants: EncounterVariant[]) {
+function groupVariants(variants: readonly EncounterVariant[]) {
   const groups: { group: string | null; items: EncounterVariant[] }[] = [];
   let current: { group: string | null; items: EncounterVariant[] } | null = null;
   for (const v of variants) {
@@ -112,42 +129,31 @@ function groupVariants(variants: EncounterVariant[]) {
   return groups;
 }
 
-export function EncounterPicker({
-  isOpen,
-  onClose,
-  onEnter,
-  onConfigure,
-  onTutorialMode,
-  currentEncounterKind = null,
-  initialSelection = null,
-  encounterRegistry,
-}: EncounterPickerProps) {
-  const [search, setSearch] = useState('');
-  const [selectedKind, setSelectedKind] = useState<string | null>(null);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const selectedRailRef = useRef<HTMLButtonElement | null>(null);
-  const selectedContractRef = useRef<HTMLDivElement | null>(null);
-  const pendingContractScrollRef = useRef<number | null>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const detailRef = useRef<HTMLElement>(null);
-  useCenteredModalSnap(cardRef, isOpen);
-  const backdropDismiss = useBackdropDismiss(cardRef, onClose);
-
-  useEscapeLayer(ESC_PRIORITY.ENCOUNTER_PICKER, isOpen, onClose);
-
-  // An encounter group's stages fold into one card, where the first of them would sit.
-  const bosses = useMemo<BossCard[]>(() => {
+/** The listed cards in registry order, shared by the picker and Explore. */
+export function useEncounterCards(encounterRegistry: EncounterRegistry): BossCard[] {
+  return useMemo<BossCard[]>(() => {
     const cards: BossCard[] = [];
     for (const desc of encounterRailDescriptors(encounterRegistry)) {
       const presentation = encounterPresentationModuleForKind(desc.kind)?.presentation ?? {};
       const variants = desc.variants ?? [];
+      const section = presentation.section ?? 'Bosses';
       cards.push({
         kind: desc.kind,
         title: presentation.title ?? desc.displayName,
         description: desc.description,
         subtitle: variants.length > 0 ? `${variants.length} contracts` : (presentation.tagline ?? desc.description),
-        searchText: `${presentation.title ?? desc.displayName} ${desc.description} ${presentation.tagline ?? ''}`,
+        section,
+        searchText: [
+          presentation.title,
+          desc.displayName,
+          desc.description,
+          presentation.tagline,
+          presentation.setupContext,
+          section,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase(),
         isWorkInProgress: desc.isWorkInProgress ?? false,
         tutorialKind: hasTrainingForEncounter(desc.kind) ? desc.kind : null,
         variants,
@@ -157,109 +163,123 @@ export function EncounterPicker({
     }
     return cards;
   }, [encounterRegistry]);
+}
 
-  const firstAvailableKind = bosses[0]?.kind ?? null;
+/** What `boss` can be started as: its contracts, or the one row of a fight without any. */
+export function encounterEntries(boss: BossCard): readonly EncounterVariant[] {
+  if (boss.variants.length) return boss.variants;
+  return [
+    {
+      id: boss.kind,
+      encounterKind: boss.kind,
+      name: boss.presentation.entryName ?? 'Standard Fight',
+      subtitle: boss.description,
+      available: true,
+    },
+  ];
+}
 
-  // Read the live scene kind via a ref so a mid-picker scene change can't
-  // clobber the user's selection; only the open transition consumes it.
-  const currentEncounterKindRef = useRef(currentEncounterKind);
-  currentEncounterKindRef.current = currentEncounterKind;
-  const initialSelectionRef = useRef(initialSelection);
-  initialSelectionRef.current = initialSelection;
+/** Mounted with the open picker, so each opening starts from a fresh query and selection. */
+function useEncounterSelection(
+  encounterRegistry: EncounterRegistry,
+  currentEncounterKind: string | null,
+  initialSelection: EncounterPickerProps['initialSelection'],
+) {
+  const [search, setSearch] = useState('');
+  const bosses = useEncounterCards(encounterRegistry);
 
-  useEffect(() => {
-    if (isOpen) {
-      setSearch('');
-      // Resolve through the registry before matching: contract variants are
-      // registered as kinds but carry no descriptor of their own, so they never
-      // appear as rail cards. A user inside `yama_forfeit_breath` must still land
-      // on the Yama row rather than falling back to the first available boss.
-      const cardFor = (kind: string | null): { card: BossCard; rowId?: string } | null => {
-        if (!kind) return null;
-        const own = bosses.find((b) => b.kind === kind);
-        return own ? { card: own } : null;
-      };
-      const select = (card: BossCard, rowId: string | undefined) => {
-        setSelectedKind(card.kind);
-        // The row in the detail list, which Enter then configures.
-        const index = Math.max(
-          0,
-          card.variants.findIndex((v) => v.id === rowId),
-        );
-        setSelectedIndex(index);
-        pendingContractScrollRef.current = index > 0 ? index : null;
-      };
-      const requested = initialSelectionRef.current;
-      const live = currentEncounterKindRef.current;
-      const current = cardFor(live ? (encounterRegistry.getDescriptorForKind(live)?.kind ?? live) : null);
-      const chosen = requested ? cardFor(requested.kind) : null;
-      if (requested && chosen) {
-        select(chosen.card, requested.variantId ?? chosen.rowId);
-      } else if (current) {
-        select(current.card, current.rowId);
-      } else {
-        setSelectedKind(firstAvailableKind);
-        setSelectedIndex(0);
-      }
-      const t = setTimeout(() => inputRef.current?.focus(), 50);
-      return () => clearTimeout(t);
-    }
-  }, [isOpen, firstAvailableKind, bosses, encounterRegistry]);
-
-  const query = search.trim().toLowerCase();
-
-  const matchBoss = (boss: BossCard): { nameMatch: boolean; variants: EncounterVariant[] } => {
-    if (!query) return { nameMatch: true, variants: boss.variants };
-    const nameMatch = boss.searchText.toLowerCase().includes(query);
-    if (nameMatch) return { nameMatch, variants: boss.variants };
-    const variants = boss.variants.filter((v) => `${v.name} ${v.subtitle}`.toLowerCase().includes(query));
-    return { nameMatch, variants };
-  };
-
-  const railBosses = bosses.filter((boss) => {
-    if (!query) return true;
-    const m = matchBoss(boss);
-    return m.nameMatch || m.variants.length > 0;
+  // Contract kinds have no descriptor of their own. Resolve them to their parent.
+  const [selectedKind, setSelectedKind] = useState(() => {
+    const live =
+      currentEncounterKind &&
+      (encounterRegistry.getDescriptorForKind(currentEncounterKind)?.kind ?? currentEncounterKind);
+    return (
+      bosses.find((b) => b.kind === initialSelection?.kind)?.kind ??
+      bosses.find((b) => b.kind === live)?.kind ??
+      bosses[0]?.kind
+    );
   });
+  const [selectedIndex, setSelectedIndex] = useState(() => {
+    const requested = bosses.find((b) => b.kind === initialSelection?.kind);
+    return Math.max(0, requested?.variants.findIndex((v) => v.id === initialSelection?.variantId) ?? 0);
+  });
+  const query = search.trim().toLowerCase();
+  const railBosses = useMemo(
+    () =>
+      bosses.flatMap((boss) => {
+        if (boss.searchText.includes(query)) return [boss];
+        const variants = boss.variants.filter((v) => `${v.name} ${v.subtitle}`.toLowerCase().includes(query));
+        return variants.length ? [{ ...boss, variants }] : [];
+      }),
+    [bosses, query],
+  );
   const selectedBoss = railBosses.find((b) => b.kind === selectedKind) ?? railBosses[0] ?? null;
+  const sections = useMemo(() => railSections(railBosses), [railBosses]);
+  const entries = useMemo(() => (selectedBoss ? encounterEntries(selectedBoss) : []), [selectedBoss]);
+  return {
+    search,
+    selectedBoss,
+    selectedIndex,
+    setSelectedIndex,
+    sections,
+    entries,
+    filter(value: string) {
+      setSearch(value);
+      setSelectedIndex(0);
+    },
+    select(kind: string) {
+      setSelectedKind(kind);
+      setSelectedIndex(0);
+    },
+  };
+}
+
+export function EncounterPicker(props: EncounterPickerProps) {
+  return props.isOpen ? <OpenEncounterPicker {...props} /> : null;
+}
+
+function OpenEncounterPicker({
+  onClose,
+  onEnter,
+  onConfigure,
+  onTutorialMode,
+  currentEncounterKind = null,
+  initialSelection,
+  encounterRegistry,
+}: EncounterPickerProps) {
+  const { search, filter, select, selectedBoss, selectedIndex, setSelectedIndex, sections, entries } =
+    useEncounterSelection(encounterRegistry, currentEncounterKind, initialSelection);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const selectedRailRef = useRef<HTMLButtonElement | null>(null);
+  const selectedContractRef = useRef<HTMLDivElement | null>(null);
+  const pendingContractScrollRef = useRef<number | null>(selectedIndex > 0 ? selectedIndex : null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLElement>(null);
+  useCenteredModalSnap(cardRef, true);
+  const backdropDismiss = useBackdropDismiss(cardRef, onClose);
+  useEscapeLayer(ESC_PRIORITY.ENCOUNTER_PICKER, true, onClose);
+  useEffect(() => {
+    const t = setTimeout(() => inputRef.current?.focus(), 50);
+    return () => clearTimeout(t);
+  }, []);
 
   // Keep the selected rail entry visible (default selection may sit below the
   // fold; keyboard/search-driven selection changes too). `nearest` makes this a
   // no-op when the row is already on screen.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-scroll when the selected boss changes.
   useEffect(() => {
-    if (!isOpen) return;
     // Optional-call guarded: jsdom does not implement scrollIntoView.
     selectedRailRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [isOpen, selectedBoss?.kind]);
+  }, [selectedBoss?.kind]);
 
   // Likewise the contract a quick search chose, which can sit below the fold: once, when its row is
   // the selected one. Not on every selection change, or hovering a half-visible row would scroll
   // the list under the pointer.
   useEffect(() => {
-    if (!isOpen || pendingContractScrollRef.current !== selectedIndex) return;
+    if (pendingContractScrollRef.current !== selectedIndex) return;
     pendingContractScrollRef.current = null;
     selectedContractRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [isOpen, selectedIndex]);
-
-  const detailVariants = selectedBoss ? matchBoss(selectedBoss).variants : [];
-
-  // Bosses with no variants still render as a single "base" entry row so the
-  // detail layout is identical to multi-contract bosses; it routes to the boss kind.
-  const entries: EncounterVariant[] =
-    selectedBoss && selectedBoss.variants.length === 0
-      ? [
-          {
-            id: selectedBoss.kind,
-            encounterKind: selectedBoss.kind,
-            name: selectedBoss.presentation.entryName ?? 'Standard Fight',
-            subtitle: selectedBoss.description,
-            available: true,
-          },
-        ]
-      : detailVariants;
-
-  if (!isOpen) return null;
+  }, [selectedIndex]);
 
   const enterKind = (kind: string) => {
     onEnter(kind);
@@ -287,11 +307,10 @@ export function EncounterPicker({
 
   const hasLobby = encounterRegistry.hasKind(LOBBY_KIND);
 
+  // Only real art: a fight without a thumbnail lists by its name alone.
   const renderThumb = (boss: BossCard) => {
     const { thumb, thumbFit } = boss.presentation;
-    if (!thumb) {
-      return <span className="picker-boss-pic picker-boss-pic--empty">{boss.title.charAt(0)}</span>;
-    }
+    if (!thumb) return null;
     return (
       <span className={`picker-boss-pic picker-boss-pic--${thumbFit ?? 'contain'}`}>
         <img crossOrigin="anonymous" src={thumb} alt="" />
@@ -332,10 +351,7 @@ export function EncounterPicker({
                 aria-label="Search encounters"
                 placeholder="Search encounters..."
                 value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setSelectedIndex(0);
-                }}
+                onChange={(e) => filter(e.target.value)}
                 onKeyDown={handleKeyDown}
               />
             </div>
@@ -343,49 +359,48 @@ export function EncounterPicker({
 
           <label className="picker-mobile-select">
             <span>Encounter</span>
-            <select
-              value={selectedBoss?.kind ?? ''}
-              onChange={(event) => {
-                setSelectedKind(event.target.value);
-                setSelectedIndex(0);
-              }}
-            >
-              {railBosses.length === 0 && <option value="">No encounters found</option>}
-              {railBosses.map((boss) => {
-                const tags = [boss.isWorkInProgress && 'Beta', boss.tutorialKind && 'Lessons'].filter(Boolean);
-                return (
-                  <option key={boss.kind} value={boss.kind}>
-                    {tags.length ? `${boss.title} (${tags.join(', ')})` : boss.title}
-                  </option>
-                );
-              })}
+            <select value={selectedBoss?.kind ?? ''} onChange={(event) => select(event.target.value)}>
+              {sections.length === 0 && <option value="">No encounters found</option>}
+              {sections.map(({ section, cards }) => (
+                <optgroup key={section} label={section}>
+                  {cards.map((boss) => {
+                    const tags = [boss.isWorkInProgress && 'Beta', boss.tutorialKind && 'Lessons'].filter(Boolean);
+                    return (
+                      <option key={boss.kind} value={boss.kind}>
+                        {tags.length ? `${boss.title} (${tags.join(', ')})` : boss.title}
+                      </option>
+                    );
+                  })}
+                </optgroup>
+              ))}
             </select>
           </label>
 
           <div className="picker-rail-scroll">
-            {railBosses.length > 0 && <div className="picker-rail-section">Bosses</div>}
-            {railBosses.map((boss) => (
-              <button
-                key={boss.kind}
-                type="button"
-                tabIndex={-1}
-                aria-pressed={boss.kind === selectedBoss?.kind}
-                ref={boss.kind === selectedBoss?.kind ? selectedRailRef : null}
-                className={`picker-boss${boss.kind === selectedBoss?.kind ? ' active' : ''}`}
-                onClick={() => {
-                  setSelectedKind(boss.kind);
-                  setSelectedIndex(0);
-                }}
-              >
-                {renderThumb(boss)}
-                <span className="picker-boss-meta">
-                  <span className="picker-boss-heading">
-                    <span className="picker-boss-name">{boss.title}</span>
-                    <EncounterBadges beta={boss.isWorkInProgress} training={!!boss.tutorialKind} />
-                  </span>
-                  <span className="picker-boss-sub">{boss.subtitle}</span>
-                </span>
-              </button>
+            {sections.map(({ section, cards }) => (
+              <Fragment key={section}>
+                <div className="picker-rail-section">{section}</div>
+                {cards.map((boss) => (
+                  <button
+                    key={boss.kind}
+                    type="button"
+                    tabIndex={-1}
+                    aria-pressed={boss.kind === selectedBoss?.kind}
+                    ref={boss.kind === selectedBoss?.kind ? selectedRailRef : null}
+                    className={`picker-boss${boss.kind === selectedBoss?.kind ? ' active' : ''}`}
+                    onClick={() => select(boss.kind)}
+                  >
+                    {renderThumb(boss)}
+                    <span className="picker-boss-meta">
+                      <span className="picker-boss-heading">
+                        <span className="picker-boss-name">{boss.title}</span>
+                        <EncounterBadges beta={boss.isWorkInProgress} training={!!boss.tutorialKind} />
+                      </span>
+                      <span className="picker-boss-sub">{boss.subtitle}</span>
+                    </span>
+                  </button>
+                ))}
+              </Fragment>
             ))}
           </div>
         </aside>

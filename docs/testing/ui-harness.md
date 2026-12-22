@@ -79,6 +79,27 @@ made on. These queries project frames, do not advance the engine and are guarded
 `import.meta.env.DEV`. Do not substitute a harness drawing or automated fight progression for the
 real-scene check.
 
+### Lobby and encounter selection
+
+`?encounter=lobby&chrome=0` shows the normal game HUD and the **Explore encounters** launcher.
+`?encounter=lobby&open=encounter-picker&chrome=0` opens Explore directly;
+`?encounter=yama_p3&open=encounter-picker&chrome=0` opens the in-fight dialog instead.
+Use `open=mobile,encounter-picker` to check Explore on a phone. All three Awakened
+names should be visible. Tap one for a close-up, then **All Awakened** to see the
+group again. The harness exercises the names, section jumps, search, start selection
+and action buttons. It does not draw the statues or move a 3D camera.
+
+Append a listed encounter or playable contract kind to open on the same selection as
+quick search. For example, `?encounter=lobby&open=mobile,encounter-picker:inferno&chrome=0`
+puts the wave chooser one tap away. Use `encounter-picker:yama_p3_bloodied` for Bloodied
+Blows. This selects a fight without starting it or changing its saved setup. Use `inferno`,
+not the retired `zuk` alias. Omit the kind to open Explore with no selection.
+
+From a selected boss, use **Configure**, then Close or Escape. Only setup should be
+interactive while it's open. The same boss and start should be selected on return,
+without showing the gameplay HUD in between. Check camera continuity separately:
+the harness draws only the controls.
+
 ### Configurer modifier fixtures
 
 These dev-only density fixtures open the real lobby configurer through App's live Configure callback:
@@ -216,7 +237,8 @@ App knows nothing about this API: it fills a `DevHarnessSource` ref ([`devHarnes
 | `menu`, `practice`, `actions` | live | The top chrome's launcher, pressed. | One pane at a time. Desktop only (not with `mobile`). `actions` is not available in replay. |
 | `replay` | live | The Replay launcher, pressed (one tick is recorded first when there is none). | Not with `death`, `victory`, `mobile`. |
 | `clip` | live | `replay`, then the replay bar's Clip, pressed: the clip editor on the whole recording. | As `replay`. |
-| `encounter-picker`, `quick-search`, `training`, `shortcuts`, `credits`, `cache-explorer` | live | The menu item's or hotkey's own handler. `encounter=lobby&open=training` opens Lessons home and `encounter=yama_p3&open=training` the fight page. In a fight, `training:panel` or `training:centred` forces the lessons docked or centered; that is the spelling the parser accepts, while the rendered attribute is `data-presentation="panel"` or `"centered"`. Append `:confirm:<Tech id>` for the leave question, or use `training:panel:preview:<Tech id>` for a selected docked example. `open=mobile,training:centred` gives the Mobile sheet. No cache download or fight progression is needed for the chrome. | Quick search closes the other modals. The cache explorer opens empty (no cache). |
+| `encounter-picker[:kind]` | live | [Explore in the lobby, the encounter dialog elsewhere](#lobby-and-encounter-selection). | An optional kind must be listed in quick search. The dialog reads it only on open. |
+| `quick-search`, `training`, `shortcuts`, `credits`, `cache-explorer` | live | The menu item's or hotkey's own handler. `encounter=lobby&open=training` opens Lessons home and `encounter=yama_p3&open=training` the fight page. In a fight, `training:panel` or `training:centred` forces the lessons docked or centered; that is the spelling the parser accepts, while the rendered attribute is `data-presentation="panel"` or `"centered"`. Append `:confirm:<Tech id>` for the leave question, or use `training:panel:preview:<Tech id>` for a selected docked example. `open=mobile,training:centred` gives the Mobile sheet. No cache download or fight progression is needed for the chrome. | Quick search closes the other modals. The cache explorer opens empty (no cache). |
 | `encounter-panel[:kind]` | live | The encounter picker's Configure (`handleConfigureEncounter`). | Defaults to the current encounter (`yama_p3` from the lobby). |
 | `modifiers` | live | The Modifiers launcher's handler. | Needs an encounter with run modifiers: `?encounter=sol_heredit`. |
 | `tour[:id]` | live | Training's start for a spotlight tour (`main` by default), which goes to the lobby. | An unknown id fails with the list of tour ids (`src/tutorial/content`). |
