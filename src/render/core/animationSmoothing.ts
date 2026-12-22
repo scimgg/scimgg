@@ -1,3 +1,4 @@
+import type { SeqType } from '../../rs/config/seqtype/SeqType';
 import type { FrameTween } from '../../rs/model/seq/tweenSeqFrame';
 import type { AnimationSequence } from './animation';
 
@@ -9,11 +10,16 @@ import type { AnimationSequence } from './animation';
  * `AnimationSmoothingPlugin.java` at 133ef297847e01144bf3e8223a9c7c2b5fb1d4c8; the names below are its
  * gameval `AnimationID`s at that commit. How a frame is tweened is behavior read from the last
  * public client patch, `runelite-mixins` at d7a1e510413ce6625eb29ea831d7640519ca9b7c:
- * - `RSSequenceMixin`: the tween runs over whole client cycles; the last frame of a sequence holds,
- *   even one that loops; an action layered over a moving pose by its masks is not tweened at all.
+ * - `RSSequenceMixin`: the tween runs over whole client cycles; the last frame of a sequence that
+ *   ends holds; an action layered over a moving pose by its masks is not tweened at all.
  * - `RSPlayerMixin`, `RSNPCMixin`, `RSDynamicObjectMixin`: it applies to players, NPCs, the graphics
  *   playing on them, and animated objects. Projectiles and graphics on a tile are not tweened.
  * - `RSModelMixin.interpolateFrames`: see `tweenSeqFrame`.
+ * Two things came after that version:
+ * - A loop is tweened from its last frame to the one it goes back to, idles and walks included (its
+ *   maintainer on runelite/runelite#14141, 2022-01-26, about the Phoenix pet's).
+ * - Skeletal sequences are left alone. They pose on every cycle already, and `AnimationController.java`
+ *   (runelite-api, at the first commit above) passes on no progress between their frames.
  */
 
 /** Sequences whose consecutive frames are not steps of one motion, so tweening them breaks them. */
@@ -46,17 +52,29 @@ const NOT_INTERPOLATABLE: ReadonlySet<number> = new Set([
 
 /**
  * The tween `cycles` client cycles after `sequence`'s frame `frame` came up, or null when that frame
- * shows as it is: at its first cycle, on the last frame, and for a sequence that is not
- * interpolatable. Only call it with smoothing on.
+ * shows as it is: at its first cycle, on the last frame of a sequence that ends, and for a sequence
+ * that is not interpolatable. `loopFrame` is the frame shown after the last, when there is one. Only
+ * call it with smoothing on.
  */
 export function resolveFrameTween(
   sequence: Pick<AnimationSequence, 'id' | 'frameIds' | 'frameLengths'>,
   frame: number,
   cycles: number,
+  loopFrame?: number,
 ): FrameTween | null {
   const intervalCount = sequence.frameLengths[frame];
   // Elapsed time reaches here as a float, which can stop just short of the whole cycle it stands for.
   const interval = Math.min(Math.floor(cycles + 1e-6), intervalCount);
-  if (!(interval > 0) || frame + 1 >= sequence.frameIds.length || NOT_INTERPOLATABLE.has(sequence.id)) return null;
-  return { nextFrameId: sequence.frameIds[frame + 1], interval, intervalCount };
+  const nextFrame = frame + 1 < sequence.frameIds.length ? frame + 1 : loopFrame;
+  if (!(interval > 0) || nextFrame === undefined || nextFrame === frame) return null;
+  if (NOT_INTERPOLATABLE.has(sequence.id)) return null;
+  return { nextFrameId: sequence.frameIds[nextFrame], interval, intervalCount };
+}
+
+/** The `loopFrame` of a sequence that loops as its `frameStep` says: back over that many frames, or not at all. */
+export function frameStepLoopFrame({
+  frameIds,
+  frameStep,
+}: Pick<SeqType, 'frameIds' | 'frameStep'>): number | undefined {
+  return frameStep > 0 ? Math.max(0, frameIds.length - frameStep) : undefined;
 }

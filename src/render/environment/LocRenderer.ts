@@ -9,7 +9,7 @@ import { log } from '../../util/Logger';
 import { profiler } from '../../util/Profiler';
 import { LocAnimated } from '../backends/picogl/LocAnimated';
 import type { AnimationFrames } from '../core/animation';
-import { resolveFrameTween } from '../core/animationSmoothing';
+import { frameStepLoopFrame, resolveFrameTween } from '../core/animationSmoothing';
 import type { Camera3D } from '../core/camera';
 import type { NpcMesh3DCommand, RenderQueue } from '../core/commands';
 import { ImmutableMeshSource, type MeshBounds, type MeshUploadData } from '../core/meshSource';
@@ -345,7 +345,7 @@ export class LocRenderer {
       const { frame, cycleStart, seqType } = locAnimated;
       const tween =
         this.animationSmoothing && view?.tweens && seqType
-          ? resolveFrameTween(seqType, frame, cycle - cycleStart)
+          ? resolveFrameTween(seqType, frame, cycle - cycleStart, frameStepLoopFrame(seqType))
           : null;
 
       if (rejectOutsideView && view) {

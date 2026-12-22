@@ -1050,14 +1050,15 @@ describe('SceneObjectRenderer animation smoothing', () => {
   const meshAt = (renderer: SceneObjectRenderer, cycles: number, spec = makeSpec()) =>
     onlyMesh(renderOne(renderer, spec, 0, (cycles + 0.5) / CLIENT_TICKS_PER_GAME_TICK));
 
-  it('draws the tween for the client cycles into the frame, holding the last frame and each first cycle', () => {
+  it('draws the tween for the client cycles into the frame, round the loop, holding each first cycle', () => {
     const { renderer, tween } = smoothScene();
     const biases = [0, 3, 4, 6, 8, 11, 12].map((cycles) => meshAt(renderer, cycles).perVertexFaceBias?.[0]);
 
-    expect(biases).toEqual([1, 9, 2, 9, 3, 3, 1]);
+    expect(biases).toEqual([1, 9, 2, 9, 3, 9, 1]);
     expect(tween.mock.calls).toEqual([
       [0, { nextFrameId: 1, interval: 3, intervalCount: 4 }],
       [1, { nextFrameId: 2, interval: 2, intervalCount: 4 }],
+      [2, { nextFrameId: 0, interval: 3, intervalCount: 4 }],
     ]);
     // Frame sounds follow the frame.
     meshAt(renderer, 6);

@@ -1,4 +1,4 @@
-import { resolveFrameTween } from '../core/animationSmoothing';
+import { frameStepLoopFrame, resolveFrameTween } from '../core/animationSmoothing';
 import { canReplacePrimary, type PrimarySample, type PrimarySpec, primaryPhase } from '../core/replayPrimaryIndex';
 import {
   type AnimationSignal,
@@ -541,7 +541,9 @@ export class NpcAnimationController {
 
     const { index, cycles } = frame;
     const frameId = clip.frameIds[index];
-    const tween = this.animationSmoothing ? resolveFrameTween(clip.seqType, index, cycles) : null;
+    const loopFrame =
+      track.mode === 'loop' ? 0 : track.mode === 'loopFrameStep' ? frameStepLoopFrame(clip.seqType) : undefined;
+    const tween = this.animationSmoothing ? resolveFrameTween(clip.seqType, index, cycles, loopFrame) : null;
     // A sequence can show one frame twice on the way to different ones, so a tween goes by its place
     // in it, and by the sequence: two clips can share an id (Zulrah's two spawns).
     const poseKey = tween ? `${clip.seqId}:${index}+${tween.interval}` : `${clip.id}:${frameId}`;

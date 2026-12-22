@@ -2272,7 +2272,7 @@ describe('LocRenderer view rejection of animated placements', () => {
     const setCycles = (cycles: number) => vi.mocked(performance.now).mockReturnValue(1_000 + cycles * 20);
     const shapes = (commands: readonly NpcMesh3DCommand[]) => commands.map(({ positions }) => Array.from(positions));
 
-    it('draws the tween for the whole client cycles into the frame, and holds the last frame', async () => {
+    it('draws the tween for the whole client cycles into the frame, and from the last frame round to the first', async () => {
       const { renderer, tween } = await smoothRow([30]);
       const ids = [3.5, 3.9, 12, 22].map((cycles) => {
         setCycles(cycles);
@@ -2282,10 +2282,10 @@ describe('LocRenderer view rejection of animated placements', () => {
       expect(tween.mock.calls).toEqual([
         [0, { nextFrameId: 1, interval: 4, intervalCount: 10 }],
         [1, { nextFrameId: 2, interval: 3, intervalCount: 10 }],
+        [2, { nextFrameId: 0, interval: 3, intervalCount: 10 }],
       ]);
       expect(ids[1]).toBe(ids[0]);
       expect(new Set(ids).size).toBe(3);
-      expect(ids[3]).toBe('loc-anim:7:10:0:42-frame-2-opaque');
     });
 
     it('bakes a tween once for every placement showing it, and drops it once off', async () => {

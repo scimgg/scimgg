@@ -4,7 +4,7 @@ import type { LocModelType } from '../../rs/config/loctype/LocModelType';
 import { resolveLocTransform } from '../../rs/config/loctype/LocType';
 import type { SeqType } from '../../rs/config/seqtype/SeqType';
 import { CLIENT_TICK_MS, GAME_TICK_MS } from '../core/animation';
-import { resolveFrameTween } from '../core/animationSmoothing';
+import { frameStepLoopFrame, resolveFrameTween } from '../core/animationSmoothing';
 import type { NpcMesh3DCommand, RenderQueue } from '../core/commands';
 import {
   type BakeLocFrameGeometryInput,
@@ -301,7 +301,9 @@ export class SceneObjectRenderer {
       }
       const { seqType, tweens } = object;
       const tween =
-        this.animationSmoothing && seqType && tweens ? resolveFrameTween(seqType, frameIndex, cycles) : null;
+        this.animationSmoothing && seqType && tweens
+          ? resolveFrameTween(seqType, frameIndex, cycles, frameStepLoopFrame(seqType))
+          : null;
       // Uniform values may be arrays edited in place, so commands carrying them are copied every frame.
       // A tween lasts one client cycle, too short to keep its commands.
       if (tween || object.spec.style?.uniforms !== undefined) {

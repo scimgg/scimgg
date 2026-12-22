@@ -730,7 +730,8 @@ export class PlayerAnimationController {
     const shown = primary ?? seq;
     const frame = primary ? this.primaryAnimFrame : poseFrame;
     const frameTick = primary ? this.primaryAnimFrameTick : poseFrameTick;
-    const tween = this.animationSmoothing && !masks ? resolveFrameTween(shown, frame, frameTick) : null;
+    const tween =
+      this.animationSmoothing && !masks ? resolveFrameTween(shown, frame, frameTick, primary ? undefined : 0) : null;
 
     const poseFrameId = seq.frameIds[poseFrame];
     const frameId = shown.frameIds[frame];

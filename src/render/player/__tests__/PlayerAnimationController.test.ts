@@ -2223,10 +2223,19 @@ describe('PlayerAnimationController animation smoothing', () => {
     return { controller, poses, update };
   }
 
-  it('advances the tween each client cycle, holds the last frame of a loop, and skips a cycle already posed', () => {
+  it('advances the tween each client cycle, round a loop, and skips a cycle already posed', () => {
     const { poses, update } = recording();
     for (let half = 0; half < 20; half++) update(0.5);
-    expect(poses).toEqual(['10', '10>11 1/3', '10>11 2/3', '11', '11>12 1/3', '11>12 2/3', '12', '10', '10>11 1/3']);
+    const loop = ['10', '10>11 1/3', '10>11 2/3', '11', '11>12 1/3', '11>12 2/3', '12', '12>10 1/3', '12>10 2/3'];
+    expect(poses).toEqual([...loop, '10', '10>11 1/3']);
+  });
+
+  it('holds the last frame of an action', () => {
+    const { controller, poses, update } = recording(lasting(3, [20, 21], 2));
+    controller.triggerAttack();
+    for (let cycle = 0; cycle < 3; cycle++) update(1);
+    // Posed again as the idle under it moves on.
+    expect([...new Set(poses)]).toEqual(['20>21 1/2', '21']);
   });
 
   it('tweens an action shown alone, but neither frame of one layered over the walk by its masks', () => {

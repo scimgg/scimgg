@@ -32,7 +32,7 @@ import { rgbToHsl } from '../../rs/util/ColorUtil';
 import type { Coordinate, SimulationState } from '../../types/simulation';
 import { DEFAULT_TILE_MARKER_WIDTH } from '../../types/tileMarkers';
 import { CLIENT_TICK_MS, GAME_TICK_MS } from '../core/animation';
-import { resolveFrameTween } from '../core/animationSmoothing';
+import { frameStepLoopFrame, resolveFrameTween } from '../core/animationSmoothing';
 import type { Projection2D, Viewport } from '../core/camera';
 import type { RenderQueue } from '../core/commands';
 import { rgbaFromHex } from '../core/types';
@@ -331,7 +331,9 @@ export class OlmSceneCompositor extends SceneCompositor {
     let frame = pose.frames[0];
     if (pose.seqType) {
       const playhead = resolveSeqPlayhead(pose.seqType, pose.frames.length, elapsedClientTicks);
-      const tween = this.animationSmoothing ? resolveFrameTween(pose.seqType, playhead.frame, playhead.cycles) : null;
+      const tween = this.animationSmoothing
+        ? resolveFrameTween(pose.seqType, playhead.frame, playhead.cycles, frameStepLoopFrame(pose.seqType))
+        : null;
       frame = (tween && pose.tween?.(playhead.frame, tween)) ?? pose.frames[playhead.frame] ?? frame;
     }
     if (!frame) return null;

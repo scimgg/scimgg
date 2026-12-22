@@ -936,11 +936,23 @@ describe('NpcAnimationController animation smoothing', () => {
     return { controller: new NpcAnimationController({ animationSet, modelAdapter }), poses };
   }
 
-  it('advances the tween each client cycle, holds the last frame of a loop, and skips a cycle already posed', () => {
+  it('advances the tween each client cycle, round a loop, and skips a cycle already posed', () => {
     const { controller, poses } = recording({ idle: createFrameClip('idle', [10, 11, 12], [2, 3, 2]) });
     // Two display frames per client cycle.
     for (let half = 0; half < 18; half++) controller.update(smooth({ deltaMs: CLIENT_TICK_MS / 2 }));
-    expect(poses).toEqual(['10', '10>11 1/2', '11', '11>12 1/3', '11>12 2/3', '12', '10', '10>11 1/2', '11']);
+    const loop = ['10', '10>11 1/2', '11', '11>12 1/3', '11>12 2/3', '12', '12>10 1/2'];
+    expect(poses).toEqual([...loop, '10', '10>11 1/2', '11']);
+  });
+
+  it('goes back to where a `frameStep` loop does, and holds the last frame when nothing follows it', () => {
+    const lastPose = (frameStep: number) => {
+      const idle = createFrameClip('idle', [10, 11, 12], [2, 2, 2]);
+      idle.seqType.frameStep = frameStep;
+      const { controller, poses } = recording({ idle, idlePlayMode: 'loopFrameStep' });
+      controller.update(smooth({ deltaMs: 5 * CLIENT_TICK_MS }));
+      return poses.at(-1);
+    };
+    expect([lastPose(2), lastPose(-1)]).toEqual(['12>11 1/2', '12']);
   });
 
   it('tells apart two showings of one frame that lead to different frames', () => {
