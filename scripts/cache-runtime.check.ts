@@ -46,6 +46,7 @@ import { DUKE_BILE_POOL_LOC_ID } from '../src/encounters/duke/constants';
 import { ENRAGE_HP } from '../src/encounters/duke/controls';
 import {
   hasOlmFlameWallRoom,
+  OLM_BARRIER_KEY,
   OLM_DOUSE_ITEM_METHOD,
   OLM_FIRE_DOUSED_EVENT,
   OLM_FLAME_WALL_MAX_CORRIDOR_Y,
@@ -587,6 +588,13 @@ async function runEncounterStartups(): Promise<void> {
       const introPlays = engine.getState().introActive;
       play(session, introPlays ? 40 : 12);
       if (introPlays) scenario.require(!engine.getState().introActive, 'intro animation played to completion');
+      if (kind === 'great_olm') {
+        // The default start waits outside the Mystical Barrier, and Olm rises only once the player is through it.
+        const approach = need(engine.getLocInteractionDestination(OLM_BARRIER_KEY), 'Mystical Barrier approach');
+        engine.applyAction({ type: 'locInteraction', key: OLM_BARRIER_KEY });
+        engine.advanceTick([...approach]);
+        play(session, 20);
+      }
       if (kind === 'lobby') {
         for (const boss of LOBBY_BOSS_NPCS) {
           scenario.require(session.compositor.isNpcTypeLoaded(boss.npcTypeId), `lobby boss ${boss.npcTypeId} loaded`);
@@ -1776,13 +1784,13 @@ async function runDuke(): Promise<void> {
 }
 
 /**
- * Great Olm Fires doused from the start tile, once with Water Strike and once with a watering can: each
+ * Great Olm Fires doused from the in-room start tile, once with Water Strike and once with a watering can: each
  * method's cast seq, graphics, projectile and sounds, read through the Olm sound rules.
  */
 async function runOlmDouse(): Promise<void> {
   await runner.run('encounter dynamics', 'great_olm douse', async (scenario) => {
     const session = await openArmed('great_olm', {
-      mechanics: { ...fightMechanicsFor('great_olm'), olmAttacks: false },
+      mechanics: { ...fightMechanicsFor('great_olm'), ...DYNAMICS_START.great_olm, olmAttacks: false },
     });
     const { engine, scene, compositor } = session;
     try {
@@ -1799,7 +1807,7 @@ async function runOlmDouse(): Promise<void> {
           .npcs.find(
             (npc) => npc.npcTypeId === OLM_FIRE_WALL_NPC_ID && npc.position[0] === x && npc.position[1] === row,
           );
-      // A P1 start opens with empty wall pockets and Olm rises on tick 1; Flame Wall needs the head.
+      // Flame Wall needs the head up.
       const headUp = () => engine.getState().npcs.some((npc) => npc.id === OLM_HEAD_ACTOR_ID);
       for (let tick = 0; tick < 10 && !headUp(); tick++) play(session, 1);
       scenario.require(headUp(), 'the Great Olm rose');
