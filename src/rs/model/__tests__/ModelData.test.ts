@@ -61,6 +61,101 @@ describe('ModelData.decode, format 3', () => {
   });
 });
 
+describe('ModelData.merge', () => {
+  /** A part whose coordinates repeat within and between parts, some corners never meeting another. */
+  function part(next: () => number, vertices: number, faces: number, spread: number): ModelData {
+    const model = new ModelData();
+    const coordinates = () =>
+      Int32Array.from({ length: vertices }, () => Math.floor(next() * (2 * spread + 1)) - spread);
+    const corners = () => Int32Array.from({ length: faces }, () => Math.floor(next() * vertices));
+    model.verticesCount = model.usedVertexCount = vertices;
+    model.verticesX = coordinates();
+    model.verticesY = coordinates();
+    model.verticesZ = coordinates();
+    model.vertexSkins = Int32Array.from({ length: vertices }, (_, vertex) => vertex);
+    model.faceCount = faces;
+    model.indices1 = corners();
+    model.indices2 = corners();
+    model.indices3 = corners();
+    model.faceColors = new Uint16Array(faces);
+    model.textureFaceCount = 1;
+    model.textureRenderTypes = new Int8Array(1);
+    model.textureMappingP = Int16Array.of(0);
+    model.textureMappingM = Int16Array.of(vertices - 1);
+    model.textureMappingN = Int16Array.of(vertices >> 1);
+    return model;
+  }
+
+  /** The merged vertices and corners as a scan of every merged vertex numbers them, first match first. */
+  function scannedMerge(parts: readonly ModelData[]) {
+    const vertices: number[][] = [];
+    const corners: number[] = [];
+    const copy = (model: ModelData, index: number) => {
+      const [x, y, z] = [model.verticesX[index], model.verticesY[index], model.verticesZ[index]];
+      let merged = vertices.findIndex((vertex) => vertex[0] === x && vertex[1] === y && vertex[2] === z);
+      if (merged === -1) merged = vertices.push([x, y, z, model.vertexSkins?.[index] ?? -1]) - 1;
+      corners.push(merged);
+    };
+    for (const model of parts) {
+      for (let face = 0; face < model.faceCount; face++) {
+        for (const indices of [model.indices1, model.indices2, model.indices3]) copy(model, indices[face]);
+      }
+      for (const mapping of [model.textureMappingP, model.textureMappingM, model.textureMappingN]) {
+        copy(model, mapping[0]);
+      }
+    }
+    return { vertices, corners };
+  }
+
+  it.each([
+    ['mostly shared positions', 2],
+    ['some shared positions', 12],
+    ['almost no shared positions', 4000],
+  ])('numbers vertices as a full scan would, with %s', (_, spread) => {
+    const next = random(spread);
+    const parts = [part(next, 90, 160, spread), part(next, 1, 3, spread), part(next, 240, 400, spread)];
+    const expected = scannedMerge(parts);
+
+    const merged = ModelData.merge(parts, parts.length);
+
+    expect(merged.usedVertexCount).toBe(expected.vertices.length);
+    expect(
+      expected.vertices.map((_vertex, v) => [
+        merged.verticesX[v],
+        merged.verticesY[v],
+        merged.verticesZ[v],
+        merged.vertexSkins?.[v],
+      ]),
+    ).toEqual(expected.vertices);
+    const corners: number[] = [];
+    let face = 0;
+    parts.forEach((model, index) => {
+      for (const end = face + model.faceCount; face < end; face++) {
+        corners.push(merged.indices1[face], merged.indices2[face], merged.indices3[face]);
+      }
+      corners.push(merged.textureMappingP[index], merged.textureMappingM[index], merged.textureMappingN[index]);
+    });
+    expect(corners).toEqual(expected.corners);
+  });
+
+  // Expected values from the scan this replaced, which read past the arrays as undefined.
+  it.each([
+    [[0, 7, 7], [0, 1, 1], 2],
+    [[0, -1, -1], [0, 1, 1], 2],
+    [[7, 0, 7], [0, 1, 1], 2],
+    [[7, 7, 0], [0, 1, 2], 3],
+  ])('numbers corners %j of a one-vertex part, some naming no vertex, as a full scan would', (corners, merged, count) => {
+    const model = part(random(1), 1, 1, 9);
+    model.textureFaceCount = 0;
+    [model.indices1, model.indices2, model.indices3] = corners.map((corner) => Int32Array.of(corner));
+
+    const result = ModelData.merge([model], 1);
+
+    expect([result.indices1[0], result.indices2[0], result.indices3[0]]).toEqual(merged);
+    expect(result.usedVertexCount).toBe(count);
+  });
+});
+
 describe('ModelData.animateInterleaved', () => {
   it('applies an implicit origin reset even when its transform is masked out', () => {
     const model = new ModelData();

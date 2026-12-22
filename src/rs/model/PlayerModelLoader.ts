@@ -406,9 +406,6 @@ export class PlayerModelLoader {
   }
 }
 
-/** One unit normal, as doubles so pushing its components keeps their exact values. Scratch, never retained. */
-const unitNormal = new Float64Array(3);
-
 export function modelDataToPlayerMesh(
   modelData: PlayerModelData,
   sortedFaceOrder?: number[],
@@ -424,22 +421,28 @@ export function modelDataToPlayerMesh(
 } {
   const model = modelData.mergedModel;
   const { faceColors1, faceColors2, faceColors3 } = modelData.litColors;
-  const positions: number[] = [];
-  const hslColors: number[] = [];
-  const alphas: number[] = [];
-  const normals: number[] = [];
-  const faceBias: number[] = [];
 
   model.calculateVertexNormals();
 
   const faceOrder = sortedFaceOrder;
   const iterCount = faceOrder ? faceOrder.length : model.faceCount;
 
+  let vertexCount = 0;
+  for (let i = 0; i < iterCount; i++) {
+    if (faceColors3[faceOrder ? faceOrder[i] : i] !== -2) vertexCount += 3;
+  }
+  const positions = new Float32Array(vertexCount * 3);
+  const hslColors = new Float32Array(vertexCount);
+  const alphas = new Float32Array(vertexCount);
+  const normals = new Float32Array(vertexCount * 3);
+  const faceBias = new Float32Array(vertexCount);
+
   const hasTextures = resolveTextureLayer !== undefined && modelHasTextures(model.faceTextures, model.faceCount);
-  const uvs: number[] | undefined = hasTextures ? [] : undefined;
-  const textureIds: number[] | undefined = hasTextures ? [] : undefined;
+  const uvs = hasTextures ? new Float32Array(vertexCount * 2) : undefined;
+  const textureIds = hasTextures ? new Float32Array(vertexCount) : undefined;
   const faceUv = new Float32Array(6);
 
+  let vertex = 0;
   for (let i = 0; i < iterCount; i++) {
     const f = faceOrder ? faceOrder[i] : i;
 
@@ -476,31 +479,31 @@ export function modelDataToPlayerMesh(
       }
     }
 
-    for (let v = 0; v < 3; v++) {
+    for (let v = 0; v < 3; v++, vertex++) {
       const idx = indices[v];
-      positions.push(model.verticesX[idx]);
-      positions.push(model.verticesY[idx]);
-      positions.push(model.verticesZ[idx]);
+      positions[vertex * 3] = model.verticesX[idx];
+      positions[vertex * 3 + 1] = model.verticesY[idx];
+      positions[vertex * 3 + 2] = model.verticesZ[idx];
 
-      writeUnitNormal(model.normals, idx, unitNormal, 0);
-      normals.push(unitNormal[0], unitNormal[1], unitNormal[2]);
+      writeUnitNormal(model.normals, idx, normals, vertex * 3);
 
-      hslColors.push(colors[v] & 0xffff);
-      alphas.push(faceAlpha);
-      faceBias.push(fb);
+      hslColors[vertex] = colors[v] & 0xffff;
+      alphas[vertex] = faceAlpha;
+      faceBias[vertex] = fb;
       if (uvs && textureIds) {
-        uvs.push(faceUv[v * 2], faceUv[v * 2 + 1]);
-        textureIds.push(textureLayer);
+        uvs[vertex * 2] = faceUv[v * 2];
+        uvs[vertex * 2 + 1] = faceUv[v * 2 + 1];
+        textureIds[vertex] = textureLayer;
       }
     }
   }
 
   return {
-    positions: new Float32Array(positions),
-    hslColors: new Float32Array(hslColors),
-    alphas: new Float32Array(alphas),
-    normals: new Float32Array(normals),
-    faceBias: new Float32Array(faceBias),
-    ...(uvs && textureIds ? { uvs: new Float32Array(uvs), textureIds: new Float32Array(textureIds) } : {}),
+    positions,
+    hslColors,
+    alphas,
+    normals,
+    faceBias,
+    ...(uvs && textureIds ? { uvs, textureIds } : {}),
   };
 }

@@ -1,6 +1,6 @@
 /**
- * Test-only reference implementations of `modelDataToMesh` and `locModelDataToMesh` that build
- * their arrays incrementally rather than writing straight into preallocated typed arrays. The
+ * Test-only reference implementations of `modelDataToMesh`, `locModelDataToMesh` and
+ * `modelDataToPlayerMesh` that build their arrays incrementally rather than writing straight into preallocated typed arrays. The
  * equivalence tests pin the production functions to these byte for byte; do not change them to
  * follow production changes. `legacyNormalAt` reads the model's normals from their compact storage (see
  * `VertexNormal.ts`) as per-vertex objects.
@@ -12,6 +12,7 @@ import {
 } from '../../config/loctype/LocModelLoader';
 import type { ModelData } from '../ModelData';
 import type { ModelToMeshOptions, NpcMeshData } from '../NpcModelLoader';
+import type { PlayerModelData } from '../PlayerModelLoader';
 import {
   computeFaceTextureUv,
   type FaceTextureGeometry,
@@ -19,7 +20,7 @@ import {
   modelHasTextures,
   type TextureLayerResolver,
 } from '../textureUv';
-import { VERTEX_NORMAL_STRIDE } from '../VertexNormal';
+import { VERTEX_NORMAL_STRIDE, writeUnitNormal } from '../VertexNormal';
 
 /**
  * The object-shaped normal this reference reads, rebuilt from the compact sums `ModelData` stores:
@@ -255,5 +256,102 @@ export function legacyLocModelDataToMesh(
       : {}),
     hasTransparency,
     modelHeight: PositiveModelHeight.fromBounds(model.height),
+  };
+}
+
+export function legacyModelDataToPlayerMesh(
+  modelData: PlayerModelData,
+  sortedFaceOrder?: number[],
+  resolveTextureLayer?: TextureLayerResolver,
+): {
+  positions: Float32Array;
+  hslColors: Float32Array;
+  alphas: Float32Array;
+  normals: Float32Array;
+  faceBias: Float32Array;
+  uvs?: Float32Array;
+  textureIds?: Float32Array;
+} {
+  const model = modelData.mergedModel;
+  const { faceColors1, faceColors2, faceColors3 } = modelData.litColors;
+  const positions: number[] = [];
+  const hslColors: number[] = [];
+  const alphas: number[] = [];
+  const normals: number[] = [];
+  const faceBias: number[] = [];
+
+  model.calculateVertexNormals();
+
+  const faceOrder = sortedFaceOrder;
+  const iterCount = faceOrder ? faceOrder.length : model.faceCount;
+
+  const hasTextures = resolveTextureLayer !== undefined && modelHasTextures(model.faceTextures, model.faceCount);
+  const uvs: number[] | undefined = hasTextures ? [] : undefined;
+  const textureIds: number[] | undefined = hasTextures ? [] : undefined;
+  const faceUv = new Float32Array(6);
+  const unitNormal = new Float64Array(3);
+
+  for (let i = 0; i < iterCount; i++) {
+    const f = faceOrder ? faceOrder[i] : i;
+
+    const hslA = faceColors1[f];
+    let hslB = faceColors2[f];
+    let hslC = faceColors3[f];
+
+    if (hslC === -2) {
+      continue;
+    }
+
+    // hslC -1 denotes a flat-shaded face.
+    if (hslC === -1) {
+      hslC = hslB = hslA;
+    }
+
+    const i1 = model.indices1[f];
+    const i2 = model.indices2[f];
+    const i3 = model.indices3[f];
+
+    const faceAlpha = model.faceAlphas ? (255 - (model.faceAlphas[f] & 0xff)) / 255 : 1.0;
+    const fb = model.faceBias ? (model.faceBias[f] === -1 ? 0 : model.faceBias[f] & 0xff) : 0;
+
+    const indices = [i1, i2, i3];
+    const colors = [hslA, hslB, hslC];
+
+    let textureLayer = 0;
+    if (hasTextures) {
+      textureLayer = faceTextureLayer(model.faceTextures, f, resolveTextureLayer);
+      if (textureLayer > 0) {
+        computeFaceTextureUv(model, f, faceUv, 0);
+      } else {
+        faceUv.fill(0);
+      }
+    }
+
+    for (let v = 0; v < 3; v++) {
+      const idx = indices[v];
+      positions.push(model.verticesX[idx]);
+      positions.push(model.verticesY[idx]);
+      positions.push(model.verticesZ[idx]);
+
+      writeUnitNormal(model.normals, idx, unitNormal, 0);
+      normals.push(unitNormal[0], unitNormal[1], unitNormal[2]);
+
+      hslColors.push(colors[v] & 0xffff);
+      alphas.push(faceAlpha);
+      faceBias.push(fb);
+      if (uvs && textureIds) {
+        uvs.push(faceUv[v * 2], faceUv[v * 2 + 1]);
+        textureIds.push(textureLayer);
+      }
+    }
+  }
+
+  return {
+    positions: new Float32Array(positions),
+    hslColors: new Float32Array(hslColors),
+    alphas: new Float32Array(alphas),
+    normals: new Float32Array(normals),
+    faceBias: new Float32Array(faceBias),
+    ...(uvs && textureIds ? { uvs: new Float32Array(uvs), textureIds: new Float32Array(textureIds) } : {}),
   };
 }

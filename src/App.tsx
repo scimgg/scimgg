@@ -319,6 +319,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     (update) => {
       const previous = playerConfigRef.current;
       const next = typeof update === 'function' ? update(previous) : update;
+      // Most ticks change nothing here: keep the config's identity, which the 3D view's player load runs on.
+      if (next === previous) return;
       playerConfigRef.current = next;
       setPlayerConfigBase({ appearance: next.appearance, equipment: next.equipment });
       setPlayerStats(next.stats);

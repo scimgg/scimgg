@@ -7,6 +7,7 @@ import { locModelDataToMesh } from '../../config/loctype/LocModelLoader';
 import type { LocModelType } from '../../config/loctype/LocModelType';
 import { ModelData } from '../ModelData';
 import { type ModelToMeshOptions, modelDataToMesh } from '../NpcModelLoader';
+import { modelDataToPlayerMesh } from '../PlayerModelLoader';
 import { modelHasTextures, type TextureLayerResolver } from '../textureUv';
 import { VERTEX_NORMAL_STRIDE } from '../VertexNormal';
 import {
@@ -19,7 +20,7 @@ import {
   openSpotAnimModelLoader,
   visitSpotAnimModels,
 } from './encounterModelFixtures';
-import { legacyLocModelDataToMesh, legacyModelDataToMesh } from './legacyMeshConversion';
+import { legacyLocModelDataToMesh, legacyModelDataToMesh, legacyModelDataToPlayerMesh } from './legacyMeshConversion';
 
 interface LitColors {
   faceColors1: Int32Array;
@@ -211,6 +212,23 @@ function locDifference(model: ModelData, litColors: LitColors, label: string): s
   return null;
 }
 
+function playerDifference(
+  model: ModelData,
+  litColors: LitColors,
+  label: string,
+  sortedFaceOrder?: number[],
+): string | null {
+  const data = { mergedModel: model, litColors, weaponShieldFaceMask: new Uint8Array(0), subModelFaceCounts: [] };
+  for (const resolver of [undefined, resolveLayer]) {
+    const difference = firstDifference(
+      modelDataToPlayerMesh(data, sortedFaceOrder, resolver),
+      legacyModelDataToPlayerMesh(data, sortedFaceOrder, resolver),
+    );
+    if (difference) return `${label}${resolver ? ' textured' : ''}: ${difference}`;
+  }
+  return null;
+}
+
 function triangleModel(faceCount: number): ModelData {
   const model = new ModelData();
   model.verticesCount = 5;
@@ -365,6 +383,7 @@ describe('mesh conversion equivalence with the pre-allocation implementations', 
     const lit = litColorsFor(faceCount, thirdColour);
     expect(npcDifference(triangleModel(faceCount), lit, 'npc')).toBeNull();
     expect(locDifference(triangleModel(faceCount), lit, 'loc')).toBeNull();
+    expect(playerDifference(triangleModel(faceCount), lit, 'player')).toBeNull();
   });
 
   it('matches on alpha edge values, priorities, face bias and contoured Y', () => {
@@ -377,6 +396,7 @@ describe('mesh conversion equivalence with the pre-allocation implementations', 
     const lit = litColorsFor(faceCount, (face) => (face === 3 ? -2 : face === 5 ? -1 : 300 + face));
     expect(npcDifference(model, lit, 'npc')).toBeNull();
     expect(locDifference(model, lit, 'loc')).toBeNull();
+    expect(playerDifference(model, lit, 'player')).toBeNull();
     // Without a face bias of its own, the stacked triangles (faces 0, 3 and 6) carry priority layers.
     model.faceBias = undefined;
     expect(locDifference(model, lit, 'loc priority layers')).toBeNull();
@@ -401,6 +421,7 @@ describe('mesh conversion equivalence with the pre-allocation implementations', 
     const lit = litColorsFor(faceCount, (face) => (face === 1 ? -2 : 500 + face));
     expect(npcDifference(model, lit, 'npc')).toBeNull();
     expect(locDifference(model, lit, 'loc')).toBeNull();
+    expect(playerDifference(model, lit, 'player')).toBeNull();
 
     // A model whose normals array is shorter than its vertices writes the +Y fallback.
     const sparse = triangleModel(3);
@@ -420,6 +441,13 @@ describe('mesh conversion equivalence with the pre-allocation implementations', 
         'loc sparse normals',
       ),
     ).toBeNull();
+    expect(
+      playerDifference(
+        sparse,
+        litColorsFor(3, () => 9),
+        'player sparse normals',
+      ),
+    ).toBeNull();
   });
 
   it('matches out-of-range face orders, which read undefined colors and vertices', () => {
@@ -431,5 +459,6 @@ describe('mesh conversion equivalence with the pre-allocation implementations', 
         firstDifference(modelDataToMesh(model, colors, options), legacyModelDataToMesh(model, colors, options)),
       ).toBeNull();
     }
+    expect(playerDifference(model, lit, 'player', [2, 7, 0, 0, -1])).toBeNull();
   });
 });

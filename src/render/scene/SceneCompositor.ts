@@ -226,6 +226,14 @@ const PRIMARY_NPC_DEATH_SPOTANIM_GROUP = 'primary-npc-death';
 /** One minute of client cycles: at most 60 animation updates per NPC animation clock catch-up. */
 const MAX_NPC_ANIMATION_CATCH_UP_CYCLES = 3000;
 
+type OutlineGeometry = Pick<NpcMesh3DCommand, 'positions' | 'normals' | 'perVertexHslColors' | 'perVertexAlphas'>;
+
+/**
+ * Outlines kept built before the cache starts over. An outline under a gliding NPC has a new id every frame, so the
+ * cache needs a limit; this one is well above the markers a scene shows, and one-tile outlines at it take about 3 MB.
+ */
+const MAX_CACHED_OUTLINES = 2048;
+
 export const Z_LAYERS = {
   BACKGROUND: 0,
   GRID: 10,
@@ -362,6 +370,13 @@ export class SceneCompositor {
   private arenaBlock: readonly MapSquareBlockEntry[] = getMapSquareBlock();
   /** The Tile Grid mesh and the terrain it was built on; see buildTileGrid3D. */
   private cachedTileGrid: { readonly heights: Int32Array[]; readonly command: NpcMesh3DCommand } | null = null;
+  /** Built outlines by mesh id, and the terrain they were built on; see cachedOutlineGeometry. */
+  private cachedOutlines: {
+    readonly heights: Int32Array[] | null;
+    readonly bounds: ArenaBounds | null;
+    readonly floors: ReadonlyMap<string, number>;
+    readonly byMeshId: Map<string, OutlineGeometry>;
+  } | null = null;
   protected encounterRenderConfig: EncounterRenderConfig | undefined;
   private smoothTerrain = false;
   private terrainVersion = 0;
@@ -1876,6 +1891,7 @@ export class SceneCompositor {
     this.surfaceHeightResolver.clear();
     this.terrainBounds = null;
     this.cachedTileGrid = null;
+    this.cachedOutlines = null;
     this.walkableLookup.clear();
     this.arenaWalkabilityChecker = null;
     this.arenaWalkabilityCheckerSource = null;
@@ -3817,6 +3833,51 @@ export class SceneCompositor {
     zIndex: number = Z_LAYERS.HOVER,
     opacity: number = 1,
   ): NpcMesh3DCommand {
+    const meshId = `outline-${minTileX}-${minTileY}-${maxTileX}-${maxTileY}-${hslColor}-${opacity}-${lineWidth}${this.overlayHeightKey}`;
+    const outlines = this.cachedOutlineGeometry();
+    let geometry = outlines.get(meshId);
+    if (!geometry) {
+      geometry = this.buildOutlineGeometry(minTileX, minTileY, maxTileX, maxTileY, hslColor, lineWidth, opacity);
+      if (outlines.size >= MAX_CACHED_OUTLINES) outlines.clear();
+      outlines.set(meshId, geometry);
+    }
+    return {
+      kind: 'mesh3d',
+      meshId,
+      materialId: 'tile-outline',
+      cullFace: 'none',
+      modelMatrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+      ...geometry,
+      depth: 'none',
+      zIndex,
+    };
+  }
+
+  /**
+   * The outlines built on the current terrain, emptied when anything an outline reads besides its mesh id changes. The
+   * surface resolver's terrain needs no check of its own: `buildTerrainMeshes3D` replaces it together with the bounds,
+   * which are a new object on every load. The arrays are shared by every command for an outline: never write to them.
+   */
+  private cachedOutlineGeometry(): Map<string, OutlineGeometry> {
+    const { terrainHeights: heights, terrainBounds: bounds, floorHeights: floors } = this;
+    const cached = this.cachedOutlines;
+    if (cached && cached.heights === heights && cached.bounds === bounds && cached.floors === floors) {
+      return cached.byMeshId;
+    }
+    const byMeshId = new Map<string, OutlineGeometry>();
+    this.cachedOutlines = { heights, bounds, floors, byMeshId };
+    return byMeshId;
+  }
+
+  private buildOutlineGeometry(
+    minTileX: number,
+    minTileY: number,
+    maxTileX: number,
+    maxTileY: number,
+    hslColor: number,
+    lineWidth: number,
+    opacity: number,
+  ): OutlineGeometry {
     const heightOffset = 0.01;
     const hw = lineWidth / 2;
     const cornerHeight = this.overlayCornerHeight(minTileX, minTileY, maxTileX, maxTileY);
@@ -3917,17 +3978,10 @@ export class SceneCompositor {
       }
     }
 
-    const result: NpcMesh3DCommand = {
-      kind: 'mesh3d',
-      meshId: `outline-${minTileX}-${minTileY}-${maxTileX}-${maxTileY}-${hslColor}-${opacity}-${lineWidth}${this.overlayHeightKey}`,
-      materialId: 'tile-outline',
-      cullFace: 'none',
-      modelMatrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+    const result: OutlineGeometry = {
       positions: new Float32Array(positions),
       normals: new Float32Array(normals),
       perVertexHslColors: new Float32Array(hslColors),
-      depth: 'none',
-      zIndex,
     };
     if (opacity < 1) {
       const vertexCount = positions.length / 3;

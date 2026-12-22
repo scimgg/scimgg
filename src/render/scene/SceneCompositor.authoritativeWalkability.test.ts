@@ -623,6 +623,77 @@ describe('SceneCompositor overlays on an arena with floor LOCs', () => {
   });
 });
 
+describe('SceneCompositor tile outline reuse', () => {
+  const bounds = { minX: 0, maxX: 63, minY: 0, maxY: 63, width: 64, height: 64 };
+  const flat = (height: number) => Array.from({ length: 65 }, () => new Int32Array(65).fill(height));
+  const outlineScene = () => {
+    const scene = new TestCompositor();
+    scene['prepareCenterTerrain'](flat(-128), bounds);
+    const outline = (zIndex?: number, opacity?: number, x = 5) =>
+      scene['createOutlineMesh3D'](x, 5, x, 5, 100, 0.04, zIndex, opacity);
+    return { scene, outline };
+  };
+  const heights = ({ positions }: { positions: Float32Array }) => [
+    ...new Set([...positions].filter((_, i) => i % 3 === 2).map((z) => Math.round((z - 0.01) * 128))),
+  ];
+
+  it('shares the built arrays between calls, each with its own command and zIndex', () => {
+    const { scene, outline } = outlineScene();
+    const heightReads = vi.spyOn(scene as unknown as { overlayCornerHeight: () => unknown }, 'overlayCornerHeight');
+    const first = outline(3, 0.5);
+    const second = outline(7, 0.5);
+
+    expect(heightReads).toHaveBeenCalledTimes(1);
+    expect(second).toEqual({ ...first, zIndex: 7 });
+    expect(first.zIndex).toBe(3);
+    for (const key of ['positions', 'normals', 'perVertexHslColors', 'perVertexAlphas'] as const) {
+      expect(first[key]).toBeInstanceOf(Float32Array);
+      expect(second[key]).toBe(first[key]);
+    }
+    // Another opacity is another mesh.
+    expect(outline(3, 1).perVertexAlphas).toBeUndefined();
+    scene.dispose();
+  });
+
+  it('builds again on new terrain heights or bounds', () => {
+    const { scene, outline } = outlineScene();
+    const before = outline();
+    expect(heights(before)).toEqual([128]);
+
+    scene['prepareCenterTerrain'](flat(-256), bounds);
+    const raised = outline();
+    expect(heights(raised)).toEqual([256]);
+
+    // The tile is now just past the east bound, so only its west edge is left.
+    scene['prepareCenterTerrain'](scene['baseTerrainHeights'] as Int32Array[], { ...bounds, maxX: 4, width: 5 });
+    const clipped = outline();
+    expect(clipped.positions.length).toBeLessThan(raised.positions.length);
+    expect(Math.max(...clipped.positions.filter((_, i) => i % 3 === 0))).toBeCloseTo(5.02);
+    scene.dispose();
+  });
+
+  it('builds again when floor LOC heights arrive or change', () => {
+    const { scene, outline } = outlineScene();
+    expect(heights(outline())).toEqual([128]);
+
+    for (const top of [-384, -512]) {
+      scene['floorHeights'] = new Map([['5,5', top]]);
+      scene['prepareCenterTerrain'](scene['baseTerrainHeights'] as Int32Array[], bounds);
+      expect(heights(outline())).toEqual([-top]);
+    }
+    scene.dispose();
+  });
+
+  it('starts over instead of keeping an outline for every place a moving NPC passes', () => {
+    const { scene, outline } = outlineScene();
+    const first = outline();
+    for (let i = 1; i <= 5000; i++) outline(undefined, 1, 5 + i / 5001);
+    expect(scene['cachedOutlines']?.byMeshId.size).toBeLessThanOrEqual(2048);
+    expect(outline()).toEqual(first);
+    scene.dispose();
+  });
+});
+
 describe('SceneCompositor player shot rendering', () => {
   it.each(
     [

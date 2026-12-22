@@ -6,6 +6,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from 'react';
@@ -225,6 +226,17 @@ const NO_PRAYERS: readonly PrayerType[] = [];
 const NO_PRAYER_SET_PREVIEW: PrayerSetPreview = [false, NO_PRAYERS];
 const NO_PRAYER_BITS: PrayerBits = {};
 const NO_SENT_STAMP = (): void => {};
+
+/** Until its tick, a queued one of these changes only `pendingSpecialAttackActive` in the published state. */
+function isEquipmentOp(op: PendingInputOp): op is QueuedEquipmentAction {
+  return (
+    op.type === 'equip' ||
+    op.type === 'unequip' ||
+    op.type === 'equip_ammo' ||
+    op.type === 'unequip_ammo' ||
+    op.type === 'unequip_quiver_ammo'
+  );
+}
 
 /**
  * The most lateness the next tick makes up. A tick waits for an animation frame, so nearly every one
@@ -619,6 +631,8 @@ export function useSimulationWiring({
   const getEncounterSuppliesRef = useRef(getEncounterSupplies);
   getEncounterSuppliesRef.current = getEncounterSupplies;
   const playerEquipmentRef = useRef(playerConfig.equipment);
+  /** The worn gear a tick last published, until the config effect has seen whether it changed the config. */
+  const publishedEquipmentRef = useRef<PlayerEquipment | null>(null);
   const playerStatsRef = useRef(playerConfig.stats);
   const playerInventoryRef = useRef<Inventory>(createEmptyInventory());
   const playerCombatSuppliesRef = useRef<CombatSupplies>(createEmptyCombatSupplies());
@@ -702,10 +716,11 @@ export function useSimulationWiring({
     simulationState.independentPrayers,
   ]);
   const runPreview = useSentInputPreview<boolean>();
-  const [sentSpecialAttackOps, setSentSpecialAttackOps] = useState<readonly PendingInputOp[]>([]);
+  /** Sent ops that have not reached the engine, for the special attack projection computed at render. */
+  const sentSpecialAttackOpsRef = useRef<readonly PendingInputOp[]>([]);
+  const [, refreshSpecialAttackProjection] = useReducer((count: number) => count + 1, 0);
   // This run's interface presses, from the press, for the overlay to answer before the clicks land. Cleared with the rest of the input presentation (a reset, a new engine, entering or leaving a replay), so a press never outlives the client cycles it was made on.
   const [liveInterfacePresses, setLiveInterfacePresses] = useState<readonly InterfacePress[]>(NO_INTERFACE_PRESSES);
-  const sentSpecialAttackOpsRef = useRef<readonly PendingInputOp[]>([]);
   const attackStylePreview = useSentInputPreview<number>();
   const selectedSpellPreview = useSentInputPreview<string | null>();
   const targetTilePreview = useSentInputPreviewRef<Coordinate | null>();
@@ -834,12 +849,17 @@ export function useSimulationWiring({
   );
 
   const dispatchSpecialAttackInput = (op: PendingInputOp, apply: () => void, dispatch: DispatchInput): void => {
+    const project = () => engineRef.current.projectSpecialAttackState(sentSpecialAttackOpsRef.current);
+    // A state update here re-renders the whole app, so a gear swap that leaves the special attack as
+    // shown makes none, neither when sent nor when it reaches the engine.
+    const shownBefore = project();
     sentSpecialAttackOpsRef.current = [...sentSpecialAttackOpsRef.current, op];
-    setSentSpecialAttackOps(sentSpecialAttackOpsRef.current);
+    if (project() !== shownBefore) refreshSpecialAttackProjection();
     dispatch(() => {
+      const shownInFlight = project();
       sentSpecialAttackOpsRef.current = sentSpecialAttackOpsRef.current.filter((pending) => pending !== op);
-      setSentSpecialAttackOps(sentSpecialAttackOpsRef.current);
       apply();
+      if (isEquipmentOp(op) && project() === shownInFlight) return;
       setSimulationState(engineRef.current.getState());
     });
   };
@@ -898,8 +918,10 @@ export function useSimulationWiring({
   const resetInputPresentation = useCallback(() => {
     setLiveInterfacePresses(NO_INTERFACE_PRESSES);
     runPreview.reset();
-    sentSpecialAttackOpsRef.current = [];
-    setSentSpecialAttackOps([]);
+    if (sentSpecialAttackOpsRef.current.length > 0) {
+      sentSpecialAttackOpsRef.current = [];
+      refreshSpecialAttackProjection();
+    }
     attackStylePreview.reset();
     selectedSpellPreview.reset();
     targetTilePreview.reset();
@@ -1065,6 +1087,7 @@ export function useSimulationWiring({
         setLocalPrayerBits(retired.bits);
       }
       setSimulationState(state);
+      publishedEquipmentRef.current = state.playerEquipment;
       setPlayerConfig((prev) =>
         equipmentEqual(state.playerEquipment, prev.equipment) ? prev : { ...prev, equipment: state.playerEquipment },
       );
@@ -1640,7 +1663,12 @@ export function useSimulationWiring({
 
   useEffect(() => {
     playerEquipmentRef.current = playerConfig.equipment;
-    resetInstantInventoryPreview();
+    // Gear a tick landed comes from the engine: handing it back would publish, and so render the whole
+    // app, a second time on every tick that lands a swap.
+    const landedByTick = playerConfig.equipment === publishedEquipmentRef.current;
+    publishedEquipmentRef.current = null;
+    if (!landedByTick || instantInventoryPreviewRef.current !== null) resetInstantInventoryPreview();
+    if (landedByTick) return;
     if (!isFullyLoaded || !persistEquipmentEncounterKind || trainingRunRef.current?.engine === engineRef.current)
       return;
     engineRef.current.setEquipment(playerConfig.equipment);
@@ -2648,8 +2676,11 @@ export function useSimulationWiring({
   const predictionBase = (): EquipmentInputState => {
     if (instantInventoryPreviewRef.current) return instantInventoryPreviewRef.current;
     const engine = engineRef.current;
-    const state = engine.getState();
-    return { inventory: state.inventory, equipment: state.playerEquipment, combatSupplies: engine.getCombatSupplies() };
+    return {
+      inventory: engine.inventory,
+      equipment: { ...engine.playerEquipment },
+      combatSupplies: engine.getCombatSupplies(),
+    };
   };
 
   /**
@@ -2761,9 +2792,9 @@ export function useSimulationWiring({
   const handleEquipFromInventory = (inventoryIndex: number) => {
     if (replay.replayMode || isLearnerInputBlocked()) return null;
     const currentEngine = engineRef.current;
-    // One state read per click: the item lookup and the prediction share the same base.
+    // The item lookup and the prediction share the same base.
     const base = instantInventoryEnabled ? predictionBase() : null;
-    const item = (base?.inventory ?? currentEngine.getState().inventory)[inventoryIndex];
+    const item = (base?.inventory ?? currentEngine.inventory)[inventoryIndex];
     if (!item) return null;
     const slot = currentEngine.getItemEquipSlot(item.id);
     if (!slot) {
@@ -3047,10 +3078,18 @@ export function useSimulationWiring({
     ? replay.displayState.quickPrayersActive
     : (predictedPrayerInputRef.current?.quickPrayersActive ?? simulationState.quickPrayersActive);
 
+  // Projected even with nothing in flight: a gear swap reaches the engine's queue without a publish,
+  // so `simulationState` can still hold the special attack it turned off. Not on another tick than the
+  // published one: training's quiet seek is never shown.
   const projectedSpecialAttackActive =
-    !replay.replayMode && sentSpecialAttackOps.length > 0
-      ? engineRef.current.projectSpecialAttackState(sentSpecialAttackOps)
+    !replay.replayMode && engineRef.current.currentTick === simulationState.currentTick
+      ? engineRef.current.projectSpecialAttackState(sentSpecialAttackOpsRef.current)
       : undefined;
+  // Undefined while the published state already shows it, so ordinary gear swaps keep this identity.
+  const specialAttackActive =
+    projectedSpecialAttackActive === simulationState.pendingSpecialAttackActive
+      ? undefined
+      : projectedSpecialAttackActive;
   // The committed destination comes from the ref, which every site sets together with the preview's
   // retirement, so no frame falls back to a stale prop while the state commits.
   const getStartPositionPreparation = useCallback(() => startPositionPreparationRef.current, []);
@@ -3061,7 +3100,7 @@ export function useSimulationWiring({
   const inputPresentation = useMemo<InputPresentation>(
     () => ({
       runEnabled: runPreview.value,
-      specialAttackActive: projectedSpecialAttackActive,
+      specialAttackActive,
       selectedAttackStyleIndex: attackStylePreview.value,
       selectedSpell: selectedSpellPreview.value,
       getTargetTile: getDisplayedTargetTile,
@@ -3071,7 +3110,7 @@ export function useSimulationWiring({
       attackStylePreview.value,
       runPreview.value,
       selectedSpellPreview.value,
-      projectedSpecialAttackActive,
+      specialAttackActive,
       getDisplayedTargetTile,
       getStartPositionPreparation,
     ],

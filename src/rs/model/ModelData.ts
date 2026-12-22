@@ -222,7 +222,7 @@ export class ModelData extends Entity {
     return ambient + Math.trunc(dot / denominator);
   }
 
-  private static normalMergeVertexHash(x: number, y: number, z: number): number {
+  private static vertexPositionHash(x: number, y: number, z: number): number {
     return Math.imul(x, 73_856_093) ^ Math.imul(y, 19_349_663) ^ Math.imul(z, 83_492_791);
   }
 
@@ -233,7 +233,7 @@ export class ModelData extends Entity {
     const vertexHashes = new Int32Array(count);
     const vertices = new Int32Array(count);
     for (let vertex = 0; vertex < count; vertex++) {
-      vertexHashes[vertex] = ModelData.normalMergeVertexHash(
+      vertexHashes[vertex] = ModelData.vertexPositionHash(
         model.verticesX[vertex],
         verticesY[vertex],
         model.verticesZ[vertex],
@@ -325,7 +325,7 @@ export class ModelData extends Entity {
       let first = 0;
       let end = model1.usedVertexCount;
       if (model1VertexIndex) {
-        const hash = ModelData.normalMergeVertexHash(x, y, z);
+        const hash = ModelData.vertexPositionHash(x, y, z);
         first = lowerBound(model1VertexIndex.hashes, hash);
         end = lowerBound(model1VertexIndex.hashes, hash + 1);
       }
@@ -512,6 +512,9 @@ export class ModelData extends Entity {
       this.textureTransV = new Int32Array(this.textureFaceCount);
     }
 
+    // At most half full, so a probe always reaches an empty slot.
+    const vertexSlots = new Int32Array(1 << (32 - Math.clz32(this.verticesCount * 2)));
+
     this.verticesCount = 0;
     this.faceCount = 0;
     this.textureFaceCount = 0;
@@ -571,9 +574,9 @@ export class ModelData extends Entity {
         }
 
         this.faceColors[this.faceCount] = model.faceColors[f];
-        this.indices1[this.faceCount] = this.copyVertex(model, model.indices1[f]);
-        this.indices2[this.faceCount] = this.copyVertex(model, model.indices2[f]);
-        this.indices3[this.faceCount] = this.copyVertex(model, model.indices3[f]);
+        this.indices1[this.faceCount] = this.copyVertex(model, model.indices1[f], vertexSlots);
+        this.indices2[this.faceCount] = this.copyVertex(model, model.indices2[f], vertexSlots);
+        this.indices3[this.faceCount] = this.copyVertex(model, model.indices3[f], vertexSlots);
         this.faceCount++;
       }
 
@@ -581,9 +584,9 @@ export class ModelData extends Entity {
         const type = model.textureRenderTypes[f];
         this.textureRenderTypes[this.textureFaceCount] = type;
         if (type === 0) {
-          this.textureMappingP[this.textureFaceCount] = this.copyVertex(model, model.textureMappingP[f]);
-          this.textureMappingM[this.textureFaceCount] = this.copyVertex(model, model.textureMappingM[f]);
-          this.textureMappingN[this.textureFaceCount] = this.copyVertex(model, model.textureMappingN[f]);
+          this.textureMappingP[this.textureFaceCount] = this.copyVertex(model, model.textureMappingP[f], vertexSlots);
+          this.textureMappingM[this.textureFaceCount] = this.copyVertex(model, model.textureMappingM[f], vertexSlots);
+          this.textureMappingN[this.textureFaceCount] = this.copyVertex(model, model.textureMappingN[f], vertexSlots);
         }
         if (type >= 1 && type <= 3) {
           this.textureMappingP[this.textureFaceCount] = model.textureMappingP[f];
@@ -608,15 +611,29 @@ export class ModelData extends Entity {
     this.usedVertexCount = this.verticesCount;
   }
 
-  copyVertex(model: ModelData, index: number): number {
+  /**
+   * The merged index of `model`'s vertex, which parts share when its position is already merged.
+   * `slots` is the merge's hash table of merged vertices by position, each entry a vertex index plus
+   * one and 0 empty: a player's gear is re-merged on every tick that lands a swap, and scanning every
+   * merged vertex for each corner took tens of milliseconds.
+   */
+  private copyVertex(model: ModelData, index: number, slots: Int32Array): number {
     let newVertexCount = -1;
     const vertX = model.verticesX[index];
     const vertY = model.verticesY[index];
     const vertZ = model.verticesZ[index];
 
-    for (let i = 0; i < this.verticesCount; i++) {
-      if (vertX === this.verticesX[i] && vertY === this.verticesY[i] && vertZ === this.verticesZ[i]) {
-        newVertexCount = i;
+    // Corners naming a vertex their part lacks append past the arrays, and from there on share the first.
+    const capacity = this.verticesX.length;
+    if (vertX === undefined && this.verticesCount > capacity) return capacity;
+
+    const hash = ModelData.vertexPositionHash(vertX, vertY, vertZ);
+    const mask = slots.length - 1;
+    let slot = (hash ^ (hash >>> 15)) & mask;
+    for (; slots[slot] !== 0; slot = (slot + 1) & mask) {
+      const merged = slots[slot] - 1;
+      if (vertX === this.verticesX[merged] && vertY === this.verticesY[merged] && vertZ === this.verticesZ[merged]) {
+        newVertexCount = merged;
         break;
       }
     }
@@ -636,6 +653,7 @@ export class ModelData extends Entity {
         this.animMayaScales[this.verticesCount] = model.animMayaScales[index];
       }
 
+      if (this.verticesCount < capacity) slots[slot] = this.verticesCount + 1;
       newVertexCount = this.verticesCount++;
     }
 
