@@ -710,6 +710,9 @@ export const GamePanel: React.FC<GamePanelProps> = ({
   // A tab change this panel made itself, so the effect below can tell it from keyboard,
   // tutorial and replay changes (a key press counts as a rail open, not a hotkey one).
   const mobileTabChangeSourceRef = useRef<'rail' | 'hotkey' | null>(null);
+  // Read as the quick-prayer hotkey's menu opens: a touch hold keeps the menu it was bound with at the press.
+  const quickPrayersActiveRef = useRef(quickPrayersActive);
+  quickPrayersActiveRef.current = quickPrayersActive;
   // The rail collapsed to its left column.
   const [mobileTabsCollapsed, setMobileTabsCollapsed] = useState(false);
   // The hotkeys bar folded down to its master toggle.
@@ -1430,7 +1433,7 @@ export const GamePanel: React.FC<GamePanelProps> = ({
           return {
             onPress: (event) => pressOrb(onQuickPrayerToggle, onReplayCursorClick, event),
             ...bindContextMenu(() =>
-              buildPrayerOrbContextMenu(quickPrayersActive, {
+              buildPrayerOrbContextMenu(quickPrayersActiveRef.current, {
                 onToggle: () => onQuickPrayerToggle?.(),
                 onSetup: () => onQuickPrayerSetup?.(),
               }),

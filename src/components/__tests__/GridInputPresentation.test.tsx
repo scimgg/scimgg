@@ -319,67 +319,169 @@ describe('live input above the side panel and the minimap', () => {
     });
   });
 
-  it('leaves a quick-prayer click undrawn until something else draws, and a tab switch is not that', () => {
-    const { tabs, aboveRenders } = mount();
-    const above = aboveRenders();
-    act(() => minimap().onQuickPrayerToggle?.());
-    act(() => tabs.set('prayer'));
-    expect(panel()).toMatchObject({ activeTab: 'prayer', quickPrayersActive: false });
-    expect(minimap().isQuickPrayerActive).toBe(false);
+  describe('a quick-prayer click', () => {
+    const orb = () => [minimap().isQuickPrayerActive, minimap().hasPredictedPrayer, panel().quickPrayersActive];
+    const book = () => lit(panel(), PrayerType.ProtectMagic);
 
-    act(() => minimap().onRunToggle());
-    expect([panel().quickPrayersActive, minimap().isQuickPrayerActive]).toEqual([true, true]);
-    expect(aboveRenders()).toEqual(above);
+    it.each([
+      0, 100,
+    ])('turns the whole orb on and off at once, and the book at the tick, with %i ms lag', (inputLagMs) => {
+      const { engine } = mount({ inputLagMs });
+      act(() => minimap().onQuickPrayerToggle?.());
+      expect(orb()).toEqual([true, true, true]);
+      expect(book()).toBe(false);
+
+      act(() => runFrame(1200));
+      expect(engine.activePrayer).toBe(PrayerType.ProtectMagic);
+      expect([...orb(), book()]).toEqual([true, true, true, true]);
+
+      nowMs = 1300;
+      act(() => minimap().onQuickPrayerToggle?.());
+      expect(orb()).toEqual([false, false, false]);
+      expect(book()).toBe(true);
+
+      act(() => runFrame(1800));
+      expect(engine.activePrayer).toBeNull();
+      expect([...orb(), book()]).toEqual([false, false, false, false]);
+    });
+
+    it('renders neither Grid nor anything above it', () => {
+      const { aboveRenders } = mount();
+      const above = aboveRenders();
+      act(() => minimap().onQuickPrayerToggle?.());
+      expect(orb()).toEqual([true, true, true]);
+      expect(aboveRenders()).toEqual(above);
+    });
+
+    it('flips back with a second click before either lands', () => {
+      const { engine } = mount();
+      act(() => minimap().onQuickPrayerToggle?.());
+      act(() => minimap().onQuickPrayerToggle?.());
+      expect(orb()).toEqual([false, false, false]);
+      act(() => runFrame(1200));
+      expect(engine.activePrayer).toBeNull();
+      expect(orb()).toEqual([false, false, false]);
+    });
+
+    it('stays lit through a tick that runs before the click arrives', () => {
+      const { engine } = mount();
+      nowMs = 1150;
+      act(() => minimap().onQuickPrayerToggle?.());
+      act(() => runFrame(1200));
+      expect(engine.activePrayer).toBeNull();
+      expect(orb()).toEqual([true, true, true]);
+      act(() => runFrame(1800));
+      expect(engine.activePrayer).toBe(PrayerType.ProtectMagic);
+      expect(orb()).toEqual([true, true, true]);
+    });
+
+    it('leaves the orb dark without prayer points', () => {
+      const { engine } = mount();
+      engine.prayerState.points = 0;
+      act(() => minimap().onQuickPrayerToggle?.());
+      expect(orb()).toEqual([false, false, false]);
+    });
+
+    it('turns the flag off when a single prayer is clicked, keeping the icon for what stays lit', () => {
+      mount();
+      act(() => minimap().onQuickPrayerToggle?.());
+      act(() => panel().onPrayerChange(PrayerType.ProtectMelee));
+      expect(orb()).toEqual([false, true, false]);
+    });
+
+    it('predicts the book as well under Instant Prayer, at every click', () => {
+      const { engine } = mount({ instantPrayer: true });
+      for (const active of [true, false, true]) {
+        act(() => minimap().onQuickPrayerToggle?.());
+        expect([...orb(), book()]).toEqual([active, active, active, active]);
+      }
+      // Every click still on its way is judged by the points there are when it lands.
+      engine.prayerState.points = 0;
+      act(() => panel().onPrayerChange(PrayerType.ProtectRange));
+      expect(orb()).toEqual([false, false, false]);
+    });
+
+    it.each([
+      false,
+      true,
+    ])('drops a click that the end of the prayers beat to the tick (instant=%s)', (instantPrayer) => {
+      const { engine, wiring } = mount({ instantPrayer });
+      nowMs = 1150;
+      act(() => minimap().onQuickPrayerToggle?.());
+      expect(orb()).toEqual([true, true, true]);
+      // The tick took the last prayer point, or the player.
+      const ended = engine.getState();
+      act(() => wiring().publishEngineState({ ...ended, prayerState: { ...ended.prayerState, points: 0 } }));
+      expect(orb()).toEqual([false, false, false]);
+      act(() => wiring().publishEngineState({ ...ended, isAlive: false }));
+      expect(orb()).toEqual([false, false, false]);
+    });
+
+    it('follows a prayer clicked behind it until that click is answered as well', () => {
+      const { engine } = mount();
+      act(() => minimap().onQuickPrayerToggle?.());
+      // The same prayer, off again; the tick at 1200 answers the quick prayers alone.
+      nowMs = 1150;
+      act(() => panel().onPrayerChange(PrayerType.ProtectMagic));
+      expect(orb()).toEqual([false, false, false]);
+      act(() => runFrame(1200));
+      expect(engine.activePrayer).toBe(PrayerType.ProtectMagic);
+      expect(orb()).toEqual([false, false, false]);
+      act(() => runFrame(1800));
+      expect(engine.activePrayer).toBeNull();
+      expect(orb()).toEqual([false, false, false]);
+    });
+
+    it('holds until both clicks land when lowering the lag lets the second overtake the first', () => {
+      const { engine, update } = mount({ inputLagMs: 1000 });
+      act(() => minimap().onQuickPrayerToggle?.());
+      update({ inputLagMs: 0 });
+      nowMs = 1100;
+      act(() => minimap().onQuickPrayerToggle?.());
+      expect(orb()).toEqual([false, false, false]);
+      // Only the second is in by this tick, so it is the one that turns them on.
+      act(() => runFrame(1200));
+      expect(engine.activePrayer).toBe(PrayerType.ProtectMagic);
+      expect(orb()).toEqual([false, false, false]);
+      act(() => runFrame(1800));
+      expect(engine.activePrayer).toBeNull();
+      expect(orb()).toEqual([false, false, false]);
+    });
+
+    it('goes dark when training takes the run and drops the click', () => {
+      const { wiring } = mount();
+      act(() => minimap().onQuickPrayerToggle?.());
+      expect(orb()).toEqual([true, true, true]);
+      act(() => {
+        wiring().training.claim();
+        wiring().training.setLearnerInput('blocked');
+      });
+      expect(orb()).toEqual([false, false, false]);
+    });
+
+    it('leaves single prayer clicks showing on the orb as they do in the book', () => {
+      mount();
+      act(() => panel().onPrayerChange(PrayerType.ProtectMagic));
+      act(() => runFrame(1200));
+      nowMs = 1300;
+      // On and off within a tick: the book keeps the committed prayer lit until the tick answers.
+      act(() => panel().onPrayerChange(PrayerType.ProtectRange));
+      act(() => panel().onPrayerChange(PrayerType.ProtectRange));
+      expect(book()).toBe(true);
+      expect(orb()).toEqual([false, true, false]);
+    });
   });
 
-  it('leaves it undrawn through a repeated pick of the style still on its way', () => {
+  it('keeps the preview of a style picked again before the first pick lands', () => {
     const { wiring, engine } = mount();
     act(() => panel().onAttackStyleChange?.(2));
-    act(() => minimap().onQuickPrayerToggle?.());
     act(() => panel().onAttackStyleChange?.(2));
-    expect([panel().quickPrayersActive, minimap().isQuickPrayerActive]).toEqual([false, false]);
     expect(panel().selectedAttackStyleIndex).toBe(2);
 
-    // The repeat still owns the preview, and both picks land.
     const styles = vi.spyOn(engine, 'setSelectedAttackStyleIndex');
     act(() => runFrame(1200));
     expect(styles.mock.calls).toEqual([[2], [2]]);
     expect(wiring().inputPresentation.resolve(engine.getState()).selectedAttackStyleIndex).toBeUndefined();
-  });
-
-  it('leaves it undrawn after React discards a render of the app that changed nothing', () => {
-    const { wiring, tabs, aboveRenders } = mount();
-    // An equal value right after a publish calls the host once more, and commits nothing.
-    act(() => wiring().publishEngineState(wiring().engine.getState()));
-    const [host = 0, grid] = aboveRenders();
-    act(() => minimap().onQuickPrayerToggle?.());
-    act(() => wiring().setSimulationState(wiring().simulationState));
-    expect(aboveRenders()).toEqual([host + 1, grid]);
-
-    act(() => tabs.set('prayer'));
-    expect(panel().activeTab).toBe('prayer');
-    expect([panel().quickPrayersActive, minimap().isQuickPrayerActive]).toEqual([false, false]);
-  });
-
-  it('draws it with a preview changed in the same batch, and at every click under Instant Prayer', () => {
-    const { engine, update } = mount();
-    act(() => {
-      minimap().onRunToggle();
-      minimap().onQuickPrayerToggle?.();
-    });
-    expect([panel().quickPrayersActive, minimap().isQuickPrayerActive]).toEqual([true, true]);
-
-    update({ instantInventoryEnabled: true, instantPrayerEnabled: true });
-    // The slot is predicted lit by the quick prayers, off, then lit again, before any lands.
-    for (const active of [false, true]) {
-      act(() => minimap().onQuickPrayerToggle?.());
-      expect([panel().quickPrayersActive, minimap().isQuickPrayerActive]).toEqual([active, active]);
-    }
-    // Out of points, a refused prayer leaves the slot as predicted but takes the flag off.
-    engine.prayerState.points = 0;
-    act(() => panel().onPrayerChange(PrayerType.ProtectRange));
-    expect(panel()).toMatchObject({ activePrayer: PrayerType.ProtectMagic, quickPrayersActive: false });
-    expect(minimap().isQuickPrayerActive).toBe(false);
   });
 
   it('shows a special attack that training queued by itself only from the next draw above or preview, on both', () => {
