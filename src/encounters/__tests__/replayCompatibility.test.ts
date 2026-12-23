@@ -39,6 +39,8 @@ import { GRAARDOR_ACTOR_ID } from '../bandos/BandosEncounter';
 import { BANDOS_ALTAR_KEY, BANDOS_DOOR_KEY, BANDOS_PLAYER_START } from '../bandos/constants';
 import { BANDOS_APPEARANCE_KEY } from '../bandos/controls';
 import { baseEncounterKind, ENCOUNTER_CATALOG, encounterReplayVersion, REGISTERED_CATALOG_KINDS } from '../catalog';
+import { doomArrivalTile } from '../doom/arena';
+import { DOOM_BOSS_ID } from '../doom/constants';
 import { OLM_BARRIER_KEY, OLM_FIRE_DOUSED_EVENT, OLM_PLAYER_START } from '../greatOlm/constants';
 import { LEVIATHAN_STUN_TICKS } from '../leviathan/constants';
 import { LEVIATHAN_START_PHASE_KEY } from '../leviathan/controls';
@@ -1568,6 +1570,34 @@ const SCENARIOS: readonly Scenario[] = [
       expect(bossClips[0]).toEqual({ tick: 6, clipId: 'web' });
       const volleys = cues.filter(({ projectiles }) => projectiles.some(({ spotAnimId }) => spotAnimId === 1601));
       expect(volleys.map(({ tick }) => tick)).toEqual([10, 11, 12, 13, 14, 15, 16]);
+    },
+  },
+  {
+    // Delve 8 from its first tick: shots, prayer switches through his opening attacks, and the
+    // Practice pane's kill, which ends the run with the burrow hole and the victory. He appears on tick 4,
+    // so the first click on him is on tick 5.
+    id: 'doom/delve-8-opening',
+    kind: 'doom',
+    mechanics: { infiniteHealth: true },
+    seeds: { runSeed: 0x0d000001 },
+    combatSeed: 0x0d000002,
+    startPosition: doomArrivalTile(),
+    // A bow that needs no ammunition; without cache stats it shoots from beside him.
+    equipment: { weapon: BOW_OF_FAERDHINEN },
+    ticks: 41,
+    script: {
+      5: { actions: [attack(DOOM_BOSS_ID)] },
+      10: { actions: [protect(PrayerType.ProtectMagic)] },
+      14: { actions: [protect(PrayerType.ProtectRange)] },
+      18: { actions: [protect(PrayerType.ProtectMelee)] },
+      31: { actions: [{ type: 'setBossHp', hp: 0 }] },
+    },
+    verify(run) {
+      expectExchange(run, /^doom-boss$/);
+      const snapshot = last(run).encounter;
+      if (snapshot.kind !== 'doom') throw new Error('Expected a Doom run');
+      expect(snapshot.state).toMatchObject({ stage: 'complete' });
+      expect(dealtTo(run, DOOM_BOSS_ID).length, 'the Doom was attacked').toBeGreaterThan(0);
     },
   },
 ];

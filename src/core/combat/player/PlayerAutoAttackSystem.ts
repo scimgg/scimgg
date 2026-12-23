@@ -277,7 +277,13 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
   // but by that point spec energy would already be spent. Check here first
   // so we don't drain energy (or clear the spec toggle) on non-attack ticks.
   const nextAttackTick = deps.combatSystem.getNextAttackTick(player.id);
-  if (nextAttackTick !== undefined && deps.world.tick < nextAttackTick) {
+  const delayRunning = nextAttackTick !== undefined && deps.world.tick < nextAttackTick;
+  // A target that may be attacked while the delay runs (`EncounterEngineRules.playerAttackIgnoresDelay`).
+  const ignoreAttackDelay =
+    delayRunning &&
+    deps.encounterRules?.playerAttackIgnoresDelay?.(npc.id, { tick: deps.world.tick, player, world: deps.world }) ===
+      true;
+  if (delayRunning && !ignoreAttackDelay) {
     return;
   }
 
@@ -524,6 +530,7 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     conflictionAttack,
     spellId,
     manualCast: Boolean(manualCastSpell),
+    ignoreAttackDelay,
     isSpecialAttack: isSpecAttack,
     specialAttackDef: specDef,
     outgoingDamageMultiplier,

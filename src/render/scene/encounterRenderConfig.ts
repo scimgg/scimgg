@@ -9,6 +9,7 @@ import type { SceneObjectLocData } from '../graphics/SceneObjectRenderer';
 import type { SceneObjectController } from '../graphics/sceneObjectTypes';
 import type { AnimPlayMode } from '../npc/animationTypes';
 import type { HeadBarType } from '../overlay/headBar';
+import type { SceneCutsceneFrame } from './types';
 
 export interface NpcRenderConfig {
   actorId: string;
@@ -54,9 +55,16 @@ export interface EncounterNpcTypeRenderConfig {
    */
   holdFinishedClips?: boolean;
   /**
-   * Keys of `attackClips` that play on as their cache sequence loops them (`frameStep`: the tail it loops back over, -1 holding the last frame) until a clip that outranks them, or the death clip, replaces them, rather than ending after one play. For a sequence the server sends once and the client keeps looping while the next one is due: between ticks the live view holds a snapshot until the next lands, and a one-play clip would drop the NPC into its idle there. The sequence's `maxLoops` is not modeled, so the encounter must cue the clip that ends one.
+   * Keys of `attackClips` that play on as their cache sequence loops them (`frameStep`: the tail it loops back over, -1 holding the last frame) until a clip that outranks them, or the death clip, replaces them, rather than ending after one play. For a sequence the server sends once and the client keeps looping while the next one is due: between ticks the live view holds a snapshot until the next lands, and a one-play clip would drop the NPC into its idle there. The sequence's `maxLoops` is not modeled, so the encounter must cue the clip that ends one. A cue for such a clip while it is already playing leaves it playing, as the game does for a sequence sent again (unless its reply mode, seq opcode 11, is 1): an encounter may cue it on every tick, as a server that sends it every tick does.
    */
   loopingAttackClips?: readonly string[];
+  /**
+   * Keys of `loopingAttackClips` that play on when they are sent again while they run, instead of starting over
+   * (unless the cache sequence's reply mode, 1, restarts it). For a loop the server re-sends at an interval that
+   * is not its own length (the Doom of Mokhaiotl's charge, volatile earth and slam loops). Any other looping
+   * clip starts over each time it is sent.
+   */
+  resentAttackClipsPlayOn?: readonly string[];
   /**
    * Death clips selected by the dead snapshot's `deathCause`, in place of `deathSeqId`. Each
    * entry's `durationMs` is its corpse retention, as `deathDurationMs` is for the default clip;
@@ -187,6 +195,11 @@ export interface EncounterRenderConfig {
    */
   groundGraphicsOnSurface?: boolean;
   createSceneObjectController?: EncounterSceneObjectControllerFactory;
+  /**
+   * What the encounter does to the 3D view at `interpolatedTick` (a camera shake, a fade), or null for nothing:
+   * the base scene's `getCutsceneFrame`. A pure function of the state, so live play, a replay and a seek agree.
+   */
+  cutsceneFrame?: (state: SimulationState, interpolatedTick: number) => SceneCutsceneFrame | null;
 }
 
 /** An encounter's authored render config (`ENCOUNTER_RENDER_CONFIGS`): the map footprint is the core descriptor's alone. */

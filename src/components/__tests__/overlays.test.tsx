@@ -190,6 +190,19 @@ describe('BossHealthBarOverlay', () => {
     expect(container.querySelector('.boss-hp')?.getAttribute('translate')).toBe('no');
   });
 
+  it('stays on the NPC an encounter names for it, under that name, whatever the player attacks, teal while it says so', () => {
+    const doom = {
+      ...makeNpc({ id: 'doom-boss', archetypeId: 'doom', role: 'boss', hp: 425, maxHp: 500 }),
+      hudName: 'Doom of Mokhaiotl (Level 8)',
+      hudShieldBar: true,
+    } as NpcState;
+    const larva = makeNpc({ id: 'larva', archetypeId: 'doom_larva', role: 'minion', hp: 1, maxHp: 1 });
+    const { container } = renderBossHealthBar(makeSimulationState([larva, doom], 'larva'));
+    expect(container.querySelector('.boss-hp__name')?.textContent).toBe('Doom of Mokhaiotl (Level 8)');
+    expect(container.querySelector('.boss-hp__values')?.textContent).toBe('425/500');
+    expect(container.querySelector('.boss-hp__fill--shield')).not.toBeNull();
+  });
+
   it('displays encounter progress when it has been assigned to the boss bar', () => {
     const simulationState = makeSimulationState([
       {

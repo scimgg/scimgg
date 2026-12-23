@@ -38,7 +38,24 @@ const HEALTH_BAR_WIDTH_BY_TYPE = {
 /** The Great Olm's claw restoration timer, filling while a claw is down. */
 const OLM_CLAW_TIMER_HEAD_BAR_TYPE = 8;
 
-export type HeadBarType = keyof typeof HEALTH_BAR_WIDTH_BY_TYPE | typeof OLM_CLAW_TIMER_HEAD_BAR_TYPE;
+/**
+ * The Doom of Mokhaiotl's shield (RSP: head bar 11 on his shielded form, 620 of 620 updates): drawn at the
+ * width of his own bar (type 20, 120 px), in teal over dark teal as recordings show it. Its definition's
+ * scale has not been read from the cache, so the width is his bar's.
+ */
+const DOOM_SHIELD_HEAD_BAR_TYPE = 11;
+const DOOM_SHIELD_SPRITES: HeadBarSprites = {
+  width: 120,
+  height: 7,
+  front: '/assets/ui/healthbar/teal_front_120px.png',
+  back: '/assets/ui/healthbar/teal_back_120px.png',
+  gradual: false,
+};
+
+export type HeadBarType =
+  | keyof typeof HEALTH_BAR_WIDTH_BY_TYPE
+  | typeof OLM_CLAW_TIMER_HEAD_BAR_TYPE
+  | typeof DOOM_SHIELD_HEAD_BAR_TYPE;
 
 /** Players' and most NPCs' head bar type. */
 export const DEFAULT_HEAD_BAR_TYPE: HeadBarType = 0;
@@ -85,6 +102,7 @@ function healthBarSpriteWidth(type: keyof typeof HEALTH_BAR_WIDTH_BY_TYPE): numb
 
 export function headBarSprites(type: HeadBarType): HeadBarSprites {
   if (type === OLM_CLAW_TIMER_HEAD_BAR_TYPE) return OLM_CLAW_TIMER_SPRITES;
+  if (type === DOOM_SHIELD_HEAD_BAR_TYPE) return DOOM_SHIELD_SPRITES;
   const width = healthBarSpriteWidth(type);
   return {
     width,

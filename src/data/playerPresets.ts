@@ -2561,6 +2561,147 @@ EQUIPMENT_PRESETS.verzik = {
   naked: NO_EQUIPMENT_FALLBACK,
 };
 
+// Doom of Mokhaiotl, delve 8. The two sets are the Inventory setups tabs of
+// https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl/Strategies?oldid=15434940, Max Ranged first as
+// the page has them, each carrying the tab's whole inventory. Where the page pictures an item the
+// simulator cannot use, the page's own alternative stands in:
+//   - Darklight attacks as if unarmed. The Larvae tab lists "Darklight, Arclight or Emberlight";
+//     Arclight is unsupported too, so both sets carry Emberlight.
+//   - Slayer's staff (e) attacks as if unarmed. The tab asks for "any staff that can auto-cast
+//     demonbane spells", Superior Demonbane rather than Dark: both sets carry the Purging staff.
+//   - Rosewood blowpipe (Budget) attacks as if unarmed. The notes ask for the "best available
+//     blowpipe" and the Summary's budget route names "a toxic blowpipe".
+//   - The Teleport to house tablet and the Mokhaiotl waystone are teleports the simulator does not
+//     have: each is one more Anglerfish.
+// Holy water, the page's one-hit answer to ranged larvae, cannot be thrown in the simulator; neither
+// tab carries it, and the Scorching bow answers ranged larvae instead.
+//
+// Layout, the same in both: the worn bow is two-handed and no switch brings an off-hand, so every
+// switch swaps in place and no slot is kept free. Each switch is one weapon, zig-zagging from slot 1
+// (1, 5, 2, 6, 3, 7): the demonbane weapons for the shield and its larvae first, then the melee
+// punish, then the special, then the off-weapon. Boosts fill the rest of rows 1-2 and run on into
+// row 3, restores take columns 3-4 and brews columns 1-2, the Anglerfish follow the restores, and the
+// utilities are bottom-right.
+
+// Max Ranged tab. The page pictures the Zaryte crossbow and Book of the Dead worn, for the crossbow
+// special that opens delves 1 to 4, and the Twisted bow in the inventory. Its Summary has delves 5 to
+// 8+ open without it, so delve 8 loads with the Twisted bow worn and the crossbow carried as the
+// special. The Book of the Dead takes the house tablet's place among the utilities. The pictured
+// Noxious halberd works with the limitations listed in the equipment panel.
+const doomMaxRangedInventory = parseInventoryFromSetup([
+  { id: 29591 }, // 1 Scorching bow (demonbane; the shield and ranged larvae)
+  { id: 29594 }, // 2 Purging staff (the tab's Slayer's staff (e); autocasts Superior Demonbane at magic larvae)
+  { id: 26374 }, // 3 Zaryte crossbow (special attack, ruby bolts (e) from the quiver)
+  { id: 23733 }, // 4 Divine ranging potion(4)
+  { id: 29589 }, // 5 Emberlight (the tab's Darklight; demonbane melee for melee larvae)
+  { id: 22325 }, // 6 Scythe of Vitur (melee punish; the notes' choice below delve 13)
+  { id: 29796 }, // 7 Noxious halberd (off-weapon: the melee punish from two tiles)
+  { id: 2444 }, // 8 Ranging potion(4)
+  { id: 2444 }, // 9 Ranging potion(4)
+  { id: 29824 }, // 10 Extended anti-venom+(4)
+  { id: 3024 }, // 11 Super restore(4)
+  { id: 3024 }, // 12 Super restore(4)
+  { id: 6685 }, // 13 Saradomin brew(4)
+  { id: 6685 }, // 14 Saradomin brew(4)
+  { id: 3024 }, // 15 Super restore(4)
+  { id: 3024 }, // 16 Super restore(4)
+  { id: 6685 }, // 17 Saradomin brew(4)
+  { id: 6685 }, // 18 Saradomin brew(4)
+  { id: 3024 }, // 19 Super restore(4)
+  ANGLERFISH, // 20
+  { id: 6685 }, // 21 Saradomin brew(4)
+  { id: 6685 }, // 22 Saradomin brew(4)
+  ANGLERFISH, // 23
+  ANGLERFISH, // 24
+  { id: 6685 }, // 25 Saradomin brew(4)
+  ANGLERFISH, // 26 in place of the Mokhaiotl waystone
+  { id: 25818 }, // 27 Book of the Dead
+  { id: 27281 }, // 28 Divine rune pouch
+]);
+
+// Budget tab, as pictured: the Scorching bow worn with Amethyst arrows, so the demonbane switches are
+// the Emberlight and the Purging staff alone.
+const doomBudgetInventory = parseInventoryFromSetup([
+  { id: 29589 }, // 1 Emberlight (the tab's Darklight; demonbane melee for melee larvae)
+  { id: 23987 }, // 2 Crystal halberd (melee punish, with its special attack)
+  { id: 23733 }, // 3 Divine ranging potion(4)
+  { id: 2444 }, // 4 Ranging potion(4)
+  { id: 29594 }, // 5 Purging staff (the tab's Slayer's staff (e); autocasts Superior Demonbane at magic larvae)
+  { id: 12926 }, // 6 Toxic blowpipe (off-weapon; the tab's Rosewood blowpipe)
+  { id: 2444 }, // 7 Ranging potion(4)
+  { id: 29824 }, // 8 Extended anti-venom+(4)
+  { id: 6685 }, // 9 Saradomin brew(4)
+  { id: 6685 }, // 10 Saradomin brew(4)
+  { id: 3024 }, // 11 Super restore(4)
+  { id: 3024 }, // 12 Super restore(4)
+  { id: 6685 }, // 13 Saradomin brew(4)
+  { id: 6685 }, // 14 Saradomin brew(4)
+  { id: 3024 }, // 15 Super restore(4)
+  { id: 3024 }, // 16 Super restore(4)
+  { id: 6685 }, // 17 Saradomin brew(4)
+  { id: 6685 }, // 18 Saradomin brew(4)
+  { id: 3024 }, // 19 Super restore(4)
+  ANGLERFISH, // 20
+  { id: 6685 }, // 21 Saradomin brew(4)
+  ANGLERFISH, // 22
+  ANGLERFISH, // 23
+  ANGLERFISH, // 24
+  ANGLERFISH, // 25 in place of the Teleport to house tablet
+  { id: 29893 }, // 26 Pendant of Ates
+  { id: 25818 }, // 27 Book of the Dead
+  { id: 27281 }, // 28 Divine rune pouch
+]);
+
+EQUIPMENT_PRESETS.doom = {
+  max_tbow: {
+    name: 'Max (Twisted bow)',
+    equipment: {
+      head: 27235, // Masori mask (f)
+      cape: 28951, // Dizana's quiver
+      amulet: 33639, // Necklace of rupture
+      weapon: 20997, // Twisted bow (two-handed, so no shield)
+      body: 27238, // Masori body (f)
+      legs: 27241, // Masori chaps (f)
+      hands: 26235, // Zaryte vambraces
+      boots: 31097, // Avernic treads (max)
+      ring: 25975, // Lightbearer
+    },
+    inventory: doomMaxRangedInventory,
+    supplies: {
+      equippedAmmo: { id: 33595 }, // Seeking dragon arrow
+      quiverAmmo: { id: 9242 }, // Ruby bolts (e), in Dizana's quiver for the Zaryte crossbow
+      runePouch: ARCEUUS_DIVINE_RUNE_POUCH, // The tab's pouch: Death, Aether, Blood and Fire runes
+      blowpipe: null,
+      selectedSpell: 'Superior Demonbane', // Purging staff autocast
+      spellbook: 'arceuus',
+    },
+  },
+  budget_scorching_bow: {
+    name: 'Budget (Scorching bow)',
+    equipment: {
+      head: 11664, // Void ranger helm
+      cape: 22109, // Ava's assembler
+      amulet: 19547, // Necklace of anguish
+      weapon: 29591, // Scorching bow (two-handed, so no shield)
+      body: 13072, // Elite void top
+      legs: 13073, // Elite void robe
+      hands: 8842, // Void knight gloves
+      boots: 29806, // Aranea boots
+      ring: 25975, // Lightbearer
+    },
+    inventory: doomBudgetInventory,
+    supplies: {
+      equippedAmmo: { id: 21326 }, // Amethyst arrow
+      quiverAmmo: null,
+      runePouch: ARCEUUS_DIVINE_RUNE_POUCH, // The tab's pouch: Death, Aether, Blood and Fire runes
+      blowpipe: { id: 25849 }, // Amethyst dart (assumed; the page does not name the darts)
+      selectedSpell: 'Superior Demonbane', // Purging staff autocast
+      spellbook: 'arceuus',
+    },
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
 // Derive every real set's requirements from the items it uses (see itemRequirements.ts),
 // so a set is only selectable when the player can wield/wear all of its gear. The
 // No-Equipment fallback stays requirement-free by design.

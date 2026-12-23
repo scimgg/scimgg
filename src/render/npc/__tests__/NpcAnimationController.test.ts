@@ -316,6 +316,116 @@ describe('NpcAnimationController', () => {
     });
   });
 
+  describe('a looping attack clip sent again while it runs', () => {
+    // A one-tick loop the server sends on every tick of a charge: 6 cycles of 3 frames, looping the whole clip.
+    function chargeClips(replyMode = 2) {
+      const idle = createFrameClip('idle', [60], [1]);
+      const loop = { ...createFrameClip('loop', [20, 21, 22], [2, 2, 2]), loops: true, playsOnWhenResent: true };
+      loop.seqType.frameStep = 3;
+      loop.seqType.replyMode = replyMode;
+      const once = createFrameClip('once', [30, 31, 32], [2, 2, 2]);
+      const cancel = createFrameClip('cancel', [40, 41], [2, 2]);
+      cancel.seqType.forcedPriority = 7;
+      return { animationSet: { idle, attack: loop, attackClips: { loop, once, cancel } }, loop, once, cancel };
+    }
+    /** The frame shown on each of `cycles` cycles, with `clip` cued again on every cycle in `resend`. */
+    function framesOf(
+      controller: NpcAnimationController,
+      clip: AnimClipRef,
+      cycles: number,
+      resend: readonly number[],
+    ): string[] {
+      const frames: string[] = [];
+      for (let cycle = 0; cycle < cycles; cycle++) {
+        if (resend.includes(cycle)) controller.triggerAttack({ clip });
+        controller.update(makeInput(cycle === 0 ? { deltaMs: 0 } : {}));
+        const state = controller.getFrameState();
+        frames.push(`${state?.seqId}:${state?.currentFrameIndex}`);
+      }
+      return frames;
+    }
+
+    it('plays on without starting over, wherever in the loop the next cue lands', () => {
+      const { animationSet, loop } = chargeClips();
+      const controller = new NpcAnimationController({ animationSet, modelAdapter: createMockAdapter() });
+      // Cued a cycle early, on time and a cycle late: none of them moves the loop.
+      const frames = framesOf(controller, loop, 20, [0, 5, 12, 19]);
+      expect(frames).toEqual(
+        framesOf(new NpcAnimationController({ animationSet, modelAdapter: createMockAdapter() }), loop, 20, [0]),
+      );
+      expect(frames.slice(0, 8)).toEqual(['20:0', '20:0', '20:1', '20:1', '20:2', '20:2', '20:0', '20:0']);
+      expect(npcPrimarySpec(loop).continues).toBe(true);
+    });
+
+    it('starts over when the clip is not declared to play on, as every looping clip did before', () => {
+      const { animationSet, loop } = chargeClips();
+      const plain = { ...loop, playsOnWhenResent: undefined };
+      const controller = new NpcAnimationController({
+        animationSet: { ...animationSet, attack: plain, attackClips: { ...animationSet.attackClips, loop: plain } },
+        modelAdapter: createMockAdapter(),
+      });
+      const frames = framesOf(controller, plain, 8, [0, 3]);
+      expect(frames.slice(2, 6)).toEqual(['20:1', '20:0', '20:0', '20:1']);
+      expect(npcPrimarySpec(plain).continues).toBe(false);
+    });
+
+    it('starts over where the sequence replies by restarting (reply mode 1)', () => {
+      const { animationSet, loop } = chargeClips(1);
+      const controller = new NpcAnimationController({ animationSet, modelAdapter: createMockAdapter() });
+      const frames = framesOf(controller, loop, 8, [0, 3]);
+      expect(frames.slice(2, 6)).toEqual(['20:1', '20:0', '20:0', '20:1']);
+      expect(npcPrimarySpec(loop).continues).toBe(false);
+    });
+
+    it('still starts a one-play clip over, and a looping clip with a set duration', () => {
+      const { animationSet, loop, once } = chargeClips();
+      const controller = new NpcAnimationController({ animationSet, modelAdapter: createMockAdapter() });
+      const frames = framesOf(controller, once, 6, [0, 3]);
+      expect(frames.slice(2, 5)).toEqual(['30:1', '30:0', '30:0']);
+      expect(npcPrimarySpec(once).continues).toBe(false);
+      expect(npcPrimarySpec(loop, { durationClientTicks: 6 }).continues).toBe(false);
+    });
+
+    it('starts again after a higher clip took the slot and ended, as the server keeps sending it', () => {
+      const { animationSet, loop, cancel } = chargeClips();
+      const controller = new NpcAnimationController({ animationSet, modelAdapter: createMockAdapter() });
+      framesOf(controller, loop, 4, [0]);
+      controller.triggerAttack({ clip: cancel });
+      controller.update(makeInput());
+      expect(controller.getFrameState()).toMatchObject({ seqId: 40 });
+      // Sent while the cancel clip plays: refused. Sent once it has ended: the loop from its first frame.
+      controller.triggerAttack({ clip: loop });
+      controller.update(makeInput());
+      expect(controller.getFrameState()).toMatchObject({ seqId: 40 });
+      for (let cycle = 0; cycle < 4; cycle++) controller.update(makeInput());
+      controller.triggerAttack({ clip: loop });
+      controller.update(makeInput());
+      expect(controller.getFrameState()).toMatchObject({ seqId: 20, currentFrameIndex: 0 });
+    });
+
+    it('a replay seek lands on the live frame through every resend', () => {
+      const { animationSet, loop, cancel } = chargeClips();
+      const live = new NpcAnimationController({ animationSet, modelAdapter: createMockAdapter() });
+      const sought = new NpcAnimationController({ animationSet, modelAdapter: createMockAdapter() });
+      // The loop on ticks 0 to 3 (cycles 0, 30, 60, 90), the cancel clip mid-way through tick 2.
+      const cues = [
+        { frameIndex: 0, tick: 0, cycle: 0, value: npcPrimarySpec(loop) },
+        { frameIndex: 0, tick: 1, cycle: 30, value: npcPrimarySpec(loop) },
+        { frameIndex: 0, tick: 2, cycle: 60, value: npcPrimarySpec(loop) },
+        { frameIndex: 0, tick: 2, cycle: 70, value: npcPrimarySpec(cancel) },
+        { frameIndex: 0, tick: 3, cycle: 90, value: npcPrimarySpec(loop) },
+      ];
+      const timeline = new ReplayPrimaryIndex<PrimarySpec<AnimClipRef>, AnimClipRef>(cues);
+      for (let cycle = 0; cycle <= 110; cycle++) {
+        for (const cue of cues) if (cue.cycle === cycle) live.triggerAttack({ clip: cue.value.clip });
+        live.update(makeInput(cycle === 0 ? { deltaMs: 0 } : {}));
+        sought.restorePrimaryAt(timeline.sample({ cycle, throughFrameIndex: 0 }, animationSet, (cue) => cue).primary);
+        sought.update(makeInput({ deltaMs: 0 }));
+        expect(sought.getFrameState(), `cycle ${cycle}`).toEqual(live.getFrameState());
+      }
+    });
+  });
+
   describe('accepted replay primary restoration', () => {
     it('matches chronological delayed Yama phases, duration override and rejected secondary cues', () => {
       const attack = createFrameClip('attack', [100, 101, 102], [20, 20, 20]);

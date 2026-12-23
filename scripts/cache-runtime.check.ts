@@ -41,7 +41,13 @@ import { EQUIPMENT_PRESETS } from '../src/data/playerPresets';
 import { getAutocastableSpells } from '../src/data/spellCatalog';
 import { DEATH_CHARGE_SPELL, getSpellRuneRequirement, RUNE } from '../src/data/spellRunes';
 import { getMeleeSweep, getWeaponCombatVisuals } from '../src/data/weaponCombatVisuals';
-import { DUKE_KIND, isRetiredEncounterKind, LEVIATHAN_KIND, VARDORVIS_KIND } from '../src/encounters/catalog';
+import {
+  DOOM_KIND,
+  DUKE_KIND,
+  isRetiredEncounterKind,
+  LEVIATHAN_KIND,
+  VARDORVIS_KIND,
+} from '../src/encounters/catalog';
 import { DUKE_BILE_POOL_LOC_ID } from '../src/encounters/duke/constants';
 import { ENRAGE_HP } from '../src/encounters/duke/controls';
 import {
@@ -166,6 +172,10 @@ const ENCOUNTER_DYNAMIC_COVERAGE: Readonly<Record<string, readonly string[]>> = 
   // The respawn preset: Graardor appears after the lead-in and the sergeants attack within the fight.
   bandos: fightAndDeath('bandos'),
   verzik: ['startup verzik', 'verzik phase transition and forced movement', ...fightAndDeath('verzik')],
+  // Delve 8 from its opening (his plain form and the hole after the death), then a start taken through the
+  // demonic shield into the burrow: the shielded and burrowed forms, the rocks that fall, the dashes and slams,
+  // the giant larvae and the volatile earth after it.
+  [DOOM_KIND]: [...fightAndDeath(DOOM_KIND), 'doom delve 8 phases'],
 };
 
 const recorder = new ArchiveReadRecorder();
@@ -484,6 +494,7 @@ it('serves every archive the production runtime reads from the trimmed cache', a
     await runEncounterStartups();
     await runDuke();
     await runOlmDouse();
+    await runDoomDeepDelve();
     await runLeviathanEnrage();
     await runVerzik();
     await runItemActions();
@@ -1741,6 +1752,48 @@ async function runEncounterDynamics(): Promise<void> {
     session.scene.dispose?.();
   }
   await runSolModifiers();
+}
+
+/** The Doom of Mokhaiotl on delve 8, taken through the shield and the burrow with the boss-HP tool. */
+async function runDoomDeepDelve(): Promise<void> {
+  await runner.run('encounter dynamics', 'doom delve 8 phases', async (scenario) => {
+    const session = await openArmed(DOOM_KIND, { mechanics: fightMechanicsFor(DOOM_KIND) });
+    const { engine } = session;
+    const form = () => livingBoss(engine)?.npcTypeId;
+    try {
+      fightFor(session, 20);
+      // Under three quarters of 675: the shield comes up on his next attack turn.
+      engine.setBossHp(450);
+      let shielded = false;
+      for (let tick = 0; tick < 40 && !shielded; tick++) {
+        fightFor(session, 1);
+        shielded = form() === 14708;
+      }
+      scenario.require(shielded, 'the demonic shield came up');
+      // The shield's last points: the next demonbane hit breaks it and he burrows.
+      engine.setBossHp(2);
+      let burrowed = false;
+      for (let tick = 0; tick < 40 && !burrowed; tick++) {
+        fightFor(session, 1);
+        burrowed = form() === 14709;
+      }
+      scenario.require(burrowed, 'the shield broke and he burrowed');
+      let surfaced = false;
+      let earth = 0;
+      for (let tick = 0; tick < 90; tick++) {
+        fightFor(session, 1);
+        surfaced ||= form() === 14707;
+        earth = Math.max(
+          earth,
+          npcCount(session, (npc) => npc.archetypeId === 'doom_volatile_earth'),
+        );
+      }
+      scenario.require(surfaced, 'he came up after his dashes and slams');
+      scenario.require(earth > 0, `${earth} volatile earth after the burrow`);
+    } finally {
+      session.scene.dispose?.();
+    }
+  });
 }
 
 /** Exercise Duke's Feed interaction, captured sound rules, and the renderable enrage hazards. */

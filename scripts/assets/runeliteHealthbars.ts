@@ -60,6 +60,22 @@ export const HEALTHBAR_RECOLOURS = [
     // The green channel becomes red, and 78% of it green: green ramps to the same yellow ramp.
     colour: ([, g, b]: Rgb): Rgb => [g, Math.floor(g * 0.78), b],
   },
+  /**
+   * The Doom of Mokhaiotl's shield bar (head bar type 11): a teal front over a dark teal back, as a recording
+   * of the shield phase shows it (the Wiki's "shield phase grubs" clip).
+   */
+  {
+    prefix: 'teal_front',
+    from: 'default_front',
+    // Green ramps to teal: 15% of it red, all of it green, 75% of it blue.
+    colour: ([, g]: Rgb): Rgb => [Math.floor(g * 0.15), g, Math.floor(g * 0.75)],
+  },
+  {
+    prefix: 'teal_back',
+    from: 'default_back',
+    // Red ramps to a dark teal: a fifth of it green, a sixth of it blue.
+    colour: ([r]: Rgb): Rgb => [0, Math.floor(r * 0.2), Math.floor(r * 0.16)],
+  },
 ] as const;
 
 /** Every file the healthbar step leaves in `HEALTHBAR_DIR`. */

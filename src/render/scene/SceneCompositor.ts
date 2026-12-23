@@ -170,7 +170,7 @@ export interface GroundItemLoaderSource {
 }
 
 import { type DiscontinuityReason, detectTimelineDiscontinuity } from './timelineDiscontinuity';
-import type { NpcHitTestData, RenderContext, SceneOptions, TextureIndexMapper } from './types';
+import type { NpcHitTestData, RenderContext, SceneCutsceneFrame, SceneOptions, TextureIndexMapper } from './types';
 
 export const COLORS = {
   background: rgbaFromHex('#0a0b10'),
@@ -892,6 +892,11 @@ export class SceneCompositor {
 
   isNpcTypeLoaded(npcTypeId: number): boolean {
     return this.npcInstanceManager.isNpcTypeLoaded(npcTypeId);
+  }
+
+  /** The encounter's hold on the 3D view, from its render config's `cutsceneFrame` (none by default). */
+  getCutsceneFrame(state: SimulationState, interpolatedTick: number): SceneCutsceneFrame | null {
+    return this.encounterRenderConfig?.cutsceneFrame?.(state, interpolatedTick) ?? null;
   }
 
   /** Whether `npcTypeId`'s last load failed and no retry is in flight: settled, with nothing to draw. */
@@ -2892,6 +2897,13 @@ export class SceneCompositor {
       projection,
       npcOverlayState.npcs,
       interpolatedTick ?? currentTick,
+      this.npcInterpFraction,
+      simulationState.currentTick,
+    );
+    this.uiOverlayRenderer.buildNpcHeadIcons(
+      queue,
+      projection,
+      npcOverlayState.npcs,
       this.npcInterpFraction,
       simulationState.currentTick,
     );

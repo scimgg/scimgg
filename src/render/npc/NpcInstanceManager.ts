@@ -125,6 +125,8 @@ export interface NpcTypeLoadConfig {
   holdFinishedClips?: boolean;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.loopingAttackClips}. */
   loopingAttackClips?: readonly string[];
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.resentAttackClipsPlayOn}. */
+  resentAttackClipsPlayOn?: readonly string[];
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.deathClips}. */
   deathClips?: Record<string, NpcDeathClipRenderConfig>;
   bossDeathAnimationEnabled?: boolean;
@@ -557,6 +559,10 @@ export class NpcInstanceManager {
         for (const clipId of config?.loopingAttackClips ?? []) {
           const clip = animationSet.attackClips?.[clipId];
           if (clip) clip.loops = true;
+        }
+        for (const clipId of config?.resentAttackClipsPlayOn ?? []) {
+          const clip = animationSet.attackClips?.[clipId];
+          if (clip?.loops) clip.playsOnWhenResent = true;
         }
         originalVerticesX = new Int32Array(model.verticesX);
         originalVerticesY = new Int32Array(model.verticesY);

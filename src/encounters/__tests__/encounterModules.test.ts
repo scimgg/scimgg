@@ -87,6 +87,7 @@ const BASE_KINDS = [
   'great_olm',
   'bandos',
   'verzik',
+  'doom',
 ] as const;
 const BETA_ENCOUNTERS = [
   { kind: 'sol_heredit', displayName: 'Fortis Colosseum', actorId: 'lobby-npc-2' },
@@ -140,7 +141,17 @@ describe('encounter registration invariants', () => {
     const beta = ENCOUNTER_CORE_MODULES.flatMap((module) =>
       module.descriptor.isWorkInProgress ? [module.kind] : [],
     ).sort();
-    expect(beta).toEqual(['bandos', 'duke', 'great_olm', 'leviathan', 'sol_heredit', 'vardorvis', 'verzik', 'zulrah']);
+    expect(beta).toEqual([
+      'bandos',
+      'doom',
+      'duke',
+      'great_olm',
+      'leviathan',
+      'sol_heredit',
+      'vardorvis',
+      'verzik',
+      'zulrah',
+    ]);
     for (const variant of encounterRegistry.getDescriptor(YAMA_BASE_KIND)?.variants ?? []) {
       expect(variant.isWorkInProgress, variant.encounterKind).toBeUndefined();
     }
@@ -209,6 +220,61 @@ describe('encounter registration invariants', () => {
     expect(SLUG_TO_KIND.get('bandos')).toBe('bandos');
     expect(LOBBY_PORTALS.filter((portal) => portal.encounterKind === 'bandos')).toEqual([]);
     expect(encounterRegistry.getDescriptor('bandos')?.description).not.toMatch(
+      /evidence|incomplete|capture|packet|provisional|bug/i,
+    );
+  });
+
+  it('registers the Doom of Mokhaiotl as an unlisted beta encounter routed at /doom: delve 8 alone', () => {
+    expect(ENCOUNTER_CATALOG.find((entry) => entry.kind === 'doom')).toEqual({
+      kind: 'doom',
+      variantKinds: [],
+      slug: 'doom',
+      registered: true,
+      unlisted: true,
+      replayVersion: 1,
+    });
+    // Unlisted: its route works, but the picker, the search and the lobby do not offer it yet.
+    expect(isEncounterListed('doom')).toBe(false);
+    expect(encounterRegistry.getDescriptor('doom')).toMatchObject({
+      displayName: 'Doom of Mokhaiotl',
+      mapSquare: { x: 55, y: 100 },
+      playerStart: [31, 30],
+      loadsMapLocs: true,
+      isWorkInProgress: true,
+      collision: { mode: 'auto', seed: [31, 30] },
+      victory: { narrative: 'LEVEL 8 COMPLETE' },
+    });
+    expect(encounterRegistry.getDescriptor('doom')?.mapSquareOffsets).toBeUndefined();
+    // "Built by Mango" under the title: the same display name and profile as the Bandos and Great Olm credits.
+    expect(encounterRegistry.getDescriptor('doom')?.credits).toEqual({
+      authors: [{ name: 'Mango', github: 'Mangodrink' }],
+    });
+    // No delve to choose: the fight is delve 8, and a new attempt is the ordinary Restart fight. Its one setup
+    // choice is the acid the floor opens with, delve 8's by default.
+    const controls = encounterControlsForKind('doom');
+    expect(controls?.mechanicsToggles.map((toggle) => toggle.key)).toEqual([
+      'doomStartingAcid',
+      'doomAttacks',
+      'doomLarvae',
+      'doomShieldTrueTile',
+      'infiniteHealth',
+      'infinitePrayer',
+      'infiniteSpecialAttack',
+    ]);
+    expect(controls?.mechanicsToggles.filter((toggle) => toggle.setup).map((toggle) => toggle.key)).toEqual([
+      'doomStartingAcid',
+    ]);
+    expect(controls?.mechanicsToggles[0]?.choices?.map((choice) => choice.value)).toEqual(['none', 'delve8', 'deep']);
+    expect(controls?.defaultMechanicsConfig).toMatchObject({
+      doomAttacks: true,
+      doomLarvae: true,
+      doomStartingAcid: 'delve8',
+      doomShieldTrueTile: true,
+    });
+    expect(controls?.defaultMechanicsConfig).not.toHaveProperty('doomStartDelve');
+    expect(SLUG_TO_KIND.get('doom')).toBe('doom');
+    expect(LOBBY_PORTALS.filter((portal) => portal.encounterKind === 'doom')).toEqual([]);
+    expect(encounterRegistry.getDescriptor('doom')?.description).not.toMatch(
       /evidence|incomplete|capture|packet|provisional|bug/i,
     );
   });
@@ -899,6 +965,7 @@ describe('encounter catalog invariants', () => {
         ['olm', 'great_olm'],
         ['bandos', 'bandos'],
         ['verzik', 'verzik'],
+        ['doom', 'doom'],
       ]),
     );
   });
@@ -1038,6 +1105,7 @@ describe('encounter catalog invariants', () => {
     }
     expect(portrayed.sort()).toEqual([
       'bandos',
+      'doom',
       'duke',
       'great_olm',
       'inferno',

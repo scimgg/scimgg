@@ -691,4 +691,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=32,verzik=3': '14e2ad96',
     'engine=34,verzik=3': '14e2ad96',
   },
+  'doom/delve-8-opening': {
+    'engine=34,doom=1': 'f5f45faa',
+  },
 };

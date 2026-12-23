@@ -160,6 +160,24 @@ export interface NpcActor<State extends object = object> extends ActorBase {
    * remainder. Absent means it completes on `despawnTick` itself.
    */
   despawnTimerLeadTicks?: number;
+  /**
+   * A server bar under the health bar that fills from empty on `startTick` to full on `endTick`: a gradual
+   * head bar such as the Doom of Mokhaiotl's charge (head bar 81). Absent: none.
+   */
+  chargeBar?: { readonly startTick: TickNumber; readonly endTick: TickNumber };
+  /**
+   * The overhead prayer icon over the NPC: a frame of the game's head icon sheet (sprite 440), as its
+   * `headicon` mask sends it. 0 melee, 1 missiles, 2 magic; 6 magic and missiles, 7 melee and missiles,
+   * 8 melee and magic. Absent: none.
+   */
+  headIcon?: number;
+  /**
+   * The name the boss health overlay gives it where the game's overlay shows another than the NPC's own
+   * (the Doom of Mokhaiotl's "Doom of Mokhaiotl (Level 8)" whatever his form). Absent: the NPC's name.
+   */
+  hudName?: string;
+  /** The overlay's bar in the game's shield colour (the Doom's demonic shield). Absent: the usual colour. */
+  hudShieldBar?: true;
   /** Keep the health bar up for the NPC's whole targetable life instead of only after a hit. */
   alwaysShowHealthBar?: boolean;
   /** Optional values for an NPC's health bar when it represents encounter progress. */

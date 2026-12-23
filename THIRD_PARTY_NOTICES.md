@@ -52,8 +52,8 @@ Licensed under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3
   [below](#spellsjson). [`docs/legal/data-provenance.md`](./docs/legal/data-provenance.md) records
   each file's fields and the changes made to them.
 - **`src/data/playerPresets.ts`**: the loadouts that follow the Wiki's Inferno, Fortis Colosseum,
-  Yama, Duke Sucellus, Vardorvis, The Leviathan, Zulrah, Great Olm, General Graardor and Theatre of Blood strategy
-  guides, each citing its page. The Zulrah sets keep the Wiki's Inventory Setups slot for slot, with
+  Yama, Duke Sucellus, Vardorvis, The Leviathan, Zulrah, Great Olm, General Graardor, Theatre of Blood and Doom
+  of Mokhaiotl strategy guides, each citing its page. The Zulrah sets keep the Wiki's Inventory Setups slot for slot, with
   the substitutions listed beside them. The file's other presets are not Wiki-derived: the Inferno
   replicas copy community players' published setups, each cited by screenshot and date, and the
   Colosseum's `Max (Shadow)` and the Leviathan's `Max (Twisted bow / Ascension crossbows)` copy
@@ -78,6 +78,17 @@ Licensed under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3
   Wiki's General Graardor strategy page. Each cites its page. Their hitpoints, levels and bonuses
   are the four infobox rows in `src/data/osrs/monsters.json`
   ([data provenance](./docs/legal/data-provenance.md)).
+- **`src/encounters/doom/constants.ts`**: the Doom of Mokhaiotl's delve 8 hitpoints, attack
+  speed, maximum hits, beam damage, shockwave and Rock Throw projectile counts, trample damage
+  and Demonic Charge, larva and shockwave damage values, transcribed from the Wiki's
+  [Doom of Mokhaiotl](https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl?oldid=15432060)
+  (revision 15432060) and
+  [Doom of Mokhaiotl/Strategies](https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl/Strategies?oldid=15434940)
+  (revision 15434940) pages and its acid blood, earthen shield, volatile earth and demonic larva
+  pages. Each value cites its source key in
+  [`docs/encounters/doom-facts-spec.md`](./docs/encounters/doom-facts-spec.md); the timings measured
+  from recorded runs are not Wiki-derived. The Doom's hitpoints, levels and bonuses are the three
+  infobox rows in `src/data/osrs/monsters.json` ([data provenance](./docs/legal/data-provenance.md)).
 - **The values transcribed from Wiki tables** in `src/data/spellRunes.ts` (rune costs),
   `src/data/itemEffects.ts` (food and potion effects), `src/types/simulation.ts` (the prayer
   table's drain effects and stat boosts, and its conflict groups) and the test fixture

@@ -222,7 +222,7 @@ ${BSD_2_CLAUSE_BODY}`,
       'src/rs/model/textureUv.ts — ModelDefinition.java, which carries no header of its own',
       'src/data/weaponCombatVisuals.generated.ts — projectile ids named from the generated gameval SpotanimID.java (no header)',
       'public/assets/ui/healthbar/default_*.png — not committed; `npm run setup` downloads them from runelite-client/src/main/resources/net/runelite/client/plugins/interfacestyles/2010/healthbar/ at commit ae11244136b396dcbf976b38974a3877bbe62cd6 (scripts/assets/runeliteHealthbars.ts)',
-      'public/assets/ui/healthbar/dark_back_*.png and yellow_front_*.png — recolored from those by the same script',
+      'public/assets/ui/healthbar/dark_back_*.png, yellow_front_*.png, teal_front_*.png and teal_back_*.png — recolored from those by the same script',
       'Everything in the RuneLite file entries below, which RuneLite distributes under this license too',
     ],
     attribution: [

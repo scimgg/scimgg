@@ -39,6 +39,19 @@ export const PRAYER_OVERHEAD_ICON_PATHS: Readonly<Partial<Record<string, string>
   [PrayerType.Redemption]: '/assets/ui/overhead_redemption.png',
 };
 
+/**
+ * NPC overhead prayer icons by their frame of the head icon sheet (cache sprite 440): the three protection
+ * icons and the three two-prayer icons NPCs such as the Doom of Mokhaiotl's larvae wear.
+ */
+export const NPC_HEAD_ICON_PATHS: Readonly<Record<number, string>> = {
+  0: '/assets/ui/overhead_melee.png',
+  1: '/assets/ui/overhead_missiles.png',
+  2: '/assets/ui/overhead_magic.png',
+  6: '/assets/ui/overhead_magic_missiles.png',
+  7: '/assets/ui/overhead_melee_missiles.png',
+  8: '/assets/ui/overhead_melee_magic.png',
+};
+
 type HitsplatOverlayType = HitsplatOverlay['type'];
 
 interface HitsplatEntry {
@@ -1026,6 +1039,33 @@ export class UIOverlayRenderer {
     }
   }
 
+  /** Each NPC's overhead prayer icon (`NpcSnapshot.headIcon`), centred over its health bar's place. */
+  buildNpcHeadIcons(
+    queue: RenderQueue,
+    projection: Projection2D,
+    npcs: NpcSnapshot[],
+    interpFraction = 0,
+    currentTick = 0,
+  ): void {
+    for (const npc of npcs) {
+      if (!npc.alive || npc.headIcon === undefined || npc.hidden) continue;
+      const iconPath = NPC_HEAD_ICON_PATHS[npc.headIcon];
+      if (!iconPath) continue;
+      const anchor = this.npcBarAnchor(npc, projection, interpFraction, currentTick);
+      if (!anchor) continue;
+      const iconSize = UIOverlayRenderer.OSRS_OVERHEAD_ICON_SIZE;
+      if (!queue.overheadIcons) queue.overheadIcons = [];
+      queue.overheadIcons.push({
+        screenX: anchor.x,
+        screenY: anchor.y - iconSize / 2 - 2,
+        iconPath,
+        key: `npc-head-icon-${npc.id}`,
+        width: iconSize,
+        height: iconSize,
+      });
+    }
+  }
+
   buildNpcTimerBars(
     queue: RenderQueue,
     projection: Projection2D,
@@ -1035,6 +1075,21 @@ export class UIOverlayRenderer {
     currentTick = interpolatedTick - interpFraction,
   ): void {
     for (const npc of npcs) {
+      const charge = npc.alive ? npc.chargeBar : undefined;
+      if (charge && charge.endTick > charge.startTick && interpolatedTick >= charge.startTick) {
+        const anchor = this.npcBarAnchor(npc, projection, interpFraction, currentTick);
+        if (anchor) {
+          if (!queue.timerBars) queue.timerBars = [];
+          queue.timerBars.push({
+            screenX: anchor.x,
+            screenY: UIOverlayRenderer.stackedBarY(anchor.y, 1),
+            ratio: Math.min(1, (interpolatedTick - charge.startTick) / (charge.endTick - charge.startTick)),
+            width: anchor.headBar.width,
+            height: UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
+            key: `npc-chargebar-${npc.id}`,
+          });
+        }
+      }
       const ratio = npcDespawnTimerRatio(npc, interpolatedTick);
       if (ratio === null) continue;
       const anchor = this.npcBarAnchor(npc, projection, interpFraction, currentTick);

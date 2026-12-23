@@ -2432,6 +2432,11 @@ export class SimulationEngine {
       spawnNpc: (actor) => this.spawnEncounterNpc(actor),
       despawnNpc: (npcId) => this.despawnEncounterNpc(npcId),
       resetPlayerAttackDelay: (): void => this.resetPlayerAttackDelay(this.player().id, this.worldState.tick),
+      // Only the player's own attack has a delay to adjust: a thrall's launch leaves it alone.
+      adjustPlayerAttackDelay: (mode): void => {
+        if (info.sourceId === this.player().id) this.combatSystem.adjustLastAttackDelay(info.sourceId, info.tick, mode);
+      },
+      pausePlayerAutoAttack: (targetId, resumeTick): void => this.pausePlayerAutoAttack(targetId, resumeTick),
     });
   }
 
@@ -2463,6 +2468,8 @@ export class SimulationEngine {
             spawnNpc: (actor) => this.spawnEncounterNpc(actor),
             despawnNpc: (npcId) => this.despawnEncounterNpc(npcId),
             resetPlayerAttackDelay: (): void => this.resetPlayerAttackDelay(info.sourceId, info.tick),
+            // The launch's hook is the place for this; by the time a hit resolves there is nothing to adjust.
+            adjustPlayerAttackDelay: (): void => undefined,
             pausePlayerAutoAttack: (targetId, resumeTick): void => {
               this.pausePlayerAutoAttack(targetId, resumeTick);
             },

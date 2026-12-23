@@ -2467,5 +2467,143 @@
       "venom": 0,
       "freeze": 0
     }
+  },
+  {
+    "ids": [
+      14707
+    ],
+    "name": "Doom of Mokhaiotl",
+    "size": 5,
+    "levels": {
+      "hitpoints": 525,
+      "attack": 300,
+      "strength": 190,
+      "defence": 90,
+      "magic": 275,
+      "ranged": 110
+    },
+    "offensive": {
+      "attack": 210,
+      "strength": 45,
+      "magic": 125,
+      "magicDamage": 30,
+      "ranged": 120,
+      "rangedStrength": 50
+    },
+    "defensive": {
+      "stab": 300,
+      "slash": 300,
+      "crush": 60,
+      "magic": 160,
+      "ranged": 0,
+      "rangedLight": 160,
+      "rangedStandard": 160,
+      "rangedHeavy": 160,
+      "flatArmour": 0
+    },
+    "attributes": [
+      "demon"
+    ],
+    "attackSpeed": 6,
+    "immunities": {
+      "burn": null,
+      "cannon": true,
+      "thrall": false,
+      "poison": 0,
+      "venom": 100,
+      "freeze": 0
+    }
+  },
+  {
+    "ids": [
+      14708
+    ],
+    "name": "Doom of Mokhaiotl (Shielded)",
+    "size": 5,
+    "levels": {
+      "hitpoints": 525,
+      "attack": 300,
+      "strength": 190,
+      "defence": 90,
+      "magic": 275,
+      "ranged": 110
+    },
+    "offensive": {
+      "attack": 210,
+      "strength": 45,
+      "magic": 125,
+      "magicDamage": 30,
+      "ranged": 120,
+      "rangedStrength": 50
+    },
+    "defensive": {
+      "stab": 300,
+      "slash": 300,
+      "crush": 60,
+      "magic": 160,
+      "ranged": 0,
+      "rangedLight": 160,
+      "rangedStandard": 160,
+      "rangedHeavy": 160,
+      "flatArmour": 0
+    },
+    "attributes": [
+      "demon"
+    ],
+    "attackSpeed": 6,
+    "immunities": {
+      "burn": null,
+      "cannon": true,
+      "thrall": true,
+      "poison": 100,
+      "venom": 100,
+      "freeze": 0
+    }
+  },
+  {
+    "ids": [
+      14709
+    ],
+    "name": "Doom of Mokhaiotl (Burrowed)",
+    "size": 5,
+    "levels": {
+      "hitpoints": 525,
+      "attack": 300,
+      "strength": 190,
+      "defence": 90,
+      "magic": 275,
+      "ranged": 110
+    },
+    "offensive": {
+      "attack": 210,
+      "strength": 45,
+      "magic": 125,
+      "magicDamage": 30,
+      "ranged": 120,
+      "rangedStrength": 50
+    },
+    "defensive": {
+      "stab": 300,
+      "slash": 300,
+      "crush": 60,
+      "magic": 160,
+      "ranged": 0,
+      "rangedLight": 160,
+      "rangedStandard": 160,
+      "rangedHeavy": 160,
+      "flatArmour": 0
+    },
+    "attributes": [
+      "demon"
+    ],
+    "attackSpeed": 6,
+    "immunities": {
+      "burn": null,
+      "cannon": true,
+      "thrall": false,
+      "poison": 0,
+      "venom": 100,
+      "freeze": 100
+    }
   }
 ]

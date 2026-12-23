@@ -1,0 +1,162 @@
+/**
+ * A new attempt at delve 8 is the app's ordinary Restart fight (`SimulationEngine.reset`), and leaving
+ * the encounter and coming back builds a new run. Neither may carry anything of the attempt before:
+ * no hit in flight, no rock in the arena, no larva, acid or charge. And a run replays tick for tick
+ * from its own recording.
+ */
+import { describe, expect, it } from 'vitest';
+import { getArenaConfig } from '../../../core/constants';
+import { isDoomSnapshot } from '../../../core/encounters/snapshot';
+import { ReplayRecorder } from '../../../core/ReplayRecorder';
+import type { SimulationEngine } from '../../../core/SimulationEngine';
+import type { WorldState } from '../../../core/WorldState';
+import { EQUIPMENT_PRESETS } from '../../../data/playerPresets';
+import { diffResumableState } from '../../../replay/resumableState';
+import { createDefaultStats } from '../../../types/playerState';
+import { PrayerType } from '../../../types/simulation';
+import {
+  createSimulationEngineForNewRun,
+  createSimulationEngineFromRunConfig,
+  reconstructReplayPrefix,
+} from '../../simulationEngineFactory';
+import { DOOM_BOSS_ID } from '../constants';
+import type { DoomPublicState, DoomVisuals } from '../snapshot';
+import { doomStartingPools } from '../startingAcid';
+import { createDoomFixtureObjTypeLoader } from '../trace';
+import { restoreArenaAfterEach } from './doomTestKit';
+
+restoreArenaAfterEach();
+
+const loader = createDoomFixtureObjTypeLoader();
+const BUDGET = EQUIPMENT_PRESETS.doom!.budget_scorching_bow!;
+
+/** A new run as the app starts one, on the Budget set. With `runSeed`, the Doom's rolls are pinned too. */
+function newRun(combatSeed = 0x5eed, runSeed?: number): SimulationEngine {
+  const engine = createSimulationEngineForNewRun({
+    encounterConfig: { kind: 'doom', mechanics: {} },
+    objTypeLoader: loader,
+    enableIntro: false,
+    stats: createDefaultStats(),
+    inventory: BUDGET.inventory,
+    equipment: BUDGET.equipment,
+    combatSupplies: BUDGET.supplies!,
+    attackStylePerCategory: {},
+    combatSeed,
+  });
+  if (runSeed === undefined) return engine;
+  const config = engine.getRunConfig();
+  const pinned = createSimulationEngineFromRunConfig(
+    { ...config, encounter: { ...config.encounter!, seeds: { runSeed } } },
+    loader,
+  );
+  if (!pinned) throw new Error('The run could not be built with a pinned seed');
+  return pinned;
+}
+
+function doom(engine: SimulationEngine): DoomPublicState {
+  const snapshot = engine.getEncounterSnapshot();
+  if (!isDoomSnapshot(snapshot)) throw new TypeError('Not a Doom run');
+  return snapshot.state;
+}
+
+const worldOf = (engine: SimulationEngine): WorldState => (engine as unknown as { worldState: WorldState }).worldState;
+
+/** Attacks him and prays for a while, then stops praying and stands still until dead (or `maxTicks`). */
+function playUntilDead(engine: SimulationEngine, recorder?: ReplayRecorder, maxTicks = 600): void {
+  const act = (action: Parameters<SimulationEngine['applyAction']>[0]) => {
+    recorder?.recordAction(action);
+    engine.applyAction(action);
+  };
+  for (let tick = 1; tick <= maxTicks && engine.getState().isAlive; tick++) {
+    const state = doom(engine);
+    if (state.stage === 'fight' && engine.currentTick === (state.bossSpawnTick ?? 0) + 1) {
+      act({ type: 'attackTarget', targetId: DOOM_BOSS_ID });
+      act({ type: 'protectionPrayer', prayer: PrayerType.ProtectMagic });
+    }
+    if (state.bossSpawnTick !== null && engine.currentTick === state.bossSpawnTick + 30) {
+      act({ type: 'protectionPrayer', prayer: null });
+    }
+    const input = engine.getState().playerPosition;
+    engine.advanceTick(input);
+    recorder?.recordFrame(engine.currentTick, input, engine.getState(), engine.getLastTickEvents());
+  }
+}
+
+describe('Restart fight', () => {
+  it('after a death with his next hit in flight and rocks on the floor, opens delve 8 afresh', () => {
+    // Found rather than pinned: the first combat seed whose death leaves a Doom hit due after it.
+    let engine: SimulationEngine | null = null;
+    for (let seed = 1; seed <= 40 && engine === null; seed++) {
+      const candidate = newRun(seed, seed);
+      playUntilDead(candidate);
+      const due = worldOf(candidate).pendingHits.filter(
+        (hit) => hit.sourceId === DOOM_BOSS_ID && hit.impactTick > candidate.currentTick,
+      );
+      if (!candidate.getState().isAlive && due.length > 0) engine = candidate;
+    }
+    expect(engine).not.toBeNull();
+    newRun(0x77, 5);
+    const pristineArena = structuredClone(getArenaConfig());
+    // The app's Restart: the same engine, reset for a new run. (The loadout it re-equips is the app's.)
+    engine!.reset();
+    expect(worldOf(engine!).pendingHits).toEqual([]);
+    expect(engine!.getState().isAlive).toBe(true);
+    expect(engine!.getState().npcs).toEqual([]);
+    expect(doom(engine!)).toMatchObject({ stage: 'arrival', phase: 'normal', demonicCharge: 0, charge: null });
+    // The floor is the new run's own opening acid (policy 23), with nothing of the attempt before on it.
+    const opening = doomStartingPools(
+      'delve8',
+      (engine!.getRunConfig().encounter!.seeds as { runSeed: number }).runSeed,
+    );
+    const keys = (tiles: readonly (readonly number[])[]) => tiles.map(([x, y]) => `${x},${y}`).sort();
+    const snapshot = engine!.getEncounterSnapshot() as unknown as { visuals: DoomVisuals };
+    expect(keys(snapshot.visuals.acid)).toEqual(keys(opening.map((pool) => pool.tile)));
+    expect(snapshot.visuals).toMatchObject({ rocks: [], hole: null });
+    expect(getArenaConfig()).toEqual(pristineArena);
+  });
+});
+
+describe('leaving the encounter and coming back', () => {
+  it('opens a clean run, whatever the last run left behind', () => {
+    const pristine = newRun(0x5eed, 11).getState();
+    const pristineArena = structuredClone(getArenaConfig());
+    const left = newRun(0x5eed, 12);
+    playUntilDead(left);
+    expect(left.getState().isAlive).toBe(false);
+    // Back in through the encounter picker: a new run, built the way the app builds one.
+    const back = newRun(0x5eed, 11);
+    expect(diffResumableState(pristine, back.getState())).toEqual([]);
+    expect(getArenaConfig()).toEqual(pristineArena);
+  });
+});
+
+describe('a recorded run', () => {
+  it('replays tick for tick from its own recording, and a different input changes it', () => {
+    const engine = newRun(0x5eed, 21);
+    const recorder = new ReplayRecorder();
+    recorder.startRun(engine.getRunConfig());
+    recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), []);
+    playUntilDead(engine, recorder, 400);
+    const frames = recorder.getReconstructionFrames();
+    const last = recorder.getFrame(frames.length - 1)!;
+    const rebuilt = reconstructReplayPrefix(recorder.getRunConfig()!, frames, 0, loader)!;
+    for (let index = 1; index < frames.length; index++) {
+      const frame = frames[index]!;
+      for (const action of frame.actions) rebuilt.applyAction(action);
+      rebuilt.advanceTick(frame.input);
+    }
+    expect(rebuilt.currentTick).toBe(last.state.currentTick);
+    expect(diffResumableState(last.state, rebuilt.getState())).toEqual([]);
+    // The same recording without the attack on him: a different fight.
+    const again = reconstructReplayPrefix(recorder.getRunConfig()!, frames, 0, loader)!;
+    for (let index = 1; index < frames.length; index++) {
+      const frame = frames[index]!;
+      for (const action of frame.actions) {
+        if (action.type === 'attackTarget') continue;
+        again.applyAction(action);
+      }
+      again.advanceTick(frame.input);
+    }
+    expect(diffResumableState(last.state, again.getState())).not.toEqual([]);
+  });
+});

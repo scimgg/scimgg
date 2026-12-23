@@ -62,6 +62,15 @@ marked `via: 'thrall'`), which keep their own roll, so a thrall's 0 stays 0. The
 Verzik Vitur opt in. A `damage` resolution that blocks stat drains may also name a
 `defenceDrainBlockedMessage`, sent only when the hit really carried a landed Defence reduction.
 
+`EncounterEngineRules.playerAttackIgnoresDelay` lets an attack on a target start while the player's
+attack delay is still running (the Doom of Mokhaiotl's larvae and volatile earth, which "may be
+attacked on attack cooldown"). The attack launches as any other and adds its own delay, which
+`onPlayerAttackStarted` may change through `adjustPlayerAttackDelay`: `'waive'` adds none, so the
+delay already running runs on, and `'keep-longer'` never shortens it. The rule is read on every tick
+the delay alone holds the attack back, so it must be free of side effects. `pausePlayerAutoAttack`
+is available from `onPlayerAttackStarted` as well as the resolved hook, and from there it holds the
+player's fire on a target from their next attack on.
+
 ## NPC definitions and identity
 
 An `NpcDefinition<State, Config>` pairs static behavior with typed, actor-owned state. Definitions

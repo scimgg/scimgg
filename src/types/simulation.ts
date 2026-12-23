@@ -75,6 +75,10 @@ export interface MechanicsConfig {
   bandosSergeants?: boolean;
   /** General Graardor: the tile he appears on ('spawn' | 'south_east' | 'north_west' | 'mixed'). */
   bandosGraardorAppearance?: string;
+  /** Doom of Mokhaiotl: his attacks. Off, he stands idle. */
+  doomAttacks?: boolean;
+  /** Doom of Mokhaiotl: demonic larvae. Off, none drop. */
+  doomLarvae?: boolean;
   /**
    * Death Charge pays out on two kills per cast instead of one. In OSRS this is the **rite of
    * vile transference**, a permanent account unlock rather than anything carried into the fight,
@@ -137,6 +141,9 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'olmShowFov',
   'bandosBossAttacks',
   'bandosSergeants',
+  'doomAttacks',
+  'doomLarvae',
+  'doomShieldTrueTile',
 ] as const;
 
 export const BOOLEAN_MECHANICS_KEY_SET: ReadonlySet<string> = new Set(BOOLEAN_MECHANICS_KEYS);
@@ -321,6 +328,14 @@ export interface NpcSnapshot {
   hidden?: true;
   /** The despawn timer bar completes this many ticks before `despawnTick`. */
   despawnTimerLeadTicks?: number;
+  /** A bar under the health bar filling from `startTick` to `endTick` (see `NpcActor.chargeBar`). */
+  chargeBar?: { readonly startTick: TickNumber; readonly endTick: TickNumber };
+  /** The overhead prayer icon's frame of sprite 440 (see `NpcActor.headIcon`). */
+  headIcon?: number;
+  /** The boss health overlay's name for it (see `NpcActor.hudName`). */
+  hudName?: string;
+  /** The boss health overlay's bar in the shield colour (see `NpcActor.hudShieldBar`). */
+  hudShieldBar?: true;
   /** Health bar stays up while the NPC is targetable, not only after a hit. */
   alwaysShowHealthBar?: boolean;
   /** Values shown by health bars when they represent encounter progress. */

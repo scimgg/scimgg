@@ -38,6 +38,45 @@ describe('ReplayDeferredPrimaryIndex', () => {
       remainderMs: 0,
     });
   });
+  it('keeps a continuing clip running through its own resends, and starts it again once another clip took the slot', () => {
+    // A looping clip the server sends on every tick: resends leave its phase alone (`PrimarySpec.continues`).
+    const loop: PrimarySpec<string> = {
+      clip: 'loop',
+      priority: 5,
+      duration: Infinity,
+      delay: 0,
+      replaces: false,
+      continues: true,
+    };
+    const cancel: PrimarySpec<string> = { clip: 'cancel', priority: 7, duration: 20, delay: 0, replaces: false };
+    const once: PrimarySpec<string> = { clip: 'once', priority: 5, duration: 100, delay: 0, replaces: false };
+    const resolve = (id: string) => (id === 'loop' ? loop : id === 'cancel' ? cancel : once);
+    const index = new ReplayDeferredPrimaryIndex<string>();
+    for (let tick = 0; tick < 6; tick++) index.append(tick, tick, [{ cycle: tick * 30, clipId: 'loop' }]);
+    index.append(6, 6, [{ cycle: 185, clipId: 'cancel' }]);
+    index.append(7, 7, [{ cycle: 210, clipId: 'loop' }]);
+    const metadata = {};
+    // Five resends in: still counted from the first cue.
+    expect(index.sample(destination(170, 5), metadata, resolve).primary).toMatchObject({
+      clip: 'loop',
+      elapsedTicks: 170,
+    });
+    expect(index.sample(destination(190, 6), metadata, resolve).primary).toMatchObject({
+      clip: 'cancel',
+      elapsedTicks: 5,
+    });
+    // The cancel clip has ended by cycle 205: the next cue starts the loop afresh.
+    expect(index.sample(destination(215, 7), metadata, resolve).primary).toMatchObject({
+      clip: 'loop',
+      elapsedTicks: 5,
+    });
+    // A clip that does not continue starts over on each cue.
+    const plain = new ReplayDeferredPrimaryIndex<string>();
+    plain.append(0, 0, [{ cycle: 0, clipId: 'once' }]);
+    plain.append(1, 1, [{ cycle: 30, clipId: 'once' }]);
+    expect(plain.sample(destination(40, 1), {}, resolve).primary).toMatchObject({ clip: 'once', elapsedTicks: 10 });
+  });
+
   it('arbitrates in due order without allowing future source frames to reject an earlier delayed cue', () => {
     const index = new ReplayDeferredPrimaryIndex<string>();
     index.append(0, 0, [{ cycle: 60, clipId: 'low' }]);

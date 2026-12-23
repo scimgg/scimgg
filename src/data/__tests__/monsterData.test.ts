@@ -53,6 +53,14 @@ const WITHOUT_MONSTER_DATA: Readonly<Record<number, string>> = {
   12829: 'Volatility gib (unnamed Colosseum NPC)',
   12830: 'Volatility gib (unnamed Colosseum NPC)',
   12831: 'Volatility gib (unnamed Colosseum NPC)',
+  14710: 'Demonic larva (Doom of Mokhaiotl): an Infobox NPC on the Wiki, with no combat stats',
+  14711: 'Demonic range larva (Doom of Mokhaiotl): an Infobox NPC, no combat stats',
+  14712: 'Demonic magic larva (Doom of Mokhaiotl): an Infobox NPC, no combat stats',
+  14713: 'Demonic melee larva (Doom of Mokhaiotl): an Infobox NPC, no combat stats',
+  14714: 'Volatile earth (Doom of Mokhaiotl): an Infobox NPC, no combat stats',
+  14715: 'Earthen shield (Doom of Mokhaiotl): the protective area, untargetable',
+  14788: 'Giant demonic range larva (Doom of Mokhaiotl): an Infobox NPC, no combat stats',
+  14789: 'Giant demonic magic larva (Doom of Mokhaiotl): an Infobox NPC, no combat stats',
 };
 
 /**

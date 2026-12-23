@@ -56,6 +56,16 @@ The General Graardor, Sergeant Strongstack, Sergeant Steelwill and Sergeant Grim
 Wiki pages, in the sync script's field layout, and not through the Bucket API. The next run of
 `sync-osrs-data.ts` regenerates them; a difference then is a transcription error or a Wiki edit.
 
+The three Doom of Mokhaiotl entries in `monsters.json` (its plain, shielded and burrowed forms, ids
+14707 to 14709) were transcribed by hand on 2026-12-15 from the delve 1 version of the monster
+infobox on the Wiki's Doom of Mokhaiotl page (revision 15432060), in the sync script's field
+layout, and not through the Bucket API: hitpoints 525, levels, bonuses, attack speed and the demon
+attribute. Delve 8's hitpoints (675), maximum hit and attack speed are the encounter's
+(`src/encounters/doom/constants.ts`); the infobox gives the same levels and bonuses for every delve. The
+larvae, volatile earth and earthen shield have no monster infobox on the Wiki and no entry. The
+next run of `sync-osrs-data.ts` regenerates the three rows; a difference then is a transcription
+error or a Wiki edit.
+
 The table lists the fields each file keeps after the transformations below, not every field the
 bucket offers. A field the sync script reads and then discards is not redistributed.
 

@@ -154,6 +154,13 @@ export interface EncounterEngineRules {
    */
   playerAttackAlwaysAccurate?(attack: EncounterPlayerAttackRef, ctx: EncounterEngineContext): boolean;
   validateAttack?(attackKind: AttackKind, targetId: ActorId, ctx: EncounterEngineContext): boolean | null;
+  /**
+   * Whether the player's attack on `targetId` may start while their attack delay is still running: a target that
+   * "may be attacked on attack cooldown". The attack then launches as any other, and adds its own delay from its
+   * tick, which `onPlayerAttackStarted` may adjust (`adjustPlayerAttackDelay`). Read each tick the player would
+   * attack but for the delay, so it must be side-effect free.
+   */
+  playerAttackIgnoresDelay?(targetId: ActorId, ctx: EncounterEngineContext): boolean;
   incomingDamageMultiplier?: EncounterDynamic<number>;
   outgoingDamageMultiplier?: EncounterDynamic<number>;
   /**
@@ -560,12 +567,23 @@ export interface EncounterPlayerAttackContext {
    * an attack, and it does not affect the target-specific pause of {@link EncounterPlayerAttackResolvedContext}.
    */
   readonly resetPlayerAttackDelay: () => void;
-}
-
-export interface EncounterPlayerAttackResolvedContext extends EncounterPlayerAttackContext {
-  /** Request an engine-owned target-specific pause through an absolute resume tick. */
+  /**
+   * Changes what the player's own attack this hook is running for did to their attack delay. Only meaningful from
+   * `onPlayerAttackStarted`, on the tick of that attack; otherwise it does nothing.
+   * - `'waive'`: the attack adds no delay. The next attack comes when it would have had this one not been made
+   *   (the delay still running from an earlier attack runs on), and no sooner than next tick.
+   * - `'keep-longer'`: the attack never shortens the delay. The later of that and this attack's own delay stands.
+   */
+  readonly adjustPlayerAttackDelay: (mode: 'waive' | 'keep-longer') => void;
+  /**
+   * Request an engine-owned target-specific pause through an absolute resume tick: until then the player's
+   * auto-attack holds its fire on that target (its interaction is kept). Called from `onPlayerAttackStarted` it
+   * applies from the player's next attack on.
+   */
   readonly pausePlayerAutoAttack: (targetId: ActorId, resumeTick: number) => void;
 }
+
+export type EncounterPlayerAttackResolvedContext = EncounterPlayerAttackContext;
 
 /** A player attack as `playerDamageRoll` and `playerAttackAlwaysAccurate` see it: its style and target. */
 export interface EncounterPlayerAttackRef {
@@ -660,11 +678,12 @@ export interface EnvironmentalDamage {
   applyPoison?: number;
   /**
    * The splat a damaging hit shows instead of the red one (Duke's bile pools show a poison splat,
-   * Vardorvis' bleed its bleed splat). Presentation only: the hit is still a direct hit, not a poison
-   * pulse, so Redemption and the encounter's `onPlayerDamageTaken` treat it like any other. A zero
-   * still shows a block. The hit sound follows the splat's type (a bleed splat is silent).
+   * Vardorvis' bleed its bleed splat, the Doom's acid blood a venom splat). Presentation only: the hit is
+   * still a direct hit, not a poison pulse, so Redemption and the encounter's `onPlayerDamageTaken` treat it
+   * like any other. A zero still shows a block. The hit sound follows the splat's type (a bleed splat is
+   * silent).
    */
-  hitsplatType?: 'poison' | 'bleed';
+  hitsplatType?: 'poison' | 'venom' | 'bleed';
   /**
    * The hit switches protection prayers off and refuses them until this many ticks after it lands
    * ("You've been injured and can't use protection prayers!"). Captures of other bosses show the

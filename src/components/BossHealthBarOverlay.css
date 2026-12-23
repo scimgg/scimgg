@@ -145,6 +145,11 @@
   transition: width 0.3s cubic-bezier(0.25, 1, 0.5, 1);
 }
 
+/* The game's overlay bar while a boss's shield is up (the Doom of Mokhaiotl's demonic shield). */
+.boss-hp__fill.boss-hp__fill--shield {
+  background-color: #1fc99c;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .boss-hp__fill {
     transition: none;

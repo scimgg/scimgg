@@ -17,7 +17,7 @@ import { CLICK_SPRITE_URLS } from '../hooks/useClickAnimation';
 import { OSM_TAB_SLOTS } from '../layout/osmClientLayout';
 import { HITSPLAT_SPRITE_BY_TYPE } from '../render/components/hitsplatSprites';
 import { CACHE_HEAD_BAR_SPRITE_URLS, HEAD_BAR_SPRITE_WIDTHS } from '../render/overlay/headBar';
-import { PRAYER_OVERHEAD_ICON_PATHS } from '../render/overlay/UIOverlayRenderer';
+import { NPC_HEAD_ICON_PATHS, PRAYER_OVERHEAD_ICON_PATHS } from '../render/overlay/UIOverlayRenderer';
 import { collectPackAssetPaths, PRAYER, packSprite } from '../resourcePack';
 import { WEAPON_CATEGORIES } from '../types/attackStyles';
 import type { Inventory } from '../types/inventory';
@@ -92,7 +92,7 @@ export function collectLocalAssetPaths(): string[] {
   }
 
   // The player's overhead, which first appears when a protection prayer (or Redemption) goes up.
-  for (const icon of Object.values(PRAYER_OVERHEAD_ICON_PATHS)) {
+  for (const icon of new Set([...Object.values(PRAYER_OVERHEAD_ICON_PATHS), ...Object.values(NPC_HEAD_ICON_PATHS)])) {
     if (icon) paths.push(icon);
   }
 

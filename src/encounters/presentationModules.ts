@@ -14,6 +14,7 @@
  *
  */
 import type { ComponentType } from 'react';
+import { doomAudioRules } from '../audio/doomAudioRules';
 import { dukeAudioRules } from '../audio/dukeAudio';
 import type { SoundRules } from '../audio/EventAudioPlayer';
 import { leviathanAudioRules } from '../audio/leviathanAudioRules';
@@ -29,6 +30,7 @@ import type { EmittableGameEvent } from '../core/events/TickEvents';
 import type { InterfaceClearArea } from '../layout/interfaceClearArea';
 import { GRAARDOR_NPC_ID, GRAARDOR_SEQS } from '../npcs/bandos/constants';
 import { SOL_NPC_ID } from '../npcs/colosseum/constants';
+import { DOOM_NPC_ID } from '../npcs/doom/actors';
 import { DUKE_NPC_ID } from '../npcs/duke/duke';
 import { ZUK_NPC_ID, ZUK_SEQS } from '../npcs/inferno/constants';
 import { LEVIATHAN_NPC_ID } from '../npcs/leviathan/leviathan';
@@ -43,6 +45,7 @@ import {
   OSRS_VIEWPORT_MAGIC,
   zoomToLensStrength,
 } from '../render/projections/Projection3D';
+import { createDoomSceneBuilder } from '../render/scene/doomSceneBuilder';
 import { createDukeSceneBuilder, DUKE_ASLEEP_MENU_TYPE } from '../render/scene/dukeSceneBuilder';
 import { createLeviathanSceneBuilder } from '../render/scene/leviathanSceneBuilder';
 import { createLobbySceneBuilder } from '../render/scene/lobbySceneBuilder';
@@ -57,8 +60,10 @@ import type { NpcType } from '../rs/config/npctype/NpcType';
 import { YAMA_NPC_ID } from '../rs/model/NpcModelLoader';
 import type { SceneNpcHighlight } from '../types/npcHighlight';
 import type { Coordinate, MechanicsConfig } from '../types/simulation';
-import { BANDOS_KIND, DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from './catalog';
+import { BANDOS_KIND, DOOM_KIND, DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from './catalog';
 import { FIRST_COLOSSEUM_WAVE, LAST_COLOSSEUM_WAVE } from './colosseum/waves/waveTable';
+import { DOOM_SEQS } from './doom/constants';
+import { doomNpcHighlights } from './doom/trueTiles';
 import { DUKE_SEQS } from './duke/constants';
 import { FIRST_INFERNO_WAVE, INFERNO_PRACTICE_START_TILE, WAVE_67_JAD_TILE, ZUK_WAVE } from './inferno/constants';
 import { INFERNO_START_WAVE_KEY } from './inferno/controls';
@@ -457,6 +462,34 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
         framing: { yaw: -25, pitch: -8, focusHeight: 0.8, span: 0.45 },
       },
     },
+  },
+  {
+    // The common scene plus the earthen shield's glow on the player: the arena, the Doom's three forms, the
+    // larvae, the volatile earth and the earthen shield come from the render config
+    // (`encounters/renderConfigs.ts`); acid, rocks and the burrow hole are scene objects drawn from the
+    // snapshot (`encounters/doom/sceneObjects.ts`). The attack clips carry their own frame sounds; the
+    // server's own sounds are `doomAudioRules`.
+    kind: DOOM_KIND,
+    audioRules: doomAudioRules,
+    sceneBuilder: createDoomSceneBuilder,
+    // Facing north from the arrival tile toward where he surfaces. Simulator policy.
+    defaultCamera: { yaw: 0, pitch: -50, zoom: 200 },
+    presentation: {
+      title: 'Doom of Mokhaiotl',
+      tagline: 'Varlamore · Ruins of Mokhaiotl',
+      setupContext: 'Delve 8',
+      entryName: 'Delve 8 practice',
+      blurb: 'Delve 8 from its first tick, with a full loadout, on the acid delves 6 and 7 leave.',
+      wikiUrl: 'https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl/Strategies',
+      portrait: {
+        npcTypeId: DOOM_NPC_ID,
+        idleSeqId: DOOM_SEQS.idle,
+        // A five-tile boss: the head and the claws either side of it, turned a little off the camera.
+        framing: { yaw: -25, pitch: -10, focusHeight: 0.6, span: 0.7 },
+      },
+    },
+    // The Shield true tile option.
+    npcHighlights: doomNpcHighlights,
   },
   {
     // The common scene: the cues are `encounter_visual`, and the render config (`encounters/renderConfigs.ts`)
