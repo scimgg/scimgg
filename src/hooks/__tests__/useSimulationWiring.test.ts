@@ -101,6 +101,10 @@ function createParams(overrides: Partial<WiringParams> = {}): WiringParams {
   };
 }
 
+/** The live input as the side panel and the orbs resolve it over the published state. */
+const shownInput = ({ inputPresentation, simulationState }: ReturnType<typeof useSimulationWiring>) =>
+  inputPresentation.resolve(simulationState);
+
 afterEach(() => {
   cleanup();
   prayerFlickTimeline.reset();
@@ -1642,14 +1646,14 @@ describe('useSimulationWiring focus suspension', () => {
       result.current.handleBoostPrayerChange(PrayerType.BurstOfStrength);
     });
     // Before the tick answers, the client's own bits light both clicks.
-    expect(result.current.prayerPresentation.visualOverrides).toEqual({
+    expect(shownInput(result.current).prayers.visualOverrides).toEqual({
       [PrayerType.ThickSkin]: true,
       [PrayerType.BurstOfStrength]: true,
     });
     advanceFrame(600);
     expect(engine.boostPrayers).toEqual([PrayerType.ThickSkin, PrayerType.BurstOfStrength]);
-    expect(result.current.prayerPresentation.boost).toEqual([PrayerType.ThickSkin, PrayerType.BurstOfStrength]);
-    expect(result.current.prayerPresentation.visualOverrides).toEqual({});
+    expect(shownInput(result.current).prayers.boost).toEqual([PrayerType.ThickSkin, PrayerType.BurstOfStrength]);
+    expect(shownInput(result.current).prayers.visualOverrides).toEqual({});
     expect(result.current.replay.exportReplayData().frames[1]?.actions).toEqual([
       { type: 'offensivePrayer', prayer: PrayerType.ThickSkin },
       { type: 'offensivePrayer', prayer: PrayerType.BurstOfStrength },
@@ -1657,10 +1661,10 @@ describe('useSimulationWiring focus suspension', () => {
 
     act(() => result.current.handleBoostPrayerChange(PrayerType.Chivalry));
     // Only the clicked prayer's bit flips: what it will turn off stays lit until the tick.
-    expect(result.current.prayerPresentation.visualOverrides).toEqual({ [PrayerType.Chivalry]: true });
-    expect(result.current.prayerPresentation.boost).toEqual([PrayerType.ThickSkin, PrayerType.BurstOfStrength]);
+    expect(shownInput(result.current).prayers.visualOverrides).toEqual({ [PrayerType.Chivalry]: true });
+    expect(shownInput(result.current).prayers.boost).toEqual([PrayerType.ThickSkin, PrayerType.BurstOfStrength]);
     advanceFrame(1200);
-    expect(result.current.prayerPresentation.boost).toEqual([PrayerType.Chivalry]);
+    expect(shownInput(result.current).prayers.boost).toEqual([PrayerType.Chivalry]);
   });
 
   it('predicts the whole boost set under Instant Prayer, conflicts included', () => {
@@ -1670,11 +1674,11 @@ describe('useSimulationWiring focus suspension', () => {
       result.current.handleBoostPrayerChange(PrayerType.ThickSkin);
       result.current.handleBoostPrayerChange(PrayerType.ClarityOfThought);
     });
-    expect(result.current.prayerPresentation.boost).toEqual([PrayerType.ThickSkin, PrayerType.ClarityOfThought]);
+    expect(shownInput(result.current).prayers.boost).toEqual([PrayerType.ThickSkin, PrayerType.ClarityOfThought]);
 
     act(() => result.current.handleBoostPrayerChange(PrayerType.MysticWill));
-    expect(result.current.prayerPresentation.boost).toEqual([PrayerType.ThickSkin, PrayerType.MysticWill]);
-    expect(result.current.prayerPresentation.visualOverrides).toEqual({});
+    expect(shownInput(result.current).prayers.boost).toEqual([PrayerType.ThickSkin, PrayerType.MysticWill]);
+    expect(shownInput(result.current).prayers.visualOverrides).toEqual({});
   });
 
   function renderWithYama() {
@@ -5454,12 +5458,12 @@ describe('useSimulationWiring', () => {
       result.current.handleSpecialAttackToggle();
     });
     expect(
-      result.current.inputPresentation.specialAttackActive ?? result.current.simulationState.pendingSpecialAttackActive,
+      shownInput(result.current).specialAttackActive ?? result.current.simulationState.pendingSpecialAttackActive,
     ).toBe(true);
 
     act(() => result.current.handleEquipFromInventory(1));
     expect(
-      result.current.inputPresentation.specialAttackActive ?? result.current.simulationState.pendingSpecialAttackActive,
+      shownInput(result.current).specialAttackActive ?? result.current.simulationState.pendingSpecialAttackActive,
     ).toBe(false);
     params.audioEngine.dispose();
   });
@@ -5531,18 +5535,19 @@ describe('useSimulationWiring', () => {
       advanceFrame(600);
       expect(engine.currentTick).toBe(1);
       const shown = () =>
-        result.current.inputPresentation.specialAttackActive ??
-        result.current.simulationState.pendingSpecialAttackActive;
-      return { result, rerender, engine, shown, renders: () => renders, setConfig };
+        shownInput(result.current).specialAttackActive ?? result.current.simulationState.pendingSpecialAttackActive;
+      const notifications = () => result.current.inputPresentation.getRevision();
+      return { result, rerender, engine, shown, renders: () => renders, notifications, setConfig };
     }
 
     it.each([
       0, 100,
     ])('an equip click does not re-render, and still lands on the tick, with %i ms lag', (inputLagMs) => {
-      const { result, engine, renders } = mount(inputLagMs);
+      const { result, engine, renders, notifications } = mount(inputLagMs);
       const queue = vi.spyOn(engine, 'queueEquipFromInventory');
-      const { inputPresentation } = result.current;
+      const { subscribe } = result.current.inputPresentation;
       const before = renders();
+      const notified = notifications();
       nowMs = 700;
       act(() => {
         result.current.handleEquipFromInventory(0);
@@ -5557,12 +5562,15 @@ describe('useSimulationWiring', () => {
       // Nothing is published for the click, so no state is built for it.
       expect(getState).not.toHaveBeenCalled();
       expect(renders()).toBe(before);
+      expect(notifications()).toBe(notified);
 
       advanceFrame(1200);
       expect(queue).toHaveBeenCalledTimes(2);
       // The second click, sent for the same item, finds it already worn.
       expect(result.current.simulationState.playerEquipment.weapon).toBe(OTHER_GODSWORD);
-      expect(result.current.inputPresentation).toBe(inputPresentation);
+      expect(result.current.inputPresentation.subscribe).toBe(subscribe);
+      expect(shownInput(result.current).specialAttackActive).toBeUndefined();
+      expect(notifications()).toBe(notified);
       expect(result.current.replay.exportReplayData().frames[2]?.actions.map((action) => action.type)).toEqual([
         'equipFromInventory',
         'equipFromInventory',
@@ -5607,16 +5615,19 @@ describe('useSimulationWiring', () => {
     });
 
     it.each([0, 100])('a weapon swap turns a pending special off at the click with %i ms lag', (inputLagMs) => {
-      const { result, rerender, engine, shown, renders } = mount(inputLagMs);
+      const { result, rerender, engine, shown, renders, notifications } = mount(inputLagMs);
       nowMs = 700;
       act(() => result.current.handleSpecialAttackToggle());
       expect(shown()).toBe(true);
 
       const before = renders();
+      const notified = notifications();
       act(() => {
         result.current.handleEquipFromInventory(0);
       });
-      expect(renders()).toBeGreaterThan(before);
+      // Shown by the subscribers alone.
+      expect(notifications()).toBe(notified + 1);
+      expect(renders()).toBe(before);
       expect(shown()).toBe(false);
       rerender();
       expect(shown()).toBe(false);
@@ -5662,7 +5673,7 @@ describe('useSimulationWiring', () => {
       expect(shown()).toBe(true);
       act(() => result.current.training.setLearnerInput('blocked'));
       expect(shown()).toBe(false);
-      expect(result.current.inputPresentation.specialAttackActive).toBeUndefined();
+      expect(shownInput(result.current).specialAttackActive).toBeUndefined();
     });
   });
 

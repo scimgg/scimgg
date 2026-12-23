@@ -2879,6 +2879,72 @@ describe('NpcInstanceManager depth-enabled transparent ordering', () => {
     });
   });
 
+  it.each([
+    false,
+    true,
+  ])('gives a mesh a revision no other contents have had for every pose and sort (alphaAnimated=%s)', async (alphaAnimated) => {
+    const { manager, type } = await synthetic();
+    const seen = new Map<Float32Array, Map<number, number[]>>();
+    /** Every array a command shows under a revision must hold what it held when first seen under it. */
+    const check = (...instances: ReturnType<typeof spawn>[]) => {
+      for (const { instanceMeshCommands } of instances) {
+        for (const command of instanceMeshCommands) {
+          const revision = command.contentsRevision;
+          if (revision === undefined) expect.fail(`No revision on ${command.meshId}`);
+          const { positions, normals, perVertexHslColors, perVertexAlphas, perVertexFaceBias } = command;
+          for (const array of [positions, normals, perVertexHslColors, perVertexAlphas, perVertexFaceBias]) {
+            if (!array) continue;
+            const revisions = seen.get(array) ?? new Map<number, number[]>();
+            seen.set(array, revisions);
+            const known = revisions.get(revision);
+            if (known) expect(Array.from(array)).toEqual(known);
+            else revisions.set(revision, Array.from(array));
+          }
+        }
+      }
+    };
+    const revisions = (instance: ReturnType<typeof spawn>) =>
+      instance.instanceMeshCommands.map((command) => command.contentsRevision);
+    const pose = (instance: ReturnType<typeof spawn>, shift: number) => {
+      const model = type.modelData!.mergedModel!;
+      model.verticesX = model.verticesX.map((x) => x + shift);
+      model.faceAlphas![1] += shift;
+      manager['applyUpdatedMeshToInstance'](instance, type, manager['buildAnimatedMesh'](type.modelData!, true, null)!);
+    };
+
+    const a = spawn(manager, 999, 'a');
+    const b = spawn(manager, 999, 'b');
+    a.alphaAnimated = b.alphaAnimated = alphaAnimated;
+    manager['instanceRegistry'].set('a', a);
+    manager['instanceRegistry'].set('b', b);
+    // Unposed, both show the type's own arrays, which nothing writes to.
+    expect(revisions(a)).toEqual(revisions(b));
+    check(a, b);
+    pose(a, 1);
+    expect(revisions(a)).not.toEqual(revisions(b));
+    check(a, b);
+
+    manager.setSorterProjection(camera);
+    manager.updateTransparentSort();
+    const [opaque, transparent] = revisions(a);
+    check(a, b);
+    // The other half of the mesh is left alone by a sort, and both by one with nothing to do.
+    a.transparentSortDirty = true;
+    manager.updateTransparentSort();
+    expect(revisions(a)[0]).toBe(opaque);
+    expect(revisions(a)[1]).not.toBe(transparent);
+    const sorted = revisions(a);
+    manager.updateTransparentSort();
+    expect(revisions(a)).toEqual(sorted);
+
+    for (let shift = 2; shift < 6; shift++) {
+      pose(shift % 2 ? a : b, shift);
+      check(a, b);
+      manager.updateTransparentSort();
+      check(a, b);
+    }
+  });
+
   const cachePath = findProjectCacheZip('pinned') ?? '';
 
   describe.skipIf(skipWithoutRealCache('pinned'))('real-cache posed geometry', () => {

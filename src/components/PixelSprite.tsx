@@ -1,6 +1,7 @@
 import type { CanvasHTMLAttributes, CSSProperties } from 'react';
 import {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -37,6 +38,28 @@ export type PixelSpriteProps = Omit<CanvasHTMLAttributes<HTMLCanvasElement>, 'wi
   sourceRect?: SpriteSourceRect;
 };
 
+function sameFields(a: object, b: object, sameValue: (key: string, a: unknown, b: unknown) => boolean): boolean {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every(
+    (key) => Object.hasOwn(b, key) && sameValue(key, a[key as keyof typeof a], b[key as keyof typeof b]),
+  );
+}
+
+/**
+ * Call sites write `style` inline, so it is compared by its contents: the orbs, tab icons and infoboxes
+ * would otherwise all render again on every game tick to show the same sprite.
+ */
+function sameProps(previous: PixelSpriteProps, next: PixelSpriteProps): boolean {
+  return sameFields(
+    previous,
+    next,
+    (key, a, b) =>
+      Object.is(a, b) ||
+      (key === 'style' && a instanceof Object && b instanceof Object && sameFields(a, b, (_, x, y) => Object.is(x, y))),
+  );
+}
+
 /**
  * Pixel-art sprite that paints at the display's real pixel grid.
  *
@@ -56,112 +79,125 @@ export type PixelSpriteProps = Omit<CanvasHTMLAttributes<HTMLCanvasElement>, 'wi
  * The CSS box is pinned to the layout size the ORIGINAL sprite would have occupied, so swapping
  * in a device-resolution bitmap can never change layout.
  */
-export const PixelSprite = forwardRef<HTMLCanvasElement, PixelSpriteProps>(
-  ({ src, alt = '', flipX = false, style, scale, width, height, sourceRect, ...props }, ref) => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    useImperativeHandle(ref, () => canvasRef.current as HTMLCanvasElement);
+export const PixelSprite = memo(
+  forwardRef<HTMLCanvasElement, PixelSpriteProps>(
+    ({ src, alt = '', flipX = false, style, scale, width, height, sourceRect, ...props }, ref) => {
+      const canvasRef = useRef<HTMLCanvasElement>(null);
+      useImperativeHandle(ref, () => canvasRef.current as HTMLCanvasElement);
 
-    // The APPLIED panel zoom, not the global UI scale: a pinned panel covers a snapped
-    // frame-space box, and a sprite rasterized at the raw scale is resampled by the difference.
-    const contextScale = usePanelContentScaleOrNull() ?? 1;
-    const uiScale = scale ?? contextScale;
-    // Exact density: resampling an icon is a single draw, so there is no reason to cap it the
-    // way a full-screen backing buffer must be.
-    const dpr = useDevicePixelRatio(Number.POSITIVE_INFINITY);
+      // The APPLIED panel zoom, not the global UI scale: a pinned panel covers a snapped
+      // frame-space box, and a sprite rasterized at the raw scale is resampled by the difference.
+      const contextScale = usePanelContentScaleOrNull() ?? 1;
+      const uiScale = scale ?? contextScale;
+      // Exact density: resampling an icon is a single draw, so there is no reason to cap it the
+      // way a full-screen backing buffer must be.
+      const dpr = useDevicePixelRatio(Number.POSITIVE_INFINITY);
 
-    const image = useSyncExternalStore(
-      subscribe,
-      () => getSprite(src),
-      () => undefined,
-    );
+      const image = useSyncExternalStore(
+        subscribe,
+        () => getSprite(src),
+        () => undefined,
+      );
 
-    useEffect(() => {
-      if (image === undefined) void loadSprite(src);
-    }, [image, src]);
+      useEffect(() => {
+        if (image === undefined) void loadSprite(src);
+      }, [image, src]);
 
-    const styleWidth = typeof style?.width === 'number' ? style.width : width;
-    const styleHeight = typeof style?.height === 'number' ? style.height : height;
-    const styleMaxWidth = typeof style?.maxWidth === 'number' ? style.maxWidth : undefined;
-    const styleMaxHeight = typeof style?.maxHeight === 'number' ? style.maxHeight : undefined;
+      const styleWidth = typeof style?.width === 'number' ? style.width : width;
+      const styleHeight = typeof style?.height === 'number' ? style.height : height;
+      const styleMaxWidth = typeof style?.maxWidth === 'number' ? style.maxWidth : undefined;
+      const styleMaxHeight = typeof style?.maxHeight === 'number' ? style.maxHeight : undefined;
 
-    const box = image
-      ? fitLayoutSize(sourceRect?.width ?? image.naturalWidth, sourceRect?.height ?? image.naturalHeight, {
-          width: styleWidth,
-          height: styleHeight,
-          maxWidth: styleMaxWidth,
-          maxHeight: styleMaxHeight,
-        })
-      : null;
+      const box = image
+        ? fitLayoutSize(sourceRect?.width ?? image.naturalWidth, sourceRect?.height ?? image.naturalHeight, {
+            width: styleWidth,
+            height: styleHeight,
+            maxWidth: styleMaxWidth,
+            maxHeight: styleMaxHeight,
+          })
+        : null;
 
-    const deviceW = box ? Math.max(1, Math.round(box.width * uiScale * dpr)) : 0;
-    const deviceH = box ? Math.max(1, Math.round(box.height * uiScale * dpr)) : 0;
+      const deviceW = box ? Math.max(1, Math.round(box.width * uiScale * dpr)) : 0;
+      const deviceH = box ? Math.max(1, Math.round(box.height * uiScale * dpr)) : 0;
 
-    const paint = useCallback(() => {
-      const canvas = canvasRef.current;
-      if (!canvas || !image || deviceW <= 0 || deviceH <= 0) return;
-      if (canvas.width !== deviceW) canvas.width = deviceW;
-      if (canvas.height !== deviceH) canvas.height = deviceH;
+      const paint = useCallback(() => {
+        const canvas = canvasRef.current;
+        if (!canvas || !image || deviceW <= 0 || deviceH <= 0) return;
+        if (canvas.width !== deviceW) canvas.width = deviceW;
+        if (canvas.height !== deviceH) canvas.height = deviceH;
 
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.clearRect(0, 0, deviceW, deviceH);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.clearRect(0, 0, deviceW, deviceH);
 
-      ctx.imageSmoothingEnabled = false;
-      if (flipX) {
-        ctx.save();
-        ctx.setTransform(-1, 0, 0, 1, deviceW, 0);
-      }
-      if (!sourceRect) {
-        ctx.drawImage(getResampled(src, image, deviceW, deviceH), 0, 0);
-      } else {
-        const region = getResampledRegion(src, image, {
-          sourceRect,
-          target: { width: deviceW, height: deviceH },
-        });
-        if (region) ctx.drawImage(region, 0, 0);
-        else
-          ctx.drawImage(image, sourceRect.x, sourceRect.y, sourceRect.width, sourceRect.height, 0, 0, deviceW, deviceH);
-      }
-      if (flipX) ctx.restore();
-    }, [image, src, deviceW, deviceH, sourceRect, flipX]);
+        ctx.imageSmoothingEnabled = false;
+        if (flipX) {
+          ctx.save();
+          ctx.setTransform(-1, 0, 0, 1, deviceW, 0);
+        }
+        if (!sourceRect) {
+          ctx.drawImage(getResampled(src, image, deviceW, deviceH), 0, 0);
+        } else {
+          const region = getResampledRegion(src, image, {
+            sourceRect,
+            target: { width: deviceW, height: deviceH },
+          });
+          if (region) ctx.drawImage(region, 0, 0);
+          else
+            ctx.drawImage(
+              image,
+              sourceRect.x,
+              sourceRect.y,
+              sourceRect.width,
+              sourceRect.height,
+              0,
+              0,
+              deviceW,
+              deviceH,
+            );
+        }
+        if (flipX) ctx.restore();
+      }, [image, src, deviceW, deviceH, sourceRect, flipX]);
 
-    // Layout effect, so the bitmap is on the canvas in the same frame the element appears —
-    // there is no intermediate state where the sprite is missing or the wrong size.
-    useLayoutEffect(paint, [paint]);
+      // Layout effect, so the bitmap is on the canvas in the same frame the element appears —
+      // there is no intermediate state where the sprite is missing or the wrong size.
+      useLayoutEffect(paint, [paint]);
 
-    // A 2D context can be lost under GPU pressure or a driver reset, which empties the canvas.
-    // Nothing else brings the sprite back: the paint effect's inputs (src, image, device box) are
-    // all unchanged by a context loss, so without this the sprite stays blank for the rest of the
-    // session. Never `preventDefault()` the loss event — that is what opts OUT of restoration.
-    useEffect(() => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const onRestored = () => paint();
-      canvas.addEventListener('contextrestored', onRestored);
-      return () => canvas.removeEventListener('contextrestored', onRestored);
-    }, [paint]);
+      // A 2D context can be lost under GPU pressure or a driver reset, which empties the canvas.
+      // Nothing else brings the sprite back: the paint effect's inputs (src, image, device box) are
+      // all unchanged by a context loss, so without this the sprite stays blank for the rest of the
+      // session. Never `preventDefault()` the loss event — that is what opts OUT of restoration.
+      useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const onRestored = () => paint();
+        canvas.addEventListener('contextrestored', onRestored);
+        return () => canvas.removeEventListener('contextrestored', onRestored);
+      }, [paint]);
 
-    // A sprite that failed to load keeps its slot but shows nothing. Until it resolves there is
-    // no natural size to fit, and a canvas with no dimensions of its own is 300x150 — so an
-    // unwarmed sprite has to be pinned to whatever the call site asked for, or to nothing.
-    const hidden = image === null;
-    const resolvedStyle: CSSProperties = {
-      ...style,
-      ...(box ? { width: box.width, height: box.height } : { width: styleWidth ?? 0, height: styleHeight ?? 0 }),
-      ...(hidden ? { opacity: 0 } : null),
-    };
+      // A sprite that failed to load keeps its slot but shows nothing. Until it resolves there is
+      // no natural size to fit, and a canvas with no dimensions of its own is 300x150 — so an
+      // unwarmed sprite has to be pinned to whatever the call site asked for, or to nothing.
+      const hidden = image === null;
+      const resolvedStyle: CSSProperties = {
+        ...style,
+        ...(box ? { width: box.width, height: box.height } : { width: styleWidth ?? 0, height: styleHeight ?? 0 }),
+        ...(hidden ? { opacity: 0 } : null),
+      };
 
-    return (
-      <canvas
-        ref={canvasRef}
-        role="img"
-        aria-label={alt || undefined}
-        data-src={src}
-        style={resolvedStyle}
-        {...props}
-      />
-    );
-  },
+      return (
+        <canvas
+          ref={canvasRef}
+          role="img"
+          aria-label={alt || undefined}
+          data-src={src}
+          style={resolvedStyle}
+          {...props}
+        />
+      );
+    },
+  ),
+  sameProps,
 );
 
 PixelSprite.displayName = 'PixelSprite';

@@ -12,6 +12,8 @@ import { TooltipScaleContext } from '../Tooltip/tooltipTypes';
  */
 const store = vi.hoisted(() => ({
   sprite: { naturalWidth: 27, naturalHeight: 27 } as { naturalWidth: number; naturalHeight: number } | null | undefined,
+  /** Calls to `getSprite`, which the component makes on every render. */
+  lookups: 0,
   loaded: [] as string[],
   resamples: [] as { src: string; width: number; height: number }[],
   regionResamples: [] as {
@@ -24,7 +26,10 @@ const store = vi.hoisted(() => ({
 
 vi.mock('../pixelSpriteStore', () => ({
   subscribe: () => () => {},
-  getSprite: () => store.sprite,
+  getSprite: () => {
+    store.lookups++;
+    return store.sprite;
+  },
   loadSprite: (src: string) => {
     store.loaded.push(src);
     return Promise.resolve(null);
@@ -259,5 +264,30 @@ describe('PixelSprite context loss', () => {
 
     canvasOf(container)?.dispatchEvent(new Event('contextrestored'));
     expect(drawImage).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('PixelSprite in a parent that renders again', () => {
+  /** Sprite lookups made by a second render of the parent: at least one whenever the sprite renders. */
+  function lookupsOnRerender(sprite: () => React.ReactElement): number {
+    const { rerender } = render(sprite());
+    store.lookups = 0;
+    rerender(sprite());
+    return store.lookups;
+  }
+
+  it('does not render for a style written inline with the same values', () => {
+    expect(lookupsOnRerender(() => <PixelSprite src={SRC} style={{ width: 20, opacity: 0.5 }} />)).toBe(0);
+  });
+
+  it.each([
+    ['a style value', (n: number) => ({ style: { width: 20, opacity: n } })],
+    ['a style key', (n: number) => ({ style: n === 1 ? { width: 20 } : { width: 20, opacity: 1 } })],
+    ['a handler', () => ({ onClick: () => {} })],
+    ['a data attribute', (n: number) => ({ 'data-slot': n })],
+    ['a prop that goes away', (n: number) => (n === 1 ? { className: 'lit' } : {})],
+  ])('renders when %s changes', (_, props) => {
+    let n = 0;
+    expect(lookupsOnRerender(() => <PixelSprite src={SRC} {...props(++n)} />)).toBeGreaterThan(0);
   });
 });

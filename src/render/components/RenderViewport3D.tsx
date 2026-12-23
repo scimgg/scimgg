@@ -78,6 +78,7 @@ import type { GhostActorInput } from '../ghost/ghostActorInput';
 import type { StepMarksInput } from '../ghost/stepMarksInput';
 import type { PlayerSpeechInput } from '../overlay/overheadSpeech';
 import { setOverheadTextContent } from '../overlay/overheadTextContent';
+import { syncTileMarkerLabels } from '../overlay/tileMarkerLabels';
 import type { PlayerOverheadNumbers } from '../overlay/UIOverlayRenderer';
 import {
   type CameraMode,
@@ -1585,42 +1586,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
   }, []);
 
   const updateTileMarkerLabels = useCallback((labels: TileMarkerLabelOverlay[]) => {
-    const container = tileMarkerLabelContainerRef.current;
-    if (!container) return;
-
-    while (container.children.length > labels.length) {
-      container.removeChild(container.lastChild!);
-    }
-
-    for (let i = 0; i < labels.length; i++) {
-      const label = labels[i];
-      let span = container.children[i] as HTMLSpanElement | undefined;
-
-      if (!span) {
-        span = document.createElement('span');
-        span.style.position = 'absolute';
-        // Anchored at the origin and moved by transform, so per-frame movement
-        // does not dirty layout.
-        span.style.left = '0';
-        span.style.top = '0';
-        span.style.pointerEvents = 'none';
-        span.style.fontFamily = "'RuneScape Small', sans-serif";
-        span.style.fontSize = '16px';
-        span.style.lineHeight = '1';
-        span.style.whiteSpace = 'nowrap';
-        span.style.textShadow = '1px 1px 0 #000';
-        span.style.setProperty('-webkit-font-smoothing', 'none');
-        span.style.setProperty('font-smooth', 'never');
-        // The -50% centering is folded into the per-frame transform below.
-        container.appendChild(span);
-      }
-      if (span.textContent !== label.text) span.textContent = label.text;
-      // translate3d carries the position and keeps the original -50% centering,
-      // replacing the layout-affecting left/top writes.
-      const transform = `translate3d(${label.screenX}px, ${label.screenY}px, 0px) translate(-50%, -50%)`;
-      if (span.style.transform !== transform) span.style.transform = transform;
-      if (span.style.color !== label.color) span.style.color = label.color;
-    }
+    if (tileMarkerLabelContainerRef.current) syncTileMarkerLabels(tileMarkerLabelContainerRef.current, labels);
   }, []);
 
   const updateHealthBars = useCallback((bars: HealthBarOverlay[]) => {

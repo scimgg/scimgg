@@ -1938,6 +1938,31 @@ describe('quick prayers reaching the engine', () => {
     expect(ready).toHaveBeenLastCalledWith([PrayerType.Zeal, PrayerType.EagleEye]);
   });
 
+  it('sends them again for a new level, not for a new tick at the same ones', () => {
+    localStorage.setItem(
+      PANEL_FILTER_STORAGE_KEY,
+      JSON.stringify({ prayer: { quickPrayerSelections: [PrayerType.ProtectMagic] } }),
+    );
+    const ready = vi.fn();
+    const panel = (prayer: number) => (
+      <GamePanel
+        activePrayer={null}
+        onPrayerChange={vi.fn()}
+        simulationState={stubSimulationState({ ...makeStats(), prayer: { current: prayer, max: prayer } })}
+        onQuickPrayerSelectionsReady={ready}
+      />
+    );
+    const { rerender } = renderWithProviders(panel(99));
+    expect(ready).toHaveBeenLastCalledWith([PrayerType.ProtectMagic]);
+    ready.mockClear();
+
+    rerender(panel(99));
+    expect(ready).not.toHaveBeenCalled();
+
+    rerender(panel(1));
+    expect(ready).toHaveBeenCalledExactlyOnceWith([]);
+  });
+
   it('keeps the live set, and the saved one, through a replay at other levels, setup screen open', () => {
     const saved = JSON.stringify({ prayer: { quickPrayerSelections: [PrayerType.ProtectMagic] } });
     localStorage.setItem(PANEL_FILTER_STORAGE_KEY, saved);

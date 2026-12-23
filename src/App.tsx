@@ -1272,8 +1272,6 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     instantInventoryResetToken,
     inputPresentation,
     previewTargetTile,
-    prayerPresentation,
-    quickPrayersActive,
     setEngine,
     setIsSceneReady,
     setSimulationState,
@@ -1629,6 +1627,11 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
   );
   const effectiveMobileMinimapHidden = resolveReplayMobileMinimapHidden(replayPresentation, mobileMinimapHidden);
   const effectiveChatboxVisible = resolveReplayChatboxVisible(replayPresentation, fixedChatboxVisible);
+  // Stable, or the memoized chat box renders on every game tick.
+  const handleChatboxVisibleChange = useCallback(
+    (visible: boolean) => updateSetting('fixedChatboxVisible', visible),
+    [updateSetting],
+  );
 
   /**
    * The frame's LOGICAL size, observed rather than read during render.
@@ -3414,7 +3417,6 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                             handleLocInteraction,
                             instantInventoryResetToken,
                             inputPresentation,
-                            prayerPresentation,
                             inventoryTagState: shownInventoryTagState,
                             loaders,
                             mapLocs,
@@ -3428,7 +3430,6 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                             sceneLoadId,
                             quickPrayerSetupOpen,
                             quickPrayerSetupRequest,
-                            quickPrayersActive,
                             showLabels: shownOverlays.showTileMarkerLabels,
                             showMarkers: shownOverlays.showTileMarkers,
                             // Drawn by the scene even with the player's markers off; never editable as theirs.
@@ -3614,9 +3615,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                             infoboxTextOutlineColor={infoboxTextOutlineColor}
                             infoboxTextOutlineEnabled={infoboxTextOutlineEnabled}
                             chatboxVisible={effectiveChatboxVisible}
-                            onChatboxVisibleChange={
-                              replay.replayMode ? undefined : (visible) => updateSetting('fixedChatboxVisible', visible)
-                            }
+                            onChatboxVisibleChange={replay.replayMode ? undefined : handleChatboxVisibleChange}
                             chatboxTransparent={transparentChatbox}
                             chatboxClickThrough={clickThroughTransparentChatbox}
                             topChrome={

@@ -6,7 +6,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
 } from 'react';
@@ -87,7 +86,7 @@ import {
 import { useBackgroundSuspended } from './useBackgroundSuspended';
 import { type FightStartCountdownDescriptor, useFightStartCountdown } from './useFightStartCountdown';
 import { type UseReplayReturn, useReplay } from './useReplay';
-import { useSentInputPreview, useSentInputPreviewRef } from './useSentInputPreview';
+import { type SentInputPreview, useSentInputPreview } from './useSentInputPreview';
 import { usableLocDestination } from './useViewportInteraction';
 
 /** The actions a player makes themselves, which a training gate judges as such. */
@@ -180,12 +179,6 @@ interface UseSimulationWiringParams {
   ) => SimulationEngine | null;
 }
 
-/** `[hasPreview, prayer]` — mirrors `SimulationState.pendingProtectionPrayer`. */
-type PrayerSlotPreview = [boolean, PrayerType | null];
-
-/** `[hasPreview, prayers]` — mirrors `SimulationState.pendingBoostPrayers` and `pendingIndependentPrayers`. */
-type PrayerSetPreview = [boolean, readonly PrayerType[]];
-
 /** Prayers whose local bit the client has flipped, keyed by prayer. */
 export type PrayerBits = Readonly<Partial<Record<PrayerType, boolean>>>;
 
@@ -207,11 +200,27 @@ export interface PrayerPresentation {
   readonly anyLit: boolean;
 }
 
+/** The player's input over one published state. An undefined field shows what that state holds. */
 export interface InputPresentation {
+  readonly prayers: PrayerPresentation;
+  readonly quickPrayersActive: boolean;
   readonly runEnabled: boolean | undefined;
   readonly specialAttackActive: boolean | undefined;
   readonly selectedAttackStyleIndex: number | undefined;
   readonly selectedSpell: string | null | undefined;
+}
+
+/**
+ * The live input's presentation. A click that only changes a preview notifies the subscribers (the
+ * adapters directly above the side panel and the minimap) and renders nothing above them. Everything but
+ * `resolve`, which belongs to one render of the hook, is stable for the hook's lifetime.
+ */
+export interface LiveInputPresentation {
+  readonly subscribe: (listener: () => void) => () => void;
+  /** Changes with every notification, for a subscriber to find one it missed. */
+  readonly getRevision: () => number;
+  /** What to show over `state`, the published state the caller is rendering. */
+  readonly resolve: (state: SimulationState) => InputPresentation;
   /**
    * The walk destination to draw: a click still crossing the lag buffer, else the committed one.
    * A getter the renderer reads every frame, so a world click does not re-render the app.
@@ -221,9 +230,7 @@ export interface InputPresentation {
   readonly getStartPositionPreparation: () => StartPositionPreparation | null;
 }
 
-const NO_PRAYER_SLOT_PREVIEW: PrayerSlotPreview = [false, null];
 const NO_PRAYERS: readonly PrayerType[] = [];
-const NO_PRAYER_SET_PREVIEW: PrayerSetPreview = [false, NO_PRAYERS];
 const NO_PRAYER_BITS: PrayerBits = {};
 const NO_SENT_STAMP = (): void => {};
 
@@ -390,28 +397,12 @@ function anyPrayerLit(
 }
 
 /**
- * The Instant Prayer prediction for a slot, which outranks the engine's queued
- * prayer, which in turn outranks the prayer already burning.
+ * The Instant Prayer prediction for a slot or a set, which outranks the engine's
+ * queued prayer, which in turn outranks the prayer already burning.
  */
-function resolvePredictedPrayer(
-  preview: PrayerSlotPreview,
-  pending: readonly [boolean, PrayerType | null],
-  committed: PrayerType | null,
-): PrayerType | null {
-  if (preview[0]) return preview[1];
-  if (pending[0]) return pending[1];
-  return committed;
-}
-
-/** Same precedence as {@link resolvePredictedPrayer}, for a prayer SET. */
-function resolvePredictedSet(
-  preview: PrayerSetPreview,
-  pending: readonly [boolean, readonly PrayerType[]],
-  committed: readonly PrayerType[],
-): readonly PrayerType[] {
-  if (preview[0]) return preview[1];
-  if (pending[0]) return pending[1];
-  return committed;
+function resolvePredicted<T>(preview: readonly [T] | undefined, pending: readonly [boolean, T], committed: T): T {
+  if (preview) return preview[0];
+  return pending[0] ? pending[1] : committed;
 }
 
 /**
@@ -548,10 +539,8 @@ export interface UseSimulationWiringReturn {
   replay: UseReplayReturn;
   replayPlayerConfig: PlayerConfig;
   instantInventoryResetToken: number;
-  inputPresentation: InputPresentation;
+  inputPresentation: LiveInputPresentation;
   previewTargetTile: (target: Coordinate | null) => () => void;
-  prayerPresentation: PrayerPresentation;
-  quickPrayersActive: boolean;
   setEngine: Dispatch<SetStateAction<SimulationEngine>>;
   setIsSceneReady: Dispatch<SetStateAction<boolean>>;
   setSimulationState: Dispatch<SetStateAction<SimulationState>>;
@@ -655,13 +644,24 @@ export function useSimulationWiring({
   const tickTimingRef = useRef(new TickTimingMonitor());
   const instantInventoryPreviewRef = useRef<EquipmentInputState | null>(null);
   const [instantInventoryResetToken, setInstantInventoryResetToken] = useState(0);
-  const [protectionPrayerPreview, setProtectionPrayerPreview] = useState<PrayerSlotPreview>(NO_PRAYER_SLOT_PREVIEW);
-  const [boostPrayerPreview, setBoostPrayerPreview] = useState<PrayerSetPreview>(NO_PRAYER_SET_PREVIEW);
-  const [independentPrayerPreview, setIndependentPrayerPreview] = useState<PrayerSetPreview>(NO_PRAYER_SET_PREVIEW);
-  const [localPrayerBits, setLocalPrayerBits] = useState<PrayerBits>(NO_PRAYER_BITS);
-  const protectionPrayerPreviewSeqRef = useRef(0);
-  const boostPrayerPreviewSeqRef = useRef(0);
-  const independentPrayerPreviewSeqRef = useRef(0);
+  const inputPresentationListeners = useRef(new Set<() => void>()).current;
+  const inputPresentationRevisionRef = useRef(0);
+  /** The {@link readSilentPredictions} for the latest notification, once something draws it. */
+  const notifiedPredictionsRef = useRef<ReturnType<typeof readSilentPredictions> | null>(null);
+  /**
+   * Called for every change of a preview. Not for the quick-prayer prediction alone: the orb shows it
+   * only from the next render or notification that something else makes.
+   */
+  const notifyInputPresentation = useCallback(() => {
+    notifiedPredictionsRef.current = null;
+    inputPresentationRevisionRef.current += 1;
+    for (const listener of [...inputPresentationListeners]) listener();
+  }, [inputPresentationListeners]);
+  // Boxed, so every prediction is a change, even of a slot it leaves as it was: the quick-prayer flag
+  // predicted with it may differ.
+  const protectionPrayerPreview = useSentInputPreview<readonly [PrayerType | null]>(notifyInputPresentation);
+  const boostPrayerPreview = useSentInputPreview<readonly [readonly PrayerType[]]>(notifyInputPresentation);
+  const independentPrayerPreview = useSentInputPreview<readonly [readonly PrayerType[]]>(notifyInputPresentation);
   const localPrayerBitsRef = useRef<PrayerBits>(NO_PRAYER_BITS);
   // Monotonic across resets, so a stamp from before one can never match a write
   // issued after it and retire a bit a tick early.
@@ -670,60 +670,14 @@ export function useSimulationWiring({
   const predictedPrayerInputRef = useRef<PrayerInputState | null>(null);
   const predictedPrayerInputSeqRef = useRef(0);
   const prayerPredictionEnabled = instantInventoryEnabled && instantPrayerEnabled;
-  const prayerPresentation = useMemo<PrayerPresentation>(() => {
-    // Standard mode renders the client's own bitmask over COMMITTED state, so a
-    // switch keeps the old prayer lit until the tick answers. Reading the queued
-    // projection here instead would drop it the moment the input is queued —
-    // which at zero input lag is the click itself.
-    const protection = prayerPredictionEnabled
-      ? resolvePredictedPrayer(
-          protectionPrayerPreview,
-          simulationState.pendingProtectionPrayer,
-          simulationState.activePrayer,
-        )
-      : simulationState.activePrayer;
-    const boost = prayerPredictionEnabled
-      ? resolvePredictedSet(boostPrayerPreview, simulationState.pendingBoostPrayers, simulationState.boostPrayers)
-      : simulationState.boostPrayers;
-    const independent = prayerPredictionEnabled
-      ? resolvePredictedSet(
-          independentPrayerPreview,
-          simulationState.pendingIndependentPrayers,
-          simulationState.independentPrayers,
-        )
-      : simulationState.independentPrayers;
-    // Bits outstanding when the setting was switched on must not layer over the
-    // prediction that replaced them.
-    const bits = prayerPredictionEnabled ? NO_PRAYER_BITS : localPrayerBits;
-    return {
-      protection,
-      boost,
-      independent,
-      visualOverrides: bits,
-      anyLit: anyPrayerLit(protection, boost, independent, bits),
-    };
-  }, [
-    protectionPrayerPreview,
-    boostPrayerPreview,
-    independentPrayerPreview,
-    localPrayerBits,
-    prayerPredictionEnabled,
-    simulationState.pendingProtectionPrayer,
-    simulationState.pendingBoostPrayers,
-    simulationState.activePrayer,
-    simulationState.boostPrayers,
-    simulationState.pendingIndependentPrayers,
-    simulationState.independentPrayers,
-  ]);
-  const runPreview = useSentInputPreview<boolean>();
-  /** Sent ops that have not reached the engine, for the special attack projection computed at render. */
+  const runPreview = useSentInputPreview<boolean>(notifyInputPresentation);
+  /** Sent ops that have not reached the engine, for the special attack projection resolved at render. */
   const sentSpecialAttackOpsRef = useRef<readonly PendingInputOp[]>([]);
-  const [, refreshSpecialAttackProjection] = useReducer((count: number) => count + 1, 0);
   // This run's interface presses, from the press, for the overlay to answer before the clicks land. Cleared with the rest of the input presentation (a reset, a new engine, entering or leaving a replay), so a press never outlives the client cycles it was made on.
   const [liveInterfacePresses, setLiveInterfacePresses] = useState<readonly InterfacePress[]>(NO_INTERFACE_PRESSES);
-  const attackStylePreview = useSentInputPreview<number>();
-  const selectedSpellPreview = useSentInputPreview<string | null>();
-  const targetTilePreview = useSentInputPreviewRef<Coordinate | null>();
+  const attackStylePreview = useSentInputPreview<number>(notifyInputPresentation);
+  const selectedSpellPreview = useSentInputPreview<string | null>(notifyInputPresentation);
+  const targetTilePreview = useSentInputPreview<Coordinate | null>();
   const takeOverEngineRef = useRef(false);
   /** The presses a takeover's retained recording holds, seeded into this run's once its engine is adopted. */
   const takeOverPressesRef = useRef<readonly InterfacePress[]>(NO_INTERFACE_PRESSES);
@@ -850,11 +804,11 @@ export function useSimulationWiring({
 
   const dispatchSpecialAttackInput = (op: PendingInputOp, apply: () => void, dispatch: DispatchInput): void => {
     const project = () => engineRef.current.projectSpecialAttackState(sentSpecialAttackOpsRef.current);
-    // A state update here re-renders the whole app, so a gear swap that leaves the special attack as
-    // shown makes none, neither when sent nor when it reaches the engine.
+    // Publishing re-renders the whole app, so a gear swap that leaves the special attack as shown
+    // does not, and notifies no one, neither when sent nor when it reaches the engine.
     const shownBefore = project();
     sentSpecialAttackOpsRef.current = [...sentSpecialAttackOpsRef.current, op];
-    if (project() !== shownBefore) refreshSpecialAttackProjection();
+    if (project() !== shownBefore) notifyInputPresentation();
     dispatch(() => {
       const shownInFlight = project();
       sentSpecialAttackOpsRef.current = sentSpecialAttackOpsRef.current.filter((pending) => pending !== op);
@@ -889,22 +843,20 @@ export function useSimulationWiring({
     setInstantInventoryResetToken((token) => token + 1);
   }, []);
 
+  // Previews retire through the buffered input's own callback, so a reset that discards that buffer
+  // must drop them here too, or Preserve stays lit.
   const resetInstantPrayerPreview = useCallback(() => {
-    protectionPrayerPreviewSeqRef.current += 1;
-    // The sets retire through the same buffered-input callback as the protection slot, so a reset
-    // that discards that buffer must invalidate their previews too or Preserve stays lit.
-    boostPrayerPreviewSeqRef.current += 1;
-    independentPrayerPreviewSeqRef.current += 1;
-    setProtectionPrayerPreview(NO_PRAYER_SLOT_PREVIEW);
-    setBoostPrayerPreview(NO_PRAYER_SET_PREVIEW);
-    setIndependentPrayerPreview(NO_PRAYER_SET_PREVIEW);
-  }, []);
+    protectionPrayerPreview.reset();
+    boostPrayerPreview.reset();
+    independentPrayerPreview.reset();
+  }, [protectionPrayerPreview, boostPrayerPreview, independentPrayerPreview]);
 
   const clearLocalPrayerBits = useCallback(() => {
     prayerBitOwnersRef.current = {};
+    if (localPrayerBitsRef.current === NO_PRAYER_BITS) return;
     localPrayerBitsRef.current = NO_PRAYER_BITS;
-    setLocalPrayerBits(NO_PRAYER_BITS);
-  }, []);
+    notifyInputPresentation();
+  }, [notifyInputPresentation]);
 
   const resetPrayerPreview = useCallback(() => {
     resetInstantPrayerPreview();
@@ -920,12 +872,12 @@ export function useSimulationWiring({
     runPreview.reset();
     if (sentSpecialAttackOpsRef.current.length > 0) {
       sentSpecialAttackOpsRef.current = [];
-      refreshSpecialAttackProjection();
+      notifyInputPresentation();
     }
     attackStylePreview.reset();
     selectedSpellPreview.reset();
     targetTilePreview.reset();
-  }, [attackStylePreview.reset, runPreview.reset, selectedSpellPreview.reset, targetTilePreview.reset]);
+  }, [attackStylePreview, runPreview, selectedSpellPreview, targetTilePreview, notifyInputPresentation]);
 
   /**
    * Show a prayer click immediately, ahead of the lagged input that actually
@@ -933,43 +885,10 @@ export function useSimulationWiring({
    * reaches the engine — a newer click on the same slot supersedes it, so a
    * flick still in flight never flashes back to the older value. This replaces
    * conflicts only for Instant Prayer; normal click highlights are tracked below.
+   * A prayer set is predicted whole rather than per prayer.
    */
-  const previewPrayerSlot = useCallback(
-    (
-      setPreview: Dispatch<SetStateAction<PrayerSlotPreview>>,
-      seqRef: MutableRefObject<number>,
-      prayer: PrayerType | null,
-    ): (() => void) => {
-      if (!prayerPredictionEnabled) return () => {};
-      const seq = seqRef.current + 1;
-      seqRef.current = seq;
-      setPreview([true, prayer]);
-      return () => {
-        if (seqRef.current !== seq) return;
-        setPreview(NO_PRAYER_SLOT_PREVIEW);
-      };
-    },
-    [prayerPredictionEnabled],
-  );
-
-  /** {@link previewPrayerSlot} for a prayer SET, which is predicted whole rather than per prayer. */
-  const previewPrayerSet = useCallback(
-    (
-      setPreview: Dispatch<SetStateAction<PrayerSetPreview>>,
-      seqRef: MutableRefObject<number>,
-      prayers: readonly PrayerType[],
-    ): (() => void) => {
-      if (!prayerPredictionEnabled) return () => {};
-      const seq = seqRef.current + 1;
-      seqRef.current = seq;
-      setPreview([true, prayers]);
-      return () => {
-        if (seqRef.current !== seq) return;
-        setPreview(NO_PRAYER_SET_PREVIEW);
-      };
-    },
-    [prayerPredictionEnabled],
-  );
+  const previewPrayers = <T>(preview: SentInputPreview<readonly [T]>, predicted: T): (() => void) =>
+    prayerPredictionEnabled ? preview.show([predicted]) : NO_SENT_STAMP;
 
   const isPrayerLit = useCallback((prayer: PrayerType): boolean => {
     const bit = localPrayerBitsRef.current[prayer];
@@ -1001,7 +920,7 @@ export function useSimulationWiring({
    * Sequence numbers keep an older stamp from claiming a newer click's bit.
    *
    * A no-op under Instant Prayer, which predicts the server's answer instead of
-   * showing the client's bits; {@link previewPrayerSlot} owns that display, and
+   * showing the client's bits; {@link previewPrayers} owns that display, and
    * the two must never be live at once.
    */
   const flipPrayerBits = useCallback(
@@ -1015,7 +934,7 @@ export function useSimulationWiring({
         localPrayerBitsRef.current = { ...localPrayerBitsRef.current, [prayer]: lit };
         return { prayer, seq };
       });
-      setLocalPrayerBits(localPrayerBitsRef.current);
+      notifyInputPresentation();
 
       // Called when the input reaches the engine, which queues it for the NEXT
       // tick to drain. Stamping the answer here rather than clearing the bit is
@@ -1023,14 +942,14 @@ export function useSimulationWiring({
       // `fastForwardTicks`, or one whose final tick queued this very input — from
       // retiring a bit the server has not answered.
       return () => {
-        const answeredAtTick = engineRef.current.getState().currentTick + 1;
+        const answeredAtTick = engineRef.current.currentTick + 1;
         for (const { prayer, seq } of owned) {
           if (prayerBitOwnersRef.current[prayer]?.seq !== seq) continue;
           prayerBitOwnersRef.current = { ...prayerBitOwnersRef.current, [prayer]: { seq, answeredAtTick } };
         }
       };
     },
-    [prayerPredictionEnabled],
+    [prayerPredictionEnabled, notifyInputPresentation],
   );
 
   /**
@@ -1084,7 +1003,7 @@ export function useSimulationWiring({
       prayerBitOwnersRef.current = retired.owners;
       if (retired.changed) {
         localPrayerBitsRef.current = retired.bits;
-        setLocalPrayerBits(retired.bits);
+        notifyInputPresentation();
       }
       setSimulationState(state);
       publishedEquipmentRef.current = state.playerEquipment;
@@ -1092,7 +1011,7 @@ export function useSimulationWiring({
         equipmentEqual(state.playerEquipment, prev.equipment) ? prev : { ...prev, equipment: state.playerEquipment },
       );
     },
-    [setPlayerConfig],
+    [setPlayerConfig, notifyInputPresentation],
   );
 
   /**
@@ -1983,8 +1902,8 @@ export function useSimulationWiring({
           // Deliver player inputs that reached the server before this tick actually ran,
           // then read the move target and advance.
           inputLagBufferRef.current.flush(ranAtMs);
-          const currentState = engine.getState();
-          const moveTarget = targetTileRef.current ?? currentState.playerPosition;
+          const previousTick = engine.currentTick;
+          const moveTarget = targetTileRef.current ?? engine.playerPosition;
           engine.advanceTick(moveTarget);
           // A locked player's clicks are dropped and a teleport ends the walk, so it does not resume.
           if (engine.didLastTickDiscardWalkTarget()) {
@@ -1992,7 +1911,7 @@ export function useSimulationWiring({
             setTargetTile(null);
           }
           const newState = engine.getState();
-          if (schedule.countdownKey !== null && newState.currentTick > currentState.currentTick) {
+          if (schedule.countdownKey !== null && newState.currentTick > previousTick) {
             consumedCountdownKeyRef.current = schedule.countdownKey;
             schedule.countdownKey = null;
           }
@@ -2288,17 +2207,12 @@ export function useSimulationWiring({
       if (replay.replayMode) return;
       commitStartPreparation();
       const engine = engineRef.current;
-      if (engine.getState().introActive) {
+      if (engine.getIntroActive()) {
         engine.completeIntro();
       }
       let guard = 0;
-      while (
-        engine.getState().currentTick < toTick &&
-        engine.canAdvance() &&
-        !engine.isTutorialPaused() &&
-        guard < 1000
-      ) {
-        const moveTarget = engine.getState().playerPosition;
+      while (engine.currentTick < toTick && engine.canAdvance() && !engine.isTutorialPaused() && guard < 1000) {
+        const moveTarget = engine.playerPosition;
         engine.advanceTick(moveTarget);
         // The seek stands still, but a walk clicked before it must not resume after a tick that
         // discarded it (an action lock or a teleport), exactly as the live loop drops it.
@@ -2563,11 +2477,7 @@ export function useSimulationWiring({
     const { predicted, retire: retirePrediction } = predictPrayerAction(action);
     recordPrayerFlickInput(predicted.protection === null ? 'off' : 'on');
     const markBitsSent = flipPrayerBits(clickedPrayerBits('protection', prayer));
-    const retirePreview = previewPrayerSlot(
-      setProtectionPrayerPreview,
-      protectionPrayerPreviewSeqRef,
-      predicted.protection,
-    );
+    const retirePreview = previewPrayers(protectionPrayerPreview, predicted.protection);
     dispatch(() => {
       replay.recordAction({ type: 'protectionPrayer', prayer });
       engineRef.current.queueProtectionPrayer(prayer);
@@ -2585,7 +2495,7 @@ export function useSimulationWiring({
     const { predicted, retire: retirePrediction } = predictPrayerAction(action);
     recordPrayerFlickInput(prayer !== null && predicted.boost.includes(prayer) ? 'on' : 'off');
     const markBitsSent = flipPrayerBits(clickedPrayerBits('boost', prayer));
-    const retirePreview = previewPrayerSet(setBoostPrayerPreview, boostPrayerPreviewSeqRef, predicted.boost);
+    const retirePreview = previewPrayers(boostPrayerPreview, predicted.boost);
     dispatch(() => {
       replay.recordAction({ type: 'offensivePrayer', prayer });
       engineRef.current.queueBoostPrayer(prayer);
@@ -2623,17 +2533,9 @@ export function useSimulationWiring({
     // The orb writes no book bits: it flips the quick-prayer flag and redraws the orb
     // alone, so the prayers it assigns reach the book from the server and the book
     // holds committed state until the tick. Instant Prayer predicts the slot and both sets below.
-    const retireProtection = previewPrayerSlot(
-      setProtectionPrayerPreview,
-      protectionPrayerPreviewSeqRef,
-      predicted.protection,
-    );
-    const retireBoost = previewPrayerSet(setBoostPrayerPreview, boostPrayerPreviewSeqRef, predicted.boost);
-    const retireIndependent = previewPrayerSet(
-      setIndependentPrayerPreview,
-      independentPrayerPreviewSeqRef,
-      predicted.independent,
-    );
+    const retireProtection = previewPrayers(protectionPrayerPreview, predicted.protection);
+    const retireBoost = previewPrayers(boostPrayerPreview, predicted.boost);
+    const retireIndependent = previewPrayers(independentPrayerPreview, predicted.independent);
 
     dispatch(() => {
       replay.recordAction({ type: 'quickPrayerToggle', selections });
@@ -2653,11 +2555,7 @@ export function useSimulationWiring({
     const { predicted, retire: retirePrediction } = predictPrayerAction(action);
     recordPrayerFlickInput(predicted.independent.includes(prayer) ? 'on' : 'off');
     const markBitsSent = flipPrayerBits(clickedPrayerBits('independent', prayer));
-    const retirePreview = previewPrayerSet(
-      setIndependentPrayerPreview,
-      independentPrayerPreviewSeqRef,
-      predicted.independent,
-    );
+    const retirePreview = previewPrayers(independentPrayerPreview, predicted.independent);
     dispatch(() => {
       replay.recordAction({ type: 'independentPrayer', prayer });
       engineRef.current.queueIndependentPrayer(prayer);
@@ -3070,51 +2968,90 @@ export function useSimulationWiring({
     [replay.replayMode, replay.recordAction, trainingHoldsRun],
   );
 
-  // Simulation-owned, so the orb reflects the engine's quick-prayer flag rather
-  // than recomputing a toggle from React state that a same-tick second click
-  // could read stale. While an input is still crossing the lag buffer, render
-  // the same ordered prediction used by the prayer-book slots.
-  const quickPrayersActive = replay.replayMode
-    ? replay.displayState.quickPrayersActive
-    : (predictedPrayerInputRef.current?.quickPrayersActive ?? simulationState.quickPrayersActive);
-
-  // Projected even with nothing in flight: a gear swap reaches the engine's queue without a publish,
-  // so `simulationState` can still hold the special attack it turned off. Not on another tick than the
-  // published one: training's quiet seek is never shown.
-  const projectedSpecialAttackActive =
-    !replay.replayMode && engineRef.current.currentTick === simulationState.currentTick
-      ? engineRef.current.projectSpecialAttackState(sentSpecialAttackOpsRef.current)
-      : undefined;
-  // Undefined while the published state already shows it, so ordinary gear swaps keep this identity.
-  const specialAttackActive =
-    projectedSpecialAttackActive === simulationState.pendingSpecialAttackActive
-      ? undefined
-      : projectedSpecialAttackActive;
-  // The committed destination comes from the ref, which every site sets together with the preview's
-  // retirement, so no frame falls back to a stale prop while the state commits.
-  const getStartPositionPreparation = useCallback(() => startPositionPreparationRef.current, []);
-  const getDisplayedTargetTile = useCallback((): Coordinate | null => {
-    const preview = targetTilePreview.get();
-    return preview !== undefined ? preview : targetTileRef.current;
-  }, [targetTilePreview.get]);
-  const inputPresentation = useMemo<InputPresentation>(
+  /**
+   * What can change without a render of this hook or a notification, and is shown only from the next of
+   * either: a quick-prayer click's prediction, and training queueing its own inputs on the engine.
+   */
+  const readSilentPredictions = useCallback(
     () => ({
-      runEnabled: runPreview.value,
-      specialAttackActive,
-      selectedAttackStyleIndex: attackStylePreview.value,
-      selectedSpell: selectedSpellPreview.value,
-      getTargetTile: getDisplayedTargetTile,
-      getStartPositionPreparation,
+      quickPrayersActive: predictedPrayerInputRef.current?.quickPrayersActive,
+      tick: engineRef.current.currentTick,
+      specialAttackActive: engineRef.current.projectSpecialAttackState(sentSpecialAttackOpsRef.current),
     }),
-    [
-      attackStylePreview.value,
-      runPreview.value,
-      selectedSpellPreview.value,
-      specialAttackActive,
-      getDisplayedTargetTile,
-      getStartPositionPreparation,
-    ],
+    [],
   );
+  // Kept in this render's own `resolve`: React may discard the render, and with it what it read.
+  const renderedPredictions = readSilentPredictions();
+  const renderedRevision = inputPresentationRevisionRef.current;
+  const resolveInputPresentation = (state: SimulationState): InputPresentation => {
+    let predictions = renderedPredictions;
+    if (inputPresentationRevisionRef.current !== renderedRevision) {
+      // Read by the render a notification causes, not as it is sent: what follows it in the batch counts.
+      notifiedPredictionsRef.current ??= readSilentPredictions();
+      predictions = notifiedPredictionsRef.current;
+    }
+    // Standard mode renders the client's own bitmask over COMMITTED state, so a
+    // switch keeps the old prayer lit until the tick answers. Reading the queued
+    // projection here instead would drop it the moment the input is queued —
+    // which at zero input lag is the click itself.
+    const protection = prayerPredictionEnabled
+      ? resolvePredicted(protectionPrayerPreview.get(), state.pendingProtectionPrayer, state.activePrayer)
+      : state.activePrayer;
+    const boost = prayerPredictionEnabled
+      ? resolvePredicted(boostPrayerPreview.get(), state.pendingBoostPrayers, state.boostPrayers)
+      : state.boostPrayers;
+    const independent = prayerPredictionEnabled
+      ? resolvePredicted(independentPrayerPreview.get(), state.pendingIndependentPrayers, state.independentPrayers)
+      : state.independentPrayers;
+    // Bits outstanding when the setting was switched on must not layer over the
+    // prediction that replaced them.
+    const bits = prayerPredictionEnabled ? NO_PRAYER_BITS : localPrayerBitsRef.current;
+    // Projected even with nothing in flight: a gear swap reaches the engine's queue without a publish,
+    // so `state` can still hold the special attack it turned off. Not on another tick than the
+    // published one: training's quiet seek is never shown.
+    const projectedSpecialAttackActive =
+      predictions.tick === state.currentTick ? predictions.specialAttackActive : undefined;
+    return {
+      prayers: {
+        protection,
+        boost,
+        independent,
+        visualOverrides: bits,
+        anyLit: anyPrayerLit(protection, boost, independent, bits),
+      },
+      // Simulation-owned, so the orb reflects the engine's quick-prayer flag rather
+      // than recomputing a toggle from React state that a same-tick second click
+      // could read stale. While an input is still crossing the lag buffer, render
+      // the same ordered prediction used by the prayer-book slots.
+      quickPrayersActive: predictions.quickPrayersActive ?? state.quickPrayersActive,
+      runEnabled: runPreview.get(),
+      // Undefined while the published state already shows it.
+      specialAttackActive:
+        projectedSpecialAttackActive === state.pendingSpecialAttackActive ? undefined : projectedSpecialAttackActive,
+      selectedAttackStyleIndex: attackStylePreview.get(),
+      selectedSpell: selectedSpellPreview.get(),
+    };
+  };
+  const inputPresentationSource = useMemo<Omit<LiveInputPresentation, 'resolve'>>(
+    () => ({
+      subscribe: (listener) => {
+        inputPresentationListeners.add(listener);
+        return () => {
+          inputPresentationListeners.delete(listener);
+        };
+      },
+      getRevision: () => inputPresentationRevisionRef.current,
+      // The committed destination comes from the ref, which every site sets together with the preview's
+      // retirement, so no frame falls back to a stale prop while the state commits.
+      getTargetTile: () => {
+        const preview = targetTilePreview.get();
+        return preview !== undefined ? preview : targetTileRef.current;
+      },
+      getStartPositionPreparation: () => startPositionPreparationRef.current,
+    }),
+    [inputPresentationListeners, targetTilePreview],
+  );
+  const inputPresentation: LiveInputPresentation = { ...inputPresentationSource, resolve: resolveInputPresentation };
 
   return {
     focusPaused,
@@ -3186,8 +3123,6 @@ export function useSimulationWiring({
     instantInventoryResetToken,
     inputPresentation,
     previewTargetTile: targetTilePreview.show,
-    prayerPresentation,
-    quickPrayersActive,
     setEngine,
     setIsSceneReady,
     publishEngineState,

@@ -1,54 +1,46 @@
-import { useCallback, useRef, useState } from 'react';
+import { useState } from 'react';
 
-export interface SentInputPreviewRef<T> {
+export interface SentInputPreview<T> {
   readonly get: () => T | undefined;
+  /** Shows `value` until the returned callback retires it, unless a newer click has replaced it. */
   readonly show: (value: T) => () => void;
   readonly reset: () => void;
 }
 
-export interface SentInputPreview<T> extends SentInputPreviewRef<T> {
-  readonly value: T | undefined;
+function createSentInputPreview<T>(onChange?: () => void): SentInputPreview<T> {
+  let value: T | undefined;
+  let sequence = 0;
+  return {
+    get: () => value,
+    show: (next) => {
+      sequence += 1;
+      const shown = sequence;
+      const changed = !Object.is(value, next);
+      value = next;
+      if (changed) onChange?.();
+      return () => {
+        // An earlier server arrival must not clear a newer click still in flight.
+        if (sequence !== shown) return;
+        value = undefined;
+        onChange?.();
+      };
+    },
+    reset: () => {
+      sequence += 1;
+      if (value === undefined) return;
+      value = undefined;
+      onChange?.();
+    },
+  };
 }
 
 /**
- * A sent input's preview, held until the server answers, without rendering: for a preview read
- * every animation frame (the walk destination), where re-rendering the app on each click would
- * only repeat what the frame already draws. `onChange` hears every change.
+ * A sent input's preview, held until the server answers, without rendering its host: `onChange` tells
+ * whatever draws it, and a preview read every animation frame (the walk destination) needs none. Showing
+ * the value already shown takes over its retirement but is no change.
+ * The object is stable, and keeps the first `onChange` it is given.
  */
-export function useSentInputPreviewRef<T>(onChange?: (value: T | undefined) => void): SentInputPreviewRef<T> {
-  const valueRef = useRef<T | undefined>(undefined);
-  const sequenceRef = useRef(0);
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-
-  const get = useCallback(() => valueRef.current, []);
-
-  const show = useCallback((next: T): (() => void) => {
-    const sequence = sequenceRef.current + 1;
-    sequenceRef.current = sequence;
-    valueRef.current = next;
-    onChangeRef.current?.(next);
-
-    return () => {
-      // An earlier server arrival must not clear a newer click still in flight.
-      if (sequenceRef.current !== sequence) return;
-      valueRef.current = undefined;
-      onChangeRef.current?.(undefined);
-    };
-  }, []);
-
-  const reset = useCallback(() => {
-    sequenceRef.current += 1;
-    valueRef.current = undefined;
-    onChangeRef.current?.(undefined);
-  }, []);
-
-  return { get, show, reset };
-}
-
-/** A sent input's preview, rendered: for UI that shows it through React (orbs, panel slots). */
-export function useSentInputPreview<T>(): SentInputPreview<T> {
-  const [value, setValue] = useState<T | undefined>(undefined);
-  const { get, show, reset } = useSentInputPreviewRef<T>(setValue);
-  return { value, get, show, reset };
+export function useSentInputPreview<T>(onChange?: () => void): SentInputPreview<T> {
+  const [preview] = useState(() => createSentInputPreview<T>(onChange));
+  return preview;
 }

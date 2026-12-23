@@ -4,6 +4,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from '@babel/parser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NpcType } from '../../../rs/config/npctype/NpcType';
+import { ModelData } from '../../../rs/model/ModelData';
+import { NpcModelLoader } from '../../../rs/model/NpcModelLoader';
 import type { TextureLoader } from '../../../rs/texture/TextureLoader';
 import {
   collectGarbage,
@@ -15,7 +18,13 @@ import { createMockRenderFrame, createMockViewport } from '../../../test/helpers
 import { log } from '../../../util/Logger';
 import { perfFlags } from '../../../util/PerfFlags';
 import { renderStats } from '../../../util/RenderStats';
-import type { Mesh3DCommand, NpcMesh3DCommand, ResidentMesh3DCommand } from '../../core/commands';
+import {
+  createQueue,
+  type Mesh3DCommand,
+  type NpcMesh3DCommand,
+  nextContentsRevision,
+  type ResidentMesh3DCommand,
+} from '../../core/commands';
 import { ImmutableMeshSource, type MeshSourceScope, type MeshUploadData } from '../../core/meshSource';
 import { getRasterDimensions } from '../../core/raster';
 import {
@@ -27,6 +36,8 @@ import {
 import { WINDOW_CORNERS } from '../../core/soupIndexing';
 import { SpotAnimRenderer } from '../../effects/SpotAnimRenderer';
 import { createSpotAnimMeshParts } from '../../effects/spotAnimMeshParts';
+import { makeSnapshot } from '../../npc/__tests__/npcFacingTestHarness';
+import { NpcInstanceManager } from '../../npc/NpcInstanceManager';
 import { Projection3D } from '../../projections/Projection3D';
 import { uploadAtlas } from './instanceAtlas';
 import {
@@ -1224,6 +1235,123 @@ describe('PicoGLRenderer', () => {
       draw(a);
 
       expect(drawnPositions).toEqual([a, b, a, a].map((command) => Array.from(command.positions)));
+    });
+
+    describe('contents revisions', () => {
+      /** The arrays uploaded since the last call. */
+      const uploads = () => {
+        const data = vi.mocked(mockGL.bufferSubData).mock.calls.map(([, , uploaded]) => uploaded);
+        vi.mocked(mockGL.bufferSubData).mockClear();
+        return data;
+      };
+
+      it('takes an array at a revision it has seen as unchanged without comparing, and any other by its contents', () => {
+        const command: NpcMesh3DCommand = animatedMesh(3, 0, { contentsRevision: nextContentsRevision() });
+        draw(command);
+        draw(command);
+        expect(uploads()).toEqual([]);
+
+        // Breaking the revision's promise is the only way to see from outside that nothing was compared.
+        command.positions[0] = 70;
+        draw(command);
+        expect(uploads()).toEqual([]);
+
+        command.contentsRevision = nextContentsRevision();
+        draw(command);
+        expect(uploads()).toEqual([command.positions]);
+        const [x] = command.positions;
+        command.positions[0] = 80;
+        draw(command);
+        expect(uploads()).toEqual([]);
+        command.positions[0] = x;
+
+        // Another array under the same revision, as a tinted copy of a command has.
+        const tinted = { ...command, perVertexHslColors: new Float32Array([7, 8, 9]) };
+        draw(tinted);
+        expect(uploads()).toEqual([tinted.perVertexHslColors]);
+        draw(tinted);
+        expect(uploads()).toEqual([]);
+
+        // Without a revision every draw compares, also right after one that had it.
+        const plain = { ...tinted, contentsRevision: undefined };
+        plain.positions[0] = 71;
+        draw(plain);
+        expect(uploads()).toEqual([plain.positions]);
+        plain.positions[0] = 72;
+        draw(plain);
+        expect(uploads()).toEqual([plain.positions]);
+      });
+
+      it('uploads for each command in turn when two share a VAO, whatever their revisions', () => {
+        const a = animatedMesh(3, 0, { meshId: 'shared', contentsRevision: nextContentsRevision() });
+        const b = animatedMesh(3, 50, { meshId: 'shared', contentsRevision: nextContentsRevision() });
+        const unrevised = animatedMesh(3, 90, { meshId: 'shared' });
+        const order = [a, b, a, a, b, b, a, a, unrevised, a, unrevised, unrevised, b];
+        for (const command of order) draw(command);
+        expect(drawnPositions).toEqual(order.map((command) => Array.from(command.positions)));
+      });
+
+      it.each([
+        ['the upload', 'bufferSubData', 3],
+        ['the reallocation before it', 'bufferData', 12],
+      ] as const)('uploads an array again after %s threw', (_step, method, vertexCount) => {
+        const held = animatedMesh(3, 0, { contentsRevision: nextContentsRevision() });
+        const next = animatedMesh(vertexCount, 50, { contentsRevision: nextContentsRevision() });
+        draw(held);
+        draw(held);
+        vi.mocked(mockGL[method]).mockImplementationOnce(() => {
+          throw new Error('upload failed');
+        });
+        expect(() => draw(next)).toThrow('upload failed');
+        drawnPositions.length = 0;
+        draw(next);
+        draw(held);
+        expect(drawnPositions).toEqual([Array.from(next.positions), Array.from(held.positions)]);
+      });
+
+      it('uploads a recreated mesh of the same id, on new arrays or on the old ones refilled', () => {
+        const first = animatedMesh(3, 0, { contentsRevision: nextContentsRevision() });
+        draw(first);
+        draw(first);
+        const recreated = animatedMesh(3, 20, { contentsRevision: nextContentsRevision() });
+        draw(recreated);
+        draw(recreated);
+        const refilled = { ...recreated, contentsRevision: nextContentsRevision() };
+        refilled.positions.fill(5);
+        draw(refilled);
+        expect(drawnPositions[2]).toEqual(Array.from(animatedMesh(3, 20).positions));
+        expect(drawnPositions[4]).toEqual(new Array(9).fill(5));
+      });
+
+      it('follows resizes, and indices an unresized draw left alone', () => {
+        const indexed = (vertexCount: number, base: number, indices: number[]) =>
+          ({
+            ...animatedMesh(vertexCount, base, { contentsRevision: nextContentsRevision() }),
+            indices: new Uint16Array(indices),
+          }) as NpcMesh3DCommand & { indices: Uint16Array };
+        const small = indexed(3, 0, [0, 1, 2]);
+        const large = indexed(6, 10, [5, 4, 3, 2, 1, 0]);
+        // The same count as `large`, so its indices are not rewritten here, only once a resize comes.
+        const other = indexed(6, 30, [0, 1, 2, 3, 4, 5]);
+        const indexBuffer = () => {
+          const { slots } = renderer['meshVaoCache'].get(small.meshId)!;
+          return Array.from(slots.find((slot) => slot.attribute === 'indices')!.contents!);
+        };
+        draw(small);
+        draw(large);
+        expect(indexBuffer()).toEqual([5, 4, 3, 2, 1, 0]);
+        draw(other);
+        expect(indexBuffer()).toEqual([5, 4, 3, 2, 1, 0]);
+        draw(small);
+        expect(indexBuffer().slice(0, 3)).toEqual([0, 1, 2]);
+        draw(other);
+        expect(indexBuffer()).toEqual([0, 1, 2, 3, 4, 5]);
+        draw(small);
+        draw(small);
+        draw(large);
+        expect(indexBuffer()).toEqual([5, 4, 3, 2, 1, 0]);
+        expect(residentOf(small.meshId, 'posBuffer')).toEqual(Array.from(large.positions));
+      });
     });
 
     it('keeps the VAO when the vertex count changes, growing storage only when the new count does not fit', () => {
@@ -2720,6 +2848,301 @@ describe('PicoGLRenderer', () => {
         expect(attributesOf(draws).map((read) => read[0])).toEqual(
           Array.from({ length: 3 }, () => Array.from(figure.positions)),
         );
+      });
+    });
+
+    describe('contents revisions', () => {
+      /** Two renderers handed the same frames, one of them without the revisions: it compares every draw. */
+      function revisionPair() {
+        const revised = recordedRenderer();
+        const comparing = recordedRenderer();
+        const uploadCount = ({ gl }: typeof revised) =>
+          vi.mocked(gl.bufferSubData).mock.calls.length + vi.mocked(gl.bufferData).mock.calls.length;
+        const attributes = (draws: string[]) => draws.map((draw) => JSON.parse(draw).attributes);
+        const storage = (harness: typeof revised) =>
+          Object.fromEntries(
+            [...harness.renderer['meshVaoCache'].keys()].map((meshId) => [meshId, storedBytes(harness, meshId)]),
+          );
+        /** Draws `commands` through both, expecting equal draws, buffers and uploads; returns the number of uploads. */
+        const drawBoth = (commands: NpcMesh3DCommand[], label: string): number => {
+          const before = [revised, comparing].map(uploadCount);
+          const actual = recordFrame(revised, commands);
+          const expected = recordFrame(
+            comparing,
+            commands.map((command) => ({ ...command, contentsRevision: undefined })),
+          );
+          expect(attributes(actual), label).toEqual(attributes(expected));
+          expect(storage(revised), label).toEqual(storage(comparing));
+          const [uploads, reference] = [revised, comparing].map(
+            (harness, index) => uploadCount(harness) - (before[index] as number),
+          );
+          expect(uploads, label).toBe(reference);
+          return uploads as number;
+        };
+        const errors = () => [...revised.recorder.errors, ...comparing.recorder.errors];
+        return { drawBoth, errors };
+      }
+
+      it.each([
+        1, 2, 3,
+      ])('leaves the same buffers as comparing through random poses, sorts, sizes and sharing (%i)', (seed) => {
+        vi.useFakeTimers();
+        try {
+          let state = seed * 0x9e3779b9;
+          const random = (limit: number) => {
+            state = Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x6d2b79f5;
+            return ((state ^ (state >>> 13)) >>> 0) % limit;
+          };
+          const { drawBoth, errors } = revisionPair();
+          const arrays = ['positions', 'perVertexHslColors', 'perVertexAlphas', 'perVertexFaceBias'] as const;
+          // Few distinct values, so that different writes often leave equal contents.
+          const refill = (command: NpcMesh3DCommand) => {
+            for (const key of arrays) if (random(3) > 0) command[key]?.fill(random(3) - 1, random(4));
+            command.contentsRevision = nextContentsRevision();
+          };
+          const actor = (index: number): NpcMesh3DCommand => {
+            const vertices = 3 * (1 + random(4));
+            return {
+              // Four actors on two VAOs; one of each pair is textured in some lives, which changes the layout.
+              ...embedded(`npc-${index % 2}`, vertices, random(5), { animated: true, depth: 'none' }),
+              ...(index === 3 && random(3) === 0
+                ? { uvs: float32(vertices * 2, random(3)), perVertexTextureIds: float32(vertices, random(3)) }
+                : {}),
+              contentsRevision: nextContentsRevision(),
+            };
+          };
+          const actors = [0, 1, 2, 3].map(actor);
+          let held = 0;
+          let uploads = 0;
+          for (let step = 0; step < 250; step++) {
+            const index = random(actors.length);
+            const command = actors[index] as NpcMesh3DCommand;
+            const operation = random(10);
+            if (operation === 0) actors[index] = actor(index);
+            else if (operation === 1) refill(command);
+            else if (operation === 2) {
+              // A re-sort hands out new views of buffers it writes in place.
+              refill(command);
+              for (const key of arrays) command[key] = (command[key] as Float32Array).subarray(0);
+            } else if (operation === 3) {
+              // Fewer vertices of the same storage, as when faces are culled or turn opaque.
+              const vertices = 3 * (1 + random(command.positions.length / 9));
+              command.positions = command.positions.subarray(0, vertices * 3);
+              for (const key of arrays.slice(1)) command[key] = (command[key] as Float32Array).subarray(0, vertices);
+              command.uvs = command.uvs?.subarray(0, vertices * 2);
+              command.perVertexTextureIds = command.perVertexTextureIds?.subarray(0, vertices);
+              if (random(2) === 0) refill(command);
+            } else if (operation === 4) {
+              // A tinted copy: another color array under the same revision.
+              actors[index] = { ...command, perVertexHslColors: command.perVertexHslColors?.slice().fill(random(3)) };
+            } else if (operation === 5) {
+              // Buffers handed on to another actor, both refilled.
+              const other = actors[(index + 1) % actors.length] as NpcMesh3DCommand;
+              if (other.positions.length === command.positions.length) {
+                for (const key of arrays)
+                  [command[key], other[key]] = [other[key] as Float32Array, command[key] as Float32Array];
+                refill(command);
+                refill(other);
+              }
+            } else if (operation === 6) {
+              refill(command);
+              command.contentsRevision = undefined;
+            }
+            const drawn = Array.from(
+              { length: 1 + random(4) },
+              () => actors[random(actors.length)] as NpcMesh3DCommand,
+            );
+            const count = drawBoth(drawn, `seed ${seed}, step ${step}`);
+            uploads += count;
+            if (count === 0) held++;
+          }
+          expect(errors()).toEqual([]);
+          expect(held).toBeGreaterThan(10);
+          expect(uploads).toBeGreaterThan(100);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('sees every write to an NPC’s meshes', async () => {
+        const cacheInfo = {
+          name: 'osrs-test',
+          game: 'oldschool',
+          environment: 'live',
+          revision: 232,
+          timestamp: '',
+          size: 0,
+        } as const;
+        const actorId = 'npc';
+        const npcTypeId = 999;
+        const manager = new NpcInstanceManager();
+        /** Triangles facing the camera at different depths, the nearest off to the side; the last one opaque. */
+        const loadType = async (offset: number) => {
+          const model = new ModelData();
+          model.verticesCount = model.usedVertexCount = 12;
+          model.faceCount = 4;
+          model.verticesX = new Int32Array([360, 360, 440, -40, -40, 40, -40, -40, 40, -40, -40, 40]).map(
+            (x) => x + offset,
+          );
+          model.verticesY = new Int32Array([-40, 40, -40, -40, 40, -40, -40, 40, -40, -40, 40, -40]);
+          model.verticesZ = new Int32Array([0, 0, 0, 200, 200, 200, 100, 100, 100, 50, 50, 50]);
+          model.indices1 = new Int32Array([0, 3, 6, 9]);
+          model.indices2 = new Int32Array([1, 4, 7, 10]);
+          model.indices3 = new Int32Array([2, 5, 8, 11]);
+          model.faceColors = new Uint16Array([1000, 2000, 3000, 4000]);
+          model.faceAlphas = new Int8Array([64, 100, 120, 0]);
+          model.faceRenderPriorities = new Int8Array(4);
+          model.faceBias = new Int8Array([1, 2, 3, 4]);
+          const npc = new NpcType(npcTypeId, cacheInfo);
+          npc.modelIds = [1];
+          manager['typeRegistry'].delete(npcTypeId);
+          await manager.loadNpcType(
+            npcTypeId,
+            new NpcModelLoader({ load: () => npc, getCount: () => 1, clearCache: () => {} }, { getModel: () => model }),
+          );
+          const type = manager['typeRegistry'].get(npcTypeId)!;
+          // As for a type with clips, whose instances are posed.
+          for (const command of type.baseMeshCommands) command.animated = true;
+          return { model, type };
+        };
+        let { model, type } = await loadType(0);
+        const snapshot = makeSnapshot({ id: actorId, npcTypeId, position: [0, 0], size: 1 });
+        const live = () => manager['instanceRegistry'].get(actorId)!;
+        const pose = (instance = live()) =>
+          manager['applyUpdatedMeshToInstance'](
+            instance,
+            type,
+            manager['buildAnimatedMesh'](type.modelData!, true, null)!,
+          );
+        const camera = (yaw: number) =>
+          manager.setSorterProjection({
+            cameraX: 0,
+            cameraY: 0,
+            cameraZ: -2000,
+            yawSin: Math.sin(yaw),
+            yawCos: Math.cos(yaw),
+            pitchSin: 0,
+            pitchCos: 1,
+          });
+        // As `applyLobbyBossTransforms` tints a locked statue: arrays built once, put on the commands every frame.
+        let tints: Float32Array[] | null = null;
+        const tint = () => {
+          const commands = manager.getInstanceMeshCommands(actorId)!;
+          tints ??= commands.map((command) => command.perVertexHslColors!.map((hsl) => hsl + 5));
+          for (const [index, command] of commands.entries()) command.perVertexHslColors = tints[index];
+        };
+
+        vi.useFakeTimers();
+        try {
+          const { drawBoth, errors } = revisionPair();
+          const drawScene = (label: string) => {
+            manager.updateTransparentSort();
+            const queue = createQueue();
+            manager.renderAll(queue);
+            return drawBoth(queue.commands as NpcMesh3DCommand[], label);
+          };
+          const writes: [name: string, write: () => void][] = [
+            [
+              'the first pose, from the shared base arrays',
+              () => {
+                model.verticesX[9] -= 7;
+                pose();
+              },
+            ],
+            [
+              'a pose in the same buffers',
+              () => {
+                model.verticesX[9] -= 7;
+                model.verticesX[0] -= 20;
+                pose();
+              },
+            ],
+            [
+              'a sort under a moved camera',
+              () => {
+                // Turned, the camera has the triangle off to the side farthest, not nearest.
+                camera(-0.6);
+              },
+            ],
+            [
+              'a color change',
+              () => {
+                type.modelData!.litColors!.faceColors1.fill(1234);
+                pose();
+              },
+            ],
+            [
+              'a face turning translucent, which changes the split and both sizes',
+              () => {
+                live().alphaAnimated = true;
+                model.faceAlphas.set([0, 100, 120, 90]);
+                pose();
+              },
+            ],
+            [
+              'a fade within the same split',
+              () => {
+                model.faceAlphas.set([0, 50, 60, 70]);
+                pose();
+              },
+            ],
+            ['the lobby’s tint', tint],
+            [
+              'a pose under the tint',
+              () => {
+                model.verticesX[0] -= 9;
+                pose();
+                tint();
+              },
+            ],
+            ['the tint gone with a new pose', () => pose()],
+            [
+              'a recreated instance under the same mesh ids',
+              () => {
+                manager.syncInstances([]);
+                manager.syncInstances([snapshot]);
+              },
+            ],
+            [
+              'a corpse beside its respawned NPC, sharing mesh ids',
+              () => {
+                pose();
+                manager.syncInstances([{ ...snapshot, alive: false }]);
+                manager.syncInstances([snapshot]);
+              },
+            ],
+            [
+              'a pose of the corpse alone',
+              () => {
+                model.verticesX[1] -= 11;
+                pose(manager['dyingInstances'].get(actorId)!.instance);
+              },
+            ],
+          ];
+
+          manager.syncInstances([snapshot]);
+          camera(0);
+          drawScene('spawn');
+          for (const [name, write] of writes) {
+            write();
+            expect(drawScene(name), name).toBeGreaterThan(0);
+            // Held: alone on its VAOs a mesh uploads nothing; a corpse and its respawn alternate on theirs.
+            if (manager['dyingInstances'].size === 0) expect(drawScene(`${name}, held`), name).toBe(0);
+          }
+
+          manager.removePresentation(actorId);
+          vi.useRealTimers();
+          ({ model, type } = await loadType(25));
+          vi.useFakeTimers();
+          manager.syncInstances([snapshot]);
+          expect(drawScene('a reloaded model')).toBeGreaterThan(0);
+          pose();
+          drawScene('its pose');
+          expect(drawScene('its pose, held')).toBe(0);
+          expect(errors()).toEqual([]);
+        } finally {
+          vi.useRealTimers();
+        }
       });
     });
 

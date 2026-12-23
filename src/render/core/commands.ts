@@ -165,7 +165,21 @@ export type NpcMesh3DCommand = Mesh3DCommand & {
   /** Texture-array layer per vertex; 0 = untextured (shade from HSL instead). */
   perVertexTextureIds?: Float32Array;
   animated?: boolean;
+  /**
+   * For an animated mesh: names the contents of the arrays above, from {@link nextContentsRevision}. The renderer takes
+   * the same array at the same revision to hold the same bytes and does not look at them again, so whoever writes into
+   * an array this command holds must give it a new revision. A copy that swaps in another array may keep the revision,
+   * as long as that array is never written. Without one the renderer compares the contents on every draw.
+   */
+  contentsRevision?: number;
 };
+
+let lastContentsRevision = 0;
+
+/** A `contentsRevision` never handed out before, to any command, so no two writes can share one. */
+export function nextContentsRevision(): number {
+  return ++lastContentsRevision;
+}
 
 export interface Text2DCommand {
   kind: 'text2d';

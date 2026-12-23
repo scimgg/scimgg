@@ -18,7 +18,7 @@ import {
 import { type VertexNormalSums, writeUnitNormal } from '../../rs/model/VertexNormal';
 import { type Coordinate, type NpcSnapshot, OSRS_TICK_MS } from '../../types/simulation';
 import type { AnimatedModel, AnimationSystem } from '../core/animation';
-import type { NpcMesh3DCommand, RenderQueue } from '../core/commands';
+import { type NpcMesh3DCommand, nextContentsRevision, type RenderQueue } from '../core/commands';
 import { type FaceSortInput, type SorterProjection, sortTransparentFacesOnly } from '../core/FacePrioritySorter';
 import { sharedModelTextureIndex } from '../core/modelTextures';
 import type { ReplayActorDestination, ReplayDeferredPrimaryIndex } from '../core/replayDeferredPrimaryIndex';
@@ -1943,8 +1943,11 @@ export class NpcInstanceManager {
     return false;
   }
 
+  /** Hands the commands the split buffers just written, usually the very arrays they hold already: hence the revision. */
   private applySplitBuffersToCommands(commands: NpcMesh3DCommand[], split: SplitMapBuffers): void {
+    const contentsRevision = nextContentsRevision();
     for (const cmd of commands) {
+      cmd.contentsRevision = contentsRevision;
       if (cmd.meshId.includes('-opaque')) {
         cmd.positions = split.opaquePositions;
         cmd.normals = split.opaqueNormals;
@@ -2287,6 +2290,8 @@ export class NpcInstanceManager {
 
     const emptyVec3 = new Float32Array(0);
     const emptyScalar = new Float32Array(0);
+    // Every instance starts on these arrays, which nothing writes to: a pose goes into the instance's own buffers.
+    const contentsRevision = nextContentsRevision();
     const commands: NpcMesh3DCommand[] = [
       {
         kind: 'mesh3d',
@@ -2304,6 +2309,7 @@ export class NpcInstanceManager {
         cullFace: 'back',
         zIndex: DEFAULT_NPC_Z_INDEX,
         animated,
+        contentsRevision,
       },
       {
         kind: 'mesh3d',
@@ -2322,6 +2328,7 @@ export class NpcInstanceManager {
         cullFace: 'back',
         zIndex: DEFAULT_NPC_Z_INDEX,
         animated,
+        contentsRevision,
       },
     ];
 
@@ -2899,6 +2906,7 @@ export class NpcInstanceManager {
     transparentCmd.perVertexFaceBias = permuted.faceBias;
     transparentCmd.uvs = permuted.uvs;
     transparentCmd.perVertexTextureIds = permuted.textureIds;
+    transparentCmd.contentsRevision = nextContentsRevision();
 
     instance.transparentSortDirty = false;
   }

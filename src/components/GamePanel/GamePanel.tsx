@@ -766,17 +766,21 @@ export const GamePanel: React.FC<GamePanelProps> = ({
     : ownPrayerFilterViewOpen;
   const spellFilterViewOpen = replayPanel ? (replayPanel.modes.spellFilterViewOpen ?? false) : ownSpellFilterViewOpen;
   const quickPrayerSetupShown = replayPanel ? (replayPanel.modes.quickPrayerSetupOpen ?? false) : quickPrayerSetupOpen;
+  // From the levels, not the state that holds them: a tick replaces that state, and a new object here
+  // resolves the quick prayers again and reports them again.
+  const basePrayerLevel = simulationState?.stats.prayer.max;
+  const baseDefenceLevel = simulationState?.stats.defence.max;
+  const baseAttackLevel = simulationState?.stats.attack.max;
+  const baseStrengthLevel = simulationState?.stats.strength.max;
   const prayerAvailability = useMemo(
     () =>
-      simulationState
-        ? {
-            basePrayerLevel: simulationState.stats.prayer.max,
-            baseDefenceLevel: simulationState.stats.defence.max,
-            baseAttackLevel: simulationState.stats.attack.max,
-            baseStrengthLevel: simulationState.stats.strength.max,
-          }
-        : undefined,
-    [simulationState],
+      basePrayerLevel === undefined ||
+      baseDefenceLevel === undefined ||
+      baseAttackLevel === undefined ||
+      baseStrengthLevel === undefined
+        ? undefined
+        : { basePrayerLevel, baseDefenceLevel, baseAttackLevel, baseStrengthLevel },
+    [basePrayerLevel, baseDefenceLevel, baseAttackLevel, baseStrengthLevel],
   );
   // Unset toggles pass through as undefined; `isPrayerUnlocked` applies their defaults.
   const upgradedPrayers = simulationState?.mechanicsConfig?.upgradedPrayers;

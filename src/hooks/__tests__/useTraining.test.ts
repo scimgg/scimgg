@@ -67,6 +67,10 @@ function useHarness({ wiring, settled, enterEncounter, onBeforeStart }: HarnessP
   return { sim, training };
 }
 
+/** The live input as the side panel and the orbs resolve it over the published state. */
+const shownInput = ({ inputPresentation, simulationState }: ReturnType<typeof useSimulationWiring>) =>
+  inputPresentation.resolve(simulationState);
+
 /** App's `GamePanelTabStore.show`: the pointer's press on a tab. */
 const showGamePanelTab = vi.fn();
 let nowMs: number;
@@ -270,12 +274,12 @@ describe('useTraining over the live wiring', () => {
     const { result, engine } = render({ inputLagMs: 200 });
     await startSolo(result);
     // The situation's own prayer (its prefix protects from magic).
-    const shown = result.current.sim.prayerPresentation;
+    const shown = shownInput(result.current.sim).prayers;
     expect(shown.protection).toBe(PrayerType.ProtectMagic);
     // `ready`: the learner's input is blocked until the attempt starts.
     act(() => result.current.sim.handlePrayerChange(PrayerType.ProtectRange));
     act(() => result.current.sim.handleRunToggle());
-    expect(result.current.sim.prayerPresentation).toEqual(shown);
+    expect(shownInput(result.current.sim).prayers).toEqual(shown);
     const running = engine.getState().isRunEnabled;
 
     act(() => result.current.training.controls!.start());
@@ -325,7 +329,7 @@ describe('useTraining over the live wiring', () => {
     await startSolo(result);
     act(() => result.current.training.controls!.start());
     act(() => result.current.sim.handlePrayerChange(PrayerType.ProtectRange));
-    expect(result.current.sim.prayerPresentation.protection).toBe(PrayerType.ProtectRange);
+    expect(shownInput(result.current.sim).prayers.protection).toBe(PrayerType.ProtectRange);
     runToTick(engine, SEEK_TICK + 2);
     expect(engine.getState().activePrayer).toBe(PrayerType.ProtectRange);
   });
@@ -344,7 +348,7 @@ describe('useTraining over the live wiring', () => {
     await settle();
     expect(result.current.training.view?.phase).toBe('live');
     expect(engine.currentTick).toBe(SEEK_TICK);
-    expect(result.current.sim.prayerPresentation.protection).toBe(PrayerType.ProtectMagic);
+    expect(shownInput(result.current.sim).prayers.protection).toBe(PrayerType.ProtectMagic);
     expect(result.current.sim.targetTileRef.current).not.toEqual([tile[0] + 4, tile[1]]);
 
     runToTick(engine, SEEK_TICK + 3);
@@ -1704,20 +1708,20 @@ describe('Guided at gameplay ingress', () => {
     expect(suspended.mock.calls).toEqual([[true]]);
     expect(props.wiring.audioEngine.isFightSuspended()).toBe(true);
 
-    const shown = result.current.sim.prayerPresentation;
+    const shown = shownInput(result.current.sim).prayers;
     const running = engine.getState().isRunEnabled;
     act(() => result.current.sim.handlePrayerChange(PrayerType.ProtectMelee));
     expect(result.current.training.view?.guided?.hold?.wrong).toMatch(/^Not that prayer\./);
     act(() => result.current.sim.handleRunToggle());
     expect(result.current.training.view?.guided?.hold?.wrong).toBe(NOT_ASKED);
-    expect(result.current.sim.prayerPresentation).toEqual(shown);
-    expect(result.current.sim.inputPresentation.runEnabled).toBeUndefined();
+    expect(shownInput(result.current.sim).prayers).toEqual(shown);
+    expect(shownInput(result.current.sim).runEnabled).toBeUndefined();
 
     // Accepted: applied now despite the input lag, previewed as an applied input.
     const queued = vi.spyOn(engine, 'queueProtectionPrayer');
     act(() => result.current.sim.handlePrayerChange(PrayerType.ProtectRange));
     expect(queued).toHaveBeenCalledExactlyOnceWith(PrayerType.ProtectRange);
-    expect(result.current.sim.prayerPresentation.protection).toBe(PrayerType.ProtectRange);
+    expect(shownInput(result.current.sim).prayers.protection).toBe(PrayerType.ProtectRange);
     await settle();
     expect(result.current.training.view?.phase).toBe('live');
     expect(suspended.mock.calls).toEqual([[true], [false]]);
@@ -1755,7 +1759,7 @@ describe('Guided at gameplay ingress', () => {
       { kind: 'action', action: { type: 'itemAction', inventoryIndex: 3, option: 'default' } },
     ]);
     // Previewed now, lagged to the server like any input.
-    expect(result.current.sim.prayerPresentation.protection).toBe(PrayerType.ProtectRange);
+    expect(shownInput(result.current.sim).prayers.protection).toBe(PrayerType.ProtectRange);
     expect(queued).not.toHaveBeenCalled();
     runToTick(engine, SEEK_TICK + 1);
     expect(queued).toHaveBeenCalledOnce();
@@ -1782,12 +1786,12 @@ describe('Guided at gameplay ingress', () => {
     act(() => result.current.training.controls!.start());
     // In the lag buffer when the gate goes in: it never lands, and its preview goes with it.
     act(() => result.current.sim.handlePrayerChange(PrayerType.ProtectRange));
-    expect(result.current.sim.prayerPresentation.protection).toBe(PrayerType.ProtectRange);
+    expect(shownInput(result.current.sim).prayers.protection).toBe(PrayerType.ProtectRange);
     const { seen, gate } = recordingGate(() => 'drop');
     act(() => result.current.sim.training.setLearnerInput(gate));
-    expect(result.current.sim.prayerPresentation.protection).toBe(PrayerType.ProtectMagic);
+    expect(shownInput(result.current.sim).prayers.protection).toBe(PrayerType.ProtectMagic);
 
-    const shown = result.current.sim.prayerPresentation;
+    const shown = shownInput(result.current.sim).prayers;
     act(() => result.current.sim.handleBoostPrayerChange(PrayerType.Rigour));
     act(() => result.current.sim.handleSpecialAttackToggle());
     act(() => result.current.sim.handleAttackStyleChange(1));
@@ -1796,8 +1800,8 @@ describe('Guided at gameplay ingress', () => {
       'specialAttackToggle',
       'attackStyleChange',
     ]);
-    expect(result.current.sim.prayerPresentation).toEqual(shown);
-    expect(result.current.sim.inputPresentation).toMatchObject({
+    expect(shownInput(result.current.sim).prayers).toEqual(shown);
+    expect(shownInput(result.current.sim)).toMatchObject({
       specialAttackActive: undefined,
       selectedAttackStyleIndex: undefined,
     });

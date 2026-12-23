@@ -5208,6 +5208,11 @@ export class SimulationEngine {
     return this.player().combatTimers.markOfDarknessActiveTicks > 0;
   }
 
+  /** The live position, as `getState().playerPosition` holds it. */
+  public get playerPosition(): Coordinate {
+    return this.player().position;
+  }
+
   public get playerEquipment(): PlayerEquipment {
     return this.player().equipment;
   }

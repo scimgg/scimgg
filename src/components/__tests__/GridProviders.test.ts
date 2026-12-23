@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { GameEvent } from '../../core/events/types';
 import type { SceneNpcHighlight } from '../../types/npcHighlight';
 import type { MechanicsConfig, SimulationState } from '../../types/simulation';
-import { PrayerType } from '../../types/simulation';
 import {
   presentationTimelineKey,
   replayNpcHighlightResolver,
@@ -14,35 +13,24 @@ import {
 const LIVE_PRESENTATION = {
   armedSpell: 'Ice Barrage',
   inputPresentation: {
-    runEnabled: false,
-    specialAttackActive: true,
-    selectedAttackStyleIndex: 2,
-    selectedSpell: 'Wind Strike',
+    subscribe: () => () => {},
+    getRevision: () => 0,
+    resolve: () => expect.fail('Nothing is resolved here'),
     getTargetTile: () => [32, 37] as [number, number],
     getStartPositionPreparation: () => null,
   },
-  prayerPresentation: {
-    protection: PrayerType.ProtectMagic,
-    boost: [],
-    independent: [],
-    visualOverrides: { [PrayerType.ProtectMelee]: true },
-    anyLit: true,
-  },
-  quickPrayersActive: true,
   targetTile: [32, 37] as [number, number],
 };
 
 describe('resolveInputPresentationForDisplay', () => {
   it('preserves live input presentation during live play', () => {
-    expect(resolveInputPresentationForDisplay(false, false, LIVE_PRESENTATION)).toBe(LIVE_PRESENTATION);
+    expect(resolveInputPresentationForDisplay(false, LIVE_PRESENTATION)).toBe(LIVE_PRESENTATION);
   });
 
   it('isolates a replay from live input presentation', () => {
-    expect(resolveInputPresentationForDisplay(true, false, LIVE_PRESENTATION)).toEqual({
+    expect(resolveInputPresentationForDisplay(true, LIVE_PRESENTATION)).toEqual({
       armedSpell: null,
       inputPresentation: undefined,
-      prayerPresentation: undefined,
-      quickPrayersActive: false,
       targetTile: null,
     });
   });

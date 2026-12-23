@@ -119,8 +119,6 @@ export type SimulationGridContextValue = Pick<
   | 'teachingTileMarkers'
   | 'quickPrayerSetupOpen'
   | 'quickPrayerSetupRequest'
-  | 'quickPrayersActive'
-  | 'prayerPresentation'
   | 'spotAnimModelLoader'
   | 'structTypeLoader'
   | 'targetTile'

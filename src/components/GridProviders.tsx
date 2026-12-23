@@ -115,10 +115,8 @@ interface GridProvidersSimulationProps {
   onIntroTimingGetterChange?: GridProps['onIntroTimingGetterChange'];
   replayPlayerConfig: PlayerConfig;
   sceneLoadId: number;
-  prayerPresentation: UseSimulationWiringReturn['prayerPresentation'];
   quickPrayerSetupOpen: boolean;
   quickPrayerSetupRequest: number;
-  quickPrayersActive: boolean;
   showLabels: boolean;
   showMarkers: boolean;
   targetTile: GridProps['targetTile'];
@@ -213,22 +211,17 @@ interface GridProvidersProps {
 interface GridInputPresentation {
   armedSpell: string | null;
   inputPresentation: UseSimulationWiringReturn['inputPresentation'] | undefined;
-  prayerPresentation: UseSimulationWiringReturn['prayerPresentation'] | undefined;
-  quickPrayersActive: boolean;
   targetTile: GridProps['targetTile'];
 }
 
 export function resolveInputPresentationForDisplay(
   historicalDisplay: boolean,
-  recordedQuickPrayersActive: boolean,
   live: GridInputPresentation,
 ): GridInputPresentation {
   if (!historicalDisplay) return live;
   return {
     armedSpell: null,
     inputPresentation: undefined,
-    prayerPresentation: undefined,
-    quickPrayersActive: recordedQuickPrayersActive,
     targetTile: null,
   };
 }
@@ -374,10 +367,8 @@ export function GridProviders({
     onIntroTimingGetterChange,
     replayPlayerConfig,
     sceneLoadId,
-    prayerPresentation,
     quickPrayerSetupOpen,
     quickPrayerSetupRequest,
-    quickPrayersActive,
     showLabels,
     showMarkers,
     targetTile,
@@ -563,17 +554,11 @@ export function GridProviders({
   const restoredPresentation =
     !historicalScene && replay.restoredPresentation?.engine === engine ? replay.restoredPresentation : undefined;
   const fightStartCountdown = resolveFightStartCountdownForDisplay(historicalScene, fightStartCountdownPhase);
-  const displayInputPresentation = resolveInputPresentationForDisplay(
-    replayMode,
-    effectiveDisplayState.quickPrayersActive,
-    {
-      armedSpell,
-      inputPresentation,
-      prayerPresentation,
-      quickPrayersActive,
-      targetTile,
-    },
-  );
+  const displayInputPresentation = resolveInputPresentationForDisplay(replayMode, {
+    armedSpell,
+    inputPresentation,
+    targetTile,
+  });
 
   const simulationContextValue = useMemo<SimulationGridContextValue>(
     () => ({
@@ -693,10 +678,8 @@ export function GridProviders({
       showTileMarkerLabels: showLabels,
       showTileMarkers: showMarkers,
       simulationState: effectiveDisplayState,
-      prayerPresentation: displayInputPresentation.prayerPresentation,
       quickPrayerSetupOpen,
       quickPrayerSetupRequest,
-      quickPrayersActive: displayInputPresentation.quickPrayersActive,
       spotAnimModelLoader: spotAnimModelLoader ?? undefined,
       structTypeLoader: structTypeLoader ?? undefined,
       targetTile: displayInputPresentation.targetTile,

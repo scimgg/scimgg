@@ -1,5 +1,5 @@
 import type React from 'react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { EventAudioPlayer, FrameSoundTracker } from '../audio';
 import type { CacheManager, LocWithType } from '../cache/CacheManager';
@@ -34,11 +34,7 @@ import {
   type UIPosition,
 } from '../hooks/usePersistedSettings';
 import { type SafeAreaInsets, useSafeAreaInsets } from '../hooks/useSafeAreaInsets';
-import {
-  committedPrayerPresentation,
-  type InputPresentation,
-  type PrayerPresentation,
-} from '../hooks/useSimulationWiring';
+import { committedPrayerPresentation, type LiveInputPresentation } from '../hooks/useSimulationWiring';
 import type { ZukSetTimerControls } from '../hooks/useZukSetTimer';
 import { isCapturingKeybind } from '../input/keybindCapture';
 import {
@@ -195,7 +191,7 @@ import { InfoBoxOverlay, InfoBoxPanel } from './InfoBox';
 import { selectInfoboxes } from './InfoBox/selectInfoboxes';
 import { LobbyExplore, type LobbyExploreProps } from './LobbyExplore';
 import { TopChrome, type TopChromeProps } from './launcher/TopChrome';
-import { Minimap, type MinimapHandle } from './Minimap';
+import { Minimap as MinimapBase, type MinimapHandle } from './Minimap';
 import { MobileLayoutEditBar } from './MobileLayoutEditBar';
 import { MobileToolWindow } from './MobileToolWindow';
 import {
@@ -236,17 +232,106 @@ import { ZUK_SET_TIMER_PANEL_HEIGHT, ZukSetTimerOverlay } from './ZukSetTimerOve
 // localStorage.renderProfile === '1'.
 const RenderViewport3D = withProfile('viewport-3d', RenderViewport3DBase);
 const GamePanelProfiled = withProfile('game-panel', GamePanelBase);
+
 /**
- * Subscribes to the live tab HERE rather than in Grid, so a tab switch commits
- * only this subtree. `activeTab` from context is the replay-only override and
- * wins when present; outside a provider both are undefined and GamePanel falls
- * back to its own uncontrolled state (isolated tests).
+ * The player's input as the side panel and the orbs show it: the live previews over `state`, the state
+ * the caller renders, or `state` alone without them (a replay). Used HERE, directly above those two,
+ * rather than in Grid, so a click that only changes a preview commits only their subtrees.
  */
-const GamePanel: typeof GamePanelBase = (props) => {
+function useDisplayedInput(live: LiveInputPresentation | undefined, state: SimulationState) {
+  // Ordinary state, not useSyncExternalStore: a tick retires previews in the same turn that it publishes
+  // the state answering them, and both must land in one commit, or a prayer goes dark (or an orb reverts)
+  // for a frame between the two. Only ordinary updates are sure to share the publish's lane and batch.
+  // `live` itself is new with every render above; these are not.
+  const { subscribe, getRevision } = live ?? {};
+  const [, setRevision] = useState(() => getRevision?.());
+  useLayoutEffect(() => {
+    if (!subscribe || !getRevision) return;
+    const update = () => setRevision(getRevision());
+    // A change since the render, before there was anyone to tell.
+    update();
+    return subscribe(update);
+  }, [subscribe, getRevision]);
+
+  const shown = live?.resolve(state);
+  const projectedSpecialAttack = shown?.specialAttackActive ?? state.pendingSpecialAttackActive;
+  return {
+    prayers: shown?.prayers ?? committedPrayerPresentation(state),
+    quickPrayersActive: shown?.quickPrayersActive ?? state.quickPrayersActive,
+    isRunEnabled: shown?.runEnabled ?? state.isRunEnabled,
+    isSpecialAttackActive: projectedSpecialAttack ?? state.isSpecialAttackActive,
+    pendingSpecialAttackToggles: projectedSpecialAttack === undefined ? state.pendingSpecialAttackToggles : 0,
+    selectedAttackStyleIndex: shown?.selectedAttackStyleIndex ?? state.selectedAttackStyleIndex,
+    selectedSpell: shown?.selectedSpell !== undefined ? shown.selectedSpell : state.playerCombatSupplies.selectedSpell,
+  };
+}
+
+type SharedDisplayedInput = 'isRunEnabled' | 'isSpecialAttackActive' | 'pendingSpecialAttackToggles';
+
+/**
+ * Subscribes to the live tab and the live input HERE rather than in Grid, so a tab
+ * switch or a previewed click commits only this subtree. `activeTab` from context is
+ * the replay-only override and wins when present; outside a provider both are
+ * undefined and GamePanel falls back to its own uncontrolled state (isolated tests).
+ */
+function GamePanel({
+  inputPresentation,
+  ...props
+}: Omit<
+  React.ComponentProps<typeof GamePanelBase>,
+  | SharedDisplayedInput
+  | 'simulationState'
+  | 'activePrayer'
+  | 'boostPrayers'
+  | 'independentPrayers'
+  | 'prayerVisualOverrides'
+  | 'anyPrayerActive'
+  | 'quickPrayersActive'
+  | 'selectedAttackStyleIndex'
+  | 'selectedSpell'
+> & { simulationState: SimulationState; inputPresentation: LiveInputPresentation | undefined }) {
   const liveTab = useGamePanelTab();
   const showRequest = useGamePanelShowRequest();
-  return <GamePanelProfiled {...props} activeTab={props.activeTab ?? liveTab} showTabRequest={showRequest} />;
-};
+  const { prayers, ...input } = useDisplayedInput(inputPresentation, props.simulationState);
+  return (
+    <GamePanelProfiled
+      {...props}
+      {...input}
+      activePrayer={prayers.protection}
+      boostPrayers={prayers.boost}
+      independentPrayers={prayers.independent}
+      prayerVisualOverrides={prayers.visualOverrides}
+      anyPrayerActive={prayers.anyLit}
+      activeTab={props.activeTab ?? liveTab}
+      showTabRequest={showRequest}
+    />
+  );
+}
+
+/** Memoized for a click that only its adapter below renders for: most (a protection switch) leave the orbs as they are. */
+const MinimapMemo = memo(MinimapBase);
+
+/** Subscribes to the live input HERE, as {@link GamePanel} does. The orbs show `hudState`, never a training frame. */
+function Minimap({
+  inputPresentation,
+  hudState,
+  ...props
+}: Omit<
+  React.ComponentProps<typeof MinimapBase>,
+  SharedDisplayedInput | 'isQuickPrayerActive' | 'hasPredictedPrayer'
+> & { hudState: SimulationState; inputPresentation: LiveInputPresentation | undefined }) {
+  const input = useDisplayedInput(inputPresentation, hudState);
+  return (
+    <MinimapMemo
+      {...props}
+      isQuickPrayerActive={input.quickPrayersActive}
+      hasPredictedPrayer={input.prayers.anyLit}
+      isRunEnabled={input.isRunEnabled}
+      isSpecialAttackActive={input.isSpecialAttackActive}
+      pendingSpecialAttackToggles={input.pendingSpecialAttackToggles}
+    />
+  );
+}
 
 /** A stable empty list, so a hidden plugin does not hand the viewport a new array every render. */
 const NO_NPC_HIGHLIGHTS: NpcHighlightEntry[] = [];
@@ -504,9 +589,8 @@ export interface GridProps {
   saturation?: number;
   renderScale?: number;
   fpsCap?: number;
-  /** What the prayer book renders, composed by `useSimulationWiring`. Absent while replaying recorded state. */
-  prayerPresentation?: PrayerPresentation;
-  inputPresentation?: InputPresentation;
+  /** The live player's input, from `useSimulationWiring`. Absent while replaying recorded state. */
+  inputPresentation?: LiveInputPresentation;
   onPrayerChange: (prayer: PrayerType | null) => void;
   onBoostPrayerChange?: (prayer: PrayerType | null) => void;
   onIndependentPrayerChange?: (prayer: PrayerType) => void;
@@ -799,7 +883,6 @@ export interface GridProps {
   quickPrayerSetupOpen?: boolean;
   /** Bumped on every request to set up quick prayers (see GamePanel). */
   quickPrayerSetupRequest?: number;
-  quickPrayersActive?: boolean;
   tileMarkers?: TileMarker[];
   showTileMarkers?: boolean;
   /** Teaching tiles (a training Tech's places): drawn with `tileMarkers`, never part of the editable list. */
@@ -1367,7 +1450,6 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     saturation = 1.0,
     renderScale = 1,
     fpsCap = 0,
-    prayerPresentation,
     inputPresentation,
     onPrayerChange,
     onBoostPrayerChange,
@@ -1556,7 +1638,6 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     onIntroTimingGetterChange,
     quickPrayerSetupOpen,
     quickPrayerSetupRequest,
-    quickPrayersActive,
     tileMarkers = [],
     teachingTileMarkers = NO_TEACHING_MARKERS,
     showTileMarkers = true,
@@ -2383,22 +2464,6 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   // Measured, never guessed from the device or a media query: this is the box the notice is laid
   // out in, and a tall one takes the banner form rather than a card lost in the middle.
   const renderStatusPortrait = visibleSceneRect.height > visibleSceneRect.width;
-  const displayedPrayers = prayerPresentation ?? committedPrayerPresentation(simulationState);
-  const displayedRunEnabled = inputPresentation?.runEnabled ?? simulationState.isRunEnabled;
-  const displayedSpecialAttackActive =
-    inputPresentation?.specialAttackActive ??
-    simulationState.pendingSpecialAttackActive ??
-    simulationState.isSpecialAttackActive;
-  const displayedPendingSpecialAttackToggles =
-    inputPresentation?.specialAttackActive === undefined && simulationState.pendingSpecialAttackActive === undefined
-      ? simulationState.pendingSpecialAttackToggles
-      : 0;
-  const displayedAttackStyleIndex =
-    inputPresentation?.selectedAttackStyleIndex ?? simulationState.selectedAttackStyleIndex;
-  const displayedSelectedSpell =
-    inputPresentation?.selectedSpell !== undefined
-      ? inputPresentation.selectedSpell
-      : simulationState.playerCombatSupplies.selectedSpell;
   const getLiveTargetTile = inputPresentation?.getTargetTile;
   const getStartPositionPreparation = inputPresentation?.getStartPositionPreparation;
 
@@ -3552,6 +3617,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                       <Minimap
                         ref={minimapRef}
                         simulationState={worldState}
+                        hudState={simulationState}
+                        inputPresentation={inputPresentation}
                         initialCameraYaw={projection3DRef.current.getCameraState().yaw}
                         mapLoader={mapLoader}
                         underlayLoader={underlayLoader}
@@ -3569,11 +3636,6 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           playerEquipment?.weapon,
                           simulationState.soulreaperStacks,
                         )}
-                        isQuickPrayerActive={quickPrayersActive}
-                        hasPredictedPrayer={displayedPrayers.anyLit}
-                        isRunEnabled={displayedRunEnabled}
-                        isSpecialAttackActive={displayedSpecialAttackActive}
-                        pendingSpecialAttackToggles={displayedPendingSpecialAttackToggles}
                         prayerEnabled={prayerEnabled}
                         prayerFlickOrbEnabled={prayerFlickOrbEnabled}
                         prayerFlickAlwaysOn={prayerFlickAlwaysOn}
@@ -3784,10 +3846,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                     {viewportMeasured && (
                       <GamePanel
                         simulationState={simulationState}
-                        activePrayer={displayedPrayers.protection}
-                        boostPrayers={displayedPrayers.boost}
-                        independentPrayers={displayedPrayers.independent}
-                        prayerVisualOverrides={displayedPrayers.visualOverrides}
+                        inputPresentation={inputPresentation}
                         onPrayerChange={onPrayerChange}
                         onBoostPrayerChange={onBoostPrayerChange}
                         onIndependentPrayerChange={onIndependentPrayerChange}
@@ -3828,21 +3887,15 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           playerEquipment?.weapon,
                           simulationState.soulreaperStacks,
                         )}
-                        isSpecialAttackActive={displayedSpecialAttackActive}
-                        pendingSpecialAttackToggles={displayedPendingSpecialAttackToggles}
                         onSpecialAttackToggle={onSpecialAttackToggle}
                         hasSpecialAttack={weaponHasSimulatedSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
-                        quickPrayersActive={quickPrayersActive}
                         onQuickPrayerToggle={onQuickPrayerToggle}
                         onQuickPrayerSetup={onQuickPrayerSetup}
-                        isRunEnabled={displayedRunEnabled}
                         onRunToggle={onRunToggle}
                         mobileHotkeys={mobileHotkeys}
                         mobileHotkeysOpenOnLeft={mobileHotkeysOpenOnLeft}
-                        selectedAttackStyleIndex={displayedAttackStyleIndex}
                         onAttackStyleChange={onAttackStyleChange}
                         spellbook={simulationState.playerCombatSupplies.spellbook}
-                        selectedSpell={displayedSelectedSpell}
                         onSelectedSpellChange={onSelectedSpellChange}
                         armedSpell={armedSpell}
                         onArmSpell={onArmSpell}
@@ -3870,7 +3923,6 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         locked={isFixedLayout}
                         statusBarsEnabled={statusBarsEnabled}
                         statusBarsShowValues={statusBarsShowValues}
-                        anyPrayerActive={displayedPrayers.anyLit}
                         masterVolume={masterVolume}
                         sfxVolume={sfxVolume}
                         areaVolume={areaVolume}

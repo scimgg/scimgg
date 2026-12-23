@@ -19,9 +19,10 @@ import { SpotAnimModelLoader } from '../../rs/model/SpotAnimModelLoader';
 import { ResidentMeshEmbedder } from '../../test/helpers/residentMeshDraws';
 import type { LineMarker } from '../../types/lineMarkers';
 import type { TileGridStyle } from '../../types/tileGrid';
+import type { TileMarker } from '../../types/tileMarkers';
 import { classifyMesh3DCommands } from '../backends/picogl/commandClassifier';
 import type { Projection2D } from '../core/camera';
-import { createQueue, type RenderQueue } from '../core/commands';
+import { createQueue, type NpcMesh3DCommand, type RenderQueue } from '../core/commands';
 import { describePlayerEffects } from '../effects/playerEffectDescriptors';
 import { getTerrainHeightInterpolated } from '../shared/renderUtils';
 import { SceneCompositor, Z_LAYERS } from './SceneCompositor';
@@ -690,6 +691,251 @@ describe('SceneCompositor tile outline reuse', () => {
     for (let i = 1; i <= 5000; i++) outline(undefined, 1, 5 + i / 5001);
     expect(scene['cachedOutlines']?.byMeshId.size).toBeLessThanOrEqual(2048);
     expect(outline()).toEqual(first);
+    scene.dispose();
+  });
+});
+
+describe('SceneCompositor marker command reuse', () => {
+  const bounds = { minX: 0, maxX: 63, minY: 0, maxY: 63, width: 64, height: 64 };
+  const flat = (height: number) => Array.from({ length: 65 }, () => new Int32Array(65).fill(height));
+  const tiles: TileMarker[] = [
+    { x: 5, y: 5, color: '#ff0000', opacity: 0.5, fillOpacity: 0.25, label: 'A' },
+    { x: 7, y: 5, color: '#00ff00', opacity: 1 },
+    { x: 9, y: 5, color: '#0000ff', opacity: 0, fillOpacity: 0.4 },
+  ];
+  const lines: LineMarker[] = [
+    { x: 20, y: 20, orientation: 'horizontal', color: '#ff0000', opacity: 0.6, label: 'B' },
+    { x: 20, y: 20, orientation: 'vertical', color: '#ff0000', opacity: 0.6 },
+  ];
+  type Frame = {
+    tiles?: TileMarker[];
+    lines?: LineMarker[];
+    tileWidth?: number;
+    lineWidth?: number;
+    view?: Projection2D;
+    is2D?: boolean;
+  };
+  const markerScene = () => {
+    const scene = new TestCompositor();
+    scene['prepareCenterTerrain'](flat(-128), bounds);
+    /** One frame's tile commands, line commands and labels. */
+    const frame = ({
+      tiles: tileList = tiles,
+      lines: lineList = lines,
+      tileWidth = 2,
+      lineWidth = 1,
+      view = projection,
+      is2D = false,
+    }: Frame = {}) => {
+      const queue = createQueue();
+      scene['buildTileMarkers'](queue, view, tileList, is2D, true, tileWidth);
+      const tileCount = queue.commands.length;
+      scene['buildLineMarkers'](queue, view, lineList, is2D, true, lineWidth);
+      return {
+        tiles: queue.commands.slice(0, tileCount),
+        lines: queue.commands.slice(tileCount),
+        labels: queue.tileMarkerLabels,
+      };
+    };
+    return { scene, frame };
+  };
+  const expectSame = (actual: readonly unknown[], expected: readonly unknown[]) => {
+    expect(actual).toHaveLength(expected.length);
+    for (const [index, command] of actual.entries()) expect(command).toBe(expected[index]);
+  };
+  /** That `actual` shares no command with `before`, and is what a scene that never cached anything builds. */
+  const expectFresh = (actual: readonly unknown[], before: readonly unknown[], uncached: readonly unknown[]) => {
+    for (const command of actual) expect(before.some((old) => old === command)).toBe(false);
+    expect(actual).toEqual(uncached);
+  };
+
+  it('queues the same tile and line command objects every frame, both lists side by side', () => {
+    const { scene, frame } = markerScene();
+    const first = frame();
+    // Each tile's fill, then its outline; an invisible border has none.
+    expect(first.tiles.map((command) => command.zIndex)).toEqual([
+      Z_LAYERS.TILE_MARKERS - 1,
+      Z_LAYERS.TILE_MARKERS,
+      Z_LAYERS.TILE_MARKERS,
+      Z_LAYERS.TILE_MARKERS - 1,
+    ]);
+    // Two edges and the corner that joins them.
+    expect(first.lines).toHaveLength(3);
+    for (let i = 0; i < 3; i++) {
+      const next = frame();
+      expectSame(next.tiles, first.tiles);
+      expectSame(next.lines, first.lines);
+    }
+    scene.dispose();
+  });
+
+  it('reuses them across whole scene builds, which leave them unchanged', () => {
+    const { scene, draw } = shotScene();
+    scene['prepareCenterTerrain'](flat(-128), bounds);
+    const build = (tick: number) =>
+      draw(tick, [], {
+        tileMarkers: tiles,
+        lineMarkers: lines,
+        options: {
+          renderMode: '3d',
+          showCoordinates: false,
+          showNpcClickbox: false,
+          showTileMarkers: true,
+          showTileMarkerLabels: true,
+          showLineMarkers: true,
+          showLineMarkerLabels: true,
+          smoothTerrain: false,
+          brightness: 1,
+          contrast: 1,
+          saturation: 1,
+          encounterDebugFlags: {},
+        },
+      }).commands.filter(({ zIndex }) => zIndex === Z_LAYERS.TILE_MARKERS || zIndex === Z_LAYERS.TILE_MARKERS - 1);
+    const first = build(0);
+    const copy = structuredClone(first);
+    expect(first).toHaveLength(7);
+    expectSame(build(0.5), first);
+    expectSame(build(1), first);
+    expect(first).toEqual(copy);
+    scene.dispose();
+  });
+
+  it.each<{ name: string; change: Frame }>([
+    { name: 'color', change: { tiles: [{ ...tiles[0], color: '#ffffff' }, ...tiles.slice(1)] } },
+    { name: 'opacity', change: { tiles: [{ ...tiles[0], opacity: 0.75 }, ...tiles.slice(1)] } },
+    { name: 'fill', change: { tiles: [{ ...tiles[0], fillOpacity: 0.75 }, ...tiles.slice(1)] } },
+    { name: 'list', change: { tiles: tiles.slice(1) } },
+    { name: 'width', change: { tileWidth: 4 } },
+  ])('builds the tiles again on a new $name, and leaves the lines', ({ change }) => {
+    const { scene, frame } = markerScene();
+    const uncached = markerScene();
+    const before = frame();
+    const after = frame(change);
+    expect(after.tiles).not.toEqual(before.tiles);
+    expectFresh(after.tiles, before.tiles, uncached.frame(change).tiles);
+    expectSame(after.lines, before.lines);
+    expectSame(frame(change).tiles, after.tiles);
+    scene.dispose();
+    uncached.scene.dispose();
+  });
+
+  it.each<{ name: string; change: Frame }>([
+    { name: 'color', change: { lines: lines.map((line) => ({ ...line, color: '#ffffff' })) } },
+    { name: 'opacity', change: { lines: lines.map((line) => ({ ...line, opacity: 1 })) } },
+    { name: 'list', change: { lines: lines.slice(1) } },
+    { name: 'width', change: { lineWidth: 3 } },
+  ])('builds the lines again on a new $name, and leaves the tiles', ({ change }) => {
+    const { scene, frame } = markerScene();
+    const uncached = markerScene();
+    const before = frame();
+    const after = frame(change);
+    expect(after.lines).not.toEqual(before.lines);
+    expectFresh(after.lines, before.lines, uncached.frame(change).lines);
+    expectSame(after.tiles, before.tiles);
+    scene.dispose();
+    uncached.scene.dispose();
+  });
+
+  it.each<{ name: string; change: (scene: TestCompositor) => void; linesChange: boolean }>([
+    { name: 'terrain', change: (scene) => scene['prepareCenterTerrain'](flat(-256), bounds), linesChange: true },
+    {
+      name: 'bounds',
+      change: (scene) =>
+        scene['prepareCenterTerrain'](scene['baseTerrainHeights'] as Int32Array[], { ...bounds, maxX: 6, width: 7 }),
+      // Only outlines are clipped to the bounds.
+      linesChange: false,
+    },
+    {
+      name: 'floor heights',
+      change: (scene) => {
+        scene['floorHeights'] = new Map(['5,5', '20,20'].map((tile) => [tile, -384]));
+        scene['prepareCenterTerrain'](scene['baseTerrainHeights'] as Int32Array[], bounds);
+      },
+      linesChange: true,
+    },
+  ])('builds both again on new $name', ({ change, linesChange }) => {
+    const { scene, frame } = markerScene();
+    const uncached = markerScene();
+    const before = frame();
+    change(scene);
+    change(uncached.scene);
+    const after = frame();
+    const expected = uncached.frame();
+    expect(after.tiles).not.toEqual(before.tiles);
+    if (linesChange) expect(after.lines).not.toEqual(before.lines);
+    expectFresh(after.tiles, before.tiles, expected.tiles);
+    expectFresh(after.lines, before.lines, expected.lines);
+    scene.dispose();
+    uncached.scene.dispose();
+  });
+
+  it('projects the labels every frame while the commands are reused', () => {
+    const { scene, frame } = markerScene();
+    const first = frame();
+    const moved = frame({ view: { ...projection, tileToScreen: ({ x, y }) => ({ x: x + 100, y: y + 50 }) } });
+    expectSame(moved.tiles, first.tiles);
+    expectSame(moved.lines, first.lines);
+    expect(first.labels).toMatchObject([
+      { text: 'A', screenX: 5.5, screenY: 5.5 },
+      { text: 'B', screenX: 20.5, screenY: 20 },
+    ]);
+    expect(moved.labels).toMatchObject([
+      { text: 'A', screenX: 105.5, screenY: 55.5 },
+      { text: 'B', screenX: 120.5, screenY: 70 },
+    ]);
+    scene.dispose();
+  });
+
+  it('never hands 3D commands to a 2D frame, and keeps none after disposal', () => {
+    const { scene, frame } = markerScene();
+    frame();
+    const flatView = frame({ is2D: true });
+    for (const command of [...flatView.tiles, ...flatView.lines]) expect(command.kind).not.toBe('mesh3d');
+    scene.dispose();
+    expect(scene['tileMarkerMeshes']).toBeNull();
+    expect(scene['lineMarkerMeshes']).toBeNull();
+  });
+});
+
+describe('SceneCompositor player mesh revisions', () => {
+  it('gives the queued player a new revision for every rebuild into the same buffers, and only then', () => {
+    const { scene, draw } = shotScene();
+    const mesh = () => ({
+      positions: new Float32Array(9),
+      normals: new Float32Array(9),
+      hslColors: new Float32Array(3).fill(100),
+      alphas: new Float32Array(3).fill(1),
+      faceBias: new Float32Array(3),
+    });
+    scene['cachedPlayerMeshes'] = scene['buildPlayerMesh3D'](mesh());
+    const playerCommand = () => {
+      const found = draw(0).commands.find(
+        (command) => command.kind === 'mesh3d' && command.meshId.startsWith('player-model-'),
+      );
+      if (!found || !('positions' in found)) throw new Error('Expected the player');
+      return found as NpcMesh3DCommand;
+    };
+    // Before its first pose the player compares, as without revisions.
+    expect(playerCommand().contentsRevision).toBeUndefined();
+
+    const opaque = mesh();
+    scene['applyPlayerAnimatedMesh']({ opaque, transparent: null });
+    const posed = playerCommand();
+    expect(posed.contentsRevision).toBeDefined();
+    expect(playerCommand().contentsRevision).toBe(posed.contentsRevision);
+
+    opaque.positions.fill(3);
+    scene['applyPlayerAnimatedMesh']({ opaque, transparent: null });
+    const rebuilt = playerCommand();
+    expect(rebuilt.positions).toBe(posed.positions);
+    expect(rebuilt.contentsRevision).not.toBe(posed.contentsRevision);
+
+    // A glow swaps in another color array, so it needs no revision of its own.
+    const glow = [10, 5, 60, 100];
+    vi.spyOn(scene as unknown as { playerColorOverride: () => unknown }, 'playerColorOverride').mockReturnValue(glow);
+    const glowing = playerCommand();
+    expect(glowing.contentsRevision).toBe(rebuilt.contentsRevision);
+    expect(glowing.perVertexHslColors).not.toBe(rebuilt.perVertexHslColors);
     scene.dispose();
   });
 });
