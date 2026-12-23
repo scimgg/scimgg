@@ -55,7 +55,7 @@ const ACTORS: Readonly<Record<string, () => NpcActor>> = {
     }),
   'TzKal-Zuk': () => createZuk({ id: 'zuk', position: [10, 10], spawnTick: 0, openingDelayTicks: 0, glyphId: 'glyph' }),
   glyph: () => createGlyph({ id: 'glyph', position: [10, 10], spawnTick: 0, targetEndpoint: 0 }),
-  crystal: () => createCrystal({ id: 'crystal', index: 0, tick: 0, charging: false }),
+  crystal: () => createCrystal({ id: 'crystal', index: 0, tick: 0, charging: false, spawnAlong: 29 }),
   Solarflare: () =>
     createSolarflare({
       id: 'orb',

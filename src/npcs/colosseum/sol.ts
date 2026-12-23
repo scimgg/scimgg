@@ -26,6 +26,7 @@ import {
 import {
   COLOSSEUM_SPOTANIMS,
   type ColosseumRelentlessRank,
+  EARLY_PRAYER_LOCKOUT_TICKS,
   PERFECT_PARRY_REWARD_TICKS,
   REGULAR_AOE_MAX_HIT,
   RELENTLESS_MAX_HIT_BONUS,
@@ -132,17 +133,15 @@ export const solDefinition = createNpcDefinition<SolState, { readonly arena: Are
     }
     // A:5186/5247: early/held melee protection is dropped on H-1, not only after the hit.
     // More distant early-activation boundaries remain unverified; do not infer an earlier cutoff.
+    const hitTick = context.tick + 1;
     const pending = actor.state.scheduler.pendingTriple;
-    const dueHit = pending.find((hit) => hit.tick === context.tick + 1);
-    if (player.activePrayer === PrayerType.ProtectMelee && dueHit) {
+    if (player.activePrayer === PrayerType.ProtectMelee && pending.some((hit) => hit.tick === hitTick)) {
       context.setProtectionPrayer?.(null);
       context.tickEvents.emit({ type: 'game_message', kind: 'spam', segments: EAGER_PRAYER_MESSAGE });
-      // UNVERIFIED model: once Sol drops the prayer it stays refused through the following hit and
-      // is released after it (or after H when H was the last hit). Fits A:5186 (dropped, then
-      // A:5193 blocks hit 3) and A:5247-5249 (H retry refused, H+1 allowed once the triple ended).
-      // No click timestamps.
-      const followingHit = pending.filter((hit) => hit.tick > dueHit.tick).sort((a, b) => a.tick - b.tick)[0];
-      context.disableProtectionPrayersUntil?.((followingHit ?? dueHit).tick + 1);
+      // After the last hit the prayer is refused on H only: retries on H fail (A:5248, L:5150) and on H+1
+      // work (A:5249, L:5151).
+      const isLastHit = !pending.some((hit) => hit.tick > hitTick);
+      context.disableProtectionPrayersUntil?.(hitTick + (isLastHit ? 1 : EARLY_PRAYER_LOCKOUT_TICKS));
     }
     const hit = takeSolTripleHit(actor.state.scheduler, context.tick);
     const protectedOnLanding =

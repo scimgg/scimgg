@@ -113,7 +113,10 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     // and Minotaur melee lands only if swung while alive. Version 3 plays back only.
     // 5: Sol's molten sand is drawn from tiles inside his arena, his enrage burst rolls six tiles, and
     // the enrage singles start 5-7 ticks after it. Version 4 plays back only.
-    replayVersion: 5,
+    // 6: Sol's dropped prayer no longer stays refused through the next hit, beams hit on the fire tick near the crystal and
+    // a tick later, unless the player moved, farther out, crystal spawn tiles are rolled, and beams can be
+    // ready 21 ticks after a fire. Version 5 plays back only.
+    replayVersion: 6,
   },
   {
     kind: 'inferno',

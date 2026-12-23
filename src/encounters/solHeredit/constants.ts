@@ -99,8 +99,8 @@ export const CRYSTAL_RESUME_AFTER_FIRE_TICKS = 3;
 export const CRYSTAL_ENRAGED_RESUME_AFTER_FIRE_TICKS = 2;
 
 /**
- * Wiki overview: up to 75. The strategy page says "70+". The one captured beam hit is 67
- * (L:5584, unprotected, Relentless II), which neither sets a minimum nor a distribution.
+ * Wiki overview: up to 75. The strategy page says "70+". Recorded hits are 67
+ * (L:5584, unprotected, Relentless II) and Blert's 65, 68 and 70, which neither set a minimum nor a distribution.
  * UNVERIFIED (simulator policy): 40..75, the higher of two rolls as Sol's AoE uses, plus the Relentless
  * max-hit bonus; one hit per fire even where lines cross; protection prayers do not reduce it.
  */
@@ -108,13 +108,19 @@ export const BEAM_MIN_HIT = 40;
 export const BEAM_MAX_HIT = 75;
 
 /**
- * MODEL: after each fire in phases 0-4 the next round is ready a uniform 22-29 ticks later, with no
+ * CAPTURE-FIT: a player within this many tiles of the crystal along its line is hit on the fire tick; one
+ * farther out a tick later, and only if they have not moved (capture analysis §16).
+ */
+export const BEAM_INSTANT_HIT_TILES = 5;
+
+/**
+ * MODEL: after each fire in phases 0-4 the next round is ready a uniform 21-29 ticks later, with no
  * phase dependence. `__tests__/beamTimeline.test.ts` replays the captures conditioned on recorded
  * attack ticks and fitted rolls, so neither the distribution nor its endpoints are verified.
  * Derivation: docs/encounters/sol-heredit-capture-analysis.md#12-beams-are-announced-on-sols-attacks;
  * status: docs/encounters/sol-heredit-unverified.md#beams--crystals.
  */
-export const BEAM_READY_DELAY_TICKS: readonly [number, number] = [22, 29];
+export const BEAM_READY_DELAY_TICKS: readonly [number, number] = [21, 29];
 /** MODEL: enraged rounds are ready 5 ticks after a fire; consistent with K/N and L's 5 enraged gaps. */
 export const BEAM_ENRAGE_READY_DELAY_TICKS = 5;
 

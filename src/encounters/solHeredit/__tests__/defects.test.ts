@@ -456,12 +456,14 @@ describe('beam crystals when the mechanic is toggled off', () => {
   it('leaves the patrol untouched while switched off, even across a scheduled warning', () => {
     const { log, steps } = runCrystal(() => false);
     expect(log).toEqual([]);
-    expect(steps.filter((tick) => tick <= 15)).toEqual([3, 5, 7, 9, 11, 13, 15]);
+    // First step +3, or +4 from the edge's low end, then every two ticks.
+    expect([3, 4]).toContain(steps[0]);
+    expect(steps.slice(0, 6)).toEqual([0, 2, 4, 6, 8, 10].map((offset) => steps[0] + offset));
   });
 });
 
 describe('beam damage debug tiles', () => {
-  it('publishes the fired round on its fire tick; the hit lands one tick later', () => {
+  it('publishes the fired round on its fire tick, with the hit it lands beside the crystal', () => {
     const { engine, world } = setup();
     engine.setMechanicsConfig({ infiniteHealth: true, solHereditAttacks: false, solHereditSand: false });
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'spawn-crystal' });
@@ -491,7 +493,7 @@ describe('beam damage debug tiles', () => {
         .getDamageHistory()
         .filter((hit) => hit.source === 'SolLightBeam')
         .map((hit) => hit.tick),
-    ).toEqual([fireTick + 1]);
+    ).toEqual([fireTick]);
   });
 });
 
@@ -995,7 +997,7 @@ describe('failed triple hit prayer lockout', () => {
     return { engine, player, inReach, hitTick: 10 + TRIPLE_HIT_OFFSETS_SHORT[0] };
   }
 
-  it('drops held prayer on H-1 and refuses it again until the following hit has landed', () => {
+  it('drops held prayer on H-1, refuses it for three ticks from H and lets the next hit be blocked', () => {
     const { engine, inReach, hitTick } = heldPrayerTriple();
     const [first, second, third] = TRIPLE_HIT_OFFSETS_SHORT.map((offset) => 10 + offset);
     expect(hitTick).toBe(first);
@@ -1003,23 +1005,24 @@ describe('failed triple hit prayer lockout', () => {
     while (engine.getState().currentTick < first - 1) engine.advanceTick(inReach);
     expect(engine.activePrayer).toBeNull();
 
-    // Every retry from H through the next hit is refused, so hit 2 cannot be saved.
-    while (engine.getState().currentTick < second) {
+    // Retries on H, H+1 and H+2 are refused; on-time flicks still block the next two hits.
+    while (engine.getState().currentTick < first + 2) {
       engine.queueProtectionPrayer(PrayerType.ProtectMelee);
       engine.advanceTick(inReach);
       expect(engine.activePrayer).toBeNull();
     }
-    const triple = () => engine.getDamageHistory().filter((damage) => damage.source === 'SolTripleAttack');
-    expect(triple().map((damage) => [damage.tick, damage.effectiveDamage])).toEqual([
+    for (const hit of [second, third]) {
+      while (engine.getState().currentTick < hit - 1) engine.advanceTick(inReach);
+      engine.queueProtectionPrayer(PrayerType.ProtectMelee);
+      engine.advanceTick(inReach);
+      engine.queueProtectionPrayer(null);
+    }
+    const triple = engine.getDamageHistory().filter((damage) => damage.source === 'SolTripleAttack');
+    expect(triple.map((damage) => [damage.tick, damage.effectiveDamage])).toEqual([
       [first, 15],
-      [second, 25],
+      [second, 0],
+      [third, 0],
     ]);
-
-    // Released after the following hit: an on-time flick blocks hit 3 (A:5186 dropped, A:5193 blocked).
-    while (engine.getState().currentTick < third - 1) engine.advanceTick(inReach);
-    engine.queueProtectionPrayer(PrayerType.ProtectMelee);
-    engine.advanceTick(inReach);
-    expect(triple().at(-1)).toEqual(expect.objectContaining({ tick: third, effectiveDamage: 0 }));
   });
 
   it('after a dropped prayer on the last hit, refuses H and allows prayer on H+1 (A:5247–5249)', () => {

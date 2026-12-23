@@ -96,8 +96,7 @@ render-only, and the clickbox and overlays follow the drawn model.
 
 ## Not simulated
 
-Varied crystal spawn tiles (each edge has one fixed spawn, including the first crystal's), the
-grapple's item strip on failure, and modifier audio. The modifiers' molten pools (Volatility III,
+The grapple's item strip on failure, and modifier audio. The modifiers' molten pools (Volatility III,
 Reentry) are run state in `colosseum/modifiers/moltenPools.ts`, carried from the waves into his fight.
 
 ## Fortis Colosseum waves 1–11

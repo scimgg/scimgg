@@ -84,11 +84,11 @@ sample has.
 | Triple hit offsets | short +3/+6/+9; long +3/+6/+10 | A `TRIPLE_HIT_OFFSETS_SHORT/LONG` | Complete triples (4 each) | VERIFIED |
 | Successful triple prayer | activation processed on hit tick | `sol.ts` local effects | K/M/N blocked hits (25); A:5193/5242/5245/5285/5288/5291 (six listed zero hits) | VERIFIED |
 | Early/held triple prayer disable boundary | off at H-1; no earlier cutoff inferred | `sol.ts` local effects | A:5186/5247 activation is cleared that tick with eager-prayer message; full hits A:5187/5248 | VERIFIED for H-1; earlier boundaries UNVERIFIED |
-| Triple prayer re-enable | failed H refuses H; after Sol drops an early prayer, refused through the following hit (or H when last) | A `TRIPLE_PRAYER_LOCKOUT_TICKS`; `sol.ts` early-prayer lockout | A:5248 injured/rejected, A:5249 allowed after the last hit; A:5186 drop then A:5193 block. No click timestamps | UNVERIFIED model within these bounds |
+| Triple prayer re-enable | after Sol drops an early prayer: refused on H, H+1 and H+2 for the first two hits, on H only for the last; a failed H also refuses H | A `EARLY_PRAYER_LOCKOUT_TICKS`, `TRIPLE_PRAYER_LOCKOUT_TICKS`; `sol.ts` early-prayer lockout | Third hit: retries on H refused A:5248, L:5150, on H+1 accepted A:5249, L:5151. First two: Blert players had it back on H+1 40 times ([§16](./sol-heredit-capture-analysis.md#16-triple-prayers-beam-hits-and-crystals-recount)) | Last hit VERIFIED; first two POLICY, longer than recorded |
 | Blocked triple hitsplat | 0 on H | `sol.ts` local effects | Zero hitsplats (25) | VERIFIED |
 | Triple damage | fixed short 15/25/35; long 15/30/45; add Relentless +1/+3/+6 on unprayed hits | `sol.ts`, A `TRIPLE_DAMAGE_SHORT/LONG`, `RELENTLESS_MAX_HIT_BONUS` | A:5148/5151/5154/5187/5190/5248 short base hits; II: L:4511 = 28, L:5584 = 18, L:5150/5201/5400 = 48 | VERIFIED short base and II +3 on sampled indices; other long base/I/III values WIKI-ONLY |
 | Triple → next action | 11t after short phase-2 triple (75–50%); otherwise 12t | A `SHORT_FAST_TRIPLE_COOLDOWN_TICKS`, `TRIPLE_COOLDOWN_TICKS`; `attackScheduler.ts` | Fast short 10/10 (L:4575→4586, L:5105→5116, M:8380→8391); slow short 15/15; long 17/17 (L:5140→5152) | VERIFIED |
-| Triple movement release | T+1: no additional root after launch; retained later locks still apply | `sol.ts` movement lock | Long chases when player leaves reach: L:5581→5582, L:5628→5629, L:5191→5194, L:5444→5447 (4/4); no short-triple escape samples (0/25) | VERIFIED long; UNVERIFIED short |
+| Triple movement release | T+1: no additional root after launch; retained later locks still apply | `sol.ts` movement lock | Chases when the player leaves reach: long L:5581→5582, L:5628→5629, L:5191→5194, L:5444→5447 (4/4); short 5/5 in Blert ([§16](./sol-heredit-capture-analysis.md#16-triple-prayers-beam-hits-and-crystals-recount)) | VERIFIED |
 | Special chance | No phase-0 specials; at the minimum spacing 18%, +5% per further regular, capped at 32% | A `SPECIAL_BASE_CHANCE`, `SPECIAL_CHANCE_STEP`, `SPECIAL_CHANCE_CAP`; `attackScheduler.ts` | Blert 379 specials in 1,454 slots at or above the minimum; K/M/N/L/A 57 in 194 ([§14](./sol-heredit-capture-analysis.md#14-special-selection-recount)) | MODEL; exact law UNVERIFIED |
 | Special type split | Even grapple/triple below 75%; triple only from 90% to 75% | A `GRAPPLE_SHARE_OF_SPECIALS`; `attackScheduler.ts` | Blert 166 grapples of 334 below 75%, 0 of 45 above; K/M/N/L 10 of 38 ([§14](./sol-heredit-capture-analysis.md#14-special-selection-recount)) | MODEL; the sources disagree |
 | Minimum regulars between specials | 4 above 50% HP, 3 from 50% to 25%, 2 below; the fight opener does not count | A `SPECIAL_MIN_REGULARS` | 0 specials in 1,111 slots below it (K/M/N/L/A 186, Blert 925); K:4093 reaches 4, K:4124 and N:7678 reach 3, L:5628→5650 reaches 2 | CAPTURE-FIT |
@@ -101,7 +101,7 @@ sample has.
 | Grapple readiness | T+1 model | `sol.ts` `grappleReadyTick` | No isolating trial | UNVERIFIED |
 | Grapple movement release | T+5 | `sol.ts` movement lock | Boundary samples (2) | VERIFIED |
 | Grapple wrong clicks | Wrong slot has no negative impact; correct slot can still defend on the same or a later tick within the window | `grapple.ts` / `sol.ts` | L:4701 wrong-part message then success in the same tick | Same-tick recovery SINGLE-OBSERVATION; cross-tick recovery simulator policy, UNVERIFIED |
-| Grapple equipment/failure | Uniform target-slot choice; empty clicks cannot defend; pending slot clicks do not unequip; failure rolls the higher of two 0..44 rolls, no Relentless; item stays equipped | `grapple.ts` / `sol.ts`, A `GRAPPLE_FAIL_MAX_HIT` | No inventory/equipment packets or failed grapples in any capture; fully unequipped targeting claim untestable | MODEL weights; failure damage and item-strip omission are simulator policy; empty-slot/no-unequip WIKI-ONLY |
+| Grapple equipment/failure | Uniform target-slot choice; empty clicks cannot defend; pending slot clicks do not unequip; failure rolls the higher of two 0..44 rolls, no Relentless; item stays equipped | `grapple.ts` / `sol.ts`, A `GRAPPLE_FAIL_MAX_HIT` | No inventory/equipment packets or failed grapples in any capture; seven Blert failures cost 7–42 at T+4; fully unequipped targeting claim untestable | MODEL weights; failure damage and item-strip omission are simulator policy; empty-slot/no-unequip WIKI-ONLY |
 | HP phase thresholds | 90/75/50/25/10% | `phases.ts` | Compatible transitions (15), exact-boundary experiments (0) | WIKI-ONLY |
 | Transition scheduling/resume | next attack slot; resume taunt+7 | E `TRANSITION_ATTACK_RESUME_TICKS`; encounter scheduling | All transitions (15); analysis §11 | VERIFIED |
 | Transition movement release | taunt+5 | `SolHereditEncounter.ts` movement lock | Boundary samples (7) | VERIFIED |
@@ -119,12 +119,12 @@ sample has.
 | Beam warning → charge | +3t; in an ordinary fight, warnings go out on Sol launches, including grapples | E `BEAM_PREPARATION_LEAD_TICKS` | 26 K/M/N warnings plus 57 L; grapple warning L:5478 | VERIFIED |
 | First crystal → charge | spawn+8 | `beams.ts` | First crystals (3) | VERIFIED |
 | Beam charge → fire | 4t ordinary / 3t enraged | E `BEAM_CHARGE_TICKS`, `BEAM_ENRAGE_CHARGE_TICKS` | Completed rounds (19/5) | VERIFIED |
-| Beam readiness | Post-fire uniform 22–29t in phases 0–4; 5t enraged; in an ordinary fight the next eligible Sol launch warns | E `BEAM_READY_DELAY_TICKS`, `BEAM_ENRAGE_READY_DELAY_TICKS`; `beams.ts` | K/M/N/L/A conditioned replay; the pooled skipped/warned bounds show no phase dependence (e.g. L:4172 needs (26,32], L:5647 (20,25]); bounds, not a measured random law | MODEL; distribution/endpoints UNVERIFIED |
+| Beam readiness | Post-fire uniform 21–29t in phases 0–4; 5t enraged; in an ordinary fight the next eligible Sol launch warns | E `BEAM_READY_DELAY_TICKS`, `BEAM_ENRAGE_READY_DELAY_TICKS`; `beams.ts` | K/M/N/L/A conditioned replay; the pooled skipped/warned bounds show no phase dependence (e.g. L:4172 needs (26,32], L:5647 (20,25]); Blert's shortest ordinary gap is 21 ([§16](./sol-heredit-capture-analysis.md#16-triple-prayers-beam-hits-and-crystals-recount)) | MODEL |
 | Beam enrage reset | Idle clock ready immediately; already prepared/charging round unchanged | `beams.ts` `enrage` | K:4199→4206, N:7724→7731, L:5748→5755 accelerate; M:8501→8508 consistent | VERIFIED acceleration; MODEL exact reset |
 | Beam reach/grapple coupling | In an ordinary fight, warnings follow Sol's attack gate; grapple can carry one | `beams.ts`, `sol.ts` | Grapple L:5478 carries warning; deliberate out-of-reach trials absent | VERIFIED grapple warning; reach coupling UNVERIFIED |
-| Beam damage timing | Select fire-tick start tile; deliver at fire+1, without rechecking tile | `beams.ts` `fireIfDue` / `takeHitIfDue` | L:5583→5584 beam 67 plus separate long-triple 18; step-on misses L:5409/5446/5744. A:5184 unexplained: launch suppression, index-ordered underfoot check or i≤9 range remain undistinguished | VERIFIED timing (SINGLE-OBSERVATION positive); exception UNVERIFIED |
+| Beam damage timing | Select the fire-tick start tile; within 5 tiles of the crystal hit on fire, farther out at fire+1 if the player has not moved | E `BEAM_INSTANT_HIT_TILES`; `beams.ts` `fireIfDue` / `takeHitIfDue` | Near 4/4 on fire (Blert); far L:5583→5584 beam 67 plus separate long-triple 18; far movers safe 7/7 (A:5184, Blert 6); step-on misses L:5409/5446/5744, Blert 16/16 ([§16](./sol-heredit-capture-analysis.md#16-triple-prayers-beam-hits-and-crystals-recount)) | CAPTURE-FIT |
 | Beam damage roll | Higher of two inclusive 40..(75+Relentless bonus) rolls, floor stays 40; one hit at line crossings, no prayer reduction | E `BEAM_MIN_HIT`, `BEAM_MAX_HIT`; `beams.ts` `takeHitIfDue` | Only hit 67 at L:5584 (unprayed, II); distribution, bonus, crossing multiplicity and prayer immunity untested | Simulator policy, capture UNVERIFIED; see the [damage register](./sol-heredit-unverified.md#damage-rolls) |
-| Crystal first step | spawn+4 on edge low end; +3 otherwise | `crystal.ts` | L:3978→3982, A:5133→5137, N:7570→7574 (3/3 low-end); other spawns 15/15 at +3 | VERIFIED |
+| Crystal first step | spawn+4 on edge low end; +3 otherwise | `crystal.ts` | L:3978→3982, A:5133→5137, N:7570→7574 (3/3 low-end); other spawns 15/15 at +3; Blert 140/140 and 246/246 | VERIFIED |
 | Crystal patrol/hold/resume | 1 tile/2t; hold from warning; resume fire+3 ordinary / +2 enraged | A `CRYSTAL_STEP_INTERVAL_TICKS`; E `CRYSTAL_RESUME_AFTER_FIRE_TICKS`, `CRYSTAL_ENRAGED_RESUME_AFTER_FIRE_TICKS` | Three capture timelines; analysis §10 | VERIFIED |
 | Visual propagation | melee 2 cycles/ring; beam 3 cycles/tile, impact delay 39 | `solAttacks.ts`, `crystal.ts` | Repeated tile-delay agreement; analysis §§1,2,7 | VERIFIED |
 | Audio delays | beam warning 75 / fire cue 210 ordinary, 180 enraged cycles | `solHereditAudioRules.ts` | Warning pairs (26); other effect delays in analysis §7 | VERIFIED |
@@ -184,8 +184,8 @@ prayer drain rather than Blasphemy; this is an inference, not an isolated measur
 The conformance tests replay recorded inputs to the model. In particular,
 [`beamTimeline.test.ts`](../../src/encounters/solHeredit/__tests__/beamTimeline.test.ts)
 supplies K/M/N/L/A attack ticks, fitted ready-delay rolls, crystal spawn tiles and which crystals
-precede Sol in NPC order, and omits K:4221's death-tick charge. Production fixes one spawn tile per
-edge and does not reproduce server NPC index allocation. Passing tests do not prove autonomous timing
+precede Sol in NPC order, and omits K:4221's death-tick charge. Production rolls each spawn tile
+and does not reproduce server NPC index allocation. Passing tests do not prove autonomous timing
 correctness or a random-delay law.
 
 ### Relentless (offered Sol modifier)
@@ -303,7 +303,7 @@ K and M only; N's diagonal spears and the varied crystal spawns are in capture a
 
 Sol spawns on the same tile in every kill. The first beam crystal spawns at north x=29 in K, M and
 N but at x=27 in L and A; later crystals vary along their edges too (the register's crystal spawn
-row lists the observed range). Production fixes one spawn per edge, including the first crystal.
+row lists the observed range). Production rolls each among its edge's three lowest tiles.
 Relative to control the first crystal is not fixed in time either: control+26 in K, control+21 in
 M; it spawns at its transition's taunt+2.
 

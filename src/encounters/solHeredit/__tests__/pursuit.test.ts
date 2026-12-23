@@ -187,7 +187,7 @@ describe('Sol pursuit through the shared route finder', () => {
   // A dying actor keeps its tiles until it is removed from the world (`npcOccupancy.ts`).
   it.each(['alive', 'dead', 'removed'] as const)('checks %s actors at the second leading edge', (status) => {
     const { world, move } = setup();
-    const blocker = createCrystal({ id: 'blocker', index: 0, tick: 0, charging: false });
+    const blocker = createCrystal({ id: 'blocker', index: 0, tick: 0, charging: false, spawnAlong: 29 });
     blocker.position = [31, 31];
     blocker.alive = status !== 'dead';
     if (status !== 'removed') world.actors.set(blocker.id, blocker);
