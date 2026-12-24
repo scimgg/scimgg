@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { baseEncounterKind, REGISTERED_CATALOG_KINDS } from '../../encounters/catalog';
+import { isDoomFloor } from '../../encounters/doom/arena';
 import { type RuneLiteGroundMarkerPoint, tileMarkerKey } from '../../types/tileMarkers';
 import { exportRuneLiteMarkers, importRuneLiteMarkers } from '../../util/tilePackIO';
 import { getAllPresets, getPresetById, getPresetsForEncounter } from '../tilePackPresets';
@@ -120,6 +121,41 @@ describe('Leviathan tile pack', () => {
       fillOpacity: 0.2,
       label: 'ww',
     });
+  });
+});
+
+describe('Doom of Mokhaiotl tile packs', () => {
+  const packs = getPresetsForEncounter('doom');
+
+  it('offers Deep Delve, on by default, then Double Park, each whole and in the delve 8 region', () => {
+    expect(packs.map(({ id, defaultActive }) => [id, defaultActive])).toEqual([
+      ['doom_deep_delve', true],
+      ['doom_double_park', undefined],
+    ]);
+    const exported = packs.map(
+      ({ markers }) => JSON.parse(exportRuneLiteMarkers(markers, 'doom') ?? '[]') as RuneLiteGroundMarkerPoint[],
+    );
+    expect(exported.map((points) => points.length)).toEqual([108, 37]);
+    expect(exported.flat().every(({ regionId, z }) => regionId === 14180 && z === 0)).toBe(true);
+    expect(exported[1]).toContainEqual({
+      regionId: 14180,
+      regionX: 41,
+      regionY: 37,
+      z: 0,
+      color: '#FFED1A1A',
+      label: 'x',
+    });
+  });
+
+  it("marks only tiles of the arena's floor", () => {
+    const off = packs.flatMap(({ id, markers }) =>
+      markers.filter(({ x, y }) => !isDoomFloor(x, y)).map(({ x, y }) => `${id} ${x},${y}`),
+    );
+    expect(off).toEqual([]);
+  });
+
+  it('gives every Deep Delve tile a fill, since most of its borders are all but transparent', () => {
+    expect(packs[0]?.markers.every(({ fillOpacity }) => fillOpacity === 0.2)).toBe(true);
   });
 });
 
