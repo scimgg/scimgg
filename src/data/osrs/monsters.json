@@ -2567,7 +2567,7 @@
     "name": "Doom of Mokhaiotl (Burrowed)",
     "size": 5,
     "levels": {
-      "hitpoints": 525,
+      "hitpoints": 625,
       "attack": 300,
       "strength": 190,
       "defence": 90,

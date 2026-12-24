@@ -90,8 +90,10 @@ hitsplat capped.
 W-S: larvae and volatile earth "may be attacked on attack cooldown", demonbane and the Eye of Ayak then
 incurring no delay; the melee punish "can be done whilst on attack cooldown" and overwrites it. Larvae and
 volatile earth are settled from the recordings (facts spec, "Demonic larvae"; policy 9). Open: the punish.
-**Choice (policy 9):** the punish waives the cooldown under way once per charge. **Would settle it:** a
-frame-stepped clip of a punish made on cooldown. **Teaches** the fastest punish timing.
+Which attack goes through the delay, how often in a charge, and when its Strength bonus is read. **Choice
+(policies 9 and 34):** the charge's first melee attack, once, leaving its own delay, with the bonus of the gear
+worn as it launches. **Would settle it:** a frame-stepped clip of a punish made on cooldown, and one with the
+weapon swapped before the hit lands. **Teaches** the fastest punish timing.
 
 ## 9. The melee punish kill's holy water
 
@@ -177,10 +179,9 @@ beside him. **Choice (policy 3):** the lick comes first, so a player beside him 
 
 ## 19. What is not modelled
 
-Volatile earth taking the player's max hit for heal effects (W-V); thralls spreading more acid (W-S); holy
-water as a thrown item; the Eye of Ayak's charges; what delves 1 to 7 leave behind (policy 1); the music (no
-music in the simulator); the entry prompt (policy 2); the shield resisting a thrall's hit or a burn (35); the
-player's attack dropping as his shield comes up (34).
+Holy water as a thrown item; the Eye of Ayak's charges; what delves 1 to 7 leave behind (policy 1); the music (no
+music in the simulator); the entry prompt (policy 2); the shield resisting a burn (35); the player's attack
+dropping as his shield comes up (34); what larvae add to a broken shield's cost (29); a cap on a larva's leak (37).
 
 ## 20. When the volatile earth goes without a shield
 
@@ -218,16 +219,15 @@ rounding unread (policy 17). **Would settle it:** the server's rule, which no pe
 ## 24. Attack delay around larvae
 
 Settled from the recordings: a larva is attacked while the delay runs, demonbane and the Eye add none, and
-another weapon adds its own (facts spec). Open:
+another weapon adds its own (facts spec). Settled from the Wiki: the November 2026 change to attacks of a style
+the larva prays against was reverted on 11 November (W-L, W-D), so they follow the same rule (policy 9). Open:
 
-- a style the larva prays against. W-L2 says only that it "no longer reduces the attack delay". **Choice
-  (policy 9):** the attack still goes through the delay and leaves the later of the two delays. No capture is
-  from after the November 2026 change, and Blert does not record which style a larva took;
+- whether the recordings bear that out: Blert does not record which style a larva took;
 - how the game stops a second shot at a larva whose death is in the air (policy 21);
 - the bows' delays in the counts are their Rapid ones; Blert records no attack style.
 
-**Would settle it:** a capture after November 2026 attacking larvae of both kinds, with the right style and
-the wrong one, and the Doom right after. **Teaches** how fast larvae can be cleared between shots at him.
+**Would settle it:** a capture attacking larvae of both kinds, with the right style and the wrong one, and the
+Doom right after. **Teaches** how fast larvae can be cleared between shots at him.
 
 ## 25. The phase of his burrow shots
 
@@ -268,15 +268,16 @@ ticks and one Leagues capture at 51. Open:
 
 - what the game counts. The ticks from his shielded form to the break fit; so would a count from the turn
   that began the shield, or to the tick of the hit, with another constant;
-- whether it has a limit. One Leagues capture at delve 3 shows a hit of 50 that is not the player's, 7 ticks
-  after a shield that stood 97 ticks broke, where the rule gives 52; that player's relics could have dealt
-  it. Below delve 5, where no burrow follows, the picture is mixed: one normal-mode delve 4 shield fits the
-  rule, and a normal-mode delve 3 one and a Leagues delve 4 one show no such hit;
-- whether it can kill him. **Choice (policy 26):** no limit, and never his last hitpoint.
+- its limit is settled by the Wiki: 50 (W-S). One Leagues capture at delve 3 fits it: a hit of 50 that is not the
+  player's, 7 ticks after a shield that stood 97 ticks broke, where the rule alone gives 52. Below delve 5,
+  where no burrow follows, the picture is mixed: one normal-mode delve 4 shield fits the rule, and a normal-mode
+  delve 3 one and a Leagues delve 4 one show no such hit;
+- what larvae add. W-S also has them raise it, by about 3 each, marked as needing a citation. **Choice:** nothing;
+- whether it can kill him. **Choice (policy 26):** never his last hitpoint.
 
-**Would settle it:** normal-mode recordings of shields held past a minute, and of one broken with him at very
-low health. **Teaches** little: a player gains a few hitpoints of damage by stalling a phase that is costly to
-stall.
+**Would settle it:** normal-mode recordings of shields broken with and without larvae killed beside him, and of
+one broken with him at very low health. **Teaches** little: a player gains a few hitpoints of damage by stalling a
+phase that is costly to stall.
 
 ## 30. His clips for a volley at delve 8
 
@@ -318,13 +319,16 @@ first tick their weapon was ready and 15 one to four ticks after it, which a new
 would also give. **Choice:** the attack carries on. **Would settle it:** a capture with the player's clicks
 across the form change.
 
-## 35. A thrall's hit and a burn on the shield
+## 35. A burn or poison pulse, or a recoil, on him
 
-W-S: the shield "can only be harmed with demonbane weapons". The engine lands a thrall's hit and a burn pulse
-without the encounter's hit rule, so both take the shield's health here (never its last point, policy 31).
-No capture has a burn on him, and a thrall's hits cannot be told apart in the packets. **Choice:** left as the
-engine has it. **Would settle it:** a capture with a thrall up, or the Scorching bow's special, through a
-shield phase.
+A thrall's hit is settled: his shielded form is immune to it (W-D). W-S: the shield "can only be harmed with
+demonbane weapons". The engine lands a burn or poison pulse without the encounter's hit rule, so it takes the
+shield's health here (never its last point). No capture has a pulse on him. **Choice (policies 31 and 35):** the
+damage is left as the engine has it; a pulse has no message and no sound of his being struck, restarts no
+charge, and poison laid before the shield ticks through it. A recoil ring's hit is resisted by the shield and
+restarts the burrowed charge. **Would settle it:** a capture with the Scorching bow's special, a poisoned weapon
+or a recoil ring through a shield phase and a burrow. **Teaches** little: a few points of the
+shield, and whether a burn keeps the burrowed charge down.
 
 ## 36. The tick of a heal held through a broken shield
 
@@ -335,6 +339,21 @@ or only the reading, which follows his health overlay. **Choice (policy 15):** t
 hit on the tick of his burrowed form. **Would settle it:** a packet capture of a normal-mode shield broken with
 a larva on his centre, for the tick of the heal's hitsplat. **Does not teach:** the amounts are the same, and
 at most two ticks apart.
+
+## 37. Whether a larva's leak has a cap at delve 8
+
+W-L caps the hit of a larva that reaches him at 12 "before delve level 8", and at 20, 30 for a giant, "after delve
+level 8". It says nothing of delve 8 itself. **Choice:** no cap, so with enough Demonic Charge stacks a giant's leak
+passes 30. **Would settle it:** a delve 8 leak with 20 stacks or more, or a giant's with 28. **Teaches** how much a
+late leak can cost.
+
+## 38. A punish that lands as his beam fires
+
+A melee attack launched on the last tick of his charge lands on the tick he fires. W-S has the holy water come
+"regardless whether the player was hit or not", and the 7 August 2025 change made it "guaranteed when killing the
+boss during the melee punish phase" (W-D), so the hit counts as a punish. Neither says whether it stops the beam.
+**Choice (policy 36):** it does not. **Would settle it:** a clip or capture of a swing on that tick. **Teaches** how
+late a punish may be swung.
 
 ## The most valuable missing observation
 

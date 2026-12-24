@@ -1,14 +1,42 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
 import { doomArrivalTile, doomFloorTiles, doomSpawnTile, tileKey } from '../arena';
-import { DOOM_STARTING_ACID } from '../constants';
+import { DOOM_SPOTANIMS, DOOM_STARTING_ACID } from '../constants';
 import { buildDoomControls, DOOM_ATTACKS_KEY, DOOM_STARTING_ACID_KEY } from '../controls';
-import type { DoomAttackRecord } from '../DoomEncounter';
+import { DOOM_CLIPS, type DoomAttackRecord } from '../DoomEncounter';
 import { doomStartingPools } from '../startingAcid';
-import { attack, equip, DOOM_FIXTURE_ITEMS as ITEM, pray, startDoomRun, walk } from '../trace';
-import { CLEAN, findRun, killDoom, QUIET, restoreArenaAfterEach, SAFE, toT0 } from './doomTestKit';
+import {
+  attack,
+  type DoomRun,
+  type DoomRunOptions,
+  type DoomTraceRow,
+  equip,
+  DOOM_FIXTURE_ITEMS as ITEM,
+  pray,
+  spec,
+  startDoomRun,
+  use,
+  walk,
+} from '../trace';
+import {
+  CLEAN,
+  findRun,
+  killDoom,
+  QUIET,
+  restoreArenaAfterEach,
+  SAFE,
+  setDoomHp,
+  toBurrow,
+  toShield,
+  toSurface,
+  toT0,
+} from './doomTestKit';
 import { DOOM_OBSERVED as SEEN } from './fixtures/doomObservations';
 
 restoreArenaAfterEach();
+
+/** What the kit's shield phases leave him: 70% of his health. */
+const OWN_HP = Math.floor(SEEN.hitpoints * 0.7);
 
 describe('delve 8 from its first tick', () => {
   it('opens on tick 1 as a practice start: the arrival tile, no rocks and no Demonic Charge', () => {
@@ -351,6 +379,228 @@ describe('the melee charge', () => {
   });
 });
 
+/** A run with the player standing on `stand` as a melee charge is up, nothing attacked yet: the next tick is free. */
+function chargedFrom(
+  stand: readonly [number, number],
+  mechanics: DoomRunOptions['mechanics'] = QUIET,
+  skip = 0,
+): DoomRun {
+  let left = skip;
+  for (let seed = 1; seed <= 200; seed++) {
+    const run = startDoomRun({ seed, mechanics });
+    toT0(run);
+    for (let tick = 0; tick < 40 && run.state().charge?.kind !== 'melee'; tick++) run.step();
+    const { charge } = run.state();
+    if (charge?.kind !== 'melee') continue;
+    let row = run.step([walk(stand[0], stand[1])]);
+    while (row.engineTick < charge.startTick || String(row.playerTile) !== String(stand)) {
+      row = run.step();
+      if (row.engineTick > charge.startTick + 3) break;
+    }
+    if (String(row.playerTile) !== String(stand) || run.state().charge?.kind !== 'melee') continue;
+    if (left-- === 0) return run;
+  }
+  throw new Error(`No melee charge met on ${stand}`);
+}
+/** In a halberd's reach of him, and beside him. */
+const HALBERD_TILE = [31, 33] as const;
+const BESIDE_TILE = [31, 34] as const;
+const shotAt = (row: DoomTraceRow) => row.playerShot?.target ?? null;
+const BOSS = 'doom-boss';
+
+describe('the punish on cooldown (W-S: "can be done whilst on attack cooldown")', () => {
+  const punish = [equip(ITEM.crystalHalberd), attack()];
+  const nextAttack = (run: DoomRun) => run.engine.getPlayerNextAttackTick(run.player.id);
+
+  it('goes at once inside the delay of a shot at him and food eaten since, and its own delay then stands', () => {
+    const run = chargedFrom(HALBERD_TILE);
+    expect(shotAt(run.step([attack()]))).toBe(BOSS);
+    const ready = nextAttack(run);
+    run.step([use(ITEM.anglerfish)]);
+    expect(nextAttack(run)).toBe(ready + 3);
+    const swing = run.step(punish);
+    expect(shotAt(swing)).toBe(BOSS);
+    // The halberd's seven ticks, from the swing, in place of what was left.
+    expect(nextAttack(run)).toBe(swing.engineTick + 7);
+  });
+
+  it.each(['range', 'magic'])('goes at once after a shot at him and a demonbane arrow at a %s larva', (style) => {
+    for (let skip = 0; skip < 60; skip++) {
+      const run = chargedFrom(HALBERD_TILE, SAFE, skip);
+      if (shotAt(run.step([attack()])) !== BOSS) continue;
+      const row = run.step([attack('larva')]);
+      if (!row.larvae.some((larva) => larva.id === shotAt(row) && larva.style === style)) continue;
+      expect(nextAttack(run)).toBeGreaterThan(run.engine.currentTick + 1);
+      const swing = run.step(punish);
+      expect(shotAt(swing)).toBe(BOSS);
+      expect(nextAttack(run)).toBe(swing.engineTick + 7);
+      return;
+    }
+    throw new Error(`No charge with a ${style} larva in reach`);
+  });
+
+  it('is not spent by a click or the walk in, and lets nothing but the melee attack through', () => {
+    const run = chargedFrom([31, 31]);
+    expect(shotAt(run.step([attack()]))).toBe(BOSS);
+    const ready = nextAttack(run);
+    // Emberlight reaches a tile: the player is still walking to him as the tick ends.
+    expect(shotAt(run.step([equip(ITEM.emberlight), attack()]))).toBeNull();
+    // The bow again, still inside its own delay.
+    const bow = run.step([equip(ITEM.scorchingBow), attack()]);
+    expect(bow.engineTick).toBeLessThan(ready);
+    expect(shotAt(bow)).toBeNull();
+    const swing = run.step(punish);
+    expect(swing.engineTick).toBeLessThan(ready);
+    expect(shotAt(swing)).toBe(BOSS);
+  });
+
+  it.each([
+    ['inside a delay', true],
+    ['with the weapon ready', false],
+  ])('goes once a charge, a special that lands late or not, launched %s', (_label, onCooldown) => {
+    const run = chargedFrom(BESIDE_TILE);
+    if (onCooldown) expect(shotAt(run.step([attack()]))).toBe(BOSS);
+    const first = run.step([equip(ITEM.elderMaul), spec(), attack()]);
+    expect(first.playerShot).toEqual({ target: BOSS, impactTick: first.engineTick + 2 });
+    // The charge is still up on the next tick, and the halberd waits for the maul's delay all the same.
+    const second = run.step(punish);
+    expect(second.charge?.kind).toBe('melee');
+    expect(shotAt(second)).toBeNull();
+    expect(nextAttack(run)).toBe(first.engineTick + 6);
+  });
+
+  it('is not for a special that deals magic damage or a spell cast from a melee weapon', () => {
+    const special = chargedFrom(BESIDE_TILE);
+    special.step([attack()]);
+    const ready = nextAttack(special);
+    const energy = special.player.specialAttack.energy;
+    expect(shotAt(special.step([equip(ITEM.voidwaker), spec(), attack()]))).toBeNull();
+    expect(special.player.specialAttack).toMatchObject({ energy });
+    expect(special.player.isSpecialAttackActive).toBe(true);
+    const fired = special.stepUntil((row) => row.playerShot !== null, 10).at(-1)!;
+    expect(fired.engineTick).toBe(ready);
+    expect(special.player.specialAttack.energy).toBe(energy - 50);
+
+    const spell = chargedFrom(BESIDE_TILE);
+    spell.step([attack()]);
+    spell.engine.applyAction({ type: 'manualCast', spellName: 'Superior Demonbane', targetId: BOSS });
+    const cast = spell.step([equip(ITEM.emberlight)]);
+    expect(cast.engineTick).toBeLessThan(nextAttack(spell));
+    expect(shotAt(cast)).toBeNull();
+  });
+});
+
+describe("the punish's Strength bonus (W-S: a fifth, once per hitsplat; policy 34)", () => {
+  /** The special of `weapon` at him from a full charge: what each hit rolled, and the splats by tick from the swing. */
+  function punishWith(weapon: number, afterSwing: Parameters<DoomRun['step']>[0] = []) {
+    const run = chargedFrom(BESIDE_TILE);
+    const started = vi.spyOn(run.encounter, 'onPlayerAttackStarted');
+    const swing = run.step([equip(weapon), spec(), attack()]);
+    const info = started.mock.calls[0]![0];
+    const rolls = [info, ...(info.additionalHits ?? [])].map((hit) =>
+      hit.accurate ? Math.max(1, hit.rolledDamage) : 0,
+    );
+    const cancels = () =>
+      run.engine
+        .getLastTickEvents()
+        .filter(isEncounterVisualEvent)
+        .flatMap((event) => event.animations)
+        .filter((clip) => clip.clipId === DOOM_CLIPS.chargeCancel).length;
+    const rows: DoomTraceRow[] = [];
+    let cancelled = 0;
+    for (let tick = 0; tick < 3; tick++) {
+      // Dropped after the swing, so that nothing else of the player's lands.
+      rows.push(run.step(tick === 0 ? [...afterSwing, walk(...BESIDE_TILE)] : []));
+      cancelled += cancels();
+    }
+    return { run, swing, rolls, cancelled, splats: rows.map((row) => row.bossHitsplats) };
+  }
+
+  it('adds the fifth to every hitsplat of the punish, not only the first', () => {
+    const { run, swing, rolls, splats, cancelled } = punishWith(ITEM.crystalHalberd);
+    expect(rolls).toHaveLength(2);
+    // The halberd's 118 Strength: 23 on each of the two.
+    expect(splats).toEqual([rolls.map((roll) => roll + 23), [], []]);
+    expect(cancelled).toBe(1);
+    const next = run.stepUntil((row) => row.attacks.some((entry) => entry.name !== 'rock-projectile'), 10).at(-1)!;
+    expect(next.engineTick).toBe(swing.engineTick + SEEN.punishDelay);
+  });
+
+  it('adds it to the hitsplats that land a tick after the charge has ended, which end nothing more', () => {
+    const { run, swing, rolls, splats, cancelled } = punishWith(ITEM.dragonClaws);
+    expect(rolls).toHaveLength(4);
+    // The claws' 56 Strength: 11 on each of the four, two a tick.
+    const dealt = rolls.map((roll) => roll + 11);
+    expect(splats).toEqual([dealt.slice(0, 2), dealt.slice(2), []]);
+    expect(cancelled).toBe(1);
+    const next = run.stepUntil((row) => row.attacks.some((entry) => entry.name !== 'rock-projectile'), 10).at(-1)!;
+    expect(next.engineTick).toBe(swing.engineTick + SEEN.punishDelay);
+  });
+
+  it('is the bonus worn at the swing, whatever is worn as the hits land', () => {
+    const { run, rolls, splats } = punishWith(ITEM.crystalHalberd, [equip(ITEM.scorchingBow)]);
+    expect(run.player.equipmentStats.meleeStrength).toBe(0);
+    expect(splats[0]).toEqual(rolls.map((roll) => roll + 23));
+  });
+});
+
+describe('a punish that lands as he fires or as he dies', () => {
+  /** A charge met on the halberd's tile with the weapon ready, stepped to two ticks before he fires. */
+  function beforeFire(skip: number): { run: DoomRun; fires: number } {
+    const run = chargedFrom(HALBERD_TILE, QUIET, skip);
+    const fires = run.state().charge!.fireTick;
+    run.step([equip(ITEM.crystalHalberd)]);
+    run.stepUntil((row) => row.engineTick === fires - 2, 16);
+    return { run, fires };
+  }
+  /** The swing on the tick before he fires, so that it lands on the tick he does. */
+  function swing(prepare: (run: DoomRun) => void = () => undefined) {
+    for (let skip = 0; skip < 20; skip++) {
+      const { run, fires } = beforeFire(skip);
+      prepare(run);
+      const started = vi.spyOn(run.encounter, 'onPlayerAttackStarted');
+      const row = run.step([attack()]);
+      // A rock may have shoved the player off as the swing was due.
+      if (row.playerShot?.impactTick === fires) return { run, fires, rolled: started.mock.calls[0]![0].rolledDamage };
+    }
+    throw new Error('No swing lands as he fires');
+  }
+  const waters = (run: DoomRun) => (Reflect.get(run.encounter, 'pendingSplashes') as unknown[]).length;
+
+  it('on the tick he fires still has its Strength bonus, and changes nothing of his beam (policy 36)', () => {
+    const { run, fires, rolled } = swing();
+    const row = run.step();
+    expect(row).toMatchObject({ engineTick: fires, charge: null });
+    expect(row.attacks.map((entry) => entry.name)).toContain('beam');
+    expect(row.bossHitsplats).toEqual([Math.max(1, rolled) + 23]);
+    const clips = run.engine
+      .getLastTickEvents()
+      .filter(isEncounterVisualEvent)
+      .flatMap((event) => event.animations)
+      .map((clip) => clip.clipId);
+    expect(clips).not.toContain(DOOM_CLIPS.chargeCancel);
+    expect(run.step([walk(...HALBERD_TILE)]).damage.map((hit) => hit.source)).toContain('DoomBeam');
+    const next = run.stepUntil((entry) => entry.attacks.some(({ name }) => name !== 'rock-projectile'), 20).at(-1)!;
+    expect(next.engineTick).toBe(fires + SEEN.attackAfterBeam);
+  });
+
+  it('on the tick he fires throws the holy water if it kills him (W-S: "regardless whether the player was hit or not")', () => {
+    const { run, fires } = swing((target) => setDoomHp(target, 1));
+    const row = run.step();
+    expect(row).toMatchObject({ engineTick: fires, stage: 'complete', bossHp: 0 });
+    expect(waters(run)).toBe(7);
+  });
+
+  it('on a Doom already dead is a splat of 0 to be heard, and throws no water', () => {
+    const run = chargedFrom(HALBERD_TILE);
+    expect(run.step([equip(ITEM.crystalHalberd), attack()]).playerShot?.target).toBe(BOSS);
+    const row = killDoom(run);
+    expect(row).toMatchObject({ stage: 'complete', bossHitsplats: [0] });
+    expect(run.engine.getLastTickEvents().filter((event) => event.type === 'doom_struck')).toHaveLength(1);
+    expect(waters(run)).toBe(0);
+  });
+});
+
 describe("his own attacks among a Rock Throw's projectiles (J-2025-08-20; BL; RSP)", () => {
   it('after a punish, whenever it comes, no orb of his lands with a rock projectile of another style', () => {
     let together = 0;
@@ -469,7 +719,279 @@ describe('with his attacks switched off', () => {
   });
 });
 
+describe('his attacks switched off with him up (policy 37)', () => {
+  const doomAttacks = (run: DoomRun, on: boolean) =>
+    run.engine.setMechanicsConfig({ ...QUIET, [DOOM_ATTACKS_KEY]: on });
+  /** To `ticks` into the volley, counted from the earth's appearance. */
+  const toVolley = (run: DoomRun, ticks: number) => {
+    toSurface(run);
+    const seen = run.stepUntil((row) => row.earth > 0, 20).at(-1)!.engineTick;
+    run.stepUntil((row) => row.engineTick === seen + ticks, 40);
+  };
+
+  it.each<[string, number, (run: DoomRun) => void]>([
+    [
+      'as a Rock Throw flies',
+      SEEN.hitpoints,
+      (run) => {
+        toT0(run);
+        run.stepUntil((row) => row.attacks.some((entry) => entry.name === 'rock'), 60);
+        run.step();
+      },
+    ],
+    [
+      'through a melee charge',
+      SEEN.hitpoints,
+      (run) => {
+        toT0(run);
+        run.stepUntil((row) => row.charge?.kind === 'melee' && row.engineTick > row.charge.startTick + 4, 200);
+      },
+    ],
+    [
+      'with the shield about to rise',
+      OWN_HP,
+      (run) => {
+        toT0(run);
+        const turn = (row: DoomTraceRow) => row.attacks.some(({ name }) => name === 'standard' || name === 'rock');
+        run.stepUntil(turn, 40);
+        run.stepUntil(turn, 40);
+        setDoomHp(run, OWN_HP);
+        run.stepUntil(() => Reflect.get(run.encounter, 'shieldDueTick') !== null, 40);
+      },
+    ],
+    [
+      'with the shield up',
+      OWN_HP,
+      (run) => {
+        toShield(run);
+        for (let tick = 0; tick < 8; tick++) run.step();
+      },
+    ],
+    [
+      'after his beam',
+      OWN_HP,
+      (run) => {
+        toShield(run);
+        run.stepUntil((row) => row.attacks.some((entry) => entry.name === 'beam'), 30);
+      },
+    ],
+    [
+      'after the shield breaks',
+      OWN_HP,
+      (run) => {
+        toShield(run);
+        setDoomHp(run, 2);
+        run.stepUntil(
+          (row) => row.phase === 'burrow',
+          12,
+          (last) => (last?.playerShot ? [] : [attack()]),
+        );
+      },
+    ],
+    [
+      'through a run',
+      OWN_HP,
+      (run) => {
+        const formed = toBurrow(run);
+        run.stepUntil(
+          (row) => row.engineTick > formed.engineTick && String(row.bossTile) !== String(formed.bossTile),
+          20,
+        );
+      },
+    ],
+    ['with the volley to come', OWN_HP, (run) => toVolley(run, 4)],
+    ['between its waves', OWN_HP, (run) => toVolley(run, SEEN.shockwaveAfterEarth + 1)],
+  ])('%s: he drops it all, stands idle in his own form and health, and starts again once they are back on', (_label, health, to) => {
+    const run = startDoomRun({ seed: 12, mechanics: QUIET });
+    to(run);
+    const rocks = run.visuals().rocks.length;
+    // What the broken shield cost him, or an arrow, may have come off before.
+    const before = run.state().shieldHp === null ? run.boss()!.vitals.hp : OWN_HP;
+    expect(before).toBeLessThanOrEqual(health);
+    doomAttacks(run, false);
+    const tile = [...run.boss()!.position];
+    const rows = Array.from({ length: 60 }, () => run.step());
+    for (const row of rows) {
+      expect(row).toMatchObject({ phase: 'normal', bossForm: 14707, bossHp: before, bossTile: tile, charge: null });
+      expect(row).toMatchObject({ attacks: [], damage: [], bossHitsplats: [], earthenShield: null });
+    }
+    expect(rows.at(-1)!.earth).toBe(0);
+    expect(run.visuals().rocks.length).toBeLessThanOrEqual(rocks);
+    expect(run.visuals()).toMatchObject({ debris: [], eye: null });
+    expect(run.state().shieldHp).toBeNull();
+    const boss = run.boss()!;
+    expect(boss.vitals.maxHp).toBe(SEEN.hitpoints);
+    for (const key of [
+      'chargeBar',
+      'headIcon',
+      'hudShieldBar',
+      'incomingHitCap',
+      'attackBlockedUntilTick',
+      'actionFacing',
+    ])
+      expect(boss, key).not.toHaveProperty(key);
+    // He can be shot again at once.
+    doomAttacks(run, true);
+    const on = run.world.tick + 1;
+    const next = run.stepUntil((row) => row.attacks.length > 0, 12).at(-1)!;
+    expect(next.engineTick).toBe(on + SEEN.attackInterval);
+    // And his shield comes, for the first time or again.
+    setDoomHp(run, OWN_HP);
+    run.stepUntil((row) => row.phase === 'shield', 80);
+  });
+
+  it.each<[string, (run: DoomRun) => void]>([
+    [
+      'a Rock Throw',
+      (run) => {
+        toT0(run);
+        run.stepUntil((row) => row.attacks.some((entry) => entry.name === 'rock'), 60);
+      },
+    ],
+    [
+      'the beam of a melee charge',
+      (run) => {
+        toT0(run);
+        run.stepUntil((row) => row.attacks.some((entry) => entry.name === 'beam'), 200);
+      },
+    ],
+  ])('off for one tick after %s: his next turn is an attack interval after they are back on, not when it would have been', (_label, to) => {
+    const run = startDoomRun({ seed: 12, mechanics: QUIET });
+    to(run);
+    doomAttacks(run, false);
+    run.step();
+    doomAttacks(run, true);
+    const on = run.step().engineTick;
+    const next = run.stepUntil((row) => row.attacks.length > 0, 30).at(-1)!;
+    expect(next.engineTick).toBe(on + SEEN.attackInterval);
+  });
+
+  it('off for one tick as he appears: his first attack comes no sooner for it', () => {
+    const run = startDoomRun({ seed: 12, mechanics: QUIET });
+    const t0 = toT0(run).engineTick;
+    doomAttacks(run, false);
+    run.step();
+    doomAttacks(run, true);
+    const next = run.stepUntil((row) => row.attacks.length > 0, 30).at(-1)!;
+    expect(next.engineTick).toBeGreaterThanOrEqual(t0 + SEEN.firstAttackAfterT0);
+  });
+
+  it("leaves what the player caused: a killed larva's blast still reaches him", () => {
+    const run = startDoomRun({ seed: 12, mechanics: QUIET });
+    toShield(run);
+    const { tick } = run.world;
+    (Reflect.get(run.encounter, 'hazards') as unknown[]).push({
+      kind: 'blast',
+      tick: tick + 1,
+      min: [29, 34],
+      max: [32, 37],
+    });
+    doomAttacks(run, false);
+    const [blast, hit] = [run.step(), run.step()];
+    expect(blast.bossHp).toBe(OWN_HP);
+    expect(hit.bossHitsplats).toHaveLength(1);
+    expect(hit.bossHp).toBe(OWN_HP - hit.bossHitsplats[0]!);
+  });
+});
+
+describe('his health set to nothing between ticks (the practice tool)', () => {
+  const RISKY = { ...QUIET, infiniteHealth: false };
+
+  it.each([
+    ['with his attacks on', true],
+    ['with them switched off as well', false],
+  ])('lands nothing of his on the next tick, %s', (_label, on) => {
+    const kill = (run: DoomRun) => {
+      run.engine.setMechanicsConfig({ ...RISKY, [DOOM_ATTACKS_KEY]: on });
+      const row = killDoom(run);
+      expect(row).toMatchObject({ stage: 'complete', damage: [], playerHp: 99 });
+      for (let tick = 0; tick < 6; tick++) expect(run.step().damage).toEqual([]);
+    };
+    // His beam, a tick from its 99.
+    const beam = startDoomRun({ seed: 12, mechanics: QUIET });
+    toShield(beam);
+    beam.stepUntil((row) => row.attacks.some((entry) => entry.name === 'beam'), 30);
+    beam.player.vitals.hp = 99;
+    kill(beam);
+    // A rock a tick from landing on the player, and his orb the tick before one lands.
+    for (const before of ['debris', 'orb'] as const) {
+      const run = startDoomRun({ seed: 12, mechanics: QUIET });
+      toT0(run);
+      run.stepUntil(
+        (row) =>
+          before === 'debris'
+            ? run.visuals().debris.some(({ landTick }) => landTick === row.engineTick + 1)
+            : run.world.pendingHits.some((hit) => hit.sourceId === BOSS && hit.impactTick === row.engineTick + 1),
+        80,
+      );
+      run.player.vitals.hp = 99;
+      kill(run);
+    }
+  });
+
+  it('nor does the pool the player stands on burn, though it did the tick before', () => {
+    const run = startDoomRun({ seed: 12, mechanics: RISKY });
+    toT0(run);
+    const [px, py] = run.player.position;
+    (Reflect.get(run.encounter, 'acid') as Set<string>).add(`${px},${py}`);
+    expect(run.step().damage.map((hit) => hit.source)).toEqual(['DoomAcidBlood']);
+    run.player.vitals.hp = 3;
+    expect(killDoom(run)).toMatchObject({ stage: 'complete', damage: [], playerHp: 3 });
+  });
+
+  it('splits a thrown rock on its tick, harmlessly, and leaves the blast of a larva killed before', () => {
+    const run = startDoomRun({ seed: 12, mechanics: QUIET });
+    toT0(run);
+    const thrown = run.stepUntil((row) => row.attacks.some((entry) => entry.name === 'rock'), 60).at(-1)!;
+    run.stepUntil((row) => row.engineTick === thrown.engineTick + SEEN.rockPrayerOff - 1, 8);
+    const [x, y] = run.player.position;
+    const blast = { kind: 'blast', tick: run.world.tick + 1, min: [x, y], max: [x, y] };
+    (Reflect.get(run.encounter, 'hazards') as unknown[]).push(blast);
+    const rocks = run.visuals().rocks.length;
+    const row = killDoom(run);
+    const graphics = run.engine
+      .getLastTickEvents()
+      .filter(isEncounterVisualEvent)
+      .flatMap((event) => event.graphics)
+      .map((graphic) => graphic.spotAnimId);
+    const splits: number[] = [DOOM_SPOTANIMS.rockSplitRange, DOOM_SPOTANIMS.rockSplitMagic];
+    expect(graphics.filter((id) => splits.includes(id))).toHaveLength(1);
+    expect(row.damage.map((hit) => hit.source)).toEqual(['DoomLarvaExplosion']);
+    for (let tick = 0; tick < 6; tick++) run.step();
+    expect(run.visuals()).toMatchObject({ debris: [] });
+    expect(run.visuals().rocks.length).toBe(rocks);
+  });
+});
+
 describe('clearing delve 8', () => {
+  it('with a change of form due leaves him dead as he was, with no health', () => {
+    for (const due of ['shield', 'burrow'] as const) {
+      const run = startDoomRun({ seed: 4, mechanics: QUIET });
+      const last = (due === 'shield' ? toShield(run) : toBurrow(run)).engineTick - 1;
+      const again = startDoomRun({ seed: 4, mechanics: QUIET });
+      // The same run, stopped the tick before the form.
+      if (due === 'shield') {
+        toT0(again);
+        const turn = (row: DoomTraceRow) => row.attacks.some(({ name }) => name === 'standard' || name === 'rock');
+        again.stepUntil(turn, 40);
+        again.stepUntil(turn, 40);
+        setDoomHp(again, OWN_HP);
+      } else {
+        toShield(again);
+        setDoomHp(again, 2);
+        again.stepUntil(
+          (row) => row.phase === 'burrow',
+          12,
+          (row) => (row?.playerShot ? [] : [attack()]),
+        );
+      }
+      while (again.world.tick < last) again.step();
+      const form = again.boss()!.npcTypeId;
+      const rows = [killDoom(again), again.step(), again.step()];
+      for (const row of rows) expect(row, due).toMatchObject({ stage: 'complete', bossForm: form, bossHp: 0 });
+    }
+  });
+
   it('ends the run: the delve time in chat, the burrow hole five ticks on, and the victory', () => {
     const run = startDoomRun({ seed: 9 });
     toT0(run);

@@ -23,7 +23,7 @@ import { ENCOUNTER_PRESENTATION_MODULES } from '../../encounters/presentationMod
 import { CLICK_SPRITE_URLS } from '../../hooks/useClickAnimation';
 import { OSM_TAB_SLOTS } from '../../layout/osmClientLayout';
 import { HITSPLAT_SPRITE_BY_TYPE } from '../../render/components/hitsplatSprites';
-import { HEAD_BAR_SPRITE_WIDTHS } from '../../render/overlay/headBar';
+import { HEAD_BAR_SPRITE_WIDTHS, type HeadBarType, headBarSprites } from '../../render/overlay/headBar';
 import { PRAYER_OVERHEAD_ICON_PATHS } from '../../render/overlay/UIOverlayRenderer';
 import * as resourcePack from '../../resourcePack';
 import { PRAYER, packSprite } from '../../resourcePack';
@@ -204,6 +204,27 @@ describe('collectLocalAssetPaths', () => {
         expect(paths.has(path), `${path} is not preloaded`).toBe(true);
       }
     }
+  });
+
+  // Keyed by the type, so a new head bar type fails typecheck until it is listed here.
+  it('covers the sprites of every head bar type an NPC can be given', () => {
+    const types: Record<HeadBarType, true> = {
+      0: true,
+      2: true,
+      8: true,
+      11: true,
+      19: true,
+      20: true,
+      21: true,
+      22: true,
+    };
+    const paths = new Set(collectLocalAssetPaths());
+    const sprites = (Object.keys(types).map(Number) as HeadBarType[]).flatMap((type) => {
+      const { front, back } = headBarSprites(type);
+      return [front, back];
+    });
+    expect(sprites.filter((path) => !paths.has(path))).toEqual([]);
+    expect(sprites.filter((path) => !GENERATED.has(path))).toEqual([]);
   });
 
   it('covers the stat icons, the status bars prayer icon and the click sprites', () => {

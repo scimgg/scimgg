@@ -20,6 +20,7 @@ import { interpolateNpcPosition, npcCrawlProgress } from '../npc/npcRenderPositi
 import { isNpcStandingAt } from '../npc/npcStanding';
 import { getTerrainHeightInterpolated } from '../shared/renderUtils';
 import {
+  CHARGE_HEAD_BAR_WIDTH,
   DEFAULT_HEAD_BAR_TYPE,
   HEAD_BAR_DURATION_TICKS,
   type HeadBarSprites,
@@ -828,6 +829,12 @@ export class UIOverlayRenderer {
     return npc.alive && npc.spawnTick != null && npc.despawnTick != null && npc.despawnTick > npc.spawnTick;
   }
 
+  /** The NPC's charge bar while it is drawn: from its start until the NPC drops it or dies. */
+  private static shownChargeBar(npc: NpcSnapshot, interpolatedTick: number): NpcSnapshot['chargeBar'] {
+    const charge = npc.alive ? npc.chargeBar : undefined;
+    return charge && charge.endTick > charge.startTick && interpolatedTick >= charge.startTick ? charge : undefined;
+  }
+
   private projectOverheadText(
     anchor: OverheadTextAnchor,
     projection: Projection2D,
@@ -1075,8 +1082,8 @@ export class UIOverlayRenderer {
     currentTick = interpolatedTick - interpFraction,
   ): void {
     for (const npc of npcs) {
-      const charge = npc.alive ? npc.chargeBar : undefined;
-      if (charge && charge.endTick > charge.startTick && interpolatedTick >= charge.startTick) {
+      const charge = UIOverlayRenderer.shownChargeBar(npc, interpolatedTick);
+      if (charge) {
         const anchor = this.npcBarAnchor(npc, projection, interpFraction, currentTick);
         if (anchor) {
           if (!queue.timerBars) queue.timerBars = [];
@@ -1084,7 +1091,7 @@ export class UIOverlayRenderer {
             screenX: anchor.x,
             screenY: UIOverlayRenderer.stackedBarY(anchor.y, 1),
             ratio: Math.min(1, (interpolatedTick - charge.startTick) / (charge.endTick - charge.startTick)),
-            width: anchor.headBar.width,
+            width: CHARGE_HEAD_BAR_WIDTH,
             height: UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
             key: `npc-chargebar-${npc.id}`,
           });
@@ -1181,6 +1188,8 @@ export class UIOverlayRenderer {
   ): void {
     for (const npc of npcs) {
       if (!npc.alive || !npc.attackTimer) continue;
+      // The charge bar takes this row, and an NPC cannot attack while it charges.
+      if (UIOverlayRenderer.shownChargeBar(npc, currentTick + interpFraction)) continue;
       const ratio = UIOverlayRenderer.attackCooldownRatio(
         npc.attackTimer.nextAttackTick,
         npc.attackTimer.attackSpeed,

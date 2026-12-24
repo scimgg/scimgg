@@ -31,8 +31,6 @@ export type DoomLarvaStyle = 'range' | 'magic' | 'melee';
 export interface DoomLarvaState {
   readonly style: DoomLarvaStyle;
   readonly giant: boolean;
-  /** Whether it dropped during the shield phase (its explosion then takes shield health). */
-  readonly shieldPhase: boolean;
   /** The first tick it may step: its spawn clip plays until then. */
   readonly moveFromTick: number;
   /** The tick its turn first found it on the Doom's centre tile, for as long as it stays there. */
@@ -100,6 +98,21 @@ function baseCombat(): NpcActor['combat'] {
   };
 }
 
+function doomFormulaStats(npcTypeId: number): NpcFormulaStats {
+  const formulaStats = getMonsterFormulaStats(npcTypeId);
+  if (!formulaStats) throw new TypeError(`Missing Doom of Mokhaiotl formula stats for ${npcTypeId}`);
+  return formulaStats;
+}
+
+/**
+ * Turns him into another of his three forms, with that form's own stats and immunities (W-D infobox). His health,
+ * drained Defence, poison and binds stay as they are.
+ */
+export function setDoomForm(actor: NpcActor, npcTypeId: number): void {
+  actor.formulaStats = doomFormulaStats(npcTypeId);
+  actor.npcTypeId = npcTypeId;
+}
+
 export function createDoom(options: {
   readonly id: string;
   readonly position: Coordinate;
@@ -107,8 +120,6 @@ export function createDoom(options: {
   readonly spawnTick: number;
   readonly targetId: string | null;
 }): NpcActor {
-  const formulaStats = getMonsterFormulaStats(DOOM_NPC_ID);
-  if (!formulaStats) throw new TypeError('Missing Doom of Mokhaiotl formula stats');
   return doomDefinition.createActor(
     {
       id: options.id,
@@ -127,7 +138,7 @@ export function createDoom(options: {
       hitpointRegenIntervalTicks: false,
       history: new Map(),
       vitals: { hp: options.hitpoints, maxHp: options.hitpoints },
-      formulaStats,
+      formulaStats: doomFormulaStats(DOOM_NPC_ID),
       // W-S: "a defence drain cap of 30, meaning that its Defence can only be lowered to a minimum of 60".
       defenceDrainFloor: 60,
       spawnTick: options.spawnTick,
@@ -212,7 +223,8 @@ export function createDoomVolatileEarth(options: {
       history: new Map(),
       // W-V: 1 Hitpoint, and any hit takes it.
       vitals: { hp: 1, maxHp: 1 },
-      formulaStats: HELPER_STATS,
+      // W-V, W-S: it takes the player's max hit, whatever the style, which is what a heal by damage counts.
+      formulaStats: { ...HELPER_STATS, alwaysMaximumPlayerHitStyles: ['melee', 'range', 'magic'] },
       hitpointRegenIntervalTicks: false,
       spawnTick: options.spawnTick,
       // J-2025-07-30: no click box before the spawn animation finishes.

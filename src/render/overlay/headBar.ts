@@ -40,8 +40,8 @@ const OLM_CLAW_TIMER_HEAD_BAR_TYPE = 8;
 
 /**
  * The Doom of Mokhaiotl's shield (RSP: head bar 11 on his shielded form, 620 of 620 updates): drawn at the
- * width of his own bar (type 20, 120 px), in teal over dark teal as recordings show it. Its definition's
- * scale has not been read from the cache, so the width is his bar's.
+ * width of its definition (cache 2772: scale 120, sprites 2445/2446, both 120x5), in teal over dark teal as
+ * recordings show it. Like the health types, it is drawn 7px tall, recolored from RuneLite's 2010 sprites.
  */
 const DOOM_SHIELD_HEAD_BAR_TYPE = 11;
 const DOOM_SHIELD_SPRITES: HeadBarSprites = {
@@ -51,6 +51,15 @@ const DOOM_SHIELD_SPRITES: HeadBarSprites = {
   back: '/assets/ui/healthbar/teal_back_120px.png',
   gradual: false,
 };
+
+/** The shield bar's sprites, which setup recolors from RuneLite's; only this bar uses them. */
+export const SHIELD_HEAD_BAR_SPRITE_URLS: readonly string[] = [DOOM_SHIELD_SPRITES.front, DOOM_SHIELD_SPRITES.back];
+
+/**
+ * Width, in px, of an NPC's charge bar (`NpcSnapshot.chargeBar`), whatever its health bar's: head bar 81's
+ * definition (cache 2772) has scale 100 and sprites 2479/2480, both 100x5.
+ */
+export const CHARGE_HEAD_BAR_WIDTH = 100;
 
 export type HeadBarType =
   | keyof typeof HEALTH_BAR_WIDTH_BY_TYPE

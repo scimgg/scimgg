@@ -589,20 +589,58 @@ describe('the holy water (J-2025-08-06; RSP-1164, RSP-3342)', () => {
 });
 
 describe('demonic larvae (RSP, J-2025-08-06, J-2025-08-08)', () => {
+  /** The first giant of `seed`'s run as it drops, the player standing on `stand` by then. */
+  function firstGiant(seed: number, stand?: Coordinate): DoomTraceRow | null {
+    const run = startDoomRun({ seed, mechanics: SAFE });
+    toT0(run);
+    if (stand) run.step([walk(stand[0], stand[1])]);
+    for (let tick = 0; tick < 60; tick++) {
+      const row = run.step();
+      if (row.phase !== 'normal') return null;
+      if (row.larvae.length > 0) return stand && String(row.playerTile) !== String(stand) ? null : row;
+    }
+    return null;
+  }
+  const floor = new Set(doomFloorTiles());
+  /** Every tile of a giant's 2 by 2, from its south-west one. */
+  const onFloor = ([x, y]: Coordinate) =>
+    [tileKey(x, y), tileKey(x + 1, y), tileKey(x, y + 1), tileKey(x + 1, y + 1)].every((key) => floor.has(key));
+
   it('a giant drops 8 to 12 tiles from his centre, toward the player', () => {
-    for (let seed = 1; seed <= 12; seed++) {
-      const found = findRun({ mechanics: SAFE }, (row) => row.larvae.length > 0, 200, 200 + seed);
-      const row = found.rows[found.rows.length - 1]!;
+    let checked = 0;
+    for (let seed = 1; seed <= 24; seed++) {
+      const row = firstGiant(seed);
+      if (!row) continue;
+      checked += 1;
       const centre = centreOf(row);
       const larva = row.larvae[0]!;
-      expect(apart(larva.tile, centre)).toBeGreaterThanOrEqual(8);
-      expect(apart(larva.tile, centre)).toBeLessThanOrEqual(12);
+      expect(apart(larva.tile, centre), `seed ${seed}`).toBeGreaterThanOrEqual(8);
+      expect(apart(larva.tile, centre), `seed ${seed}`).toBeLessThanOrEqual(12);
       // On the player's side of him.
       const toward =
         (larva.tile[0] - centre[0]) * (row.playerTile[0] - centre[0]) +
         (larva.tile[1] - centre[1]) * (row.playerTile[1] - centre[1]);
-      expect(toward).toBeGreaterThan(0);
+      expect(toward, `seed ${seed}`).toBeGreaterThan(0);
     }
+    expect(checked).toBeGreaterThan(12);
+  });
+
+  it.each([
+    ['under him, to the south, where his eye goes too', [31, 37] as Coordinate, (tile: Coordinate) => tile[1] < 32],
+    ['by the east wall, with its whole footprint on the floor', [42, 37] as Coordinate, (t: Coordinate) => t[0] > 36],
+    ['by the north wall, with its whole footprint on the floor', [31, 48] as Coordinate, (t: Coordinate) => t[1] > 42],
+  ])('a giant drops 8 to 12 tiles from his centre with the player %s (policy 7)', (_label, stand, side) => {
+    let checked = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const row = firstGiant(seed, stand);
+      if (!row) continue;
+      checked += 1;
+      const { tile } = row.larvae[0]!;
+      expect(apart(tile, centreOf(row)), `seed ${seed}`).toBeGreaterThanOrEqual(8);
+      expect(side(tile), `seed ${seed} at ${tile}`).toBe(true);
+      expect(onFloor(tile), `seed ${seed} at ${tile}`).toBe(true);
+    }
+    expect(checked).toBeGreaterThan(5);
   });
 
   it('wears the icon of its two prayers, and stays put while a hit that will kill it is on its way', () => {

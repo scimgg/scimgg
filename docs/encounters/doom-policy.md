@@ -64,10 +64,12 @@ the tick his health runs out, where the game's does not. [Open question 5.]
 ### 7. Larvae
 
 Outside the shield phase a spawn is possible every fourth attack turn at even odds: one giant (ranged or
-magic), 9 to 12 tiles from his centre along the line to the player and up to 2 either side of it, on the
-floor. In the shield phase larvae of all three styles come from
-one of the four sides W-S names, the first five ticks after the form change and then 4, 5 or 6 ticks apart
-at even odds, 8 to 10 tiles out along the side and up to 2 across it (policy 30 for a side with no room).
+magic), 9 to 12 tiles from his centre along the line to the player and up to 2 either side of it. With the
+player on his centre there is no line, and it is south, as for his eye (policy 10). A spot where its 2 by 2
+would not stand on open floor is moved to the nearest that has room, so nearer him when he stands by that
+wall. In the shield phase larvae of all three styles come from one of the four sides W-S names, the first five
+ticks after the form change and then 4, 5 or 6 ticks apart at even odds, 8 to 10 tiles out along the side and
+up to 2 across it (policy 30 for a side with no room).
 [Open questions 6 and 32.]
 
 ### 8. A larva blast never takes his last hitpoint
@@ -79,15 +81,23 @@ at even odds, 8 to 10 tiles out along the side and up to 2 across it (policy 30 
 A larva or a volatile earth is attacked while the player's attack delay runs (facts spec, "Demonic larvae"):
 the engine starts the attack whatever delay is left. What the attack then leaves:
 
-- demonbane or the Eye of Ayak, on a style the target takes: no delay of its own. The next attack comes when
-  the delay that was running allows, and no sooner than the tick after;
-- any other weapon on a style the target takes: its own delay from that tick, in place of the one running;
-- a style the larva prays against: the later of the two, so it never shortens the delay. That the game still
-  lets such an attack through the delay is our reading of "no longer reduces".
+- demonbane or the Eye of Ayak: no delay of its own. The next attack comes when the delay that was running
+  allows, and no sooner than the tick after;
+- any other weapon: its own delay from that tick, in place of the one running.
 
-So auto-attack fires at a larva on every tick until its death is on its way (policy 21). On the first tick of
-a melee charge that the player is set to attack him with a melee weapon, the cooldown under way is waived
-once, so the punish goes at once. [Open questions 8 and 24.]
+A spell, autocast or cast by hand, is demonbane or not by the spell, whatever weapon is held: on a larva and on
+the demonic shield alike.
+
+Neither depends on what the larva prays against. An attack of a style it prays against deals nothing, and is
+not held back: only a killing hit in flight holds the player's fire (policy 21). So auto-attack fires at a
+larva on every tick until its death is on its way.
+
+The melee punish goes through the delay too: the first melee attack launched at him during a charge, once a
+charge, whatever left the delay (a shot, a larva, food). An attack counts by the style it is delivered in, so a
+spell or a special that deals magic damage from a melee weapon waits its turn. Only a launch uses the charge's
+one early attack, not a click or the walk to him, and one made with the weapon ready uses it as well: a special
+that lands late leaves no second early swing. The punish then leaves its own delay from its tick.
+[Open questions 8 and 24.]
 
 ### 10. The burrow's rocks, the rocks his runs break, and the slam's cover
 
@@ -120,13 +130,14 @@ the page's slots.
 ### 13. The grace period as he burrows
 
 From the tick he starts to burrow to the tick before his burrowed form appears, nothing of his hurts the
-player: his attacks, acid and larvae's blasts. What falls due in it is spent. A larva reaching him is not
+player: his attacks, acid and larvae's blasts. What falls due in it is spent: an orb of his or a rock's due in
+those ticks lands nothing, and one due after them lands as ever. A larva reaching him is not
 among what W-S lists ("exploding larvae, acid blood and the beam cannon") and hits through it: after his beam
 the packets have the player hit by every leak in those ticks (facts spec).
 
 After a break that first tick is the break's own (facts spec). The pool under the player is judged after his
-turn on every tick, so a shield broken during a tick already spares them on it; what fell due before his turn
-on that tick, a larva's blast or a rock's debris, still lands.
+turn on every tick, and an orb lands after it, so a shield broken during a tick already spares them both on it; what
+fell due before his turn on that tick, a larva's blast or a rock's debris, still lands.
 
 After his beam it starts two ticks after he fires, with the burrow clip: the beam's 99 and the acid of those
 two ticks still land. No recording has a player in acid there. The tick before his burrowed form is spared by
@@ -143,7 +154,9 @@ after he surfaces, never fall between. The owed Rock Throw is forced on his last
 Between the shield's end and his burrowed form his health is the shield's (facts spec), and what lands on him
 follows from how the shield ended.
 
-Broken, the shield is gone and no attack starts on him (facts spec). A hit already in the air when it broke
+Broken, the shield is gone and no attack starts on him (facts spec). The player's hits land as his turn begins,
+so the one that breaks it ends the shield before he acts: on that tick no larva drops and none is taken in, and
+he starts to burrow. A hit already in the air when it broke
 deals nothing, demonbane or not, and a larva's blast does nothing. No recording has such a hit. A larva on
 his centre in those ticks waits there and is taken in on the tick of his burrowed form (facts spec). The
 simulator heals him on that tick, with the player's hit, as in every other leak; the recordings read his
@@ -181,11 +194,14 @@ replay, are the same whatever is drawn.
 
 ### 21. Holding fire on a larva already killed
 
-Once the player's hits in flight will kill a larva, the player's auto-attack holds fire on it until it is
-gone, keeping the target; a volatile earth, which any hit takes, gets one shot. The captures show no attack
-after a killing shot, and each of the 17 nodes attacked in BL-D was attacked once; how the game stops it is
-not known. Without this, a target that is attacked through
-the delay would be shot again on every tick its killing shot is in the air. [Open question 24.]
+While the hits in flight will kill the larva the player is attacking, or take the volatile earth, the player's
+auto-attack holds fire on it, keeping the target. It is judged on every tick, once the thralls have attacked
+and before the player does, by the rule the hits land by: every hit of an attack counts, one that caught it at
+the edge of an attack on another, and a thrall's for what it rolled. A target that what is in flight would
+leave alive is never held, and nothing else the player attacks is. The captures show no attack after a killing
+shot, and each of the 17 nodes attacked in BL-D was attacked once; how the game stops it is not known. Without
+this, a target that is attacked through the delay would be shot again on every tick its killing shot is in the
+air. [Open question 24.]
 
 ### 22. The phase of his shot clock in a burrow
 
@@ -232,9 +248,9 @@ those are not outlined by default.
 
 ### 26. What a broken shield costs him
 
-The hit a broken shield costs him (facts spec, "The demonic shield") follows the recordings' rule with no upper
-limit, counted from the first tick of his shielded form to the tick the shield's health runs out, and it never
-takes his last hitpoint. It lands on his burrowed form whatever the player is doing, sounds as any hit on him
+The hit a broken shield costs him (facts spec, "The demonic shield") follows the recordings' rule up to the
+Wiki's 50, counted from the first tick of his shielded form to the tick the shield's health runs out, and it
+never takes his last hitpoint. It lands on his burrowed form whatever the player is doing, sounds as any hit on him
 does, and sprays no acid, since he is burrowed. [Open question 29.]
 
 ### 27. Where he looks while burrowed
@@ -279,12 +295,17 @@ The engine kills an NPC whose health reaches zero, and while the shield is up hi
 the shield breaks on the hit that would take its last point, a point short of the game's 500, and from the
 break to his burrowed form its bar reads 1 where the game's reads 0.
 
-Nothing takes that point, whatever dealt it. A thrall's hit and a burn or poison pulse do not pass through the
-encounter's hit rule, so the engine's own hit cap brings any hit on the shield down to what leaves one point.
-Before this a burn pulse on a nearly broken shield ended the fight as a kill.
+Nothing takes that point, whatever dealt it. A burn or poison pulse does not pass through the encounter's hit
+rule, so the engine's own hit cap brings any hit on the shield down to what leaves one point. Before this a burn
+pulse on a nearly broken shield ended the fight as a kill. A pulse that wears the shield down to that point does
+not break it: the next demonbane hit or larva's blast does.
 
-Those same hits are not otherwise stopped by the shield: a thrall's hit and a burn pulse take its health,
-where the game's shield is harmed by demonbane alone. [Open question 35.]
+A pulse is not otherwise stopped by the shield: it takes its health, where the Wiki has the shield harmed by
+demonbane alone. Immunity to poison is judged as poison is laid, so none is laid on his shielded form (facts
+spec) and poison laid before it goes on ticking through it. [Open question 35.]
+
+A thrall's hit on the shield deals 0 (facts spec), from his shielded form to the tick before his burrowed one,
+however the shield ended.
 
 ### 32. Which node the earthen shield rises on
 
@@ -295,8 +316,11 @@ The shield goes by the order the nodes are attacked in (facts spec). Two cases h
 - a node destroyed by a hit that was never launched at it as an attack counts as attacked when it is destroyed.
 
 A shot already flying at the second node lands after the shield has risen and destroys it, so that node plays
-its own end a tick or two before the rest go, where the game's goes with the rest. No shield rises once he is
-dead; one Leagues capture has one rise three ticks after his death. [Open question 21.]
+its own end a tick or two before the rest go, where the game's goes with the rest.
+
+No shield rises once the last wave has landed: with the second node's hit due on that wave's tick, the tick before
+it or later, none comes. No shield rises once he is dead either; one Leagues capture has one rise three ticks after
+his death. One already walking as he dies finishes its way. [Open question 21.]
 
 ### 33. An orb's impact sound when it deals nothing
 
@@ -305,3 +329,48 @@ prayer blocks and that deals nothing is silent here: the sound goes by the damag
 from a rule that goes by the prayer. Of 13 such landings read from them, 1 had the sound, and the prayer's
 state on the landing tick is the least sure thing read. The block and hurt sounds a hit on the player always
 has are the engine's own, the same for every encounter.
+
+### 34. When a punish's Strength bonus is read
+
+The fifth of the Strength bonus a punish adds to each hitsplat (facts spec) is read as the attack launches, from
+the gear worn then, and every melee hitsplat of that attack has it: those after the first, which ends the
+charge, and any that land on a later tick. A weapon swapped in before the hit lands changes nothing. No source
+says when the game reads it. [Open question 8.]
+
+### 35. A burn or poison pulse is not an attack
+
+A pulse on him is told apart from a hit. It brings no message from the shield, has no sound of his being struck,
+and does not restart his burrowed charge, which any attack does. In his own form its damage sprays acid, as any
+damage he takes does. No recording has a pulse on him. [Open question 35.]
+
+A recoil ring's hit is no attack of the player's either. The shield resists it, with its message, whatever the
+player launched on the same tick, and also when the ring took the blow before his shielded form: only an attack
+launched before it harms the shield (facts spec). Elsewhere it counts as any other hit. It sounds, sprays acid in
+his own form, deals nothing through a melee charge, and restarts his burrowed charge. All of this is a choice: no
+recording has a recoil on him. [Open question 35.]
+
+### 36. A punish that lands as he fires
+
+A melee attack is a punish by its launch: one launched during his charge has the Strength bonus on every hitsplat,
+and throws the holy water if it kills him, though he fires before it lands. W-S has the water come "regardless
+whether the player was hit or not". Landing on the tick he fires it stops nothing: the beam goes, and his next
+attack comes when the beam's own delay has it, with no cancel clip and no punish delay. Whether the game's hit on
+that tick stops the beam is not known. A hit still in the air as he dies is a hitsplat of 0, with the sound of
+his being struck, and nothing else: it makes no punish of another hit's kill. [Open question 38.]
+
+### 37. His attacks switched off mid-fight
+
+The Doom attacks setting is this simulator's. Switched off with him up, it ends whatever he has under way on the
+next tick: a charge, his beam and his orbs in the air, the shield, a burrow, the volley with its volatile earth and
+earthen shield, falling rocks and debris. He stands where he is in his own form with his own health, not the
+shield's, and does nothing. A thrown rock still splits, harmlessly, as after his death (policy 19), and a broken
+shield's cost still to come is not taken. What the player made of it stays: a killed larva's blast, acid, the
+larvae already out, and the standing rocks except any under him.
+
+Switched back on, he takes his next turn an attack's interval later, whatever wait his last attack had left; his
+first attack still comes no sooner than it would have. If he has had a shield, the next comes two attacks after
+that, as after a volley.
+
+The practice tool can set his health to nothing between two ticks. He is then dead as the next begins, and nothing
+he had under way lands on it, and no pool burns. A pool still burns on the tick a hit takes his last health
+(policy 6).

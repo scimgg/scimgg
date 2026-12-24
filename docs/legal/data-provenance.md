@@ -57,10 +57,12 @@ Wiki pages, in the sync script's field layout, and not through the Bucket API. T
 `sync-osrs-data.ts` regenerates them; a difference then is a transcription error or a Wiki edit.
 
 The three Doom of Mokhaiotl entries in `monsters.json` (its plain, shielded and burrowed forms, ids
-14707 to 14709) were transcribed by hand on 2026-12-15 from the delve 1 version of the monster
+14707 to 14709) were transcribed by hand on 2026-12-15 from the first version of each form's monster
 infobox on the Wiki's Doom of Mokhaiotl page (revision 15432060), in the sync script's field
-layout, and not through the Bucket API: hitpoints 525, levels, bonuses, attack speed and the demon
-attribute. Delve 8's hitpoints (675), maximum hit and attack speed are the encounter's
+layout, and not through the Bucket API: hitpoints, levels, bonuses, attack speed and the demon
+attribute. That version is delve 1 (hitpoints 525) for the plain and shielded forms and delve 5
+(hitpoints 625) for the burrowed form, whose infobox starts there; its hitpoints were corrected
+from 525 on 2026-12-23. Delve 8's hitpoints (675), maximum hit and attack speed are the encounter's
 (`src/encounters/doom/constants.ts`); the infobox gives the same levels and bonuses for every delve. The
 larvae, volatile earth and earthen shield have no monster infobox on the Wiki and no entry. The
 next run of `sync-osrs-data.ts` regenerates the three rows; a difference then is a transcription

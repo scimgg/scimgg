@@ -344,10 +344,19 @@ export class CombatSystem {
    */
   private readonly appliedAttackSpeedupByActor = new Map<ActorId, number>();
   /**
-   * What each actor's last attack replaced: the tick it attacked on and the next-attack tick it had before
-   * (absent when it had none). Lets an encounter undo or bound that attack's delay (`adjustLastAttackDelay`).
+   * What each actor's last attack replaced: the tick it attacked on, and the next-attack tick, cycle and applied
+   * speedup it had before (absent where it had none). Lets an encounter undo that attack's delay
+   * (`waiveLastAttackDelay`).
    */
-  private readonly lastAttackDelayByActor = new Map<ActorId, { tick: number; before: number | undefined }>();
+  private readonly lastAttackDelayByActor = new Map<
+    ActorId,
+    {
+      readonly tick: number;
+      readonly before: number | undefined;
+      readonly cycle: number | undefined;
+      readonly speedup: number | undefined;
+    }
+  >();
   private pendingHitRuntime = new WeakMap<PendingHit, QueuedHitRuntime>();
   private readonly enablePendingHits: boolean;
   private readonly defaultAttackSpeedTicks: number;
@@ -412,21 +421,22 @@ export class CombatSystem {
   }
 
   /**
-   * Changes the delay the actor's attack on `tick` added, for an encounter whose targets cost none or never
-   * shorten it. `'waive'` puts the next-attack tick back where it stood before that attack, and no sooner than
-   * `tick + 1`; `'keep-longer'` keeps the later of that and the attack's own delay. Does nothing unless the actor's
-   * last attack was on `tick`. When the tick moves, the cycle bookkeeping of the delay it replaced is cleared.
+   * Takes back the delay the actor's attack on `tick` added, for an encounter whose targets cost none. An earlier
+   * delay still running then runs on as if that attack had not been made, with its own cycle and applied speedup.
+   * With none running the next attack comes on `tick + 1`: a one-tick cycle. Does nothing unless the actor's last
+   * attack was on `tick`.
    */
-  adjustLastAttackDelay(actorId: ActorId, tick: number, mode: 'waive' | 'keep-longer'): void {
+  waiveLastAttackDelay(actorId: ActorId, tick: number): void {
     const last = this.lastAttackDelayByActor.get(actorId);
-    const current = this.nextAttackTickByActor.get(actorId);
-    if (!last || last.tick !== tick || current === undefined) return;
-    const without = Math.max(tick + 1, last.before ?? Number.NEGATIVE_INFINITY);
-    const next = mode === 'waive' ? without : Math.max(current, without);
-    if (next === current) return;
-    this.nextAttackTickByActor.set(actorId, next);
-    this.scheduledAttackCycleByActor.delete(actorId);
-    this.appliedAttackSpeedupByActor.delete(actorId);
+    if (last?.tick !== tick) return;
+    const earlierRuns = last.before !== undefined && last.before > tick;
+    const cycle = earlierRuns ? last.cycle : 1;
+    const speedup = earlierRuns ? last.speedup : undefined;
+    this.nextAttackTickByActor.set(actorId, earlierRuns ? last.before : tick + 1);
+    if (cycle === undefined) this.scheduledAttackCycleByActor.delete(actorId);
+    else this.scheduledAttackCycleByActor.set(actorId, cycle);
+    if (speedup === undefined) this.appliedAttackSpeedupByActor.delete(actorId);
+    else this.appliedAttackSpeedupByActor.set(actorId, speedup);
   }
 
   /**
@@ -1168,7 +1178,12 @@ export class CombatSystem {
     if (!ignoreDelay && currentTick < (before ?? Number.NEGATIVE_INFINITY)) {
       return false;
     }
-    this.lastAttackDelayByActor.set(attacker.id, { tick: currentTick, before });
+    this.lastAttackDelayByActor.set(attacker.id, {
+      tick: currentTick,
+      before,
+      cycle: this.scheduledAttackCycleByActor.get(attacker.id),
+      speedup: this.appliedAttackSpeedupByActor.get(attacker.id),
+    });
 
     const attackSpeed = this.getAttackSpeed(attacker, bridge);
 

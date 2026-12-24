@@ -45,13 +45,14 @@ const doomForm = (npcTypeId: number, idleSeqId: number, headBarType: 11 | 20) =>
   headBarType,
   attackClips: DOOM_ATTACK_CLIPS,
   // RSP: the charge loop is sent on every tick of a charge (1,367 of 1,367 a tick apart). It is one tick long and
-  // loops itself (C: 30 cycles, frameStep 30, reply mode 2), so the game plays it through without a break; as a
-  // one-play clip here it dropped to his idle whenever a tick ran late.
+  // loops itself (C: 30 cycles, frameStep 30, reply mode 2); as a one-play clip here it dropped to his idle
+  // whenever a tick ran late.
   // His clips for a volley of shockwaves each run until the next is sent: the charge holds its last frame, its
   // loop and the slam repeat whole (C: frameStep 1 of 60 cycles, 30 of 30 and 60 of 60), and the slam is sent
   // again with each wave. The return to idle that ends them plays once.
   loopingAttackClips: DOOM_LOOPING_CLIPS,
-  // Each is sent again while it runs (the charge loop every tick, the slam with each wave) and plays on.
+  // Each is sent again while it runs (the charge loop every tick, the slam with each wave). That it then plays on
+  // is simulator playback policy (`PrimarySpec.continues`).
   resentAttackClipsPlayOn: DOOM_LOOPING_CLIPS,
   // A dead Doom stays in the snapshot until he is removed, so his despawn clip is opted in.
   deathSeqId: DOOM_SEQS.despawn,

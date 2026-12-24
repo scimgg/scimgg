@@ -161,6 +161,18 @@ describe('monsterData', () => {
     expect(getMonsterFormulaStats(12821)).not.toHaveProperty('elementalWeakness');
   });
 
+  // The first version of each form's infobox (/w/Doom_of_Mokhaiotl?oldid=15432060): Delve 1, except the
+  // burrowed form, which starts at Delve 5.
+  it("carries each Doom of Mokhaiotl form from its infobox's first version", () => {
+    const row = (id: number) => {
+      const { levels, attackSpeed } = monsters.find((m) => m.ids.includes(id))!;
+      return { hitpoints: levels.hitpoints, attackSpeed };
+    };
+    expect(row(14707)).toEqual({ hitpoints: 525, attackSpeed: 6 });
+    expect(row(14708)).toEqual({ hitpoints: 525, attackSpeed: 6 });
+    expect(row(14709)).toEqual({ hitpoints: 625, attackSpeed: 6 });
+  });
+
   it('gives Great Olm parts xerician + dragon attributes and 50% earth elemental weakness', () => {
     for (const npcId of [7553, 7554, 7555]) {
       expect(getMonsterFormulaStats(npcId)).toMatchObject({

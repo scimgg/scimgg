@@ -1,6 +1,5 @@
 /**
- * A scripted Doom of Mokhaiotl run, tick by tick: the driver behind the encounter's regression tests
- * and its machine-readable traces.
+ * A scripted Doom of Mokhaiotl run, tick by tick: the driver behind the encounter's regression tests.
  *
  * Inputs go through the engine's own action path (`SimulationEngine.applyAction` and the tick's walk
  * target), exactly as a click does once it has reached the engine, so the simulation owns the result
@@ -57,6 +56,29 @@ const ITEM_PARAMS: Readonly<Record<number, readonly (readonly [number, number])[
     [2, 5],
     [3, -4],
   ],
+  // Elder maul: its special lands a tick after an ordinary swing
+  21003: [
+    [10, 147],
+    [14, 6],
+    [2, 135],
+  ],
+  // Dragon claws: their special's four hits land over two ticks
+  13652: [
+    [10, 56],
+    [14, 4],
+    [0, 41],
+    [1, 57],
+    [2, -4],
+  ],
+  // Voidwaker: a melee weapon whose special deals magic damage
+  27690: [
+    [10, 80],
+    [14, 4],
+    [0, 70],
+    [1, 80],
+    [2, -2],
+    [3, 5],
+  ],
   // Emberlight
   29589: [
     [10, 13],
@@ -82,6 +104,9 @@ export const DOOM_FIXTURE_ITEMS = {
   scorchingBow: 29591,
   twistedBow: 20997,
   crystalHalberd: 23987,
+  elderMaul: 21003,
+  dragonClaws: 13652,
+  voidwaker: 27690,
   emberlight: 29589,
   purgingStaff: 29594,
   amethystArrow: 21326,
@@ -89,7 +114,7 @@ export const DOOM_FIXTURE_ITEMS = {
   superRestore: 3024,
 } as const;
 
-const TWO_HANDED: ReadonlySet<number> = new Set([29591, 20997, 23987]);
+const TWO_HANDED: ReadonlySet<number> = new Set([29591, 20997, 23987, 21003, 13652]);
 const AMMO: ReadonlySet<number> = new Set([21326]);
 const WEAR_POS_WEAPON = 3;
 const WEAR_POS_SHIELD = 5;
@@ -119,8 +144,9 @@ export function createDoomFixtureObjTypeLoader(): ObjTypeLoader {
 const FIXTURE_EQUIPMENT: PlayerEquipment = { weapon: DOOM_FIXTURE_ITEMS.scorchingBow };
 
 /**
- * Carried: the melee punish weapon, the two larva answers, the plain bow, and supplies. Slot numbers
- * are what the tests use to check that the loadout is brought back.
+ * Carried: the melee punish weapon, the two larva answers, the plain bow, supplies, and three more melee
+ * weapons for what their specials do to a punish. Slot numbers are what the tests use to check that the loadout
+ * is brought back.
  */
 export const DOOM_FIXTURE_SLOTS = {
   crystalHalberd: 0,
@@ -131,6 +157,9 @@ export const DOOM_FIXTURE_SLOTS = {
   lastFood: 11,
   firstRestore: 12,
   lastRestore: 15,
+  elderMaul: 16,
+  dragonClaws: 17,
+  voidwaker: 18,
 } as const;
 
 function fixtureInventory(): Inventory {
@@ -139,6 +168,9 @@ function fixtureInventory(): Inventory {
   inventory[DOOM_FIXTURE_SLOTS.emberlight] = { id: DOOM_FIXTURE_ITEMS.emberlight };
   inventory[DOOM_FIXTURE_SLOTS.purgingStaff] = { id: DOOM_FIXTURE_ITEMS.purgingStaff };
   inventory[DOOM_FIXTURE_SLOTS.twistedBow] = { id: DOOM_FIXTURE_ITEMS.twistedBow };
+  inventory[DOOM_FIXTURE_SLOTS.elderMaul] = { id: DOOM_FIXTURE_ITEMS.elderMaul };
+  inventory[DOOM_FIXTURE_SLOTS.dragonClaws] = { id: DOOM_FIXTURE_ITEMS.dragonClaws };
+  inventory[DOOM_FIXTURE_SLOTS.voidwaker] = { id: DOOM_FIXTURE_ITEMS.voidwaker };
   for (let slot = DOOM_FIXTURE_SLOTS.firstFood; slot <= DOOM_FIXTURE_SLOTS.lastFood; slot++) {
     inventory[slot] = { id: DOOM_FIXTURE_ITEMS.anglerfish };
   }
@@ -469,90 +501,4 @@ export function startDoomRun(options: DoomRunOptions): DoomRun {
     visuals: () => snapshot().visuals,
     boss: bossOf,
   };
-}
-
-// --- CSV ---------------------------------------------------------------------------------------------
-
-const CSV_COLUMNS = [
-  'engine_tick',
-  'tick',
-  'stage',
-  'phase',
-  'inputs',
-  'player_x',
-  'player_y',
-  'player_hp',
-  'player_prayer_points',
-  'player_prayer',
-  'player_weapon',
-  'special_energy',
-  'shot_target',
-  'shot_impact_tick',
-  'boss_x',
-  'boss_y',
-  'boss_hp',
-  'boss_form',
-  'boss_hitsplats',
-  'charge_kind',
-  'charge_fire_tick',
-  'attacks',
-  'damage',
-  'larvae',
-  'volatile_earth',
-  'earthen_shield',
-  'acid_tiles',
-  'rocks',
-  'demonic_charge',
-  'messages',
-] as const;
-
-const csvCell = (value: string | number | null): string => {
-  const text = value === null ? '' : String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-};
-
-/** One line per tick; lists inside a cell are joined with `|`. */
-export function doomTraceCsv(rows: readonly DoomTraceRow[]): string {
-  const lines = [CSV_COLUMNS.join(',')];
-  for (const row of rows) {
-    lines.push(
-      [
-        row.engineTick,
-        row.tick,
-        row.stage,
-        row.phase,
-        row.inputs.join('|'),
-        row.playerTile[0],
-        row.playerTile[1],
-        row.playerHp,
-        row.playerPrayerPoints,
-        row.playerPrayer,
-        row.playerWeapon,
-        row.specialEnergy,
-        row.playerShot?.target ?? null,
-        row.playerShot?.impactTick ?? null,
-        row.bossTile?.[0] ?? null,
-        row.bossTile?.[1] ?? null,
-        row.bossHp,
-        row.bossForm,
-        row.bossHitsplats.join('|'),
-        row.charge?.kind ?? null,
-        row.charge?.fireTick ?? null,
-        row.attacks
-          .map((entry) => `${entry.name}${entry.style ? `:${entry.style}` : ''}@${entry.impactTick}`)
-          .join('|'),
-        row.damage.map((entry) => `${entry.source}:${entry.damage}`).join('|'),
-        row.larvae.map((larva) => `${larva.style}@${larva.tile[0]}/${larva.tile[1]}`).join('|'),
-        row.earth,
-        row.earthenShield ? `${row.earthenShield[0]}/${row.earthenShield[1]}` : null,
-        row.acid,
-        row.rocks,
-        row.demonicCharge,
-        row.messages.join('|'),
-      ]
-        .map(csvCell)
-        .join(','),
-    );
-  }
-  return `${lines.join('\n')}\n`;
 }

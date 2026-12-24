@@ -8,8 +8,11 @@ export type PrimarySpec<Clip> = {
   readonly replaces: boolean;
   /**
    * A cue for this clip while it is already the running primary leaves it running, instead of starting it
-   * again: a looping sequence the server sends anew each tick, which the client restarts only where the
-   * sequence's reply mode asks (seq opcode 11 = 1; the default, 2, resets its loop count alone).
+   * again: a looping sequence the server sends anew each tick. The sequence's reply mode governs restarting it
+   * during playback (seq opcode 11, 2 by default: RuneLite, BSD-2-Clause, at
+   * e30376689bfe344d0cbc0e97cc1ba03a644f9de9, `SequenceLoader.java`, `SequenceDefinition.java` and the API's
+   * `Animation.java`). That 1 restarts the clip and any other value leaves it playing is simulator playback
+   * policy.
    */
   readonly continues?: boolean;
 };

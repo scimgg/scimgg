@@ -85,8 +85,6 @@ export interface DoomDelveConfig {
   readonly standardFlightTicks: number;
   /** The standard attack's max hit (W-D infobox). */
   readonly standardMaxHit: number;
-  /** Projectiles a thrown rock fires (W-S table; BL-A, BL-B orb counts). */
-  readonly rockProjectiles: 1 | 2 | 3;
   /** Rocks thrown per Rock Throw (W-S: two at delve 8). */
   readonly rocksPerThrow: 1 | 2;
   /**
@@ -98,7 +96,7 @@ export interface DoomDelveConfig {
   readonly rockPrayerOffTicks: number;
   /** Ticks from the throw to the solid rock and debris landing (BL-A, BL-B: 9 on delves 5 to 8). */
   readonly rockLandTicks: number;
-  /** Ticks from the throw to each rock projectile's impact (BL-A, BL-B orb end ticks). */
+  /** Ticks from the throw to each of a rock's three projectiles' impacts (W-S table; BL-A, BL-B orb end ticks). */
   readonly rockProjectileImpactTicks: readonly number[];
   /** Shockwaves per volley, two ticks apart (W-S; BL-A: 5 on delve 8). */
   readonly shockwaves: number;
@@ -108,8 +106,6 @@ export interface DoomDelveConfig {
   readonly punishDelayTicks: number;
   /** Tiles one damage instance sprays (W-S: 4 at delve 8; RSP: 4 projectiles a spray, 527 of 527 at delve 8 and deeper). */
   readonly acidTiles: number;
-  /** Larvae per spawn outside the shield phase (W-S: a giant at 8). */
-  readonly larvaePerSpawn: 1 | 2;
   /** Burrow runs (W-S: three from delve 6). */
   readonly dashes: number;
   /** Tiles the burrowed Doom covers per tick (BL-A, BL-B: 8 on delve 8). */
@@ -125,7 +121,6 @@ export const DOOM_DELVE_8: DoomDelveConfig = {
   attackSpeed: 4,
   standardFlightTicks: 5,
   standardMaxHit: 65,
-  rockProjectiles: 3,
   rocksPerThrow: 2,
   rockThrowTurns: 3,
   rockPrayerOffTicks: 6,
@@ -135,7 +130,6 @@ export const DOOM_DELVE_8: DoomDelveConfig = {
   beamDamage: 99,
   punishDelayTicks: 6,
   acidTiles: 4,
-  larvaePerSpawn: 1,
   dashes: 3,
   dashSpeed: 8,
   trampleDamage: 40,
@@ -266,8 +260,9 @@ export const DOOM_BURROWED_FORM_TICKS = 5;
  * broke. BL-D, normal mode: 8 of the 10 shields broken at delves 4 to 8 (17 to 24 after 26 to 40 ticks), the
  * other two 6 and 8 higher, a larva's blast's worth; none after a shield that ended with his beam (3 of 3).
  * RSP-1164 delve 5: 29 after 51 ticks, a hitsplat that is not the player's, with the sound of his being struck.
+ * `max`: W-S, "up to a maximum of 50 damage".
  */
-export const DOOM_SHIELD_BREAK_HIT = { afterTicks: 7, base: 4, ticksPerPoint: 2 } as const;
+export const DOOM_SHIELD_BREAK_HIT = { afterTicks: 7, base: 4, ticksPerPoint: 2, max: 50 } as const;
 export const DOOM_BURROW_ROCKS_STAND_TICKS = 1;
 /**
  * How often a turn is a Rock Throw (simulator policy 3, from the delve 8 recordings outside the shockwave
@@ -295,11 +290,6 @@ export const DOOM_LARVA_TICKS_PER_TILE = 2;
  * rest outlived it. It is why the larvae of a shield phase do not follow him through a burrow for long.
  */
 export const DOOM_LARVA_LIFETIME_TICKS = 30;
-/**
- * How long the player holds fire on a larva whose killing hit is in flight (simulator policy 21): longer than any
- * hit's flight and the tick it explodes on, so the hold outlasts the larva.
- */
-export const DOOM_LARVA_KILL_HOLD_TICKS = 10;
 /**
  * W-S: a larva reaching the centre heals 10 and hits the player for 1, each plus the Demonic Charge stacks. A
  * giant counts for three: 30 and 3 plus the stacks, and three stacks (RSP: 4 of 4 giant leaks).
@@ -449,21 +439,6 @@ export const DOOM_HOLY_WATER = {
   reach: 4,
   startHeight: 600,
   slope: 10,
-} as const;
-
-/** NPC ids (C, RL): the three forms, the larvae, the volatile earth and the earthen shield. */
-export const DOOM_NPC_IDS = {
-  doom: 14707,
-  shielded: 14708,
-  burrowed: 14709,
-  larva: 14710,
-  rangeLarva: 14711,
-  magicLarva: 14712,
-  meleeLarva: 14713,
-  volatileEarth: 14714,
-  earthenShield: 14715,
-  giantRangeLarva: 14788,
-  giantMagicLarva: 14789,
 } as const;
 
 /** Sequences (RL names; RSP-3340 for which is sent when). */

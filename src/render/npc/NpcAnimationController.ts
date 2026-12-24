@@ -45,7 +45,7 @@ export function npcPrimarySpec(clip: AnimClipRef, options: TriggerAttackOptions 
     delay: Math.max(0, Math.floor(options.delayClientTicks ?? 0)),
     replaces: options.interrupts === true,
     // A looping clip declared to play on (`resentAttackClipsPlayOn`) keeps running when it is sent again while it
-    // runs, unless its sequence's reply mode restarts it.
+    // runs, unless its sequence's reply mode is 1 (`PrimarySpec.continues`).
     continues:
       clip.loops === true &&
       clip.playsOnWhenResent === true &&

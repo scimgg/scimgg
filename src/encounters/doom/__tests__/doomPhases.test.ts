@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import type { NpcActor } from '../../../core/actors/NpcActor';
 import { layBurnStack } from '../../../core/combat/burnStacks';
-import { CombatSystem } from '../../../core/combat/CombatSystem';
+import type { CombatSystem } from '../../../core/combat/CombatSystem';
+import { applyNpcPoison } from '../../../core/combat/npcPoison';
 import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
+import { BOOK_OF_THE_DEAD_ITEM_ID } from '../../../core/thralls/thrallData';
+import { getMonsterFormulaStats } from '../../../data/monsterData';
 import { doomLarvaState } from '../../../npcs/doom/actors';
 import type { Coordinate } from '../../../types/simulation';
 import { doomFloorTiles, tileKey } from '../arena';
@@ -15,6 +19,7 @@ import {
   DOOM_FIXTURE_ITEMS as ITEM,
   spec,
   startDoomRun,
+  use,
   walk,
 } from '../trace';
 import {
@@ -24,6 +29,7 @@ import {
   restoreArenaAfterEach,
   SAFE,
   setDoomHp,
+  toBurrow,
   toShield,
   toSurface,
   toT0,
@@ -54,6 +60,33 @@ function bowDelay(bow: number): number {
   const first = nextDoomShot(run);
   return nextDoomShot(run) - first;
 }
+
+/** Raises the thrall `spell` names. */
+function castThrall(run: DoomRun, spell: string): void {
+  run.player.inventory[27] = { id: BOOK_OF_THE_DEAD_ITEM_ID };
+  run.engine.applyAction({ type: 'castThrall', spellName: spell });
+  run.step();
+  expect(run.world.getOwnedNpcs()).toHaveLength(1);
+}
+/** Five burn stacks on him: a pulse of 5 `firstPulseDelayTicks` ticks on. */
+function burn(run: DoomRun, firstPulseDelayTicks: number): void {
+  for (let stack = 0; stack < 5; stack++)
+    layBurnStack({
+      target: run.boss()!,
+      sourceId: run.player.id,
+      origin: 'special-attack',
+      severity: 'normal',
+      pulses: 4,
+      tick: run.world.tick,
+      firstPulseDelayTicks,
+    });
+}
+/** Poison on him that pulses for 4 on the next tick, laid whatever his form is immune to. */
+function poisoned(run: DoomRun): void {
+  run.boss()!.poison = { sourceId: run.player.id, severity: 20, nextPulseTick: run.world.tick + 1 };
+}
+const struckIn = (run: DoomRun) =>
+  run.engine.getLastTickEvents().filter((event) => event.type === 'doom_struck').length;
 
 describe('demonic larvae outside the shield', () => {
   const withLarva = () => findRun({ mechanics: SAFE }, (row) => row.larvae.length > 0, 120);
@@ -222,45 +255,128 @@ describe('attacking a larva', () => {
     expect(nextDoomShot(run)).toBe(larva.engineTick + delay);
   });
 
-  it('does nothing to a larva praying against the style, and such a shot never shortens the delay', () => {
-    const adjust = vi.spyOn(CombatSystem.prototype, 'adjustLastAttackDelay');
-    try {
+  describe('a shot at a larva praying against it (W-L, W-D: the change that kept its delay was reverted)', () => {
+    /** The first shot at the larva: the player may have a step to take before it. */
+    function shootLarva(run: DoomRun, id: string): DoomTraceRow {
+      let row = run.step([attack({ id })]);
+      for (let tick = 0; tick < 3 && row.playerShot?.target !== id; tick++) row = run.step();
+      expect(row.playerShot?.target).toBe(id);
+      return row;
+    }
+
+    it('with a demonbane bow deals nothing and adds no delay', () => {
       const delay = bowDelay(ITEM.scorchingBow);
       const { run, id } = withGiant('magic', ITEM.scorchingBow);
       const doom = nextDoomShot(run);
-      adjust.mockClear();
-      // The player may have a step to take first: the first shot at the larva is what counts.
-      const rows = [run.step([attack({ id })])];
-      while (rows[rows.length - 1]!.playerShot?.target !== id && rows.length < 4) rows.push(run.step());
-      const larva = rows[rows.length - 1]!;
-      expect(larva.playerShot?.target).toBe(id);
-      // Inside the delay the shot at the Doom left.
+      const larva = shootLarva(run, id);
       expect(larva.engineTick).toBeLessThan(doom + delay);
-      // W-L2: "no longer reduces the attack delay", demonbane or not: the later of the two delays stands.
-      expect(adjust.mock.calls.map((call) => call[2])).toEqual(['keep-longer']);
-      run.stepUntil((row) => row.messages.includes(DOOM_MESSAGES.larvaResists), 12);
+      const rows = [run.step([attack()]), ...run.stepUntil((row) => row.engineTick === doom + delay + 2, 12)];
+      expect(shotsAt(rows, BOSS)).toEqual([doom + delay]);
+      expect(rows.flatMap((row) => row.messages)).toContain(DOOM_MESSAGES.larvaResists);
       expect(run.world.getNpc(id)?.vitals.hp).toBe(4);
-      expect(nextDoomShot(run)).toBeGreaterThanOrEqual(Math.max(doom + delay, larva.engineTick + delay));
-    } finally {
-      adjust.mockRestore();
-    }
+    });
+
+    it('with a plain bow deals nothing and leaves its own delay, shorter than the one running or not', () => {
+      const delay = bowDelay(ITEM.twistedBow);
+      const { run, id } = withGiant('magic');
+      const doom = nextDoomShot(run);
+      // Three ticks more on the delay of the shot at him.
+      run.step([use(ITEM.anglerfish)]);
+      const larva = shootLarva(run, id);
+      expect(larva.engineTick + delay).toBeLessThan(doom + delay + 3);
+      expect(nextDoomShot(run)).toBe(larva.engineTick + delay);
+      expect(run.world.getNpc(id)?.vitals.hp).toBe(4);
+    });
+
+    it('is not held back: a demonbane bow goes on firing at it, on ticks running', () => {
+      const { run, id } = withGiant('magic', ITEM.scorchingBow);
+      const first = shootLarva(run, id);
+      const shots = shotsAt([first, ...Array.from({ length: 6 }, () => run.step())], id);
+      // A step after the larva costs a tick or two of the seven.
+      expect(shots.length).toBeGreaterThanOrEqual(5);
+    });
   });
 
-  it('waives the delay for demonbane on the right style and leaves it alone for a plain bow', () => {
-    const adjust = vi.spyOn(CombatSystem.prototype, 'adjustLastAttackDelay');
-    try {
-      const demonbane = withGiant('range', ITEM.scorchingBow);
-      adjust.mockClear();
-      demonbane.run.step([attack({ id: demonbane.id })]);
-      expect(adjust.mock.calls.map((call) => call[2])).toEqual(['waive']);
-
-      const plain = withGiant('range');
-      adjust.mockClear();
-      plain.run.step([attack({ id: plain.id })]);
-      expect(adjust.mock.calls).toEqual([]);
-    } finally {
-      adjust.mockRestore();
+  describe('holding fire on one already killed (policy 21)', () => {
+    /** Shoots at the first ranged larva of the shield until fire is held on it, or null where none drops. */
+    function shootAtRanged(run: DoomRun) {
+      let id: string | undefined;
+      while (id === undefined && run.state().phase === 'shield')
+        id = run.step().larvae.find((larva) => larva.style === 'range')?.id;
+      if (id === undefined) return null;
+      const hp = run.world.getNpc(id)!.vitals.hp;
+      const rows = [run.step([attack({ id })])];
+      const held = () => run.player.autoAttackPause?.targetId === id;
+      while (!held() && run.world.getNpc(id)?.alive && run.state().phase === 'shield') rows.push(run.step());
+      const landing = run.world.pendingHits.filter((hit) => hit.targetId === id).map((hit) => hit.impactTick);
+      return { id, hp, rows, held: held() && landing.length > 0, last: Math.max(...landing) };
     }
+
+    it("counts a thrall's hit for what it rolled, not as the player's attack of its tick", () => {
+      let held = 0;
+      for (let seed = 1; seed <= 40; seed++) {
+        const run = startDoomRun({ seed, mechanics: SAFE });
+        toShield(run);
+        castThrall(run, 'Resurrect Greater Skeleton');
+        // Superior Demonbane, which a ranged larva prays against: the thrall alone can hurt it.
+        run.step([equip(ITEM.purgingStaff)]);
+        const shot = shootAtRanged(run);
+        if (!shot?.held) continue;
+        held += 1;
+        run.stepUntil((row) => row.engineTick >= shot.last, 12);
+        expect(run.world.getNpc(shot.id)?.alive ?? false, `seed ${seed}`).toBe(false);
+      }
+      expect(held).toBeGreaterThan(0);
+    });
+
+    it("holds it for a thrall's killing hit too, and never while what is in the air leaves it alive", () => {
+      const seen = { doomed: 0, alive: 0 };
+      for (let seed = 1; seed <= 40; seed++) {
+        const run = startDoomRun({ seed, mechanics: SAFE });
+        toShield(run);
+        castThrall(run, 'Resurrect Greater Skeleton');
+        // A ranged larva prays against the staff's spell, so only the thrall's hits count.
+        run.step([equip(ITEM.purgingStaff)]);
+        let id: string | undefined;
+        while (id === undefined && run.state().phase === 'shield')
+          id = run.step().larvae.find((larva) => larva.style === 'range')?.id;
+        if (id === undefined) continue;
+        // From its first shot, in reach: a shot goes on every tick there is one to make.
+        let row = run.step([attack({ id })]);
+        for (let tick = 0; tick < 6 && row.playerShot === null; tick++) row = run.step();
+        for (let tick = 0; tick < 14; tick++) {
+          row = run.step();
+          const larva = run.world.getNpc(id);
+          if (!larva?.alive || run.player.attackTarget !== id || run.player.isMoving) break;
+          const thralls = run.world.pendingHits
+            .filter((hit) => hit.targetId === id && hit.sourceId !== run.player.id)
+            .reduce((sum, hit) => sum + hit.rolledDamage, 0);
+          const doomed = thralls >= larva.vitals.hp;
+          expect(row.playerShot?.target ?? null, `seed ${seed}, tick ${row.engineTick}`).toBe(doomed ? null : id);
+          seen[doomed ? 'doomed' : 'alive'] += 1;
+        }
+      }
+      expect(seen.doomed).toBeGreaterThan(3);
+      expect(seen.alive).toBeGreaterThan(20);
+    });
+
+    it('counts every hit of one launch: a glaive that hits twice is thrown once at a larva of two hitpoints', () => {
+      let checked = 0;
+      for (let seed = 1; seed <= 40 && checked < 3; seed++) {
+        const run = startDoomRun({ seed, mechanics: SAFE });
+        // Tonalztics of Ralos: two hits a throw, neither demonbane.
+        run.engine.setEquipment({ weapon: 28922 });
+        toShield(run);
+        const shot = shootAtRanged(run);
+        if (!shot?.held || shot.hp !== 2) continue;
+        checked += 1;
+        expect(shotsAt(shot.rows, shot.id), `seed ${seed}`).toHaveLength(1);
+        const rows = run.stepUntil(() => !run.world.getNpc(shot.id)?.alive, 8);
+        expect(shotsAt(rows, shot.id)).toEqual([]);
+        expect(rows.at(-1)!.engineTick).toBe(shot.last);
+      }
+      expect(checked).toBe(3);
+    });
   });
 
   it('crawls one tile over two ticks (RSP: every larva step is a crawl)', () => {
@@ -426,6 +542,14 @@ describe('the demonic shield', () => {
       expect(run.visuals().acid.length).toBe(acid);
     });
 
+    it('is never more than 50, however long the shield stood (W-S)', () => {
+      const run = startDoomRun({ seed: 4, mechanics: QUIET });
+      const { shielded, burrowed } = breakAfter(run, 100);
+      expect(burrowed - 5 - shielded).toBeGreaterThan(93);
+      run.step();
+      expect(run.step().bossHitsplats).toEqual([50]);
+    });
+
     it('costs him nothing when his beam ends the shield (BL-D: 3 of 3)', () => {
       const run = startDoomRun({ seed: 4, mechanics: QUIET });
       toShield(run);
@@ -538,21 +662,26 @@ describe('the demonic shield', () => {
       40,
       (last) => (last === null || last.playerShot === null ? [attack()] : []),
     );
-    // The hit that leaves the shield its last point breaks it.
-    const broken = shooting.find((row) => row.phase === 'shield' && row.bossHp === 1)!;
-    expect(broken).toBeDefined();
+    // The hit that leaves the shield its last point breaks it, and he burrows on that very tick.
+    const broken = shooting.at(-1)!;
+    expect(broken.bossHp).toBe(1);
+    expect(broken.bossHitsplats[0]).toBeGreaterThan(0);
     return { shooting, broken };
   }
 
   it("broken, he starts to burrow that tick and is burrowed five ticks on: the bar is the shield's until then, then his own", () => {
     const run = startDoomRun({ seed: 4, mechanics: QUIET });
     const { shooting, broken } = breakShield(run);
+    // The burrow clip and the rocks' fall go out on the break's own tick (RSP-1164).
+    const visuals = run.engine.getLastTickEvents().filter(isEncounterVisualEvent);
+    expect(visuals.flatMap((event) => event.animations).map((clip) => clip.clipId)).toContain(DOOM_CLIPS.burrow);
+    expect(broken).toMatchObject({ phase: 'burrow', charge: null });
     // A hit that lands in the ticks after the break deals nothing, demonbane or not (policy 15).
     const rule = Reflect.get(run.encounter, 'resolveBossHit') as (...args: unknown[]) => number;
     const now = run.world.tick;
     for (const demonbane of [true, false]) {
-      const launch = { style: 'range', demonbane, eye: false, holyWater: false };
-      expect(rule.call(run.encounter, run.boss(), 40, 'range', launch, run.player, now, now)).toBe(0);
+      const launch = { style: 'range', demonbane, eye: false, holyWater: false, punishBonus: 0 };
+      expect(rule.call(run.encounter, run.boss(), 40, 'range', launch, now, now)).toBe(0);
     }
     const rows = run.stepUntil((row) => row.bossForm === 14709, 10);
     expect(rows[rows.length - 1]!.engineTick).toBe(broken.engineTick + SEEN.burrowedForm);
@@ -633,19 +762,6 @@ describe('the demonic shield', () => {
   });
 
   describe("the shield's last point (policy 31)", () => {
-    const burn = (run: DoomRun, firstPulseDelayTicks: number) => {
-      for (let stack = 0; stack < 5; stack++)
-        layBurnStack({
-          target: run.boss()!,
-          sourceId: run.player.id,
-          origin: 'special-attack',
-          severity: 'normal',
-          pulses: 4,
-          tick: run.world.tick,
-          firstPulseDelayTicks,
-        });
-    };
-
     it('is not taken by a burn, which never passes through the hit rule: he is not killed through the shield', () => {
       const run = startDoomRun({ seed: 4, mechanics: QUIET });
       toShield(run);
@@ -657,6 +773,19 @@ describe('the demonic shield', () => {
       expect(rows.every((row) => row.bossHp !== null && row.bossHp >= 1)).toBe(true);
       expect(run.boss()!.alive).toBe(true);
       expect(run.state().phase).toBe('shield');
+    });
+
+    it('nor by a burn and a poison pulse on one turn', () => {
+      const run = startDoomRun({ seed: 4, mechanics: QUIET });
+      toShield(run);
+      setDoomHp(run, 6);
+      burn(run, 1);
+      poisoned(run);
+      const row = run.step();
+      // The burn's 5, and none of the poison's 4: that is his last point.
+      expect(row.bossHitsplats).toEqual([5, 0]);
+      expect(row).toMatchObject({ phase: 'shield', bossHp: 1 });
+      expect(run.boss()!.alive).toBe(true);
     });
 
     it('nor in the ticks between its breaking and his burrowed form', () => {
@@ -691,8 +820,8 @@ describe('the demonic shield', () => {
         40,
         (last) => (last === null || last.playerShot === null ? [attack()] : []),
       );
-      const broken = shooting.find((row) => row.phase === 'shield' && row.bossHp === 1)!;
-      expect(broken).toBeDefined();
+      const broken = shooting.at(-1)!;
+      expect(broken.bossHp).toBe(1);
       // BL: a player who began a tick on a pool lost health the tick before the break (2 of 2).
       const before = shooting.filter((row) => row.engineTick < broken.engineTick);
       expect(before.length).toBeGreaterThan(0);
@@ -734,6 +863,97 @@ describe('the demonic shield', () => {
       for (let offset = burrowClip; offset < burrowClip + SEEN.burrowedForm; offset++)
         expect(at(offset).damage, `fired + ${offset}`).toEqual([]);
       expect(acidHits(at(burrowClip + SEEN.burrowedForm))).toBe(1);
+    });
+  });
+
+  /**
+   * The shield shot at by an idle player. `scene` picks a tick an arrow landed on it (each restarts the charge);
+   * the run is then made again with the shield cut to its last points as that arrow comes in.
+   */
+  function brokenAt(scene: (row: DoomTraceRow, before: DoomTraceRow, earlier: DoomTraceRow) => boolean) {
+    const shoot = (seed: number) => {
+      const run = startDoomRun({ seed, mechanics: SAFE });
+      toShield(run);
+      return { run, first: run.step([attack()]) };
+    };
+    for (let seed = 1; seed <= 60; seed++) {
+      const { run, first } = shoot(seed);
+      const rows = [first];
+      for (let tick = 0; tick < 60 && run.state().phase === 'shield'; tick++) rows.push(run.step());
+      const index = rows.findIndex(
+        (row, at) =>
+          at > 1 &&
+          row.phase === 'shield' &&
+          row.charge?.startTick === row.engineTick &&
+          scene(row, rows[at - 1]!, rows[at - 2]!),
+      );
+      if (index < 0) continue;
+      const again = shoot(seed).run;
+      again.stepUntil((row) => row.engineTick === rows[index]!.engineTick - 1, 80);
+      setDoomHp(again, 2);
+      return { run: again, untouched: rows[index]!, broken: again.step() };
+    }
+    throw new Error('No arrow lands on such a tick');
+  }
+
+  it('a hit that breaks it ends it before he acts: a larva on his centre that would leak that tick waits', () => {
+    const on = (row: DoomTraceRow) => row.larvae.filter((larva) => apart(larva.tile, CENTRE) === 0).length;
+    const { run, untouched, broken } = brokenAt(
+      (row, before, earlier) => on(before) === 1 && on(earlier) === 0 && row.demonicCharge > before.demonicCharge,
+    );
+    expect(untouched.damage.map((hit) => hit.source)).toContain('DoomLarvaLeak');
+    expect(broken).toMatchObject({ phase: 'burrow', bossHp: 1, damage: [] });
+    // It stands there until his burrowed form, five ticks after the break, and leaks then (BL: 3 of 3).
+    const rows = run.stepUntil((row) => row.bossForm === 14709, 10);
+    expect(rows.at(-1)!.engineTick).toBe(broken.engineTick + SEEN.burrowedForm);
+    for (const row of rows.slice(0, -1)) {
+      expect(row).toMatchObject({ bossHp: 1, damage: [], demonicCharge: broken.demonicCharge });
+      expect(on(row)).toBeGreaterThan(0);
+    }
+    expect(rows.at(-1)!.demonicCharge).toBeGreaterThan(broken.demonicCharge);
+  });
+
+  it('a hit that breaks it leaves no larva to drop on that tick', () => {
+    const ids = (row: DoomTraceRow) => new Set(row.larvae.map((larva) => larva.id));
+    const fresh = (row: DoomTraceRow, before: DoomTraceRow) => row.larvae.filter(({ id }) => !ids(before).has(id));
+    const { run, broken, untouched } = brokenAt((row, before) => fresh(row, before).length > 0);
+    const last = [...ids(untouched)].at(-1)!;
+    expect(ids(broken).has(last)).toBe(false);
+    expect(run.world.getNpc(last)).toBeNull();
+  });
+
+  describe("his orbs in the grace period (W-S: 'immune to all incoming damage')", () => {
+    /** A rock's orbs, one landing on each tick from `from` to `to`, launched on the next. */
+    function orbs(run: DoomRun, from: number, to: number): void {
+      const next = run.world.tick + 1;
+      const pending = Reflect.get(run.encounter, 'pendingRockAttacks') as unknown[];
+      for (let tick = from; tick <= to; tick++)
+        pending.push({ tick: next, style: 'magic', impactDelay: tick - next, source: [25, 30] });
+    }
+    const hitTicks = (rows: readonly DoomTraceRow[]) =>
+      rows.filter((row) => row.damage.some((hit) => hit.source === 'DoomOfMokhaiotl')).map((row) => row.engineTick);
+
+    it('land nothing from the tick the shield breaks to the tick before his burrowed form', () => {
+      const run = startDoomRun({ seed: 4, mechanics: QUIET });
+      toShield(run);
+      setDoomHp(run, 2);
+      const breaks = run.step([attack()]).playerShot!.impactTick;
+      orbs(run, breaks - 1, breaks + SEEN.burrowedForm + 1);
+      const rows = run.stepUntil((row) => row.engineTick === breaks + SEEN.burrowedForm + 1, 16);
+      // The tick before the break, and from the tick of his form on. What fell due between is spent.
+      expect(hitTicks(rows)).toEqual([breaks - 1, breaks + SEEN.burrowedForm, breaks + SEEN.burrowedForm + 1]);
+      expect(rows.find((row) => row.phase === 'burrow')!.engineTick).toBe(breaks);
+    });
+
+    it('land nothing from the burrow clip after his beam, and as ever on the two ticks before it', () => {
+      const run = startDoomRun({ seed: 4, mechanics: QUIET });
+      toShield(run);
+      const fires = run.state().charge!.fireTick;
+      run.stepUntil((row) => row.engineTick === fires - 2, 20);
+      const clip = fires + SEEN.burrowAfterShieldBeam;
+      orbs(run, fires, clip + SEEN.burrowedForm);
+      const rows = run.stepUntil((row) => row.engineTick === clip + SEEN.burrowedForm, 16);
+      expect(hitTicks(rows)).toEqual([fires, fires + 1, clip + SEEN.burrowedForm]);
     });
   });
 
@@ -958,6 +1178,327 @@ describe('the demonic shield', () => {
       .map(killBeside)
       .find((damage) => damage !== null);
     expect(found).toBeGreaterThanOrEqual(100);
+  });
+});
+
+describe('a burn or poison pulse on him is not an attack (policy 35)', () => {
+  it.each([
+    ['burn', (run: DoomRun) => burn(run, 1), 5],
+    ['poison', poisoned, 4],
+  ] as const)('a %s pulse on the shield has no message and no sound, and takes its damage', (_label, lay, damage) => {
+    const run = startDoomRun({ seed: 4, mechanics: QUIET });
+    toShield(run);
+    const charge = run.state().charge;
+    lay(run);
+    const row = run.step();
+    expect(row.bossHitsplats).toEqual([damage]);
+    expect(row.bossHp).toBe(DOOM_SHIELD_HP - damage);
+    expect(row.messages).toEqual([]);
+    expect(struckIn(run)).toBe(0);
+    expect(run.state().charge).toEqual(charge);
+  });
+
+  it.each([
+    ['burn', (run: DoomRun) => burn(run, 1)],
+    ['poison', poisoned],
+  ] as const)('a %s pulse leaves his burrowed charge running, where a hit restarts it', (_label, lay) => {
+    const run = startDoomRun({ seed: 4, mechanics: QUIET });
+    toBurrow(run);
+    const charge = run.state().charge!;
+    run.step();
+    lay(run);
+    const pulse = run.step();
+    expect(pulse.bossHitsplats.some((amount) => amount > 0)).toBe(true);
+    // The cost of the broken shield may land on the same tick, with its own sound (policy 26).
+    expect(run.state().charge).toEqual(charge);
+    const hit = run
+      .stepUntil(
+        (row) => row.playerShot !== null,
+        12,
+        () => [attack()],
+      )
+      .at(-1)!;
+    run.boss()!.burnStacks = [];
+    delete run.boss()!.poison;
+    run.stepUntil((row) => row.engineTick === hit.playerShot!.impactTick, 6);
+    expect(run.state().charge).toMatchObject({ startTick: hit.playerShot!.impactTick });
+  });
+
+  it.each([
+    ['burn', (run: DoomRun) => burn(run, 1)],
+    ['poison', poisoned],
+  ] as const)('a %s pulse in his own form sprays acid, without the sound of his being struck', (_label, lay) => {
+    const run = startDoomRun({ seed: 4, mechanics: QUIET });
+    toT0(run);
+    lay(run);
+    const pulse = run.step();
+    expect(pulse.bossHitsplats.some((amount) => amount > 0)).toBe(true);
+    expect(struckIn(run)).toBe(0);
+    expect(pulse.acid).toBe(0);
+    expect(run.step().acid).toBeGreaterThan(0);
+  });
+
+  it("a recoil ring's hit is typeless too, and is a hit all the same: the shield resists it", () => {
+    const run = startDoomRun({ seed: 4, mechanics: QUIET });
+    toShield(run);
+    run.player.equipment = { ...run.player.equipment, ring: 2550 };
+    const combat = Reflect.get(run.engine, 'combatSystem') as CombatSystem;
+    combat.queueRecoil(run.world, run.boss()!, run.player, 60);
+    const row = run.step();
+    expect(row.bossHitsplats).toEqual([0]);
+    expect(row.messages).toEqual([DOOM_MESSAGES.shieldResists]);
+    expect(struckIn(run)).toBe(1);
+  });
+});
+
+describe("a recoil ring's hit and the shield (policy 35)", () => {
+  /** The ring answers a hit of 60 on the tick just run: 7 back at him, landing on the next. */
+  function recoil(run: DoomRun): void {
+    run.player.equipment = { ...run.player.equipment, ring: 2550 };
+    (Reflect.get(run.engine, 'combatSystem') as CombatSystem).queueRecoil(run.world, run.boss()!, run.player, 60);
+  }
+
+  it('is not demonbane for a demonbane arrow launched on its tick, and the arrow still is', () => {
+    const run = startDoomRun({ seed: 4, mechanics: QUIET });
+    toShield(run);
+    const shot = run.step([attack()]);
+    expect(shot.playerShot?.target).toBe(BOSS);
+    recoil(run);
+    const resisted = run.step();
+    expect(resisted.bossHitsplats).toEqual([0]);
+    expect(resisted.bossHp).toBe(DOOM_SHIELD_HP);
+    expect(resisted.messages).toEqual([DOOM_MESSAGES.shieldResists]);
+    const landed = run.stepUntil((row) => row.engineTick === shot.playerShot!.impactTick, 6).at(-1)!;
+    expect(landed.bossHitsplats[0]).toBeGreaterThan(0);
+    expect(landed.bossHp).toBe(DOOM_SHIELD_HP - landed.bossHitsplats[0]!);
+    expect(landed.charge?.startTick).toBe(landed.engineTick);
+  });
+
+  it('does not harm the shield when taken before his shielded form, as an attack launched then does', () => {
+    const up = toShield(startDoomRun({ seed: 4, mechanics: QUIET })).engineTick;
+    const run = startDoomRun({ seed: 4, mechanics: QUIET });
+    toT0(run);
+    // As `toShield`, stopped a tick short of the form.
+    const turn = (row: DoomTraceRow) => row.attacks.some((entry) => entry.name === 'standard' || entry.name === 'rock');
+    run.stepUntil(turn, 40);
+    run.stepUntil(turn, 40);
+    setDoomHp(run, OWN_HP);
+    expect(run.stepUntil((row) => row.engineTick === up - 1, 60).at(-1)!.phase).toBe('normal');
+    recoil(run);
+    const row = run.step();
+    expect(row).toMatchObject({ engineTick: up, phase: 'shield', bossHp: DOOM_SHIELD_HP });
+    expect(row.bossHitsplats).toEqual([0]);
+    expect(row.messages).toEqual([DOOM_MESSAGES.shieldResists]);
+  });
+});
+
+describe('a spell is demonbane or not by itself, whatever weapon is held (policy 9)', () => {
+  /** Casts Undead Grasp by hand at `targetId`, taking a step to it first if need be: the row it goes on. */
+  function grasp(run: DoomRun, targetId: string): DoomTraceRow {
+    run.engine.applyAction({ type: 'manualCast', spellName: 'Undead Grasp', targetId });
+    const row = run.stepUntil((entry) => entry.playerShot !== null, 6).at(-1)!;
+    expect(row.playerShot!.target).toBe(targetId);
+    return row;
+  }
+
+  it('Undead Grasp from an Emberlight is resisted by the shield, with its message, and restarts nothing', () => {
+    const run = startDoomRun({ seed: 4, mechanics: QUIET });
+    toShield(run);
+    const charge = run.state().charge;
+    run.step([equip(ITEM.emberlight)]);
+    const cast = grasp(run, BOSS);
+    const landed = run.stepUntil((row) => row.engineTick === cast.playerShot!.impactTick, 8).at(-1)!;
+    expect(landed.bossHitsplats).toEqual([0]);
+    expect(landed.bossHp).toBe(DOOM_SHIELD_HP);
+    expect(landed.messages).toEqual([DOOM_MESSAGES.shieldResists]);
+    expect(run.state().charge).toEqual(charge);
+  });
+
+  it('Superior Demonbane from a Purging staff harms it', () => {
+    const run = startDoomRun({ seed: 4, mechanics: QUIET });
+    toShield(run);
+    run.step([equip(ITEM.purgingStaff), attack()]);
+    const landed = run.stepUntil((row) => row.bossHitsplats.length > 0, 12).at(-1)!;
+    expect(landed.bossHp).toBeLessThan(DOOM_SHIELD_HP);
+    expect(landed.messages).toEqual([]);
+  });
+
+  it.each([
+    ['Undead Grasp from an Emberlight takes a point off a magic giant and leaves its own delay', ITEM.emberlight, 3, 5],
+    ['Superior Demonbane from a Purging staff takes half of it and leaves none', ITEM.purgingStaff, 2, 1],
+  ])('%s', (_label, weapon, left, delay) => {
+    const { run, rows } = findRun(
+      { mechanics: SAFE },
+      (row) => row.larvae.some((larva) => larva.style === 'magic'),
+      160,
+    );
+    const { id } = rows.at(-1)!.larvae.find((larva) => larva.style === 'magic')!;
+    run.step([equip(weapon)]);
+    let cast = weapon === ITEM.emberlight ? grasp(run, id) : run.step([attack({ id })]);
+    for (let tick = 0; tick < 4 && cast.playerShot === null; tick++) cast = run.step();
+    expect(run.engine.getPlayerNextAttackTick(run.player.id)).toBe(cast.engineTick + delay);
+    // Nothing more is cast at it, so that the one hit shows.
+    const [px, py] = run.player.position;
+    run.step([walk(px, py)]);
+    run.stepUntil((row) => row.engineTick >= cast.playerShot!.impactTick, 8);
+    expect(run.world.getNpc(id)?.vitals.hp).toBe(left);
+  });
+});
+
+describe("his forms' own stats and immunities (W-D)", () => {
+  it("takes each form's, keeping his drained Defence and the poison laid on him", () => {
+    const run = startDoomRun({ seed: 12, mechanics: QUIET });
+    toT0(run);
+    const boss = run.boss()!;
+    const poison = () => applyNpcPoison({ target: boss, sourceId: run.player.id, severity: 20, tick: run.world.tick });
+    const own = () => expect(boss.formulaStats).toEqual(getMonsterFormulaStats(boss.npcTypeId!));
+    boss.debuffs = { ...boss.debuffs, defenceDrain: 20 };
+    own();
+    expect(boss.formulaStats).toMatchObject({ poisonResistance: 0, freezeResistance: 0 });
+    // Laid before the shield, with a pulse due while it stands (immunity is judged as it is laid: policy 31).
+    expect(poison()).toBe(true);
+
+    toShield(run);
+    expect(boss.npcTypeId).toBe(14708);
+    own();
+    expect(boss.formulaStats).toMatchObject({ poisonResistance: 100, freezeResistance: 0 });
+    expect(boss.debuffs.defenceDrain).toBe(20);
+    boss.poison = { ...boss.poison!, nextPulseTick: run.world.tick + 1 };
+    expect(run.step().bossHitsplats).toEqual([4]);
+    delete boss.poison;
+    expect(poison()).toBe(false);
+
+    toBurrow(run);
+    expect(boss.npcTypeId).toBe(14709);
+    own();
+    expect(boss.formulaStats).toMatchObject({ poisonResistance: 0, freezeResistance: 100 });
+    expect(boss.debuffs.defenceDrain).toBe(20);
+    expect(poison()).toBe(true);
+
+    toSurface(run);
+    expect(boss.npcTypeId).toBe(14707);
+    own();
+    expect(boss.formulaStats).toMatchObject({ poisonResistance: 0, freezeResistance: 0 });
+    expect(boss.debuffs.defenceDrain).toBe(20);
+  });
+});
+
+describe("a thrall's hit (W-D: his shielded form is immune to thralls)", () => {
+  /** Raises a greater ghost and sets it on him; returns the damage of each thrall hit since, by its tick. */
+  function withThrall(run: DoomRun): () => { tick: number; damage: number }[] {
+    castThrall(run, 'Resurrect Greater Ghost');
+    return () =>
+      run.engine
+        .getDamageHistory()
+        .filter((entry) => entry.via === 'thrall' && entry.targetId === BOSS)
+        .map((entry) => ({ tick: entry.tick, damage: entry.effectiveDamage }));
+  }
+
+  it('is nothing to his shielded form, to the tick before his burrowed one, and hurts his others', () => {
+    const run = startDoomRun({ seed: 4, mechanics: QUIET });
+    toT0(run);
+    const hits = withThrall(run);
+    const forms = new Map<number, number | null>();
+    const rows: DoomTraceRow[] = [];
+    const go = (row: DoomTraceRow) => {
+      rows.push(row);
+      forms.set(row.engineTick, row.bossForm);
+    };
+    // A plain bow, which the shield resists: his beam ends it, and the thrall has a target throughout.
+    go(run.step([equip(ITEM.twistedBow), attack()]));
+    for (let tick = 0; tick < 12; tick++) go(run.step([attack()]));
+    setDoomHp(run, Math.floor(run.boss()!.vitals.maxHp * 0.7));
+    for (let tick = 0; tick < 60 && run.boss()!.npcTypeId !== 14709; tick++) go(run.step([attack()]));
+    for (let tick = 0; tick < 12; tick++) go(run.step([attack()]));
+    const inForm = (form: number) => hits().filter((hit) => forms.get(hit.tick) === form);
+    const total = (list: { damage: number }[]) => list.reduce((sum, hit) => sum + hit.damage, 0);
+    expect(inForm(14708).length).toBeGreaterThan(3);
+    expect(total(inForm(14708))).toBe(0);
+    expect(total(inForm(14707))).toBeGreaterThan(0);
+    expect(total(inForm(14709))).toBeGreaterThan(0);
+  });
+
+  it("leaves the player's own hit of the same tick as it was", () => {
+    let together = 0;
+    // The bow and the thrall both strike every four ticks: one of four starts has them land on one tick.
+    for (let wait = 0; wait < 4; wait++) {
+      const run = startDoomRun({ seed: 4, mechanics: QUIET });
+      toShield(run);
+      const hits = withThrall(run);
+      for (let tick = 0; tick < wait; tick++) run.step();
+      for (let tick = 0; tick < 30; tick++) {
+        const before = run.boss()!.vitals.hp;
+        const row = run.step([attack()]);
+        if (row.phase !== 'shield') break;
+        expect(row.messages).not.toContain(DOOM_MESSAGES.shieldResists);
+        const thrall = hits().filter((hit) => hit.tick === row.engineTick);
+        if (thrall.length === 0 || row.bossHitsplats.length !== 2) continue;
+        const arrow = Math.max(...row.bossHitsplats);
+        expect(thrall.map((hit) => hit.damage)).toEqual([0]);
+        expect(before - row.bossHp!).toBe(arrow);
+        // The arrow is demonbane: it restarts the charge on this tick, as it does alone.
+        expect(run.state().charge?.startTick).toBe(row.engineTick);
+        if (arrow > 0) together += 1;
+      }
+    }
+    expect(together).toBeGreaterThan(0);
+  });
+
+  it('is 0 on the shield in every tick it lasts, and otherwise what it rolled, a 0 included', () => {
+    const ask = (run: DoomRun, target: NpcActor, damage: number) => {
+      const landing = Reflect.get(run.encounter, 'landing');
+      const result = run.encounter.getEngineRules().resolveTargetHitDamage!(
+        { target, style: 'magic', attackKind: 'magic_fire', damage, accurate: true, launchTick: 1, via: 'thrall' },
+        { tick: run.world.tick, player: run.player, world: run.world },
+      );
+      expect(Reflect.get(run.encounter, 'landing')).toBe(landing);
+      return result;
+    };
+    const as = (damage: number) => ({ kind: 'damage', damage });
+    const boss = (run: DoomRun) => run.boss()!;
+
+    const fired = startDoomRun({ seed: 12, mechanics: QUIET });
+    toT0(fired);
+    expect([ask(fired, boss(fired), 3), ask(fired, boss(fired), 0)]).toEqual([as(3), as(0)]);
+    toShield(fired);
+    let shielded = 0;
+    for (; boss(fired).npcTypeId === 14708; shielded++) {
+      expect(ask(fired, boss(fired), 3)).toEqual(as(0));
+      fired.step();
+    }
+    // The 17 ticks of the charge, and the 7 from his beam to his burrowed form.
+    expect(shielded).toBe(17 + SEEN.burrowAfterShieldBeam + SEEN.burrowedForm);
+    expect(ask(fired, boss(fired), 3)).toEqual(as(3));
+
+    const broken = startDoomRun({ seed: 12, mechanics: QUIET });
+    toShield(broken);
+    setDoomHp(broken, 2);
+    broken.stepUntil(
+      (row) => row.phase === 'burrow',
+      40,
+      (last) => (last?.playerShot ? [] : [attack()]),
+    );
+    let after = 0;
+    for (; boss(broken).npcTypeId === 14708; after++) {
+      expect(ask(broken, boss(broken), 3)).toEqual(as(0));
+      broken.step();
+    }
+    expect(after).toBeGreaterThan(2);
+    toSurface(broken);
+    broken.stepUntil((row) => row.earth > 0, 20);
+    const node = broken.world.getNpcs().find((npc) => npc.id.startsWith('doom-earth-'))!;
+    expect([ask(broken, node, 3), ask(broken, node, 0)]).toEqual([as(3), as(0)]);
+
+    const charging = findRun(
+      { mechanics: QUIET },
+      (row) => row.charge?.kind === 'melee' && row.engineTick > row.charge.startTick,
+      60,
+    ).run;
+    expect(ask(charging, boss(charging), 3)).toEqual(as(3));
+
+    const { run, rows } = findRun({ mechanics: SAFE }, (row) => row.larvae.length > 0, 120);
+    const larva = run.world.getNpc(rows.at(-1)!.larvae[0]!.id)!;
+    expect([ask(run, larva, 3), ask(run, larva, 0)]).toEqual([as(3), as(0)]);
   });
 });
 
@@ -1375,6 +1916,61 @@ describe('volatile earth and the earthen shield', () => {
     expect(shotsAt(rows, node.id)).toEqual([doom + 1]);
   });
 
+  describe('a node already taken is not shot again (policy 21)', () => {
+    const nodesOf = (run: DoomRun) => run.world.getNpcs().filter((npc) => npc.id.startsWith('doom-earth-'));
+
+    it('gone back to after another: one arrow each', () => {
+      let checked = false;
+      for (let seed = 12; seed <= 60 && !checked; seed++) {
+        const { run } = toEarth(seed);
+        const [far, near] = nodesOf(run)
+          .filter((node) => apart(node.position, run.player.position) <= 9)
+          .sort((a, b) => apart(b.position, run.player.position) - apart(a.position, run.player.position));
+        if (!far || !near) continue;
+        const one = run.step([attack({ id: far.id })]);
+        const two = run.step([attack({ id: near.id })]);
+        // The first arrow still flies as the player goes back to its node.
+        if (one.playerShot?.target !== far.id || two.playerShot?.target !== near.id) continue;
+        if (one.playerShot.impactTick <= two.engineTick + 1) continue;
+        checked = true;
+        const back = run.step([attack({ id: far.id })]);
+        expect(back.playerShot).toBeNull();
+        expect(run.player.attackTarget).toBe(far.id);
+        run.stepUntil((row) => row.engineTick === one.playerShot!.impactTick, 6);
+        expect(run.world.getNpc(far.id)?.alive ?? false).toBe(false);
+      }
+      expect(checked).toBe(true);
+    });
+
+    it('taken by the edge of a Blood Barrage at the one beside it; anything else is attacked as ever', () => {
+      let checked = false;
+      for (let seed = 12; seed <= 60 && !checked; seed++) {
+        const { run } = toEarth(seed);
+        const nodes = nodesOf(run);
+        const pair = nodes
+          .flatMap((node) => nodes.filter((other) => apart(node.position, other.position) === 1).map((o) => [node, o]))
+          .find((both) => both.every((node) => [7, 8].includes(apart(node!.position, run.player.position))));
+        const free = nodes.find(
+          (node) =>
+            pair?.every((other) => apart(node.position, other!.position) > 1) &&
+            apart(node.position, run.player.position) <= 9,
+        );
+        if (!pair || !free) continue;
+        checked = true;
+        run.engine.setCombatSupplies({
+          ...run.player.combatSupplies,
+          spellbook: 'ancient',
+          runePouch: { kind: 'divine', slots: [{ id: 560 }, { id: 565 }, { id: 566 }, null] },
+        });
+        run.engine.applyAction({ type: 'manualCast', spellName: 'Blood Barrage', targetId: pair[0]!.id });
+        expect(run.step().playerShot?.target).toBe(pair[0]!.id);
+        expect(run.step([attack({ id: pair[1]!.id })]).playerShot).toBeNull();
+        expect(run.step([attack({ id: free.id })]).playerShot?.target).toBe(free.id);
+      }
+      expect(checked).toBe(true);
+    });
+  });
+
   it.each([
     // W-S: "demonbane attacks ... will not incur any attack delay": the delay of the shot at the Doom runs on.
     { bow: ITEM.scorchingBow, name: 'a demonbane bow adds no delay', from: 'doom' as const },
@@ -1443,6 +2039,97 @@ describe('volatile earth and the earthen shield', () => {
     expect(run.step().earth).toBe(standing.length);
     expect(run.step().earth).toBe(0);
     expect(run.engine.currentTick).toBe(killed.engineTick + 2);
+  });
+
+  describe('no shield rises after the volley or his death (policy 32)', () => {
+    /** The two nodes nearest the player, in reach. */
+    const nearest = (run: DoomRun) =>
+      run.world
+        .getNpcs()
+        .filter((npc) => npc.id.startsWith('doom-earth-'))
+        .sort((a, b) => apart(a.position, run.player.position) - apart(b.position, run.player.position))
+        .slice(0, 2);
+    const shields = (rows: readonly DoomTraceRow[]) => rows.filter((row) => row.earthenShield !== null).length;
+
+    it.each([
+      ['the tick before the last wave', -1],
+      ["the last wave's own tick", 0],
+      ['the tick after it', 1],
+    ])('with the second node hit on %s', (_label, offset) => {
+      // The arrow's flight is not known beforehand: attack a tick later each time until it lands on the tick.
+      for (let lead = 7; lead >= 1; lead--) {
+        const { run, seen } = toEarth();
+        const last = seen + SEEN.shockwaveAfterEarth + (SEEN.shockwaves - 1) * SEEN.shockwaveSpacing;
+        const [first, second] = nearest(run);
+        run.step([attack({ id: first!.id })]);
+        run.stepUntil((row) => row.engineTick === last - lead - 1, 40);
+        const shot = run.step([attack({ id: second!.id })]).playerShot;
+        if (shot?.impactTick !== last + offset) continue;
+        const rows = Array.from({ length: lead + 12 }, () => run.step());
+        expect(run.world.getNpc(second!.id)?.alive ?? false).toBe(false);
+        expect(shields(rows)).toBe(0);
+        return;
+      }
+      throw new Error('No attack lands on the tick');
+    });
+
+    it('with the first node hit as he dies, and one already walking finishes its way (W-S)', () => {
+      const dying = toEarth().run;
+      const [first, second] = nearest(dying);
+      const landing = dying.step([attack({ id: first!.id })]).playerShot!.impactTick;
+      expect(dying.step([attack({ id: second!.id })]).playerShot?.target).toBe(second!.id);
+      while (dying.world.tick < landing - 1) dying.step();
+      const rows = [killDoom(dying), ...Array.from({ length: 6 }, () => dying.step())];
+      expect(rows[0]!.engineTick).toBe(landing);
+      expect(shields(rows)).toBe(0);
+
+      const walking = toEarth().run;
+      const nodes = walking.world.getNpcs().filter((npc) => npc.id.startsWith('doom-earth-'));
+      const near = nearest(walking)[0]!;
+      const far = nodes.find((node) => apart(node.position, near.position) >= 6)!;
+      const [x, y] = far.position;
+      walking.step([attack({ id: far.id })]);
+      walking.stepUntil(() => !walking.world.getNpc(far.id)?.alive, 12);
+      walking.step([attack({ id: near.id })]);
+      // Killed with it three tiles from its end: the run goes on for eight ticks after him.
+      walking.stepUntil((row) => row.earthenShield !== null && apart(row.earthenShield, [x - 1, y - 1]) === 3, 40);
+      const after = [killDoom(walking), ...Array.from({ length: 6 }, () => walking.step())];
+      expect(after.some((row) => String(row.earthenShield) === String([x - 1, y - 1]))).toBe(true);
+      expect(after.at(-1)!.earthenShield).toBeNull();
+    });
+  });
+
+  it("takes the player's max hit, for what heals by damage, whatever the roll (W-V, W-S)", () => {
+    const heals = new Set<number>();
+    for (let combat = 1; combat <= 8; combat++) {
+      const { run } = toEarth();
+      run.engine.setCombatSupplies({
+        ...run.player.combatSupplies,
+        spellbook: 'ancient',
+        runePouch: { kind: 'divine', slots: [{ id: 560 }, { id: 565 }, { id: 566 }, null] },
+      });
+      // A few idle ticks apart, each run's cast takes other rolls of the same stream.
+      for (let tick = 0; tick < combat; tick++) run.step([use(ITEM.anglerfish)]);
+      const node = run.world
+        .getNpcs()
+        .filter((npc) => npc.id.startsWith('doom-earth-'))
+        .sort((a, b) => apart(a.position, run.player.position) - apart(b.position, run.player.position))
+        // Away from the others: a Barrage heals for each square's hit.
+        .find((entry, _index, all) =>
+          all.every((other) => other === entry || apart(other.position, entry.position) > 1),
+        )!;
+      run.player.vitals.hp = 20;
+      run.player.stats.hitpoints.current = 20;
+      run.engine.applyAction({ type: 'manualCast', spellName: 'Blood Barrage', targetId: node.id });
+      let hp = 20;
+      const cast = run.stepUntil((row) => {
+        if (row.playerShot === null) hp = row.playerHp;
+        return row.playerShot !== null;
+      }, 10);
+      heals.add(cast.at(-1)!.playerHp - hp);
+    }
+    // Blood Barrage's 29, a quarter of it.
+    expect([...heals]).toEqual([7]);
   });
 
   it('one node destroyed raises nothing', () => {

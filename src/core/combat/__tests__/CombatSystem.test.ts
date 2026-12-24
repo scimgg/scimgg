@@ -3468,6 +3468,21 @@ describe('CombatSystem — scheduled attack cycle + perfect-dodge speedup', () =
       expect(system.getAppliedAttackSpeedup('player')).toBe(0);
     });
 
+    it('is given back to the delay it shortened when a later attack made through that delay is waived', () => {
+      const { system, world, attacker, target, bridge } = setupAttacker();
+      system.processAttack(world, attacker, target, bridge); // tick 10 -> nextTick 15, cycle 5
+      system.speedUpNextAttack('player', 1, 10); // -> 14, cycle 4, applied 1
+      world.tick = 11;
+      expect(system.processAttack(world, attacker, target, bridge, { ignoreAttackDelay: true })).toBe(true);
+      system.waiveLastAttackDelay('player', 11);
+      expect(system.getNextAttackTick('player')).toBe(14);
+      expect(system.getScheduledAttackCycle('player')).toBe(4);
+      expect(system.getAppliedAttackSpeedup('player')).toBe(1);
+      // The window is the same one, so the same dodge takes nothing more off it.
+      system.speedUpNextAttack('player', 1, 11);
+      expect(system.getNextAttackTick('player')).toBe(14);
+    });
+
     it('clears applied speedup on reset()', () => {
       const { system, world, attacker, target, bridge } = setupAttacker();
       system.processAttack(world, attacker, target, bridge);

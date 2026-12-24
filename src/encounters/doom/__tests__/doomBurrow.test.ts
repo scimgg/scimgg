@@ -3,7 +3,7 @@ import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
 import type { Coordinate } from '../../../types/simulation';
 import { doomFloorTiles, isCoveredByRock, tileKey } from '../arena';
 import { attack, type DoomRun, type DoomTraceRow, spec, startDoomRun, walk } from '../trace';
-import { QUIET, restoreArenaAfterEach, toBurrow, toShield, toSurface } from './doomTestKit';
+import { QUIET, restoreArenaAfterEach, setDoomHp, toBurrow, toShield, toSurface } from './doomTestKit';
 import { DOOM_OBSERVED as SEEN } from './fixtures/doomObservations';
 
 restoreArenaAfterEach();
@@ -94,6 +94,40 @@ describe('the burrow', () => {
       expect(run.state().charge?.fireTick).toBe(hit[hit.length - 1]!.engineTick + 20);
     }
     expect(checked).toBe(true);
+  });
+});
+
+describe('the rocks that fall as he burrows', () => {
+  it('shove a player they land on to a tile none of them stands on', () => {
+    let shoved = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const run = startDoomRun({ seed, mechanics: QUIET });
+      toShield(run);
+      setDoomHp(run, 2);
+      run.stepUntil(
+        (row) => row.phase === 'burrow',
+        12,
+        (last) => (last?.playerShot ? [] : [attack()]),
+      );
+      const { fallingRocks } = Reflect.get(run.encounter, 'burrow') as { fallingRocks: Coordinate[] };
+      // One with another beside it that falls later in the batch, in a few ticks' reach.
+      const under = fallingRocks.find(
+        (rock, index) =>
+          apart(rock, run.player.position) <= 6 &&
+          fallingRocks.slice(index + 1).some((other) => apart(rock, other) === 1),
+      );
+      if (!under) continue;
+      run.step([walk(under[0], under[1])]);
+      while (run.boss()!.npcTypeId !== 14709) run.step();
+      if (String(run.player.position) !== String(under)) continue;
+      shoved += 1;
+      const { playerTile } = run.step();
+      const rocks = run.visuals().rocks.map(String);
+      expect(rocks).toContain(String(under));
+      expect(apart(playerTile, under)).toBe(1);
+      expect(rocks, `seed ${seed}`).not.toContain(String(playerTile));
+    }
+    expect(shoved).toBeGreaterThan(3);
   });
 });
 

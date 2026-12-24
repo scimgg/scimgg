@@ -71,7 +71,7 @@ export function killDoom(run: DoomRun): DoomTraceRow {
 
 /** Brings the demonic shield up: under three quarters health after two attacks, then his next turn and two ticks. */
 export function toShield(run: DoomRun): DoomTraceRow {
-  toT0(run);
+  if (run.state().stage === 'arrival') toT0(run);
   run.stepUntil((row) => row.attacks.some((entry) => entry.name === 'standard' || entry.name === 'rock'), 40);
   run.stepUntil((row) => row.attacks.some((entry) => entry.name === 'standard' || entry.name === 'rock'), 40);
   setDoomHp(run, Math.floor(run.boss()!.vitals.maxHp * 0.7));

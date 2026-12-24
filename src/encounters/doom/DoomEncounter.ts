@@ -13,9 +13,9 @@ import type {
   EncounterContext,
   EncounterEngineRules,
   EncounterNpcDefeat,
-  EncounterPlayerAttackContext,
   EncounterPlayerAttackInfo,
   EncounterPlayerAttackResolvedContext,
+  EncounterPlayerAttackStartedContext,
   EncounterPlayerAttackStartedInfo,
   EncounterPlayerDamageInfo,
   EncounterTickResult,
@@ -47,9 +47,9 @@ import {
   isDoomEarthenShield,
   isDoomLarva,
   isDoomVolatileEarth,
+  setDoomForm,
 } from '../../npcs/doom/actors';
 import { actorVisualTarget } from '../../npcs/projectileCue';
-import { getWeaponCategory, resolveActiveSpell } from '../../types/attackStyles';
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import {
   composeDoomArena,
@@ -108,7 +108,6 @@ import {
   DOOM_LARVA_EXPLOSION_MAX_HIT,
   DOOM_LARVA_HEAL,
   DOOM_LARVA_HP,
-  DOOM_LARVA_KILL_HOLD_TICKS,
   DOOM_LARVA_LEAK_DAMAGE,
   DOOM_LARVA_LIFETIME_TICKS,
   DOOM_LARVA_SHIELD_DAMAGE,
@@ -253,6 +252,10 @@ interface LaunchInfo {
   readonly demonbane: boolean;
   readonly eye: boolean;
   readonly holyWater: boolean;
+  /** What each melee hitsplat deals more as a punish: a fifth of the Strength bonus worn at launch (policy 34). */
+  readonly punishBonus: number;
+  /** A melee attack launched during his melee charge, or one that landed in it: a punish, though he fire first. */
+  punishes: boolean;
 }
 
 /** A hazard that resolves against the player's tile at the start of `tick`. */
@@ -271,8 +274,7 @@ type Hazard =
   /** What a blast that reached him does to the Doom, a tick after the blast. */
   | { readonly kind: 'blastDoom'; readonly tick: number }
   /** What a broken shield costs him (`DOOM_SHIELD_BREAK_HIT`). */
-  | { readonly kind: 'shieldBreak'; readonly tick: number; readonly damage: number }
-  | { readonly kind: 'direct'; readonly tick: number; readonly damage: number; readonly source: string };
+  | { readonly kind: 'shieldBreak'; readonly tick: number; readonly damage: number };
 
 /** One attack the Doom started. `rock-projectile` is a projectile leaving a landed rock. */
 export interface DoomAttackRecord {
@@ -301,25 +303,8 @@ interface Charge {
   readonly kind: DoomChargeKind;
   startTick: number;
   fireTick: number;
-  /** Melee charge only: the attack cooldown has been waived for its punish. */
-  cooldownWaived?: boolean;
-}
-
-/** Whether the player's next attack is a melee one: a melee style on the worn weapon and no spell. */
-function wieldsMelee(player: Readonly<PlayerActor>): boolean {
-  if (player.manualCastSpell) return false;
-  const styles = getWeaponCategory(player.equipment.weapon).styles;
-  const style = styles[player.selectedAttackStyleIndex] ?? styles[0];
-  if (!style || (style.attackType !== 'Stab' && style.attackType !== 'Slash' && style.attackType !== 'Crush'))
-    return false;
-  return (
-    resolveActiveSpell({
-      weaponId: player.equipment.weapon,
-      selectedStyleIndex: player.selectedAttackStyleIndex,
-      selectedSpell: player.combatSupplies.selectedSpell,
-      spellbook: player.combatSupplies.spellbook,
-    }) === null
-  );
+  /** Melee charge only: a melee attack has launched at him during it, so no other goes through the attack delay. */
+  punishLaunched?: true;
 }
 
 interface Burrow {
@@ -436,7 +421,7 @@ export class DoomEncounter implements Encounter {
     readonly source: Coordinate;
   }[] = [];
   private charge: Charge | null = null;
-  /** The tick of the last melee punish, for the holy water kill. */
+  /** The tick the last melee punish to land was swung on, for the holy water kill. */
   private punishTick: number | null = null;
   /** His next standard attack is the one after a punish (J-2025-08-20: it matches a rock projectile landing with it). */
   private afterPunish = false;
@@ -665,6 +650,7 @@ export class DoomEncounter implements Encounter {
 
   /** Puts the encounter on delve 8's first tick: the practice start of policy 1. */
   private openFight(): void {
+    this.attacksEnabled = true;
     this.stage = 'arrival';
     this.phase = 'normal';
     this.struckTick = -1;
@@ -730,13 +716,23 @@ export class DoomEncounter implements Encounter {
       playerAttackAlwaysAccurate: (attack, ctx) => attack.targetId === this.bossId && this.isCharging(ctx.tick),
       // W-S: larvae and volatile earth "may be attacked on attack cooldown". BL-D: after a bow shot at the Doom,
       // 55 of 74 next attacks on a larva and 7 of 11 on a volatile earth came sooner than the bow's delay.
-      playerAttackIgnoresDelay: (targetId, ctx) => {
-        const target = ctx.world.getNpc(targetId);
+      // W-S: the melee punish too "can be done whilst on attack cooldown and this attack overwrites the original
+      // attack cooldown": the first melee attack of a charge (simulator policy 9).
+      playerAttackIgnoresDelay: (attack, ctx) => {
+        if (attack.targetId === this.bossId)
+          return attack.style === 'melee' && this.isMeleeCharging(ctx.tick) && !this.charge?.punishLaunched;
+        const target = ctx.world.getNpc(attack.targetId);
         return !!target && target.alive && (isDoomLarva(target) || isDoomVolatileEarth(target));
       },
+      resolveCreditedTargetHits: true,
       resolveTargetHitDamage: (hit, ctx) => {
-        const launch = this.launches.get(hit.launchTick);
         const { target } = hit;
+        // W-D: his shielded form is immune to thralls, and no other of his forms is. A thrall's hit is no launch of
+        // the player's, so it leaves theirs alone.
+        if (hit.via === 'thrall')
+          return { kind: 'damage', damage: target.id === this.bossId && this.isShielded() ? 0 : hit.damage };
+        // A recoil ring's hit, the one typeless hit that comes here, has no launch, though one may share its tick.
+        const launch = hit.style === 'typeless' ? undefined : this.launches.get(hit.launchTick);
         // The resolved-attack hook only knows the tick a hit lands on; this is how it finds the launch.
         this.landing = {
           targetId: target.id,
@@ -747,7 +743,7 @@ export class DoomEncounter implements Encounter {
         if (target.id === this.bossId) {
           return {
             kind: 'damage',
-            damage: this.resolveBossHit(target, hit.damage, hit.style, launch, ctx.player, ctx.tick, hit.launchTick),
+            damage: this.resolveBossHit(target, hit.damage, hit.style, launch, ctx.tick, hit.launchTick),
           };
         }
         if (isDoomLarva(target as NpcActor)) {
@@ -828,7 +824,6 @@ export class DoomEncounter implements Encounter {
     damage: number,
     style: string,
     launch: LaunchInfo | undefined,
-    player: Readonly<PlayerActor>,
     tick: number,
     launchTick: number,
   ): number {
@@ -842,13 +837,17 @@ export class DoomEncounter implements Encounter {
       if (!this.harmsShield(launch, launchTick)) return 0;
       return Math.max(0, Math.min(damage, boss.vitals.hp - 1));
     }
-    if (this.isMeleeCharging(tick)) {
-      // W-S: he prays against ranged and magic while he charges, and a melee hit also deals a fifth
-      // of the visible Strength bonus, once per hitsplat.
-      if (style !== 'melee') return 0;
-      return damage + Math.floor(Math.max(0, player.equipmentStats.meleeStrength) / 5);
-    }
-    return damage;
+    // W-S: he prays against ranged and magic while he charges, and a melee hit also deals a fifth of the visible
+    // Strength bonus, once per hitsplat: those that land after the charge has ended too, whether the punish's first
+    // ended it or his beam did.
+    const charging = this.isMeleeCharging(tick);
+    if (style !== 'melee') return charging ? 0 : damage;
+    return launch && (charging || launch.punishes) ? damage + launch.punishBonus : damage;
+  }
+
+  /** The bar and the hits are the shield's: from his shielded form to the tick before his burrowed one. */
+  private isShielded(): boolean {
+    return this.phase === 'shield' || this.shieldEnd !== null;
   }
 
   /** The melee charge is up from the tick its bar starts, two ticks after the throw (BL-A, BL-B). */
@@ -877,17 +876,33 @@ export class DoomEncounter implements Encounter {
     return Math.min(hp, 1);
   }
 
-  /** Whether the player's hits still in flight will kill this larva between them as they land. */
-  private killingHitIncoming(larva: NpcActor, ctx: EncounterContext): boolean {
-    const incoming = ctx.world.pendingHits
-      .filter((hit) => hit.targetId === larva.id && hit.impactTick > ctx.tick)
-      .sort((a, b) => a.impactTick - b.impactTick || a.enqueueSequence - b.enqueueSequence);
-    let hp = larva.vitals.hp;
-    for (const hit of incoming) {
-      hp -= this.resolveLarvaHit(larva, hit.style, this.launches.get(hit.launchTick), hp);
-      if (hp <= 0) return true;
+  /**
+   * Whether the hits in the air at this larva or volatile earth will kill it between them, by the rule they land by
+   * (`resolveTargetHitDamage`): a thrall's for what it rolled, the player's by their launch.
+   */
+  private killingHitIncoming(target: NpcActor, world: EncounterContext['world']): boolean {
+    const playerId = world.getPlayer()?.id;
+    const earth = isDoomVolatileEarth(target);
+    let hp = target.vitals.hp;
+    for (const hit of world.pendingHits) {
+      if (hit.targetId !== target.id) continue;
+      if (hit.sourceId !== playerId) hp -= hit.rolledDamage;
+      // W-V: any hit of the player's takes a volatile earth.
+      else hp -= earth ? hp : this.resolveLarvaHit(target, hit.style, this.launches.get(hit.launchTick), hp);
     }
-    return false;
+    return hp <= 0;
+  }
+
+  /**
+   * The player holds fire on a larva or a volatile earth that the hits in the air will take (simulator policy 21).
+   * Asked once every NPC and thrall has had its turn, before the player attacks, and for this tick alone.
+   */
+  private holdFire(ctx: EncounterContext): void {
+    const player = ctx.world.getPlayer();
+    const target = player?.attackTarget ? ctx.world.getNpc(player.attackTarget) : null;
+    if (!player || !target || !(isDoomLarva(target) || isDoomVolatileEarth(target))) return;
+    if (this.killingHitIncoming(target, ctx.world))
+      player.autoAttackPause = { targetId: target.id, resumeTick: ctx.tick + 1 };
   }
 
   /** Whether a larva's prayers let a hit of `style` through. */
@@ -895,81 +910,78 @@ export class DoomEncounter implements Encounter {
     return state.style === style;
   }
 
-  onPlayerAttackStarted(info: EncounterPlayerAttackStartedInfo, ctx: EncounterPlayerAttackContext): void {
+  onPlayerAttackStarted(info: EncounterPlayerAttackStartedInfo, ctx: EncounterPlayerAttackStartedContext): void {
     if (info.via === 'thrall') return;
     const player = ctx.world.getPlayer();
     const weapon = player?.equipment.weapon ?? -1;
-    const spell = (info.spellId ?? '').toLowerCase();
+    // A spell, from an autocast or by hand, is what it is whatever weapon is held; the weapon counts for its own hits.
+    const spell = info.spellId?.toLowerCase();
     const launch: LaunchInfo = {
       style:
         info.attackType === 'melee' || info.attackType === 'range' || info.attackType === 'magic'
           ? info.attackType
           : 'typeless',
-      demonbane: DEMONBANE_WEAPON_IDS.has(weapon) || spell.includes('demonbane'),
-      eye: weapon === EYE_OF_AYAK_ID && info.spellId === undefined,
-      holyWater: weapon === HOLY_WATER_ID,
+      demonbane: spell === undefined ? DEMONBANE_WEAPON_IDS.has(weapon) : spell.includes('demonbane'),
+      eye: spell === undefined && weapon === EYE_OF_AYAK_ID,
+      holyWater: spell === undefined && weapon === HOLY_WATER_ID,
+      punishBonus: Math.floor(Math.max(0, player?.equipmentStats.meleeStrength ?? 0) / 5),
+      punishes: info.attackType === 'melee' && this.isMeleeCharging(info.tick),
     };
     this.launches.set(info.tick, launch);
     for (const tick of this.launches.keys()) if (tick < info.tick - 20) this.launches.delete(tick);
+    if (this.charge && launch.punishes && info.targetId === this.bossId) this.charge.punishLaunched = true;
     const target = ctx.world.getNpc(info.targetId);
     if (!target) return;
-    const larva = doomLarvaState(target);
     const earth = isDoomVolatileEarth(target);
-    if (!larva && !earth) return;
+    if (!earth && !isDoomLarva(target)) return;
     // The earthen shield goes by the order the nodes are attacked in, not the order their hits land in.
     if (earth) this.noteEarthAttacked(target.position);
     // W-S: a larva or a volatile earth "may be attacked on attack cooldown" (`playerAttackIgnoresDelay`), and
     // what delay the attack leaves depends on the weapon: "Non-demonbane attacks incur the weapon's attack delay
     // afterwards, whereas demonbane attacks and the Eye of Ayak will not incur any attack delay". BL-D: after
     // demonbane or Eye attacks on them the next shot at the Doom came at the earlier shot's own delay or later,
-    // never sooner (46 of 46); after a Twisted bow on a volatile earth, 5 ticks on (3 of 3).
-    if (larva && !this.larvaTakes(larva, launch.style)) {
-      // W-L2: an attack of a style the larva prays against "no longer reduces the attack delay".
-      ctx.adjustPlayerAttackDelay('keep-longer');
-    } else if (launch.demonbane || launch.eye) {
-      ctx.adjustPlayerAttackDelay('waive');
-    }
-    // The player holds fire on what this attack and those in flight will kill (simulator policy 21): any hit
-    // takes a volatile earth.
-    const dies =
-      earth ||
-      this.larvaHpAfterIncoming(target, ctx, info.tick) - this.resolveLarvaHit(target, launch.style, launch) <= 0;
-    if (dies) ctx.pausePlayerAutoAttack(target.id, info.tick + DOOM_LARVA_KILL_HOLD_TICKS);
-  }
-
-  /** A larva's hitpoints once the player's hits already in flight at it, launched before `tick`, have landed. */
-  private larvaHpAfterIncoming(larva: NpcActor, ctx: EncounterPlayerAttackContext, tick: number): number {
-    const incoming = ctx.world.pendingHits
-      .filter((hit) => hit.targetId === larva.id && hit.launchTick < tick)
-      .sort((a, b) => a.impactTick - b.impactTick || a.enqueueSequence - b.enqueueSequence);
-    let hp = larva.vitals.hp;
-    for (const hit of incoming) hp -= this.resolveLarvaHit(larva, hit.style, this.launches.get(hit.launchTick), hp);
-    return hp;
+    // never sooner (46 of 46); after a Twisted bow on a volatile earth, 5 ticks on (3 of 3). Whatever the larva
+    // prays against: W-L and W-D list the November 2026 change to that as reverted.
+    if (launch.demonbane || launch.eye) ctx.waivePlayerAttackDelay();
   }
 
   onPlayerAttackResolved(info: EncounterPlayerAttackInfo, ctx: EncounterPlayerAttackResolvedContext): void {
     const target = ctx.world.getNpc(info.targetId);
     if (!target) return;
-    // RSP: every splat on him sounds, a block's included; a splash shows none, so it is silent.
-    const splashed = info.via !== 'thrall' && this.landing?.targetId === info.targetId && this.landing.splashed;
-    if (info.targetId === this.bossId && this.stage === 'fight' && !splashed) this.struck(target, info.tick, ctx);
+    const onDoom = info.targetId === this.bossId && this.stage === 'fight';
     if (info.via === 'thrall') {
       if (info.targetId === this.bossId) this.guardShield(target);
+      if (!onDoom) return;
+      this.struck(target, info.tick, ctx);
       // W-S: "Doom will spray acid from thralls", as from any hit he takes outside the shield and the burrow.
-      if (info.targetId === this.bossId && this.stage === 'fight' && info.effectiveDamage > 0)
-        this.sprayAcid(target, { tick: info.tick, tickEvents: ctx.tickEvents });
+      if (info.effectiveDamage > 0) this.sprayAcid(target, { tick: info.tick, tickEvents: ctx.tickEvents });
       return;
     }
     const landing = this.landing?.targetId === info.targetId ? this.landing : null;
-    const launch = landing ? landing.launch : this.launches.get(info.tick);
-    const launchTick = landing ? landing.launchTick : info.tick;
     this.landing = null;
+    // A hit in the air as its target died: a splat of 0 to be heard, and nothing else.
+    if (info.hpBefore === 0) {
+      if (onDoom) this.struck(target, info.tick, ctx);
+      return;
+    }
+    // A burn or poison pulse: the one damage to a living target that never passes through `resolveTargetHitDamage`.
+    // It is no attack (simulator policy 35): nothing is resisted, struck or restarted, only the acid is sprayed.
+    if (!landing) {
+      if (!onDoom) return;
+      // First: another pulse may land this same turn.
+      this.guardShield(target);
+      if (info.effectiveDamage > 0) this.sprayAcid(target, { tick: info.tick, tickEvents: ctx.tickEvents });
+      return;
+    }
+    // RSP: every splat on him sounds, a block's included; a splash shows none, so it is silent.
+    if (onDoom && !landing.splashed) this.struck(target, info.tick, ctx);
+    const { launch, launchTick } = landing;
     const larva = doomLarvaState(target);
     if (larva && launch && !this.larvaTakes(larva, launch.style)) {
       message(ctx, DOOM_MESSAGES.larvaResists, DOOM_PURPLE);
       return;
     }
-    if (info.targetId !== this.bossId || this.stage !== 'fight') return;
+    if (!onDoom) return;
     this.guardShield(target);
     if (this.phase === 'shield') {
       if (!this.harmsShield(launch, launchTick)) {
@@ -993,12 +1005,17 @@ export class DoomEncounter implements Encounter {
       if (this.charge) this.restartCharge(info.tick, DOOM_BURROW_CHARGE_TICKS, ctx);
       return;
     }
-    if (this.isMeleeCharging(info.tick) && info.attackType === 'melee') {
+    const charging = this.isMeleeCharging(info.tick);
+    if (launch && info.attackType === 'melee' && (charging || launch.punishes)) {
+      launch.punishes = true;
+      this.punishTick = launchTick;
+    }
+    if (charging && info.attackType === 'melee') {
       // The melee punish: the charge ends as the hit lands, and his next attack comes `punishDelayTicks`
       // after the swing (W-S; BL: 21 of 22 punishes, from the player's swing to his next attack). The
       // engine lands a melee hit the tick after its swing, so counting from the landing would be a tick late.
+      // One that lands on the tick he fires finds the charge gone: his beam's own timing stands (policy 36).
       this.charge = null;
-      this.punishTick = launchTick;
       this.nextAttackTick = launchTick + this.config.punishDelayTicks;
       this.cue(ctx, DOOM_CLIPS.chargeCancel);
       this.afterPunish = true;
@@ -1007,24 +1024,25 @@ export class DoomEncounter implements Encounter {
   }
 
   /**
-   * What harms the shield: demonbane, holy water excepted (W-S), and any hit launched before his shielded form
+   * What harms the shield: demonbane, holy water excepted (W-S), and any attack launched before his shielded form
    * that lands on it (J-2025-08-20: "Attacks that are nulled during the transition to the Doom's shielded form
    * will now instead count as damage towards the shield"; RSP: 16 such hits in the form's first three ticks,
-   * each with a new charge bar).
+   * each with a new charge bar). A hit with no launch, a recoil, is neither (simulator policy 35).
    */
   private harmsShield(launch: LaunchInfo | undefined, launchTick: number): boolean {
+    if (!launch) return false;
     if (this.shieldStartTick !== null && launchTick < this.shieldStartTick) return true;
-    return launch?.demonbane === true && !launch.holyWater;
+    return launch.demonbane && !launch.holyWater;
   }
 
   /**
-   * While his actor holds the shield's health, no hit takes its last point, whatever dealt it. A thrall's hit and
-   * a burn or poison pulse do not pass through the encounter's hit rule, and the engine kills an NPC whose health
-   * reaches zero: the engine's own hit cap brings any hit that would down to what leaves one point (simulator
-   * policy 31). Set again after everything that changes that health.
+   * While his actor holds the shield's health, no hit takes its last point, whatever dealt it. A burn or poison
+   * pulse does not pass through the encounter's hit rule, and the engine kills an NPC whose health reaches zero:
+   * the engine's own hit cap brings any hit that would down to what leaves one point (simulator policy 31). Set
+   * again after everything that changes that health.
    */
   private guardShield(boss: NpcActor): void {
-    if (this.stage === 'fight' && (this.phase === 'shield' || this.shieldEnd !== null)) {
+    if (this.stage === 'fight' && this.isShielded()) {
       const most = Math.max(0, boss.vitals.hp - 1);
       boss.incomingHitCap = { above: most, min: most, max: most };
     } else delete boss.incomingHitCap;
@@ -1076,7 +1094,12 @@ export class DoomEncounter implements Encounter {
 
   // --- Tick pipeline -------------------------------------------------------------------------------
 
-  resolveHazards(ctx: EncounterContext, _mechanics: Partial<MechanicsConfig>): EnvironmentalDamage[] {
+  resolveHazards(ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): EnvironmentalDamage[] {
+    // First, so that attacks switched off since the last tick land nothing on this one.
+    this.readMechanics(ctx, mechanics);
+    // Dead before the tick began (his health set to nothing between ticks): nothing of his is left to land on it.
+    // His defeat is only told at its end (`onBossKilled`).
+    if (this.stage === 'fight' && ctx.world.getNpc(this.bossId)?.alive === false) this.dropUnderWay();
     const damages: EnvironmentalDamage[] = [];
     const [px, py] = ctx.playerPos;
     const due = this.hazards.filter((hazard) => hazard.tick <= ctx.tick);
@@ -1143,11 +1166,7 @@ export class DoomEncounter implements Encounter {
         }
       } else if (hazard.kind === 'blastDoom') {
         this.blastDoom(ctx);
-      } else if (hazard.kind === 'shieldBreak') {
-        this.shieldBreakHit(hazard.damage, ctx);
-      } else {
-        damages.push({ baseDamage: hazard.damage, attackType: 'typeless', source: hazard.source });
-      }
+      } else this.shieldBreakHit(hazard.damage, ctx);
     }
     // A spray's acid lands the tick after the hit (RSP: 2,489 of 2,489 new pools).
     this.landAcid(ctx.tick);
@@ -1180,6 +1199,8 @@ export class DoomEncounter implements Encounter {
     const onAcid = this.acid.has(tileKey(px, py));
     this.acidTrack = { tile: [px, py], onAcid };
     if (!player?.alive || this.stage !== 'fight' || !onAcid || last === null) return null;
+    // Nor with him dead before the tick began (his health set to nothing between ticks).
+    if (!ctx.world.getNpc(this.bossId)?.alive) return null;
     const poison = player.poisonState.poisonVarp;
     // Onto a pool from another tile, or a pool landing under a player who stood clear: envenomed afresh. One
     // who stays is envenomed again only if the venom has left them without leaving them immune.
@@ -1256,9 +1277,84 @@ export class DoomEncounter implements Encounter {
     ctx.tickEvents.emit({ type: DOOM_STRUCK_EVENT, position: this.centreOf(boss) });
   }
 
-  prepareNpcBand(ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): void {
-    this.attacksEnabled = mechanics[DOOM_ATTACKS_KEY] !== false;
+  private readMechanics(ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): void {
     this.larvaeEnabled = mechanics[DOOM_LARVAE_KEY] !== false;
+    const enabled = mechanics[DOOM_ATTACKS_KEY] !== false;
+    if (enabled === this.attacksEnabled) return;
+    this.attacksEnabled = enabled;
+    const boss = ctx.world.getNpc(this.bossId);
+    if (this.stage !== 'fight' || !boss?.alive) return;
+    if (!enabled) this.standDown(boss, ctx);
+    // Back on, he takes his turns again after an attack's interval (simulator policy 37).
+    else this.nextAttackTick = Math.max(this.nextAttackTick, ctx.tick + this.config.attackSpeed);
+  }
+
+  /**
+   * His attacks are switched off with him up: whatever he has under way goes, and he stands idle in his own form,
+   * with his own health, where he is (simulator policy 37). What the player caused stays.
+   */
+  private standDown(boss: NpcActor, ctx: EncounterContext): void {
+    // The clip that ends the one he is in, where one loops or he is out of his own form.
+    const burrowing = this.burrow !== null && this.burrow.startTick === null;
+    const firstWave = this.shockwaveTicks[0];
+    if (burrowing) this.cue(ctx, DOOM_CLIPS.emerge, DOOM_SPOTANIMS.emerge);
+    else if (this.charge && ctx.tick > this.charge.startTick) this.cue(ctx, DOOM_CLIPS.chargeCancel);
+    else if (firstWave !== undefined && firstWave - ctx.tick < DOOM_SHOCKWAVE_CLIP_LEAD_TICKS.charge)
+      this.cue(ctx, DOOM_CLIPS.slamReturn);
+
+    if (this.isShielded()) boss.vitals = { hp: Math.max(1, this.realHp), maxHp: this.config.hitpoints };
+    this.dropUnderWay();
+    this.dropHitsOnPlayer(ctx, () => true);
+    this.retireEarth(ctx, DOOM_CLIPS.earthDeath, 0);
+    this.removeEarthenShield(ctx);
+    this.shieldBroken = false;
+    this.shieldBreakTick = null;
+    this.shieldEnd = null;
+    this.nextShieldLarvaTick = null;
+    this.grace = null;
+    this.shakes = [];
+    this.afterPunish = false;
+    this.rockOwed = false;
+    // A shield he has had comes again as after a volley, two attacks into his turns.
+    this.shieldCycleDue = this.shieldUsed;
+    this.attacksAfterShockwave = 0;
+    // The wait his last attack left goes with it.
+    this.nextAttackTick = ctx.tick;
+    delete boss.attackBlockedUntilTick;
+    this.standUp(boss, ctx);
+    this.guardShield(boss);
+  }
+
+  /** What he has under way when he dies or his attacks are switched off, all but what the player made of it. */
+  private dropUnderWay(): void {
+    this.charge = null;
+    this.lateRocks.push(...this.rockThrows.filter((rock) => rock.marked === null));
+    this.rockThrows = [];
+    this.pendingRockAttacks = [];
+    this.shockwaveTicks = [];
+    this.debris = [];
+    this.hazards = this.hazards.filter((hazard) => hazard.kind === 'blast' || hazard.kind === 'blastDoom');
+    this.burrow = null;
+    this.shieldDueTick = null;
+    this.earthSeenTick = null;
+    this.earthPending = false;
+    this.pendingEarthenShield = null;
+  }
+
+  /** Takes his hits on the player that `drop` picks out of the player's queue: they land nothing. */
+  private dropHitsOnPlayer(
+    { world }: Pick<EncounterContext, 'world'>,
+    drop: (hit: { readonly impactTick: number }) => boolean,
+  ): void {
+    const playerId = world.getPlayer()?.id;
+    for (let index = world.pendingHits.length - 1; index >= 0; index--) {
+      const hit = world.pendingHits[index];
+      if (hit && hit.sourceId === this.bossId && hit.targetId === playerId && drop(hit))
+        world.pendingHits.splice(index, 1);
+    }
+  }
+
+  prepareNpcBand(ctx: EncounterContext, _mechanics: Partial<MechanicsConfig>): void {
     const player = ctx.world.getPlayer();
     const boss = ctx.world.getNpc(this.bossId);
     // Before any hit of this tick lands on him (his health may have been set between ticks, by the practice tool).
@@ -1293,7 +1389,7 @@ export class DoomEncounter implements Encounter {
     for (const rock of this.lateRocks) if (ctx.tick >= rock.shatterTick) this.shatterRock(rock, ctx, true);
     this.lateRocks = this.lateRocks.filter((rock) => ctx.tick < rock.shatterTick);
 
-    if (this.stage !== 'fight' || !boss) return;
+    if (this.stage !== 'fight' || !boss?.alive) return;
     this.debris = this.debris.filter((mark) => mark.landTick >= ctx.tick);
 
     // A thrown rock shatters: prayers off, and the tiles under and around the player are marked.
@@ -1304,19 +1400,9 @@ export class DoomEncounter implements Encounter {
 
     // The shield comes up two ticks after the attack turn that triggered it.
     if (this.shieldDueTick !== null && ctx.tick >= this.shieldDueTick) this.startShield(boss, ctx);
+    // Broken by a larva's blast this tick; a hit of the player's lands later, in his turn (`bossTurn`).
     if (this.phase === 'shield' && this.shieldBroken) this.endShield(boss, ctx, false);
     else this.advanceBurrowing(boss, ctx);
-
-    // W-S: the punish "can be done whilst on attack cooldown and this attack overwrites the original
-    // attack cooldown". Simulator policy 9: once per charge, the cooldown under way is waived on the
-    // first tick the player is set to attack him with a melee weapon, so that attack goes at once.
-    const charge = this.charge;
-    if (charge?.kind === 'melee' && !charge.cooldownWaived && ctx.tick >= charge.startTick && player) {
-      if (player.attackTarget === this.bossId && wieldsMelee(player)) {
-        charge.cooldownWaived = true;
-        ctx.grantNextAttackSpeedup(player.id, 10);
-      }
-    }
 
     if (this.charge && ctx.tick >= this.charge.fireTick) this.fireBeam(boss, ctx);
     this.chargeVisuals(ctx);
@@ -1370,7 +1456,7 @@ export class DoomEncounter implements Encounter {
       // ticks (RSP: all 2,657 larva steps in the six captures are crawls).
       if ((ctx.tick - larva.moveFromTick) % DOOM_LARVA_TICKS_PER_TILE !== 0) return [];
       // J-2025-08-08: a larva stays where it is while a hit that will kill it is on its way.
-      if (this.killingHitIncoming(actor, ctx)) return [];
+      if (this.killingHitIncoming(actor, ctx.world)) return [];
       const step = this.larvaStep(actor.position, this.centreOf(boss), actor.size);
       return step ? [{ npcId: actor.id, path: [step], movementSpeed: 'crawl' }] : [];
     }
@@ -1470,6 +1556,9 @@ export class DoomEncounter implements Encounter {
       ? this.bandDamages.filter((damage) => damage.source === DOOM_LEAK_SOURCE)
       : this.bandDamages;
     this.bandDamages = [];
+    this.holdFire(ctx);
+    // Nor do his orbs and the rocks' that fall due in it: they are spent, and land nothing.
+    if (this.isInGrace(ctx.tick)) this.dropHitsOnPlayer(ctx, (hit) => hit.impactTick <= ctx.tick);
     if (this.waveDue) {
       this.waveDue = false;
       // The shield's cover holds through the tick after the one it was given on (`earthCoverTick`).
@@ -1515,7 +1604,7 @@ export class DoomEncounter implements Encounter {
     }
     const boss = ctx.world.getNpc(this.bossId);
     if (
-      boss &&
+      boss?.alive &&
       this.stage === 'fight' &&
       this.earthPending &&
       this.earthSeenTick !== null &&
@@ -1523,7 +1612,7 @@ export class DoomEncounter implements Encounter {
     ) {
       this.spawnVolatileEarth(boss, ctx);
     }
-    if (this.pendingEarthenShield) {
+    if (this.pendingEarthenShield && this.stage === 'fight' && boss?.alive) {
       const { at, destination } = this.pendingEarthenShield;
       this.pendingEarthenShield = null;
       const id = `doom-earthen-shield-${ctx.tick}`;
@@ -1558,7 +1647,7 @@ export class DoomEncounter implements Encounter {
       // The game's health overlay: "Doom of Mokhaiotl (Level 8)" whatever his form (J-2025-08-06: "The current
       // delve level now appears in the Doom's health overlay"), its bar teal while the shield is up (recordings).
       boss.hudName = `Doom of Mokhaiotl (Level ${DOOM_DELVE})`;
-      if (this.phase === 'shield' || this.shieldEnd !== null) boss.hudShieldBar = true;
+      if (this.isShielded()) boss.hudShieldBar = true;
       else delete boss.hudShieldBar;
     }
     return [];
@@ -1588,7 +1677,9 @@ export class DoomEncounter implements Encounter {
       // in 12 of the other 15. A defeat is told after the player's turn, so an attack launched on the tick the
       // first hit lands counts (RSP-3285). A node counts once, however many hits it takes (J-2026-05-06).
       const [first, second] = this.earthAttacked;
-      if (first && second && !this.earthenShield && !this.pendingEarthenShield) {
+      // None once the last wave has landed or he is dead (simulator policy 32).
+      const volley = this.stage === 'fight' && this.earthSeenTick !== null;
+      if (volley && first && second && !this.earthenShield && !this.pendingEarthenShield) {
         this.pendingEarthenShield = { at: second, destination: first };
         // J-2025-09-03; RSP-3285: the rest lose their Attack option at once, and die the tick after the shield
         // rises (a tick from now), going two ticks after that. A shot already flying at the second node lands.
@@ -1640,6 +1731,8 @@ export class DoomEncounter implements Encounter {
       });
     }
 
+    // A hit that has just broken the shield, landing as his turn began, ends it now: he starts to burrow this tick.
+    if (this.phase === 'shield' && this.shieldBroken) this.endShield(boss, ctx, false);
     if (this.phase === 'shield') this.shieldTurn(boss, ctx);
     else if (this.phase === 'burrow') attacks.push(...this.burrowTurn(boss, player, ctx));
     else if (this.attacksEnabled) attacks.push(...this.normalTurn(boss, player, ctx));
@@ -1995,7 +2088,7 @@ export class DoomEncounter implements Encounter {
     this.phase = 'shield';
     this.shieldBroken = false;
     this.realHp = boss.vitals.hp;
-    boss.npcTypeId = DOOM_SHIELDED_NPC_ID;
+    setDoomForm(boss, DOOM_SHIELDED_NPC_ID);
     // The health bar and the hits are the shield's until it breaks (W-S: 500 shield health).
     boss.vitals = { hp: DOOM_SHIELD_HP, maxHp: DOOM_SHIELD_HP };
     this.guardShield(boss);
@@ -2063,7 +2156,7 @@ export class DoomEncounter implements Encounter {
         ? clamped
         : this.clampToFloor([cx + vx * SHIELD_LARVA_SIDE_REACH, cy + vy * SHIELD_LARVA_SIDE_REACH]);
     const styles: DoomLarvaStyle[] = ['range', 'magic', 'melee'];
-    this.spawnLarva(tile, styles[Math.floor(this.random() * styles.length)] ?? 'range', false, true, ctx);
+    this.spawnLarva(tile, styles[Math.floor(this.random() * styles.length)] ?? 'range', false, ctx);
   }
 
   private endShield(boss: NpcActor, ctx: EncounterContext, fired: boolean): void {
@@ -2080,12 +2173,12 @@ export class DoomEncounter implements Encounter {
     // BL-A, BL-B: the shield's health at zero to the burrowed form, 5, 2 of 2).
     const start = fired ? ctx.tick + DOOM_BURROW_AFTER_SHIELD_BEAM_TICKS : (this.shieldBreakTick ?? ctx.tick);
     if (!fired && this.shieldStartTick !== null) {
-      const { afterTicks, base, ticksPerPoint } = DOOM_SHIELD_BREAK_HIT;
+      const { afterTicks, base, ticksPerPoint, max } = DOOM_SHIELD_BREAK_HIT;
       const stood = Math.max(0, start - this.shieldStartTick);
       this.hazards.push({
         kind: 'shieldBreak',
         tick: start + afterTicks,
-        damage: base + Math.floor(stood / ticksPerPoint),
+        damage: Math.min(max, base + Math.floor(stood / ticksPerPoint)),
       });
     }
     this.shieldBreakTick = null;
@@ -2151,7 +2244,7 @@ export class DoomEncounter implements Encounter {
     if (burrow.formTick !== null && ctx.tick >= burrow.formTick) {
       burrow.formTick = null;
       this.grace = null;
-      boss.npcTypeId = DOOM_BURROWED_NPC_ID;
+      setDoomForm(boss, DOOM_BURROWED_NPC_ID);
       // RSP: the overlay's NPC, health and base health change from the shield's to his own on this tick.
       this.shieldEnd = null;
       boss.vitals = { hp: Math.max(1, this.realHp), maxHp: this.config.hitpoints };
@@ -2165,12 +2258,11 @@ export class DoomEncounter implements Encounter {
       burrow.rocksTick = null;
       // A rock landing on acid hides it until the rock goes (J-2025-08-20: these rocks no longer remove
       // the acid; RSP: 26 of 32 pools under rocks back as the rock went); one landing on the player shoves
-      // them off it.
-      const [px, py] = ctx.playerPos;
-      for (const tile of burrow.fallingRocks) {
-        if (tile[0] === px && tile[1] === py) this.pushPlayerOff(ctx, tile);
-        this.addRock(tile, false);
-      }
+      // them off it, once all of them stand, so onto a tile none of them took.
+      const at = ctx.world.getPlayer()?.position ?? ctx.playerPos;
+      const under = burrow.fallingRocks.find(([x, y]) => x === at[0] && y === at[1]);
+      for (const tile of burrow.fallingRocks) this.addRock(tile, false);
+      if (under) this.pushPlayerOff(ctx, under);
       burrow.fallingRocks = [];
       this.installArena();
     }
@@ -2416,19 +2508,24 @@ export class DoomEncounter implements Encounter {
 
   private emerge(boss: NpcActor, ctx: EncounterContext): void {
     this.burrow = null;
-    this.phase = 'normal';
     this.charge = null;
-    boss.npcTypeId = DOOM_NPC_ID;
+    this.standUp(boss, ctx);
+    this.nextAttackTick = ctx.tick + DOOM_ATTACK_AFTER_SURFACING_TICKS;
+    this.cue(ctx, DOOM_CLIPS.emerge, DOOM_SPOTANIMS.emerge);
+    // From delve 5 the volatile earth follows the burrow phase (W-S; BL-A: six ticks on).
+    this.castVolatileEarth(ctx, ctx.tick + DOOM_VOLATILE_EARTH_AFTER_BURROW_TICKS);
+  }
+
+  /** Back in his own form, facing the player. */
+  private standUp(boss: NpcActor, ctx: EncounterContext): void {
+    this.phase = 'normal';
+    setDoomForm(boss, DOOM_NPC_ID);
     // RSP: he faces the player again as he comes up (the facing target is set with the emerge clip).
     delete boss.actionFacing;
     const player = ctx.world.getPlayer();
     if (player) this.face(boss, player);
-    this.nextAttackTick = ctx.tick + DOOM_ATTACK_AFTER_SURFACING_TICKS;
-    this.cue(ctx, DOOM_CLIPS.emerge, DOOM_SPOTANIMS.emerge);
     // BL-A, BL-B: the rocks left under him go as he comes up.
     this.crushRocksUnder(boss.position, null);
-    // From delve 5 the volatile earth follows the burrow phase (W-S; BL-A: six ticks on).
-    this.castVolatileEarth(ctx, ctx.tick + DOOM_VOLATILE_EARTH_AFTER_BURROW_TICKS);
   }
 
   /**
@@ -2486,8 +2583,9 @@ export class DoomEncounter implements Encounter {
     // Any volatile earth still standing dies as the last wave lands (simulator policy: no capture has a volley
     // whose nodes outlast the waves).
     this.retireEarth(ctx, DOOM_CLIPS.earthDeath, 0);
-    // W-E: the shield dissipates when the shockwaves end.
+    // W-E: the shield dissipates when the shockwaves end, and one still to rise never does.
     this.removeEarthenShield(ctx);
+    this.pendingEarthenShield = null;
     this.earthSeenTick = null;
     this.rockOwed = false;
     // BL-A: he attacks one tick after the last of several shockwaves.
@@ -2573,10 +2671,11 @@ export class DoomEncounter implements Encounter {
     this.turnsSinceLarva = 0;
     // J-2025-08-06: "further away from the boss in addition to spawning on the same side as the player". RSP (21
     // giant larvae on delves 8 to 49): 8 to 12 tiles from his centre, mostly 9 to 12, toward the player give or
-    // take a couple of tiles across. Simulator policy 7 draws 9 to 12 along the player's line, 2 either side.
+    // take a couple of tiles across. Simulator policy 7 draws 9 to 12 along the player's line, 2 either side, and
+    // takes south, as his eye does, with the player on his centre and so no line to draw along.
     const [cx, cy] = this.centreOf(boss);
     const dx = player.position[0] - cx;
-    const dy = player.position[1] - cy;
+    const dy = player.position[1] - cy || (dx === 0 ? -1 : 0);
     const far = Math.max(Math.abs(dx), Math.abs(dy)) || 1;
     const reach = 9 + Math.floor(this.random() * 4);
     const across = Math.floor(this.random() * 5) - 2;
@@ -2584,16 +2683,10 @@ export class DoomEncounter implements Encounter {
     const base: Coordinate = [Math.round(cx + ux * reach - uy * across), Math.round(cy + uy * reach + ux * across)];
     // W-L, J-2025-08-06: range or magic outside the shield phase; W-S: a giant one at delve 8.
     const style: DoomLarvaStyle = this.random() < 0.5 ? 'range' : 'magic';
-    this.spawnLarva(this.clampToFloor(base), style, true, false, ctx);
+    this.spawnLarva(this.clampToFloor(base, 2), style, true, ctx);
   }
 
-  private spawnLarva(
-    tile: Coordinate,
-    style: DoomLarvaStyle,
-    giant: boolean,
-    shieldPhase: boolean,
-    ctx: EncounterContext,
-  ): void {
+  private spawnLarva(tile: Coordinate, style: DoomLarvaStyle, giant: boolean, ctx: EncounterContext): void {
     this.larvaSerial += 1;
     ctx.spawnNpc(
       createDoomLarva({
@@ -2604,7 +2697,6 @@ export class DoomEncounter implements Encounter {
         state: {
           style,
           giant,
-          shieldPhase,
           moveFromTick: ctx.tick + 1,
         },
       }),
@@ -2630,7 +2722,7 @@ export class DoomEncounter implements Encounter {
    */
   private larvaTurn(larva: NpcActor, state: DoomLarvaState, ctx: EncounterContext): void {
     const boss = ctx.world.getNpc(this.bossId);
-    if (!boss || this.stage !== 'fight') return;
+    if (!boss?.alive || this.stage !== 'fight') return;
     const [cx, cy] = this.centreOf(boss);
     if (larva.position[0] !== cx || larva.position[1] !== cy) {
       delete state.onCentreSince;
@@ -2642,7 +2734,7 @@ export class DoomEncounter implements Encounter {
     // (RSP: 4 of 4 larvae shot as they stepped onto it, each still there when the hit landed three ticks on;
     // BL: 4 of 4). Nor through a broken shield's ticks: it waits there for his burrowed form (BL: 3 of 3, each
     // gone on the form's own tick with the player hit on it).
-    if (this.killingHitIncoming(larva, ctx) || this.shieldEnd === 'broken') return;
+    if (this.killingHitIncoming(larva, ctx.world) || this.shieldEnd === 'broken') return;
     // W-S: a giant's penalties are tripled. It counts for three: three times the heal and the hit before the
     // stacks are added, and three stacks (RSP: 4 of 4 giant leaks: heals of 30, 30, 36 and 38 at 0, 0, 6 and 8
     // stacks, the counter up by 3 each time; BL: a giant's hit of 5 followed by small ones of 6, 7, 8 and 9).
@@ -2755,7 +2847,6 @@ export class DoomEncounter implements Encounter {
     setArenaConfig(composeDoomArena(this.arenaBase, [...this.rocks.values()]), getArenaAllowUnboundedFallback());
   }
 
-  /** Whether a rock stands on the line from `from` to `to`, short of `to`: the cover a slam respects. */
   /** W-S: a player on the solid rock's tile is pushed to a random free tile beside it. */
   private pushPlayerOff(ctx: EncounterContext, from: Coordinate, footprint?: Coordinate): void {
     const floor = new Set(doomFloorTiles());
@@ -2780,12 +2871,17 @@ export class DoomEncounter implements Encounter {
     }
   }
 
-  private clampToFloor([x, y]: Coordinate): Coordinate {
+  /** The tile nearest `[x, y]` where a footprint `size` tiles wide stands on open floor, by its south-west tile. */
+  private clampToFloor([x, y]: Coordinate, size = 1): Coordinate {
     const floor = doomFloorTiles().map((key) => key.split(',').map(Number) as Coordinate);
+    const open = new Set(doomFloorTiles().filter((key) => !this.rocks.has(key)));
     let best = floor[0] ?? [x, y];
     let bestDistance = Number.POSITIVE_INFINITY;
     for (const tile of floor) {
-      if (this.rocks.has(tileKey(tile[0], tile[1]))) continue;
+      let fits = true;
+      for (let dx = 0; dx < size; dx++)
+        for (let dy = 0; dy < size; dy++) fits &&= open.has(tileKey(tile[0] + dx, tile[1] + dy));
+      if (!fits) continue;
       const distance = chebyshev(tile, [x, y]);
       if (distance < bestDistance) {
         best = tile;
@@ -2804,16 +2900,7 @@ export class DoomEncounter implements Encounter {
     // RSP-3343: his despawn spotanim with the despawn clip, on the tick of the killing hit.
     this.graphics(ctx, [this.bossGraphic(DOOM_SPOTANIMS.despawn)]);
     // Everything he had under way goes with him; a shield already walking finishes its path (W-S).
-    this.charge = null;
-    this.lateRocks = this.rockThrows.filter((rock) => rock.marked === null);
-    this.rockThrows = [];
-    this.pendingRockAttacks = [];
-    this.shockwaveTicks = [];
-    this.debris = [];
-    this.hazards = this.hazards.filter((hazard) => hazard.kind === 'blast');
-    this.burrow = null;
-    this.shieldDueTick = null;
-    this.earthSeenTick = null;
+    this.dropUnderWay();
     for (const npc of ctx.world.getNpcs()) if (isDoomLarva(npc)) ctx.despawnNpc(npc.id);
     // RSP: the volatile earth left standing despawns with him, its clip on this tick and gone two ticks later
     // (11 of 11 deaths with nodes up).
@@ -2994,7 +3081,7 @@ export class DoomEncounter implements Encounter {
       bossSpawnTick: this.stage === 'arrival' || this.stage === 'fight' ? this.bossSpawnTick : null,
       killTick: this.killTick,
       demonicCharge: this.demonicCharge,
-      shieldHp: this.phase === 'shield' || this.shieldEnd !== null ? (boss?.vitals.hp ?? null) : null,
+      shieldHp: this.isShielded() ? (boss?.vitals.hp ?? null) : null,
       charge: this.charge
         ? { kind: this.charge.kind, startTick: this.charge.startTick, fireTick: this.charge.fireTick }
         : null,
