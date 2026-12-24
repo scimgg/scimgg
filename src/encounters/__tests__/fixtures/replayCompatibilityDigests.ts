@@ -41,6 +41,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=34,lobby=6': '5cf5d845',
     'engine=34,lobby=11': '5cf5d845',
     'engine=35,lobby=11': '5cf5d845',
+    // Version 12: twelve statues and a start three tiles south. No blocker is on this run's walk: the same run.
+    'engine=35,lobby=12': '5cf5d845',
   },
   'inferno/wave1': {
     'engine=17,inferno=1': '9208b313',
@@ -730,6 +732,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
   },
   'wardens/enrage-first-row': {
     'engine=35,wardens=1': '0375c696',
+    'engine=35,wardens=2': '0375c696',
   },
   'doom/delve-8-opening': {
     'engine=34,doom=1': 'f5f45faa',

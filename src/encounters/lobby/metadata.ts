@@ -1,11 +1,12 @@
 import { GRAARDOR_NPC_ID } from '../../npcs/bandos/constants';
 import { SOL_NPC_ID } from '../../npcs/colosseum/constants';
+import { DOOM_NPC_ID } from '../../npcs/doom/actors';
 import { DUKE_NPC_ID } from '../../npcs/duke/duke';
 import { LEVIATHAN_NPC_ID } from '../../npcs/leviathan/leviathan';
 import { OLM_HEAD_NPC_ID, OLM_LOC_FIGURE } from '../../npcs/olm/constants';
 import { VARDORVIS_NPC_ID } from '../../npcs/vardorvis/vardorvis';
 import { ZULRAH_RANGED_NPC_ID } from '../../npcs/zulrah/constants';
-import { BANDOS_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from '../catalog';
+import { BANDOS_KIND, DOOM_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WARDENS_KIND } from '../catalog';
 import { VERZIK_PHASE_THREE_NPC_ID } from '../verzik/constants';
 
 export interface PortalDefinition {
@@ -15,10 +16,10 @@ export interface PortalDefinition {
   locId: number;
 }
 
+/** What a statue opens. The encounter's description is its descriptor's alone, resolved as the card is configured. */
 export interface LobbyEncounterCard {
   encounterKind: string;
   displayName: string;
-  description: string;
   /** The setup the card opens its encounter at, where it stands for one: shown after the name in the statue's hover text. */
   setupLabel?: string;
 }
@@ -27,16 +28,14 @@ export interface LobbyEncounterCard {
 export interface LobbyStageStation {
   /** Southwest tile of the statue's `LOBBY_STATUE_SIZE` square footprint. */
   position: [number, number];
-  /** OSRS angle (0 south, 512 west, 1024 north, 1536 east); every statue faces the lobby center. */
+  /** OSRS angle (0 south, 512 west, 1024 north, 1536 east). */
   facingAngle: number;
 }
 
-/** A statue as the roster declares it. Its facing and availability follow from its position and card. */
-interface LobbyStatue {
+/** A statue as the roster declares it. Its availability follows from its card. */
+interface LobbyStatue extends LobbyStageStation {
   /** Stable identity: hit testing and the card lookup key on it, so it never follows the statue's place in the roster. */
   actorId: `lobby-npc-${number}`;
-  /** Southwest tile of the statue's `LOBBY_STATUE_SIZE` square footprint. */
-  position: [number, number];
   /** The NPC the statue stands for: hovering it names this NPC, and it is drawn with this NPC's model unless `locFigure` is set. */
   npcTypeId: number;
   /** Draws the statue as this LOC model instead of the NPC's own. */
@@ -60,115 +59,83 @@ interface LobbyStatue {
   hiddenBelowModelY?: number;
 }
 
-export interface LobbyBossNpcDefinition extends Omit<LobbyStatue, 'card'>, LobbyStageStation {
+export interface LobbyBossNpcDefinition extends Omit<LobbyStatue, 'card'> {
   /** Whether the statue has a card to open. */
   available: boolean;
 }
 
-/** The lobby's center: the middle of the arrival tile (31, 25). */
+/**
+ * Tumeken's Warden as he stands in the raid's second phase (cache 2772: the whole figure, seq 9653). The one the
+ * encounter fights (NPC 11762) is what is left of him by the end: a torso, thrown back and shaking while enraged.
+ */
+export const WARDEN_STANDING_NPC_ID = 11756;
+
+/** The center of the floor. The player arrives south of it (`LOBBY_ARRIVAL_TILE`). */
 export const LOBBY_CENTER = { x: 31.5, y: 25.5 } as const;
 /** The floor is every tile whose center lies within this many tiles of `LOBBY_CENTER`. */
 export const LOBBY_FLOOR_RADIUS = 25;
 /** Every statue blocks, and is centered on, a square footprint this many tiles wide. */
 export const LOBBY_STATUE_SIZE = 3;
 
-/** The OSRS angle that turns a statue standing at `position` to face the lobby center. */
-function facingCenterFrom([x, y]: LobbyStatue['position']): number {
-  const half = LOBBY_STATUE_SIZE / 2;
-  // atan2(east, north) of the statue's offset from the center points back along it, as 0 south, 512 west.
-  const bearing = Math.atan2(x + half - LOBBY_CENTER.x, y + half - LOBBY_CENTER.y);
-  return (Math.round((bearing / (2 * Math.PI)) * 2048) + 2048) % 2048;
-}
-
 /**
- * The gallery, west to east round the north of the floor, each group of encounters together: the Awakened fights
- * down the west side, the waves and the raids either side of the aisle north, and the other bosses down the east
- * side. The two halves mirror each other. The explore view travels the statues in this order.
+ * Explore follows this horseshoe west to east: Awakened, Raids, the north aisle, Waves, Bosses. The narrow
+ * serpents turn in at its tips, with Duke and Doom one station farther back. Positions mirror across the aisle;
+ * the angles split the difference between the opening view and each group's portrait, not a common vanishing point.
  *
- * Every statue has its own fixed position, so adding one moves no other: the south half of the floor is open and
- * takes as many again (LobbyEncounter.test.ts). A new or moved statue moves the blockers, which needs a new lobby
- * `replayVersion`. Preserve actor ids when reordering.
+ * Preserve actor ids when reordering. Moving or adding a blocker needs a new lobby `replayVersion`.
  */
 const GALLERY_STATUES: readonly LobbyStatue[] = [
   {
-    actorId: 'lobby-npc-4',
-    position: [16, 28],
-    drawnWidth: 4.7,
-    npcTypeId: DUKE_NPC_ID,
-    card: {
-      encounterKind: 'duke',
-      displayName: 'Duke Sucellus',
-      description: 'Face Duke Sucellus in Awakened mode from the opening or start at a later phase.',
-    },
-    // The lobby draws him without the ice alcove his model carries (`lobbyDukeModel.ts`). Lying low, he is
-    // set by his width: about 4.7 tiles across and 2.4 tall.
-    displaySize: 4.7,
-  },
-  {
     actorId: 'lobby-npc-6',
-    position: [16, 35],
-    drawnWidth: 1.9,
+    position: [19, 21],
+    facingAngle: 1644,
+    drawnWidth: 1.35,
     npcTypeId: LEVIATHAN_NPC_ID,
     card: {
       encounterKind: LEVIATHAN_KIND,
       displayName: 'The Leviathan',
-      description: 'Face the Leviathan in Awakened mode from the opening or start at its enrage.',
     },
     // Its idle (seq 10276, pinned cache) is one continuous body about 780 model units tall, 380 wide and 830 deep,
     // including the part below its origin that its lake hides in game; the lobby floor hides nothing, so it stands
-    // on that. At this size it stands about 3.9 tiles tall, as Zuk and Zulrah do.
-    displaySize: 4.5,
+    // on that. The nearer tips need less height than the back row.
+    displaySize: 3.15,
+  },
+  {
+    actorId: 'lobby-npc-4',
+    position: [17, 28],
+    facingAngle: 1650,
+    drawnWidth: 4.62,
+    npcTypeId: DUKE_NPC_ID,
+    card: {
+      encounterKind: 'duke',
+      displayName: 'Duke Sucellus',
+    },
+    // The lobby draws him without the ice alcove his model carries (`lobbyDukeModel.ts`). Lying low, he is
+    // set by his width: about 4.6 tiles across and 2.4 tall.
+    displaySize: 4.65,
   },
   {
     actorId: 'lobby-npc-5',
-    position: [17, 41],
-    drawnWidth: 2.4,
+    position: [17, 34],
+    facingAngle: 1735,
+    drawnWidth: 2.22,
     npcTypeId: VARDORVIS_NPC_ID,
-    displaySize: 4.15,
+    displaySize: 3.8,
     card: {
       encounterKind: VARDORVIS_KIND,
       displayName: 'Vardorvis',
-      description: 'Face Vardorvis in Awakened mode from the opening or start at a later phase.',
-    },
-  },
-  {
-    actorId: 'lobby-npc-0',
-    position: [23, 40],
-    drawnWidth: 4.25,
-    npcTypeId: 7706, // TzKal-Zuk
-    // The Zuk statue opens the whole Inferno, set to start at wave 69 (its retired `zuk` kind).
-    card: {
-      encounterKind: 'zuk',
-      displayName: 'The Inferno',
-      setupLabel: 'Wave 69',
-      description:
-        'Start from any wave. Each cleared wave leads straight into the next, through to TzKal-Zuk at wave 69.',
-    },
-    displaySize: 4.8,
-  },
-  {
-    actorId: 'lobby-npc-2',
-    position: [27, 45],
-    drawnWidth: 1.9,
-    npcTypeId: SOL_NPC_ID,
-    displaySize: 3.2,
-    card: {
-      encounterKind: 'sol_heredit',
-      displayName: 'Fortis Colosseum',
-      description:
-        'Start from any wave. Each cleared wave offers a choice of modifier and leads into the next, through to Sol Heredit at wave 12.',
     },
   },
   {
     actorId: 'lobby-npc-8',
-    position: [33, 45],
+    position: [17, 41],
+    facingAngle: 1843,
     drawnWidth: 3.7,
     npcTypeId: OLM_HEAD_NPC_ID,
     locFigure: OLM_LOC_FIGURE,
     card: {
       encounterKind: 'great_olm',
       displayName: 'Great Olm',
-      description: 'Solo the Great Olm in the Chambers of Xeric across all phases.',
     },
     // The idle collapses unused geometry below the origin; measure the fitted rock base, not that point.
     hiddenBelowModelY: 0,
@@ -177,54 +144,107 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
     displaySize: 3.25,
   },
   {
+    actorId: 'lobby-npc-10',
+    position: [23, 39],
+    facingAngle: 1929,
+    drawnWidth: 1.8,
+    npcTypeId: WARDEN_STANDING_NPC_ID,
+    // At 4.17 tiles tall his blades reach 2.32 tiles forward but only 1.8 across the whole idle.
+    displaySize: 3.75,
+    hiddenBelowModelY: 64,
+    card: {
+      encounterKind: WARDENS_KIND,
+      displayName: "Tumeken's Warden",
+    },
+  },
+  {
     actorId: 'lobby-npc-9',
-    position: [37, 40],
+    position: [27, 44],
+    facingAngle: 2002,
     drawnWidth: 5.3,
     // Her final form, as her encounter portrait shows her. Its idle (seq 8120, pinned cache) stands about
-    // 1.9 tiles tall at the default display size; this sets her about as tall as Zuk and Zulrah.
+    // 1.9 tiles tall at the default display size; this sets her about as tall as Zuk.
     npcTypeId: VERZIK_PHASE_THREE_NPC_ID,
     displaySize: 6.25,
     card: {
       encounterKind: 'verzik',
       displayName: 'Verzik Vitur',
-      description: 'Fight Verzik in solo Normal Mode from Phase 2, Phase 3, webs, or enrage.',
+    },
+  },
+  {
+    actorId: 'lobby-npc-0',
+    position: [33, 44],
+    facingAngle: 51,
+    drawnWidth: 4.25,
+    npcTypeId: 7706, // TzKal-Zuk
+    // The Zuk statue opens the whole Inferno, set to start at wave 69 (its retired `zuk` kind).
+    card: {
+      encounterKind: 'zuk',
+      displayName: 'The Inferno',
+      setupLabel: 'Wave 69',
+    },
+    displaySize: 4.8,
+  },
+  {
+    actorId: 'lobby-npc-2',
+    position: [37, 39],
+    facingAngle: 137,
+    drawnWidth: 1.9,
+    npcTypeId: SOL_NPC_ID,
+    displaySize: 3.2,
+    card: {
+      encounterKind: 'sol_heredit',
+      displayName: 'Fortis Colosseum',
     },
   },
   {
     actorId: 'lobby-npc-1',
     position: [43, 41],
-    drawnWidth: 5.3,
+    facingAngle: 228,
+    drawnWidth: 5.15,
     npcTypeId: 14176, // Yama
-    displaySize: 3.6,
+    displaySize: 3.5,
     card: {
       encounterKind: 'yama_p3',
       displayName: 'Yama (Phase 3)',
-      description: 'The third and final phase of the Yama fight.',
     },
   },
   {
     actorId: 'lobby-npc-7',
-    position: [44, 35],
-    drawnWidth: 3.6,
+    position: [43, 34],
+    facingAngle: 387,
+    drawnWidth: 3.03,
     npcTypeId: GRAARDOR_NPC_ID,
     card: {
       encounterKind: BANDOS_KIND,
       displayName: 'General Graardor',
-      description: 'Solo General Graardor and his three sergeants from an in-room respawn.',
     },
-    displaySize: 4.45,
+    displaySize: 3.75,
+  },
+  {
+    actorId: 'lobby-npc-11',
+    position: [43, 28],
+    facingAngle: 489,
+    drawnWidth: 4.8,
+    npcTypeId: DOOM_NPC_ID,
+    // His horns, not his height, set the scale: nearly five tiles across between Graardor and Zulrah.
+    displaySize: 5.9,
+    card: {
+      encounterKind: DOOM_KIND,
+      displayName: 'Doom of Mokhaiotl',
+    },
   },
   {
     actorId: 'lobby-npc-3',
-    position: [44, 28],
-    drawnWidth: 3.65,
+    position: [41, 21],
+    facingAngle: 398,
+    drawnWidth: 2.58,
     npcTypeId: ZULRAH_RANGED_NPC_ID,
     card: {
       encounterKind: 'zulrah',
       displayName: 'Zulrah',
-      description: 'Zulrah at Zul-Andra: all four rotations, with its ranged, magic, jad and tail phases.',
     },
-    displaySize: 3.75,
+    displaySize: 2.65,
     // Zulrah rises from water at its model origin. In its idle (seq 5070, pinned cache), its body
     // reaches about 180 units below that, and a small near-black piece the water hides sits apart
     // at about 565-660 units. Standing on that piece left the visible body about 2 tiles up.
@@ -234,7 +254,6 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
 
 export const LOBBY_BOSS_NPCS: readonly LobbyBossNpcDefinition[] = GALLERY_STATUES.map(({ card, ...statue }) => ({
   ...statue,
-  facingAngle: facingCenterFrom(statue.position),
   available: card !== undefined,
 }));
 

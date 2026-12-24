@@ -427,7 +427,7 @@ function statuesBetween(from: readonly string[], to: readonly string[]): Readonl
 }
 
 /**
- * Which statues show, and in what light. The lobby shows all ten as they are. Explore leaves only the ones it
+ * Which statues show, and in what light. The lobby shows them all as they are. Explore leaves only the ones it
  * frames, so no other fills the view or passes for a choice, and lights the one pointed at. The rest fade where
  * they stand; closing Explore gives the whole lobby back at once, with the player's own camera.
  *

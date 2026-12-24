@@ -10,7 +10,7 @@ const basalt = packHsl(235, 32, 5);
 const shaft = packHsl(234, 32, 14);
 const fracture = packHsl(2, 64, 30);
 
-// Offset from arrival (east, north, up), length, tilt from horizontal, radius.
+// Offset from the floor center (east, north, up), length, tilt from horizontal, radius.
 const columns = [
   // Broken ends drifting below and just outside the 25-tile glass floor.
   [26.7, 4.1, -5.3, 4.2, 0.25, 0.62],
@@ -121,7 +121,7 @@ export function buildFallenColumnsMesh(baseZ: number) {
   return { ...command, uvs: new Float32Array(spins) };
 }
 
-// Offsets from arrival and radius, from the stage to the rear panes.
+// Offsets from the floor center and radius, from the stage to the rear panes.
 // A handful of broken edges with a loose chip or two, not a ring of gravel.
 const stones = [
   [4.3, 7.1, 0.19],
@@ -143,7 +143,7 @@ const stones = [
   [4.9, -3.85, 0.36],
   [4.44, -4.15, 0.16],
   [5.35, -4.5, 0.08],
-  [10.4, -4.9, 0.33],
+  [10.4, -5.9, 0.33],
   [-4.65, -5.2, 0.22],
   [10, -5.4, 0.17],
   [-5.1, -5.47, 0.08],

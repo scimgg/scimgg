@@ -32,26 +32,30 @@ import {
   lobbyExplorePose,
 } from '../lobbyExploreCamera';
 
-const STATUES = LOBBY_BOSS_NPCS.map(({ actorId, position, drawnWidth }) => ({
+const STATUES = LOBBY_BOSS_NPCS.map(({ actorId, position, drawnWidth, facingAngle }) => ({
   kind: baseEncounterKind(LOBBY_NPC_ENCOUNTERS[actorId].encounterKind),
   x: position[0] + LOBBY_STATUE_SIZE / 2,
   y: position[1] + LOBBY_STATUE_SIZE / 2,
   drawnWidth,
+  facingAngle,
 }));
 const KINDS = STATUES.map(({ kind }) => kind);
 
-const AWAKENED = ['duke', 'leviathan', 'vardorvis'];
+const AWAKENED = ['leviathan', 'duke', 'vardorvis'];
 const WAVES = ['inferno', 'sol_heredit'];
-const RAIDS = ['great_olm', 'verzik'];
-const BOSSES = ['yama_p3', 'bandos', 'zulrah'];
-const SECTIONS = [AWAKENED, WAVES, RAIDS, BOSSES];
+const RAIDS = ['great_olm', 'wardens', 'verzik'];
+const BOSSES = ['yama_p3', 'bandos', 'doom', 'zulrah'];
+const SECTIONS = [AWAKENED, RAIDS, WAVES, BOSSES];
 
 const DESKTOP = { width: 1440, height: 900, dpr: 1 };
 const WIDE_SCENES = [
   DESKTOP,
   { width: 1280, height: 720, dpr: 1 },
+  { width: 1366, height: 768, dpr: 1 },
   { width: 1920, height: 1080, dpr: 1 },
   { width: 2560, height: 1080, dpr: 1 },
+  { width: 3440, height: 1440, dpr: 1 },
+  { width: 3840, height: 2160, dpr: 1 },
   { width: 1024, height: 768, dpr: 1 },
 ];
 const SHORT_SCENES = [
@@ -86,11 +90,12 @@ const SCENES = [
 ];
 const ALONE = KINDS.map((kind) => [kind]);
 
-/** How far, in degrees, each statue is seen from the way it faces: the lobby center. */
+/** How far, in degrees, each statue is seen from its declared facing. */
 const turnedAway = (kinds: readonly string[], eye: { x: number; y: number }) =>
   kinds.map((kind) => {
-    const { x, y } = statueFor(kind);
-    const seen = Math.atan2(eye.y - y, eye.x - x) - Math.atan2(LOBBY_CENTER.y - y, LOBBY_CENTER.x - x);
+    const { x, y, facingAngle } = statueFor(kind);
+    const angle = (facingAngle * Math.PI) / 1024;
+    const seen = Math.atan2(eye.y - y, eye.x - x) - Math.atan2(-Math.cos(angle), -Math.sin(angle));
     return Math.abs(Math.atan2(Math.sin(seen), Math.cos(seen)) * (180 / Math.PI));
   });
 
@@ -102,7 +107,7 @@ describe('lobby Explore framing', () => {
       const ys = anchors.map(({ y }) => y / DESKTOP.height);
       const label = kinds.join('+');
       // At their places, or drawn in toward the middle where the figures would otherwise show too large.
-      const edge = kinds.length === 3 ? 0.21 : 0.32;
+      const edge = kinds.length === 4 ? 0.135 : kinds.length === 3 ? 0.21 : 0.32;
       expect(xs[0], label).toBeGreaterThanOrEqual(edge - 0.001);
       expect(xs[0], label).toBeLessThan(edge + 0.07);
       expect(xs[0] + xs[xs.length - 1], label).toBeCloseTo(1, 5);
@@ -114,8 +119,10 @@ describe('lobby Explore framing', () => {
       expect(x, kind).toBeCloseTo(195, 5);
       // Lower than usual only where a tall figure needs the room above.
       expect(y / 844, kind).toBeGreaterThan(0.459);
-      expect(y / 844, kind).toBeLessThan(0.52);
-      expect(captionY, kind).toBeGreaterThan(y);
+      // A full-height close-up can start at the header and fill 42% of the screen.
+      expect(y, kind).toBeLessThan(88 + 0.42 * 844 + 6);
+      // The Warden's weight can rest just behind the tile center, on the same pixel row.
+      expect(Math.ceil(captionY!), kind).toBeGreaterThanOrEqual(Math.ceil(y));
     }
   });
 
@@ -174,7 +181,7 @@ describe('lobby Explore framing', () => {
   });
 
   it('turns with the section along the arc, from facing west to facing east', () => {
-    const headings = [AWAKENED, WAVES, RAIDS, BOSSES].map(
+    const headings = [AWAKENED, RAIDS, WAVES, BOSSES].map(
       (kinds) => lobbyExplorePose({ kinds }, DESKTOP.width, DESKTOP.height).yaw,
     );
     for (let i = 1; i < headings.length; i++) expect(headings[i]).toBeLessThan(headings[i - 1] - 10);
@@ -428,7 +435,10 @@ describe('lobby Explore framed signal', () => {
     const camera = restingOn(AWAKENED);
     camera.update({ kinds: BOSSES }, DESKTOP, 0);
     // On its way to the far end, asked for the group it is just passing.
-    while (apart(camera, RAIDS, DESKTOP) > 0.3) camera.update({ kinds: BOSSES }, DESKTOP, 4);
+    for (let ms = 0; ms < 1000 && apart(camera, RAIDS, DESKTOP) > 0.3; ms += 4) {
+      camera.update({ kinds: BOSSES }, DESKTOP, 4);
+    }
+    expect(apart(camera, RAIDS, DESKTOP)).toBeLessThanOrEqual(0.3);
     const { heard, gaps } = framesHeard(camera, { kinds: RAIDS }, 3000);
     expect(heard).toHaveLength(1);
     // It lines up for a moment at full speed, or near it, runs past, and only then comes to stay.
@@ -568,9 +578,9 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby Explore framing of the fi
   };
 
   /** The rows a figure may fill: under the header, and above what a selected statue needs (lobbyExploreLayout.ts). */
-  const rowsOf = (height: number) => ({
+  const rowsOf = (height: number, wrapped = false) => ({
     top: height < 590 ? 54 : 80,
-    bottom: height - (height < 410 ? 178 : height < 590 ? 210 : height < 700 ? 284 : 310),
+    bottom: height - (height < 410 ? 178 : height < 590 ? 210 : height < 700 ? 284 : 310) - (wrapped ? 16 : 0),
   });
 
   /** Checks the figures of `kinds` whole, within their rows and over their captions, and returns their boxes. */
@@ -580,7 +590,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby Explore framing of the fi
     const view = viewOf(kinds, height);
     const projection = createLobbyExploreProjection(view, scene);
     const anchors = lobbyExploreAnchors(view, width, height);
-    const rows = rowsOf(height);
+    const rows = rowsOf(height, width === 512 && kinds.length >= 3);
     return kinds.map((kind, index) => {
       const box = boxOf(projection, kind);
       expect(box.left, label).toBeGreaterThan(0.02 * width);
@@ -594,15 +604,26 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby Explore framing of the fi
 
   it.each(SCENES)('frames each whole section at once, apart and as large as it can, at $width x $height', (scene) => {
     const { width, height } = scene;
-    const rows = rowsOf(height);
     for (const kinds of SECTIONS) {
+      const rows = rowsOf(height, width === 512 && kinds.length >= 3);
       const label = kinds.join('+');
       const boxes = framed(kinds, scene);
       const gaps = boxes.slice(1).map((box, i) => box.left - boxes[i].right);
-      expect(Math.min(...gaps), label).toBeGreaterThan(0.04 * Math.min(width, height));
       const heights = boxes.map(({ top, bottom }) => bottom - top);
-      expect(Math.min(...heights) / Math.max(...heights), label).toBeGreaterThan(0.6);
-      expect(Math.min(...heights), label).toBeGreaterThan(0.17 * Math.min(width, height));
+      const four = kinds.length === 4;
+      expect(Math.min(...gaps), label).toBeGreaterThan((four ? 0.05 : 0.04) * Math.min(width, height));
+      expect(Math.min(...heights) / Math.max(...heights), label).toBeGreaterThan(four ? 0.75 : 0.6);
+      // Four share the width; in Fixed the launchers, wrapped names and controls leave only 86 px of height.
+      // Test the visible silhouette here; lobbyExploreLayout checks its much larger hit target.
+      const minimum = Math.min(0.17 * height, (four ? 0.115 : 0.17) * width, (rows.bottom - rows.top) / 2);
+      expect(Math.min(...heights), label).toBeGreaterThan(minimum);
+      if (four) {
+        for (const box of boxes) {
+          expect(Math.max(box.right - box.left, box.bottom - box.top), label).toBeGreaterThan(
+            0.13 * Math.min(width, height),
+          );
+        }
+      }
       // An upright scene is used from side to side. A wider one is too, or its figures stand as tall as they may, or
       // the group fills its rows from the far heads to the near feet.
       const across = (boxes[boxes.length - 1].right - boxes[0].left) / (0.94 * width);
@@ -632,7 +653,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby Explore framing of the fi
 
   it('shows a statue at least twice as large alone as in its section on a phone', () => {
     const [phone] = PORTRAIT_SCENES;
-    for (const kinds of SECTIONS.filter(({ length }) => length === 3)) {
+    for (const kinds of SECTIONS.filter(({ length }) => length >= 3)) {
       for (const [index, box] of framed(kinds, phone).entries()) {
         const [alone] = framed([kinds[index]], phone);
         expect((alone.bottom - alone.top) / (box.bottom - box.top), kinds[index]).toBeGreaterThan(2);
@@ -645,7 +666,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby Explore framing of the fi
   it.each([
     { name: 'Fixed', scene: FIXED_VIEWPORT, launchersEnd: 386, side: 0.013 },
     { name: 'Fixed with its chat hidden', scene: FIXED_SCENE, launchersEnd: 128, side: 0.006 },
-  ])('opens $name on all ten figures, clear of its edges and launchers at every magnification', (layout) => {
+  ])('opens $name on all twelve figures, clear of its edges and launchers at every magnification', (layout) => {
     const { scene, launchersEnd, side } = layout;
     for (const scale of [1, 1.25, 1.5, 2, 3]) {
       const [width, height] = [scene.width * scale, scene.height * scale];
@@ -674,7 +695,60 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby Explore framing of the fi
     }
   });
 
-  it('shows the raids pair facing the camera at 300 to 350 px tall on a 1440 x 900 desktop', () => {
+  function arrival(width: number, height: number) {
+    const { yaw, pitch, zoom } = encounterDefaultCamera('lobby', {}, undefined, { width, height });
+    const [x, y] = new LobbyEncounter().getDefaultPlayerStart();
+    const projection = createProjection3D(
+      { width, height, dpr: 1 },
+      { yaw, pitch, fovScale: zoom, targetX: x + 0.5, targetY: y + 0.5 },
+    );
+    return KINDS.map((kind) => boxOf(projection, kind));
+  }
+
+  it('only switches to the central portrait group below the widest full-gallery view', () => {
+    for (const [width, height] of [
+      [930, 1000],
+      [428, 334],
+    ]) {
+      const fits = ({ left, right, top }: { left: number; right: number; top: number }) =>
+        left > 0 && right < width && top > 0;
+      expect(arrival(width, height).every(fits)).toBe(true);
+      expect(arrival(width - 1, height).every(fits)).toBe(false);
+    }
+  });
+
+  it('keeps the projected figures steady across neighboring resizable scenes', () => {
+    const check = (width: number, height: number, dx: number, dy: number) => {
+      const before = arrival(width, height);
+      const after = arrival(width + dx, height + dy);
+      for (const [i, box] of after.entries()) {
+        const label = `${KINDS[i]} at ${width}x${height}`;
+        expect(box.left, label).toBeGreaterThan(0);
+        expect(box.right, label).toBeLessThan(width + dx);
+        expect(box.top, label).toBeGreaterThan(0);
+        for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+          expect(Math.abs(box[edge] - before[i][edge]), label).toBeLessThan(5);
+        }
+      }
+    };
+    // Camera arm, phone framing and full rotation back to the desktop view.
+    for (const h of [334, 390, 434, 490, 1024]) {
+      for (const d of [-1, 0]) check(h === 1024 ? 1024 : 960, h + d, 0, 1);
+    }
+    // Both ends of each room-based blend, including the previous hard yaw and pitch steps.
+    for (const room of [0.34, 0.38, 0.385, 0.4, 0.435, 0.45, 0.48]) {
+      for (const d of [-1, 0]) check(432 + 2000 * room + d, 1000, 1, 0);
+    }
+    for (const [w, h] of [
+      [1110, 1000],
+      [562, 334],
+      [2160, 1800],
+    ]) {
+      for (const d of [-1, 0]) check(w + d, h, 1, 0);
+    }
+  });
+
+  it('shows the raids trio facing the camera at 300 to 350 px tall on a 1440 x 900 desktop', () => {
     const { top, bottom } = boxOf(createLobbyExploreProjection({ kinds: RAIDS }, DESKTOP), 'verzik');
     expect(bottom - top).toBeGreaterThan(300);
     expect(bottom - top).toBeLessThan(350);

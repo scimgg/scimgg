@@ -65,7 +65,10 @@ function headerContext(card: BossCard, starts: LobbyStarts, selected: boolean) {
     const opening = encounterOpeningLabel(starts.current.kind, { mechanics: starts.current.mechanics ?? {} });
     return opening && context ? `${context.split(' · ')[0]} · ${opening.split(' · ')[0]}` : context;
   }
-  if (starts.type === 'phase') return starts.choices.map((start) => start.label).join('  ·  ');
+  // A caption has room for five phases; a fight with more is summed up in its own words.
+  if (starts.type === 'phase' && starts.choices.length <= 5) {
+    return starts.choices.map((start) => start.label).join('  ·  ');
+  }
   return encounterSummary(card);
 }
 
@@ -736,6 +739,8 @@ function Gallery(props: LobbyExploreProps) {
           modelHeight,
           caption,
           captionX,
+          captionLeft,
+          captionWidth,
           large,
           labelTop,
           showSummary,
@@ -766,7 +771,22 @@ function Gallery(props: LobbyExploreProps) {
               onPointerLeave={() => setHover(undefined)}
               onClick={ready ? () => (picked ? move(at) : choose(card)) : undefined}
             >
-              <span className="lobby-explore__caption" style={{ height: caption }}>
+              <span
+                className="lobby-explore__caption"
+                style={
+                  captionWidth === slot && captionLeft === left
+                    ? { height: caption }
+                    : {
+                        position: 'absolute',
+                        zIndex: 1,
+                        bottom: 0,
+                        left: captionLeft - left,
+                        width: captionWidth,
+                        maxWidth: 'none',
+                        height: caption,
+                      }
+                }
+              >
                 <span className="lobby-explore__ink lobby-explore__name">
                   <span>{card.title}</span>
                   {!picked && chevron && <ChevronGlyph />}

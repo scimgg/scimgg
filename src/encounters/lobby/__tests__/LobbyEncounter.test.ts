@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Encounter } from '../../../core/encounters/types';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { GRAARDOR_NPC_ID } from '../../../npcs/bandos/constants';
+import { DOOM_NPC_ID } from '../../../npcs/doom/actors';
 import { DUKE_NPC_ID } from '../../../npcs/duke/duke';
 import { LEVIATHAN_NPC_ID } from '../../../npcs/leviathan/leviathan';
 import { OLM_HEAD_ACTIVE_LOC_ID, OLM_HEAD_NPC_ID, OLM_SEQS } from '../../../npcs/olm/constants';
@@ -95,7 +96,7 @@ function screenFractions(stations: readonly LobbyStageStation[]) {
     { width: 1440, height: 900 },
     { width: 1280, height: 720 },
     { width: 1024, height: 768 },
-    { width: 512, height: 334 },
+    { width: 512, height: 334, logicalHeight: 334 },
   ].flatMap((viewport) => {
     const camera = encounterDefaultCamera('lobby', {}, undefined, viewport);
     const projection = createProjection3D(
@@ -116,18 +117,20 @@ function screenFractions(stations: readonly LobbyStageStation[]) {
 describe('lobby gallery', () => {
   const walkable = new LobbyEncounter().getArenaConfig().walkableTiles ?? new Set<string>();
 
-  it('stands all ten statues at once, group by group from west to east', () => {
+  it('stands all twelve statues at once, group by group from west to east', () => {
     expect(LOBBY_BOSS_NPCS.map((boss) => [boss.actorId, boss.npcTypeId, boss.position])).toEqual([
-      ['lobby-npc-4', DUKE_NPC_ID, [16, 28]],
-      ['lobby-npc-6', LEVIATHAN_NPC_ID, [16, 35]],
-      ['lobby-npc-5', VARDORVIS_NPC_ID, [17, 41]],
-      ['lobby-npc-0', 7706, [23, 40]],
-      ['lobby-npc-2', 12821, [27, 45]],
-      ['lobby-npc-8', OLM_HEAD_NPC_ID, [33, 45]],
-      ['lobby-npc-9', VERZIK_PHASE_THREE_NPC_ID, [37, 40]],
+      ['lobby-npc-6', LEVIATHAN_NPC_ID, [19, 21]],
+      ['lobby-npc-4', DUKE_NPC_ID, [17, 28]],
+      ['lobby-npc-5', VARDORVIS_NPC_ID, [17, 34]],
+      ['lobby-npc-8', OLM_HEAD_NPC_ID, [17, 41]],
+      ['lobby-npc-10', 11756, [23, 39]],
+      ['lobby-npc-9', VERZIK_PHASE_THREE_NPC_ID, [27, 44]],
+      ['lobby-npc-0', 7706, [33, 44]],
+      ['lobby-npc-2', 12821, [37, 39]],
       ['lobby-npc-1', 14176, [43, 41]],
-      ['lobby-npc-7', GRAARDOR_NPC_ID, [44, 35]],
-      ['lobby-npc-3', 2042, [44, 28]],
+      ['lobby-npc-7', GRAARDOR_NPC_ID, [43, 34]],
+      ['lobby-npc-11', DOOM_NPC_ID, [43, 28]],
+      ['lobby-npc-3', 2042, [41, 21]],
     ]);
     // Listed in the order they stand: each is clockwise from the one before, seen from the center.
     const bearings = LOBBY_BOSS_NPCS.map((boss) => {
@@ -142,13 +145,13 @@ describe('lobby gallery', () => {
     });
     expect(groups).toEqual([
       ...Array(3).fill('Awakened'),
+      ...Array(3).fill('Raids'),
       ...Array(2).fill('Waves'),
-      ...Array(2).fill('Raids'),
-      ...Array(3).fill('Bosses'),
+      ...Array(4).fill('Bosses'),
     ]);
   });
 
-  it('mirrors its two halves about the aisle north, every statue on the floor and facing the center', () => {
+  it('mirrors its two halves about the aisle north, every statue on the floor and turned inward', () => {
     const floor = floorBetween([]);
     LOBBY_BOSS_NPCS.forEach((boss, i) => {
       const center = statueCenter(boss);
@@ -164,7 +167,7 @@ describe('lobby gallery', () => {
     });
     // OSRS angles: 0 south, 512 west, 1024 north, 1536 east. The west side looks east of south, the east side west.
     expect(LOBBY_BOSS_NPCS.map((boss) => boss.facingAngle)).toEqual([
-      1627, 1753, 1835, 1914, 2002, 46, 134, 213, 295, 421,
+      1644, 1650, 1735, 1843, 1929, 2002, 51, 137, 228, 387, 489, 398,
     ]);
   });
 
@@ -177,14 +180,13 @@ describe('lobby gallery', () => {
     }
   });
 
-  it('opens Verzik from a statue of her final form, with the copy of her encounter', () => {
+  it('opens Verzik from a statue of her final form', () => {
     const verzik = LOBBY_BOSS_NPCS.find((boss) => boss.npcTypeId === VERZIK_PHASE_THREE_NPC_ID);
     expect(verzik).toMatchObject({ actorId: 'lobby-npc-9', available: true });
     expect(verzik?.locFigure).toBeUndefined();
     expect(LOBBY_NPC_ENCOUNTERS['lobby-npc-9']).toEqual({
       encounterKind: 'verzik',
       displayName: 'Verzik Vitur',
-      description: 'Fight Verzik in solo Normal Mode from Phase 2, Phase 3, webs, or enrage.',
     });
   });
 
@@ -203,7 +205,6 @@ describe('lobby gallery', () => {
     expect(LOBBY_NPC_ENCOUNTERS[olm.actorId]).toEqual({
       encounterKind: 'great_olm',
       displayName: 'Great Olm',
-      description: 'Solo the Great Olm in the Chambers of Xeric across all phases.',
     });
   });
 
@@ -218,25 +219,27 @@ describe('lobby gallery', () => {
     const floor = floorBetween(LOBBY_BOSS_NPCS);
     expect(walkable).toEqual(floor);
     expect(walkable).toEqual(reachableFromStart(floor));
-    expect(walkable.size).toBe(1751);
+    expect(walkable.size).toBe(1709);
     expect(unwalkableAround(walkable, LOBBY_BOSS_NPCS)).toEqual([]);
   });
 
   it('walks straight north from the arrival tile to the rim', () => {
-    for (let y = 25; y + 0.5 <= LOBBY_CENTER.y + LOBBY_FLOOR_RADIUS; y++) {
-      expect(walkable.has(tileKey(31, y)), `aisle tile 31,${y}`).toBe(true);
+    const [x, start] = new LobbyEncounter().getDefaultPlayerStart();
+    for (let y = start; y + 0.5 <= LOBBY_CENTER.y + LOBBY_FLOOR_RADIUS; y++) {
+      expect(walkable.has(tileKey(x, y)), `aisle tile ${x},${y}`).toBe(true);
     }
   });
 
-  it('has room for as many statues again in the south half, without moving one or walling anything off', () => {
-    // The gallery turned half way round the center.
-    const south = LOBBY_BOSS_NPCS.map(({ position: [x, y] }) => ({
-      position: [2 * LOBBY_CENTER.x - LOBBY_STATUE_SIZE - x, 2 * LOBBY_CENTER.y - LOBBY_STATUE_SIZE - y] as const,
-    }));
-    const full = [...LOBBY_BOSS_NPCS, ...south];
-    const grown = createLobbyArenaConfig(full).walkableTiles ?? new Set<string>();
-    expect(grown).toEqual(floorBetween(full));
-    expect(unwalkableAround(grown, full)).toEqual([]);
+  it('leaves the southern floor open and at least eight clear tiles between arrival and either tip', () => {
+    const [startX, startY] = new LobbyEncounter().getDefaultPlayerStart();
+    for (const boss of LOBBY_BOSS_NPCS) {
+      const { x, y } = statueCenter(boss);
+      expect(y, boss.actorId).toBeGreaterThanOrEqual(startY + 0.5);
+      expect(Math.hypot(x - startX - 0.5, y - startY - 0.5) - 2.3, boss.actorId).toBeGreaterThan(8);
+    }
+    for (const tile of floorBetween([])) {
+      if (Number(tile.split(',')[1]) < startY - 2) expect(walkable.has(tile), tile).toBe(true);
+    }
   });
 
   it('shows every statue in the default lobby camera', () => {
@@ -248,13 +251,12 @@ describe('lobby gallery', () => {
     }
   });
 
-  it('opens Vardorvis from his statue, with the copy of his encounter', () => {
+  it('opens Vardorvis from his statue', () => {
     const vardorvis = LOBBY_BOSS_NPCS.find((boss) => boss.npcTypeId === VARDORVIS_NPC_ID);
     expect(vardorvis).toMatchObject({ actorId: 'lobby-npc-5', available: true });
     expect(LOBBY_NPC_ENCOUNTERS['lobby-npc-5']).toEqual({
       encounterKind: VARDORVIS_KIND,
       displayName: 'Vardorvis',
-      description: 'Face Vardorvis in Awakened mode from the opening or start at a later phase.',
     });
   });
 });
@@ -264,7 +266,7 @@ describe('LobbyEncounter', () => {
     const encounter = new LobbyEncounter();
 
     it('getDefaultPlayerStart returns lobby start position', () => {
-      expect(encounter.getDefaultPlayerStart()).toEqual([31, 25]);
+      expect(encounter.getDefaultPlayerStart()).toEqual([31, 22]);
     });
 
     it('getIntroConfig returns teleport animation config', () => {
@@ -282,7 +284,7 @@ describe('LobbyEncounter', () => {
   it('creates no NPCs', () => {
     const encounter = new LobbyEncounter();
 
-    expect(encounter.createNpcs([31, 25])).toEqual([]);
+    expect(encounter.createNpcs([31, 22])).toEqual([]);
   });
 
   it('resolveHazards returns an empty list', () => {
@@ -291,7 +293,7 @@ describe('LobbyEncounter', () => {
     const result = encounter.resolveHazards(
       {
         tick: 1,
-        playerPos: [31, 25],
+        playerPos: [31, 22],
         world: {} as never,
         tickEvents: {} as never,
         logEvent: () => {},
@@ -330,7 +332,7 @@ describe('LobbyEncounter', () => {
     const result = encounter.processPostTick(
       {
         tick: 1,
-        playerPos: [31, 25],
+        playerPos: [31, 22],
         world: {} as never,
         tickEvents: {} as never,
         logEvent: () => {},
@@ -374,7 +376,7 @@ describe('LobbyEncounter', () => {
     const engine = new SimulationEngine({ encounter: new LobbyEncounter(), objTypeLoader: null });
 
     for (let i = 0; i < 10; i += 1) {
-      expect(() => engine.advanceTick([31, 25])).not.toThrow();
+      expect(() => engine.advanceTick([31, 22])).not.toThrow();
     }
 
     const state = engine.getState();

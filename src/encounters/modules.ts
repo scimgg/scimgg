@@ -61,7 +61,7 @@ import { START_TILE as LEVIATHAN_START } from './leviathan/arena';
 import { LEVIATHAN_MAP_SQUARE } from './leviathan/constants';
 import { LEVIATHAN_CONTROLS } from './leviathan/controls';
 import { LeviathanEncounter } from './leviathan/LeviathanEncounter';
-import { LobbyEncounter } from './lobby/LobbyEncounter';
+import { LOBBY_ARRIVAL_TILE, LobbyEncounter } from './lobby/LobbyEncounter';
 import { LEGACY_SLUG_TO_KIND } from './slugs';
 import { SOL_MAP_SQUARE, SOL_PLAYER_START } from './solHeredit/constants';
 import {
@@ -249,7 +249,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: 'yama_p3',
       displayName: 'Yama - Phase 3',
-      description: 'The Yama boss encounter',
+      description: 'Fight Yama in Phase 3, with or without a contract.',
       mapSquare: { x: 23, y: 157 },
       playerStart: [31, 37],
       loadsMapLocs: true,
@@ -287,7 +287,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
       displayName: 'Lobby',
       description: 'Prifddinas lobby area',
       mapSquare: { x: 25, y: 73 },
-      playerStart: [31, 25],
+      playerStart: [...LOBBY_ARRIVAL_TILE],
       collision: { mode: 'custom' },
     },
     controls: {
@@ -302,8 +302,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: 'sol_heredit',
       displayName: 'Fortis Colosseum',
-      description:
-        'Start from any wave. Each cleared wave offers a choice of modifier and leads into the next, through to Sol Heredit at wave 12.',
+      description: 'Start on any wave and choose modifiers as you go, or face Sol Heredit on wave 12.',
       mapSquare: SOL_MAP_SQUARE,
       playerStart: [...SOL_PLAYER_START],
       modifiers: SOL_HEREDIT_MODIFIERS,
@@ -341,8 +340,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: 'inferno',
       displayName: 'The Inferno',
-      description:
-        'Start from any wave. Each cleared wave leads straight into the next, through to TzKal-Zuk at wave 69.',
+      description: 'Start on any wave and fight your way to TzKal-Zuk, or go straight to wave 69.',
       mapSquare: INFERNO_MAP_SQUARE,
       mapSquareOffsets: INFERNO_MAP_SQUARE_OFFSETS,
       playerStart: [...INFERNO_LANDING_TILE],
@@ -377,7 +375,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: DUKE_KIND,
       displayName: 'Duke Sucellus',
-      description: 'Face Duke Sucellus in Awakened mode from the opening or start at a later phase.',
+      description: 'Fight Awakened Duke Sucellus from the start, or skip to vents, bile, orbs or enrage.',
       mapSquare: DUKE_MAP_SQUARE,
       playerStart: [...DUKE_START],
       loadsMapLocs: true,
@@ -400,7 +398,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: 'zulrah',
       displayName: 'Zulrah',
-      description: 'Zulrah at Zul-Andra: all four rotations, with its ranged, magic, jad and tail phases.',
+      description: "Choose one of Zulrah's four rotations to repeat, or leave it on Random.",
       mapSquare: ZULRAH_MAP_SQUARE,
       mapSquareOffsets: ZULRAH_MAP_SQUARE_OFFSETS,
       playerStart: [...ZULRAH_PLAYER_START],
@@ -423,7 +421,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: LEVIATHAN_KIND,
       displayName: 'The Leviathan',
-      description: 'Face the Leviathan in Awakened mode from the opening or start at its enrage.',
+      description: 'Fight the Awakened Leviathan from the start or jump straight to enrage.',
       mapSquare: LEVIATHAN_MAP_SQUARE,
       playerStart: [...LEVIATHAN_START],
       loadsMapLocs: true,
@@ -445,7 +443,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: VARDORVIS_KIND,
       displayName: 'Vardorvis',
-      description: 'Face Vardorvis in Awakened mode from the opening or start at a later phase.',
+      description: 'Fight Awakened Vardorvis from the start, or skip to heads, paired heads or enrage.',
       mapSquare: VARDORVIS_MAP_SQUARE,
       playerStart: [...VARDORVIS_START],
       loadsMapLocs: true,
@@ -467,7 +465,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: 'great_olm',
       displayName: 'Great Olm',
-      description: 'Solo the Great Olm in the Chambers of Xeric across all phases.',
+      description: 'Solo the Great Olm. Start on any phase and choose which wall Olm rises from.',
       credits: {
         authors: [
           { name: 'Gorzoid', github: 'Gorzoid' },
@@ -499,7 +497,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: BANDOS_KIND,
       displayName: 'General Graardor',
-      description: 'Solo General Graardor and his three sergeants from an in-room respawn.',
+      description: 'Solo General Graardor with or without his three sergeants. Choose where he spawns.',
       mapSquare: BANDOS_MAP_SQUARE,
       mapLevel: BANDOS_MAP_LEVEL,
       playerStart: [...BANDOS_PLAYER_START],
@@ -555,7 +553,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: WARDENS_KIND,
       displayName: "Tumeken's Warden",
-      description: "Practice the end of the Tombs of Amascut: the Warden's enrage, down to the last row.",
+      description: "Practice the Warden's enrage with 1–9 rows left. Choose your raid level and invocations.",
       mapSquare: WARDENS_MAP_SQUARE,
       mapLevel: WARDENS_MAP_LEVEL,
       playerStart: [...WARDENS_PLAYER_START],

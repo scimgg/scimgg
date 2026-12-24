@@ -729,6 +729,37 @@ describe('useEncounterManager', () => {
     });
   });
 
+  it.each([
+    // The Zuk statue names the Inferno and opens it at wave 69.
+    { requested: 'zuk', kind: 'inferno', setupLabel: 'Wave 69', name: 'The Inferno' },
+    { requested: 'yama_p3', kind: 'yama_p3', name: 'Yama (Phase 3)' },
+    { requested: 'doom', kind: 'doom', name: 'Doom of Mokhaiotl' },
+  ])('describes the $requested statue as its encounter does, under the statue’s own name', ({
+    requested,
+    kind,
+    name,
+    setupLabel,
+  }) => {
+    const { result } = renderHook(useEncounterManager, { initialProps: createProps() });
+    act(() => result.current.handleConfigureEncounter(requested, 'not the name on the card'));
+    expect(result.current.selectedLobbyEncounter).toEqual({
+      encounterKind: kind,
+      displayName: name,
+      description: encounterRegistry.getDescriptor(kind)?.description,
+      ...(setupLabel && { setupLabel }),
+    });
+  });
+
+  it('keeps the name and description it is given for an encounter without a statue of its own', () => {
+    const { result } = renderHook(useEncounterManager, { initialProps: createProps() });
+    act(() => result.current.handleConfigureEncounter('yama_p3_sensory', 'Sensory Clouding', 'Its terms.'));
+    expect(result.current.selectedLobbyEncounter).toEqual({
+      encounterKind: 'yama_p3_sensory',
+      displayName: 'Sensory Clouding',
+      description: 'Its terms.',
+    });
+  });
+
   it('applies vial smasher setting to new encounter engines before they are installed', () => {
     const initialEngine = new SimulationEngine({ encounter: new LobbyEncounter() });
     const captured: { engine: SimulationEngine | null } = { engine: null };

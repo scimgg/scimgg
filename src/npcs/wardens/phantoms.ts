@@ -32,6 +32,8 @@ export type BabaPhantomState = Record<string, never>;
 export type PhantomConfig = {
   /** False once the fight is over. */
   readonly attacksEnabled: () => boolean;
+  /** False while the player has this phantom switched off: its turns pass unused, so it keeps its cadence. */
+  readonly switchedOn: () => boolean;
   /** Ticks between this phantom's attacks. */
   readonly attackInterval: () => number;
 };
@@ -51,8 +53,9 @@ function takeTurn(actor: NpcActor, config: PhantomConfig, context: NpcDefinition
   if (!player || !canReceiveNewAttack(player)) return null;
   const interval = config.attackInterval();
   actor.combat.attackSpeed = interval;
-  actor.combat.lastAttackTick = context.tick;
   actor.combat.nextActionTick = context.tick + interval;
+  if (!config.switchedOn()) return null;
+  actor.combat.lastAttackTick = context.tick;
   return player;
 }
 

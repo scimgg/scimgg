@@ -7,12 +7,19 @@ export const WARDENS_START_KEY = 'wardensStart';
 export const WARDENS_RAID_LEVEL_KEY = 'wardensRaidLevel';
 export const WARDENS_INSANITY_KEY = 'wardensInsanity';
 export const WARDENS_DEHYDRATION_KEY = 'wardensDehydration';
+/** Mechanics key: whether the rows fall. Off, the run keeps those it opens with. Read as the run opens. */
+export const WARDENS_FALLING_FLOOR_KEY = 'wardensFallingFloor';
+/** Mechanics keys, live during a run: each phantom's attacks and the lightning. Off drops what is under way. */
+export const WARDENS_ZEBAK_ATTACKS_KEY = 'wardensZebakAttacks';
+export const WARDENS_BABA_ATTACKS_KEY = 'wardensBabaAttacks';
+export const WARDENS_LIGHTNING_KEY = 'wardensLightning';
 
 export const WARDENS_SETUP_KEYS = [
   WARDENS_START_KEY,
   WARDENS_RAID_LEVEL_KEY,
   WARDENS_INSANITY_KEY,
   WARDENS_DEHYDRATION_KEY,
+  WARDENS_FALLING_FLOOR_KEY,
 ] as const;
 
 /** The last row, two to eight rows left, or the enrage with all nine. */
@@ -32,6 +39,7 @@ export interface WardensSetup {
   readonly raidLevel: number;
   readonly insanity: boolean;
   readonly dehydration: boolean;
+  readonly fallingFloor: boolean;
 }
 
 function readStart(value: unknown): WardensStart {
@@ -51,6 +59,7 @@ export function resolveWardensSetup(mechanics: Readonly<Partial<MechanicsConfig>
     raidLevel: readRaidLevel(mechanics[WARDENS_RAID_LEVEL_KEY]),
     insanity: mechanics[WARDENS_INSANITY_KEY] === true,
     dehydration: mechanics[WARDENS_DEHYDRATION_KEY] === true,
+    fallingFloor: mechanics[WARDENS_FALLING_FLOOR_KEY] !== false,
   };
 }
 
@@ -73,6 +82,10 @@ export const WARDENS_CONTROLS: EncounterControls = {
     [WARDENS_RAID_LEVEL_KEY]: DEFAULT_RAID_LEVEL,
     [WARDENS_INSANITY_KEY]: false,
     [WARDENS_DEHYDRATION_KEY]: false,
+    [WARDENS_ZEBAK_ATTACKS_KEY]: true,
+    [WARDENS_BABA_ATTACKS_KEY]: true,
+    [WARDENS_LIGHTNING_KEY]: true,
+    [WARDENS_FALLING_FLOOR_KEY]: true,
   },
   mechanicsToggles: [
     {
@@ -109,6 +122,18 @@ export const WARDENS_CONTROLS: EncounterControls = {
       setup: true,
       info: 'You cannot use healing potions.',
       appliesLater: waitsForRestart('dehydration'),
+    },
+    { key: WARDENS_ZEBAK_ATTACKS_KEY, label: 'Zebak attacks' },
+    { key: WARDENS_BABA_ATTACKS_KEY, label: 'Ba-Ba attacks' },
+    { key: WARDENS_LIGHTNING_KEY, label: 'Lightning' },
+    {
+      key: WARDENS_FALLING_FLOOR_KEY,
+      label: 'Falling floor',
+      info: 'Turn off to keep the rows you start with for the whole fight.',
+      appliesLater: ({ config, encounterSnapshot: run }) =>
+        run?.kind === 'wardens' && resolveWardensSetup(config).fallingFloor === (run.state.floorHeld === true)
+          ? 'On restart'
+          : null,
     },
   ],
   debugActions: [],

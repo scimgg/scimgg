@@ -7,7 +7,7 @@ import {
   setArenaConfig,
 } from '../../../core/constants';
 import { type EncounterVisualEvent, isEncounterVisualEvent } from '../../../core/events/encounterVisual';
-import type { ReplayFrame } from '../../../core/ReplayRecorder';
+import { type ReplayFrame, ReplayRecorder } from '../../../core/ReplayRecorder';
 import { type EngineAction, SimulationEngine } from '../../../core/SimulationEngine';
 import { createThrallActor } from '../../../core/thralls/thrall';
 import { THRALL_VARIANTS } from '../../../core/thralls/thrallData';
@@ -17,6 +17,7 @@ import {
   WARDENS_PHANTOM_SPOTANIMS,
 } from '../../../npcs/wardens/constants';
 import { scaleRaidDamage, wardenFormulaStats, wardenMaxHp } from '../../../npcs/wardens/raidScaling';
+import { diffResumableState } from '../../../replay/resumableState';
 import { createEmptyInventory } from '../../../types/inventory';
 import { type Coordinate, type MechanicsConfig, PrayerType } from '../../../types/simulation';
 import { WARDENS_AUDIO_EVENT } from '../../../types/wardens';
@@ -164,7 +165,13 @@ describe('a setup choice changed during a run', () => {
         appliesLater?.({ config: saved, encounterSnapshot: engine?.getState().encounter }),
       ]),
     );
-  const NONE = { wardensStart: null, wardensRaidLevel: null, wardensInsanity: null, wardensDehydration: null };
+  const NONE = {
+    wardensStart: null,
+    wardensRaidLevel: null,
+    wardensInsanity: null,
+    wardensDehydration: null,
+    wardensFallingFloor: null,
+  };
 
   it('says it waits for a restart, until it is changed back or the run restarts with it', () => {
     const { engine, step } = run();
@@ -175,6 +182,7 @@ describe('a setup choice changed during a run', () => {
       { wardensRaidLevel: '450' },
       { wardensInsanity: true },
       { wardensDehydration: true },
+      { wardensFallingFloor: false },
     ]) {
       engine.setMechanicsConfig(saved);
       const [key] = Object.keys(saved);
@@ -508,6 +516,218 @@ describe('the phantoms', () => {
     };
     for (const id of [ZEBAK_PHANTOM_ACTOR_ID, BABA_PHANTOM_ACTOR_ID]) {
       expect(phase('last-row', id)).toBe(phase('enrage', id));
+    }
+  });
+});
+
+describe('the practice switches', () => {
+  /** What each mechanic showed on every tick it did something: its graphics, projectiles and clips as drawn. */
+  const shown = (ticks: ReturnType<typeof run>['ticks']) => {
+    const attack = (id: string) =>
+      ticks.flatMap(({ tick, visuals }) =>
+        visuals
+          .filter((v) => v.animations.some((a) => a.actorId === id))
+          .map((v) => [tick, JSON.stringify([v.projectiles, v.graphics])] as const),
+      );
+    return {
+      zebak: attack(ZEBAK_PHANTOM_ACTOR_ID),
+      baba: attack(BABA_PHANTOM_ACTOR_ID),
+      shadows: [...graphics(ticks, WARDENS_SPOTANIMS.shadow)],
+      bolts: [...graphics(ticks, WARDENS_SPOTANIMS.bolt)],
+      tiles: ticks.flatMap(({ tick, visuals }) =>
+        visuals
+          .flatMap((v) => v.projectiles)
+          .filter(({ spotAnimId }) => spotAnimId === WARDENS_SPOTANIMS.fallenTile)
+          .map(({ sourcePosition }) => [tick, String(sourcePosition)] as const),
+      ),
+      flashes: [...graphics(ticks, WARDENS_SPOTANIMS.amascutFlash).keys()],
+    };
+  };
+  const SOURCES = { zebak: "Zebak's phantom", baba: BABA_ROCK_DAMAGE_SOURCE, lightning: LIGHTNING_DAMAGE_SOURCE };
+  const hitTicks = (engine: SimulationEngine, source: string) =>
+    engine
+      .getState()
+      .damageHistory.filter((hit) => hit.source === source)
+      .map(({ tick }) => tick);
+  const allOn = () => {
+    const fight = run({ wardensStart: 'enrage' });
+    fight.step(90);
+    return shown(fight.ticks);
+  };
+
+  it('are all on unless switched off, and change nothing then', () => {
+    const switches = ['wardensZebakAttacks', 'wardensBabaAttacks', 'wardensLightning', 'wardensFallingFloor'];
+    for (const key of switches) expect(WARDENS_CONTROLS.defaultMechanicsConfig[key]).toBe(true);
+    const absent = run({ wardensStart: 'enrage' });
+    const on = run({ wardensStart: 'enrage', ...Object.fromEntries(switches.map((key) => [key, true])) });
+    for (const { step } of [absent, on]) step(120);
+    const outcome = ({ engine }: typeof on) => {
+      const { encounter, damageHistory } = engine.getState();
+      return { encounter, hits: damageHistory };
+    };
+    expect(outcome(on)).toEqual(outcome(absent));
+    expect(shown(on.ticks)).toEqual(shown(absent.ticks));
+    expect(publicState(on.engine)).not.toHaveProperty('floorHeld');
+  });
+
+  it.each([
+    { key: 'wardensZebakAttacks', source: SOURCES.zebak, off: ['zebak'] },
+    { key: 'wardensBabaAttacks', source: SOURCES.baba, off: ['baba'] },
+    { key: 'wardensLightning', source: SOURCES.lightning, off: ['shadows', 'bolts'] },
+  ])('$key off stops that alone, and leaves every other draw where it was', ({ key, source, off }) => {
+    const { engine, ticks, step } = run({ wardensStart: 'enrage', [key]: false });
+    step(90);
+    const expected = allOn();
+    expect(shown(ticks)).toEqual({ ...expected, ...Object.fromEntries(off.map((part) => [part, []])) });
+    expect(hitTicks(engine, source)).toEqual([]);
+  });
+
+  it.each([
+    { key: 'wardensZebakAttacks', part: 'zebak', source: SOURCES.zebak, wardensInsanity: false },
+    { key: 'wardensZebakAttacks', part: 'zebak', source: SOURCES.zebak, wardensInsanity: true },
+    { key: 'wardensBabaAttacks', part: 'baba', source: SOURCES.baba, wardensInsanity: false },
+    { key: 'wardensBabaAttacks', part: 'baba', source: SOURCES.baba, wardensInsanity: true },
+  ] as const)('$key off mid-fight drops what is in the air, and on again keeps his cadence (Insanity $wardensInsanity)', ({
+    key,
+    part,
+    source,
+    wardensInsanity,
+  }) => {
+    const usual = run({ wardensInsanity });
+    usual.step(80);
+    const cadence = shown(usual.ticks)[part].map(([tick]) => tick);
+
+    // Off at each place in the cadence, on again at each.
+    for (let shift = 0; shift < 5; shift++) {
+      const { engine, ticks, step } = run({ wardensInsanity });
+      step(20 + shift);
+      engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [key]: false });
+      step(23);
+      engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [key]: true });
+      step(80 - engine.currentTick);
+      const attacks = shown(ticks)[part].map(([tick]) => tick);
+      expect(attacks).toEqual(cadence.filter((tick) => tick <= 20 + shift || tick > 43 + shift));
+      const hits = hitTicks(engine, source);
+      expect(hits.some((tick) => tick <= 20 + shift)).toBe(true);
+      const firstBack = attacks.find((tick) => tick > 43 + shift)!;
+      expect(hits.filter((tick) => tick > 20 + shift && tick <= firstBack)).toEqual([]);
+      expect(hits.some((tick) => tick > firstBack)).toBe(true);
+    }
+  });
+
+  it('lightning off mid-fight drops its bolts, and on again waits for a whole wave', () => {
+    const usual = run({ wardensStart: 'enrage' });
+    usual.step(80);
+    const expected = shown(usual.ticks);
+    const waveStarts = expected.shadows.map(([tick]) => tick).filter((tick) => (tick - 7) % 6 === 0);
+    for (let shift = 0; shift < 6; shift++) {
+      const { engine, ticks, step } = run({ wardensStart: 'enrage' });
+      step(25 + shift);
+      engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), wardensLightning: false });
+      step(12);
+      engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), wardensLightning: true });
+      step(80 - engine.currentTick);
+      const back = waveStarts.find((tick) => tick > 37 + shift)!;
+      const kept = (tick: number) => tick <= 25 + shift || tick >= back;
+      const { shadows, bolts } = shown(ticks);
+      expect(shadows).toEqual(expected.shadows.filter(([tick]) => kept(tick)));
+      expect(bolts).toEqual(expected.bolts.filter(([tick]) => tick <= 25 + shift || tick >= back + 3));
+    }
+  });
+
+  it.each([
+    { wardensStart: 'enrage', rows: 9, wardensInsanity: false },
+    { wardensStart: '4', rows: 4, wardensInsanity: false },
+    { wardensStart: '4', rows: 4, wardensInsanity: true },
+  ])('a floor that never falls keeps its $rows rows and its lightning, with no cue of a fall (Insanity $wardensInsanity)', ({
+    wardensStart,
+    rows,
+    wardensInsanity,
+  }) => {
+    const usual = run({ wardensStart, wardensInsanity });
+    usual.step(600);
+    // Opened after the other is done: the arena is one for all engines.
+    const { engine, ticks, step } = run({ wardensStart, wardensInsanity, wardensFallingFloor: false });
+    const opened = publicState(engine).fallenTiles;
+    const cues: unknown[] = [];
+    for (let tick = 0; tick < 600; tick++) {
+      step();
+      cues.push(...engine.getLastTickEvents().filter(({ type }) => type === WARDENS_AUDIO_EVENT));
+    }
+    expect(publicState(engine)).toMatchObject({ rowsStanding: rows, fallenTiles: opened, floorHeld: true });
+    expect(isWalkableTile(32, 36 + rows)).toBe(true);
+    const held = shown(ticks);
+    expect([held.tiles, held.flashes, cues]).toEqual([[], [], []]);
+    // The phantoms take no notice.
+    const falling = shown(usual.ticks);
+    expect([held.zebak, held.baba]).toEqual([falling.zebak, falling.baba]);
+    // It opens as the fight's own does, and from there on neither thickens nor strikes a fallen tile.
+    expect(held.shadows[0]).toEqual(falling.shadows[0]);
+    for (const [, tiles] of held.shadows) {
+      for (const tile of tiles) expect(isWalkableTile(...(tile.split(',').map(Number) as Coordinate)), tile).toBe(true);
+    }
+    const mean = (waves: typeof held.shadows) => waves.reduce((sum, [, tiles]) => sum + tiles.length, 0) / waves.length;
+    expect(Math.abs(mean(held.shadows.slice(-100)) - mean(held.shadows.slice(0, 100)))).toBeLessThan(0.75);
+  });
+
+  it('keeps the floor of the run through a change, until the next one', () => {
+    const { engine, step } = run({ wardensStart: 'enrage' });
+    step(12);
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), wardensFallingFloor: false });
+    step(18);
+    expect(publicState(engine).rowsStanding).toBe(7);
+    engine.reset();
+    step(30);
+    expect(publicState(engine).rowsStanding).toBe(9);
+  });
+
+  it('replays and takes over a recorded fight with switches changed at setup and during it, state for state', () => {
+    const changes: Record<number, Partial<MechanicsConfig>> = {
+      18: { wardensZebakAttacks: false },
+      25: { wardensLightning: false, wardensBabaAttacks: false },
+      // Only the next run would take this one up.
+      33: { wardensFallingFloor: true },
+      39: { wardensLightning: true },
+      46: { wardensZebakAttacks: true, wardensBabaAttacks: true },
+    };
+    const LAST = 70;
+    const { engine } = run({ wardensStart: 'enrage', wardensFallingFloor: false });
+    const recorder = new ReplayRecorder();
+    recorder.startRun(engine.getRunConfig());
+    recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), []);
+    for (let tick = 1; tick <= LAST; tick++) {
+      if (changes[tick]) engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), ...changes[tick] });
+      if (tick === 5) {
+        const action: EngineAction = { type: 'attackTarget', targetId: WARDEN_ACTOR_ID };
+        recorder.recordAction(action);
+        engine.applyAction(action);
+      }
+      const input = engine.getState().playerPosition;
+      engine.advanceTick(input);
+      recorder.recordFrame(engine.currentTick, input, engine.getState(), engine.getLastTickEvents());
+    }
+    expect(publicState(engine)).toMatchObject({ rowsStanding: 9, floorHeld: true });
+
+    const frames = recorder.getReconstructionFrames();
+    expect(frames).toHaveLength(LAST + 1);
+    // The opening, mid-fight, just after each kind of change, and the end.
+    for (const handoff of [0, 12, 18, 26, 34, 40, 47, LAST]) {
+      const rebuilt = reconstructReplayPrefix(recorder.getRunConfig()!, frames, handoff, null)!;
+      expect(diffResumableState(recorder.getFrame(handoff)!.state, rebuilt.getState()), `handoff ${handoff}`).toEqual(
+        [],
+      );
+      // Taken over there and played on as it was, it stays the same fight. Its setup is the run's own from
+      // there on (`keepRunStartSetup`), so it does not take up the change saved for the next one.
+      const { wardensFallingFloor } = rebuilt.getMechanicsConfig();
+      for (let tick = handoff + 1; tick <= LAST; tick++) {
+        const frame = frames[tick]!;
+        rebuilt.setMechanicsConfig(frame.state.mechanicsConfig);
+        for (const action of frame.actions) rebuilt.applyAction(action);
+        rebuilt.advanceTick(frame.input);
+        const recorded = recorder.getFrame(tick)!.state;
+        const expected = { ...recorded, mechanicsConfig: { ...recorded.mechanicsConfig, wardensFallingFloor } };
+        expect(diffResumableState(expected, rebuilt.getState()), `handoff ${handoff}, tick ${tick}`).toEqual([]);
+      }
     }
   });
 });

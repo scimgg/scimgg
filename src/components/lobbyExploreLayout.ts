@@ -29,22 +29,26 @@ export type GallerySection = ReturnType<typeof gallerySections>[number];
  * can take a phone from its group to a close-up. */
 export function galleryFrame(sections: readonly GallerySection[], at: number, width: number, height: number) {
   const section = sections.find((group) => at < group.first + group.members.length);
-  const columns = 3;
   const local = section ? Math.max(0, at - section.first) : 0;
   // The camera centers only the statues it knows. Mixing projected and fallback
   // positions could put another encounter's button directly over a real statue.
   const modeled = section?.modeled ?? 0;
   const start = local < modeled ? 0 : modeled;
   const end = local < modeled ? modeled : (section?.members.length ?? 0);
-  const offset = start + Math.floor((local - start) / columns) * columns;
+  // Keep all four Bosses in one view. Share any longer section evenly across views.
+  const count = end - start;
+  if (!count) return { section, first: 0, last: -1, cards: [], closeUpOnPick: false };
+  const views = Math.ceil(count / 4);
+  const view = Math.floor(((local - start) * views) / count);
+  const offset = start + Math.ceil((view * count) / views);
   const first = (section?.first ?? 0) + offset;
-  const cards = section?.members.slice(offset, Math.min(end, offset + columns)) ?? [];
+  const cards = section?.members.slice(offset, start + Math.ceil(((view + 1) * count) / views)) ?? [];
   const closeUpOnPick = cards.length > 1 && width < 570 && (width < height || width < 480);
   return { section, first, cards, last: first + cards.length - 1, closeUpOnPick };
 }
 
-/** Each station owns the space halfway to its neighbors. Clamp its caption within
- * that column so even an off-center camera or a very wide idle leaves a clear hit area. */
+/** Each figure owns the space halfway to its neighbors. The names may need more
+ * space than that, but they must never move the hit boundaries across a figure. */
 export function galleryLayout(
   width: number,
   height: number,
@@ -62,16 +66,12 @@ export function galleryLayout(
   const head = compact ? 56 : 78;
   const ceiling = height - foot;
   const controls = 2 * (row + gap) + (compact ? 0 : 6);
-  const gutter = width < 570 && anchors.length > 1 ? 4 : 8;
-  // Keep room for a whole name (or its longest word on a phone) even
-  // when the camera draws two of the projected positions close together.
-  const minimum = Math.min(width < 480 ? 78 : 120, Math.floor((width - gutter) / anchors.length) - gutter);
+  const gutter = width < 332 && anchors.length === 4 ? 3 : width < 570 && anchors.length > 1 ? 4 : 8;
   let edge = gutter;
   const columns = anchors.map(({ x }, i) => {
     const next = anchors[i + 1];
     const lo = edge;
-    const limit = width - gutter - (anchors.length - i - 1) * (minimum + gutter);
-    const hi = next ? Math.min(limit, Math.max(lo + minimum, Math.floor((next.x + x - gutter) / 2))) : limit;
+    const hi = next ? Math.floor((next.x + x - gutter) / 2) : width - gutter;
     edge = hi + gutter;
     const centered = 2 * Math.floor(Math.min(x - lo, hi - x));
     const slot = Math.max(0, Math.min(hi - lo, Math.max(294, centered), Math.max(380, Math.floor(height * 0.52))));
@@ -82,8 +82,14 @@ export function galleryLayout(
   const narrowest = Math.min(...columns.map((column) => column.width));
   const large = !compact && narrowest >= 260;
   const summary = !short && narrowest >= 224;
-  const chevron = narrowest >= 168;
+  // With just two statues both columns can be wide even when the feet are close together.
+  const chevron = narrowest >= 168 && (anchors.length !== 2 || anchors[1].x - anchors[0].x >= 140);
   const wrap = narrowest < 120;
+  // In a compressed row even the longest single word needs 76px. Give the
+  // wrapped names their own centered strip below the lowest figure.
+  const word = 76;
+  const spread = narrowest < word;
+  const baseline = spread ? Math.max(...anchors.map((anchor) => anchor.captionY ?? anchor.y)) : 0;
   const room = ceiling - (selectedIndex < 0 ? 0 : controls);
   const title = large ? 32 : wrap ? 40 : 24;
   const full = large ? 54 : 42;
@@ -92,13 +98,30 @@ export function galleryLayout(
     // Flex gives back this offset before wrapping the actual caption. A short
     // name needn't leave room for the longest possible one in the group.
     const captionX = Math.round(x - left - slot / 2);
-    const underFigure = Math.ceil(captionY) + (compact ? 5 : 12);
+    const captionLeft = spread
+      ? Math.floor((width + gutter - anchors.length * (word + gutter)) / 2) + i * (word + gutter)
+      : left;
+    const captionWidth = spread ? word : slot;
+    const underFigure = Math.ceil(Math.max(baseline, captionY)) + (compact ? 5 : 12);
     const showSummary = summary && underFigure + full <= room;
     const caption = showSummary ? full : title;
     const labelTop = Math.min(underFigure, room - caption);
     const top = Math.max(head, Math.round(y - height * 0.4));
     const modelHeight = Math.max(0, labelTop - top);
-    return { left, width: slot, top, large, caption, captionX, modelHeight, labelTop, showSummary, chevron };
+    return {
+      left,
+      width: slot,
+      top,
+      large,
+      caption,
+      captionX,
+      captionLeft,
+      captionWidth,
+      modelHeight,
+      labelTop,
+      showSummary,
+      chevron,
+    };
   });
   // Stay local when the controls fit, otherwise let them extend below the
   // other names. The figures and their buttons never move to make room.
@@ -112,7 +135,9 @@ export function galleryLayout(
   const bottom = shared
     ? Math.max(...stations.map((slot) => slot.labelTop + slot.caption))
     : selected.labelTop + selected.caption;
-  return { ...layout, panel: { left, top: bottom + gap, width: panelWidth, shared } };
+  // On a short touch screen leave the chooser two complete rows above its key, if the rail allows.
+  const chooserTop = mobile && tight ? Math.min(room + gap, head + 4 + 164) : 0;
+  return { ...layout, panel: { left, top: Math.max(bottom + gap, chooserTop), width: panelWidth, shared } };
 }
 
 /** Keep the chooser over its key, widening into the scene only where the

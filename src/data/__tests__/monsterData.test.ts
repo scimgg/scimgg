@@ -37,6 +37,7 @@ const WITHOUT_MONSTER_DATA: Readonly<Record<number, string>> = {
   10886: 'Greater zombie thrall',
   11708: 'Orb of Darkness encounter hazard',
   11765: "remains of Tumeken's Warden, untargetable",
+  11756: "Tumeken's Warden standing, drawn as his lobby statue and setup portrait, never fought",
   11767: 'phantom behind the Wardens, untargetable',
   11768: 'phantom behind the Wardens, enraged form, untargetable',
   11774: "Zebak's Phantom, an untargetable attacker with fixed hits",

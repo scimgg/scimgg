@@ -203,6 +203,8 @@ describe('applyLobbyBossTransforms', () => {
       'lobby-npc-9': { baseX: 18, baseZ: 44 },
       'lobby-npc-7': { baseX: -6, baseZ: 81 },
       'lobby-npc-3': { baseX: -22, baseZ: -40 },
+      'lobby-npc-10': { baseX: 5, baseZ: 41 },
+      'lobby-npc-11': { baseX: 16, baseZ: -25 },
     };
     expect(Object.keys(bases).sort()).toEqual(LOBBY_BOSS_NPCS.map((boss) => boss.actorId).sort());
     // Zuk, Duke, the Leviathan and Verzik are size 7, Graardor size 4, Vardorvis size 2, the rest (the Olm head NPC
@@ -230,7 +232,7 @@ describe('applyLobbyBossTransforms', () => {
       expect(world.x, boss.actorId).toBeCloseTo(footprintCenter(boss).x, 4);
       expect(world.y, boss.actorId).toBeCloseTo(footprintCenter(boss).y, 4);
       expect(Math.hypot(matrix[0], matrix[1]), boss.actorId).toBeCloseTo(statueScale(boss, sizeOf(boss.npcTypeId)), 7);
-      // Model +Z is behind the statue, which faces the lobby center.
+      // Model +Z is behind the statue, opposite the declared facing.
       const angle = (boss.facingAngle / 2048) * 2 * Math.PI;
       expect(matrix[8] / matrix[9], boss.actorId).toBeCloseTo(Math.tan(angle), 4);
     }
@@ -371,7 +373,7 @@ describe('reflecting the statues', () => {
       signature: 0,
     }));
     const originals = [...own.values()].flat();
-    expect(reflections).toHaveLength(20);
+    expect(reflections).toHaveLength(24);
     for (const [i, reflection] of reflections.entries()) {
       const original = originals[i];
       expect(reflection).toMatchObject({
@@ -409,7 +411,7 @@ describe('reflecting the statues', () => {
       opacity: opacities[id] ?? 1,
       signature: 0,
     }));
-    expect(reflections).toHaveLength(14);
+    expect(reflections).toHaveLength(18);
     for (const id of [ZUK, DUKE, ZULRAH]) expect(reflections.some(({ meshId }) => meshId.includes(id))).toBe(false);
     const strengths = new Map(reflections.map((reflection) => [reflection.meshId, params(reflection)[1]]));
     const yama = strengths.get(`npc-${PRIMARY_NPC_ACTOR_ID}-opaque`)!;
@@ -418,16 +420,16 @@ describe('reflecting the statues', () => {
 });
 
 describe('LobbyStatueLooks', () => {
-  const AWAKENED = ['duke', 'leviathan', 'vardorvis'];
+  const AWAKENED = ['leviathan', 'duke', 'vardorvis'];
   const WAVES = ['inferno', 'sol_heredit'];
-  const RAIDS = ['great_olm', 'verzik'];
-  const BOSSES = ['yama_p3', 'bandos', 'zulrah'];
+  const RAIDS = ['great_olm', 'wardens', 'verzik'];
+  const BOSSES = ['yama_p3', 'bandos', 'doom', 'zulrah'];
   /** The actor ids of each group. */
   const [AWAKENED_IDS, WAVES_IDS, RAIDS_IDS, BOSSES_IDS] = [
-    ['lobby-npc-4', 'lobby-npc-6', 'lobby-npc-5'],
+    ['lobby-npc-6', 'lobby-npc-4', 'lobby-npc-5'],
     [ZUK, 'lobby-npc-2'],
-    ['lobby-npc-8', 'lobby-npc-9'],
-    [YAMA, 'lobby-npc-7', ZULRAH],
+    ['lobby-npc-8', 'lobby-npc-10', 'lobby-npc-9'],
+    [YAMA, 'lobby-npc-7', 'lobby-npc-11', ZULRAH],
   ];
   /** The looks at rest on `kinds` from time 0 on. */
   const restingOn = (kinds: readonly string[]) => {
@@ -492,8 +494,8 @@ describe('LobbyStatueLooks', () => {
     for (const [from, to, between, ids] of [
       [AWAKENED, BOSSES, [...WAVES_IDS, ...RAIDS_IDS], BOSSES_IDS],
       [BOSSES, AWAKENED, [...WAVES_IDS, ...RAIDS_IDS], AWAKENED_IDS],
-      [AWAKENED, RAIDS, WAVES_IDS, RAIDS_IDS],
-      [['zulrah'], ['verzik'], [YAMA, 'lobby-npc-7'], ['lobby-npc-9']],
+      [AWAKENED, WAVES, RAIDS_IDS, WAVES_IDS],
+      [['zulrah'], ['verzik'], [...WAVES_IDS, YAMA, 'lobby-npc-7', 'lobby-npc-11'], ['lobby-npc-9']],
     ] as const) {
       const looks = restingOn(from);
       looks.show({ kinds: to }, 0);
@@ -1067,13 +1069,14 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
       expect(tallest, String(npcTypeId)).toBeGreaterThan(2);
       expect(tallest, String(npcTypeId)).toBeLessThan(4.3);
     }
-    // The Leviathan's, Graardor's and Verzik's display sizes set them about as tall as Zuk and Zulrah. The Great
-    // Olm's rock base fills its blocker first, so it stands shorter.
+    // Perspective makes the two tips loom largest. Match each opposing pair at its own depth.
     const tallestOf = (npcTypeId: number) => report.find((entry) => entry.npcTypeId === npcTypeId)?.tallest ?? 0;
-    for (const npcTypeId of [LEVIATHAN_NPC_ID, GRAARDOR_NPC_ID, VERZIK_PHASE_THREE_NPC_ID]) {
-      expect(Math.abs(tallestOf(npcTypeId) - tallestOf(ZUK_NPC_ID)), String(npcTypeId)).toBeLessThan(0.3);
-      expect(Math.abs(tallestOf(npcTypeId) - tallestOf(ZULRAH_RANGED_NPC_ID)), String(npcTypeId)).toBeLessThan(0.3);
-    }
+    for (const [a, b] of [
+      [LEVIATHAN_NPC_ID, ZULRAH_RANGED_NPC_ID],
+      [VARDORVIS_NPC_ID, GRAARDOR_NPC_ID],
+      [VERZIK_PHASE_THREE_NPC_ID, ZUK_NPC_ID],
+    ])
+      expect(Math.abs(tallestOf(a) - tallestOf(b)), `${a} and ${b}`).toBeLessThan(0.3);
   });
 
   it('declares each statue as wide across its facing as its idle reaches, which the gallery is spaced for', () => {
@@ -1120,7 +1123,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
   });
 
   /** The lobby's own camera on arrival, before the player turns it. */
-  function arrivalProjection(viewport: { width: number; height: number }) {
+  function arrivalProjection(viewport: { width: number; height: number; logicalHeight?: number }) {
     const camera = encounterDefaultCamera('lobby', {}, undefined, viewport);
     const [startX, startY] = new LobbyEncounter().getDefaultPlayerStart();
     return createProjection3D(
@@ -1130,13 +1133,18 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
   }
 
   it.each([
-    { width: 1440, height: 900, slack: 0 },
-    { width: 1280, height: 720, slack: 0 },
-    { width: 1024, height: 768, slack: 0 },
-    { width: 844, height: 390, slack: 0 },
-    // Fixed is at the game's widest lens already: Duke's flank may brush the edge as he breathes.
-    { width: 512, height: 334, slack: 2 },
-  ])('shows all ten statues whole and apart on arrival at $width x $height', ({ slack, ...viewport }) => {
+    { width: 1440, height: 900 },
+    { width: 1280, height: 720 },
+    { width: 1920, height: 1080 },
+    { width: 3440, height: 1440 },
+    { width: 1024, height: 768 },
+    { width: 1024, height: 1024 },
+    { width: 1024, height: 1025 },
+    { width: 1024, height: 1100 },
+    { width: 960, height: 334 },
+    { width: 844, height: 390 },
+    { width: 512, height: 334, logicalHeight: 334 },
+  ])('shows all twelve statues whole and apart on arrival at $width x $height', (viewport) => {
     const projection = arrivalProjection(viewport);
     const screenOutline = (pose: Pose, npcTypeId: number) =>
       convexHull(
@@ -1170,18 +1178,22 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
     const report = Object.fromEntries([...bounds].map(([id, box]) => [id, box.map(Math.round)]));
     const evidence = JSON.stringify({ report, closest });
     for (const [left, top, right, bottom] of bounds.values()) {
-      expect(left, evidence).toBeGreaterThan(-slack);
+      expect(left, evidence).toBeGreaterThan(0);
       expect(top, evidence).toBeGreaterThan(0);
-      expect(right, evidence).toBeLessThan(viewport.width + slack);
+      expect(right, evidence).toBeLessThan(viewport.width);
       expect(bottom, evidence).toBeLessThan(viewport.height);
     }
-    expect(closest.gap, evidence).toBeGreaterThan(0);
+    // Neither end should close in around the player, even with both serpents at full stretch.
+    const center = viewport.width / 2;
+    expect(center - bounds.get(LEVIATHAN_NPC_ID)![2], evidence).toBeGreaterThan(viewport.height * 0.35);
+    expect(bounds.get(ZULRAH_RANGED_NPC_ID)![0] - center, evidence).toBeGreaterThan(viewport.height * 0.35);
+    expect(closest.gap, evidence).toBeGreaterThan(0.005 * viewport.height);
   });
 
   it.each([
     { width: 1440, height: 900, step: 9 },
     // Fixed stands some statues within the 5 px each clickbox reaches past its model, over their neighbor's edge.
-    { width: 512, height: 334, step: 3 },
+    { width: 512, height: 334, logicalHeight: 334, step: 3 },
   ])(
     'opens the statue drawn under the cursor at $width x $height',
     ({ step, ...viewport }) => {

@@ -8,8 +8,8 @@ import { createCollisionMap, findContiguousRegion, getBoundsFromRegion } from '.
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import { LOBBY_BOSS_NPCS, LOBBY_CENTER, LOBBY_FLOOR_RADIUS, LOBBY_STATUE_SIZE } from './metadata';
 
-/** Where the player arrives, and so where the walkable floor is measured from. */
-const LOBBY_ARRIVAL_TILE: Readonly<Coordinate> = [31, 25];
+/** Level with the two tips, looking straight up the aisle. Also the origin of the walkable region. */
+export const LOBBY_ARRIVAL_TILE: Readonly<Coordinate> = [31, 22];
 
 export class LobbyEncounter implements Encounter {
   public readonly kind = 'lobby';

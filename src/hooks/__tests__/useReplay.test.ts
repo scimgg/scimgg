@@ -1954,6 +1954,48 @@ describe('useReplay core playback', () => {
       expect(result.current.replayMode).toBe(true);
     });
 
+    it('plays back a Warden recording from before his practice switches, and refuses to take it over', async () => {
+      const { result, engine, engineRef, onTakeOver } = recordRealRun({
+        ticks: 12,
+        encounter: { kind: 'wardens' },
+        recordedMechanics: { infiniteHealth: true, wardensStart: 'enrage' },
+      });
+      const data = result.current.exportReplayData();
+      const switches = ['wardensZebakAttacks', 'wardensBabaAttacks', 'wardensLightning', 'wardensFallingFloor'];
+      const withoutSwitches = <T extends Partial<MechanicsConfig>>(config: T) =>
+        Object.fromEntries(Object.entries(config).filter(([key]) => !switches.includes(key))) as T;
+      const { bootstrap } = data.runConfig!;
+      expect(bootstrap?.encounterVersion).toBe(2);
+      act(() =>
+        result.current.loadExternalReplay({
+          ...data,
+          runConfig: {
+            ...data.runConfig!,
+            bootstrap: {
+              ...bootstrap!,
+              encounterVersion: 1,
+              mechanicsConfig: withoutSwitches(bootstrap!.mechanicsConfig),
+            },
+          },
+          frames: data.frames.map((frame) => ({
+            ...frame,
+            state: { ...frame.state, mechanicsConfig: withoutSwitches(frame.state.mechanicsConfig) },
+          })),
+        }),
+      );
+      act(() => result.current.controlProps.onSeek(8));
+      expect(result.current.replayMode).toBe(true);
+      expect(result.current.displayState).toMatchObject({ currentTick: 8, encounter: { kind: 'wardens' } });
+
+      await act(async () => await result.current.controlProps.onTakeOver());
+
+      expect(onTakeOver).not.toHaveBeenCalled();
+      expect(engineRef.current).toBe(engine);
+      expect(result.current.replayMode).toBe(true);
+      act(() => result.current.controlProps.onSeek(10));
+      expect(result.current.displayState.currentTick).toBe(10);
+    });
+
     it('stays in replay when reconstruction throws unexpectedly', async () => {
       const { result, onTakeOver } = recordRealRun({ ticks: 1 });
       const error = new Error('Unexpected reconstruction failure');

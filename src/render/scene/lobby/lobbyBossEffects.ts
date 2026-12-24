@@ -29,8 +29,11 @@ const PALETTES: Readonly<Record<string, StatuePalette>> = {
   sol_heredit: [0x43291c, 0xc47916, 0xf4ad30, 0xffcf65, 0xffda80, 0xfac263],
   great_olm: [0x122939, 0x098798, 0x1ac6bb, 0x62e6ce, 0x82e9d4, 0x6ab9a9],
   verzik: [0x241743, 0x732bc0, 0xa04ee3, 0xc48afa, 0xbf8bef, 0xad77df],
+  // The sand gold of his headdress, paler than Sol's.
+  wardens: [0x352714, 0x9a7431, 0xcda55c, 0xecd296, 0xead7a8, 0xc9b079],
   bandos: [0x1a281e, 0x587e31, 0x89ae55, 0xb1d181, 0xb7c592, 0x9aac80],
   zulrah: [0x273117, 0x77960e, 0xafca25, 0xcfdf57, 0xd5df66, 0xb6c14e],
+  doom: [0x3d0d18, 0xa80f1f, 0xdb2a24, 0xf9642f, 0xf47a52, 0xc9543d],
 };
 
 export function statuePalette(actorId: string): StatuePalette {
@@ -108,7 +111,7 @@ type Band = readonly [height: number, weight: number, stop: number];
 interface LightLayer {
   scale: number;
   power: number;
-  /** Against the pool on the glass, the brightest part. Ten lights share the view, so none may glare. */
+  /** Against the pool on the glass, the brightest part. Twelve lights share the view, so none may glare. */
   strength: number;
   bands: readonly Band[];
 }

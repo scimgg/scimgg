@@ -47,13 +47,15 @@ export function lightningTiles(input: {
   readonly insanity: boolean;
   readonly fallen: FallenTiles;
   readonly used: ReadonlySet<string>;
+  /** The row cycle to strike by instead of the clock's, on a floor that never falls. */
+  readonly heldCycle?: number;
 }): Coordinate[] {
   const { seed, clock, insanity, fallen } = input;
   const due = lightningBeat(clock);
   if (due === null) return [];
   const random = mulberry32(fmix32(fmix32(seed ^ LIGHTNING_SALT) ^ clock));
   // 0, 1/2, 2/3, 3/4 and so on: none by chance in the first cycle, so then the streak strikes every fourth.
-  const cycle = rowCycle(clock - due.beat, insanity);
+  const cycle = input.heldCycle ?? rowCycle(clock - due.beat, insanity);
   const chance = cycle / (cycle + 1);
   const used = new Set(input.used);
   const tiles: Coordinate[] = [];

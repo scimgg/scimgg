@@ -16,8 +16,7 @@ fight.
 A run opens on delve 8's first tick with the chosen loadout at full Hitpoints, prayer and special energy,
 no rocks and no Demonic Charge, on the acid the Starting acid setup lays (policy 23: delve 8's by default).
 In the game a player reaches delve 8 with what delves 1 to 7 left: Demonic Charge stacks, spent supplies and
-unregenerated special energy, and the acid of delves 6 and 7. The encounter's description and the infobox
-say which kind of start this is. A new attempt is the ordinary Restart fight,
+unregenerated special energy, and the acid of delves 6 and 7. A new attempt is the ordinary Restart fight,
 which opens the same kind of start again, its acid drawn afresh; leaving the encounter and coming back does
 the same. A kill ends
 the run with the victory screen, and the chat line gives the delve's duration only (the game's total

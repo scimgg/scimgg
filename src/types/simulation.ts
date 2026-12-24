@@ -88,6 +88,12 @@ export interface MechanicsConfig {
   wardensRaidLevel?: string;
   wardensInsanity?: boolean;
   wardensDehydration?: boolean;
+  /** Tumeken's Warden: each phantom's attacks and the lightning. Off drops what is under way. */
+  wardensZebakAttacks?: boolean;
+  wardensBabaAttacks?: boolean;
+  wardensLightning?: boolean;
+  /** Tumeken's Warden: whether rows fall. Off, the run keeps those it opens with. Read as the run opens. */
+  wardensFallingFloor?: boolean;
   /** Doom of Mokhaiotl: his attacks. Off, he stands idle. */
   doomAttacks?: boolean;
   /** Doom of Mokhaiotl: demonic larvae. Off, none drop. */
@@ -156,6 +162,10 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'bandosSergeants',
   'wardensInsanity',
   'wardensDehydration',
+  'wardensZebakAttacks',
+  'wardensBabaAttacks',
+  'wardensLightning',
+  'wardensFallingFloor',
   'doomAttacks',
   'doomLarvae',
   'doomShieldTrueTile',

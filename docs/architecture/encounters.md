@@ -150,6 +150,9 @@ name, not the combat options of the NPC that supplies the model.
 [`LOBBY_BOSS_NPCS`](../../src/encounters/lobby/metadata.ts) gives each statue its actor
 ID, footprint and facing. The [walkable floor](../../src/encounters/lobby/LobbyEncounter.ts),
 rendered NPCs and picking all use those same positions. A selection never moves a blocker.
+The player arrives level with the tips of the horseshoe, eleven tiles from the
+Leviathan and Zulrah. Six statues stand on each side of the open aisle north.
+From west to east the groups are Awakened, Raids, Waves and Bosses.
 Where two statues' click margins overlap, a face under the pointer wins over a margin
 alone. This preference is specific to the gallery and doesn't change combat targeting.
 
@@ -162,10 +165,10 @@ visible when looking south from the edge.
 live lobby, not another encounter. App routes encounter selection there in the playable
 lobby and uses the [dialog](./modal-family.md#encounter-selection) elsewhere. Grid hides
 the game controls and gives Explore the full frame, including in Fixed.
-The [gallery](../../src/components/lobbyExploreLayout.ts) keeps the same groups at every
-size. A swipe or wheel step from Awakened goes to Waves on a phone just as it does on
+The [gallery](../../src/components/lobbyExploreLayout.ts) keeps the same order at every
+size. A swipe or wheel step from Awakened goes to Raids on a phone just as it does on
 desktop. The section name opens the group; a mark beneath it picks a particular boss.
-A section with more than three encounters can span several views. Encounters
+All four Bosses share one view, with wrapped names on phones. Encounters
 without statues get their own views so their labels never point at the wrong figure.
 
 The [camera](../../src/render/scene/lobby/lobbyExploreCamera.ts) fits the figures' idle poses, not just
@@ -215,6 +218,8 @@ The gallery exposes the backs of models that normally sit against a wall.
 The [lobby's Duke loader](../../src/render/scene/lobby/lobbyDukeModel.ts) removes the ice
 alcove and closes the exposed rim with a rounded back that follows the idle animation.
 Picking uses that same geometry. The fight still loads the original model.
+Tumeken's Warden stands, here and in his setup portrait, as the whole figure of the raid's
+second phase (NPC 11756). The fight's own NPC (11762) is a legless torso.
 
 The 3D lobby treats camera travel, statue idles and ambient effects as game animation. They play even
 when the device requests reduced motion. This does not change how menus or panels animate.

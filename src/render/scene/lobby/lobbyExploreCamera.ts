@@ -46,6 +46,8 @@ type FigurePoint = readonly [aside: number, ahead: number, up: number];
 interface Statue {
   readonly x: number;
   readonly y: number;
+  /** Orbit yaw looking straight at the front of the statue. */
+  readonly heading: number;
   /** The outermost points of the figure, in world tiles. */
   readonly outline: readonly Vec3[];
 }
@@ -59,14 +61,13 @@ interface FigureBox {
 }
 
 const DEG_TO_RAD = Math.PI / 180;
-/** The downward angle of every Explore view; the heading is what follows the arc. */
 const EXPLORE_PITCH = -15;
+/** A shallower view across four stations brings the tip closer to the back row on screen. */
+const WIDE_GROUP_PITCH = -9;
 /** The lens of every Explore view, except a group's in a narrow scene (`exploreZoom`). */
 const EXPLORE_ZOOM = 448;
 /** The longest focal length a group is seen through, of the scene's width. */
 const GROUP_FOCAL = 1.2;
-/** How far a group's heading turns from the way its statues face toward square to their row, which evens their sizes. */
-const SQUARE_SHARE = 0.35;
 /** Kept clear at either side of the scene, as a fraction of its width. */
 const SIDE_MARGIN = 0.03;
 /** The tallest a figure is shown, as a fraction of the scene's height. */
@@ -87,16 +88,18 @@ const FRAMED_WITHIN = 0.035;
  */
 // biome-ignore format: one line per figure
 const FIGURE_OUTLINES: Readonly<Record<string, readonly FigurePoint[]>> = {
-  duke: [[-0.16, -0.84, 2.36], [1.54, 1.31, 0.01], [-1.93, 1.17, 0.03], [2.25, -0.47, 0.31], [-2.35, -1.15, 0.18], [1.95, -1.49, 0.02], [-2.39, -0.51, 0.17], [-2.12, 0.88, 0.16], [-0.25, 1.73, 0.08], [1.67, 1.13, 0.01]],
-  leviathan: [[0.07, 1.02, 0.12], [0.2, -0.15, 3.89], [1.06, 0.37, 2.97], [-0.85, 0.24, 2.96], [-0.17, 2.6, 3.11], [0.32, 2.64, 3], [-0.43, -1.11, 2.15], [0.59, -1.08, 2.15], [0.07, 1.64, 3.76], [-0.34, 0.8, 0.12], [0.47, 0.79, 0.12]],
-  vardorvis: [[-1.13, 1.05, 0.05], [-0.91, 0.53, 3.86], [0.96, 0.84, 0.05], [-1.39, -1.4, 3.02], [-1.31, 0.84, 3.39], [0.96, 0.84, 3.39], [0.96, -0.95, 3.39], [-1.09, -1.85, 3.76], [0.96, -0.95, 0.05], [0.78, 1.05, 0.05], [-1.38, 0.53, 0.05], [0.55, 0.53, 3.86], [0.55, -0.65, 3.86], [-1.31, 0.84, 0.05], [-1.38, -0.65, 0.05], [1.02, -0.65, 3.39], [-1.38, 0.53, 3.39]],
+  duke: [[-2.07, 0.86, 0.03], [1.52, 1.28, 0.01], [2.22, -0.46, 0.13], [-0.08, -0.84, 2.35], [1.7, -0.86, 1.33], [-2.33, -1.14, 0.18], [-1.9, 1.16, 0.03], [-2.36, -0.7, 0.05], [0.47, -0.87, 2.21], [-0.7, -1.14, 2.12], [2.09, -1.15, 0.02], [2.2, -0.38, 0.38], [-2.13, -0.87, 0.92], [1.66, 1.08, 0.01], [-2.35, -0.57, 0.46], [-1.71, -1.49, 1.1], [-1.19, -0.69, 1.92], [-0.25, 1.7, 0.08], [2.01, -1.15, 0.48], [-2.12, -0.48, 0.96], [-0.48, 0.21, 2.38], [-1.85, -1.16, 1.18], [-2.09, 0.86, 0.16], [-0.65, -1.48, 1.96], [-2.39, -0.75, 0.23], [1.3, -1.49, 1.3], [0.43, -1.48, 1.88], [1.5, -1.49, 1.07], [0.76, -0.22, 2.03], [-1.02, 0.84, 1.85], [2.12, -0.12, 0.08], [2.23, -0.48, 0.31], [1.85, -1.49, 0.44], [-2.05, -1.49, 0.51], [-0.08, -1.5, 1.97], [-2.36, -0.82, 0.42], [-2.29, -1.14, 0.07], [2.07, -0.37, 0.64], [1.67, 1.1, 0.09]],
+  leviathan: [[0.12, -0.19, 2.71], [0.45, 0.27, 0.08], [-0.34, 0.28, 0.08], [0.05, 0.72, 0.08], [0.74, 0.24, 2.1], [-0.6, 0.24, 2.08], [-0.03, -0.18, 2.66], [-0.23, 0.56, 0.08], [0.33, 0.56, 0.08], [0.46, -0.6, 1.93], [-0.35, -0.59, 1.95], [-0.19, 1.68, 2.17], [0.67, 0.32, 2.26], [-0.52, 0.2, 2.26], [0.23, 1.84, 2.1], [0.23, 0.94, 2.62], [0, 1.14, 2.62], [-0.28, -0.67, 0.96], [-0.3, -0.78, 1.5], [0.41, -0.68, 1.16]],
+  vardorvis: [[-0.99, -1.7, 3.44], [0.88, 0.77, 0.04], [-1.2, 0.77, 0.04], [0.85, -0.84, 3.3], [0.94, -0.6, 0.04], [-1.26, -0.6, 0.04], [0.68, -0.84, 3.44], [-1.17, 0.72, 3.3], [0.85, 0.72, 3.3], [-1.04, 0.96, 0.04], [0.71, 0.96, 0.04], [-1.28, -1.28, 2.76], [0.88, -0.87, 0.04], [-1.2, -0.6, 3.32], [0.71, 0.48, 3.47], [-1.04, 0.48, 3.47], [-1.26, 0.48, 0.04], [0.94, 0.48, 0.04], [0.88, 0.48, 3.32], [-1.2, -0.87, 0.04], [0.51, 1.03, 0.04], [0.51, -0.6, 3.53], [-1.2, 0.48, 3.32], [0.71, -0.6, 3.47], [0.68, -1.03, 3.3]],
   inferno: [[0.01, -0.07, 4.02], [-2.25, 0.09, 1.71], [0.76, 0.69, 0], [2.02, 1.16, 1.74], [-0.01, 3.07, 1.07], [1.72, -0.02, 2.12], [-0.75, 0.35, 0], [-0.12, 0.64, 4], [-1.76, 1.03, 1.15], [1.83, 1.49, 1.45], [-1.97, -0.44, 1.66], [-2.15, 0.42, 1.5], [-1.34, 0.9, 0.44]],
   sol_heredit: [[-0.03, 0.55, 3.9], [0.81, 0.98, 0], [-1.03, 1.72, 0.88], [-0.87, 0.98, 0], [0.81, -0.82, 3.3], [0.81, 0.98, 3.3], [-0.48, -2, 2.19], [0.81, -0.82, 0], [-0.87, -0.82, 3.3], [-0.87, -0.82, 0], [-1, 1.77, 0.94], [-1.05, 1.67, 0.81]],
   great_olm: [[1.83, 1.33, 0], [-0.08, -0.64, 3.31], [-1.37, 1.79, 0.19], [-1.83, 0.51, 0], [1.34, -1.52, 0], [-1.42, -1.64, 0], [1.39, 1.64, 0], [0.56, -0.41, 3.31], [-1.48, 1.61, 0.42], [-1.42, 1.1, 0]],
   verzik: [[-0.09, 0.83, 3.9], [-1.22, 2.3, -0.01], [1.33, 2.26, -0.01], [2.7, -0.51, 1.12], [-2.59, -0.51, 1.12], [0.07, -1.69, 3.86], [2.5, 1.32, 1.18], [-1.48, 2.59, 1.21], [-2.57, 0.48, 1.37], [1.58, 2.58, 1.21], [-1.83, -2.08, 0.33], [1.91, -2.09, 0.75]],
-  yama_p3: [[-2.66, 0.14, 2.86], [1.27, 0.13, 4.04], [0, 1.43, 0], [2.61, -0.07, 3.04], [2.26, 1.26, 2.23], [-1.41, 0.29, 3.98], [-0.57, 1.27, 0], [0.56, 1.27, 0], [-1.92, 1.06, 1.36], [2.5, -0.35, 2.34], [-2.49, -0.24, 2.21], [0.97, 0.86, 0]],
-  bandos: [[0.01, 0.45, 4.01], [-1.83, -0.04, 1.42], [0.01, 1.32, 0], [1.76, -0.05, 3.09], [1.54, 0.56, 3.15], [-1.21, 0.77, 0], [1.24, 0.77, 0], [-1.61, -0.51, 1.7], [1.55, -0.52, 3.42], [-1.65, 0.29, 1.53], [-1.38, 0.64, 1.35], [-0.7, 1.11, 0], [0.73, 1.11, 0]],
-  zulrah: [[0, 1.23, 0.19], [0, -0.41, 4.06], [1.71, 1.86, 3.69], [-1.73, 1.87, 3.69], [-1.82, 1.36, 2.89], [1.81, 1.41, 2.92], [0, -1.34, 3.57], [0, -0.24, -0.01], [0.19, -1.23, 1.55], [-0.19, -1.23, 1.55], [-0.25, 1.18, 0.23], [0.25, 1.18, 0.23]],
+  wardens: [[-0.02, -0.17, 4.17], [0.46, 0.81, 0.29], [-0.07, -0.08, 0], [-1, 0.06, 1.12], [-0.6, -0.65, 0.26], [0.19, 0.95, 0.28], [-0.74, -0.45, 3.42], [0.51, 2.32, 3.3], [-0.44, -1.3, 3.35], [0.78, 0.58, 2.69], [-0.56, 0.3, 3.76], [0.46, 0.4, 0.31], [0.22, -0.68, 3.28], [-0.85, -0.78, 2.36], [0.07, 0.88, 0.29], [-0.99, 0.18, 1.22], [0.07, -0.22, 4.05], [-0.65, 0.25, 3.58], [0.64, 0.19, 2.98], [-0.78, -0.79, 2.91]],
+  yama_p3: [[2.55, -0.05, 2.97], [-2.59, 0.14, 2.78], [-1.4, 0.21, 3.86], [1.21, 0.06, 3.92], [0.94, 0.84, 0], [-0.95, 0.84, 0], [2.26, 1.09, 1.76], [0, 1.39, 0], [-2.16, 0.2, 3.37], [2.06, 0.07, 3.52], [-1.97, 0.86, 1.18], [2.49, -0.26, 2.19], [-2.45, -0.15, 2], [1.1, 0.29, 0], [-1.1, 0.29, 0], [-0.55, 1.24, 0], [0.54, 1.24, 0], [-0.83, -1.53, 0.23], [0.67, -1.41, 0.11]],
+  bandos: [[1.05, 0.65, 0], [-1.02, 0.65, 0], [1.25, 0.04, 3.19], [-0.39, 0.15, 3.24], [-1.54, -0.03, 1.19], [1.48, -0.04, 2.61], [0.01, -0.02, 3.33], [0.01, 1.11, 0], [1.31, -0.44, 2.88], [-1.18, -0.51, 1.96], [1.05, -0.15, 0], [-1.02, -0.15, 0], [1.4, 0.02, 1.03], [-1.28, -0.13, 1.91], [-1.53, 0.08, 1.24], [-0.8, -0.35, 2.6], [1.3, 0.48, 2.66], [-1.54, -0.1, 1.18], [-0.59, 0.94, 0], [0.61, 0.94, 0], [0.66, -0.16, 3.21]],
+  zulrah: [[0, -0.65, 2.77], [-1.22, 1.31, 2.59], [1.21, 1.31, 2.59], [0.18, 0.83, 0.15], [-0.18, 0.83, 0.15], [-1.3, 0.98, 2.02], [1.28, 0.99, 2.05], [0.19, -0.17, 0.02], [-0.19, -0.17, 0.02], [0, -0.29, 2.85], [0, -0.95, 2.51], [0, 0.86, 0.12], [0, -0.17, -0.02], [0.18, -0.64, 0.36], [-0.18, -0.64, 0.36]],
+  doom: [[2.4, 0.43, 2.5], [-2.4, 0.43, 2.49], [1.59, 0.6, 0.07], [-1.58, 0.6, 0.06], [0, -1.4, 2.77], [-2.38, -0.3, 2.18], [2.38, -0.3, 2.18], [-1.81, -1.08, 0.08], [1.81, -1.08, 0.08], [0.48, 1.21, 0.08], [-1.81, -0.12, 0.08], [1.81, -0.12, 0.08], [-0.48, 1.21, 0.08], [-2.35, 0.38, 2.53], [0.94, 0.71, 0], [-0.94, 0.71, 0], [-0.02, -1.58, 2.67]],
 };
 
 /** A figure not measured above: as wide as its statue is declared, and about as tall as the tallest. */
@@ -109,21 +112,21 @@ function plainOutline(width: number): readonly FigurePoint[] {
 }
 
 const STATUES_BY_KIND: ReadonlyMap<string, { readonly order: number; readonly statue: Statue }> = new Map(
-  LOBBY_BOSS_NPCS.flatMap(({ actorId, position, drawnWidth }, order) => {
+  LOBBY_BOSS_NPCS.flatMap(({ actorId, position, facingAngle, drawnWidth }, order) => {
     const card = LOBBY_NPC_ENCOUNTERS[actorId];
     if (!card) return [];
     const kind = baseEncounterKind(card.encounterKind);
     const x = position[0] + LOBBY_STATUE_SIZE / 2;
     const y = position[1] + LOBBY_STATUE_SIZE / 2;
-    // Every statue faces the lobby center.
-    const range = Math.hypot(LOBBY_CENTER.x - x, LOBBY_CENTER.y - y);
-    const [east, north] = [(LOBBY_CENTER.x - x) / range, (LOBBY_CENTER.y - y) / range];
+    const angle = (facingAngle * Math.PI) / 1024;
+    const [east, north] = [-Math.sin(angle), -Math.cos(angle)];
+    const heading = Math.atan2(east, -north) / DEG_TO_RAD;
     const outline = (FIGURE_OUTLINES[kind] ?? plainOutline(drawnWidth)).map(([aside, ahead, up]) => ({
       x: x + east * ahead - north * aside,
       y: y + north * ahead + east * aside,
       z: up,
     }));
-    return [[kind, { order, statue: { x, y, outline } }] as const];
+    return [[kind, { order, statue: { x, y, heading, outline } }] as const];
   }),
 );
 
@@ -160,7 +163,7 @@ function viewAxes(yaw: number, pitch: number) {
 function placesAcross(count: number, width: number, height: number): number[] {
   if (count === 1) return [0.5];
   const narrow = Math.max(0, Math.min(1, (1.6 - width / height) / 0.35));
-  const edge = count === 2 ? 0.32 - 0.1 * narrow : 0.21 - 0.06 * narrow;
+  const edge = count === 4 ? 0.135 : count === 2 ? 0.32 - 0.1 * narrow : 0.21 - 0.1 * narrow;
   return Array.from({ length: count }, (_, index) => edge + ((1 - 2 * edge) * index) / (count - 1));
 }
 
@@ -169,9 +172,6 @@ function feetRow(view: LobbyExploreView, width: number, height: number): number 
   if (view.compact && (width >= height || view.kinds.length < 2)) return 0.4;
   return width < height ? 0.46 : 0.5;
 }
-
-/** Which way a heading looks: the bearing of `(east, north)` as an orbit yaw, 0 north and 90 west. */
-const headingTo = (east: number, north: number) => Math.atan2(-east, north) / DEG_TO_RAD;
 
 /**
  * The rows figures may fill, in pixels: below the header, and above the caption, start buttons and section bar of a
@@ -186,15 +186,15 @@ function figureRows(height: number): { top: number; bottom: number } {
 const focalLength = (height: number, zoom: number) => (height * zoomToLensStrength(zoom)) / OSRS_VIEWPORT_MAGIC;
 
 /**
- * The lens that shows `count` statues. It is set by the scene's height, so in a narrow scene it would send the camera
- * out past the arena's edge to get a whole group in: there it widens with the scene's width instead, and the camera
- * stays on the floor, where every statue faces it.
+ * A height-based lens alone would push the camera outside the arena on a narrow screen.
+ * Widen it with the available width instead; the four-figure group always uses that wider framing.
  */
 function exploreZoom(count: number, width: number, height: number): number {
   if (count === 1) return EXPLORE_ZOOM;
   // The lens doubles every 256 zoom units from 128 at zoom 0 (zoomToLensStrength).
-  const widest = 256 * (Math.log2((GROUP_FOCAL * width * OSRS_VIEWPORT_MAGIC) / height) - 7);
-  return Math.min(EXPLORE_ZOOM, Math.round(widest));
+  const focal = count === 4 ? 0.94 * width : GROUP_FOCAL * width;
+  const widest = 256 * (Math.log2((focal * OSRS_VIEWPORT_MAGIC) / height) - 7);
+  return count === 4 ? Math.round(widest) : Math.min(EXPLORE_ZOOM, Math.round(widest));
 }
 
 /** The box of a figure seen from `eye`, or null when part of it is not in front of the camera. */
@@ -220,8 +220,8 @@ function boxOf(
 }
 
 /**
- * The settled pose for `view` in a scene of this size. The camera stands about the middle of the lobby, which every
- * statue faces, and turns to the framed ones, so each shows its front. It comes as near as their places across the
+ * The settled pose for `view` in a scene of this size. The camera turns to the faces of the framed statues,
+ * looking squarely at a single figure in close-up. It comes as near as their places across the
  * scene ask for, or as far back as it takes for every figure to fit its rows, the sides and its greatest height.
  *
  * With the heading, pitch and lens set, "this point projects to this column (or row)" is a plane the eye lies on:
@@ -240,21 +240,18 @@ export function lobbyExplorePose(view: LobbyExploreView, width: number, height: 
   const empty = found.length === 0;
   // West to east whatever order the kinds came in: the reverse would put the camera behind the statues.
   const statues: readonly Statue[] = empty
-    ? [{ ...LOBBY_CENTER, outline: [] }]
+    ? [{ ...LOBBY_CENTER, heading: 180, outline: [] }]
     : [...found].sort((a, b) => a.order - b.order).map(({ statue }) => statue);
   const [from, to] = empty ? [0.5, 0.5] : [found[0].place, found[found.length - 1].place];
   const first = { ...statues[0], z: 0 };
   const last = { ...statues[statues.length - 1], z: 0 };
 
-  let yaw = 180;
-  if (!empty) {
-    const facing =
-      statues.reduce((sum, { x, y }) => sum + headingTo(x - LOBBY_CENTER.x, y - LOBBY_CENTER.y), 0) / statues.length;
-    // Square to the row is a quarter turn from the row itself.
-    const square = statues.length === 1 ? facing : headingTo(first.y - last.y, last.x - first.x);
-    yaw = facing + (square - facing) * SQUARE_SHARE;
-  }
-  const axes = viewAxes(yaw, EXPLORE_PITCH);
+  const facing = statues.reduce((sum, { heading }) => sum + heading, 0) / statues.length;
+  // For a pair, turn a little toward square to the row so the nearer figure doesn't dwarf its neighbor.
+  const square = Math.atan2(last.y - first.y, last.x - first.x) / DEG_TO_RAD;
+  const yaw = statues.length === 2 ? facing + (square - facing) * 0.14 : facing;
+  const pitch = statues.length === 4 ? WIDE_GROUP_PITCH : EXPLORE_PITCH;
+  const axes = viewAxes(yaw, pitch);
   const { right, up, forward } = axes;
   const zoom = exploreZoom(view.kinds.length, w, h);
   const focal = focalLength(h, zoom);
@@ -285,6 +282,8 @@ export function lobbyExplorePose(view: LobbyExploreView, width: number, height: 
   };
 
   const rows = figureRows(h);
+  // Narrow or very short landscapes keep the group on selection but need two-line names above its actions.
+  if (w >= 480 && (w < 570 || h < 390) && w >= h && statues.length >= 3) rows.bottom -= 16;
   const tallest = (statues.length === 1 ? TALLEST_ALONE : TALLEST_FIGURE) * h;
   const margin = SIDE_MARGIN * w;
   /** The eye at `scale`, with the feet moved off their usual places where the figures would leave their rows or sides. */
@@ -328,7 +327,7 @@ export function lobbyExplorePose(view: LobbyExploreView, width: number, height: 
     }
     stand = standAt(far);
   }
-  return { eye: stand.eye, yaw, pitch: EXPLORE_PITCH, zoom };
+  return { eye: stand.eye, yaw, pitch, zoom };
 }
 
 /** A projection of its own for Explore, able to hold any lens the player's camera can open from. */

@@ -116,7 +116,7 @@ it('keeps the same mist and lighting when a still render stops the current', () 
 });
 
 it.each([
-  3, 5, 8, 9, 10,
+  3, 5, 8, 9, 10, 12,
 ])('scales the drafts to %i shafts with a fixed budget and an even share each', (statueCount) => {
   const baseZ = 2.5;
   // The gallery itself, or a row of equal lights.

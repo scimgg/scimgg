@@ -263,7 +263,7 @@ describe('the scene’s ghost slot', () => {
   it('draws its click cross and footprints as world marks, in 3D and 2D', async () => {
     const { scene } = await loadedScene();
     const input = ghostInput({
-      frames: [ghostFrame(10, { clicks: [{ tile: [22, 23] }] })],
+      frames: [ghostFrame(10, { clicks: [{ tile: [31, 24] }] })],
       footprints: [
         [21, 20],
         [22, 20],
@@ -271,7 +271,7 @@ describe('the scene’s ghost slot', () => {
     });
     const three = scene.build(context({ ghost: input, interpolatedTick: 10.1 }), projection, viewport);
     const ids = ghostCommands(three).map((command) => (command as NpcMesh3DCommand).meshId);
-    expect(ids).toContainEqual(expect.stringMatching(/^ghost-click-22-23-0-/));
+    expect(ids).toContainEqual(expect.stringMatching(/^ghost-click-31-24-0-/));
     expect(ids).toContainEqual(expect.stringMatching(/^ghost-footprints-21,20;22,20-/));
     const gone = scene.build(context({ ghost: input, interpolatedTick: 10.9 }), projection, viewport);
     expect(ghostCommands(gone).some((c) => (c as NpcMesh3DCommand).meshId.startsWith('ghost-click-'))).toBe(false);
@@ -281,12 +281,12 @@ describe('the scene’s ghost slot', () => {
       projection,
       viewport,
     );
-    // The cross: four arms, each a dark edge under the ghost-colored stroke, around tile (22, 23).
+    // The cross: four arms, each a dark edge under the ghost-colored stroke, around tile (31, 24).
     const arms = twoD.commands.filter(
       (command) =>
         command.kind === 'poly2d' &&
         command.closePath === false &&
-        command.points.every((p) => Math.abs(p.x - 225) <= 5.5 && Math.abs(p.y - 235) <= 5.5),
+        command.points.every((p) => Math.abs(p.x - 315) <= 5.5 && Math.abs(p.y - 245) <= 5.5),
     );
     expect(arms).toHaveLength(8);
     expect(new Set(arms.map((arm) => (arm.kind === 'poly2d' ? arm.stroke?.widthPx : 0)))).toEqual(new Set([5, 3]));
@@ -300,7 +300,7 @@ describe('the scene’s ghost slot', () => {
 
   it('draws no click cross for a body shown for reference, in 3D and 2D', async () => {
     const { scene } = await loadedScene();
-    const input = ghostInput({ frames: [ghostFrame(10, { clicks: [{ tile: [22, 23] }] })], clickCrosses: false });
+    const input = ghostInput({ frames: [ghostFrame(10, { clicks: [{ tile: [31, 24] }] })], clickCrosses: false });
     const three = scene.build(context({ ghost: input, interpolatedTick: 10.1 }), projection, viewport);
     const ids = ghostCommands(three).map((command) => (command as NpcMesh3DCommand).meshId);
     expect(ids.some((id) => id.startsWith('ghost-click-'))).toBe(false);
@@ -314,7 +314,7 @@ describe('the scene’s ghost slot', () => {
       (command) =>
         command.kind === 'poly2d' &&
         command.closePath === false &&
-        command.points.every((p) => Math.abs(p.x - 225) <= 5.5 && Math.abs(p.y - 235) <= 5.5),
+        command.points.every((p) => Math.abs(p.x - 315) <= 5.5 && Math.abs(p.y - 245) <= 5.5),
     );
     expect(arms).toEqual([]);
     expect(twoD.commands.some((command) => command.kind === 'circle2d' && command.stroke?.dash)).toBe(true);

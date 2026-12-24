@@ -44,6 +44,12 @@ export function rowCycle(waveStart: number, insanity: boolean): number {
   return Math.floor((waveStart - LIGHTNING_FIRST) / rowFallInterval(insanity));
 }
 
+/** The row cycle of the first lightning wave after a run opens: where a floor that never falls stays. */
+export function openingRowCycle(rowsStanding: number, insanity: boolean): number {
+  const opening = openingClock(rowsStanding, insanity);
+  return rowCycle(nextOnCadence(LIGHTNING_FIRST, LIGHTNING_CYCLE_TICKS, opening), insanity);
+}
+
 export function zebakPhantomInterval(insanity: boolean): number {
   return insanity ? ZEBAK_PHANTOM_INTERVAL_INSANITY : ZEBAK_PHANTOM_INTERVAL;
 }

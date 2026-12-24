@@ -39,13 +39,7 @@ import { OLM_HEAD_NPC_ID, OLM_LOC_FIGURE } from '../npcs/olm/constants';
 import { VARDORVIS_NPC_ID } from '../npcs/vardorvis/vardorvis';
 import { ZULRAH_RANGED_NPC_ID, ZULRAH_SEQS } from '../npcs/zulrah/constants';
 import type { BossPortraitConfig } from '../render/preview/bossPortraitFraming';
-import {
-  getOsrsCameraDistance,
-  OSRS_DEFAULT_PITCH,
-  OSRS_MIN_FOV_SCALE,
-  OSRS_VIEWPORT_MAGIC,
-  zoomToLensStrength,
-} from '../render/projections/Projection3D';
+import { OSRS_DEFAULT_PITCH, OSRS_MIN_FOV_SCALE } from '../render/projections/Projection3D';
 import { createDoomSceneBuilder } from '../render/scene/doomSceneBuilder';
 import { createDukeSceneBuilder, DUKE_ASLEEP_MENU_TYPE } from '../render/scene/dukeSceneBuilder';
 import { createLeviathanSceneBuilder } from '../render/scene/leviathanSceneBuilder';
@@ -72,7 +66,7 @@ import { LEVIATHAN_CENTER, START_TILE as LEVIATHAN_START_TILE } from './leviatha
 import { LEVIATHAN_SEQS } from './leviathan/constants';
 import { LEVIATHAN_START_PHASE_KEY } from './leviathan/controls';
 import { PATHFINDER_CORNERS } from './leviathan/pathfinder';
-import { LOBBY_BOSS_NPCS, LOBBY_CENTER, LOBBY_STATUE_SIZE } from './lobby/metadata';
+import { WARDEN_STANDING_NPC_ID } from './lobby/metadata';
 import { ENCOUNTER_CORE_MODULES, encounterKindsOf } from './modules';
 import { COLOSSEUM_START_WAVE_KEY } from './solHeredit/controls';
 import { vardorvisNpcHighlights } from './vardorvis/axeTrueTiles';
@@ -126,8 +120,8 @@ export interface EncounterPresentation {
   readonly wikiUrl?: string;
   /**
    * The live model `BossPortrait` draws in place of {@link thumb}. Its NPC must be one the
-   * encounter's render config loads, and an `idleSeqId` one it declares, so the trimmed cache
-   * keeps both (`encounterModules.test.ts`).
+   * encounter's render config loads or a lobby statue's, and an `idleSeqId` one that config
+   * declares, so the trimmed cache keeps both (`encounterModules.test.ts`).
    */
   readonly portrait?: BossPortraitConfig;
 }
@@ -284,57 +278,41 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     kind: 'lobby',
     sceneBuilder: (opts) => createLobbySceneBuilder(opts),
     defaultCamera: (viewport) => {
-      // The gallery opens as near as all ten statues stand clear: below the top buttons, inside the sides, and
-      // beside or below the minimap, which covers the top right corner of a full-size scene. Fixed draws its minimap
-      // beside the scene. The view stops at the game's own widest lens; where that would cut the outer pair (Fixed
-      // with its chat hidden), it looks down more steeply, which moves the camera away, but no more steeply than
-      // keeps the far heads in view. A portrait phone sees the middle of the gallery at any angle.
-      const opening: OpeningViewport = viewport && viewport.height > 0 ? viewport : { width: 1440, height: 900 };
-      const { width, height, logicalHeight = height } = opening;
-      const minimap = logicalHeight < 590 ? { width: 0, height: 0 } : { width: 204, height: 224 };
-      const statues = LOBBY_BOSS_NPCS.map(({ position, drawnWidth }) => ({
-        out: Math.abs(position[0] + LOBBY_STATUE_SIZE / 2 - LOBBY_CENTER.x) + drawnWidth / 2,
-        north: position[1] + LOBBY_STATUE_SIZE / 2 - LOBBY_CENTER.y,
-      }));
-      const headHeight = 4;
-      const bodyHeight = 1.5;
-      const widest = (height * zoomToLensStrength(OSRS_MIN_FOV_SCALE)) / OSRS_VIEWPORT_MAGIC;
-      const depthAt = (pitch: number, north: number, up: number) => {
-        const down = (-pitch * Math.PI) / 180;
-        return getOsrsCameraDistance(pitch, logicalHeight) + north * Math.cos(down) - up * Math.sin(down);
-      };
-      const holdsAll = (pitch: number, side = 0.49) =>
-        statues.every(({ out, north }) => (widest * out) / depthAt(pitch, north, bodyHeight) <= side * width);
-      const usualPitch = -42;
-      // Fixed alone names its logical height. With its chat hidden, any steeper lifts Vardorvis's axes behind the
-      // launchers in the top left corner, and any less steep cuts the outer pair: this leaves both a few pixels.
-      const steepest =
-        opening.logicalHeight === undefined
-          ? [-60, -63.5].find((pitch) => holdsAll(pitch))
-          : [-60.5].find((pitch) => holdsAll(pitch, 0.497));
-      const pitch = [usualPitch, -45, -48, -51, -54, -57].find((pitch) => holdsAll(pitch)) ?? steepest ?? usualPitch;
-      // Zulrah's wings reach further east than anything does west: with no room to spare, a slight turn evens the sides.
-      const yaw = pitch === usualPitch ? 0 : -2;
+      const { width, height, logicalHeight }: OpeningViewport =
+        viewport && viewport.height > 0 ? viewport : { width: 1440, height: 900 };
+      // Fixed keeps the HUD outside its scene. Its shorter camera arm needs a shallower pitch to clear the
+      // launchers; hiding chat lengthens the arm but narrows the frame. Magnification changes neither angle.
+      if (logicalHeight !== undefined) {
+        return { yaw: 0, pitch: logicalHeight === 334 ? -42 : -51, zoom: OSRS_MIN_FOV_SCALE };
+      }
+      const blend = (from: number, to: number, t: number) => from + (to - from) * Math.max(0, Math.min(1, t));
+      // The OSRS camera arm shortens between 434 and 334px. At the widest lens the posed gallery
+      // spans 0.93 scene heights on the long arm, 1.28 on the short one. Only below that fit limit
+      // give up the tips and lower the central group below the minimap.
+      const shortArm = blend(0, 1, (434 - height) / 100);
+      const spare = width / height - blend(0.93, 1.28, shortArm);
+      if (spare < 0) return { yaw: 0, pitch: -31, zoom: OSRS_MIN_FOV_SCALE };
 
-      const down = (-pitch * Math.PI) / 180;
-      // A point stands `focal * offset / depth` from the middle of the scene, so each limit on where a statue's
-      // outer top corner may stand is a limit on the focal length.
-      const focal = Math.min(
-        ...statues.map(({ out, north }) => {
-          const depth = depthAt(pitch, north, headHeight);
-          const up = north * Math.sin(down) + headHeight * Math.cos(down);
-          const across = (room: number) => (Math.max(1, room) * depth) / out;
-          const above = (room: number) => (Math.max(1, room) * depth) / up;
-          return Math.min(
-            across(0.48 * width),
-            above(height / 2 - 40),
-            Math.max(across(width / 2 - minimap.width), above(height / 2 - minimap.height)),
-          );
-        }),
-      );
-      // The lens doubles every 256 zoom units from 128 at zoom 0 (zoomToLensStrength).
-      const zoom = 256 * (Math.log2((focal * OSRS_VIEWPORT_MAGIC) / height) - 7);
-      return { yaw, pitch, zoom: Math.max(OSRS_MIN_FOV_SCALE, Math.round(zoom)) };
+      // Allow 216px for the minimap, or a tenth of the width on very large screens. With 0.34–0.385
+      // heights beside the player, unwind the 6° turn away from the inventory. From 0.40 to 0.48
+      // restore the desktop pitch, leaving 6% sky above the far heads. The wider of those views
+      // can zoom in from 0.435 heights of room until the wing reaches the minimap at zoom 166.
+      const room = Math.min(width / 2 - 216, width * 0.4) / height;
+      const yaw = blend(-6, 0, (room - 0.34) / 0.045);
+      const pitch = blend(-50, -47, (room - 0.4) / 0.08);
+      const zoom = blend(OSRS_MIN_FOV_SCALE, 166, (room - 0.435) / 0.045);
+      // Blend into the sideways phone framing from 490 to 390px. Below that flatten toward
+      // the launchers' clearance angle at 334px. The phone HUD needs a larger turn and full zoom-out.
+      const phone = (490 - height) / 100;
+      const phonePitch = blend(-42, -52, (height - 334) / 56);
+      // At the fit limit, center the two unequal wings with a 1° turn and pitch as steeply as
+      // the far heads permit. Ease back over the extra width the normal view needs on each arm.
+      const space = spare / blend(0.18, 0.4, shortArm);
+      return {
+        yaw: blend(-1, blend(yaw, -9.5, phone), space),
+        pitch: blend(blend(-58, -52, shortArm), blend(pitch, phonePitch, phone), space),
+        zoom: Math.round(blend(zoom, OSRS_MIN_FOV_SCALE, phone)),
+      };
     },
   },
   {
@@ -479,14 +457,15 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       title: 'Doom of Mokhaiotl',
       tagline: 'Varlamore · Ruins of Mokhaiotl',
       setupContext: 'Delve 8',
-      entryName: 'Delve 8 practice',
-      blurb: 'Delve 8 from its first tick, with a full loadout.',
+      entryName: 'Delve 8',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl/Strategies',
       portrait: {
         npcTypeId: DOOM_NPC_ID,
         idleSeqId: DOOM_SEQS.idle,
-        // A five-tile boss: the head and the claws either side of it, turned a little off the camera.
-        framing: { yaw: -25, pitch: -10, focusHeight: 0.6, span: 0.7 },
+        // Square on, and wider than the rest: his two heads stand either side of his body, and a turn swings
+        // one across it. The span keeps his horn tips in the desktop header through the idle; the narrow
+        // phone header crops the horns and keeps both faces.
+        framing: { yaw: 0, pitch: -8, focusHeight: 0.42, span: 2.3 },
       },
     },
     // The Earthen shield tiles option.
@@ -645,10 +624,15 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       section: 'Raids',
       tagline: 'Tombs of Amascut · Wardens',
       setupContext: 'Tombs of Amascut',
-      librarySummary: 'Enrage, rows left or last row',
+      librarySummary: 'Enrage · 1–9 rows',
       entryName: 'Solo enrage',
-      blurb: 'Start at the enrage, with some of the floor left, or on the last row.',
+      blurb: 'Dodge lightning as the floor falls away, down to the last row.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Tombs_of_Amascut/Strategies',
+      portrait: {
+        // The lobby's standing figure, not the fight's torso, in its own idle. The span leaves his crest headroom.
+        npcTypeId: WARDEN_STANDING_NPC_ID,
+        framing: { yaw: -22, pitch: -8, focusHeight: 0.83, span: 0.38 },
+      },
     },
   },
 ];

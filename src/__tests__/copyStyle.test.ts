@@ -5,6 +5,7 @@ import { PLUGIN_DESCRIPTIONS } from '../data/pluginDescriptions';
 import { getAllPresets } from '../data/tilePackPresets';
 import { TIPS } from '../data/tips';
 import { LOBBY_NPC_ENCOUNTERS } from '../encounters/lobby/metadata';
+import { ENCOUNTER_CORE_MODULES } from '../encounters/modules';
 import { TRAINING_COURSES } from '../tutorial/content/courses';
 import { TUTORIAL_REGISTRY } from '../tutorial/content/registry';
 
@@ -86,6 +87,10 @@ function allUserFacingCopy(): CopyString[] {
     ...copyFrom('tilePackPresets', getAllPresets()),
     ...copyFrom('linePackPresets', getAllLinePresets()),
     ...copyFrom('LOBBY_NPC_ENCOUNTERS', LOBBY_NPC_ENCOUNTERS),
+    ...copyFrom(
+      'ENCOUNTER_DESCRIPTORS',
+      ENCOUNTER_CORE_MODULES.map(({ descriptor: { displayName, description } }) => ({ displayName, description })),
+    ),
   ];
 }
 
@@ -133,9 +138,10 @@ describe('user-facing copy style', () => {
     const tourSteps = TUTORIAL_REGISTRY.reduce((sum, tour) => sum + tour.steps.length, 0);
     expect(tourSteps).toBeGreaterThan(0);
     expect(found('TUTORIAL_REGISTRY')).toBeGreaterThanOrEqual(2 * (TUTORIAL_REGISTRY.length + tourSteps));
-    // A course has a title and a description; a lobby card a name and a description; a preset a name.
+    // A course has a title and a description; so does an encounter; a lobby card and a preset a name.
     expect(found('TRAINING_COURSES')).toBeGreaterThanOrEqual(2 * TRAINING_COURSES.length);
-    expect(found('LOBBY_NPC_ENCOUNTERS')).toBeGreaterThanOrEqual(2 * Object.keys(LOBBY_NPC_ENCOUNTERS).length);
+    expect(found('LOBBY_NPC_ENCOUNTERS')).toBe(Object.keys(LOBBY_NPC_ENCOUNTERS).length);
+    expect(found('ENCOUNTER_DESCRIPTORS')).toBe(2 * ENCOUNTER_CORE_MODULES.length);
     expect(getAllPresets().length).toBeGreaterThan(0);
     expect(found('tilePackPresets')).toBeGreaterThanOrEqual(getAllPresets().length);
     // No line presets ship (getAllLinePresets() is empty), so that surface has no floor to hold.

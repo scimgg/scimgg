@@ -173,11 +173,12 @@ export interface UseEncounterManagerReturn {
   /**
    * Opens the configurer on the saved setup, with `mechanics` (an Inferno setup link's) and a
    * retired kind's own run setup (the Zuk statue's wave 69) saved over it first: only their keys.
+   * An encounter with a lobby card is described by its descriptor, as is one given no description.
    */
   handleConfigureEncounter: (
     kind: string,
     displayName: string,
-    description: string,
+    description?: string,
     mechanics?: Partial<MechanicsConfig>,
   ) => void;
   handleExitFadeTransitionEnd: () => void;
@@ -230,10 +231,13 @@ export interface UseEncounterManagerReturn {
    */
   sceneLoadId: number;
   sceneState: SceneState;
-  selectedLobbyEncounter: LobbyEncounterCard | null;
+  selectedLobbyEncounter: SelectedEncounter | null;
   setSceneState: Dispatch<SetStateAction<SceneState>>;
-  setSelectedLobbyEncounter: Dispatch<SetStateAction<LobbyEncounterCard | null>>;
+  setSelectedLobbyEncounter: Dispatch<SetStateAction<SelectedEncounter | null>>;
 }
+
+/** The encounter whose setup is open, as its header names and describes it. */
+type SelectedEncounter = LobbyEncounterCard & { description: string };
 
 /** A run's modifiers: the selection, and whether it is the player's saved one or the setup's default. */
 interface RunModifiers {
@@ -314,7 +318,7 @@ export function useEncounterManager({
   const harnessMode = import.meta.env.DEV && devHarness === true;
   const [sceneState, setSceneState] = useState<SceneState>({ kind: 'lobby' });
   const [sceneLoadId, setSceneLoadId] = useState(0);
-  const [selectedLobbyEncounter, setSelectedLobbyEncounter] = useState<LobbyEncounterCard | null>(null);
+  const [selectedLobbyEncounter, setSelectedLobbyEncounter] = useState<SelectedEncounter | null>(null);
   // The scene's tutorial setup, if it is in one. Read through its ref by the operations, so several
   // in one handler (Train's entry, then Tutorial Mode's start) compose before React renders.
   const [tutorial, setTutorialState] = useState<TutorialSetup | null>(null);
@@ -949,7 +953,7 @@ export function useEncounterManager({
   }, [setTutorial]);
 
   const handleConfigureEncounter = useCallback(
-    (requestedKind: string, displayName: string, description: string, mechanics?: Partial<MechanicsConfig>) => {
+    (requestedKind: string, displayName: string, description?: string, mechanics?: Partial<MechanicsConfig>) => {
       // A retired kind (the Zuk statue's `zuk`) configures the encounter that owns it, at the run
       // setup it stands for (wave 69). That and a link's `mechanics` are saved over the saved setup,
       // key by key: neither may cost the player the rest of it.
@@ -957,11 +961,14 @@ export function useEncounterManager({
       const kind = entryPoint?.kind ?? requestedKind;
       mergeSavedMechanics(kind, { ...entryPoint?.mechanics, ...mechanics });
       const card = Object.values(LOBBY_NPC_ENCOUNTERS).find((entry) => entry.encounterKind === requestedKind);
-      if (card) {
-        setSelectedLobbyEncounter({ ...card, encounterKind: kind });
-        return;
-      }
-      setSelectedLobbyEncounter({ encounterKind: kind, displayName, description });
+      // A card is named by its statue, and described by the encounter it opens.
+      setSelectedLobbyEncounter({
+        displayName,
+        ...card,
+        encounterKind: kind,
+        description:
+          (card ? undefined : description) ?? encounterRegistry.getDescriptorForKind(kind)?.description ?? '',
+      });
     },
     [mergeSavedMechanics],
   );

@@ -3,7 +3,7 @@
  * encounter's own setup control (`encounterControlsForKind`) or its contracts, so a start added
  * there is offered here without a second list. Nothing in this file saves.
  */
-import { DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from '../encounters/catalog';
+import { DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WARDENS_KIND } from '../encounters/catalog';
 import { OLM_START_PHASE_KEY } from '../encounters/greatOlm/controls';
 import { FIRST_INFERNO_WAVE, ZUK_WAVE } from '../encounters/inferno/constants';
 import { INFERNO_START_WAVE_KEY, resolveInfernoRunSetup } from '../encounters/inferno/controls';
@@ -12,6 +12,7 @@ import { LEVIATHAN_START_PHASE_KEY } from '../encounters/leviathan/controls';
 import { encounterControlsForKind, encounterOpeningLabel, resolveEncounterEntry } from '../encounters/modules';
 import { COLOSSEUM_START_WAVE_KEY, resolveColosseumStartWave } from '../encounters/solHeredit/controls';
 import { VERZIK_START_KEY } from '../encounters/verzik/VerzikEncounter';
+import { WARDENS_START_KEY, wardensOpeningLabel } from '../encounters/wardens/controls';
 import { ZULRAH_ROTATION_KEY } from '../encounters/zulrah/controls';
 import { allowedEdits, damerauLevenshtein, normalizeText, stem } from '../settingsSearch/match';
 import { DUKE_START_PHASE_KEY } from '../types/duke';
@@ -46,6 +47,8 @@ interface StartSetting {
   readonly key: string;
   /** How the encounter reads a saved start, where its controls carry no route query to say so. */
   readonly read?: (saved: Readonly<Partial<MechanicsConfig>>) => string;
+  /** The encounter's own name for a start, where its control's label is only a number. */
+  readonly label?: (value: MechanicsConfig[string]) => string;
   /** What the encounter says about each start beyond its choice's label, by value. */
   readonly notes?: ReadonlyMap<string, StartNotes>;
 }
@@ -83,6 +86,11 @@ const START_SETTINGS: Readonly<Record<string, StartSetting>> = {
     read: (saved) => String(resolveColosseumStartWave(saved)),
   },
   zulrah: { type: 'rotation', key: ZULRAH_ROTATION_KEY },
+  [WARDENS_KIND]: {
+    type: 'phase',
+    key: WARDENS_START_KEY,
+    label: (value) => wardensOpeningLabel({ [WARDENS_START_KEY]: String(value) }),
+  },
 };
 
 /** The start setting of `kind` with its controls' own choices; undefined for a fight with one start. */
@@ -139,7 +147,7 @@ export function lobbyStarts(card: BossCard, saved: Partial<MechanicsConfig> = {}
     const { type, key, notes } = setting;
     const choices: LobbyStart[] = setting.choices.map(({ value, label }) => ({
       kind: card.kind,
-      label: startLabel(type, value, label),
+      label: setting.label?.(value) ?? startLabel(type, value, label),
       ...(notes?.get(String(value)) ?? choiceNotes(label)),
       mechanics: { [key]: value },
       available: true,

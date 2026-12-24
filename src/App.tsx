@@ -1950,7 +1950,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     dispatchInput,
     onEnterEncounter: (kind: string) => enterEncounter(kind),
     onSelectLobbyEncounter: (card) => {
-      handleConfigureEncounter(card.encounterKind, card.displayName, card.description);
+      handleConfigureEncounter(card.encounterKind, card.displayName);
     },
     replay,
     getReplayUiState,

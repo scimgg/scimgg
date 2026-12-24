@@ -55,6 +55,14 @@ describe('lobbyStarts', () => {
     ['verzik', 'phase', ['P2', 'P3', 'Webs', 'Enrage'], 'P2'],
     ['inferno', 'wave', waves(69), 'Wave 69'],
     ['sol_heredit', 'wave', waves(12), 'Wave 12'],
+    // As the encounter words them: its control only numbers them.
+    [
+      'wardens',
+      'phase',
+      ['Last row', ...[2, 3, 4, 5, 6, 7, 8].map((rows) => `${rows} rows left`), 'Enrage'],
+      'Last row',
+    ],
+    ['doom', 'single', ['Fight'], 'Fight'],
     ['zulrah', 'rotation', ['Random', 'Rotation 1', 'Rotation 2', 'Rotation 3', 'Rotation 4'], 'Random'],
     ['bandos', 'single', ['Fight'], 'Fight'],
     [
@@ -101,6 +109,9 @@ describe('lobbyStarts', () => {
     ['inferno', { infernoStartWave: '63' }, 'Wave 63'],
     ['inferno', { infernoStartWave: '70' }, 'Wave 69'],
     ['sol_heredit', { colosseumStartWave: '4' }, 'Wave 4'],
+    ['wardens', { wardensStart: '3' }, '3 rows left'],
+    ['wardens', { wardensStart: 'enrage', wardensRaidLevel: '500' }, 'Enrage'],
+    ['wardens', { wardensStart: '9' }, 'Last row'],
     ['zulrah', { zulrahRotation: '3' }, 'Rotation 3'],
     ['zulrah', { zulrahRotation: '5' }, 'Random'],
     ['vardorvis', { vardorvisStartPhase: 'pairs' }, 'Pairs'],
@@ -351,8 +362,12 @@ describe('searchLobbyStarts', () => {
     ['rotation', ['zulrah']],
     // Described by a contract, not its name.
     ['purifying sigil top', ['yama_p3']],
-    ['raids', ['great_olm', 'verzik']],
+    ['raids', ['great_olm', 'verzik', 'wardens']],
     ['graardor', ['bandos']],
+    ["tumeken's warden", ['wardens']],
+    ['wardens', ['wardens']],
+    ['doom of mokhaiotl', ['doom']],
+    ['doom', ['doom']],
   ])('finds the fight alone for "%s"', (query, expected) => {
     expect(find(query)).toEqual(expected);
   });
@@ -380,7 +395,7 @@ describe('searchLobbyStarts', () => {
     expect(find('blood')).toEqual(['verzik', 'yama_p3: Bloodied Blows']);
     expect(find('full')).toEqual(['vardorvis: Full', 'duke', 'leviathan']);
     // One letter could still become any start.
-    expect(find('v')).toEqual(['vardorvis', 'verzik', 'yama_p3', 'duke']);
+    expect(find('v')).toEqual(['vardorvis', 'verzik', 'doom', 'yama_p3', 'duke']);
   });
 
   it('drops a description matched by how a word begins once a name has every word in full', () => {
@@ -390,7 +405,7 @@ describe('searchLobbyStarts', () => {
     expect(find('mag')).toEqual(['inferno: Wave 35', 'zulrah']);
     expect(find('olm sol')).toEqual(['great_olm']);
     // Whole words of a description still answer, beside a name or alone.
-    expect(find('solo')).toEqual(['great_olm', 'bandos']);
+    expect(find('solo')).toEqual(['great_olm', 'bandos', 'wardens']);
     expect(find('jad')).toEqual(['inferno: Wave 67', 'zulrah']);
   });
 

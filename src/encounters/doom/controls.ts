@@ -1,9 +1,8 @@
 import type { BossHpPreset, EncounterControls } from '../../core/encounters/types';
 import { DOOM_DELVE_8, DOOM_SHIELD_HP_FRACTION, DOOM_STARTING_ACID } from './constants';
 
-/** What kind of start this is (policy 1), wherever the encounter is described. */
-export const DOOM_DESCRIPTION =
-  "A practice start on delve 8's first tick, with full supplies and no Demonic Charge. A real run arrives worse off.";
+/** What the encounter is, wherever it is described. */
+export const DOOM_DESCRIPTION = 'Fight the Doom of Mokhaiotl at delve 8.';
 
 /** Mechanics key: the Doom's attacks. Off, he stands idle: nothing is thrown, charged or spawned. */
 export const DOOM_ATTACKS_KEY = 'doomAttacks';

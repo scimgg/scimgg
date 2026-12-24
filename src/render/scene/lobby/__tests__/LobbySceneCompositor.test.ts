@@ -21,8 +21,12 @@ const projection: Projection2D = {
 
 const YAMA = 'lobby-npc-1';
 const ACTORS = LOBBY_BOSS_NPCS.map(({ actorId }) => actorId);
-const AWAKENED: LobbyExploreView = { kinds: ['duke', 'leviathan', 'vardorvis'] };
-const RAIDS: LobbyExploreView = { kinds: ['great_olm', 'verzik'], selectedKind: 'verzik', hoveredKind: 'great_olm' };
+const AWAKENED: LobbyExploreView = { kinds: ['leviathan', 'duke', 'vardorvis'] };
+const RAIDS: LobbyExploreView = {
+  kinds: ['great_olm', 'wardens', 'verzik'],
+  selectedKind: 'verzik',
+  hoveredKind: 'great_olm',
+};
 /** The model point the fake mesh stands on. */
 const BASE = [0, -10, 25] as const;
 
@@ -193,7 +197,7 @@ function playerBody(queue: RenderQueue) {
 }
 
 describe('the lobby', () => {
-  it('stands all ten statues on their own tiles, each clickable where it is drawn', () => {
+  it('stands all twelve statues on their own tiles, each clickable where it is drawn', () => {
     const { frame, clickable } = lobby();
     const queue = frame(0);
     const statues = draws(queue);
@@ -205,7 +209,7 @@ describe('the lobby', () => {
       expect(z, actorId).toBeCloseTo(0, 5);
       expect(clickable().get(actorId)).toBe(statues.get(actorId)!.modelMatrix);
     }
-    expect(clickable().size).toBe(10);
+    expect(clickable().size).toBe(12);
     expect(playerDraws(queue).length).toBeGreaterThan(0);
   });
 
@@ -270,7 +274,7 @@ describe('the lobby', () => {
         );
       }
     }
-    // Picking still knows the ten statues only.
+    // Picking still knows the twelve statues only.
     expect([...clickable().keys()].sort()).toEqual([...ACTORS].sort());
   });
 
@@ -340,7 +344,7 @@ describe('the lobby', () => {
       expect(draws(queue, true).size).toBe(0);
       expect(clickable().size).toBe(0);
     }
-    expect(draws(frame(10)).size).toBe(10);
+    expect(draws(frame(10)).size).toBe(12);
   });
 
   it('draws nothing of the 3D scene in a 2D frame', () => {
@@ -384,7 +388,7 @@ describe('exploring the lobby', () => {
     const scenery = (queue: RenderQueue) =>
       meshIds(queue).filter((id) => /^(starfield|lobby)-/.test(id) && !id.includes(':'));
     const before = frame(0);
-    expect(Object.keys(looks(frame(1000, { lobbyExplore: AWAKENED })))).toHaveLength(10);
+    expect(Object.keys(looks(frame(1000, { lobbyExplore: AWAKENED })))).toHaveLength(12);
 
     const easing = frame(1100, { lobbyExplore: AWAKENED });
     const { opacity } = looks(easing)[YAMA];
@@ -451,6 +455,7 @@ describe('exploring the lobby', () => {
       expect(beamLooks(queue), `at ${at}`).toEqual({
         [OLM]: { opacity: 1, signature: olm },
         [VERZIK]: { opacity: 1, signature: verzik },
+        'lobby-npc-10': { opacity: 1, signature: 0 },
       });
       // The figures and their reflections take none of it.
       const pointed = 'hoveredKind' in view;
@@ -506,7 +511,7 @@ describe('exploring the lobby', () => {
     const { frame, unposed } = lobby();
     frame(0);
     expect(unposed).toEqual([]);
-    const BOSSES: LobbyExploreView = { kinds: ['yama_p3', 'bandos', 'zulrah'] };
+    const BOSSES: LobbyExploreView = { kinds: ['yama_p3', 'bandos', 'doom', 'zulrah'] };
     const HOVER: LobbyExploreView = { ...BOSSES, hoveredKind: 'zulrah' };
     const views: [number, LobbyExploreView | undefined][] = [
       [1000, AWAKENED],
@@ -529,7 +534,7 @@ describe('exploring the lobby', () => {
       settled[at] = drawn;
     }
     expect(settled[1980]).toEqual(renderIds(FRAMED));
-    expect(settled[3980]).toEqual(renderIds(['lobby-npc-1', 'lobby-npc-3', 'lobby-npc-7']));
+    expect(settled[3980]).toEqual(renderIds(['lobby-npc-1', 'lobby-npc-3', 'lobby-npc-7', 'lobby-npc-11']));
     expect(settled[3980]).toContain(PRIMARY_NPC_ACTOR_ID);
   });
 
@@ -539,7 +544,7 @@ describe('exploring the lobby', () => {
     frame(1000, { lobbyExplore: AWAKENED });
     const settle = (at: number) => {
       frame(at, { lobbyExplore: AWAKENED });
-      expect(unposed).toHaveLength(7);
+      expect(unposed).toHaveLength(9);
     };
     settle(1500);
     frame(1520, { lobbyExplore: AWAKENED, showNpcClickbox: true });
@@ -562,7 +567,7 @@ describe('exploring the lobby', () => {
     frame(0);
     frame(1000, { lobbyExplore: AWAKENED });
     frame(1500, { lobbyExplore: AWAKENED });
-    expect(unposed).toHaveLength(6);
+    expect(unposed).toHaveLength(8);
     expect(unposed).not.toContain(PRIMARY_NPC_ACTOR_ID);
     loaded = true;
     frame(1520, { lobbyExplore: AWAKENED });

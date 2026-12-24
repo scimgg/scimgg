@@ -5,7 +5,12 @@ import type { BossCard } from '../EncounterPicker';
 import { galleryChooser, galleryFrame, galleryLayout, gallerySections } from '../lobbyExploreLayout';
 import { lobbyStarts } from '../lobbyStarts';
 
-const order = ['duke leviathan vardorvis', 'inferno sol_heredit', 'great_olm verzik', 'yama_p3 bandos zulrah'];
+const order = [
+  'leviathan duke vardorvis',
+  'great_olm wardens verzik',
+  'inferno sol_heredit',
+  'yama_p3 bandos doom zulrah',
+];
 const cards = order.flatMap((section) => section.split(' ').map((kind) => ({ kind, section }) as BossCard));
 const sections = gallerySections(
   [...cards].reverse(),
@@ -13,6 +18,38 @@ const sections = gallerySections(
 );
 
 describe('Explore placement against the settled camera', () => {
+  it('has an empty range when there are no cards', () => {
+    expect(galleryFrame([], 0, 960, 320)).toEqual({
+      section: undefined,
+      first: 0,
+      last: -1,
+      cards: [],
+      closeUpOnPick: false,
+    });
+  });
+
+  it('divides short, wide scenes at the projected midpoints, not at the caption edges', () => {
+    for (const height of [320, 324, 334, 350, 375, 389, 390, 409, 410, 440]) {
+      for (let width = 600; width <= 1440; width += 40) {
+        for (const group of order) {
+          const anchors = lobbyExploreAnchors({ kinds: group.split(' '), compact: true }, width, height);
+          const { stations } = galleryLayout(width, height, true, anchors, -1);
+          for (const [i, station] of stations.entries()) {
+            const label = `${width}x${height}: ${group} #${i}`;
+            expect(station.left, label).toBeLessThan(anchors[i].x);
+            expect(station.left + station.width, label).toBeGreaterThan(anchors[i].x);
+            if (!i) continue;
+            const previous = stations[i - 1];
+            const midpoint = (anchors[i - 1].x + anchors[i].x) / 2;
+            expect(previous.left + previous.width, label).toBeLessThanOrEqual(midpoint);
+            expect(station.left, label).toBeGreaterThanOrEqual(midpoint);
+            expect(previous.captionLeft + previous.captionWidth, label).toBeLessThanOrEqual(station.captionLeft);
+          }
+        }
+      }
+    }
+  });
+
   it.each([
     [1440, 900],
     [900, 768],
@@ -54,6 +91,9 @@ describe('Explore placement against the settled camera', () => {
     [680, 490],
     [844, 390],
     [667, 375],
+    [640, 320],
+    [844, 320],
+    [960, 320],
     [512, 334],
     [390, 844],
     [360, 640],
@@ -92,12 +132,14 @@ describe('Explore placement against the settled camera', () => {
             // Flex surrenders the offset before wrapping the text. Check even
             // the longest native name (or full word on a wrapped phone label).
             const ink = slot.large ? 254 : slot.chevron ? 140 : caption >= 40 ? 76 : 120;
-            expect(width).toBeGreaterThanOrEqual(ink);
-            const shift = Math.min(Math.abs(captionX), (width - ink) / 2) * Math.sign(captionX);
+            expect(slot.captionWidth).toBeGreaterThanOrEqual(ink);
+            const shift = Math.min(Math.abs(captionX), (slot.captionWidth - ink) / 2) * Math.sign(captionX);
             expect(anchors[i].x).toBeGreaterThan(left);
             expect(anchors[i].x).toBeLessThan(left + width);
             const anchor: { x: number; y: number; captionY?: number } = anchors[i];
-            expect(Math.abs(left + width / 2 + shift - anchor.x), shown[i].kind).toBeLessThan(24);
+            expect(Math.abs(slot.captionLeft + slot.captionWidth / 2 + shift - anchor.x), shown[i].kind).toBeLessThan(
+              24,
+            );
             expect(Math.abs(left + width / 2 + captionX - anchor.x)).toBeLessThanOrEqual(0.5);
             expect(labelTop).toBeGreaterThanOrEqual((anchor.captionY ?? anchor.y) + (compact ? 5 : 10));
             expect(labelTop + caption).toBeLessThanOrEqual(h - foot);
