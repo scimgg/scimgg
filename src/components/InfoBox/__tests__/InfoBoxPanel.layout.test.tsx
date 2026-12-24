@@ -4,6 +4,7 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_GAME_PANEL_POSITION, type UIPosition } from '../../../hooks/usePersistedSettings';
+import { recordInlineStyleWrites } from '../../../test/helpers/inlineStyleWrites';
 import type { SimulationState } from '../../../types/simulation';
 import { DraggablePanel } from '../../DraggablePanel';
 import { GAME_PANEL_HEIGHT, GAME_PANEL_ICON_BAR_HEIGHT, GAME_PANEL_WIDTH } from '../../GamePanel';
@@ -94,14 +95,20 @@ function Workspace({
 function renderWorkspace(frame: Frame, props: Omit<Parameters<typeof Workspace>[0], 'frame'> = {}) {
   const view = render(<Workspace frame={frame} {...props} />);
   const element = (id: string) => view.container.querySelector<HTMLElement>(`[data-tutorial="${id}"]`)!;
-  /** The solved logical rect (before paint-only device-pixel rounding). */
+  /**
+   * The solved logical rect (before paint-only device-pixel rounding), from the values the panel
+   * wrote rather than their six-digit CSS serialization.
+   */
   const rect = (id: string) => {
     const el = element(id);
-    const [left, top] = /translate3d\(([-\d.e]+)px, ([-\d.e]+)px/.exec(el.style.transform)!.slice(1).map(Number);
+    const [left, top] = /translate3d\(([-\d.e]+)px, ([-\d.e]+)px/
+      .exec(styles.read(el, 'transform'))!
+      .slice(1)
+      .map(Number);
     const content = el.firstElementChild as HTMLElement;
-    const zoom = Number(content.style.zoom);
-    const width = Number.parseFloat(content.style.width) * zoom;
-    const height = Number.parseFloat(content.style.height) * zoom;
+    const zoom = Number(styles.read(content, 'zoom'));
+    const width = Number.parseFloat(styles.read(content, 'width')) * zoom;
+    const height = Number.parseFloat(styles.read(content, 'height')) * zoom;
     return { left, top, right: left + width, bottom: top + height };
   };
   const rerender = async (next: Frame, nextProps = props) =>
@@ -116,7 +123,9 @@ function expectAboveGamePanel(ws: ReturnType<typeof renderWorkspace>) {
   expect(strip.left).toBeCloseTo(body.left, 6);
 }
 
+let styles: ReturnType<typeof recordInlineStyleWrites>;
 beforeEach(() => {
+  styles = recordInlineStyleWrites(['transform', 'width', 'height', 'zoom']);
   infoboxCount.current = 9;
   vi.stubGlobal('devicePixelRatio', 1);
   Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => null });
@@ -126,6 +135,7 @@ afterEach(() => {
   fireEvent.blur(window);
   vi.unstubAllGlobals();
   Reflect.deleteProperty(document, 'elementFromPoint');
+  styles.restore();
 });
 
 describe('the unmoved free infobox strip', () => {
@@ -202,8 +212,8 @@ describe('free infobox strip wrapping', () => {
     const zoomLayer = strip.firstElementChild as HTMLElement;
     // The panel's box is the tiles' exact extent; its painted box is rounded to device
     // pixels and may come out a fraction narrower.
-    expect(Number.parseFloat(zoomLayer.style.width)).toBeCloseTo(tilesExtent, 9);
-    const row = Number.parseFloat(rowOf(strip).style.width);
+    expect(Number.parseFloat(styles.read(zoomLayer, 'width'))).toBeCloseTo(tilesExtent, 9);
+    const row = Number.parseFloat(styles.read(rowOf(strip), 'width'));
     // The row wraps at its own width, one gap wider than `columns` tiles and a tile short
     // of another, not at the rounded box.
     expect(row).toBeCloseTo(tilesExtent + gap, 9);
