@@ -663,6 +663,7 @@ describe('coreAudioRules', () => {
 
   it.each([
     { what: 'hasta Lunge', weaponId: 11889, attackKind: 'melee_stab', expected: 2562 },
+    { what: 'Keris partisan of the sun stab', weaponId: 27291, attackKind: 'melee_stab', expected: 2562 },
     { what: 'hasta Swipe', weaponId: 11889, attackKind: 'melee_slash', expected: 2524 },
     { what: 'hasta Pound', weaponId: 11889, attackKind: 'melee_crush', expected: 2555 },
     { what: 'cudgel Pound', weaponId: 23528, attackKind: 'melee_crush', expected: 2508 },
@@ -1223,6 +1224,16 @@ describe('coreAudioRules', () => {
     const player = createPlayer();
     player.onEvents([{ type: 'item_consumed', eventId: 62, tick: 0, track: 'potion', itemId: 30875 }], [10, 10]);
     expect(mockAudioEngine.play.mock.calls.map(([id]) => id)).toEqual([6182, 2401]);
+  });
+  // docs/encounters/wardens-facts-spec.md, "Supplies and the Keris partisan of the sun".
+  it.each([
+    ['smelling salts', 27343, 2608],
+    ['ambrosia', 27347, 2401],
+    ['liquid adrenaline', 27339, 2401],
+  ])('plays the recorded sound for %s', (_, itemId, sound) => {
+    const player = createPlayer();
+    player.onEvents([{ type: 'item_consumed', eventId: 63, tick: 0, track: 'potion', itemId }], [10, 10]);
+    expect(mockAudioEngine.play.mock.calls.map(([id]) => id)).toEqual([sound]);
   });
 
   it.each([

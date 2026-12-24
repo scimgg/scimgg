@@ -1,5 +1,6 @@
 import type { MonsterStatOverrides } from '../../types/monsterStatOverride';
 import type { RestorableStat } from '../../types/playerState';
+import type { Raid } from '../../types/raid';
 import type { Coordinate, FailCondition, MechanicsConfig, PrayerType, SimulationEvent } from '../../types/simulation';
 import type { NpcActor } from '../actors/NpcActor';
 import type { PlayerActor } from '../actors/PlayerActor';
@@ -102,6 +103,12 @@ export function resolveDynamic<T>(value: EncounterDynamic<T> | undefined, ctx: E
 }
 
 export interface EncounterEngineRules {
+  /**
+   * The raid the encounter takes place in. Raid-only items (`ItemActionDef.raid`), special attacks
+   * (`SpecialAttackDef.raid`) and passives (the Keris partisan of the sun's) work only where it matches;
+   * absent, they are refused or do nothing.
+   */
+  readonly raid?: Raid;
   /** Burst/Barrage fan-out and the Venator bow ricochet are off only where an encounter models single combat. */
   multiCombat?: boolean;
   prayerRestrictions?: {
@@ -114,6 +121,12 @@ export interface EncounterEngineRules {
     modifyDrainResistance?(params: EncounterPrayerDrainParams, ctx: EncounterEngineContext): number;
   };
   itemRestrictions?: {
+    /**
+     * Refuse every potion whose dose restores Hitpoints, mixes and teas included: the click spends
+     * nothing (the Tombs of Amascut's Dehydration). Unlike `blockHealing`, which lets the item be used
+     * without its heal, it does not reach special attacks or passives.
+     */
+    blockHealingPotions?: boolean;
     blockHealing?: boolean;
     blockPrayerRestore?: boolean;
     healingMultiplier?: number;
@@ -655,7 +668,8 @@ export interface NpcAttackRequest {
    * behavior for essentially every NPC: accuracy and prayer are both decided on the
    * tick the NPC attacks, and the projectile flight is only a visual delay. Use
    * `{ afterLaunchTicks: n }` for an attack whose animation precedes its release by `n`
-   * ticks (JalTok-Jad), and `'impact'` only for a mechanic that genuinely resolves late.
+   * ticks (JalTok-Jad), and `'impact'` or `'impact-start'` (before that tick's clicks) only for a mechanic
+   * that genuinely resolves late.
    */
   readonly prayerCheckAt?: PrayerCheckTiming;
   /** The actor the hit counts as dealt by: `'player'` for the player's thrall. See {@link AttackResolution.creditedToId}. */
@@ -746,6 +760,11 @@ export interface MechanicsToggleInfo {
    */
   choices?: readonly MechanicsChoice[];
   /**
+   * Show ordered choices as stops on a slider instead of segments. An unreadable saved value
+   * shows the encounter's fallback, which need not be the first stop.
+   */
+  choiceSlider?: { fallback: string };
+  /**
    * Disable this control when its parent is off and appears in the same settings list.
    * Separate setup pickers stay editable for preselection without changing their parent.
    */
@@ -760,9 +779,10 @@ export interface MechanicsToggleInfo {
    */
   info?: string | readonly MechanicsInfoSegment[];
   /**
-   * When this control takes effect, for one that is live now but whose moment comes later in the
-   * run: TzKal-Zuk's choices on an Inferno run that starts at wave 1. A few words at most, shown
-   * as the row's own trailing note; return null once it applies and the row shows nothing.
+   * When this control takes effect, for one that is live now but whose moment comes later: in the
+   * run (TzKal-Zuk's choices on an Inferno run that starts at wave 1), or in the next one (a setup
+   * choice changed since the run opened). A few words at most, shown as the row's own trailing note;
+   * return null once it applies and the row shows nothing.
    *
    * The control stays enabled either way. This is for settings that are DEFERRED, never for ones
    * that cannot apply — those belong disabled, with the reason beside them.

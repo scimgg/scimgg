@@ -126,7 +126,7 @@ export interface PrayerActionStep {
  * server would apply the packets it received during one tick.
  *
  * Availability is per STEP because a restore dose earlier in the same tick's FIFO can
- * write the points this guard reads — see {@link projectPendingPrayerInput}.
+ * write the points this guard reads — see `SimulationEngine.projectPendingInput`.
  *
  * Pure: the engine uses it to commit the tick, and the state snapshot uses it to
  * report the client-predicted result of inputs that have not been ticked yet.

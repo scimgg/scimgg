@@ -20,6 +20,13 @@ export const PRAYER_RESTORE_FORMULAS = {
   revitalisation_plus: { basePercent: 0.3, enhancedPercent: 0.3, flat: 11 },
   // https://oldschool.runescape.wiki/w/Bluefin?oldid=15351984: 5 prayer points at any level.
   bluefin: { basePercent: 0, enhancedPercent: 0, flat: 5 },
+  // https://oldschool.runescape.wiki/w/Tears_of_Elidinis?oldid=15307994: 10 + 25% of base Prayer. The holy
+  // wrench page (?oldid=15370490) lists none of these supplies, so they keep the unenhanced amount.
+  tears_of_elidinis: { basePercent: 0.25, enhancedPercent: 0.25, flat: 10 },
+  // https://oldschool.runescape.wiki/w/Blessed_crystal_scarab?oldid=15191032: 8 points at a time.
+  blessed_crystal_scarab: { basePercent: 0, enhancedPercent: 0, flat: 8 },
+  // https://oldschool.runescape.wiki/w/Honey_locust?oldid=15352003: a prayer potion's 7 + 25%.
+  honey_locust: { basePercent: 0.25, enhancedPercent: 0.25, flat: 7 },
 } as const;
 
 export type PrayerRestoreFormula = keyof typeof PRAYER_RESTORE_FORMULAS;
@@ -45,6 +52,14 @@ export function prayerRestoreAmount(formula: PrayerRestoreFormula, prayerLevel: 
   const policy = PRAYER_RESTORE_FORMULAS[formula];
   const percent = enhanced ? policy.enhancedPercent : policy.basePercent;
   return Math.floor(prayerLevel * percent) + policy.flat;
+}
+
+/**
+ * `points` after restoring `amount`, up to `maxPoints`. Points boosted above the maximum (ambrosia) stay
+ * where they are: a restore never lowers them.
+ */
+export function restorePrayerPoints(points: number, maxPoints: number, amount: number): number {
+  return Math.max(points, Math.min(maxPoints, points + amount));
 }
 
 export interface PrayerEnhanceSchedule {

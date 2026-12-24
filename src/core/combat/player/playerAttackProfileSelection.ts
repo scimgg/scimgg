@@ -2,6 +2,7 @@ import { getCanonicalEquipmentItemId } from '../../../data/equipmentCatalog';
 import { getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies';
 import { getSpellCastInfo } from '../../../data/spellCatalog';
 import type { CombatStyle } from '../../../types/attackStyles';
+import type { Raid } from '../../../types/raid';
 import type { ResolvedAttackResources } from '../attackResources';
 import type { WeaponMotion } from '../attackTypes';
 import { CALC_GAPS } from '../combatGaps';
@@ -373,6 +374,9 @@ export type PlayerAttackProfileSelectionInput = {
   readonly targetMagicLevel?: number | undefined;
   readonly targetMagicAttackBonus?: number | undefined;
   readonly targetCurrentHp?: number | undefined;
+  readonly targetMaxHp?: number | undefined;
+  /** The raid the encounter is in (`EncounterEngineRules.raid`); drives raid-only passives. */
+  readonly raid?: Raid | undefined;
   readonly playerCurrentHp?: number | undefined;
   /** The player's maximum hitpoints; with `playerCurrentHp`, drives Dharok's set effect. */
   readonly playerMaxHp?: number | undefined;
@@ -825,6 +829,9 @@ function toOrdinaryModifierInput(input: PlayerAttackProfileSelectionInput): Ordi
     targetMagicAttackBonus: input.targetMagicAttackBonus ?? 0,
     markOfDarknessActive: input.markOfDarknessActive ?? false,
     demonbaneVulnerability: input.demonbaneVulnerability ?? 1,
+    raid: input.raid,
+    targetCurrentHp: input.targetCurrentHp,
+    targetMaxHp: input.targetMaxHp,
   };
 }
 

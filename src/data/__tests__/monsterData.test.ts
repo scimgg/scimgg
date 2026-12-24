@@ -36,6 +36,11 @@ const WITHOUT_MONSTER_DATA: Readonly<Record<number, string>> = {
   10885: 'Superior zombie thrall',
   10886: 'Greater zombie thrall',
   11708: 'Orb of Darkness encounter hazard',
+  11765: "remains of Tumeken's Warden, untargetable",
+  11767: 'phantom behind the Wardens, untargetable',
+  11768: 'phantom behind the Wardens, enraged form, untargetable',
+  11774: "Zebak's Phantom, an untargetable attacker with fixed hits",
+  11775: "Ba-Ba's Phantom, an untargetable attacker with fixed hits",
   12216: 'Leviathan tail',
   12217: 'Leviathan tail',
   12218: 'Leviathan tail',
@@ -79,6 +84,7 @@ const AWAITING_MONSTER_DATA_SYNC: Readonly<Record<number, string>> = {
   8383: 'Nylocas Hagios (VERZIK_NYLOCAS_STATS in npcs/verzik/actors.ts)',
   8384: 'Nylocas Athanatos (ATHANATOS_STATS in encounters/verzik/PhaseTwoCombat.ts)',
   8385: 'Nylocas Matomenos (MATOMENOS_STATS in encounters/verzik/PhaseTwoCombat.ts)',
+  11762: "Tumeken's Warden (WARDEN_BASE_STATS in npcs/wardens/constants.ts)",
 };
 
 describe('monsterData', () => {

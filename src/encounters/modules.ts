@@ -31,7 +31,15 @@ import {
   BANDOS_PLAYER_START,
 } from './bandos/constants';
 import { buildBandosControls } from './bandos/controls';
-import { BANDOS_KIND, DOOM_KIND, DUKE_KIND, LEGACY_DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from './catalog';
+import {
+  BANDOS_KIND,
+  DOOM_KIND,
+  DUKE_KIND,
+  LEGACY_DUKE_KIND,
+  LEVIATHAN_KIND,
+  VARDORVIS_KIND,
+  WARDENS_KIND,
+} from './catalog';
 import { colosseumDefaultModifiers } from './colosseum/modifiers/defaults';
 import { SOL_WAVE } from './colosseum/waves/waveTable';
 import { doomArrivalTile } from './doom/arena';
@@ -77,6 +85,9 @@ import {
   VerzikEncounter,
   verzikOpeningLabel,
 } from './verzik/VerzikEncounter';
+import { WARDENS_MAP_LEVEL, WARDENS_MAP_SQUARE, WARDENS_PLAYER_START } from './wardens/constants';
+import { WARDENS_CONTROLS, wardensOpeningLabel } from './wardens/controls';
+import { WardensEncounter } from './wardens/WardensEncounter';
 import {
   BLOODIED_BLOWS_CONFIG,
   DIVINE_SEVERANCE_CONFIG,
@@ -537,6 +548,32 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
           ? verzikOpeningLabel(opening.command.phase)
           : null
         : verzikOpeningLabel(readVerzikStart(opening.mechanics[VERZIK_START_KEY])),
+  },
+  {
+    kind: WARDENS_KIND,
+    factory: () => new WardensEncounter(),
+    descriptor: {
+      kind: WARDENS_KIND,
+      displayName: "Tumeken's Warden",
+      description: "Practice the end of the Tombs of Amascut: the Warden's enrage, down to the last row.",
+      mapSquare: WARDENS_MAP_SQUARE,
+      mapLevel: WARDENS_MAP_LEVEL,
+      playerStart: [...WARDENS_PLAYER_START],
+      loadsMapLocs: true,
+      isWorkInProgress: true,
+      // The floor collapses, and the generic bake cannot see it (`wardensArena`).
+      collision: { mode: 'custom' },
+      victory: {
+        eyebrow: 'Triumphant',
+        title: 'VICTORY',
+        narrative: "TUMEKEN'S WARDEN DEFEATED",
+        accent: 'gold',
+      },
+    },
+    controls: WARDENS_CONTROLS,
+    // Every start opens on a quiet moment of its own, so a retry goes straight back in.
+    fightStartCountdown: (_mechanics, start) => start === 'entry',
+    openingLabel: (opening) => ('command' in opening ? null : wardensOpeningLabel(opening.mechanics)),
   },
   {
     kind: DOOM_KIND,

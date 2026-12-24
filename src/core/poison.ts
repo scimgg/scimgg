@@ -107,7 +107,8 @@ function withPoisonVarp(state: PoisonState, poisonVarp: number, tick: number): P
 
 /** Cure, and set `immunitySteps` of immunity without shortening a longer one already running. */
 function grantImmunity(state: PoisonState, immunitySteps: number, tick: number): PoisonState {
-  const poisonVarp = Math.min(state.poisonVarp, -immunitySteps);
+  // `0 -`, not a negation: 0 steps (a cure with no immunity) must leave 0, never -0.
+  const poisonVarp = Math.min(state.poisonVarp, 0 - immunitySteps);
   if (poisonVarp === state.poisonVarp) return state;
   return withPoisonVarp(state, poisonVarp, tick);
 }

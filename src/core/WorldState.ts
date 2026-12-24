@@ -1,5 +1,6 @@
 import { cloneCombatSupplies } from '../types/encounterLoadout';
 import type { GroundItem } from '../types/groundItems';
+import { RAID_SUPPLY_EFFECT_TYPES } from '../types/playerState';
 import type {
   Coordinate,
   DamageHistoryEntry,
@@ -23,16 +24,21 @@ import type { OnKillEffect, SpecialAttackEffect } from './combat/player/specialA
 import type { EncounterOutcome } from './encounters/outcome';
 import type { EncounterSnapshot } from './encounters/snapshot';
 import type { AttackKind } from './events/types';
-import {
-  buildPendingPrayerProjection,
-  type PendingInputOp,
-  type PrayerRestoreProjectionRules,
-  projectPendingPrayerInput,
-} from './inputOps';
+import type { PendingInputOp } from './inputOps';
 import { TileOccupancy } from './npcOccupancy';
+import type { PrayerInputOutcome } from './prayerInput';
 
 function countPendingOps(player: PlayerActor, type: PendingInputOp['type']): number {
   return player.pendingInputOps.filter((op) => op.type === type).length;
+}
+
+/** The timed Tombs of Amascut supplies still running, left out of the state when none is. */
+function raidSupplyTicks(player: PlayerActor): Pick<SimulationState, 'raidSupplyTicksRemaining'> {
+  const running = RAID_SUPPLY_EFFECT_TYPES.flatMap((type) => {
+    const ticks = player.activeEffects?.find((effect) => effect.type === type)?.ticksRemaining ?? 0;
+    return ticks > 0 ? [[type, ticks] as const] : [];
+  });
+  return running.length === 0 ? {} : { raidSupplyTicksRemaining: Object.fromEntries(running) };
 }
 
 /**
@@ -265,8 +271,8 @@ export interface EngineSnapshot {
    */
   getNpcAttackTimer(npcId: string): NpcAttackTimer | null;
   getIntroActive(): boolean;
-  /** See {@link PrayerRestoreProjectionRules}. */
-  getPrayerRestoreProjectionRules(): PrayerRestoreProjectionRules;
+  /** What the queued prayer clicks will do once the tick drains them (`SimulationEngine`). */
+  resolvePendingPrayerInput(): PrayerInputOutcome;
 }
 
 /**
@@ -391,11 +397,7 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
   const primaryNpcFacingAngle = primary?.facingAngle ?? 0;
   const primaryNpcSize = primary?.size ?? 1;
 
-  // Predicted from the SAME FIFO walk the engine commits, so a restore dose queued earlier in
-  // this tick is visible to a prayer clicked after it. See `projectPendingPrayerInput`.
-  const pendingPrayer = projectPendingPrayerInput(
-    buildPendingPrayerProjection(player, world.tick, engineSnapshot.getPrayerRestoreProjectionRules()),
-  );
+  const pendingPrayer = engineSnapshot.resolvePendingPrayerInput();
 
   return {
     currentTick: world.tick,
@@ -448,6 +450,7 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
       const enhance = player.activeEffects?.find((effect) => effect.type === 'prayer_enhance');
       return enhance && enhance.ticksRemaining > 0 ? { prayerEnhanceTicksRemaining: enhance.ticksRemaining } : {};
     })(),
+    ...raidSupplyTicks(player),
     combatTimers: player.combatTimers,
     inventory: player.inventory,
     groundItems: world.groundItems.map((item) => ({ ...item, position: [...item.position] as Coordinate })),

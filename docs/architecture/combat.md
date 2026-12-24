@@ -43,7 +43,8 @@ For each hit:
   or pruned, and keeps that NPC's type for attribution. So is a `'persist-if-alive-at-attack'` hit
   (Fortis Colosseum melee), which is never queued if its source was already dead when it swung.
 - Re-sample the target's overhead on the hit's prayer-check tick. `PrayerCheckTiming` is
-  `'launch'` (default; essentially every NPC attack), `'impact'` or `{ afterLaunchTicks: n }`.
+  `'launch'` (default; essentially every NPC attack), `'impact'`,
+  `'impact-start'` (as the landing tick starts, before its clicks) or `{ afterLaunchTicks: n }`.
 - Keep it queued while `impactTick > world.tick`.
 - Otherwise remove it from the queue before any callback runs, then drop it if the target is a dead
   player or an NPC taken out of life at nonzero HP, or if a cancelable source is dead.

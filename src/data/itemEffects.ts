@@ -1,11 +1,13 @@
 import type { CombatSkill, PlayerStats, RestorableStat, TimedEffectType } from '../types/playerState';
 import { DIVINE_POTION_DURATION_TICKS } from '../types/playerState';
+import type { Raid } from '../types/raid';
 import { FOOD_ACTIONS } from './foods';
 import { HALIBUT_ITEM_ID } from './itemIds';
 import type { PrayerRestoreFormula } from './prayerRestoration';
 
 export { EMPTY_VIAL_ID } from './itemIds';
 
+import { TOA_SUPPLY_ACTIONS } from './toaSupplies';
 import { ZUK_CONSUMABLE_ACTIONS } from './zukConsumables';
 
 /**
@@ -49,6 +51,11 @@ export type EffectOp =
   | { op: 'heal_formula'; baseAmount: number; scaleStat?: keyof PlayerStats }
   /** Heals `amount`, up to the smaller of `overhealPercent` of base Hitpoints and `maxOverheal` above maximum. */
   | { op: 'heal_limited_overheal'; amount: number; overhealPercent: number; maxOverheal: number }
+  /**
+   * Heals to maximum plus `floor(base Hitpoints * overhealPercent) + overhealFlat`. Hitpoints already
+   * above that stay.
+   */
+  | { readonly op: 'heal_full'; readonly overhealPercent: number; readonly overhealFlat: number }
   | { op: 'overheal'; amount: number }
   | { op: 'overheal_formula'; scaleStat: keyof PlayerStats; percent: number; flat: number }
   /** `runEnergy` (hundredths of a percent) comes back with the heal. */
@@ -57,6 +64,8 @@ export type EffectOp =
   /** Lowers a skill level from its current value, never below 1 (`drainStat`). */
   | { op: 'drain_formula'; stat: RestorableStat; percent: number; flat: number }
   | { readonly op: 'restore_prayer_formula'; readonly formula: PrayerRestoreFormula }
+  /** Restores prayer points to full plus `floor(base Prayer * boostPercent) + boostFlat`. */
+  | { readonly op: 'restore_prayer_full'; readonly boostPercent: number; readonly boostFlat: number }
   | { readonly op: 'restore_all_stats'; readonly formula: StatRestoreFormula }
   | { op: 'restore_run'; amount: number }
   /** Restores special attack energy and starts the surge potion's own cooldown. */
@@ -66,7 +75,7 @@ export type EffectOp =
    * steps, each 30 ticks (`core/poison.ts`).
    */
   | { readonly op: 'cure_poison'; readonly immunitySteps: number }
-  /** An anti-venom: cures venom and poison. Immunity steps beyond 38 also block venom. */
+  /** An anti-venom: cures venom and poison. Immunity steps beyond 38 also block venom; 0 grants none. */
   | { readonly op: 'cure_venom'; readonly immunitySteps: number }
   | { op: 'reduce_poison'; amount: number }
   | { op: 'saturated_heart' }
@@ -110,6 +119,34 @@ interface ItemActionEffectDef {
   /** SpotAnim (graphic) ID to play on the player when this item is used. */
   playerGraphic?: number;
   minHpToUse?: number;
+  /** Refused unless the encounter takes place in this raid (`EncounterEngineRules.raid`). */
+  readonly raid?: Raid;
+}
+
+const HEALING_OPS: ReadonlySet<EffectOp['op']> = new Set([
+  'heal',
+  'heal_formula',
+  'heal_limited_overheal',
+  'heal_full',
+  'overheal',
+  'overheal_formula',
+  'delayed_heal',
+]);
+
+export function isHealingEffect(effect: EffectOp): boolean {
+  return HEALING_OPS.has(effect.op);
+}
+
+/** What the encounter says about using items: where it takes place, and what it forbids. */
+export interface ItemUseRules {
+  readonly raid?: Raid;
+  readonly blockHealingPotions?: boolean;
+}
+
+/** Whether the encounter refuses the item outright: no dose used, no cooldown, no attack delay. */
+export function isItemForbidden(def: ItemActionDef, rules: ItemUseRules): boolean {
+  if (def.raid !== undefined && def.raid !== rules.raid) return true;
+  return rules.blockHealingPotions === true && def.track === 'potion' && def.effects.some(isHealingEffect);
 }
 
 /**
@@ -122,6 +159,12 @@ export const STAT_RESTORE_FORMULAS = {
   sanfew: { percent: 0.3, flat: 4 },
   // https://oldschool.runescape.wiki/w/Revitalisation_(%2B)?oldid=15188129
   revitalisation_plus: { percent: 0.3, flat: 11 },
+  // https://oldschool.runescape.wiki/w/Tears_of_Elidinis?oldid=15307994: "floor(BaseLevel / 4 + 3)", as
+  // /w/Tombs_of_Amascut?oldid=15439241 and RuneLite's `ItemStatChanges` give it; the page's own table shows + 8
+  // instead (docs/research/toa-supplies.md).
+  tears_of_elidinis: { percent: 0.25, flat: 3 },
+  // Every drained level (Tumeken's Light, `specialAttacks/instantSpecial.ts`).
+  full: { percent: 1, flat: 0 },
 } as const;
 
 export type StatRestoreFormula = keyof typeof STAT_RESTORE_FORMULAS;
@@ -262,6 +305,7 @@ const OVERLOAD_EXPIRY_HEAL = 50;
 
 export const ITEM_ACTIONS: Readonly<Record<number, ItemActionDef>> = {
   ...ZUK_CONSUMABLE_ACTIONS,
+  ...TOA_SUPPLY_ACTIONS,
   ...FOOD_ACTIONS,
   // Anglerfish - variable healing, can overheal above max HP
   13441: {
@@ -539,16 +583,30 @@ const PREPOT_EFFECT_OPS: ReadonlySet<EffectOp['op']> = new Set([
   'boost_formula',
   'divine_decay_lock',
   'saturated_heart',
-  'apply_timed_effect',
   'prayer_enhance',
   'overload',
   'cure_poison',
   'cure_venom',
 ]);
 
+/**
+ * Timed effects worth starting a fight under. Liquid adrenaline and the healing and prayer supplies are
+ * spent on a moment in the fight, so Auto-Prepot leaves them in the inventory.
+ */
+const PREPOT_TIMED_EFFECTS: ReadonlySet<TimedEffectType> = new Set([
+  'stamina',
+  'prayer_regeneration',
+  'smelling_salts',
+]);
+
+function isPrepotEffect(effect: EffectOp): boolean {
+  if (effect.op === 'apply_timed_effect') return PREPOT_TIMED_EFFECTS.has(effect.effectType);
+  return PREPOT_EFFECT_OPS.has(effect.op);
+}
+
 export function getPrepotEffects(effects: readonly EffectOp[]): EffectOp[] {
   return effects.flatMap((effect) => {
-    if (!PREPOT_EFFECT_OPS.has(effect.op)) return [];
+    if (!isPrepotEffect(effect)) return [];
     return [effect.op === 'overload' ? { ...effect, selfDamageHits: 0 } : effect];
   });
 }
@@ -556,5 +614,7 @@ export function getPrepotEffects(effects: readonly EffectOp[]): EffectOp[] {
 export function isPrepottable(def: ItemActionDef): boolean {
   // Food that boosts a stat has to be eaten for it.
   if (def.track === 'food' || def.track === 'combo_food') return false;
-  return def.effects.some((effect) => PREPOT_EFFECT_OPS.has(effect.op));
+  // Ambrosia is drunk for its heal: started early it would give its venom immunity without the drink.
+  if (def.effects.some(({ op }) => op === 'heal_full')) return false;
+  return def.effects.some(isPrepotEffect);
 }

@@ -57,6 +57,7 @@ import {
 } from './ricochet';
 import { isScythe, selectScytheCleaveTargets } from './scythe';
 import { afterSoulreaperAttack, isSoulreaperAxe } from './soulreaper';
+import { specialEnergyCost } from './specialAttacks/energyCost';
 import { getSpecialAttackDef } from './specialAttacks/registry';
 import type { SpecialAttackDef } from './specialAttacks/types';
 import { selectSecondarySpellTargets } from './spellAreaTargets';
@@ -196,8 +197,7 @@ function decideSpecialAttack(
     player,
     world: deps.world,
   });
-  const baseCost = def.energyCost ?? 50;
-  const cost = multiplier === undefined ? baseCost : Math.max(0, Math.floor(baseCost * multiplier));
+  const cost = specialEnergyCost(def.energyCost ?? 50, multiplier, player.activeEffects, deps.world.tick);
   const energyAfter = spendSpecialAttackEnergy(player.specialAttack, cost);
   return energyAfter === null ? ORDINARY_ATTACK : { kind: 'fire', def, energyAfter };
 }

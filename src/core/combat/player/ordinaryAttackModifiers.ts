@@ -3,8 +3,10 @@
  * equipment bonuses into the attack roll and max hit.
  */
 import { getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies';
+import type { Raid } from '../../../types/raid';
 import type { ResolvedAttackResources } from '../attackResources';
 import type { FormulaRatio } from '../playerAttackProfiles';
+import { kerisSunLowHealthAccuracy } from './kerisPartisanOfTheSun';
 
 export type OrdinaryModifierInput = {
   readonly weaponId: number | undefined;
@@ -17,6 +19,9 @@ export type OrdinaryModifierInput = {
   readonly targetMagicAttackBonus: number;
   readonly markOfDarknessActive: boolean;
   readonly demonbaneVulnerability: number;
+  readonly raid?: Raid | undefined;
+  readonly targetCurrentHp?: number | undefined;
+  readonly targetMaxHp?: number | undefined;
 };
 
 export type OrdinaryModifierStages = {
@@ -92,6 +97,8 @@ export function ordinaryModifierStages(input: OrdinaryModifierInput): OrdinaryMo
   if (demonbaneSpell !== null) return demonbaneSpell;
   if (input.resources?.kind === 'spell') return NO_STAGES;
 
+  const kerisSun = kerisSunLowHealthAccuracy(input);
+  if (kerisSun !== null) return { attackRollStages: [kerisSun], maxHitStages: [] };
   const twistedBow = twistedBowStages(input);
   if (twistedBow !== null) return twistedBow;
   const crystalArmour = crystalArmourStages(input);

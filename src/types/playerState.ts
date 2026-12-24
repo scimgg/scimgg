@@ -120,7 +120,25 @@ export type EffectType =
   | 'preserve'
   | TimedEffectType;
 
-export type TimedEffectType = 'stamina' | 'prayer_regeneration';
+/** Timed effects that go on restoring or boosting after the use (`PULSING_EFFECTS` in `data/toaSupplies.ts`). */
+export type PulsingEffectType = 'smelling_salts' | 'silk_dressing' | 'blessed_crystal_scarab';
+
+/**
+ * The Tombs of Amascut supplies that run on a timer, each with an infobox: liquid adrenaline halves special
+ * attack costs (`specialAttacks/energyCost.ts`), the rest pulse.
+ */
+export type RaidSupplyEffectType = 'liquid_adrenaline' | PulsingEffectType;
+
+export const RAID_SUPPLY_EFFECT_TYPES: readonly RaidSupplyEffectType[] = [
+  'liquid_adrenaline',
+  'smelling_salts',
+  'silk_dressing',
+  'blessed_crystal_scarab',
+];
+
+export type RaidSupplyTicks = Readonly<Partial<Record<RaidSupplyEffectType, number>>>;
+
+export type TimedEffectType = 'stamina' | 'prayer_regeneration' | RaidSupplyEffectType;
 
 interface EffectTimerBase {
   id: string;

@@ -2561,6 +2561,246 @@ EQUIPMENT_PRESETS.verzik = {
   naked: NO_EQUIPMENT_FALLBACK,
 };
 
+// Tumeken's Warden from the enrage to the last row, from
+// https://oldschool.runescape.wiki/w/Tombs_of_Amascut/Strategies?oldid=15434007: weapons from its "Wardens
+// (Phase 3/4)" and "Wardens (Phase 3/4 specials)" tables, armour from the "Example setups" column named at
+// each set. The columns pack for the whole raid; these sets leave out what only the earlier rooms or the
+// Warden's core use. The Warden stands against the last row, so every style reaches him. Every set wears
+// the Lightbearer, which the Example setups' notes encourage over a damage ring, for the special energy,
+// and carries its column's Book of the dead and thrall runes (he is not immune to thralls:
+// /w/Tumeken%27s_Warden?oldid=15430751).
+//
+// Healing and restoring come from the raid's own supplies: ambrosia, which the page's Enrage phase section
+// advises, nectar (the raid's brew) beside it, and Tears of Elidinis (its restore) in place of the columns'
+// Sanfew serums and super restores. The page does not recommend brewing here, for the stats it drains; the
+// boost, smelling salts, puts them back every 25 ticks. The raid hands these out in small bundles (its
+// Nexus section: Life has 5 nectars, 5 Tears and 1-2 ambrosias, Power 2 salts and 1 liquid adrenaline), so
+// the larger counts below are for practice repetitions, not one raid's supplies. Ambrosia is column 1 and
+// nectar column 2, Tears columns 3-4, and the book and rune pouch are bottom-right.
+
+/** Rows of an ambrosia and a nectar in columns 1-2 beside two Tears of Elidinis in columns 3-4. */
+const wardensSupplyRows = (rows: number) =>
+  Array.from({ length: rows }, () => [
+    { id: AMBROSIA },
+    { id: NECTAR },
+    { id: TEARS_OF_ELIDINIS },
+    { id: TEARS_OF_ELIDINIS },
+  ]).flat();
+
+const AMBROSIA = 27347; // Ambrosia (2)
+const NECTAR = 27315; // Nectar (4)
+const TEARS_OF_ELIDINIS = 27327; // Tears of Elidinis (4)
+const SMELLING_SALTS = { id: 27343 }; // Smelling salts (2)
+const LIQUID_ADRENALINE = { id: 27339 }; // Liquid adrenaline (2)
+const KERIS_PARTISAN_OF_THE_SUN = { id: 27291 };
+
+const BOOK_OF_THE_DEAD = { id: 25818 };
+const DIVINE_RUNE_POUCH = { id: 27281 };
+
+const wardensShadowEquipment = {
+  head: 21018, // Ancestral hat
+  cape: 21791, // Imbued Saradomin cape
+  amulet: 12002, // Occult necklace
+  weapon: 27275, // Tumeken's shadow (two-handed, so no shield)
+  body: 21021, // Ancestral robe top
+  legs: 21024, // Ancestral robe bottom
+  hands: 31106, // Confliction gauntlets
+  boots: 31097, // Avernic treads (max)
+  ring: 25975, // Lightbearer
+};
+
+/** The columns' divine pouch: fire, blood, aether and death. */
+const WARDENS_SUPPLIES: CombatSupplies = {
+  equippedAmmo: null,
+  quiverAmmo: null,
+  runePouch: ARCEUUS_DIVINE_RUNE_POUCH,
+  blowpipe: null,
+  selectedSpell: null,
+  spellbook: 'arceuus',
+};
+
+EQUIPMENT_PRESETS.wardens = {
+  max: {
+    // "Max/Expert+" column with its magic gear worn: Tumeken's shadow is the Phase 3/4 table's first
+    // weapon, the Twisted bow its second and the Zaryte crossbow its first special.
+    name: 'Max (Shadow)',
+    equipment: wardensShadowEquipment,
+    // The Zaryte crossbow special and its ranged armour zig-zag through slots 1, 5, 2, 6 and 3, the Sun
+    // Keris follows at slot 7, and the Twisted bow for the same armour is the off-weapon in column 4. The
+    // worn Shadow is two-handed, so no off-hand drops and no slot is free.
+    inventory: parseInventoryFromSetup([
+      { id: 26374 }, // Zaryte crossbow
+      { id: 27238 }, // Masori body (f)
+      { id: 28951 }, // Dizana's quiver
+      { id: 20997 }, // Twisted bow (off-weapon, outside the zig-zag)
+      { id: 33639 }, // Necklace of rupture
+      { id: 27241 }, // Masori chaps (f)
+      KERIS_PARTISAN_OF_THE_SUN,
+      SMELLING_SALTS,
+      LIQUID_ADRENALINE,
+      { id: AMBROSIA },
+      { id: TEARS_OF_ELIDINIS },
+      { id: TEARS_OF_ELIDINIS },
+      ...wardensSupplyRows(3),
+      { id: AMBROSIA },
+      { id: NECTAR },
+      BOOK_OF_THE_DEAD,
+      DIVINE_RUNE_POUCH,
+    ]),
+    supplies: {
+      ...WARDENS_SUPPLIES,
+      equippedAmmo: { id: 21944 }, // Ruby dragon bolts (e), for the crossbow
+      quiverAmmo: { id: 33595 }, // Seeking dragon arrow, for the bow
+    },
+  },
+  mid: {
+    // "Bowfa+Ayak/Expert+" column with its ranged gear worn; the Phase 3/4 table ranks its Bow of
+    // Faerdhinen and Eye of Ayak together. The column's boots are its melee pair.
+    name: 'Mid (Bow of Faerdhinen)',
+    equipment: {
+      head: 23971, // Crystal helm
+      cape: 28951, // Dizana's quiver
+      amulet: 33639, // Necklace of rupture
+      weapon: 25865, // Bow of Faerdhinen (two-handed, so no shield)
+      body: 23975, // Crystal body
+      legs: 23979, // Crystal legs
+      hands: 7462, // Barrows gloves
+      boots: 13239, // Primordial boots
+      ring: 25975, // Lightbearer
+    },
+    // Rows 1-2: the magic switch in zig-zag order, with the Mage's book last. The bow then drops the book
+    // back into slot 8, which it left empty, so no slot is kept free. The specials zig-zag on through
+    // slots 9, 13 and 10, the Defence-reducing godsword first.
+    inventory: parseInventoryFromSetup([
+      { id: 31113 }, // Eye of Ayak
+      { id: 12002 }, // Occult necklace
+      { id: 26245 }, // Virtus robe bottom
+      { id: 26241 }, // Virtus mask
+      { id: 31106 }, // Confliction gauntlets
+      { id: 26243 }, // Virtus robe top
+      { id: 21791 }, // Imbued Saradomin cape
+      { id: 6889 }, // Mage's book
+      { id: 11804 }, // Bandos godsword (Defence-reduction special)
+      KERIS_PARTISAN_OF_THE_SUN,
+      SMELLING_SALTS,
+      LIQUID_ADRENALINE,
+      { id: 27690 }, // Voidwaker
+      { id: AMBROSIA },
+      { id: TEARS_OF_ELIDINIS },
+      { id: TEARS_OF_ELIDINIS },
+      ...wardensSupplyRows(2),
+      { id: AMBROSIA },
+      { id: NECTAR },
+      BOOK_OF_THE_DEAD,
+      DIVINE_RUNE_POUCH,
+    ]),
+    supplies: { ...WARDENS_SUPPLIES, equippedAmmo: { id: 22947 } }, // Rada's blessing 4
+  },
+  budget: {
+    // "Hybrid/Normal" column with its ranged gear worn. The simulator cannot attack with its Dragon
+    // crossbow, so this uses the Phase 3/4 table's next row, the Rune crossbow, which the "Minimum" column
+    // carries. That fires no dragon bolts, so its bolts are the Minimum column's Ruby bolts (e). Neither
+    // column has a Sun Keris.
+    name: 'Budget (Rune Crossbow)',
+    equipment: {
+      head: 12931, // Serpentine helm
+      cape: 22109, // Ava's assembler
+      amulet: 19547, // Necklace of anguish
+      weapon: 9185, // Rune crossbow
+      body: 29031, // Eclipse moon chestplate
+      shield: 21000, // Twisted buckler
+      legs: 29033, // Eclipse moon tassets
+      hands: 7462, // Barrows gloves
+      boots: 11840, // Dragon boots
+      ring: 25975, // Lightbearer
+    },
+    // The godsword is the only switch, so it takes slot 1 with the one free slot under it.
+    inventory: parseInventoryFromSetup([
+      { id: 11804 }, // Bandos godsword (Defence-reduction special, two-handed)
+      SMELLING_SALTS,
+      LIQUID_ADRENALINE,
+      { id: TEARS_OF_ELIDINIS },
+      null, // Free: the Twisted buckler lands here, under the godsword, when the godsword is equipped
+      { id: AMBROSIA },
+      { id: TEARS_OF_ELIDINIS },
+      { id: TEARS_OF_ELIDINIS },
+      ...wardensSupplyRows(4),
+      { id: AMBROSIA },
+      { id: NECTAR },
+      BOOK_OF_THE_DEAD,
+      { id: 12791 }, // Rune pouch
+    ]),
+    supplies: {
+      ...WARDENS_SUPPLIES,
+      equippedAmmo: { id: 9242 }, // Ruby bolts (e)
+      // The column's standard pouch: a greater thrall's fire, blood and cosmic runes.
+      runePouch: { kind: 'standard', slots: [{ id: RUNE.fire }, { id: RUNE.blood }, { id: RUNE.cosmic }] },
+    },
+  },
+  melee: {
+    // "Max/Expert+" column with its melee gear worn. The Phase 3/4 table lists no melee weapon, so the
+    // specials are the Melee tab's: the Elder maul, which its note calls more consistent than the
+    // godsword against the enraged Warden, and the Voidwaker.
+    name: "Max Melee (Osmumten's Fang)",
+    equipment: {
+      head: 26382, // Torva full helm
+      cape: 21295, // Infernal cape
+      amulet: 29801, // Amulet of rancour
+      weapon: 26219, // Osmumten's fang
+      body: 26384, // Torva platebody
+      shield: 22322, // Avernic defender
+      legs: 26386, // Torva platelegs
+      hands: 22981, // Ferocious gloves
+      boots: 31097, // Avernic treads (max)
+      ring: 25975, // Lightbearer
+    },
+    // The two-handed maul takes slot 1 with the one free slot under it; the one-handed specials follow
+    // in slots 2 and 6 and keep the defender on.
+    inventory: parseInventoryFromSetup([
+      { id: 21003 }, // Elder maul (Defence-reduction special, two-handed)
+      { id: 27690 }, // Voidwaker
+      SMELLING_SALTS,
+      LIQUID_ADRENALINE,
+      null, // Free: the Avernic defender lands here, under the maul, when the maul is equipped
+      KERIS_PARTISAN_OF_THE_SUN,
+      { id: TEARS_OF_ELIDINIS },
+      { id: TEARS_OF_ELIDINIS },
+      ...wardensSupplyRows(4),
+      { id: AMBROSIA },
+      { id: NECTAR },
+      BOOK_OF_THE_DEAD,
+      DIVINE_RUNE_POUCH,
+    ]),
+    supplies: WARDENS_SUPPLIES,
+  },
+  dehydration: {
+    // Dehydration blocks ambrosia, nectar and brews, so Tumeken's Light, the Sun Keris special, is the
+    // heal: 75% energy, or 37.5% under liquid adrenaline, and 50 prayer. The page's Nexus section calls
+    // the adrenaline "crucial" for it, and its notes give the "Max/Expert+" column for these runs. That
+    // column's magic gear is worn, without the Zaryte crossbow switch: the energy goes to healing.
+    name: 'Dehydration (Sun Keris)',
+    equipment: wardensShadowEquipment,
+    // The Keris is the only switch, in slot 1; the worn Shadow is two-handed, so no slot is free. The
+    // prayer it costs comes back from the raid's own Blessed crystal scarabs and Tears of Elidinis. The
+    // four adrenalines, like the eighteen Tears (a Life bundle has five), are for practice repetitions.
+    inventory: parseInventoryFromSetup([
+      KERIS_PARTISAN_OF_THE_SUN,
+      SMELLING_SALTS,
+      LIQUID_ADRENALINE,
+      LIQUID_ADRENALINE,
+      LIQUID_ADRENALINE,
+      LIQUID_ADRENALINE,
+      { id: 27335 }, // Blessed crystal scarab (2)
+      { id: 27335 }, // Blessed crystal scarab (2)
+      ...Array.from({ length: 18 }, () => ({ id: TEARS_OF_ELIDINIS })),
+      BOOK_OF_THE_DEAD,
+      DIVINE_RUNE_POUCH,
+    ]),
+    supplies: WARDENS_SUPPLIES,
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
 // Doom of Mokhaiotl, delve 8. The two sets are the Inventory setups tabs of
 // https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl/Strategies?oldid=15434940, Max Ranged first as
 // the page has them, each carrying the tab's whole inventory. Where the page pictures an item the

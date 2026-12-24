@@ -88,6 +88,32 @@ export function useVisibleInPractice<T extends Pick<MechanicsToggleInfo, 'visibl
   return next;
 }
 
+/** The note each toggle that waits is showing (`MechanicsToggleInfo.appliesLater`), by its key. */
+export type ToggleNotes = Readonly<Record<string, string>>;
+
+function toggleNotes(toggles: readonly MechanicsToggleInfo[], context: MechanicsToggleContext): ToggleNotes {
+  return Object.fromEntries(
+    toggles.flatMap((toggle) => {
+      const note = toggle.appliesLater?.(context);
+      return note == null ? [] : [[toggle.key, note]];
+    }),
+  );
+}
+
+/**
+ * {@link toggleNotes}, the same object until a note changes: the run publishes a new snapshot every tick,
+ * and a memoized settings list must not redraw for one that says nothing new.
+ */
+export function useToggleNotes(toggles: readonly MechanicsToggleInfo[], context: MechanicsToggleContext): ToggleNotes {
+  const previous = useRef<ToggleNotes>({});
+  const next = toggleNotes(toggles, context);
+  const keys = Object.keys(next);
+  const same =
+    keys.length === Object.keys(previous.current).length && keys.every((key) => next[key] === previous.current[key]);
+  if (!same) previous.current = next;
+  return previous.current;
+}
+
 /** The deferral every member of a section shares, which its head states once; null otherwise. */
 export function sharedSectionNote(
   toggles: readonly MechanicsToggleInfo[],
@@ -144,6 +170,8 @@ interface MechanicsSettingsProps {
   encounterSnapshot?: EncounterSnapshot;
   /** Configurer variant only: a note the surrounding section head already states, which rows omit. */
   headNote?: string | null;
+  /** The rows' notes, from a host that has the run they read; absent, worked out here from this panel's own. */
+  notes?: ToggleNotes;
 }
 
 /**
@@ -200,7 +228,8 @@ interface MechanicsChoiceRowProps {
   /** When this control takes effect, where that is later than now (`MechanicsToggleInfo`). */
   note?: string;
   choices: readonly MechanicsChoice[];
-  value: string;
+  selected: MechanicsChoice;
+  slider: boolean;
   disabled: boolean;
   /** Filed under another toggle; the practice panel indents it beneath that parent. */
   dependent: boolean;
@@ -210,12 +239,59 @@ interface MechanicsChoiceRowProps {
   onSelect: (value: string) => void;
 }
 
+/** The range moves by index. Only the authored choice strings ever leave this control. */
+function ChoiceSlider({
+  label,
+  choices,
+  selected,
+  disabled,
+  onSelect,
+}: Pick<MechanicsChoiceRowProps, 'label' | 'choices' | 'selected' | 'disabled' | 'onSelect'>) {
+  const index = choices.indexOf(selected);
+  const nudge = (direction: -1 | 1) => {
+    const next = choices[index + direction];
+    return (
+      <OsrsButton variant="small" disabled={disabled || !next} onClick={() => onSelect(next.value)}>
+        <span className="panel-sr-only">{`${direction < 0 ? 'Decrease' : 'Increase'} ${label}`}</span>
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+          <path d="M1 5h10v2H1z" />
+          {direction > 0 && <path d="M5 1h2v10H5z" />}
+        </svg>
+      </OsrsButton>
+    );
+  };
+  return (
+    <>
+      <span className="mechanics-slider-value">{selected.label}</span>
+      <div className="mechanics-slider">
+        {nudge(-1)}
+        <input
+          type="range"
+          tabIndex={-1}
+          className="slider-input"
+          aria-label={label}
+          aria-valuetext={selected.label}
+          min={0}
+          max={choices.length - 1}
+          step={1}
+          value={index}
+          disabled={disabled}
+          onFocus={(event) => event.currentTarget.blur()}
+          onChange={(event) => onSelect(choices[event.currentTarget.valueAsNumber].value)}
+        />
+        {nudge(1)}
+      </div>
+    </>
+  );
+}
+
 const MechanicsChoiceRow: React.FC<MechanicsChoiceRowProps> = ({
   label,
   info,
   note,
   choices,
-  value,
+  selected,
+  slider,
   disabled,
   dependent,
   isModified,
@@ -233,40 +309,44 @@ const MechanicsChoiceRow: React.FC<MechanicsChoiceRowProps> = ({
       onReset={onReset}
       className={dependent ? 'setting-row--dependent' : undefined}
     >
-      <div className={`mechanics-choice${disabled ? ' is-disabled' : ''}`}>
+      <div className={`mechanics-choice${slider ? ' mechanics-choice--slider' : ''}${disabled ? ' is-disabled' : ''}`}>
         <div ref={labelRef} className={`mechanics-choice-label${info ? ' info-hint-region' : ''}`}>
-          {label}
+          <span>{label}</span>
           {info && <InfoHint label={label} text={info} hoverRegionRef={labelRef} />}
           {note && <span className="mechanics-row-note">{note}</span>}
         </div>
-        <div
-          className={`mechanics-choice-segmented${choices.some((choice) => choice.icon) ? ' has-icons' : ''}`}
-          role="radiogroup"
-          aria-label={label}
-          aria-disabled={disabled || undefined}
-          style={{
-            // A long list (Inferno's 68 start waves) wraps into rows rather than shrinking past use.
-            gridTemplateColumns: `repeat(${Math.min(choices.length, MAX_CHOICE_COLUMNS)}, minmax(0, 1fr))`,
-          }}
-        >
-          {choices.map((choice) => (
-            /* biome-ignore lint/a11y/useSemanticElements: matches the Compact Orbs / UI-scale pickers; a native radio cannot carry the segmented styling. */
-            <button
-              key={choice.value}
-              type="button"
-              role="radio"
-              aria-checked={choice.value === value}
-              disabled={disabled}
-              className={`mechanics-choice-segment${choice.value === value ? ' is-active' : ''}`}
-              data-choice-icon={choice.icon}
-              onClick={() => onSelect(choice.value)}
-              aria-label={choice.icon ? choice.label : undefined}
-            >
-              {choice.icon && <MechanicsChoiceGlyph icon={choice.icon} />}
-              <span>{choice.label}</span>
-            </button>
-          ))}
-        </div>
+        {slider ? (
+          <ChoiceSlider label={label} choices={choices} selected={selected} disabled={disabled} onSelect={onSelect} />
+        ) : (
+          <div
+            className={`mechanics-choice-segmented${choices.some((choice) => choice.icon) ? ' has-icons' : ''}`}
+            role="radiogroup"
+            aria-label={label}
+            aria-disabled={disabled || undefined}
+            style={{
+              // A long list (Inferno's 68 start waves) wraps into rows rather than shrinking past use.
+              gridTemplateColumns: `repeat(${Math.min(choices.length, MAX_CHOICE_COLUMNS)}, minmax(0, 1fr))`,
+            }}
+          >
+            {choices.map((choice) => (
+              /* biome-ignore lint/a11y/useSemanticElements: matches the Compact Orbs / UI-scale pickers; a native radio cannot carry the segmented styling. */
+              <button
+                key={choice.value}
+                type="button"
+                role="radio"
+                aria-checked={choice === selected}
+                disabled={disabled}
+                className={`mechanics-choice-segment${choice === selected ? ' is-active' : ''}`}
+                data-choice-icon={choice.icon}
+                onClick={() => onSelect(choice.value)}
+                aria-label={choice.icon ? choice.label : undefined}
+              >
+                {choice.icon && <MechanicsChoiceGlyph icon={choice.icon} />}
+                <span>{choice.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </SettingRow>
   );
@@ -347,12 +427,14 @@ export const MechanicsSettings: React.FC<MechanicsSettingsProps> = ({
   setupRun,
   encounterSnapshot,
   headNote,
+  notes: hostNotes,
 }) => {
   // The encounter's own control owns its keys outright: leaving the generic rows in would offer
   // the same setting twice, in two shapes, with two places to look for it.
   const toggleContext: MechanicsToggleContext = { config, stage: setupRun?.stage, encounterSnapshot };
   const ownedToggles = allMechanicsToggles.filter((toggle) => !setupControls?.keys.includes(toggle.key));
   const mechanicsToggles = variant === 'practice' ? visibleInPractice(ownedToggles, toggleContext) : ownedToggles;
+  const notes = hostNotes ?? toggleNotes(mechanicsToggles, toggleContext);
   // Practice only: see `setupControls`. The configurer's host places this control, and drawing it
   // here as well would offer the same choice twice on one card.
   const encounterSetup =
@@ -374,12 +456,12 @@ export const MechanicsSettings: React.FC<MechanicsSettingsProps> = ({
   };
 
   const renderToggle = (
-    { key, label, choices, dependsOn, info, setup, appliesLater }: MechanicsToggleInfo,
+    { key, label, choices, choiceSlider, dependsOn, info, setup }: MechanicsToggleInfo,
     sectionNote: string | null | undefined = headNote,
   ) => {
     // The encounter answers when its own control lands; this component only places the answer,
     // once at a section's head where every row there would say the same.
-    const rowNote = appliesLater?.(toggleContext) ?? undefined;
+    const rowNote = notes[key];
     const note = rowNote !== undefined && rowNote === sectionNote ? undefined : rowNote;
     const currentValue = config[key] ?? false;
     const defaultValue = defaultConfig?.[key] ?? false;
@@ -407,10 +489,13 @@ export const MechanicsSettings: React.FC<MechanicsSettingsProps> = ({
           choices={choices}
           disabled={gatedByParent}
           dependent={dependsOn != null && !setup}
-          // Falls back to the first choice for anything not in `choices`, matching the
-          // encounter's own guard. Echoing an unrecognized persisted value instead would
-          // leave every segment unselected while the fight ran on the fallback.
-          value={(choices.find((choice) => choice.value === currentValue) ?? choices[0]).value}
+          slider={choiceSlider != null}
+          // Match the encounter's guard rather than echoing an unrecognized persisted value.
+          selected={
+            choices.find((choice) => choice.value === currentValue) ??
+            choices.find((choice) => choice.value === choiceSlider?.fallback) ??
+            choices[0]
+          }
           isModified={isModified}
           hideReset={defaultConfig == null}
           onReset={() => onConfigChange({ ...config, [key]: defaultValue })}

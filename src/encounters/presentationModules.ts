@@ -22,6 +22,7 @@ import { olmAudioRules } from '../audio/olmAudioRules';
 import { solHereditAudioRules } from '../audio/solHereditAudioRules';
 import { vardorvisAudioRules } from '../audio/vardorvisAudioRules';
 import { verzikAudioRules } from '../audio/verzikAudioRules';
+import { wardensAudioRules } from '../audio/wardensAudioRules';
 import { yamaAudioRules } from '../audio/yamaAudioRules';
 import { zukAudioRules } from '../audio/zukAudioRules';
 import { type EncounterSnapshot, isGreatOlmSnapshot } from '../core/encounters/snapshot';
@@ -60,7 +61,7 @@ import type { NpcType } from '../rs/config/npctype/NpcType';
 import { YAMA_NPC_ID } from '../rs/model/NpcModelLoader';
 import type { SceneNpcHighlight } from '../types/npcHighlight';
 import type { Coordinate, MechanicsConfig } from '../types/simulation';
-import { BANDOS_KIND, DOOM_KIND, DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from './catalog';
+import { BANDOS_KIND, DOOM_KIND, DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WARDENS_KIND } from './catalog';
 import { FIRST_COLOSSEUM_WAVE, LAST_COLOSSEUM_WAVE } from './colosseum/waves/waveTable';
 import { DOOM_SEQS } from './doom/constants';
 import { doomNpcHighlights } from './doom/trueTiles';
@@ -631,6 +632,23 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
         idleSeqId: VERZIK_PHASE_THREE_SEQS.idle,
         framing: { yaw: -30, pitch: -12, focusHeight: 0.63, span: 0.65 },
       },
+    },
+  },
+  {
+    // The common scene: the cues are `encounter_visual`, and the render config brings the floor.
+    kind: WARDENS_KIND,
+    audioRules: wardensAudioRules,
+    // Facing south, from the floor toward the Warden. Simulator policy.
+    defaultCamera: { yaw: 180, pitch: -55, zoom: 220 },
+    presentation: {
+      title: "Tumeken's Warden",
+      section: 'Raids',
+      tagline: 'Tombs of Amascut · Wardens',
+      setupContext: 'Tombs of Amascut',
+      librarySummary: 'Enrage, rows left or last row',
+      entryName: 'Solo enrage',
+      blurb: 'Start at the enrage, with some of the floor left, or on the last row.',
+      wikiUrl: 'https://oldschool.runescape.wiki/w/Tombs_of_Amascut/Strategies',
     },
   },
 ];

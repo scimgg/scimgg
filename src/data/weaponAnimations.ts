@@ -358,6 +358,10 @@ const STYLE_ATTACK_ANIMATIONS: Record<number, Partial<Record<AttackKind, number>
   // Zamorakian hasta — human_dspear_stab / human_scythe_sweep / human_stafforb_pummel
   11889: { melee_stab: 381, melee_slash: 440, melee_crush: 419 },
 
+  // Keris partisan of the sun — human_dspear_stab, recorded once (docs/encounters/wardens-facts-spec.md).
+  // Pound is not observed and is assumed the hasta's human_stafforb_pummel.
+  27291: { melee_stab: 381, melee_crush: 419 },
+
   // Sarachnis cudgel — human_blunt_pound / human_blunt_spike
   23528: { melee_crush: 401, melee_stab: 400 },
 

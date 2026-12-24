@@ -7,7 +7,7 @@ import type { NpcBaseSeqOverrides } from '../render/npc/npcBaseSeqIds';
 import type { AuthoredEncounterRenderConfig } from '../render/scene/encounterRenderConfig';
 import { THRALL_RENDER_CONFIG } from '../render/scene/thrallRenderConfig';
 import { BANDOS_RENDER_CONFIG } from './bandos/renderConfig';
-import { BANDOS_KIND, DOOM_KIND, DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND } from './catalog';
+import { BANDOS_KIND, DOOM_KIND, DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WARDENS_KIND } from './catalog';
 import { DOOM_RENDER_CONFIG } from './doom/renderConfig';
 import { DUKE_RENDER_CONFIG } from './duke/renderConfig';
 import { GREAT_OLM_RENDER_CONFIG } from './greatOlm/renderConfig';
@@ -17,6 +17,7 @@ import { LOBBY_BOSS_NPCS } from './lobby/metadata';
 import { SOL_HEREDIT_RENDER_CONFIG } from './solHeredit/renderConfig';
 import { VARDORVIS_RENDER_CONFIG } from './vardorvis/renderConfig';
 import { VERZIK_RENDER_CONFIG } from './verzik/renderConfig';
+import { WARDENS_RENDER_CONFIG } from './wardens/renderConfig';
 import { YAMA_ENCOUNTER_RENDER_CONFIG } from './yamaP3/renderConfig';
 import { ZULRAH_RENDER_CONFIG } from './zulrah/renderConfig';
 
@@ -38,6 +39,7 @@ export const ENCOUNTER_RENDER_CONFIGS: ReadonlyMap<string, AuthoredEncounterRend
   [VARDORVIS_KIND, VARDORVIS_RENDER_CONFIG],
   ['great_olm', GREAT_OLM_RENDER_CONFIG],
   ['verzik', VERZIK_RENDER_CONFIG],
+  [WARDENS_KIND, WARDENS_RENDER_CONFIG],
 ]);
 
 /**

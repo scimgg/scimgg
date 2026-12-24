@@ -87,6 +87,7 @@ const BASE_KINDS = [
   'great_olm',
   'bandos',
   'verzik',
+  'wardens',
   'doom',
 ] as const;
 const BETA_ENCOUNTERS = [
@@ -150,6 +151,7 @@ describe('encounter registration invariants', () => {
       'sol_heredit',
       'vardorvis',
       'verzik',
+      'wardens',
       'zulrah',
     ]);
     for (const variant of encounterRegistry.getDescriptor(YAMA_BASE_KIND)?.variants ?? []) {
@@ -359,6 +361,27 @@ describe('encounter registration invariants', () => {
       credits: { authors: [{ name: 'drgardner43', github: 'drgardner43' }] },
     });
     expect(SLUG_TO_KIND.get('verzik')).toBe('verzik');
+  });
+
+  it("registers Tumeken's Warden at /wardens, unlisted, on level 1 of its square", () => {
+    expect(ENCOUNTER_CATALOG.find((entry) => entry.kind === 'wardens')).toEqual({
+      kind: 'wardens',
+      variantKinds: [],
+      slug: 'wardens',
+      registered: true,
+      unlisted: true,
+      replayVersion: 1,
+    });
+    expect(isEncounterListed('wardens')).toBe(false);
+    expect(SLUG_TO_KIND.get('wardens')).toBe('wardens');
+    expect(encounterRegistry.getDescriptor('wardens')).toMatchObject({
+      displayName: "Tumeken's Warden",
+      mapSquare: { x: 61, y: 80 },
+      mapLevel: 1,
+      playerStart: [32, 37],
+      collision: { mode: 'custom' },
+    });
+    expect(getEncounterRenderConfig('wardens')?.arenaLevel).toBe(1);
   });
 
   it('registers the Leviathan as a listed beta encounter routed at /awakened-leviathan, credited to Crecket', () => {
@@ -981,6 +1004,7 @@ describe('encounter catalog invariants', () => {
         ['olm', 'great_olm'],
         ['bandos', 'bandos'],
         ['verzik', 'verzik'],
+        ['wardens', 'wardens'],
         ['doom', 'doom'],
       ]),
     );

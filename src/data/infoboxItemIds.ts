@@ -22,4 +22,12 @@ export const INFOBOX_ITEM_IDS = {
    * the weak (-)(4) for every tier.
    */
   prayerEnhancePlus: 20972,
+  /**
+   * The Tombs of Amascut supplies, each at full uses: RuneLite's GameTimer LIQUID_ADRENALINE,
+   * SMELLING_SALTS, SILK_DRESSING and BLESSED_CRYSTAL_SCARAB icons.
+   */
+  liquidAdrenaline: 27339,
+  smellingSalts: 27343,
+  silkDressing: 27323,
+  blessedCrystalScarab: 27335,
 } as const;

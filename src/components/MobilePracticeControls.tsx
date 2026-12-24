@@ -22,6 +22,7 @@ import {
   orderDependentsUnderParents,
   partitionPracticeToggles,
   partitionToggleSections,
+  useToggleNotes,
   useVisibleInPractice,
 } from './MechanicsSettings';
 import { PixelSprite } from './PixelSprite';
@@ -165,6 +166,7 @@ export function MobilePracticeControls(props: MobilePracticeControlsProps) {
   const current = entries.find((entry) => entry.id === selected) ?? entries[0];
   const group = groups.find((entry) => entry.id === current?.id);
   const singleChoice = group?.toggles.length === 1 && group.toggles[0].choices?.length ? group.toggles[0] : null;
+  const notes = useToggleNotes(group?.toggles ?? NO_TOGGLES, practiceContext);
   if (!current) return <p className="osm-tools__note">Nothing to practice here.</p>;
 
   const contentClass = [
@@ -292,15 +294,13 @@ export function MobilePracticeControls(props: MobilePracticeControlsProps) {
             </OsrsButton>
           </div>
         ) : (
-          // No run snapshot: Mobile filters before Settings, and a per-tick prop would defeat the memo.
           <Settings
             config={props.mechanicsConfig}
             onConfigChange={props.onMechanicsConfigChange}
             mechanicsToggles={group?.toggles ?? NO_TOGGLES}
             debugActions={current.id === 'actions' ? debugActions : NO_ACTIONS}
             onExecuteEncounterCommand={props.onExecuteEncounterCommand}
-            // The run's stage, so a row's own "applies later" note reads the fight being played.
-            setupRun={setupRun}
+            notes={notes}
           />
         )}
       </div>

@@ -1,39 +1,36 @@
 import { describe, expect, it } from 'vitest';
-import type { Inventory } from '../../types/inventory';
-import type { CooldownTrackState } from '../../types/playerState';
+import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
 import { PrayerType } from '../../types/simulation';
-import {
-  isPrayerOp,
-  type PendingInputOp,
-  type PendingPrayerProjectionInput,
-  projectPendingPrayerInput,
-} from '../inputOps';
+import type { EncounterEngineRules } from '../encounters/types';
+import { isPrayerOp, type PendingInputOp } from '../inputOps';
+import { SimulationEngine } from '../SimulationEngine';
 
 /** Super restore (4). Restores prayer immediately via `restore_prayer_formula`. */
 const SUPER_RESTORE_4 = 3024;
 /** Saradomin brew (4). Heals and boosts, but puts no prayer points in. */
 const SARADOMIN_BREW_4 = 6685;
 
-const NO_COOLDOWNS: CooldownTrackState = { food: 0, potion: 0, combo_food: 0 };
-
-function inventoryOf(...ids: number[]): Inventory {
-  return ids.map((id) => ({ id })) as Inventory;
+class RuledEncounter extends YamaEncounter {
+  constructor(private readonly rules: EncounterEngineRules) {
+    super();
+  }
+  override getEngineRules(): EncounterEngineRules {
+    return this.rules;
+  }
 }
 
-function projection(overrides: Partial<PendingPrayerProjectionInput> = {}): PendingPrayerProjectionInput {
-  return {
-    start: { protection: null, boost: [], independent: [], quickPrayersActive: false },
-    hasPrayerPoints: false,
-    ops: [],
-    inventory: inventoryOf(SUPER_RESTORE_4),
-    equipment: {},
-    cooldownTracks: NO_COOLDOWNS,
-    prayerLevel: 99,
-    playerHp: 99,
-    inputTick: 1,
-    restoreRules: { allowed: true },
-    ...overrides,
-  };
+/** What the engine predicts of `ops`, from no prayer points and a super restore unless told otherwise. */
+function project(
+  ops: readonly PendingInputOp[],
+  setup: { points?: number; item?: number; potionBusyUntil?: number; rules?: EncounterEngineRules } = {},
+) {
+  const engine = new SimulationEngine({ encounter: new RuledEncounter(setup.rules ?? {}), startPos: [31, 37] });
+  engine.setInventory([{ id: setup.item ?? SUPER_RESTORE_4 }]);
+  const player = engine['worldState'].getPlayer()!;
+  player.prayerState.points = setup.points ?? 0;
+  player.cooldownTracks.potion = setup.potionBusyUntil ?? 0;
+  player.pendingInputOps = [...ops];
+  return engine.resolvePendingPrayerInput();
 }
 
 const drinkFirstSlot: PendingInputOp = { type: 'use_item', inventoryIndex: 0 };
@@ -49,74 +46,48 @@ describe('isPrayerOp', () => {
   });
 });
 
-describe('projectPendingPrayerInput', () => {
+describe('the predicted prayer input', () => {
   it('activates a prayer clicked after a restore dose in the same tick', () => {
     // The whole point of the single FIFO: the activation guard reads the points the dose
     // just wrote. Filtering the queue down to prayer ops predicts the opposite.
-    const outcome = projectPendingPrayerInput(projection({ ops: [drinkFirstSlot, prayMelee] }));
-
+    const outcome = project([drinkFirstSlot, prayMelee]);
     expect(outcome.protection).toBe(PrayerType.ProtectMelee);
     expect(outcome.rejected).toEqual([]);
   });
 
   it('refuses a prayer clicked before the restore dose', () => {
-    const outcome = projectPendingPrayerInput(projection({ ops: [prayMelee, drinkFirstSlot] }));
-
+    const outcome = project([prayMelee, drinkFirstSlot]);
     expect(outcome.protection).toBeNull();
     expect(outcome.rejected).toEqual([PrayerType.ProtectMelee]);
   });
 
   it('leaves a prayer on when the player already had points', () => {
-    const outcome = projectPendingPrayerInput(projection({ hasPrayerPoints: true, ops: [prayMelee] }));
-
-    expect(outcome.protection).toBe(PrayerType.ProtectMelee);
+    expect(project([prayMelee], { points: 1 }).protection).toBe(PrayerType.ProtectMelee);
   });
 
   it('does not credit a dose the encounter blocks', () => {
-    const outcome = projectPendingPrayerInput(
-      projection({ ops: [drinkFirstSlot, prayMelee], restoreRules: { allowed: false } }),
-    );
-
+    const rules = { itemRestrictions: { blockPrayerRestore: true } };
+    const outcome = project([drinkFirstSlot, prayMelee], { rules });
     expect(outcome.protection).toBeNull();
     expect(outcome.rejected).toEqual([PrayerType.ProtectMelee]);
   });
 
   it('does not credit a dose a multiplier floors to nothing', () => {
-    const outcome = projectPendingPrayerInput(
-      projection({ ops: [drinkFirstSlot, prayMelee], restoreRules: { allowed: true, multiplier: 0 } }),
-    );
-
-    expect(outcome.protection).toBeNull();
+    const rules = { itemRestrictions: { prayerRestoreMultiplier: 0 } };
+    expect(project([drinkFirstSlot, prayMelee], { rules }).protection).toBeNull();
   });
 
   it('does not credit a dose the potion cooldown will refuse', () => {
-    const outcome = projectPendingPrayerInput(
-      projection({
-        ops: [drinkFirstSlot, prayMelee],
-        // Queue drains on inputTick 1, and the potion track is busy until 5.
-        cooldownTracks: { ...NO_COOLDOWNS, potion: 5 },
-      }),
-    );
-
-    expect(outcome.protection).toBeNull();
+    // The queue drains on tick 1, and the potion track is busy until 5.
+    expect(project([drinkFirstSlot, prayMelee], { potionBusyUntil: 5 }).protection).toBeNull();
   });
 
   it('does not credit a consumable that restores no prayer', () => {
-    const outcome = projectPendingPrayerInput(
-      projection({ inventory: inventoryOf(SARADOMIN_BREW_4), ops: [drinkFirstSlot, prayMelee] }),
-    );
-
-    expect(outcome.protection).toBeNull();
+    expect(project([drinkFirstSlot, prayMelee], { item: SARADOMIN_BREW_4 }).protection).toBeNull();
   });
 
   it('ignores ops that cannot move prayer points', () => {
-    const outcome = projectPendingPrayerInput(
-      projection({
-        hasPrayerPoints: true,
-        ops: [{ type: 'run_toggle' }, { type: 'special_attack_toggle' }, prayMelee],
-      }),
-    );
-
-    expect(outcome.protection).toBe(PrayerType.ProtectMelee);
+    const ops: PendingInputOp[] = [{ type: 'run_toggle' }, { type: 'special_attack_toggle' }, prayMelee];
+    expect(project(ops, { points: 1 }).protection).toBe(PrayerType.ProtectMelee);
   });
 });
