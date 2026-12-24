@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
 import type { Coordinate } from '../../../types/simulation';
-import { doomFloorTiles, isCoveredByRock, tileKey } from '../arena';
+import { DOOM_FLOOR_TILES, isCoveredByRock, tileKey } from '../arena';
 import { attack, type DoomRun, type DoomTraceRow, spec, startDoomRun, walk } from '../trace';
 import { QUIET, restoreArenaAfterEach, setDoomHp, toBurrow, toShield, toSurface } from './doomTestKit';
 import { DOOM_OBSERVED as SEEN } from './fixtures/doomObservations';
@@ -358,10 +358,10 @@ describe('the Car Slam', () => {
     const centre: Coordinate = [boss[0] + 2, boss[1] + 2];
     const rocks = new Set(run.visuals().rocks.map(([x, y]) => tileKey(x, y)));
     const under = (x: number, y: number) => x >= boss[0] && x < boss[0] + 5 && y >= boss[1] && y < boss[1] + 5;
-    return doomFloorTiles()
-      .map((key) => key.split(',').map(Number) as Coordinate)
-      .filter(([x, y]) => !rocks.has(tileKey(x, y)) && !under(x, y) && apart([x, y], run.player.position) <= 5)
-      .map((tile) => ({ tile, covered: isCoveredByRock(centre, tile, rocks) }))
+    return DOOM_FLOOR_TILES.filter(
+      ([x, y]) => !rocks.has(tileKey(x, y)) && !under(x, y) && apart([x, y], run.player.position) <= 5,
+    )
+      .map(([x, y]) => ({ tile: [x, y] as Coordinate, covered: isCoveredByRock(centre, [x, y], rocks) }))
       .sort((a, b) => apart(a.tile, run.player.position) - apart(b.tile, run.player.position));
   }
 

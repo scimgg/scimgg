@@ -240,7 +240,7 @@ that tick. [Open question 27.]
 ### 25. The shield's true tile
 
 The earthen shield's 3 by 3 is outlined where the server has it: the tiles that cover the player, which its
-model, drawn between tiles as it walks, does not show. It is a practice aid (Shield true tile, listed with
+model, drawn between tiles as it walks, does not show. It is a practice aid (Earthen shield tiles, listed with
 Infinite Health and the other aids), on by default, and it changes nothing in the fight. The Wiki's Plugins section suggests the
 same outline in the game (W-S: Better NPC Highlight, True Tile IDs, the earthen shield's 14715 among them).
 The player's own highlight entries are left alone. The Wiki's list also has the larvae and his burrowed form;
@@ -374,3 +374,21 @@ that, as after a volley.
 The practice tool can set his health to nothing between two ticks. He is then dead as the next begins, and nothing
 he had under way lands on it, and no pool burns. A pool still burns on the tick a hit takes his last health
 (policy 6).
+
+### 38. Practice's phase chips
+
+Opening, Shield, Burrow and Shockwaves are this simulator's. A chip is taken up on the next tick and starts its
+phase from the same state whatever he was at: all he has under way goes, as when his attacks are switched off
+(policy 37), and his turns count from the first again. The fight's own rules then start the phase and carry on from
+it:
+
+- Opening: full health in his own form, his first attack as long after as when he appears, and his first shield
+  still to come;
+- Shield: his shielded form, on 75% of his health, where his first shield can come;
+- Burrow: the same, going into the burrow as after his beam, so he starts to burrow two ticks on;
+- Shockwaves: 75% of his health as he comes up from a burrow, the volatile earth to follow.
+
+He stays where he stands. The player's health and tile, the standing rocks except any under him, the acid, the
+larvae out, the Demonic Charge and what the player has done to him (drained Defence, poison, a burn) are left alone.
+Health set by hand after a chip and before the next tick is what the phase starts on. With Doom attacks off a chip
+sets his health and starts nothing, since he stands idle. Before he appears and once he is dead it does nothing.

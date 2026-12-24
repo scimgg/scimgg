@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
-import { doomArrivalTile, doomFloorTiles, doomSpawnTile, tileKey } from '../arena';
+import { DOOM_FLOOR_TILES, doomArrivalTile, doomSpawnTile, tileKey } from '../arena';
 import { DOOM_SPOTANIMS, DOOM_STARTING_ACID } from '../constants';
-import { buildDoomControls, DOOM_ATTACKS_KEY, DOOM_STARTING_ACID_KEY } from '../controls';
+import {
+  buildDoomControls,
+  DOOM_ATTACKS_KEY,
+  DOOM_PHASE_JUMPS,
+  DOOM_STARTING_ACID_KEY,
+  type DoomJumpPhase,
+} from '../controls';
 import { DOOM_CLIPS, type DoomAttackRecord } from '../DoomEncounter';
 import { doomStartingPools } from '../startingAcid';
 import {
@@ -74,7 +80,7 @@ describe('delve 8 from its first tick', () => {
   });
 
   it('lays the starting acid from the run seed alone: 18 to 54 pools for delve 8, more for a deep delve, none when off', () => {
-    const floor = new Set(doomFloorTiles());
+    const floor = new Set(DOOM_FLOOR_TILES.map(([x, y]) => tileKey(x, y)));
     const [fewest, most] = DOOM_STARTING_ACID.earlier;
     for (let seed = 1; seed <= 200; seed++) {
       const delve8 = doomStartingPools('delve8', seed);
@@ -960,6 +966,195 @@ describe('his health set to nothing between ticks (the practice tool)', () => {
     for (let tick = 0; tick < 6; tick++) run.step();
     expect(run.visuals()).toMatchObject({ debris: [] });
     expect(run.visuals().rocks.length).toBe(rocks);
+  });
+});
+
+describe('the phase chips (policy 38)', () => {
+  /** Picks a chip as Practice does: its health capped by the bar he has up. */
+  function pick(run: DoomRun, phase: DoomJumpPhase): void {
+    const { hp } = DOOM_PHASE_JUMPS.find((entry) => entry.phase === phase)!;
+    const capped = Math.min(hp, run.boss()?.vitals.maxHp ?? hp);
+    run.engine.applyAction({ type: 'applyBossHpPreset', hp: capped, phase });
+  }
+  const QUARTER_DOWN = Math.floor(SEEN.hitpoints * 0.75);
+  const attacksIn = (rows: readonly DoomTraceRow[], name: string) =>
+    rows.filter((row) => row.attacks.some((entry) => entry.name === name)).map((row) => row.engineTick);
+
+  /** Where a chip may find him. */
+  const FROM: readonly (readonly [string, (run: DoomRun) => void])[] = [
+    ['his opening', (run) => void toT0(run)],
+    [
+      'a melee charge',
+      (run) => {
+        toT0(run);
+        run.stepUntil((row) => row.charge?.kind === 'melee' && row.engineTick > row.charge.startTick, 200);
+      },
+    ],
+    ['his shield', (run) => void toShield(run)],
+    [
+      'a burrowed run',
+      (run) => {
+        const formed = toBurrow(run);
+        run.stepUntil((row) => String(row.bossTile) !== String(formed.bossTile), 20);
+      },
+    ],
+    [
+      'a volley',
+      (run) => {
+        toSurface(run);
+        run.stepUntil((row) => row.attacks.some((entry) => entry.name === 'shockwave'), 60);
+      },
+    ],
+  ];
+
+  it('are the four phases in fight order, each named, with a hint', () => {
+    expect(buildDoomControls().bossHpPresets?.map(({ label, hp }) => [label, hp])).toEqual([
+      ['Opening', SEEN.hitpoints],
+      ['Shield', QUARTER_DOWN],
+      ['Burrow', QUARTER_DOWN],
+      ['Shockwaves', QUARTER_DOWN],
+    ]);
+    for (const { phase, hint } of DOOM_PHASE_JUMPS) expect([phase, hint?.length]).not.toContain(undefined);
+  });
+
+  it.each(FROM)('start each phase the same from %s, and leave the player and the floor alone', (_label, to) => {
+    const starts: Record<DoomJumpPhase, object> = {
+      opening: { phase: 'normal', bossForm: 14707, bossHp: SEEN.hitpoints, charge: null },
+      shield: { phase: 'shield', bossForm: 14708, bossHp: 500 },
+      burrow: { phase: 'burrow', bossForm: 14708, bossHp: 500, charge: null },
+      shockwaves: { phase: 'normal', bossForm: 14707, bossHp: QUARTER_DOWN, charge: null },
+    };
+    for (const { phase } of DOOM_PHASE_JUMPS) {
+      const run = startDoomRun({ seed: 12, mechanics: QUIET });
+      to(run);
+      const { playerTile, playerHp } = run.step();
+      const tile = [...run.boss()!.position];
+      const under = ([x, y]: readonly number[]) =>
+        x! >= tile[0]! && x! <= tile[0]! + 4 && y! >= tile[1]! && y! <= tile[1]! + 4;
+      const rocks = run.visuals().rocks.filter((rock) => !under(rock));
+      const acid = run.visuals().acid.length;
+      pick(run, phase);
+      const row = run.step();
+      expect(row, phase).toMatchObject({ ...starts[phase], bossTile: tile, playerTile, playerHp, damage: [] });
+      if (phase === 'shield')
+        expect(row.charge).toEqual({
+          kind: 'shield',
+          startTick: row.engineTick,
+          fireTick: row.engineTick + 17,
+        });
+      expect(row.earthenShield).toBeNull();
+      expect(run.visuals()).toMatchObject({ rocks, debris: [], eye: null });
+      expect(run.visuals().acid.length).toBeGreaterThanOrEqual(acid);
+      // The volley's nodes, if any were up, are gone two ticks on.
+      run.step();
+      expect(run.step().earth, phase).toBe(0);
+    }
+  });
+
+  it('Opening is his first turns again: an attack six ticks on, and his first shield when he is low enough', () => {
+    const run = startDoomRun({ seed: 12, mechanics: QUIET });
+    toSurface(run);
+    pick(run, 'opening');
+    const picked = run.step().engineTick;
+    const first = run.stepUntil((row) => row.attacks.length > 0, 12).at(-1)!;
+    expect(first.engineTick).toBe(picked + SEEN.firstAttackAfterT0);
+    // Over three quarters health no shield comes, though he has had one before; then it does.
+    const rows = Array.from({ length: 60 }, () => run.step());
+    expect(rows.every((row) => row.phase === 'normal')).toBe(true);
+    setDoomHp(run, OWN_HP);
+    run.stepUntil((row) => row.phase === 'shield', 40);
+  });
+
+  it('Shield, Burrow and Shockwaves go on as the fight does: burrow, volley, turns and the next shield', () => {
+    for (const phase of ['shield', 'burrow', 'shockwaves'] as const) {
+      const run = startDoomRun({ seed: 12, mechanics: QUIET });
+      toT0(run);
+      pick(run, phase);
+      const picked = run.step().engineTick;
+      let surfaced = picked;
+      if (phase !== 'shockwaves') {
+        const formed = run.stepUntil((row) => row.bossForm === 14709, 40).at(-1)!;
+        const beam = phase === 'shield' ? picked + 17 : picked;
+        // Into the burrow as after his beam, and out of the shield with his own health.
+        expect(formed.engineTick).toBe(beam + SEEN.burrowAfterShieldBeam + SEEN.burrowedForm);
+        expect(formed.bossHp).toBe(QUARTER_DOWN);
+        surfaced = run.stepUntil((row) => row.phase === 'normal', 120).at(-1)!.engineTick;
+      }
+      const seen = surfaced + SEEN.earthAfterSurfacing;
+      const rows = run.stepUntil((row) => row.phase === 'shield', 120);
+      expect(rows.find((row) => row.attacks.length > 0)!.engineTick).toBe(surfaced + SEEN.attackAfterSurfacing);
+      expect(rows.find((row) => row.earth > 0)!.engineTick).toBe(seen);
+      expect(attacksIn(rows, 'shockwave')).toEqual(
+        Array.from({ length: SEEN.shockwaves }, (_, wave) => seen + SEEN.shockwaveAfterEarth + wave * 2),
+      );
+    }
+  });
+
+  it('picked twice, on one tick or on the next, is that phase once, from its start', () => {
+    const run = startDoomRun({ seed: 12, mechanics: QUIET });
+    toShield(run);
+    pick(run, 'shield');
+    pick(run, 'shield');
+    expect(run.step().charge?.startTick).toBe(run.world.tick);
+    pick(run, 'shield');
+    expect(run.step()).toMatchObject({ phase: 'shield', bossHp: 500 });
+    expect(run.state().charge?.startTick).toBe(run.world.tick);
+    // His own health is the chip's, not the 500 his bar held as it was picked.
+    expect(run.stepUntil((row) => row.bossForm === 14709, 40).at(-1)!.bossHp).toBe(QUARTER_DOWN);
+    // The last of two different ones counts.
+    pick(run, 'shockwaves');
+    pick(run, 'opening');
+    expect(run.step()).toMatchObject({ phase: 'normal', bossHp: SEEN.hitpoints });
+  });
+
+  it('takes the health set after it and before the next tick, and nothing at all from a kill', () => {
+    const run = startDoomRun({ seed: 12, mechanics: QUIET });
+    toT0(run);
+    pick(run, 'shockwaves');
+    setDoomHp(run, 200);
+    expect(run.step()).toMatchObject({ phase: 'normal', bossHp: 200 });
+    pick(run, 'shield');
+    expect(killDoom(run)).toMatchObject({ stage: 'complete', phase: 'normal', bossHp: 0 });
+  });
+
+  it('does nothing before he appears or once he is dead', () => {
+    const run = startDoomRun({ seed: 12, mechanics: QUIET });
+    pick(run, 'shield');
+    expect(toT0(run)).toMatchObject({ phase: 'normal', bossForm: 14707, bossHp: SEEN.hitpoints });
+    expect(run.step()).toMatchObject({ phase: 'normal' });
+    killDoom(run);
+    pick(run, 'shield');
+    expect(run.step()).toMatchObject({ stage: 'complete', phase: 'normal', bossForm: 14707, bossHp: 0 });
+  });
+
+  it('with his attacks off sets his health and starts nothing', () => {
+    for (const { phase, hp } of DOOM_PHASE_JUMPS) {
+      const run = startDoomRun({ seed: 12, mechanics: QUIET });
+      toShield(run);
+      run.engine.setMechanicsConfig({ ...QUIET, [DOOM_ATTACKS_KEY]: false });
+      // On the very tick they go off, and again once he stands idle.
+      for (let turn = 0; turn < 2; turn++) {
+        pick(run, phase);
+        const rows = Array.from({ length: 20 }, () => run.step());
+        for (const row of rows)
+          expect(row).toMatchObject({ phase: 'normal', bossForm: 14707, bossHp: hp, charge: null, attacks: [] });
+      }
+    }
+  });
+
+  it('Burrow with the player under him drops no rock on them, and the player can walk away', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const run = startDoomRun({ seed, mechanics: QUIET });
+      toT0(run);
+      run.step([walk(31, 37)]);
+      run.stepUntil((row) => String(row.playerTile) === '31,37', 8);
+      pick(run, 'burrow');
+      const rows = run.stepUntil((row) => row.bossForm === 14709, 12);
+      expect(rows.every((row) => String(row.playerTile) === '31,37')).toBe(true);
+      const { playerTile } = run.step([walk(31, 30)]);
+      expect(run.visuals().rocks.map(String)).not.toContain(String(playerTile));
+      expect(playerTile).not.toEqual([31, 37]);
+    }
   });
 });
 

@@ -479,7 +479,7 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       tagline: 'Varlamore · Ruins of Mokhaiotl',
       setupContext: 'Delve 8',
       entryName: 'Delve 8 practice',
-      blurb: 'Delve 8 from its first tick, with a full loadout, on the acid delves 6 and 7 leave.',
+      blurb: 'Delve 8 from its first tick, with a full loadout.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl/Strategies',
       portrait: {
         npcTypeId: DOOM_NPC_ID,
@@ -488,7 +488,7 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
         framing: { yaw: -25, pitch: -10, focusHeight: 0.6, span: 0.7 },
       },
     },
-    // The Shield true tile option.
+    // The Earthen shield tiles option.
     npcHighlights: doomNpcHighlights,
   },
   {

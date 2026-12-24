@@ -8,7 +8,7 @@ import { BOOK_OF_THE_DEAD_ITEM_ID } from '../../../core/thralls/thrallData';
 import { getMonsterFormulaStats } from '../../../data/monsterData';
 import { doomLarvaState } from '../../../npcs/doom/actors';
 import type { Coordinate } from '../../../types/simulation';
-import { doomFloorTiles, tileKey } from '../arena';
+import { DOOM_FLOOR_TILES, tileKey } from '../arena';
 import { DOOM_BOSS_ID as BOSS, DOOM_MESSAGES, DOOM_SHIELD_HP } from '../constants';
 import { DOOM_CLIPS } from '../DoomEncounter';
 import {
@@ -1082,7 +1082,7 @@ describe('the demonic shield', () => {
   it('drops them 6 to 12 tiles from him on the floor wherever he stands: off centre, on the side that has room', () => {
     // BL: in 3 of the 6 recorded shield phases with him off the arena's centre the larvae dropped on his eastern
     // side, each the mirror of a western spot that would have been off the floor; none dropped nearer than 6 tiles.
-    const floor = new Set(doomFloorTiles());
+    const floor = new Set(DOOM_FLOOR_TILES.map(([x, y]) => tileKey(x, y)));
     // His south-west tile for a centre 10 tiles west of the arena's, 10 east, 10 south, and in its south-west corner.
     const stands: Coordinate[] = [
       [19, 35],
@@ -1675,7 +1675,7 @@ describe('volatile earth and the earthen shield', () => {
     it('goes by the order the nodes are attacked in, not the order their hits land in', () => {
       // A far node attacked first and a near one a tick later: the near one is destroyed first. The shield is the
       // second node attacked's all the same (BL: on the second node attacked, 18 of 18), and walks to the first.
-      const floor = new Set(doomFloorTiles());
+      const floor = new Set(DOOM_FLOOR_TILES.map(([x, y]) => tileKey(x, y)));
       let tested = false;
       for (let seed = 12; seed <= 80 && !tested; seed++) {
         const { run } = toEarth(seed);

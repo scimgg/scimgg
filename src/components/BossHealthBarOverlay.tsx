@@ -116,6 +116,8 @@ export const BossHealthBarOverlay: React.FC<BossHealthBarOverlayProps> = ({
   );
   const atDefault = slot !== null && !position;
   const compact = atDefault && slot.compact;
+  // A form with another base health changes the readout's width (the Doom of Mokhaiotl's shield, 500 for his 675).
+  const baseHp = (targetNpc?.healthBarVitals ?? targetNpc)?.maxHp;
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measured whenever the name or the readouts beside it change.
   useLayoutEffect(() => {
     if (compact) return;
@@ -124,7 +126,7 @@ export const BossHealthBarOverlay: React.FC<BossHealthBarOverlayProps> = ({
     if (next > 0) {
       setOverflow((previous) => ({ name: bossName, px: (previous.name === bossName ? previous.px : 0) + next }));
     }
-  }, [bossName, beta, showValues, showPercentage, width, compact]);
+  }, [bossName, baseHp, beta, showValues, showPercentage, width, compact]);
   const defaultPosition = useMemo<UIPosition>(
     () => (slot ? { x: Math.round(slot.x), y: Math.round(slot.y), anchorX: 'left', anchorY: 'top' } : DEFAULT_POSITION),
     [slot],

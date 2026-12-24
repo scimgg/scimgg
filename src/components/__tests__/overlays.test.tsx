@@ -203,6 +203,32 @@ describe('BossHealthBarOverlay', () => {
     expect(container.querySelector('.boss-hp__fill--shield')).not.toBeNull();
   });
 
+  it('widens for the whole name again when his health changes to a wider readout', () => {
+    // A shield's 500/500 is wider than his own 675/675: the name lost its end to it.
+    let lost = 0;
+    const content = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => 100 + lost);
+    const box = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(100);
+    const at = (hp: number) =>
+      makeSimulationState([
+        {
+          ...makeNpc({ id: 'doom-boss', archetypeId: 'doom', role: 'boss', hp, maxHp: hp }),
+          hudName: 'Doom of Mokhaiotl (Level 8)',
+        } as NpcState,
+      ]);
+    const bar = (state: SimulationState) => (
+      <BossHealthBarOverlay enabled simulationState={state} showName showValues showPercentage />
+    );
+    const { container, rerender } = render(bar(at(675)));
+    const panel = () => container.querySelector<HTMLElement>('[data-tutorial="boss-health-bar-panel"]')!;
+    const before = Number.parseFloat(panel().style.width);
+    lost = 6;
+    rerender(bar(at(500)));
+    const after = Number.parseFloat(panel().style.width);
+    content.mockRestore();
+    box.mockRestore();
+    expect(after).toBe(before + 6);
+  });
+
   it('displays encounter progress when it has been assigned to the boss bar', () => {
     const simulationState = makeSimulationState([
       {

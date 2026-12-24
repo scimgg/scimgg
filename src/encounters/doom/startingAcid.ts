@@ -1,6 +1,6 @@
 import { mulberry32 } from '../../core/rng';
 import type { Coordinate } from '../../types/simulation';
-import { doomFloorTiles, doomSpawnTile, doomSprayTiles, tileKey } from './arena';
+import { doomSpawnTile, doomSprayTiles, isDoomFloor, tileKey } from './arena';
 import { DOOM_DELVE_8, DOOM_FLOOR, DOOM_SIZE, DOOM_STARTING_ACID } from './constants';
 import type { DoomStartingAcid } from './controls';
 
@@ -33,8 +33,6 @@ function delvesBehind(level: DoomStartingAcid): readonly (readonly [number, numb
  * the fight's rolls nor what is only drawn depend on it.
  */
 export function doomStartingPools(level: DoomStartingAcid, runSeed: number): DoomStartingPool[] {
-  const floor = new Set(doomFloorTiles());
-  const open = (x: number, y: number): boolean => floor.has(tileKey(x, y));
   const taken = new Set<string>();
   const pools: DoomStartingPool[] = [];
 
@@ -54,7 +52,7 @@ export function doomStartingPools(level: DoomStartingAcid, runSeed: number): Doo
     const lay = (from: Coordinate, wanted: number): void => {
       let laid = 0;
       for (let spray = 0; spray < DOOM_STARTING_ACID.spraysPerPlace && laid < wanted; spray++) {
-        for (const tile of doomSprayTiles(from, side, perSpray, random, open)) {
+        for (const tile of doomSprayTiles(from, side, perSpray, random, isDoomFloor)) {
           const key = tileKey(tile[0], tile[1]);
           if (laid >= wanted || taken.has(key)) continue;
           taken.add(key);

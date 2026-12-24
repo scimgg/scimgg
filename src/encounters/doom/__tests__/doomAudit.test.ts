@@ -20,7 +20,7 @@ import {
   DOOM_VOLATILE_EARTH_NPC_ID,
 } from '../../../npcs/doom/actors';
 import type { Coordinate } from '../../../types/simulation';
-import { doomFloorTiles, doomSprayTiles, isCoveredByRock, tileKey } from '../arena';
+import { DOOM_FLOOR_TILES, doomSprayTiles, isCoveredByRock, tileKey } from '../arena';
 import { doomCameraShake } from '../cameraShake';
 import {
   DOOM_ACID_MAX_HIT,
@@ -110,15 +110,13 @@ describe('when his hits land (RSP)', () => {
       if (rocks.has(tileKey(centre[0], centre[1]))) continue;
       // The ground: every floor tile in reach that no rock covers, each delayed by its distance less 2.
       const ground = graphicsOf(run).filter((graphic) => DOOM_RIPPLE_SPOTANIMS.includes(graphic.spotAnimId));
-      const expected = doomFloorTiles()
-        .map((key) => key.split(',').map(Number) as Coordinate)
-        .filter(([x, y]) => {
-          const dx = x - centre[0];
-          const dy = y - centre[1];
-          const reach = Math.max(Math.abs(dx), Math.abs(dy));
-          if (reach < 2 || reach > DOOM_SLAM_RADIUS || dx * dx + dy * dy > DOOM_RIPPLE_REACH_SQUARED) return false;
-          return !rocks.has(tileKey(x, y)) && !isCoveredByRock(centre, [x, y], rocks);
-        });
+      const expected = DOOM_FLOOR_TILES.filter(([x, y]) => {
+        const dx = x - centre[0];
+        const dy = y - centre[1];
+        const reach = Math.max(Math.abs(dx), Math.abs(dy));
+        if (reach < 2 || reach > DOOM_SLAM_RADIUS || dx * dx + dy * dy > DOOM_RIPPLE_REACH_SQUARED) return false;
+        return !rocks.has(tileKey(x, y)) && !isCoveredByRock(centre, [x, y], rocks);
+      });
       expect(ground.length).toBe(expected.length);
       for (const graphic of ground) expect(graphic.delayCycles).toBe(apart(tileOf(graphic)!, centre) - 2);
       expect(run.visuals().shake).toEqual({ from: row.engineTick, until: row.engineTick + 3 });
@@ -255,7 +253,7 @@ describe('acid blood (RSP)', () => {
   });
 
   it('draws a spray past a wall or a rock from the tiles left open, and lands nothing where none is', () => {
-    const floorTiles = new Set(doomFloorTiles());
+    const floorTiles = new Set(DOOM_FLOOR_TILES.map(([x, y]) => tileKey(x, y)));
     // A rock stands at (30, 48).
     const open = (x: number, y: number) => floorTiles.has(tileKey(x, y)) && !(x === 30 && y === 48);
     let turn = 0;
@@ -281,7 +279,7 @@ describe('acid blood (RSP)', () => {
   it("never draws the tile the player stood on as the tick began; the spray's fixed first tile still lands there", () => {
     // RSP: 0 of the 528 draws with the player's tile in reach landed on it (an even draw would put 22 there); the
     // first tile, which is not drawn, landed under the player in 50 of 1,999 sprays.
-    const floorTiles = new Set(doomFloorTiles());
+    const floorTiles = new Set(DOOM_FLOOR_TILES.map(([x, y]) => tileKey(x, y)));
     const open = (x: number, y: number) => floorTiles.has(tileKey(x, y));
     let turn = 0;
     const cycle = () => (turn++ % 211) / 211;
@@ -601,7 +599,7 @@ describe('demonic larvae (RSP, J-2025-08-06, J-2025-08-08)', () => {
     }
     return null;
   }
-  const floor = new Set(doomFloorTiles());
+  const floor = new Set(DOOM_FLOOR_TILES.map(([x, y]) => tileKey(x, y)));
   /** Every tile of a giant's 2 by 2, from its south-west one. */
   const onFloor = ([x, y]: Coordinate) =>
     [tileKey(x, y), tileKey(x + 1, y), tileKey(x, y + 1), tileKey(x + 1, y + 1)].every((key) => floor.has(key));

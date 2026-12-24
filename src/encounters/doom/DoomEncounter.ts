@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { NpcActor } from '../../core/actors/NpcActor';
 import type { PlayerActor } from '../../core/actors/PlayerActor';
+import type { DamageType } from '../../core/actors/types';
 import type { ArenaConfig } from '../../core/arena/ArenaConfig';
 import { type AttackPlan, resolveAttackRequest } from '../../core/combat/npcAttackRequest';
 import { applyNpcHealing } from '../../core/combat/npcHealing';
@@ -53,12 +54,13 @@ import { actorVisualTarget } from '../../npcs/projectileCue';
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import {
   composeDoomArena,
+  DOOM_FLOOR_TILES,
   doomArrivalTile,
-  doomFloorTiles,
   doomPlaceholderArena,
   doomSpawnTile,
   doomSprayTiles,
   isCoveredByRock,
+  isDoomFloor,
   tileKey,
 } from './arena';
 import {
@@ -160,8 +162,10 @@ import {
   buildDoomControls,
   DOOM_ATTACKS_KEY,
   DOOM_LARVAE_KEY,
+  DOOM_PHASE_JUMPS,
   DOOM_STARTING_ACID_DEFAULT,
   DOOM_STARTING_ACID_KEY,
+  type DoomJumpPhase,
   type DoomStartingAcid,
   doomStartingAcidOf,
 } from './controls';
@@ -239,6 +243,8 @@ const SHIELD_LARVA_SIDES: readonly Coordinate[] = [
 ];
 /** They drop 8 to 10 tiles out along their side (`shieldTurn`); this is the middle of that, the side's own spot. */
 const SHIELD_LARVA_SIDE_REACH = 9;
+/** What his orbs and the shield phase's larvae are drawn from, evenly (`drawStyle`). */
+const STYLES: readonly DoomAttackStyle[] = ['range', 'magic', 'melee'];
 
 /** Demonbane melee and ranged weapons by base id (/w/Demonbane_weapons), as `ordinaryAttackModifiers.ts` lists them. */
 const DEMONBANE_WEAPON_IDS: ReadonlySet<number> = new Set([2402, 6745, 6746, 19675, 29577, 29589, 29591]);
@@ -248,7 +254,7 @@ const EYE_OF_AYAK_ID = 31113;
 const HOLY_WATER_ID = 732;
 
 interface LaunchInfo {
-  readonly style: 'melee' | 'range' | 'magic' | 'typeless';
+  readonly style: DamageType;
   readonly demonbane: boolean;
   readonly eye: boolean;
   readonly holyWater: boolean;
@@ -286,7 +292,6 @@ export interface DoomAttackRecord {
 const ATTACK_LOG_LIMIT = 64;
 
 interface RockThrow {
-  readonly throwTick: number;
   readonly style: Exclude<DoomAttackStyle, 'melee'>;
   /** The tick it shatters: prayers off, and the tiles under the player are marked. */
   readonly shatterTick: number;
@@ -294,8 +299,6 @@ interface RockThrow {
   readonly impactTicks: readonly number[];
   /** Where it splits in the air: the launch's target. */
   readonly splitTile: Coordinate;
-  /** Tiles the earlier rock of the same throw marked, which this one may not mark. */
-  readonly avoid: readonly Coordinate[];
   marked: Coordinate[] | null;
 }
 
@@ -325,7 +328,6 @@ interface Burrow {
   destination: Coordinate | null;
   dashStartTick: number | null;
   slamTick: number | null;
-  emergeTick: number | null;
   eye: Coordinate | null;
   trampled: boolean;
   /**
@@ -342,11 +344,28 @@ const newSeed = (): number => Math.floor(Math.random() * 0x100000000);
 /** The seed of the looks-only stream, derived from the run's. */
 const visualSeed = (runSeed: number): number => (runSeed ^ 0x5bd1e995) >>> 0;
 const sign = (value: number): number => (value > 0 ? 1 : value < 0 ? -1 : 0);
-const chebyshev = (a: Coordinate, b: Coordinate): number => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+const chebyshev = (a: Readonly<Coordinate>, b: Readonly<Coordinate>): number =>
+  Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+/** Whether a tile is under his footprint with his south-west tile on `corner`. */
+const isUnder = (corner: Readonly<Coordinate>, x: number, y: number): boolean =>
+  x >= corner[0] && x < corner[0] + DOOM_SIZE && y >= corner[1] && y < corner[1] + DOOM_SIZE;
 
 function message(ctx: Pick<EncounterContext, 'tickEvents'>, text: string, color?: string): void {
   ctx.tickEvents.emit({ type: 'game_message', kind: 'game', segments: [color ? { text, color } : { text }] });
 }
+
+/**
+ * The style of a rock's projectile, by its place among the rock's: they alternate, starting with the style the
+ * launch showed (W-S; BL-A, BL-B; RSP: 55 of 55 by landing order).
+ */
+function rockProjectileStyle(rock: RockThrow, index: number): RockThrow['style'] {
+  if (index % 2 === 0) return rock.style;
+  return rock.style === 'range' ? 'magic' : 'range';
+}
+
+/** Whether a tile is under the earthen shield's 3 by 3, from its south-west tile. */
+const underEarthenShield = (corner: Readonly<Coordinate>, [x, y]: Coordinate): boolean =>
+  x >= corner[0] && x <= corner[0] + 2 && y >= corner[1] && y <= corner[1] + 2;
 
 /** A tick count as the game prints a delve time: minutes, seconds and hundredths (0.6 s a tick). */
 function formatDuration(ticks: number): string {
@@ -398,6 +417,8 @@ export class DoomEncounter implements Encounter {
 
   private attacksEnabled = true;
   private larvaeEnabled = true;
+  /** The phase chip picked since the last tick, and the health to start it on (`enterBossHpPhase`). */
+  private pendingJump: { readonly phase: DoomJumpPhase; hp: number } | null = null;
   /** The acid the run opens with: the run's setup, read at its start alone (`configureRunStart`). */
   private startingAcid: DoomStartingAcid = DOOM_STARTING_ACID_DEFAULT;
   /** A reconstructed run keeps its recorded start, whatever the viewer's own setup says. */
@@ -503,7 +524,10 @@ export class DoomEncounter implements Encounter {
     /** Its death clip has played: the tick before it goes (RSP-1164). */
     dying?: true;
   } | null = null;
-  /** Rocks thrown before his death, still to split: the game splits them all the same, harmlessly (RSP). */
+  /**
+   * Rocks in the air as he died, or as his attacks were switched off, still to split: the game splits the ones he
+   * dies on all the same, harmlessly (RSP).
+   */
   private lateRocks: RockThrow[] = [];
   /** The earthen shield's south-west tile as the NPC band began: what a wave landing this tick is judged against. */
   private shieldAtBandStart: Coordinate | null = null;
@@ -651,61 +675,89 @@ export class DoomEncounter implements Encounter {
   /** Puts the encounter on delve 8's first tick: the practice start of policy 1. */
   private openFight(): void {
     this.attacksEnabled = true;
+    this.pendingJump = null;
     this.stage = 'arrival';
-    this.phase = 'normal';
+    this.clearPhases();
+    this.restartTurns();
     this.struckTick = -1;
     this.tickStartTile = null;
     this.bossSpawnTick = DOOM_APPEAR_DELAY_TICKS;
     this.killTick = null;
     this.nextAttackTick = this.bossSpawnTick + DOOM_FIRST_ATTACK_DELAY_TICKS;
-    this.attacksMade = 0;
-    // The first larva can come with his second attack (BL-A delve 1: tick 12).
-    this.turnsSinceLarva = DOOM_LARVA_SPAWN_TURNS - 2;
     this.lastAttack = null;
-    this.lastTurnWasRock = false;
     this.prayersDisabledTick = null;
-    this.rockThrows = [];
-    this.pendingRockAttacks = [];
-    this.charge = null;
-    this.punishTick = null;
-    this.afterPunish = false;
     this.delveAnnounced = false;
     this.shieldStartTick = null;
-    this.rockOwed = false;
     // W-S, W-A: the spray's side. BL-A, BL-B and RLG: one side for the whole delve (11 of 11 delves).
     // Drawn from the run seed alone, apart from the fight's stream.
     const side = mulberry32((this.runSeed ^ Math.imul(DOOM_DELVE, 0x9e3779b1)) >>> 0)();
     this.acidDirection = DIRECTIONS[Math.floor(side * DIRECTIONS.length)] ?? 'north';
-    this.debris = [];
     this.hazards = [];
     this.holeTile = null;
-    this.shieldUsed = false;
-    this.shieldDueTick = null;
-    this.shieldCycleDue = false;
-    this.attacksAfterShockwave = 0;
     this.realHp = 0;
-    this.shieldBroken = false;
-    this.shieldBreakTick = null;
-    this.shieldEnd = null;
-    this.grace = null;
-    this.nextShieldLarvaTick = null;
-    this.earthPending = false;
-    this.earthSeenTick = null;
     this.earthIds = [];
     this.retiringEarth = [];
     this.earthAttacked = [];
-    this.shockwaveTicks = [];
     this.earthenShield = null;
     this.lateRocks = [];
-    this.pendingEarthenShield = null;
     this.shieldAtBandStart = null;
     this.earthCoverTick = null;
     this.centreBeforeMove = null;
     this.waveDue = false;
-    this.burrow = null;
     this.bandDamages = [];
-    this.shakes = [];
     this.setRocks([]);
+  }
+
+  /** His turns as he comes up for the first time: none made, and his first shield still to come. */
+  private restartTurns(): void {
+    this.attacksMade = 0;
+    // The first larva can come with his second attack (BL-A delve 1: tick 12).
+    this.turnsSinceLarva = DOOM_LARVA_SPAWN_TURNS - 2;
+    this.lastTurnWasRock = false;
+    this.punishTick = null;
+    this.shieldUsed = false;
+    this.shieldCycleDue = false;
+    this.attacksAfterShockwave = 0;
+  }
+
+  // --- Phase chips (simulator policy 38) -----------------------------------------------------------
+
+  /** The health slider moved after a chip, before the tick that takes it up: the phase starts on that instead. */
+  syncBossHp(hp: number): void {
+    if (this.pendingJump) this.pendingJump.hp = hp;
+  }
+
+  /**
+   * A chip is picked between ticks, with no tick for its cues to go out on, so the next one takes it up
+   * (`startPhase`). The health it was picked with is capped by whatever bar he has up, so the phase's own counts.
+   */
+  enterBossHpPhase(_hp: number, _ctx: unknown, phase?: string): void {
+    const jump = DOOM_PHASE_JUMPS.find((entry) => entry.phase === phase);
+    if (jump) this.pendingJump = { phase: jump.phase, hp: jump.hp };
+  }
+
+  /**
+   * Starts a phase from the same state whatever he was at: everything he has under way goes, as when his attacks
+   * are switched off, and the fight's own rules start the phase and carry on from it.
+   */
+  private startPhase(boss: NpcActor, { phase, hp }: { phase: DoomJumpPhase; hp: number }, ctx: EncounterContext): void {
+    // The volley's own start brings him up with the clip that ends any other.
+    if (phase !== 'shockwaves') this.endClip(ctx);
+    this.standDown(boss, ctx);
+    this.restartTurns();
+    boss.vitals = { hp, maxHp: this.config.hitpoints };
+    // Switched off, he stands idle: the chip sets his health alone.
+    if (!this.attacksEnabled) return;
+    this.nextAttackTick = ctx.tick + DOOM_FIRST_ATTACK_DELAY_TICKS;
+    if (phase === 'opening') return;
+    this.shieldUsed = true;
+    if (phase === 'shockwaves') {
+      this.emerge(boss, ctx);
+      return;
+    }
+    this.startShield(boss, ctx);
+    // The burrow follows a shield: he goes into it as after his beam.
+    if (phase === 'burrow') this.endShield(boss, ctx, true);
   }
 
   // --- Engine rules --------------------------------------------------------------------------------
@@ -917,10 +969,7 @@ export class DoomEncounter implements Encounter {
     // A spell, from an autocast or by hand, is what it is whatever weapon is held; the weapon counts for its own hits.
     const spell = info.spellId?.toLowerCase();
     const launch: LaunchInfo = {
-      style:
-        info.attackType === 'melee' || info.attackType === 'range' || info.attackType === 'magic'
-          ? info.attackType
-          : 'typeless',
+      style: info.attackType,
       demonbane: spell === undefined ? DEMONBANE_WEAPON_IDS.has(weapon) : spell.includes('demonbane'),
       eye: spell === undefined && weapon === EYE_OF_AYAK_ID,
       holyWater: spell === undefined && weapon === HOLY_WATER_ID,
@@ -1062,7 +1111,8 @@ export class DoomEncounter implements Encounter {
     this.shieldBroken = true;
     this.shieldBreakTick = tick;
     boss.attackBlockedUntilTick = tick + DOOM_BURROWED_FORM_TICKS;
-    // The grace period starts with the break, not with the next tick's turn that starts his burrow.
+    // The grace period starts here, ahead of the burrow: a blast breaks the shield among the hazards of the tick,
+    // and what else falls due with it is spent.
     this.grace = { from: tick, until: tick + DOOM_BURROWED_FORM_TICKS };
   }
 
@@ -1099,7 +1149,10 @@ export class DoomEncounter implements Encounter {
     this.readMechanics(ctx, mechanics);
     // Dead before the tick began (his health set to nothing between ticks): nothing of his is left to land on it.
     // His defeat is only told at its end (`onBossKilled`).
-    if (this.stage === 'fight' && ctx.world.getNpc(this.bossId)?.alive === false) this.dropUnderWay();
+    const doom = ctx.world.getNpc(this.bossId);
+    if (this.stage === 'fight' && doom?.alive === false) this.dropUnderWay();
+    if (this.pendingJump && this.stage === 'fight' && doom?.alive) this.startPhase(doom, this.pendingJump, ctx);
+    this.pendingJump = null;
     const damages: EnvironmentalDamage[] = [];
     const [px, py] = ctx.playerPos;
     const due = this.hazards.filter((hazard) => hazard.tick <= ctx.tick);
@@ -1107,7 +1160,8 @@ export class DoomEncounter implements Encounter {
     for (const hazard of due) {
       if (hazard.kind === 'debris') {
         const struck = hazard.tiles.some(([x, y]) => x === px && y === py);
-        const underShield = this.isUnderEarthenShield(ctx, ctx.playerPos);
+        const shield = this.earthenShield ? ctx.world.getNpc(this.earthenShield.id) : null;
+        const underShield = !!shield && underEarthenShield(shield.position, ctx.playerPos);
         if (struck)
           damages.push({ baseDamage: [0, DOOM_ROCK_MAX_HIT], attackType: 'typeless', source: 'DoomRockfall' });
         // J-2025-08-06: no permanent rock where the player is struck under the earthen shield.
@@ -1284,37 +1338,34 @@ export class DoomEncounter implements Encounter {
     this.attacksEnabled = enabled;
     const boss = ctx.world.getNpc(this.bossId);
     if (this.stage !== 'fight' || !boss?.alive) return;
-    if (!enabled) this.standDown(boss, ctx);
+    if (!enabled) {
+      this.endClip(ctx);
+      this.standDown(boss, ctx);
+    }
     // Back on, he takes his turns again after an attack's interval (simulator policy 37).
     else this.nextAttackTick = Math.max(this.nextAttackTick, ctx.tick + this.config.attackSpeed);
   }
 
-  /**
-   * His attacks are switched off with him up: whatever he has under way goes, and he stands idle in his own form,
-   * with his own health, where he is (simulator policy 37). What the player caused stays.
-   */
-  private standDown(boss: NpcActor, ctx: EncounterContext): void {
-    // The clip that ends the one he is in, where one loops or he is out of his own form.
+  /** Plays the clip that ends the one he is in, where one loops or he is out of his own form. */
+  private endClip(ctx: EncounterContext): void {
     const burrowing = this.burrow !== null && this.burrow.startTick === null;
     const firstWave = this.shockwaveTicks[0];
     if (burrowing) this.cue(ctx, DOOM_CLIPS.emerge, DOOM_SPOTANIMS.emerge);
     else if (this.charge && ctx.tick > this.charge.startTick) this.cue(ctx, DOOM_CLIPS.chargeCancel);
     else if (firstWave !== undefined && firstWave - ctx.tick < DOOM_SHOCKWAVE_CLIP_LEAD_TICKS.charge)
       this.cue(ctx, DOOM_CLIPS.slamReturn);
+  }
 
+  /**
+   * Whatever he has under way goes, and he stands in his own form, with his own health, where he is: his attacks
+   * are switched off (simulator policy 37) or a phase chip starts another phase (38). What the player caused stays.
+   */
+  private standDown(boss: NpcActor, ctx: EncounterContext): void {
     if (this.isShielded()) boss.vitals = { hp: Math.max(1, this.realHp), maxHp: this.config.hitpoints };
-    this.dropUnderWay();
+    this.clearPhases();
     this.dropHitsOnPlayer(ctx, () => true);
     this.retireEarth(ctx, DOOM_CLIPS.earthDeath, 0);
     this.removeEarthenShield(ctx);
-    this.shieldBroken = false;
-    this.shieldBreakTick = null;
-    this.shieldEnd = null;
-    this.nextShieldLarvaTick = null;
-    this.grace = null;
-    this.shakes = [];
-    this.afterPunish = false;
-    this.rockOwed = false;
     // A shield he has had comes again as after a volley, two attacks into his turns.
     this.shieldCycleDue = this.shieldUsed;
     this.attacksAfterShockwave = 0;
@@ -1323,6 +1374,20 @@ export class DoomEncounter implements Encounter {
     delete boss.attackBlockedUntilTick;
     this.standUp(boss, ctx);
     this.guardShield(boss);
+  }
+
+  /** Takes him out of whatever phase he is in, with nothing under way and nothing kept from it. */
+  private clearPhases(): void {
+    this.dropUnderWay();
+    this.phase = 'normal';
+    this.shieldBroken = false;
+    this.shieldBreakTick = null;
+    this.shieldEnd = null;
+    this.nextShieldLarvaTick = null;
+    this.grace = null;
+    this.shakes = [];
+    this.afterPunish = false;
+    this.rockOwed = false;
   }
 
   /** What he has under way when he dies or his attacks are switched off, all but what the player made of it. */
@@ -1419,8 +1484,7 @@ export class DoomEncounter implements Encounter {
       // RSP-1164: the ground thrown up across his reach except on the rocks and the earthen shield (6 of 6
       // waves), and the camera shaking until the next wave. His slam for it began two ticks ago.
       const cover = this.shieldAtBandStart;
-      const sheltered = (x: number, y: number) =>
-        cover !== null && x >= cover[0] && x <= cover[0] + 2 && y >= cover[1] && y <= cover[1] + 2;
+      const sheltered = (x: number, y: number) => cover !== null && underEarthenShield(cover, [x, y]);
       this.throwUpGround(ctx, this.centreOf(boss), (x, y) => !this.rocks.has(tileKey(x, y)) && !sheltered(x, y));
       this.shake(ctx.tick, this.shockwaveTicks.length === 0 ? DOOM_SHAKE.lastWaveTicks : DOOM_SHAKE.waveTicks);
       // RSP-1164: as the last wave lands he returns to his idle (2 of 2 volleys).
@@ -1483,22 +1547,19 @@ export class DoomEncounter implements Encounter {
    * there: the larva waits.
    */
   private larvaStep(from: Coordinate, centre: Coordinate, size: number): Coordinate | null {
-    const floor = new Set(doomFloorTiles());
-    const open = (x: number, y: number): boolean => {
-      const key = tileKey(x, y);
-      return floor.has(key) && !this.rocks.has(key);
-    };
     const route = findNpcExactTileRoute({
       source: from,
       destination: centre,
       size,
       canOccupy: ([x, y], width) => {
-        for (let dx = 0; dx < width; dx++) for (let dy = 0; dy < width; dy++) if (!open(x + dx, y + dy)) return false;
+        for (let dx = 0; dx < width; dx++)
+          for (let dy = 0; dy < width; dy++) if (!this.isOpen(x + dx, y + dy)) return false;
         return true;
       },
       // A one-tile diagonal step needs both of its straight halves open; a larger footprint only the tiles it
       // newly covers, which `canOccupy` has checked.
-      canStep: ([x, y], [nx, ny], width) => width > 1 || x === nx || y === ny || (open(nx, y) && open(x, ny)),
+      canStep: ([x, y], [nx, ny], width) =>
+        width > 1 || x === nx || y === ny || (this.isOpen(nx, y) && this.isOpen(x, ny)),
     });
     return route.kind === 'exact' ? (route.steps[0] ?? null) : null;
   }
@@ -1526,10 +1587,7 @@ export class DoomEncounter implements Encounter {
         // Its cover (`earthCoverTick`): judged on each of its turns but the one it goes on, from where the player
         // stood as the tick began and where it stood before its step.
         const cover = this.shieldAtBandStart;
-        const [px, py] = ctx.playerPos;
-        if (cover && px >= cover[0] && px <= cover[0] + 2 && py >= cover[1] && py <= cover[1] + 2) {
-          this.earthCoverTick = ctx.tick;
-        }
+        if (cover && underEarthenShield(cover, ctx.playerPos)) this.earthCoverTick = ctx.tick;
         // RSP-1164: its death clip on its last tick (2 of 2), whether it arrived or the last wave is next.
         const goesNext =
           (arrivedTick !== null && ctx.tick + 1 >= arrivedTick + DOOM_EARTHEN_SHIELD_LINGER_TICKS) ||
@@ -1817,8 +1875,7 @@ export class DoomEncounter implements Encounter {
     }
 
     // W-S: the melee-style projectile joins the pool from delve 2.
-    const pool: DoomAttackStyle[] = ['range', 'magic', 'melee'];
-    const rolled = pool[Math.floor(this.random() * pool.length)] ?? 'range';
+    const rolled = this.drawStyle();
     // J-2025-08-20: after a melee punish his standard attack takes the style of a rock projectile landing on its
     // tick, "ensuring that two styles will never overlap".
     const style = (afterPunish ? this.rockStyleLandingAt(ctx.tick + this.config.standardFlightTicks) : null) ?? rolled;
@@ -1859,9 +1916,13 @@ export class DoomEncounter implements Encounter {
       if (pending.tick + pending.impactDelay === tick) return pending.style;
     for (const rock of this.rockThrows) {
       const index = rock.marked === null ? rock.impactTicks.indexOf(tick) : -1;
-      if (index >= 0) return index % 2 === 0 ? rock.style : rock.style === 'range' ? 'magic' : 'range';
+      if (index >= 0) return rockProjectileStyle(rock, index);
     }
     return null;
+  }
+
+  private drawStyle(): DoomAttackStyle {
+    return STYLES[Math.floor(this.random() * STYLES.length)] ?? 'range';
   }
 
   private projectileSpotAnim(style: DoomAttackStyle): number {
@@ -1928,13 +1989,11 @@ export class DoomEncounter implements Encounter {
     for (let index = 0; index < config.rocksPerThrow; index++) {
       const throwTick = ctx.tick + index * DOOM_SECOND_ROCK_DELAY_TICKS;
       this.rockThrows.push({
-        throwTick,
         style,
         shatterTick: throwTick + config.rockPrayerOffTicks,
         landTick: throwTick + config.rockLandTicks,
         impactTicks: config.rockProjectileImpactTicks.map((ticks) => throwTick + ticks),
         splitTile,
-        avoid: [],
         marked: null,
       });
     }
@@ -1961,7 +2020,7 @@ export class DoomEncounter implements Encounter {
     }
   }
 
-  /** `harmless`: a rock split after his death (RSP): the same graphics, but no prayers off, debris hit or rock. */
+  /** `harmless`: one of the `lateRocks`: the same graphics, but no prayers off, debris hit or rock. */
   private shatterRock(rock: RockThrow, ctx: EncounterContext, harmless = false): void {
     const solid: Coordinate = [...ctx.playerPos];
     if (!harmless) {
@@ -1973,7 +2032,6 @@ export class DoomEncounter implements Encounter {
       .filter((other) => other !== rock && other.marked !== null)
       .flatMap((other) => other.marked ?? []);
     const taken = new Set(earlier.map(([x, y]) => tileKey(x, y)));
-    const floor = new Set(doomFloorTiles());
     const field: Coordinate[] = [];
     for (let dx = -DOOM_DEBRIS_RADIUS; dx <= DOOM_DEBRIS_RADIUS; dx++) {
       for (let dy = -DOOM_DEBRIS_RADIUS; dy <= DOOM_DEBRIS_RADIUS; dy++) {
@@ -1985,10 +2043,9 @@ export class DoomEncounter implements Encounter {
     const picks = fewest + Math.floor(this.random() * (most - fewest + 1));
     for (let count = 0; count < picks && field.length > 0; count++) {
       const tile = field.splice(Math.floor(this.random() * field.length), 1)[0] as Coordinate;
-      const key = tileKey(tile[0], tile[1]);
       // A pick off the floor or under a standing rock is dropped, and so is one the throw's other rock marked
       // (W-S: the two rocks never mark the same tile), which leaves the second rock fewer (RSP).
-      if (floor.has(key) && !taken.has(key) && !this.rocks.has(key)) marked.push(tile);
+      if (this.isOpen(tile[0], tile[1]) && !taken.has(tileKey(tile[0], tile[1]))) marked.push(tile);
     }
     rock.marked = marked;
     const hasSolid = marked[0] === solid;
@@ -1996,16 +2053,14 @@ export class DoomEncounter implements Encounter {
       this.debris.push(...marked.map((tile) => ({ tile, landTick: rock.landTick })));
       this.hazards.push({ kind: 'debris', tick: rock.landTick, tiles: marked, solid: hasSolid ? solid : null });
     }
-    // Its projectiles alternate, starting with the style the launch showed (W-S; BL-A, BL-B; RSP: 55 of 55 by
-    // landing order), each from a different one of its debris tiles, never the solid rock's (RSP: 15 of 15).
+    // Each of its projectiles leaves a different one of its debris tiles, never the solid rock's (RSP: 15 of 15).
     const sources = marked.filter((tile) => tile !== solid);
     if (!harmless)
       rock.impactTicks.forEach((impactTick, index) => {
-        const style = index % 2 === 0 ? rock.style : rock.style === 'range' ? 'magic' : 'range';
         const [source] = sources.splice(Math.floor(this.visualRandom() * sources.length), 1);
         this.pendingRockAttacks.push({
           tick: rock.landTick,
-          style,
+          style: rockProjectileStyle(rock, index),
           impactDelay: Math.max(1, impactTick - rock.landTick),
           source: source ?? solid,
         });
@@ -2110,10 +2165,9 @@ export class DoomEncounter implements Encounter {
    * side that does (simulator policy 30).
    */
   private shieldSide(boss: NpcActor, drawn: Coordinate): Coordinate {
-    const floor = new Set(doomFloorTiles());
     const [cx, cy] = this.centreOf(boss);
     const fits = ([vx, vy]: Coordinate): boolean =>
-      floor.has(tileKey(cx + vx * SHIELD_LARVA_SIDE_REACH, cy + vy * SHIELD_LARVA_SIDE_REACH));
+      isDoomFloor(cx + vx * SHIELD_LARVA_SIDE_REACH, cy + vy * SHIELD_LARVA_SIDE_REACH);
     if (fits(drawn)) return drawn;
     const opposite: Coordinate = [-drawn[0], -drawn[1]];
     if (fits(opposite)) return opposite;
@@ -2155,8 +2209,7 @@ export class DoomEncounter implements Encounter {
       chebyshev(clamped, [cx, cy]) >= DOOM_SHIELD_LARVA_MIN_DISTANCE
         ? clamped
         : this.clampToFloor([cx + vx * SHIELD_LARVA_SIDE_REACH, cy + vy * SHIELD_LARVA_SIDE_REACH]);
-    const styles: DoomLarvaStyle[] = ['range', 'magic', 'melee'];
-    this.spawnLarva(tile, styles[Math.floor(this.random() * styles.length)] ?? 'range', false, ctx);
+    this.spawnLarva(tile, this.drawStyle(), false, ctx);
   }
 
   private endShield(boss: NpcActor, ctx: EncounterContext, fired: boolean): void {
@@ -2202,7 +2255,6 @@ export class DoomEncounter implements Encounter {
       destination: null,
       dashStartTick: null,
       slamTick: null,
-      emergeTick: null,
       eye: null,
       trampled: false,
       shotParity: this.random() < 0.5 ? 0 : 1,
@@ -2225,13 +2277,12 @@ export class DoomEncounter implements Encounter {
       this.shake(ctx.tick, DOOM_SHAKE.burrowTicks);
       // Rocks fall as he starts to burrow: the cover for his slams (W-S), on his own tiles too. Never on the
       // player or on a standing rock (simulator policy 10).
-      const blocked = new Set<string>([tileKey(ctx.playerPos[0], ctx.playerPos[1]), ...this.rocks.keys()]);
-      const candidates = doomFloorTiles().filter((key) => !blocked.has(key));
+      const [px, py] = ctx.playerPos;
+      const candidates = DOOM_FLOOR_TILES.filter(([x, y]) => this.isOpen(x, y) && (x !== px || y !== py));
       const [fewest, most] = DOOM_BURROW_ROCKS;
       const falling = fewest + Math.floor(this.random() * (most - fewest + 1));
       for (let count = 0; count < falling && candidates.length > 0; count++) {
-        const [key] = candidates.splice(Math.floor(this.random() * candidates.length), 1);
-        const [x, y] = key.split(',').map(Number);
+        const [[x, y]] = candidates.splice(Math.floor(this.random() * candidates.length), 1);
         burrow.fallingRocks.push([x, y]);
       }
       this.graphics(
@@ -2281,8 +2332,7 @@ export class DoomEncounter implements Encounter {
       // 45 dashes in burrows that fired): one every second tick on a clock kept for the whole burrow, on the
       // ticks he moves and the tick after his last step, so a dash of two or three moving ticks fires once or twice.
       if (this.attacksEnabled && ctx.tick % 2 === burrow.shotParity) {
-        const pool: DoomAttackStyle[] = ['range', 'magic', 'melee'];
-        const style = pool[Math.floor(this.random() * pool.length)] ?? 'range';
+        const style = this.drawStyle();
         const attack = this.projectileAttack(
           boss,
           player,
@@ -2324,7 +2374,6 @@ export class DoomEncounter implements Encounter {
       if (burrow.dashesDone >= this.config.dashes) this.emerge(boss, ctx);
       else burrow.nextDashTick = ctx.tick + DOOM_SLAM_TO_DASH_TICKS;
     }
-    if (burrow.emergeTick !== null && ctx.tick >= burrow.emergeTick) this.emerge(boss, ctx);
     return attacks;
   }
 
@@ -2405,15 +2454,14 @@ export class DoomEncounter implements Encounter {
     if (first) this.turnTo(boss, facingAngle(boss.position, first));
     // W-S: he tramples a player in his way. Every tile of the tick's run counts, not only where it ends.
     const [px, py] = ctx.playerPos;
-    const inWay = steps.some(([x, y]) => px >= x && px < x + DOOM_SIZE && py >= y && py < y + DOOM_SIZE);
+    const inWay = steps.some((step) => isUnder(step, px, py));
     if (inWay && !burrow.trampled) {
       burrow.trampled = true;
       // On the tick of the step itself (RSP: 33 of 39 trampled players hit that tick).
       this.bandDamages.push({ baseDamage: this.config.trampleDamage, attackType: 'typeless', source: 'DoomTrample' });
     }
     // W-S: and shoves them aside where he stops on them.
-    const under = last && px >= last[0] && px < last[0] + DOOM_SIZE && py >= last[1] && py < last[1] + DOOM_SIZE;
-    if (under) this.pushPlayerOff(ctx, [px, py], last);
+    if (last && isUnder(last, px, py)) this.pushPlayerOff(ctx, [px, py], last);
     // Policy 10: the rocks under the tick's end footprint break, but not one where his centre will stop: that
     // one blocks the slam (W-S "Rockblock"). At delve 8's speed his footprint covers that tile on the tick
     // before he stops, so it is spared for the whole run, not only on his last tick.
@@ -2489,8 +2537,7 @@ export class DoomEncounter implements Encounter {
     include: (x: number, y: number) => boolean,
   ): void {
     const graphics: EncounterGraphicCue[] = [];
-    for (const key of doomFloorTiles()) {
-      const [x, y] = key.split(',').map(Number);
+    for (const [x, y] of DOOM_FLOOR_TILES) {
       const dx = x - centre[0];
       const dy = y - centre[1];
       const reach = Math.max(Math.abs(dx), Math.abs(dy));
@@ -2563,16 +2610,14 @@ export class DoomEncounter implements Encounter {
 
   private spawnVolatileEarth(boss: NpcActor, ctx: EncounterContext): void {
     this.earthPending = false;
-    const blocked = new Set<string>([...this.rocks.keys(), tileKey(ctx.playerPos[0], ctx.playerPos[1])]);
-    for (let x = boss.position[0]; x < boss.position[0] + DOOM_SIZE; x++) {
-      for (let y = boss.position[1]; y < boss.position[1] + DOOM_SIZE; y++) blocked.add(tileKey(x, y));
-    }
-    const candidates = doomFloorTiles().filter((key) => !blocked.has(key));
+    const [px, py] = ctx.playerPos;
+    const candidates = DOOM_FLOOR_TILES.filter(
+      ([x, y]) => this.isOpen(x, y) && (x !== px || y !== py) && !isUnder(boss.position, x, y),
+    );
     const [fewest, most] = DOOM_VOLATILE_EARTH_COUNT;
     const count = fewest + Math.floor(this.random() * (most - fewest + 1));
     for (let index = 0; index < count && candidates.length > 0; index++) {
-      const [key] = candidates.splice(Math.floor(this.random() * candidates.length), 1);
-      const [x, y] = key.split(',').map(Number);
+      const [[x, y]] = candidates.splice(Math.floor(this.random() * candidates.length), 1);
       const id = `doom-earth-${ctx.tick}-${index}`;
       ctx.spawnNpc(createDoomVolatileEarth({ id, position: [x, y], spawnTick: ctx.tick, index }));
       this.earthIds.push(id);
@@ -2652,14 +2697,6 @@ export class DoomEncounter implements Encounter {
       projectiles: [],
       graphics: [],
     });
-  }
-
-  private isUnderEarthenShield(ctx: EncounterContext, [x, y]: Coordinate): boolean {
-    const shield = this.earthenShield ? ctx.world.getNpc(this.earthenShield.id) : null;
-    if (!shield) return false;
-    return (
-      x >= shield.position[0] && x <= shield.position[0] + 2 && y >= shield.position[1] && y <= shield.position[1] + 2
-    );
   }
 
   // --- Larvae --------------------------------------------------------------------------------------
@@ -2782,8 +2819,6 @@ export class DoomEncounter implements Encounter {
   /** W-S, W-A: each hit he takes sprays acid under him and up to a few tiles out on the delve's side. */
   private sprayAcid(boss: NpcActor, ctx: Pick<EncounterContext, 'tick' | 'tickEvents'>): void {
     if (!this.acidDirection || this.phase !== 'normal') return;
-    const floor = new Set(doomFloorTiles());
-    const open = (x: number, y: number): boolean => floor.has(tileKey(x, y)) && !this.rocks.has(tileKey(x, y));
     const centre = this.centreOf(boss);
     const projectiles: NpcProjectileCue[] = [];
     const graphics: EncounterGraphicCue[] = [];
@@ -2792,7 +2827,7 @@ export class DoomEncounter implements Encounter {
       DIRECTION_VECTOR[this.acidDirection],
       this.config.acidTiles,
       this.random,
-      open,
+      (x, y) => this.isOpen(x, y),
       this.tickStartTile,
     );
     for (const tile of landings) {
@@ -2849,13 +2884,7 @@ export class DoomEncounter implements Encounter {
 
   /** W-S: a player on the solid rock's tile is pushed to a random free tile beside it. */
   private pushPlayerOff(ctx: EncounterContext, from: Coordinate, footprint?: Coordinate): void {
-    const floor = new Set(doomFloorTiles());
-    const free = (x: number, y: number): boolean => {
-      const key = tileKey(x, y);
-      if (!floor.has(key) || this.rocks.has(key)) return false;
-      if (!footprint) return true;
-      return !(x >= footprint[0] && x < footprint[0] + DOOM_SIZE && y >= footprint[1] && y < footprint[1] + DOOM_SIZE);
-    };
+    const free = (x: number, y: number): boolean => this.isOpen(x, y) && !(footprint && isUnder(footprint, x, y));
     for (let radius = 1; radius <= DOOM_SIZE + 1; radius++) {
       const options: Coordinate[] = [];
       for (let dx = -radius; dx <= radius; dx++) {
@@ -2873,22 +2902,25 @@ export class DoomEncounter implements Encounter {
 
   /** The tile nearest `[x, y]` where a footprint `size` tiles wide stands on open floor, by its south-west tile. */
   private clampToFloor([x, y]: Coordinate, size = 1): Coordinate {
-    const floor = doomFloorTiles().map((key) => key.split(',').map(Number) as Coordinate);
-    const open = new Set(doomFloorTiles().filter((key) => !this.rocks.has(key)));
-    let best = floor[0] ?? [x, y];
+    let best = DOOM_FLOOR_TILES[0] ?? [x, y];
     let bestDistance = Number.POSITIVE_INFINITY;
-    for (const tile of floor) {
+    for (const tile of DOOM_FLOOR_TILES) {
       let fits = true;
       for (let dx = 0; dx < size; dx++)
-        for (let dy = 0; dy < size; dy++) fits &&= open.has(tileKey(tile[0] + dx, tile[1] + dy));
+        for (let dy = 0; dy < size; dy++) fits &&= this.isOpen(tile[0] + dx, tile[1] + dy);
       if (!fits) continue;
-      const distance = chebyshev(tile, [x, y]);
+      const distance = Math.max(Math.abs(tile[0] - x), Math.abs(tile[1] - y));
       if (distance < bestDistance) {
         best = tile;
         bestDistance = distance;
       }
     }
-    return [...best];
+    return [best[0], best[1]];
+  }
+
+  /** Floor with no rock standing on it. */
+  private isOpen(x: number, y: number): boolean {
+    return isDoomFloor(x, y) && !this.rocks.has(tileKey(x, y));
   }
 
   // --- Kill, descent and outcome -------------------------------------------------------------------
@@ -2939,16 +2971,15 @@ export class DoomEncounter implements Encounter {
     const boss = ctx.world.getNpc(this.bossId);
     if (!boss) return;
     const centre = this.centreOf(boss);
-    const floor = doomFloorTiles()
-      .map((key) => key.split(',').map(Number) as Coordinate)
-      .filter((tile) => chebyshev(tile, centre) <= DOOM_HOLY_WATER.reach);
+    const floor = DOOM_FLOOR_TILES.filter((tile) => chebyshev(tile, centre) <= DOOM_HOLY_WATER.reach);
     const { splashes } = DOOM_HOLY_WATER;
     const share = (total: number, index: number) =>
       Math.floor((total * (index + 1)) / splashes) - Math.floor((total * index) / splashes);
     const projectiles: NpcProjectileCue[] = [];
     const graphics: EncounterGraphicCue[] = [];
     for (let index = 0; index < splashes; index++) {
-      const tile = floor[Math.floor(this.random() * floor.length)] ?? centre;
+      const [x, y] = floor[Math.floor(this.random() * floor.length)] ?? centre;
+      const tile: Coordinate = [x, y];
       const landing = (index + 1) * 30;
       this.pendingSplashes.push({
         tick: tick + index + 1,

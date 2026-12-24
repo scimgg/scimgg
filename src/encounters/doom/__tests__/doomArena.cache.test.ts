@@ -20,7 +20,7 @@ import { ArchiveNpcTypeLoader } from '../../../rs/config/npctype/NpcTypeLoader';
 import { MapLoader } from '../../../rs/map/MapLoader';
 import { openRealCache, REAL_CACHE_TEST_TIMEOUT_MS, skipWithoutRealCache } from '../../../test/helpers/real-cache';
 import { encounterRegistry } from '../../registry';
-import { doomArrivalTile, doomFloorTiles, doomSpawnTile } from '../arena';
+import { DOOM_FLOOR_TILES, doomArrivalTile, doomSpawnTile, tileKey } from '../arena';
 import { DOOM_LOCS, DOOM_MAP_SQUARE, DOOM_SEQS, DOOM_SIZE } from '../constants';
 import { DoomEncounter } from '../DoomEncounter';
 
@@ -63,7 +63,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('the delve 8 arena (pinned cache
   }, REAL_CACHE_TEST_TIMEOUT_MS);
 
   it('bakes 55_100 to exactly the floor the encounter plays on', () => {
-    expect([...floor].sort()).toEqual([...doomFloorTiles()].sort());
+    expect([...floor].sort()).toEqual(DOOM_FLOOR_TILES.map(([x, y]) => tileKey(x, y)).sort());
     expect(floor.size).toBe(623);
   });
 
@@ -84,7 +84,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('the delve 8 arena (pinned cache
         mapSquareOffsets: descriptor.mapSquareOffsets,
         level: descriptor.mapLevel,
       });
-      expect([...(base.walkableTiles ?? [])].sort()).toEqual([...doomFloorTiles()].sort());
+      expect([...(base.walkableTiles ?? [])].sort()).toEqual(DOOM_FLOOR_TILES.map(([x, y]) => tileKey(x, y)).sort());
       const arena = new DoomEncounter(1).refineArenaConfig(base);
       expect(arena.walkableTiles).toBe(base.walkableTiles);
       expect(arena.collisionMap).toBe(base.collisionMap);
@@ -93,7 +93,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('the delve 8 arena (pinned cache
   );
 
   it('keeps his five-by-five spawn and the arrival tile on the floor', () => {
-    const tiles = new Set(doomFloorTiles());
+    const tiles = new Set(DOOM_FLOOR_TILES.map(([x, y]) => tileKey(x, y)));
     const [sx, sy] = doomSpawnTile();
     for (let dx = 0; dx < DOOM_SIZE; dx++) {
       for (let dy = 0; dy < DOOM_SIZE; dy++) expect(tiles.has(`${sx + dx},${sy + dy}`)).toBe(true);

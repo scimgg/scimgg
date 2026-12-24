@@ -272,11 +272,27 @@ describe('encounter registration invariants', () => {
       doomShieldTrueTile: true,
     });
     expect(controls?.defaultMechanicsConfig).not.toHaveProperty('doomStartDelve');
+    // He drops every larva, so their toggle hangs under his attacks. The two shields of the fight are told apart.
+    expect(controls?.mechanicsToggles.find((toggle) => toggle.key === 'doomLarvae')?.dependsOn).toBe('doomAttacks');
+    expect(controls?.mechanicsToggles.find((toggle) => toggle.key === 'doomShieldTrueTile')?.label).toBe(
+      'Earthen shield tiles',
+    );
+    expect(controls?.bossHpPresets?.map((preset) => preset.phase)).toEqual([
+      'opening',
+      'shield',
+      'burrow',
+      'shockwaves',
+    ]);
     expect(SLUG_TO_KIND.get('doom')).toBe('doom');
     expect(LOBBY_PORTALS.filter((portal) => portal.encounterKind === 'doom')).toEqual([]);
     expect(encounterRegistry.getDescriptor('doom')?.description).not.toMatch(
       /evidence|incomplete|capture|packet|provisional|bug/i,
     );
+    // Policy 1: it says this is a practice start, not a real run's; the acid is the player's own choice.
+    expect(encounterRegistry.getDescriptor('doom')?.description).toMatch(
+      /practice start.*no Demonic Charge.*real run/i,
+    );
+    expect(encounterRegistry.getDescriptor('doom')?.description).not.toMatch(/acid/i);
   });
 
   it('declares the same usable objects on a descriptor as the live encounter answers with', () => {

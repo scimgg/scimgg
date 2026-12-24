@@ -20,6 +20,7 @@ import {
   reconstructReplayPrefix,
 } from '../../simulationEngineFactory';
 import { DOOM_BOSS_ID } from '../constants';
+import { DOOM_PHASE_JUMPS, type DoomJumpPhase } from '../controls';
 import type { DoomPublicState, DoomVisuals } from '../snapshot';
 import { doomStartingPools } from '../startingAcid';
 import { createDoomFixtureObjTypeLoader } from '../trace';
@@ -131,6 +132,45 @@ describe('leaving the encounter and coming back', () => {
 });
 
 describe('a recorded run', () => {
+  it('replays the phase chips picked in it, tick for tick', () => {
+    const engine = newRun(0x5eed, 21);
+    engine.setMechanicsConfig({ infiniteHealth: true });
+    const recorder = new ReplayRecorder();
+    recorder.startRun(engine.getRunConfig());
+    recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), []);
+    const picks = new Map<number, DoomJumpPhase>([
+      [2, 'shield'],
+      [12, 'burrow'],
+      [30, 'shield'],
+      [31, 'shield'],
+      [44, 'shockwaves'],
+      [90, 'opening'],
+    ]);
+    const phases = new Set<string>();
+    for (let tick = 1; tick <= 140; tick++) {
+      const phase = picks.get(tick);
+      const chip = DOOM_PHASE_JUMPS.find((entry) => entry.phase === phase);
+      if (chip) {
+        const action = { type: 'applyBossHpPreset', hp: chip.hp, phase: chip.phase } as const;
+        recorder.recordAction(action);
+        engine.applyAction(action);
+      }
+      const input = engine.getState().playerPosition;
+      engine.advanceTick(input);
+      recorder.recordFrame(engine.currentTick, input, engine.getState(), engine.getLastTickEvents());
+      phases.add(doom(engine).phase);
+    }
+    expect([...phases].sort()).toEqual(['burrow', 'normal', 'shield']);
+    const frames = recorder.getReconstructionFrames();
+    const rebuilt = reconstructReplayPrefix(recorder.getRunConfig()!, frames, 0, loader)!;
+    for (let index = 1; index < frames.length; index++) {
+      const frame = frames[index]!;
+      for (const action of frame.actions) rebuilt.applyAction(action);
+      rebuilt.advanceTick(frame.input);
+      expect(diffResumableState(recorder.getFrame(index)!.state, rebuilt.getState()), `tick ${index}`).toEqual([]);
+    }
+  });
+
   it('replays tick for tick from its own recording, and a different input changes it', () => {
     const engine = newRun(0x5eed, 21);
     const recorder = new ReplayRecorder();

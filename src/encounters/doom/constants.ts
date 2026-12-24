@@ -482,9 +482,6 @@ export const DOOM_SPOTANIMS = {
   projectileMelee: 3378,
   projectileMagic: 3379,
   projectileRange: 3380,
-  impactMelee: 3381,
-  impactMagic: 3382,
-  impactRange: 3383,
   rockLaunchRange: 3384,
   rockLaunchMagic: 3385,
   rockSplitRange: 3386,
@@ -583,10 +580,9 @@ export const DOOM_FLAT_PROJECTILE = {
   startHeight: 100,
   endHeight: 100,
 } as const;
-/** The thrown rock (RSP-3340: start 60, end 210, angle 50, progress 124, heights 340 to 500). */
+/** The thrown rock (RSP-3340: start 60, angle 50, progress 124, heights 340 to 500), ending as it splits. */
 export const DOOM_ROCK_LAUNCH_PROJECTILE = {
   startCycles: 60,
-  endCycles: 210,
   slope: 50,
   startOffset: 124,
   startHeight: 340,

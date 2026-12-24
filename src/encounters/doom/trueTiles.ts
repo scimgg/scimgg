@@ -15,7 +15,7 @@ const SHIELD_TRUE_TILE: readonly SceneNpcHighlight[] = [
   { npcTypeId: DOOM_EARTHEN_SHIELD_NPC_ID, npcName: 'Earthen shield', mode: 'trueTile', color: SHIELD_TRUE_TILE_COLOR },
 ];
 
-/** The true tiles the Shield true tile option draws: on or unset (its default) the shield's, off none. */
+/** The true tiles the Earthen shield tiles option draws: on or unset (its default) the shield's, off none. */
 export function doomNpcHighlights(mechanics: Readonly<Partial<MechanicsConfig>>): readonly SceneNpcHighlight[] {
   return mechanics[DOOM_SHIELD_TRUE_TILE_KEY] === false ? [] : SHIELD_TRUE_TILE;
 }

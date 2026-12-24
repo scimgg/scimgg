@@ -1,15 +1,15 @@
-import type { EncounterControls } from '../../core/encounters/types';
-import { DOOM_STARTING_ACID } from './constants';
+import type { BossHpPreset, EncounterControls } from '../../core/encounters/types';
+import { DOOM_DELVE_8, DOOM_SHIELD_HP_FRACTION, DOOM_STARTING_ACID } from './constants';
 
 /** What kind of start this is (policy 1), wherever the encounter is described. */
 export const DOOM_DESCRIPTION =
-  'Delve 8 from its first tick, with a full loadout, no Demonic Charge and the acid delves 6 and 7 leave on the floor. A real run reaches it with the supplies and charge that delves 1 to 7 left.';
+  "A practice start on delve 8's first tick, with full supplies and no Demonic Charge. A real run arrives worse off.";
 
 /** Mechanics key: the Doom's attacks. Off, he stands idle: nothing is thrown, charged or spawned. */
 export const DOOM_ATTACKS_KEY = 'doomAttacks';
 /** Mechanics key: demonic larvae. Off, none drop, in or out of the shield phase. */
 export const DOOM_LARVAE_KEY = 'doomLarvae';
-/** Mechanics key: the earthen shield's true tile, a practice aid on by default (simulator policy 25). */
+/** Mechanics key: the earthen shield's true tiles, a practice aid on by default (simulator policy 25). */
 export const DOOM_SHIELD_TRUE_TILE_KEY = 'doomShieldTrueTile';
 /** Mechanics key: the acid on the floor as the run opens (simulator policy 23). */
 export const DOOM_STARTING_ACID_KEY = 'doomStartingAcid';
@@ -26,8 +26,30 @@ export function doomStartingAcidOf(value: unknown): DoomStartingAcid {
   return value === 'none' || value === 'delve8' || value === 'deep' ? value : DOOM_STARTING_ACID_DEFAULT;
 }
 
+export type DoomJumpPhase = 'opening' | 'shield' | 'burrow' | 'shockwaves';
+/** The health his first shield can come at, and so what every phase after the opening starts on. */
+const SHIELD_PHASE_HP = Math.floor(DOOM_DELVE_8.hitpoints * DOOM_SHIELD_HP_FRACTION);
+/** Practice's phase chips, in fight order (simulator policy 38). The phases share a health, so each is named. */
+export const DOOM_PHASE_JUMPS: readonly (BossHpPreset & { readonly phase: DoomJumpPhase })[] = [
+  {
+    label: 'Opening',
+    phase: 'opening',
+    hp: DOOM_DELVE_8.hitpoints,
+    hint: 'Full HP in his normal form, his first shield still to come.',
+  },
+  { label: 'Shield', phase: 'shield', hp: SHIELD_PHASE_HP, hint: 'Raises his demonic shield at 75% HP.' },
+  { label: 'Burrow', phase: 'burrow', hp: SHIELD_PHASE_HP, hint: 'Sends him into his burrow at 75% HP.' },
+  {
+    label: 'Shockwaves',
+    phase: 'shockwaves',
+    hp: SHIELD_PHASE_HP,
+    hint: 'Brings him up from his burrow at 75% HP, the volatile earth next.',
+  },
+];
+
 export function buildDoomControls(): EncounterControls {
   return {
+    bossHpPresets: DOOM_PHASE_JUMPS,
     defaultMechanicsConfig: {
       infiniteHealth: false,
       [DOOM_ATTACKS_KEY]: true,
@@ -45,19 +67,24 @@ export function buildDoomControls(): EncounterControls {
           { value: 'delve8', label: 'Delve 8' },
           { value: 'deep', label: 'Deep delve' },
         ],
-        info: `The acid already on the floor for the next attempt. Delve 8 opens as it does in the game, on what delves 6 and 7 left. Deep delve opens as delve ${DOOM_STARTING_ACID.deepDelve} does. Where it lies is drawn afresh each run.`,
+        info: `None: a clean floor. Delve 8: what delves 6 and 7 leave. Deep delve: as much as delve ${DOOM_STARTING_ACID.deepDelve} opens on. The layout is random each run.`,
         // The run's start: nothing to change once the fight is on.
         visibleInPractice: () => false,
       },
-      { key: DOOM_ATTACKS_KEY, label: 'Doom attacks' },
-      { key: DOOM_LARVAE_KEY, label: 'Demonic larvae' },
+      {
+        key: DOOM_ATTACKS_KEY,
+        label: 'Doom attacks',
+        info: 'Turn this off and he stands idle, dropping whatever he has under way.',
+      },
+      // He drops every one of them, on his turns or from his shield, so none comes with his attacks off.
+      { key: DOOM_LARVAE_KEY, label: 'Demonic larvae', dependsOn: DOOM_ATTACKS_KEY },
       // On by default: the Wiki's Plugins section suggests it, and it is where the shield covers, not where its
       // model is drawn. A display option, read by the scene alone.
       {
         key: DOOM_SHIELD_TRUE_TILE_KEY,
-        label: 'Shield true tile',
+        label: 'Earthen shield tiles',
         group: 'aid',
-        info: 'Outline the tiles the earthen shield covers, where the server has it this tick.',
+        info: 'Outlines the tiles that cover you from the shockwaves. The shield itself is drawn a little off them as it walks.',
       },
     ],
     debugActions: [],

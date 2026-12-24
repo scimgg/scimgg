@@ -13,13 +13,13 @@ restoreArenaAfterEach();
 
 const apart = (a: Coordinate, b: Coordinate) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
 
-describe('Shield true tile: the option', () => {
+describe('Earthen shield tiles: the option', () => {
   const controls = buildDoomControls();
   const toggle = controls.mechanicsToggles.find((entry) => entry.key === DOOM_SHIELD_TRUE_TILE_KEY);
 
-  it('is a practice aid checkbox labelled "Shield true tile", on by default', () => {
+  it('is a practice aid checkbox labelled "Earthen shield tiles", on by default', () => {
     expect(toggle).toBeDefined();
-    expect(toggle?.label).toBe('Shield true tile');
+    expect(toggle?.label).toBe('Earthen shield tiles');
     expect(toggle?.group).toBe('aid');
     expect(toggle?.choices).toBeUndefined();
     expect(toggle?.setup).toBeUndefined();
@@ -31,7 +31,7 @@ describe('Shield true tile: the option', () => {
   });
 });
 
-describe('Shield true tile: the declared highlight', () => {
+describe('Earthen shield tiles: the declared highlight', () => {
   it('outlines the earthen shield and nothing else while on, and reads an unset option as on', () => {
     for (const mechanics of [{ [DOOM_SHIELD_TRUE_TILE_KEY]: true }, {}]) {
       expect(doomNpcHighlights(mechanics)).toEqual([
@@ -65,7 +65,7 @@ describe('Shield true tile: the declared highlight', () => {
   });
 });
 
-describe('Shield true tile: the outline is the cover', () => {
+describe('Earthen shield tiles: the outline is the cover', () => {
   it('covers the 3 by 3 the shield stands on each tick it walks, the tiles a shockwave spares', () => {
     const run = startDoomRun({ seed: 12, mechanics: QUIET });
     toSurface(run);

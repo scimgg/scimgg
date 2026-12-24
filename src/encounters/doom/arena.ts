@@ -23,17 +23,19 @@ export function doomArrivalTile(): Coordinate {
   return [...DOOM_ARRIVAL_TILE] as Coordinate;
 }
 
-/** Delve 8's floor: the arena rectangle less its cut corner, 623 tiles. */
-export function doomFloorTiles(): string[] {
-  const cut = new Set(DOOM_ARENA_CUTS.map(([x, y]) => tileKey(x, y)));
-  const tiles: string[] = [];
-  for (let x = DOOM_FLOOR.minX; x <= DOOM_FLOOR.maxX; x++) {
-    for (let y = DOOM_FLOOR.minY; y <= DOOM_FLOOR.maxY; y++) {
-      if (!cut.has(tileKey(x, y))) tiles.push(tileKey(x, y));
-    }
-  }
-  return tiles;
+/** Whether a tile is delve 8's floor: the arena rectangle less its cut corner. */
+export function isDoomFloor(x: number, y: number): boolean {
+  if (x < DOOM_FLOOR.minX || x > DOOM_FLOOR.maxX || y < DOOM_FLOOR.minY || y > DOOM_FLOOR.maxY) return false;
+  return !DOOM_ARENA_CUTS.some((cut) => cut[0] === x && cut[1] === y);
 }
+
+/** Every tile of that floor, 623, west to east and each column south to north: seeded draws index into it. */
+export const DOOM_FLOOR_TILES: readonly Readonly<Coordinate>[] = (() => {
+  const tiles: Coordinate[] = [];
+  for (let x = DOOM_FLOOR.minX; x <= DOOM_FLOOR.maxX; x++)
+    for (let y = DOOM_FLOOR.minY; y <= DOOM_FLOOR.maxY; y++) if (isDoomFloor(x, y)) tiles.push([x, y]);
+  return tiles;
+})();
 
 let placeholder: ArenaConfig | null = null;
 
@@ -47,7 +49,7 @@ export function doomPlaceholderArena(): ArenaConfig {
   const { minX, maxX, minY, maxY } = DOOM_FLOOR;
   placeholder = {
     bounds: { minX, maxX, minY, maxY, width: maxX - minX + 1, height: maxY - minY + 1 },
-    walkableTiles: new Set(doomFloorTiles()),
+    walkableTiles: new Set(DOOM_FLOOR_TILES.map(([x, y]) => tileKey(x, y))),
     collisionMap: null,
   };
   return placeholder;
