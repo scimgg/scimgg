@@ -9,6 +9,8 @@ Rules the simulator should follow where the [facts spec](./wardens-facts-spec.md
 | Insanity's rocks use graphic 2251 and land 4 ticks after the attack. | The graphic is recorded here, the landing in Ba-Ba's own room (3) |
 | A tile stops being walkable on the tick its object changes. | Policy (4) |
 | A player on a falling tile takes no damage from it and is moved to the nearest standing tile. | Policy, from the Wiki's 1 September 2022 change (4) |
+| The player's thrall on a falling tile is moved the same way. | Policy: no source or recording shows one |
+| A ring of recoil reflects nothing onto Zebak's phantom. | Policy: the player cannot attack him, and no source gives him Hitpoints |
 | After a bolt hits a player no bolt hits them for 2 ticks. Rocks and Zebak's hits neither cause nor respect this. | The gap is recorded; leaving the others out is Policy (5) |
 | Path levels are not simulated: Zebak and Ba-Ba attack as at level 0 and 1. | Crondis level 2 changes Zebak's graphics and level 4 his flight (recorded); what Apmeken does here at level 3 and up is not known (6, 12) |
 | Zebak rolls accuracy against the player's Defence; the hit is then even from 0 to the maximum. | Policy (7) |

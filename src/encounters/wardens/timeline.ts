@@ -54,8 +54,8 @@ export function babaPhantomInterval(insanity: boolean): number {
 
 /**
  * The clock of each phantom's first attack after H, from `phase`, two draws in [0, 1): its last one fell
- * evenly on the ticks up to H. Without Insanity the phantoms share the first draw, as every recorded kill
- * had them attack together.
+ * evenly on the ticks up to H. Without Insanity the phantoms share the first draw, the simulator's choice:
+ * 25 of the 27 recorded kills have them attack together (docs/encounters/wardens-facts-spec.md).
  */
 export function firstPhantomAttacks(insanity: boolean, phase: readonly [number, number]) {
   const { zebak, baba } = PHANTOM_INTERVAL_BEFORE_ENRAGE[insanity ? 'insanity' : 'normal'];

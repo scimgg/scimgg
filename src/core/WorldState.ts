@@ -24,13 +24,9 @@ import type { OnKillEffect, SpecialAttackEffect } from './combat/player/specialA
 import type { EncounterOutcome } from './encounters/outcome';
 import type { EncounterSnapshot } from './encounters/snapshot';
 import type { AttackKind } from './events/types';
-import {
-  buildPendingPrayerProjection,
-  type PendingInputOp,
-  type PrayerRestoreProjectionRules,
-  projectPendingPrayerInput,
-} from './inputOps';
+import type { PendingInputOp } from './inputOps';
 import { TileOccupancy } from './npcOccupancy';
+import type { PrayerInputOutcome } from './prayerInput';
 
 function countPendingOps(player: PlayerActor, type: PendingInputOp['type']): number {
   return player.pendingInputOps.filter((op) => op.type === type).length;
@@ -275,8 +271,8 @@ export interface EngineSnapshot {
    */
   getNpcAttackTimer(npcId: string): NpcAttackTimer | null;
   getIntroActive(): boolean;
-  /** See {@link PrayerRestoreProjectionRules}. */
-  getPrayerRestoreProjectionRules(): PrayerRestoreProjectionRules;
+  /** What the queued prayer clicks will do once the tick drains them (`SimulationEngine`). */
+  resolvePendingPrayerInput(): PrayerInputOutcome;
 }
 
 /**
@@ -397,11 +393,7 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
   const primaryNpcFacingAngle = primary?.facingAngle ?? 0;
   const primaryNpcSize = primary?.size ?? 1;
 
-  // Predicted from the SAME FIFO walk the engine commits, so a restore dose queued earlier in
-  // this tick is visible to a prayer clicked after it. See `projectPendingPrayerInput`.
-  const pendingPrayer = projectPendingPrayerInput(
-    buildPendingPrayerProjection(player, world.tick, engineSnapshot.getPrayerRestoreProjectionRules()),
-  );
+  const pendingPrayer = engineSnapshot.resolvePendingPrayerInput();
 
   return {
     currentTick: world.tick,

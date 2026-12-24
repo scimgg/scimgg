@@ -45,7 +45,8 @@ Ids are the Wiki infoboxes', matching gameval `ItemID.TOA_SUPPLY_*` and `TOA_HON
 Recorded in [wardens-facts-spec.md](../encounters/wardens-facts-spec.md):
 
 - **Ambrosia** (44 uses): both formulas, at the levels in the fixture, and full run energy.
-- **Liquid adrenaline** (32): 250 ticks, restarted by another sip.
+- **Liquid adrenaline** (32): 250 ticks, restarted by another sip. The simulator counts the tick of the sip as
+  the first, for instant and attacking specials alike.
 - **Smelling salts** (109): 99 to 125, 25% run energy, pulses on multiples of 25 ticks, gone at 800.
 - All three play animation 829. Ambrosia and adrenaline sound as any drink (2401), the salts as 2608. Sips
   share the 3-tick cooldown and do not delay attacks.
@@ -96,4 +97,4 @@ Breaching (25981) and the plain partisan (25979) differ only against kalphites a
 - Whether Prayer boosted above maximum decays. Policy: it only drains.
 - Whether the kill heal costs prayer when nothing can be healed. Policy: it does not.
 - Expert mode's reset of a large honey locust stack is not simulated.
-- Auto-Prepot starts smelling salts, but not liquid adrenaline, silk dressings or scarabs.
+- Auto-Prepot starts smelling salts, but not ambrosia, liquid adrenaline, silk dressings or scarabs.

@@ -175,14 +175,14 @@ function handleHealFormula(
 
   return {
     ...state,
-    playerHP: newHP,
+    playerHP: Math.max(state.playerHP, newHP),
   };
 }
 
 function handleOverheal(state: ItemActionState, amount: number, cap: number): ItemActionState {
   return {
     ...state,
-    playerHP: Math.min(cap, state.playerHP + amount),
+    playerHP: Math.max(state.playerHP, Math.min(cap, state.playerHP + amount)),
   };
 }
 

@@ -88,6 +88,32 @@ export function useVisibleInPractice<T extends Pick<MechanicsToggleInfo, 'visibl
   return next;
 }
 
+/** The note each toggle that waits is showing (`MechanicsToggleInfo.appliesLater`), by its key. */
+export type ToggleNotes = Readonly<Record<string, string>>;
+
+function toggleNotes(toggles: readonly MechanicsToggleInfo[], context: MechanicsToggleContext): ToggleNotes {
+  return Object.fromEntries(
+    toggles.flatMap((toggle) => {
+      const note = toggle.appliesLater?.(context);
+      return note == null ? [] : [[toggle.key, note]];
+    }),
+  );
+}
+
+/**
+ * {@link toggleNotes}, the same object until a note changes: the run publishes a new snapshot every tick,
+ * and a memoized settings list must not redraw for one that says nothing new.
+ */
+export function useToggleNotes(toggles: readonly MechanicsToggleInfo[], context: MechanicsToggleContext): ToggleNotes {
+  const previous = useRef<ToggleNotes>({});
+  const next = toggleNotes(toggles, context);
+  const keys = Object.keys(next);
+  const same =
+    keys.length === Object.keys(previous.current).length && keys.every((key) => next[key] === previous.current[key]);
+  if (!same) previous.current = next;
+  return previous.current;
+}
+
 /** The deferral every member of a section shares, which its head states once; null otherwise. */
 export function sharedSectionNote(
   toggles: readonly MechanicsToggleInfo[],
@@ -144,6 +170,8 @@ interface MechanicsSettingsProps {
   encounterSnapshot?: EncounterSnapshot;
   /** Configurer variant only: a note the surrounding section head already states, which rows omit. */
   headNote?: string | null;
+  /** The rows' notes, from a host that has the run they read; absent, worked out here from this panel's own. */
+  notes?: ToggleNotes;
 }
 
 /**
@@ -399,12 +427,14 @@ export const MechanicsSettings: React.FC<MechanicsSettingsProps> = ({
   setupRun,
   encounterSnapshot,
   headNote,
+  notes: hostNotes,
 }) => {
   // The encounter's own control owns its keys outright: leaving the generic rows in would offer
   // the same setting twice, in two shapes, with two places to look for it.
   const toggleContext: MechanicsToggleContext = { config, stage: setupRun?.stage, encounterSnapshot };
   const ownedToggles = allMechanicsToggles.filter((toggle) => !setupControls?.keys.includes(toggle.key));
   const mechanicsToggles = variant === 'practice' ? visibleInPractice(ownedToggles, toggleContext) : ownedToggles;
+  const notes = hostNotes ?? toggleNotes(mechanicsToggles, toggleContext);
   // Practice only: see `setupControls`. The configurer's host places this control, and drawing it
   // here as well would offer the same choice twice on one card.
   const encounterSetup =
@@ -426,12 +456,12 @@ export const MechanicsSettings: React.FC<MechanicsSettingsProps> = ({
   };
 
   const renderToggle = (
-    { key, label, choices, choiceSlider, dependsOn, info, setup, appliesLater }: MechanicsToggleInfo,
+    { key, label, choices, choiceSlider, dependsOn, info, setup }: MechanicsToggleInfo,
     sectionNote: string | null | undefined = headNote,
   ) => {
     // The encounter answers when its own control lands; this component only places the answer,
     // once at a section's head where every row there would say the same.
-    const rowNote = appliesLater?.(toggleContext) ?? undefined;
+    const rowNote = notes[key];
     const note = rowNote !== undefined && rowNote === sectionNote ? undefined : rowNote;
     const currentValue = config[key] ?? false;
     const defaultValue = defaultConfig?.[key] ?? false;

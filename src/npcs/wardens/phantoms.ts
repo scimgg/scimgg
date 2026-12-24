@@ -60,8 +60,7 @@ function takeTurn(actor: NpcActor, config: PhantomConfig, context: NpcDefinition
  * Zebak's phantom: a magic or ranged shot that bursts over the floor and splits onto the player. He
  * mostly keeps his style, less so the longer he has (`ZEBAK_STYLE_CHANGE_CHANCES`). The shot rolls to hit
  * against Defence, then evenly from 0 to its maximum. The prayer that counts is the one up as the hit's
- * tick starts, before that tick's own clicks, so it is read at the end of the tick before; the right one
- * stops the whole hit.
+ * tick starts, before that tick's own clicks; the right one stops the whole hit.
  */
 export const zebakPhantomDefinition = createNpcDefinition<ZebakPhantomState, ZebakPhantomConfig>({
   id: 'wardens-zebak-phantom',
@@ -81,7 +80,7 @@ export const zebakPhantomDefinition = createNpcDefinition<ZebakPhantomState, Zeb
         attackKind: magic ? 'magic_water' : 'range_arrow',
         impactDelayTicks: ZEBAK_IMPACT_TICKS,
         maxHit: scaleRaidDamage(ZEBAK_BASE_MAX_HIT, config.raidLevel()),
-        prayerCheckAt: { afterLaunchTicks: ZEBAK_IMPACT_TICKS - 1 },
+        prayerCheckAt: 'impact-start',
         sourceDeathPolicy: 'cancel-before-impact',
       },
       random: context.random,
@@ -148,14 +147,14 @@ function nextZebakStreak(last: ZebakPhantomState['streak'], random: () => number
   return { style: last.style === 'magic' ? 'range' : 'magic', attacks: 1 } as const;
 }
 
-/** Ba-Ba's phantom: a rock onto the tile the player stands on as it attacks. */
+/** Ba-Ba's phantom: a rock onto the tile the player began the tick on, though the floor may have moved them off it. */
 export const babaPhantomDefinition = createNpcDefinition<BabaPhantomState, BabaPhantomConfig>({
   id: 'wardens-baba-phantom',
   move: false,
   tick: ({ actor, config, context }) => {
     const player = takeTurn(actor, config, context);
     if (!player) return { environmentalDamages: [] };
-    const tile: Coordinate = [...player.position];
+    const tile: Coordinate = [...(player.history.get(context.tick - 1) ?? player.position)];
     const fast = config.fastRocks();
     config.onRockThrown(tile, context.tick + (fast ? BABA_FAST_ROCK_IMPACT_TICKS : BABA_ROCK_IMPACT_TICKS));
     emitEncounterVisual(context.tickEvents, {

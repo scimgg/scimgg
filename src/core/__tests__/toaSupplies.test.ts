@@ -179,15 +179,39 @@ describe('liquid adrenaline', () => {
     expect(engine.getState().raidSupplyTicksRemaining).toEqual({ liquid_adrenaline: 250 });
     expect(selectInfoboxes(engine.getState()).some(({ id }) => id === 'liquid-adrenaline')).toBe(true);
 
-    advance(engine, 249);
+    advance(engine, 248);
     special(engine);
     expect(actor(engine).specialAttack.energy).toBe(62.5);
 
     actor(engine).specialAttack.energy = 100;
     setVitals(engine, { prayer: 99 });
+    advance(engine);
     expect(engine.getState().raidSupplyTicksRemaining).toBeUndefined();
     special(engine);
     expect(actor(engine).specialAttack.energy).toBe(25);
+  });
+
+  // The sip's own tick counts: the 249 after it are the last covered, for either kind of special.
+  it.each([
+    [249, 62.5, 75],
+    [250, 25, 50],
+  ])('covers an instant and an attacking special alike %i ticks after the sip', (after, light, whip) => {
+    const instant = createEngine([ADRENALINE_2], { weapon: SUN_KERIS });
+    use(instant);
+    advance(instant, after - 1);
+    special(instant);
+    expect(actor(instant).specialAttack.energy).toBe(light);
+
+    const attacking = createEngine([ADRENALINE_2], { weapon: 4151 });
+    use(attacking);
+    advance(attacking, after - 1);
+    const target = attacking['worldState'].getNpcs()[0];
+    actor(attacking).position = [target.position[0] - 1, target.position[1]];
+    attacking.queueSpecialAttackToggle();
+    attacking.setAttackTarget(target.id);
+    advance(attacking);
+    expect(actor(attacking).isSpecialAttackActive).toBe(false);
+    expect(actor(attacking).specialAttack.energy).toBe(whip);
   });
 
   it('restarts at 250 ticks with another sip', () => {
@@ -313,6 +337,20 @@ describe("Tumeken's Light", () => {
       expect(combat.getNextAttackTick('player')).toBe(before);
       advance(engine, 2);
     }
+  });
+
+  it.each([
+    [50, null],
+    [51, PrayerType.ProtectMagic],
+  ])('leaves a prayer clicked after it with what is left of %i points, on the click as on the tick', (prayer, lit) => {
+    const engine = createEngine([], { weapon: SUN_KERIS });
+    setVitals(engine, { prayer });
+    engine.queueSpecialAttackToggle();
+    engine.queueProtectionPrayer(PrayerType.ProtectMagic);
+    expect(engine.resolvePendingPrayerInput().protection).toBe(lit);
+    expect(engine.getState().pendingProtectionPrayer[1]).toBe(lit);
+    advance(engine);
+    expect(actor(engine).activePrayer).toBe(lit);
   });
 
   it('is refused below 50 prayer, spending nothing', () => {
@@ -543,12 +581,25 @@ describe('the other supplies', () => {
     expect(actor(engine).stats.attack.current).toBe(72);
   });
 
-  it('Auto-Prepot starts smelling salts but keeps the adrenaline, dressing and scarab for the fight', () => {
-    const engine = createEngine([SMELLING_SALTS_2, ADRENALINE_2, SILK_DRESSING_2, SCARAB_2], {
+  it.each([
+    ['nectar', NECTAR_4],
+    ['a honey locust', HONEY_LOCUST],
+  ])('%s never lowers Hitpoints already above what it can overheal to', (_, id) => {
+    const engine = createEngine([id]);
+    setVitals(engine, { hp: 125 });
+    use(engine);
+    expect(engine.inventory[0]).not.toEqual({ id });
+    expect(actor(engine).vitals.hp).toBe(125);
+  });
+
+  it('Auto-Prepot starts smelling salts but keeps the other supplies for the fight', () => {
+    const engine = createEngine([SMELLING_SALTS_2, ADRENALINE_2, SILK_DRESSING_2, SCARAB_2, AMBROSIA_2], {
       mechanics: { autoPrepot: true },
     });
     engine.applyPrepotEffects();
     expect(actor(engine).activeEffects.map(({ type }) => type)).toEqual(['smelling_salts']);
+    // Not ambrosia's venom immunity without the drink.
+    expect(actor(engine).poisonState.poisonVarp).toBe(0);
     expect(actor(engine).stats.attack.current).toBe(125);
   });
 });

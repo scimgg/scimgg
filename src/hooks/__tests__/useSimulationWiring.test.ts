@@ -27,7 +27,7 @@ import type { WorldState } from '../../core/WorldState';
 import { colosseumDefaultModifiers } from '../../encounters/colosseum/modifiers/defaults';
 import { colosseumRunState } from '../../encounters/colosseum/waves/snapshot';
 import { loadInfernoArena } from '../../encounters/inferno/__tests__/infernoArenaFixture';
-import { INFERNO_SPAWN_LAYOUT_KEY } from '../../encounters/inferno/controls';
+import { INFERNO_SPAWN_LAYOUT_KEY, INFERNO_START_WAVE_KEY } from '../../encounters/inferno/controls';
 import { buildInfernoControls, InfernoEncounter } from '../../encounters/inferno/InfernoEncounter';
 import { planWaveSpawns } from '../../encounters/inferno/layout';
 import { layoutFromPlacements, parseSpawnLayout, serializeSpawnLayout } from '../../encounters/inferno/spawnLayout';
@@ -41,7 +41,6 @@ import { SolHereditEncounter } from '../../encounters/solHeredit/SolHereditEncou
 import type { SolHereditPublicState } from '../../encounters/solHeredit/snapshot';
 import { VERZIK_PHASE_THREE_ID, VERZIK_TORNADO_ID } from '../../encounters/verzik/constants';
 import { VERZIK_START_KEY, VerzikEncounter } from '../../encounters/verzik/VerzikEncounter';
-import { WardensEncounter } from '../../encounters/wardens/WardensEncounter';
 import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
 import { runSyntheticInput } from '../../input/inputProvenance';
 import { diffResumableState } from '../../replay/resumableState';
@@ -1049,24 +1048,30 @@ describe('useSimulationWiring practice jump countdown', () => {
     expect(result.current.fightStartOpeningLabel).toBe('Phase 3 · Webs');
   });
 
-  it('names the start of a restart that overrides the saved one', () => {
+  it('reads the opening a restart overrides for one run, not the saved one', () => {
     params = {
       ...params,
-      sceneState: { kind: 'encounter', encounterKind: 'wardens' },
-      activeMechanicsConfig: { infiniteHealth: false },
+      sceneState: { kind: 'encounter', encounterKind: 'inferno' },
+      activeMechanicsConfig: { infiniteHealth: false, [INFERNO_START_WAVE_KEY]: '5' },
     };
     const view = renderHook(useSimulationWiring, { initialProps: params });
-    act(() => view.result.current.setEngine(new SimulationEngine({ encounter: new WardensEncounter(1) })));
+    act(() =>
+      view.result.current.setEngine(
+        new SimulationEngine({ encounter: new InfernoEncounter(1), mechanics: params.activeMechanicsConfig }),
+      ),
+    );
+    // What the label is worked out from. The Inferno names no opening itself.
+    const openingWave = () => view.result.current.engine.getOpeningMechanicsConfig()[INFERNO_START_WAVE_KEY];
     act(() => view.result.current.handleReset());
-    expect(view.result.current.fightStartOpeningLabel).toBe('Last row');
+    expect(openingWave()).toBe('5');
     act(() =>
       expect(
-        view.result.current.handleExecuteEncounterCommand({ encounter: 'wardens', type: 'restart-at', start: '3' }),
+        view.result.current.handleExecuteEncounterCommand({ encounter: 'inferno', type: 'go-to-wave', wave: 35 }),
       ).toBe(true),
     );
-    expect(view.result.current.fightStartOpeningLabel).toBe('3 rows left');
+    expect(openingWave()).toBe('35');
     act(() => view.result.current.handleReset());
-    expect(view.result.current.fightStartOpeningLabel).toBe('Last row');
+    expect(openingWave()).toBe('5');
   });
 
   it('names no opening for an encounter that has none', () => {

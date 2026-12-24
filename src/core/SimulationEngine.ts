@@ -194,12 +194,7 @@ import {
 import { emitEncounterVisual } from './events/encounterVisual';
 import { type EmittableGameEvent, TickEvents } from './events/TickEvents';
 import type { EquipSoundKind, GameEvent, OverheadTextSegment } from './events/types';
-import {
-  buildPendingPrayerProjection,
-  type PendingInputOp,
-  type PrayerRestoreProjectionRules,
-  projectPendingPrayerInput,
-} from './inputOps';
+import { isPrayerOp, type PendingInputOp } from './inputOps';
 import type { ItemActionState } from './itemActions';
 import {
   applyCooldown,
@@ -231,9 +226,11 @@ import { NpcDefinitionCollection, type NpcDefinitionContext } from './npcs';
 import { findPathToAnyTile } from './pathfinder';
 import { applyPlayerPoison, newlyPoisonedMessage, VENOM_THRESHOLD } from './poison';
 import {
+  type PrayerActionStep,
   type PrayerInputOutcome,
   prayerSetLogChanges,
   type QueuedPrayerAction,
+  resolvePrayerActionSteps,
   resolvePrayerActions,
 } from './prayerInput';
 import type { ReplayTakeoverWork } from './replayTakeover';
@@ -1589,6 +1586,7 @@ export class SimulationEngine {
 
     this.worldState.tick = nextTick;
     this.tickEvents.setTick(nextTick);
+    this.combatSystem.judgeImpactStartPrayers(this.worldState);
 
     this.logEvent({
       tick: nextTick,
@@ -2996,10 +2994,31 @@ export class SimulationEngine {
 
   public projectSpecialAttackState(additionalOps: readonly PendingInputOp[] = []): boolean {
     const player = this.player();
-    let active = player.isSpecialAttackActive;
-    const opQueues = [player.pendingInputOps, additionalOps];
+    const isToggle = (op: PendingInputOp): boolean => op.type === 'special_attack_toggle';
     // Only a toggle turns it on, and this runs on every live render: skip working out the queued loadout.
-    if (!active && !opQueues.some((ops) => ops.some((op) => op.type === 'special_attack_toggle'))) return false;
+    if (!player.isSpecialAttackActive && !player.pendingInputOps.some(isToggle) && !additionalOps.some(isToggle)) {
+      return false;
+    }
+    return this.projectPendingInput(additionalOps).specialAttackActive;
+  }
+
+  /**
+   * Predict what the queued inputs will do, walking the FIFO in arrival order as the next tick drains it,
+   * so each sees what the ones before it spent and restored: at zero prayer a restore dose lets a prayer
+   * clicked after it light, and Tumeken's Light can spend the points one would have needed. Answers whether
+   * the special attack ends armed, and which prayer clicks find points left.
+   *
+   * A thrall cast also spends points within a tick but is not predicted. A `prayer_regeneration` or
+   * `prayer_enhance` timer gives none on the tick it is drunk, so neither lights a prayer.
+   */
+  private projectPendingInput(additionalOps: readonly PendingInputOp[] = []): {
+    readonly specialAttackActive: boolean;
+    readonly prayerSteps: readonly PrayerActionStep[];
+  } {
+    const player = this.player();
+    let active = player.isSpecialAttackActive;
+    const prayerSteps: PrayerActionStep[] = [];
+    const opQueues = [player.pendingInputOps, additionalOps];
     let loadout: EquipmentInputState = {
       inventory: player.inventory,
       equipment: player.equipment,
@@ -3033,6 +3052,7 @@ export class SimulationEngine {
             const activation = resolveInstantSpecialActivation(
               loadout.equipment.weapon,
               projectedPlayer,
+              itemState.currentTick,
               this.instantSpecialContext(projectedPlayer, itemState.currentTick),
             );
             if (activation !== null) {
@@ -3083,6 +3103,8 @@ export class SimulationEngine {
           case 'boost':
           case 'independent':
           case 'quickPrayers':
+            prayerSteps.push({ action: op, hasPrayerPoints: itemState.prayerState.points > 0 });
+            break;
           case 'run_toggle':
           case 'attack_target':
           case 'npc_interaction':
@@ -3097,7 +3119,7 @@ export class SimulationEngine {
         }
       }
     }
-    return active;
+    return { specialAttackActive: active, prayerSteps };
   }
 
   /**
@@ -3854,7 +3876,7 @@ export class SimulationEngine {
     player.activeEffects = newState.activeEffects;
   }
 
-  /** Apply effects that come from no item click (a special, a passive, a supply's pulse), under the encounter's rules. */
+  /** Apply effects from no item click (a special, a passive, a supply's pulse), under the encounter's rules. */
   private applyEffectsToPlayer(effects: readonly EffectOp[]): void {
     const state = this.getItemActionState(this.worldState.tick);
     this.commitItemActionState(this.resolveItemEffects(effects, state, this.player()).newState);
@@ -4401,19 +4423,17 @@ export class SimulationEngine {
    * interface reads this for.
    */
   public resolvePendingPrayerInput(): PrayerInputOutcome {
-    return projectPendingPrayerInput(
-      buildPendingPrayerProjection(this.player(), this.worldState.tick, this.getPrayerRestoreProjectionRules()),
+    const player = this.player();
+    return resolvePrayerActionSteps(
+      {
+        protection: player.activePrayer,
+        boost: player.boostPrayers,
+        independent: player.independentPrayers,
+        quickPrayersActive: player.quickPrayersActive,
+      },
+      // Read on every published state, and most have no prayer click to work out.
+      player.pendingInputOps.some(isPrayerOp) ? this.projectPendingInput().prayerSteps : [],
     );
-  }
-
-  /** See {@link PrayerRestoreProjectionRules}. */
-  public getPrayerRestoreProjectionRules(): PrayerRestoreProjectionRules {
-    const itemRules = this.getEncounterRules()?.itemRestrictions;
-    return {
-      allowed: itemRules?.blockPrayerRestore !== true,
-      itemUse: this.itemUseRules(),
-      ...(itemRules?.prayerRestoreMultiplier === undefined ? {} : { multiplier: itemRules.prayerRestoreMultiplier }),
-    };
   }
 
   /** The encounter's typed payload for the current tick: fight state and visuals together. */
@@ -4525,9 +4545,10 @@ export class SimulationEngine {
   /**
    * An encounter's change to the player's prayer points (a hook's `prayerPointsDelta`, or
    * `ctx.drainPlayerPrayer`), clamped to `0..max` (a drain counts down from points boosted above it).
-   * Infinite Prayer ignores a drain but keeps a restore; a drain that empties the points switches the prayers off. `stats.prayer` is mirrored at once, as
-   * every other direct change to the points does (a thrall's cost, a weapon's prayer restore), so a
-   * hook outside the damage and timer bands that sync the vitals leaves no desync behind.
+   * Infinite Prayer ignores a drain but keeps a restore; a drain that empties the points switches the
+   * prayers off. `stats.prayer` is mirrored at once, as every other direct change to the points does (a
+   * thrall's cost, a weapon's prayer restore), so a hook outside the damage and timer bands that sync the
+   * vitals leaves no desync behind.
    */
   private applyPrayerPointsDelta(delta: number): void {
     if (this.mechanicsConfig.infinitePrayer && delta < 0) return;

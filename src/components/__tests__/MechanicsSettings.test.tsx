@@ -4,7 +4,9 @@ import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/re
 import type React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DebugActionInfo, MechanicsToggleContext, MechanicsToggleInfo } from '../../core/encounters/types';
+import { SimulationEngine } from '../../core/SimulationEngine';
 import { WARDENS_CONTROLS } from '../../encounters/wardens/controls';
+import { WardensEncounter } from '../../encounters/wardens/WardensEncounter';
 import { buildYamaControls } from '../../encounters/yamaP3/controls';
 import { buildZukControls } from '../../encounters/zuk/controls';
 import { loadUnifiedKeybindStore } from '../../hooks/keybindStore';
@@ -14,6 +16,7 @@ import {
   MechanicsSettings,
   orderDependentsUnderParents,
   partitionPracticeToggles,
+  useToggleNotes,
   useVisibleInPractice,
 } from '../MechanicsSettings';
 
@@ -66,6 +69,28 @@ function dwellOn(region: Element | null | undefined): void {
   });
 }
 
+describe('useToggleNotes', () => {
+  it('keeps one object through ticks that change no note, and answers a new one when one changes', () => {
+    const engine = new SimulationEngine({ encounter: new WardensEncounter(1) });
+    const saved = engine.getMechanicsConfig();
+    const { result, rerender } = renderHook(
+      ({ config }: { config: MechanicsConfig }) =>
+        useToggleNotes(WARDENS_CONTROLS.mechanicsToggles, { config, encounterSnapshot: engine.getEncounterSnapshot() }),
+      { initialProps: { config: saved } },
+    );
+    engine.advanceTick([32, 37]);
+    const waiting = { ...saved, wardensStart: '5' };
+    rerender({ config: waiting });
+    const notes = result.current;
+    expect(notes).toEqual({ wardensStart: 'On restart' });
+    engine.advanceTick([32, 37]);
+    rerender({ config: { ...waiting } });
+    expect(result.current).toBe(notes);
+    rerender({ config: saved });
+    expect(result.current).toEqual({});
+  });
+});
+
 describe('MechanicsSettings choice control', () => {
   it('keeps the invocation switches independent of the stepped raid level in Practice', () => {
     const config = { infiniteHealth: false, ...WARDENS_CONTROLS.defaultMechanicsConfig, wardensRaidLevel: '450' };
@@ -83,7 +108,7 @@ describe('MechanicsSettings choice control', () => {
     const slider = view.getByRole('slider', { name: 'Raid level' });
     const group = slider.closest('[data-practice-group]');
     expect(group).toHaveAttribute('data-practice-group', 'section:Invocations');
-    expect(view.getByRole('radiogroup', { name: 'Rows left' }).closest('[data-practice-group]')).not.toBe(group);
+    expect(view.getByRole('radiogroup', { name: 'Starting rows' }).closest('[data-practice-group]')).not.toBe(group);
     expect(view.queryByRole('radiogroup', { name: 'Raid level' })).toBeNull();
     expect(view.getByText('450')).toBeVisible();
     expect(slider).toHaveAttribute('aria-valuetext', '450');

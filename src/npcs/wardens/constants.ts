@@ -99,8 +99,9 @@ export const ZEBAK_STYLE_CHANGE_CHANCES = [0.2, 0.23, 0.26, 0.29, 0.34, 0.41] as
 export const ZEBAK_BASE_MAX_HIT = 16;
 
 /**
- * Simulator policy: Zebak's magic and ranged level and attack bonus, for the accuracy roll the recordings imply. His own
- * are not known; these miss a geared player about one time in ten, as his recorded zeros suggest.
+ * Simulator policy: Zebak's magic and ranged level and attack bonus, for the accuracy roll the recordings
+ * imply. His own are not known; these miss a geared player about one time in ten, as his recorded zeros
+ * suggest.
  */
 export const ZEBAK_ACCURACY_LEVEL = 150;
 export const ZEBAK_ACCURACY_BONUS = 150;

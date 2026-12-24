@@ -196,7 +196,7 @@ function decideSpecialAttack(
     player,
     world: deps.world,
   });
-  const cost = specialEnergyCost(def.energyCost ?? 50, multiplier, player.activeEffects);
+  const cost = specialEnergyCost(def.energyCost ?? 50, multiplier, player.activeEffects, deps.world.tick);
   const energyAfter = spendSpecialAttackEnergy(player.specialAttack, cost);
   return energyAfter === null ? ORDINARY_ATTACK : { kind: 'fire', def, energyAfter };
 }

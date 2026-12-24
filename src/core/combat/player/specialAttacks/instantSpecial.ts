@@ -51,6 +51,7 @@ export function resolveInstantSpecialActivation(
   player: Pick<PlayerActor, 'specialAttack' | 'activeEffects'> & {
     readonly prayerState: Pick<PlayerActor['prayerState'], 'points'>;
   },
+  tick: number,
   context: InstantSpecialContext = {},
 ): InstantSpecialActivation | null {
   const definition = weaponId === undefined ? undefined : getSpecialAttackDef(weaponId);
@@ -63,7 +64,7 @@ export function resolveInstantSpecialActivation(
   if (player.prayerState.points < prayerCost) return { activated: false, specialAttack };
   const spent = spendSpecialAttackEnergy(
     specialAttack,
-    specialEnergyCost(definition.energyCost ?? 100, context.energyCostMultiplier, player.activeEffects),
+    specialEnergyCost(definition.energyCost ?? 100, context.energyCostMultiplier, player.activeEffects, tick),
   );
   return spent === null
     ? { activated: false, specialAttack }
@@ -88,7 +89,7 @@ export function activateInstantSpecial(
   tick: number,
   context: InstantSpecialContext = {},
 ): InstantSpecialActivation | null {
-  const activation = resolveInstantSpecialActivation(player.equipment.weapon, player, context);
+  const activation = resolveInstantSpecialActivation(player.equipment.weapon, player, tick, context);
   if (activation === null) return null;
   player.isSpecialAttackActive = false;
   player.specialAttack = activation.specialAttack;

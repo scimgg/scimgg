@@ -648,7 +648,8 @@ export interface NpcAttackRequest {
    * behavior for essentially every NPC: accuracy and prayer are both decided on the
    * tick the NPC attacks, and the projectile flight is only a visual delay. Use
    * `{ afterLaunchTicks: n }` for an attack whose animation precedes its release by `n`
-   * ticks (JalTok-Jad), and `'impact'` only for a mechanic that genuinely resolves late.
+   * ticks (JalTok-Jad), and `'impact'` or `'impact-start'` (before that tick's clicks) only for a mechanic
+   * that genuinely resolves late.
    */
   readonly prayerCheckAt?: PrayerCheckTiming;
   /** The actor the hit counts as dealt by: `'player'` for the player's thrall. See {@link AttackResolution.creditedToId}. */

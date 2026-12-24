@@ -1,19 +1,17 @@
 import { z } from 'zod';
 import type { NpcActor } from '../../core/actors/NpcActor';
 import type { ArenaConfig } from '../../core/arena/ArenaConfig';
+import { PLAYER_ACTOR_ID } from '../../core/combat/CombatSystem';
 import { applyNpcHealing } from '../../core/combat/npcHealing';
 import { getArenaAllowUnboundedFallback, setArenaConfig } from '../../core/constants';
-import type { EncounterCommand } from '../../core/encounters/commands';
 import { AllDefeatedVictory, type EncounterOutcome } from '../../core/encounters/outcome';
 import type { EncounterSnapshotContext, WardensSnapshot } from '../../core/encounters/snapshot';
 import type {
   Encounter,
-  EncounterCommandResult,
   EncounterCompletionOwnership,
   EncounterContext,
   EncounterEngineRules,
   EncounterNpcDefeat,
-  EncounterPracticeRestart,
   EncounterRunStartContext,
   EncounterTickResult,
   EnvironmentalDamage,
@@ -33,7 +31,7 @@ import {
   createZebakPhantom,
   zebakPhantomDefinition,
 } from '../../npcs/wardens/phantoms';
-import { rollRaidDamage, wardenMaxHp } from '../../npcs/wardens/raidScaling';
+import { rollRaidDamage, wardenFormulaStats, wardenMaxHp } from '../../npcs/wardens/raidScaling';
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import { WARDENS_AUDIO_EVENT, type WardensAudioCue } from '../../types/wardens';
 import {
@@ -67,13 +65,7 @@ import {
   ZEBAK_PHANTOM_ACTOR_ID,
   ZEBAK_PHANTOM_POSITION,
 } from './constants';
-import {
-  resolveWardensSetup,
-  WARDENS_CONTROLS,
-  WARDENS_SETUP_KEYS,
-  WARDENS_START_KEY,
-  type WardensSetup,
-} from './controls';
+import { resolveWardensSetup, WARDENS_CONTROLS, WARDENS_SETUP_KEYS, type WardensSetup } from './controls';
 import {
   type FallenTiles,
   fallenTilesAt,
@@ -146,6 +138,8 @@ export class WardensEncounter implements Encounter {
   private lastBoltHitTick = Number.NEGATIVE_INFINITY;
   private rocks: FallingHazard[] = [];
   private defeatTick: number | null = null;
+  /** The Hitpoints the practice health control last gave the Warden this run. */
+  private healthEdit: number | null = null;
   private readonly victory = new AllDefeatedVictory({
     primaryActorId: WARDEN_ACTOR_ID,
     otherRequiredActorIds: () => [],
@@ -189,10 +183,20 @@ export class WardensEncounter implements Encounter {
     if (JSON.stringify(setup) === JSON.stringify(this.setup)) return;
     this.setup = setup;
     this.restartRun();
-    // A tick-zero edit: the opening actors carry the setup's Hitpoints, stats and attack clocks.
-    if (!ctx.world.getNpc(WARDEN_ACTOR_ID)) return;
-    for (const npc of ctx.world.getNpcs()) ctx.despawnNpc(npc.id);
-    for (const npc of this.createNpcs()) ctx.spawnNpc(npc);
+    // A tick-zero edit. The phantoms are replaced, for their stats and attack clocks. The Warden stays the
+    // same actor, dead if he was set to 0, and keeps a health edit, which a recording replays after the setup.
+    const warden = ctx.world.getNpc(WARDEN_ACTOR_ID);
+    if (!warden) return;
+    const maxHp = wardenMaxHp(setup.raidLevel);
+    warden.vitals = { hp: Math.min(this.healthEdit ?? this.openingHp(), maxHp), maxHp };
+    warden.formulaStats = wardenFormulaStats(setup.raidLevel);
+    const isWarden = ({ id }: NpcActor): boolean => id === WARDEN_ACTOR_ID;
+    for (const npc of ctx.world.getNpcs()) if (!isWarden(npc)) ctx.despawnNpc(npc.id);
+    for (const npc of this.createNpcs()) if (!isWarden(npc)) ctx.spawnNpc(npc);
+  }
+
+  syncBossHp(hp: number): void {
+    this.healthEdit = hp;
   }
 
   createNpcs(): NpcActor[] {
@@ -231,6 +235,7 @@ export class WardensEncounter implements Encounter {
   /** Restores exactly the seed given (a replay), throwing on a malformed record; none, a fresh fight. */
   reset(seeds?: Record<string, unknown>): void {
     this.encounterSeed = seedsSchema.parse(seeds ?? { encounterSeed: newSeed() }).encounterSeed;
+    this.healthEdit = null;
     this.restartRun();
   }
 
@@ -294,7 +299,8 @@ export class WardensEncounter implements Encounter {
     this.victory.advance(ctx.tick);
     if (this.defeatTick === null) return [];
     const sinceDefeat = ctx.tick - this.defeatTick;
-    if (sinceDefeat === WARDEN_REMAINS_DELAY) {
+    // Due, not exactly on its tick: a kill with the health control is only reported a tick later.
+    if (sinceDefeat >= WARDEN_REMAINS_DELAY && ctx.world.getNpc(WARDEN_ACTOR_ID)) {
       ctx.despawnNpc(WARDEN_ACTOR_ID);
       const remains = WARDEN_REMAINS_POSITIONS.map((position, index) =>
         createWardenRemains(`wardens-remains-${index}`, position, ctx.tick),
@@ -306,7 +312,7 @@ export class WardensEncounter implements Encounter {
         graphics: [],
       });
     }
-    if (sinceDefeat === PHANTOMS_LEAVE_DELAY) for (const id of ATTACKING_PHANTOM_IDS) ctx.despawnNpc(id);
+    if (sinceDefeat >= PHANTOMS_LEAVE_DELAY) for (const id of ATTACKING_PHANTOM_IDS) ctx.despawnNpc(id);
     return [];
   }
 
@@ -357,16 +363,6 @@ export class WardensEncounter implements Encounter {
 
   getArenaConfig(): ArenaConfig {
     return wardensArena(this.fallen);
-  }
-
-  /** Restarts are the caller's to perform (`planPracticeRestart`); nothing runs in-fight. */
-  executeCommand(command: EncounterCommand): EncounterCommandResult | undefined {
-    return command.encounter === this.kind ? {} : undefined;
-  }
-
-  planPracticeRestart(command: EncounterCommand): EncounterPracticeRestart | undefined {
-    if (command.encounter !== this.kind) return undefined;
-    return { runMechanics: { [WARDENS_START_KEY]: command.start } };
   }
 
   private clockAt(tick: number): number {
@@ -450,8 +446,8 @@ export class WardensEncounter implements Encounter {
   }
 
   /**
-   * Drops this tick's tiles out of the floor before anyone moves. A player on one is put on the nearest
-   * standing tile, unhurt (docs/encounters/wardens-policy.md).
+   * Drops this tick's tiles out of the floor before anyone moves. The player, and their thrall, is put off
+   * one onto the nearest standing tile, unhurt (docs/encounters/wardens-policy.md).
    */
   private collapseFloor(ctx: EncounterContext): void {
     const next = fallenTilesAt(this.clockAt(ctx.tick), this.setup.insanity, this.encounterSeed);
@@ -477,6 +473,9 @@ export class WardensEncounter implements Encounter {
       graphics: [],
     });
     if (!isStandingTile(next, ctx.playerPos)) ctx.forceMovePlayer(nearestStandingTile(next, ctx.playerPos));
+    for (const thrall of ctx.world.getOwnedNpcs(PLAYER_ACTOR_ID)) {
+      if (!isStandingTile(next, thrall.position)) thrall.position = nearestStandingTile(next, thrall.position);
+    }
   }
 
   private castLightning(ctx: EncounterContext, clock: number): void {

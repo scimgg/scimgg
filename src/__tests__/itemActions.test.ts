@@ -359,6 +359,12 @@ describe('applyEffectOp', () => {
       expect(halved.playerHP).toBe(91);
     });
 
+    it('should not lower HP already above its own cap', () => {
+      const state = createTestState({ playerHP: 125, maxHP: 99 });
+      const op: EffectOp = { op: 'heal_formula', baseAmount: 3, scaleStat: 'hitpoints' };
+      expect(applyEffectOp(op, state).playerHP).toBe(125);
+    });
+
     it('should scale overheal cap with healing multiplier', () => {
       const state = createTestState({ playerHP: 99, maxHP: 99 });
       const op: EffectOp = { op: 'heal_formula', baseAmount: 3, scaleStat: 'hitpoints' };

@@ -7,7 +7,10 @@ import {
   setArenaConfig,
 } from '../../../core/constants';
 import { type EncounterVisualEvent, isEncounterVisualEvent } from '../../../core/events/encounterVisual';
-import { SimulationEngine } from '../../../core/SimulationEngine';
+import type { ReplayFrame } from '../../../core/ReplayRecorder';
+import { type EngineAction, SimulationEngine } from '../../../core/SimulationEngine';
+import { createThrallActor } from '../../../core/thralls/thrall';
+import { THRALL_VARIANTS } from '../../../core/thralls/thrallData';
 import {
   TUMEKENS_WARDEN_NPC_ID,
   WARDEN_REMAINS_NPC_ID,
@@ -17,7 +20,7 @@ import { scaleRaidDamage, wardenFormulaStats, wardenMaxHp } from '../../../npcs/
 import { createEmptyInventory } from '../../../types/inventory';
 import { type Coordinate, type MechanicsConfig, PrayerType } from '../../../types/simulation';
 import { WARDENS_AUDIO_EVENT } from '../../../types/wardens';
-import { createSimulationEngineFromRunConfig } from '../../simulationEngineFactory';
+import { createSimulationEngineFromRunConfig, reconstructReplayPrefix } from '../../simulationEngineFactory';
 import {
   AMASCUT_PHANTOM_ACTOR_ID,
   BABA_PHANTOM_ACTOR_ID,
@@ -188,13 +191,7 @@ describe('a setup choice changed during a run', () => {
     expect(notes({ wardensStart: '5', wardensInsanity: true }, engine)).toEqual(NONE);
   });
 
-  it('says so of the saved start after a restart at another, and nothing before a fight', () => {
-    const { engine } = run({ wardensStart: 'enrage' });
-    const plan = engine.planPracticeRestart({ encounter: 'wardens', type: 'restart-at', start: '3' });
-    engine.reset(undefined, undefined, plan?.runMechanics);
-    expect(publicState(engine).start).toBe('3');
-    expect(notes({ wardensStart: 'enrage' }, engine)).toEqual({ ...NONE, wardensStart: 'On restart' });
-    expect(notes({ wardensStart: '3' }, engine)).toEqual(NONE);
+  it('says nothing before a fight', () => {
     expect(notes({ wardensStart: 'enrage', wardensInsanity: true })).toEqual(NONE);
   });
 });
@@ -285,6 +282,67 @@ describe('lightning', () => {
   });
 });
 
+describe('edits before the first tick', () => {
+  /** The Warden of `engine`, and of the run a takeover rebuilds from its recording on tick 1. */
+  const liveAndRebuilt = (edit: (engine: SimulationEngine) => void, actions: readonly EngineAction[]) => {
+    const { engine } = run({ infiniteHealth: false });
+    const recorded = engine.getRunConfig();
+    edit(engine);
+    const frame = (tick: number) =>
+      ({
+        tick,
+        input: [32, 37],
+        actions: tick === 1 ? actions : [],
+        events: [],
+        state: { mechanicsConfig: engine.getMechanicsConfig() },
+      }) as unknown as ReplayFrame;
+    const frames = [frame(0), frame(1)];
+    engine.advanceTick([32, 37]);
+    const rebuilt = reconstructReplayPrefix(recorded, frames, 1, null)!;
+    return [engine, rebuilt].map((one) => ({
+      warden: { ...npc(one, WARDEN_ACTOR_ID).vitals, alive: npc(one, WARDEN_ACTOR_ID).alive },
+      outcome: one.getEncounterOutcome().phase,
+      stage: publicState(one).stage,
+    }));
+  };
+  const setHp = (hp: number): EngineAction => ({ type: 'setBossHp', hp });
+
+  it('keep a health edit through a setup change, as a rebuilt run has it', () => {
+    const [live, rebuilt] = liveAndRebuilt(
+      (engine) => {
+        engine.applyAction(setHp(20));
+        engine.setMechanicsConfig({ wardensRaidLevel: '450' });
+      },
+      [setHp(20)],
+    );
+    expect(live).toMatchObject({ warden: { hp: 20, maxHp: 2460 } });
+    expect(rebuilt).toEqual(live);
+  });
+
+  it('cap a health edit at the new maximum', () => {
+    const { engine } = run();
+    engine.applyAction(setHp(1900));
+    engine.setMechanicsConfig({ wardensRaidLevel: '0' });
+    expect(npc(engine, WARDEN_ACTOR_ID).vitals).toEqual({ hp: 880, maxHp: 880 });
+    engine.setMechanicsConfig({ wardensRaidLevel: '300' });
+    expect(npc(engine, WARDEN_ACTOR_ID).vitals).toEqual({ hp: 1900, maxHp: 1940 });
+    engine.reset();
+    expect(npc(engine, WARDEN_ACTOR_ID).vitals).toEqual({ hp: 485, maxHp: 1940 });
+  });
+
+  it('leave a Warden set to 0 dead through a setup change, and the win his', () => {
+    const [live, rebuilt] = liveAndRebuilt(
+      (engine) => {
+        engine.applyAction(setHp(0));
+        engine.setMechanicsConfig({ wardensRaidLevel: '450' });
+      },
+      [setHp(0)],
+    );
+    expect(live).toMatchObject({ warden: { hp: 0, maxHp: 2460, alive: false }, stage: 'defeated' });
+    expect(rebuilt).toEqual(live);
+  });
+});
+
 describe('a player on a falling tile', () => {
   it('is put on the nearest standing tile the same tick, unhurt', () => {
     const { engine, ticks, step } = run({ wardensStart: 'enrage', infiniteHealth: false });
@@ -299,6 +357,32 @@ describe('a player on a falling tile', () => {
     expect(engine.getState().damageHistory.filter(({ tick, targetId }) => tick === 8 && targetId === 'player')).toEqual(
       [],
     );
+  });
+
+  it("draws Ba-Ba's rock to the tile they began the tick on, not the one they were moved to", () => {
+    const { engine, ticks, step } = run({ wardensStart: 'enrage' }, 0);
+    step(8, [32, 45]);
+    expect(engine.getState().playerPosition).toEqual([32, 44]);
+    expect(graphics(ticks, WARDENS_PHANTOM_SPOTANIMS.babaRock).get(8)).toEqual(['32,45']);
+  });
+
+  it('is joined by their thrall, which moves off the same way', () => {
+    const { engine, step } = run({ wardensStart: 'enrage' });
+    const thrall = createThrallActor({
+      variant: THRALL_VARIANTS[0]!,
+      position: [32, 45],
+      tick: 0,
+      durationTicks: 500,
+      ownerId: 'player',
+    });
+    (Reflect.get(engine, 'spawnEncounterNpc') as (actor: NpcActor) => void).call(engine, thrall);
+    // It stands still until the row falls, not wandering off the tile first.
+    Reflect.set(thrall.state!, 'firstAttackTick', 100);
+    step(7);
+    expect(thrall.position).toEqual([32, 45]);
+    step(1);
+    expect(thrall.position).toEqual([32, 44]);
+    expect(isWalkableTile(...thrall.position)).toBe(true);
   });
 
   it('cannot walk back out onto the collapsed floor', () => {
@@ -372,6 +456,37 @@ describe('the phantoms', () => {
     expect(hit?.effectiveDamage).toBe(blocked ? 0 : hit?.baseDamage);
   });
 
+  it('does not count a prayer that ran out on the tick before the hit', () => {
+    const { engine, step } = run();
+    engine.setEquipment({ weapon: 27291 }); // Keris partisan of the sun
+    const player = Reflect.get(engine, 'worldState').getPlayer();
+    player.prayerState.points = 51;
+    engine.queueSpecialAttackToggle();
+    step(5);
+    engine.applyAction({ type: 'protectionPrayer', prayer: PrayerType.ProtectMagic });
+    step(6);
+    expect([player.prayerState.points, player.activePrayer]).toEqual([0, null]);
+    step(1);
+    const hit = engine
+      .getState()
+      .damageHistory.find(({ tick, source }) => tick === 12 && source === "Zebak's phantom")!;
+    expect(hit.prayedCorrectly).toBe(false);
+    expect(hit.effectiveDamage).toBe(hit.baseDamage);
+  });
+
+  it('take no recoil', () => {
+    const { engine, step } = run();
+    engine.setEquipment({ ring: 2550 });
+    step(40);
+    const zebak = npc(engine, ZEBAK_PHANTOM_ACTOR_ID);
+    expect(zebak.alive).toBe(true);
+    const history = engine.getState().damageHistory;
+    expect(history.some(({ source, effectiveDamage }) => source === "Zebak's phantom" && effectiveDamage > 0)).toBe(
+      true,
+    );
+    expect(history.filter(({ targetId }) => targetId === ZEBAK_PHANTOM_ACTOR_ID)).toEqual([]);
+  });
+
   it("keeps Zebak's style about three times in four", () => {
     const { ticks, step } = run();
     step(3000);
@@ -428,6 +543,24 @@ describe('the kill', () => {
     expect(after.flatMap(({ animations }) => animations).map(({ clipId }) => clipId)).toEqual(
       [0, 1, 2, 3, 4].map((index) => `collapse${index}`),
     );
+  });
+});
+
+describe('a kill with the health slider', () => {
+  it('leaves the remains and clears the phantoms once, as any other does', () => {
+    const { encounter, engine, ticks, step } = run();
+    step(8);
+    engine.applyAction({ type: 'setBossHp', hp: 0 });
+    step(10);
+    const npcs = engine.getState().npcs.map(({ npcTypeId }) => npcTypeId);
+    expect(npcs.filter((id) => id === WARDEN_REMAINS_NPC_ID)).toHaveLength(5);
+    expect(npcs).not.toContain(TUMEKENS_WARDEN_NPC_ID);
+    expect(engine.getState().npcs.map(({ id }) => id)).not.toContain(BABA_PHANTOM_ACTOR_ID);
+    const collapses = ticks
+      .flatMap(({ visuals }) => visuals.flatMap(({ animations }) => animations))
+      .filter(({ clipId }) => clipId === 'collapse0');
+    expect(collapses).toHaveLength(1);
+    expect(encounter.getOutcome().phase).toBe('victory');
   });
 });
 

@@ -53,9 +53,12 @@ function createWardensNpc(input: {
   };
 }
 
-/** An actor the player can neither target nor be blocked by: the phantoms and the Warden's remains. */
+/**
+ * An actor the player can neither target, hurt nor be blocked by: the phantoms and the Warden's remains.
+ * Without the immunity a ring of recoil would kill Zebak's phantom on its first hit.
+ */
 export function createWardensPresence(input: Parameters<typeof createWardensNpc>[0]): NpcActor {
-  return { ...createWardensNpc(input), untargetable: true, blocksNpcMovement: false };
+  return { ...createWardensNpc(input), untargetable: true, immuneToRecoil: true, blocksNpcMovement: false };
 }
 
 export function createWarden(input: {

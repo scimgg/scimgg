@@ -99,7 +99,7 @@ describe('verified weapon special attacks', () => {
   }) => {
     const { player } = fixture(11791);
     player.specialAttack = { ...player.specialAttack, energy };
-    const projected = resolveInstantSpecialActivation(11791, player, { energyCostMultiplier: multiplier });
+    const projected = resolveInstantSpecialActivation(11791, player, 7, { energyCostMultiplier: multiplier });
     expect(projected).toMatchObject({ specialAttack: { energy: remaining }, activated });
     expect(player.specialAttack.energy).toBe(energy);
     activateInstantSpecial(player, 7, { energyCostMultiplier: multiplier });

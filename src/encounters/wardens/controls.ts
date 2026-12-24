@@ -1,4 +1,4 @@
-import type { DebugActionInfo, EncounterControls, MechanicsToggleInfo } from '../../core/encounters/types';
+import type { EncounterControls, MechanicsToggleInfo } from '../../core/encounters/types';
 import type { MechanicsConfig } from '../../types/simulation';
 
 /** Setup choice: where the run opens (`WardensStart`). */
@@ -60,13 +60,6 @@ export function wardensOpeningLabel(mechanics: Readonly<Partial<MechanicsConfig>
   return start === 'last-row' ? 'Last row' : `${start} rows left`;
 }
 
-const RESTARTS: readonly DebugActionInfo[] = [
-  { command: { encounter: 'wardens', type: 'restart-at', start: 'last-row' }, label: 'Restart at last row' },
-  { command: { encounter: 'wardens', type: 'restart-at', start: '3' }, label: 'Restart with 3 rows' },
-  { command: { encounter: 'wardens', type: 'restart-at', start: '5' }, label: 'Restart with 5 rows' },
-  { command: { encounter: 'wardens', type: 'restart-at', start: 'enrage' }, label: 'Restart at enrage' },
-];
-
 /** A run keeps the setup it opened with, so a choice that differs from it waits for the next one. */
 const waitsForRestart =
   (choice: 'start' | 'raidLevel' | 'insanity' | 'dehydration'): MechanicsToggleInfo['appliesLater'] =>
@@ -84,9 +77,9 @@ export const WARDENS_CONTROLS: EncounterControls = {
   mechanicsToggles: [
     {
       key: WARDENS_START_KEY,
-      label: 'Rows left',
+      label: 'Starting rows',
       setup: true,
-      info: 'How much floor the fight starts with. 9 is the enrage and 1 is the last row, where the lightning is an estimate.',
+      info: '9 is the enrage and 1 is the last row. On 1 to 8 he starts at 25% health.',
       // Numbers alone: Practice splits one narrow row between all nine.
       choices: WARDENS_STARTS.map((value, index) => ({ value, label: String(index + 1) })),
       appliesLater: waitsForRestart('start'),
@@ -98,7 +91,7 @@ export const WARDENS_CONTROLS: EncounterControls = {
       setup: true,
       choices: RAID_LEVELS.map((value) => ({ value, label: value })),
       choiceSlider: { fallback: DEFAULT_RAID_LEVEL },
-      info: 'Set the level from 0 to 600 in steps of 25. Insanity and Dehydration do not change it.',
+      info: 'Scales his health and Defence, and the damage you take. Insanity and Dehydration do not change it.',
       appliesLater: waitsForRestart('raidLevel'),
     },
     {
@@ -114,11 +107,11 @@ export const WARDENS_CONTROLS: EncounterControls = {
       label: 'Dehydration',
       section: 'Invocations',
       setup: true,
-      info: 'You cannot drink ambrosia, nectar or Saradomin brews.',
+      info: 'You cannot use healing potions.',
       appliesLater: waitsForRestart('dehydration'),
     },
   ],
-  debugActions: RESTARTS,
+  debugActions: [],
   routeQuery: {
     params: ['start', 'rows'],
     read: (search) => {

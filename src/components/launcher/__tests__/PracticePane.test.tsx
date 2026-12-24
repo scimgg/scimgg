@@ -326,7 +326,7 @@ describe('a setup choice that waits for a restart', () => {
     const saved = engine.getMechanicsConfig();
     view.rerender(<PracticePane {...running} mechanicsConfig={{ ...saved, wardensStart: '5' }} />);
     expect(screen.getByText(NOTE).closest('.mechanics-choice')).toContainElement(
-      screen.getByRole('radiogroup', { name: 'Rows left' }),
+      screen.getByRole('radiogroup', { name: 'Starting rows' }),
     );
     view.rerender(
       <PracticePane
@@ -355,7 +355,7 @@ describe('a setup choice that waits for a restart', () => {
     );
     const view = render(pane());
     fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Rows left' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Starting rows' }));
     expect(screen.queryByText(NOTE)).toBeNull();
     engine.advanceTick(engine.getState().playerPosition);
     const changed = { ...saved, wardensStart: '5' };
