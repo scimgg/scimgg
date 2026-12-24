@@ -58,6 +58,8 @@ import { STRANGLE_DAMAGE_SOURCE } from '../vardorvis/strangle';
 import { AXE_BLEED_SOURCE, AXE_DAMAGE_SOURCE, HEAD_DAMAGE_SOURCE } from '../vardorvis/VardorvisEncounter';
 import { VERZIK_PHASE_THREE_ID, VERZIK_TORNADO_ID } from '../verzik/constants';
 import { VERZIK_START_KEY } from '../verzik/VerzikEncounter';
+import { WARDEN_ACTOR_ID } from '../wardens/constants';
+import { WARDENS_START_KEY } from '../wardens/controls';
 import { ZULRAH_ROTATION_KEY } from '../zulrah/controls';
 import { ZULRAH_ACTOR_ID, ZULRAH_PLAYER_START } from '../zulrah/ZulrahEncounter';
 import { REPLAY_COMPATIBILITY_DIGESTS } from './fixtures/replayCompatibilityDigests';
@@ -1568,6 +1570,30 @@ const SCENARIOS: readonly Scenario[] = [
       expect(bossClips[0]).toEqual({ tick: 6, clipId: 'web' });
       const volleys = cues.filter(({ projectiles }) => projectiles.some(({ spotAnimId }) => spotAnimId === 1601));
       expect(volleys.map(({ tick }) => tick)).toEqual([10, 11, 12, 13, 14, 15, 16]);
+    },
+  },
+  {
+    // The heal, the first row falling under the player, and the walk back in to attack.
+    id: 'wardens/enrage-first-row',
+    kind: 'wardens',
+    mechanics: { [WARDENS_START_KEY]: 'enrage', infiniteHealth: true },
+    seeds: { encounterSeed: 0x7a11 },
+    combatSeed: 11,
+    startPosition: [32, 37],
+    equipment: { weapon: GHRAZI_RAPIER },
+    ticks: 40,
+    script: {
+      1: { walk: [32, 45] },
+      13: { actions: [attack(WARDEN_ACTOR_ID), protect(PrayerType.ProtectMagic)] },
+      28: { walk: [30, 38] },
+      31: { actions: [attack(WARDEN_ACTOR_ID)] },
+    },
+    verify: (run) => {
+      expectExchange(run, WARDEN_ACTOR_ID);
+      // The middle tile of the back row goes from under the player on H + 6.
+      expect(run.states[7]?.playerPosition).toEqual([32, 45]);
+      expect(run.states[8]?.playerPosition).toEqual([32, 44]);
+      expect(last(run).encounter).toMatchObject({ kind: 'wardens', state: { clock: 38, rowsStanding: 7 } });
     },
   },
 ];

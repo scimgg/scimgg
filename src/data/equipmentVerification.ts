@@ -447,6 +447,10 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   // "You can only use this special attack whilst you are poisoned.", and player poison is not
   // simulated, so it is left out of the special attack registry.
   29796: ['Special attack needs poison; not simulated.', 'Venom passive not simulated.'],
+  // Keris partisan of the sun (docs/research/toa-supplies.md): Partisan styles, both passives and Tumeken's
+  // Light from the wiki (`kerisPartisanOfTheSun.ts`, `specialAttacks/instantSpecial.ts`). The special's clip,
+  // graphic and costs, and one stab, are recorded (docs/encounters/wardens-facts-spec.md); Pound is not.
+  27291: ['Pound not observed; animation and sound assumed.', 'Kalphite and scabarite bonus not simulated.'],
   // Halberds with Sweep (`halberdSweep.ts`), docs/research/weapon-wiki-gameval-evidence.md#halberds.
   // The crystal halberd is observed in game (community encounter recordings): poses, block, Swipe, and
   // 10 specials (animation, sound, white sweep graphic, 30%, two same-tick hits on a large target).

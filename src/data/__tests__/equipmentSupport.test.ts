@@ -157,6 +157,7 @@ describe('weapons with accepted limitations', () => {
       '25880',
       '25882',
       '26374',
+      '27291',
       '27610',
       '27655',
       '28049',
@@ -181,6 +182,11 @@ describe('weapons with accepted limitations', () => {
   });
 
   it.each([
+    [
+      27291,
+      'partisan',
+      ['Pound not observed; animation and sound assumed.', 'Kalphite and scabarite bonus not simulated.'],
+    ],
     [11785, 'crossbow', ['Only ruby and diamond bolt effects modeled.', 'Ruby bolt effect sound not played.']],
     [26374, 'crossbow', ['Only ruby and diamond bolt effects modeled.', 'Ruby bolt effect sound not played.']],
     [

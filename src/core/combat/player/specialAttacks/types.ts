@@ -1,4 +1,5 @@
 import type { CombatStyle } from '../../../../types/attackStyles';
+import type { Raid } from '../../../../types/raid';
 import type { DamageType, EquipmentSlot } from '../../../actors/types';
 import type { AttackKind } from '../../../events/types';
 import type { BurnSeverity, LayBurnStackInput } from '../../burnStacks';
@@ -142,8 +143,12 @@ export type SpecialAttackProfileKey =
   | 'breakShackles';
 
 export interface SpecialAttackDef {
-  /** Power of Death is activated by the toggle, not by an attack. */
-  readonly instantEffect?: 'powerOfDeath';
+  /** Goes off on the special attack click itself, with no attack or target (`instantSpecial.ts`). */
+  readonly instantEffect?: 'powerOfDeath' | 'tumekensLight';
+  /** Prayer points an instant special spends; refused, spending nothing, with fewer. */
+  readonly prayerCost?: number;
+  /** An instant special refused, with a game message, unless the encounter is in this raid. */
+  readonly raid?: Raid;
   /** Condemn always casts the built-in spell, including the autocast variant. */
   readonly poweredSpellWeaponId?: number;
   /** Energy cost in percent (e.g., 50 for 50%). Defaults to 50 in `PlayerAutoAttackSystem`. */
@@ -254,11 +259,16 @@ export interface SpecialAttackDef {
 }
 
 /**
- * On-kill effects triggered when a special attack's hit is the killing blow.
+ * On-kill effects triggered when a special attack's hit, or a weapon passive's, is the killing blow.
  * These are checked when the pending hit resolves and the target dies.
  */
 export interface OnKillEffect {
   refundSpecEnergy?: number;
+  /**
+   * Heals, up to `maxOverheal` above maximum, for prayer points: the Keris partisan of the sun's passive
+   * (`kerisPartisanOfTheSun.ts`). Nothing is spent without the points or with nothing to heal.
+   */
+  readonly heal?: { readonly amount: number; readonly maxOverheal: number; readonly prayerCost: number };
   /**
    * Reduce the player's next attack delay by this many ticks (e.g., 3 for Purging Staff).
    * Not the same as the gap the player observes: `CombatSystem.reduceNextAttackTick` documents

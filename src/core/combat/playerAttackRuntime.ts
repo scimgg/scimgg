@@ -4,6 +4,7 @@ import { SEEKING_ARROWS } from '../../data/seekingArrows';
 import { getSpellCastInfo } from '../../data/spellCatalog';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
 import type { EquipmentStats } from '../../types/equipmentStats';
+import type { Raid } from '../../types/raid';
 import type { NpcActor } from '../actors/NpcActor';
 import type { PlayerActor } from '../actors/PlayerActor';
 import { isAmmoCompatible, isQuiverStorableAmmo } from './ammoCompatibility';
@@ -35,6 +36,7 @@ const VOID_GLOVE_IDS: ReadonlySet<number> = new Set([8842, 20475, 24182, 33492, 
 const VOID_MAGE_HELM_IDS: ReadonlySet<number> = new Set([11663, 20477, 24183, 33468, 33470, 26473, 27005]);
 const VOID_RANGER_HELM_IDS: ReadonlySet<number> = new Set([11664, 20479, 24184, 33472, 33474, 26475, 27006]);
 const VOID_MELEE_HELM_IDS: ReadonlySet<number> = new Set([11665, 20481, 24185, 33464, 33466, 26477, 27007]);
+const TUMEKENS_SHADOW_ID = 27275;
 const ECLIPSE_ATLATL_IDS: ReadonlySet<number> = new Set([29000, 29851]);
 // Charged quiver, blessed quiver and Dizana's max cape, each with its (l) copy.
 const CHARGED_DIZANA_QUIVER_IDS: ReadonlySet<number> = new Set([28951, 28953, 28955, 28957, 28902, 28906]);
@@ -60,6 +62,8 @@ export type PlayerAttackRuntimeInput = {
   readonly standardAccuracyMode?: StandardAccuracyMode;
   readonly defenceStyle?: CombatFormulaStyle;
   readonly manualCast: boolean;
+  /** The raid the encounter is in (`EncounterEngineRules.raid`); drives Tumeken's shadow's multiplier. */
+  readonly raid?: Raid | undefined;
   readonly lookupItemStats?: (itemId: number) => EquipmentStats | null;
 };
 
@@ -194,11 +198,15 @@ function applyWeaponStatEffects(
   ) {
     return { ...quiverStats, magicDamage: quiverStats.magicDamage + TWINFLAME_MAGIC_DAMAGE_PERCENT };
   }
-  if (weaponId !== 27275) return quiverStats;
+  if (weaponId !== TUMEKENS_SHADOW_ID) return quiverStats;
+  // /w/Tumeken's_shadow § Passive effect, rev 15411592: worn magic attack bonus and magic damage "are
+  // multiplied by three ... (four within the Tombs of Amascut), capped at a total of 100% magic damage",
+  // "tripling or quadrupling negative" bonuses too.
+  const multiplier = input.raid === 'tombs_of_amascut' ? 4 : 3;
   return {
     ...quiverStats,
-    attackMagic: quiverStats.attackMagic * 3,
-    magicDamage: Math.min(100, quiverStats.magicDamage * 3),
+    attackMagic: quiverStats.attackMagic * multiplier,
+    magicDamage: Math.min(100, quiverStats.magicDamage * multiplier),
   };
 }
 

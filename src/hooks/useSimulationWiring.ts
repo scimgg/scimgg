@@ -1204,8 +1204,8 @@ export function useSimulationWiring({
     readonly command: EncounterCommand;
   } | null>(null);
   /**
-   * What the run's start, and its countdown, lead into: the fresh run's setup (read as it stands, so a
-   * tick-zero edit shows), a practice jump's command, or nothing for a restored boundary.
+   * What the run's start, and its countdown, lead into: the setup the fresh run opened with (a tick-zero
+   * edit included, a later one not), a practice jump's command, or nothing for a restored boundary.
    */
   const [startOpening, setStartOpening] = useState<'setup' | { readonly command: EncounterCommand } | null>(null);
   /** Where a fresh opening came from, retained while a tick-zero setup edit can restart its countdown. */
@@ -3117,7 +3117,7 @@ export function useSimulationWiring({
         ? null
         : encounterOpeningLabel(
             engine.getEncounterKind(),
-            startOpening === 'setup' ? { mechanics: simulationState.mechanicsConfig } : startOpening,
+            startOpening === 'setup' ? { mechanics: engine.getOpeningMechanicsConfig() } : startOpening,
           ),
     fightStartPresentation,
     runAttempt,

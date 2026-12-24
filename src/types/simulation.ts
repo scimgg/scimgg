@@ -10,7 +10,14 @@ import type { CombatSupplies } from './encounterLoadout';
 import type { EquipmentStats } from './equipmentStats';
 import type { GroundItem } from './groundItems';
 import type { Inventory } from './inventory';
-import type { CombatTimers, CooldownTrackState, PlayerStats, RunEnergyState, SpecialAttackState } from './playerState';
+import type {
+  CombatTimers,
+  CooldownTrackState,
+  PlayerStats,
+  RaidSupplyTicks,
+  RunEnergyState,
+  SpecialAttackState,
+} from './playerState';
 import { VARDORVIS_AXE_TRUE_TILES_KEY } from './vardorvis';
 
 export interface MechanicsConfig {
@@ -75,6 +82,12 @@ export interface MechanicsConfig {
   bandosSergeants?: boolean;
   /** General Graardor: the tile he appears on ('spawn' | 'south_east' | 'north_west' | 'mixed'). */
   bandosGraardorAppearance?: string;
+  /** Tumeken's Warden: where the run opens ('last-row' | '2'..'8' rows left | 'enrage'). */
+  wardensStart?: string;
+  /** Tumeken's Warden: the raid level, a multiple of 25 from '0' to '600'. */
+  wardensRaidLevel?: string;
+  wardensInsanity?: boolean;
+  wardensDehydration?: boolean;
   /**
    * Death Charge pays out on two kills per cast instead of one. In OSRS this is the **rite of
    * vile transference**, a permanent account unlock rather than anything carried into the fight,
@@ -137,6 +150,8 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'olmShowFov',
   'bandosBossAttacks',
   'bandosSergeants',
+  'wardensInsanity',
+  'wardensDehydration',
 ] as const;
 
 export const BOOLEAN_MECHANICS_KEY_SET: ReadonlySet<string> = new Set(BOOLEAN_MECHANICS_KEYS);
@@ -406,6 +421,8 @@ export interface SimulationState {
   overloadTicksRemaining?: number;
   /** Remaining ticks on an active Prayer enhance (+) timer; absent when inactive. */
   prayerEnhanceTicksRemaining?: number;
+  /** Remaining ticks on each running Tombs of Amascut supply; absent when none is. */
+  raidSupplyTicksRemaining?: RaidSupplyTicks;
   combatTimers: CombatTimers;
   inventory: Inventory;
   groundItems: readonly GroundItem[];

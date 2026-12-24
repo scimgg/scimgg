@@ -470,6 +470,13 @@ Layout actions, which therefore always offer the same restart as its session bar
 Stage changes also refresh the desktop section-navigation stops. This stage-dependent Zuk group
 placement applies to Practice only; the preparation rail keeps all deferred Zuk controls.
 
+## Stepped choices
+
+`MechanicsToggleInfo.choiceSlider` presents an ordered `choices` list as a slider with a visible
+value and single-step buttons. The slider moves by index, but selection, saving and reset use
+the same strings as segmented choices. Its fallback matches the encounter's default if a saved
+value is invalid.
+
 ## Named toggle sections
 
 A `MechanicsToggleInfo` may name a `section`: controls that belong to one part of the fight rather
@@ -480,5 +487,7 @@ the Mechanics seam and a section head; Practice lists it inside Options in the s
 own section-nav stop, and names it in the Options summary unless the encounter contribution supplies
 the combined summary. A deferral every
 member shares (`appliesLater`, "From wave 69") is stated once at the head and omitted from the rows;
-it clears when it no longer applies. The rail keeps that stable placement; Practice may filter a
+it clears when it no longer applies. A setup choice the run opened with can defer the same way: the
+Wardens' controls read "On restart" while the saved value differs from the run's (`encounterSnapshot`),
+and so never in the setup screen. The rail keeps that stable placement; Practice may filter a
 section's members by their encounter-authored current-stage visibility.

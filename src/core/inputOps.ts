@@ -1,4 +1,4 @@
-import { getItemAction, type ITEM_ACTIONS } from '../data/itemEffects';
+import { getItemAction, type ITEM_ACTIONS, type ItemUseRules, isItemForbidden } from '../data/itemEffects';
 import { hasPrayerRestorationEnhancement, prayerRestoreAmount } from '../data/prayerRestoration';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
 import type { Inventory } from '../types/inventory';
@@ -49,6 +49,8 @@ export function isPrayerOp(op: PendingInputOp): op is QueuedPrayerAction {
 export interface PrayerRestoreProjectionRules {
   readonly allowed: boolean;
   readonly multiplier?: number;
+  /** The items the encounter refuses, which restore nothing. */
+  readonly itemUse?: ItemUseRules;
 }
 
 export interface PendingPrayerProjectionInput {
@@ -73,8 +75,8 @@ export interface PendingPrayerProjectionInput {
  * backwards: at zero prayer, restore-then-pray predicts the prayer stays OFF while the engine
  * correctly turns it ON. The optimistic UI and the tick have to answer from the same walk.
  *
- * Only consumables are interpreted. A thrall cast also spends points within a tick but is not
- * predicted (see the loop). A timed `prayer_regeneration` or `prayer_enhance` effect deliberately does
+ * Only consumables are interpreted. A thrall cast and Tumeken's Light also spend points within a tick but
+ * are not predicted (see the loop). A timed `prayer_regeneration` or `prayer_enhance` effect deliberately does
  * NOT count: it is an `EffectTimer` whose `startedTick` guard stops it granting a point on the tick it
  * was drunk.
  */
@@ -90,14 +92,14 @@ export function projectPendingPrayerInput(input: PendingPrayerProjectionInput): 
       steps.push({ action: op, hasPrayerPoints });
       continue;
     }
-    // A queued thrall cast's prayer cost shows on the tick it runs: predicting it would need the
-    // loadout and stats at that point in the queue.
+    // A queued thrall cast's or special's prayer cost shows on the tick it runs: predicting it would need
+    // the loadout and stats at that point in the queue.
     if (op.type !== 'use_item') continue;
 
     const item = inventory[op.inventoryIndex];
     if (!item) continue;
     const def = getItemAction(item.id, op.option);
-    if (!def) continue;
+    if (!def || isItemForbidden(def, input.restoreRules.itemUse ?? {})) continue;
     const { track, delayTicks } = def;
     const usesTrackCooldown = track !== undefined && delayTicks > 0;
     if (usesTrackCooldown && !canUseAction(cooldownTracks, track, input.inputTick)) continue;
@@ -128,7 +130,11 @@ function restoresPrayer(
   const multiplier = input.restoreRules.multiplier ?? 1;
   for (const effect of effects) {
     const base =
-      effect.op === 'restore_prayer_formula' ? prayerRestoreAmount(effect.formula, input.prayerLevel, enhanced) : 0;
+      effect.op === 'restore_prayer_formula'
+        ? prayerRestoreAmount(effect.formula, input.prayerLevel, enhanced)
+        : effect.op === 'restore_prayer_full'
+          ? input.prayerLevel
+          : 0;
     // A multiplier that floors the restore to zero must not enable a prayer.
     if (base > 0 && Math.floor(base * multiplier) > 0) return true;
   }

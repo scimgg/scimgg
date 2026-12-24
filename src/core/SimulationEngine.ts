@@ -1,5 +1,6 @@
 import { isDizanasQuiver } from '../data/dizanasQuiver';
 import {
+  type EffectOp,
   EMPTY_VIAL_ID,
   getAttackDelayForTrack,
   getItemAction,
@@ -7,13 +8,17 @@ import {
   ITEM_ACTIONS,
   type ItemActionDef,
   type ItemActionOption,
+  type ItemUseRules,
+  isHealingEffect,
+  isItemForbidden,
   isPrepottable,
   OVERLOAD_SHOCK_SEQ_ID,
   OVERLOAD_SHOCK_SPOTANIM_ID,
 } from '../data/itemEffects';
 import { applyMonsterStatOverrideToFormulaStats } from '../data/monsterData';
-import { hasPrayerRestorationEnhancement } from '../data/prayerRestoration';
+import { hasPrayerRestorationEnhancement, restorePrayerPoints } from '../data/prayerRestoration';
 import { DEATH_CHARGE_SPELL, MARK_OF_DARKNESS_SPELL } from '../data/spellRunes';
+import { getPulsingEffect } from '../data/toaSupplies';
 import { gracefulRegenBonusPercent } from '../data/weightReducingClothing';
 import { baseEncounterKind, encounterReplayVersion } from '../encounters/catalog';
 import type { ObjTypeLoader } from '../rs/config/objtype/ObjTypeLoader';
@@ -122,8 +127,10 @@ import { tickSoulreaperDecay } from './combat/player/soulreaper';
 import {
   activateInstantSpecial,
   endPowerOfDeathOnDamage,
+  type InstantSpecialContext,
   powerOfDeathMeleeMultiplier,
   resolveInstantSpecialActivation,
+  TUMEKENS_LIGHT_EFFECTS,
 } from './combat/player/specialAttacks/instantSpecial';
 import { hasSpecialAttack } from './combat/player/specialAttacks/registry';
 import type { OnKillEffect } from './combat/player/specialAttacks/types';
@@ -475,6 +482,8 @@ export class SimulationEngine {
   private encounter: Encounter;
   /** Effective mechanics: encounter defaults, then the player's, then this run's override. */
   private mechanicsConfig: MechanicsConfig;
+  /** The mechanics the run opened with: `mechanicsConfig` as of its last tick-zero edit. */
+  private openingMechanicsConfig: MechanicsConfig;
   private playerMechanicsConfig: Partial<MechanicsConfig> = {};
   /**
    * Mechanics this run alone uses (a practice restart's start wave, a reconstructed run's recorded
@@ -598,6 +607,7 @@ export class SimulationEngine {
     this.encounterRules = this.encounter.getEngineRules?.();
     this.playerMechanicsConfig = { ...(options.mechanics ?? {}) };
     this.mechanicsConfig = mergeMechanicsConfig(this.getEncounterDefaultMechanicsConfig(), this.playerMechanicsConfig);
+    this.openingMechanicsConfig = this.mechanicsConfig;
     this.damageHistory = [];
     this.eventLog = [];
     this.objTypeLoader = options.objTypeLoader ?? null;
@@ -1300,6 +1310,7 @@ export class SimulationEngine {
     this.playerMechanicsConfig = { ...config };
     this.mergeMechanicsConfig();
     if (this.worldState.tick === SIMULATION_START_TICK) {
+      this.openingMechanicsConfig = this.mechanicsConfig;
       if (this.encounter.configureRunStart) {
         this.encounter.configureRunStart(this.mechanicsConfig, this.runStartContext());
         // A changed setup can open another stage with its own arena (Sol Heredit's fence or the
@@ -2322,7 +2333,8 @@ export class SimulationEngine {
       : undefined;
     if (this.mechanicsConfig.infinitePrayer) {
       // Refilled each tick like Infinite Special Attack, so switching it on mid-fight tops the points up.
-      player.prayerState = { ...player.prayerState, points: player.prayerState.maxPoints };
+      const { points, maxPoints } = player.prayerState;
+      player.prayerState = { ...player.prayerState, points: Math.max(points, maxPoints) };
     } else {
       const prayerResult = tickPrayerDrain(
         player.prayerState,
@@ -2581,6 +2593,15 @@ export class SimulationEngine {
     this.tickEvents.emit({ type: 'npc_graphic_applied', targetId: target.id, spotAnimId, height: 0 });
   }
 
+  private applyKillHeal({ amount, maxOverheal, prayerCost }: NonNullable<OnKillEffect['heal']>): void {
+    const player = this.player();
+    if (!player.alive) return;
+    if (this.mechanicsConfig.infinitePrayer !== true && player.prayerState.points < prayerCost) return;
+    const hpBefore = player.vitals.hp;
+    this.applyEffectsToPlayer([{ op: 'heal_limited_overheal', amount, overhealPercent: 1, maxOverheal }]);
+    if (player.vitals.hp > hpBefore) this.applyPrayerPointsDelta(-prayerCost);
+  }
+
   private applySpecOnKillEffect(player: PlayerActor, effect: OnKillEffect, tick: number): void {
     if (effect.refundSpecEnergy) {
       const SPECIAL_ATTACK_MAX_ENERGY = 100;
@@ -2589,6 +2610,7 @@ export class SimulationEngine {
         energy: Math.min(SPECIAL_ATTACK_MAX_ENERGY, player.specialAttack.energy + effect.refundSpecEnergy),
       };
     }
+    if (effect.heal) this.applyKillHeal(effect.heal);
     if (effect.reduceAttackDelayTicks) {
       this.combatSystem.reduceNextAttackTick(player.id, effect.reduceAttackDelayTicks, tick);
     }
@@ -3001,19 +3023,26 @@ export class SimulationEngine {
             break;
           }
           case 'special_attack_toggle': {
-            const projectedPlayer = { ...player, ...loadout, specialAttack: itemState.specialAttack };
+            const projectedPlayer = {
+              ...player,
+              ...loadout,
+              specialAttack: itemState.specialAttack,
+              activeEffects: itemState.activeEffects,
+              prayerState: itemState.prayerState,
+            };
             const activation = resolveInstantSpecialActivation(
               loadout.equipment.weapon,
-              itemState.specialAttack,
-              resolveDynamic(this.encounter.getEngineRules?.()?.specialAttacks?.energyCostMultiplier, {
-                tick: itemState.currentTick,
-                player: projectedPlayer,
-                world: this.worldState,
-              }) ?? 1,
+              projectedPlayer,
+              this.instantSpecialContext(projectedPlayer, itemState.currentTick),
             );
             if (activation !== null) {
               active = false;
-              itemState = { ...itemState, specialAttack: activation.specialAttack };
+              const points = itemState.prayerState.points - (activation.activated ? activation.prayerCost : 0);
+              itemState = {
+                ...itemState,
+                specialAttack: activation.specialAttack,
+                prayerState: { ...itemState.prayerState, points },
+              };
               break;
             }
             if (loadout.equipment.weapon !== undefined && hasSpecialAttack(loadout.equipment.weapon)) {
@@ -3028,7 +3057,7 @@ export class SimulationEngine {
             const item = loadout.inventory[op.inventoryIndex];
             if (!item) break;
             const def = getItemAction(item.id, op.option);
-            if (!def) break;
+            if (!def || isItemForbidden(def, this.itemUseRules())) break;
             const { track, delayTicks } = def;
             if (track === undefined && tracklessItemUsed) break;
             if (def.minHpToUse !== undefined && itemState.playerHP < def.minHpToUse) break;
@@ -3039,7 +3068,7 @@ export class SimulationEngine {
             )
               break;
             if (isItemActionRefused(def.effects, itemState)) break;
-            itemState = this.resolveItemEffects(def, itemState, loadout).newState;
+            itemState = this.resolveItemEffects(def.effects, itemState, loadout).newState;
             loadout = { ...loadout, inventory: this.consumeInventoryItem(loadout.inventory, op.inventoryIndex, def) };
             if (track !== undefined && delayTicks > 0) {
               itemState = {
@@ -3387,21 +3416,7 @@ export class SimulationEngine {
           player.pendingLocInteraction = undefined;
           break;
         case 'special_attack_toggle':
-          if (
-            activateInstantSpecial(
-              player,
-              tick,
-              resolveDynamic(this.encounter.getEngineRules?.()?.specialAttacks?.energyCostMultiplier, {
-                tick,
-                player,
-                world: this.worldState,
-              }) ?? 1,
-            )
-          )
-            break;
-          if (player.equipment.weapon !== undefined && hasSpecialAttack(player.equipment.weapon)) {
-            player.isSpecialAttackActive = !player.isSpecialAttackActive;
-          }
+          this.applySpecialAttackToggle(player, tick);
           break;
         case 'run_toggle':
           // Any run-orb interaction drops a ctrl-click walk override, even when a
@@ -3787,6 +3802,65 @@ export class SimulationEngine {
     }
   }
 
+  private instantSpecialContext(player: PlayerActor, tick: number): InstantSpecialContext {
+    const rules = this.encounter.getEngineRules?.();
+    return {
+      energyCostMultiplier: resolveDynamic(rules?.specialAttacks?.energyCostMultiplier, {
+        tick,
+        player,
+        world: this.worldState,
+      }),
+      raid: rules?.raid,
+      infinitePrayer: this.mechanicsConfig.infinitePrayer === true,
+    };
+  }
+
+  /** The special attack click: an instant special goes off now, any other arms or disarms. */
+  private applySpecialAttackToggle(player: PlayerActor, tick: number): void {
+    const activation = activateInstantSpecial(player, tick, this.instantSpecialContext(player, tick));
+    if (activation === null) {
+      if (player.equipment.weapon !== undefined && hasSpecialAttack(player.equipment.weapon)) {
+        player.isSpecialAttackActive = !player.isSpecialAttackActive;
+      }
+      return;
+    }
+    if (!activation.activated) {
+      if (activation.message !== undefined) {
+        this.tickEvents.emit({ type: 'game_message', kind: 'game', segments: [{ text: activation.message }] });
+      }
+      return;
+    }
+    if (activation.visual) this.tickEvents.emit({ type: 'player_graphic_applied', ...activation.visual });
+    if (activation.effect === 'tumekensLight') this.applyEffectsToPlayer(TUMEKENS_LIGHT_EFFECTS);
+    if (activation.prayerCost > 0) this.applyPrayerPointsDelta(-activation.prayerCost);
+  }
+
+  /** What the encounter says about using items, as {@link isItemForbidden} reads it. */
+  private itemUseRules(): ItemUseRules {
+    const rules = this.getEncounterRules();
+    return { raid: rules?.raid, blockHealingPotions: rules?.itemRestrictions?.blockHealingPotions };
+  }
+
+  private commitItemActionState(newState: ItemActionState): void {
+    const player = this.player();
+    player.vitals.hp = newState.playerHP;
+    player.vitals.maxHp = newState.maxHP;
+    player.stats = newState.stats;
+    player.poisonState = newState.poisonState;
+    player.prayerState = newState.prayerState;
+    player.runEnergy = newState.runEnergy;
+    player.specialAttack = newState.specialAttack;
+    player.combatTimers = newState.combatTimers;
+    player.activeEffects = newState.activeEffects;
+  }
+
+  /** Apply effects that come from no item click (a special, a passive, a supply's pulse), under the encounter's rules. */
+  private applyEffectsToPlayer(effects: readonly EffectOp[]): void {
+    const state = this.getItemActionState(this.worldState.tick);
+    this.commitItemActionState(this.resolveItemEffects(effects, state, this.player()).newState);
+    this.syncVitalsToStats();
+  }
+
   private getItemActionState(tick: number): ItemActionState {
     const player = this.player();
     return {
@@ -3805,25 +3879,17 @@ export class SimulationEngine {
   }
 
   private resolveItemEffects(
-    def: ItemActionDef,
+    effects: readonly EffectOp[],
     state: ItemActionState,
     loadout: Pick<EquipmentInputState, 'equipment' | 'inventory'>,
   ) {
     const itemRules = this.getEncounterRules()?.itemRestrictions;
-    const filteredEffects = def.effects.filter((effect) => {
-      if (
-        itemRules?.blockHealing &&
-        (effect.op === 'heal' ||
-          effect.op === 'heal_formula' ||
-          effect.op === 'heal_limited_overheal' ||
-          effect.op === 'overheal' ||
-          effect.op === 'overheal_formula' ||
-          effect.op === 'delayed_heal')
-      )
-        return false;
+    const filteredEffects = effects.filter((effect) => {
+      if (itemRules?.blockHealing && isHealingEffect(effect)) return false;
       if (
         itemRules?.blockPrayerRestore &&
         (effect.op === 'restore_prayer_formula' ||
+          effect.op === 'restore_prayer_full' ||
           effect.op === 'prayer_enhance' ||
           (effect.op === 'apply_timed_effect' && effect.effectType === 'prayer_regeneration'))
       )
@@ -3868,7 +3934,7 @@ export class SimulationEngine {
     if (!item) return tracklessItemUsed;
 
     const def = getItemAction(item.id, action.option);
-    if (!def) return tracklessItemUsed;
+    if (!def || isItemForbidden(def, this.itemUseRules())) return tracklessItemUsed;
 
     const { track, delayTicks } = def;
     const usesTrackCooldown = track !== undefined && delayTicks > 0;
@@ -3891,18 +3957,10 @@ export class SimulationEngine {
     const state = this.getItemActionState(this.worldState.tick);
     // Refused like a click on cooldown: no dose used, no cooldown started, and the player keeps attacking.
     if (isItemActionRefused(def.effects, state)) return tracklessItemUsed;
-    const { filteredEffects, newState } = this.resolveItemEffects(def, state, player);
+    const { filteredEffects, newState } = this.resolveItemEffects(def.effects, state, player);
     const effectApplied = newState !== state;
 
-    player.vitals.hp = newState.playerHP;
-    player.vitals.maxHp = newState.maxHP;
-    player.stats = newState.stats;
-    player.poisonState = newState.poisonState;
-    player.prayerState = newState.prayerState;
-    player.runEnergy = newState.runEnergy;
-    player.specialAttack = newState.specialAttack;
-    player.combatTimers = newState.combatTimers;
-    player.activeEffects = newState.activeEffects;
+    this.commitItemActionState(newState);
 
     // Self-damage items (divine potions, rock cake, locator orb) show a real
     // damage hitsplat in OSRS — which also makes the overhead health bar
@@ -4101,8 +4159,17 @@ export class SimulationEngine {
       ) {
         player.prayerState = {
           ...player.prayerState,
-          points: Math.min(player.prayerState.maxPoints, player.prayerState.points + 1),
+          points: restorePrayerPoints(player.prayerState.points, player.prayerState.maxPoints, 1),
         };
+      }
+
+      // Also ahead of it: a silk dressing's last heal lands as it runs out.
+      const pulsing = getPulsingEffect(effect.type);
+      if (pulsing !== undefined && player.alive) {
+        const elapsed = effect.tickDuration - nextTicksRemaining;
+        if (elapsed % pulsing.intervalTicks === 0 && elapsed / pulsing.intervalTicks <= pulsing.pulses) {
+          this.applyEffectsToPlayer(pulsing.effects);
+        }
       }
 
       if (nextTicksRemaining <= 0) {
@@ -4186,7 +4253,7 @@ export class SimulationEngine {
       if (effect.type === 'prayer_regeneration' && (effect.tickDuration - nextTicksRemaining) % 12 === 0) {
         player.prayerState = {
           ...player.prayerState,
-          points: Math.min(player.prayerState.maxPoints, player.prayerState.points + 1),
+          points: restorePrayerPoints(player.prayerState.points, player.prayerState.maxPoints, 1),
         };
       }
 
@@ -4344,6 +4411,7 @@ export class SimulationEngine {
     const itemRules = this.getEncounterRules()?.itemRestrictions;
     return {
       allowed: itemRules?.blockPrayerRestore !== true,
+      itemUse: this.itemUseRules(),
       ...(itemRules?.prayerRestoreMultiplier === undefined ? {} : { multiplier: itemRules.prayerRestoreMultiplier }),
     };
   }
@@ -4456,8 +4524,8 @@ export class SimulationEngine {
 
   /**
    * An encounter's change to the player's prayer points (a hook's `prayerPointsDelta`, or
-   * `ctx.drainPlayerPrayer`), clamped to `0..max`. Infinite Prayer ignores a drain but keeps a restore;
-   * a drain that empties the points switches the prayers off. `stats.prayer` is mirrored at once, as
+   * `ctx.drainPlayerPrayer`), clamped to `0..max` (a drain counts down from points boosted above it).
+   * Infinite Prayer ignores a drain but keeps a restore; a drain that empties the points switches the prayers off. `stats.prayer` is mirrored at once, as
    * every other direct change to the points does (a thrall's cost, a weapon's prayer restore), so a
    * hook outside the damage and timer bands that sync the vitals leaves no desync behind.
    */
@@ -4467,7 +4535,10 @@ export class SimulationEngine {
     const previousPoints = player.prayerState.points;
     player.prayerState = {
       ...player.prayerState,
-      points: Math.max(0, Math.min(player.prayerState.maxPoints, previousPoints + delta)),
+      points:
+        delta < 0
+          ? Math.max(0, previousPoints + delta)
+          : restorePrayerPoints(previousPoints, player.prayerState.maxPoints, delta),
     };
     if (previousPoints > 0 && player.prayerState.points === 0) this.finalizePrayerDepletion(this.worldState.tick);
     player.stats = withStatCurrent(player.stats, 'prayer', player.prayerState.points);
@@ -4611,6 +4682,7 @@ export class SimulationEngine {
 
     this.combatSystem.reset();
     this.applyEncounterArenaConfig(this.encounter);
+    this.openingMechanicsConfig = this.mechanicsConfig;
     this.initializeWorld(playerStart, currentInventory);
     this.player().combatSupplies = currentCombatSupplies;
     this.recalculateEquipmentStats();
@@ -4636,7 +4708,7 @@ export class SimulationEngine {
       if (seen.has(item.id)) continue;
 
       const def = ITEM_ACTIONS[item.id];
-      if (!def || !isPrepottable(def)) continue;
+      if (!def || !isPrepottable(def) || isItemForbidden(def, this.itemUseRules())) continue;
 
       seen.add(item.id);
 
@@ -5132,6 +5204,11 @@ export class SimulationEngine {
 
   public getMechanicsConfig(): MechanicsConfig {
     return { ...this.mechanicsConfig };
+  }
+
+  /** The mechanics the run opened with, which settings changed since its first tick leave alone. */
+  public getOpeningMechanicsConfig(): Readonly<MechanicsConfig> {
+    return this.openingMechanicsConfig;
   }
 
   public getNpcHistory(npcId: string): Map<TickNumber, Coordinate> {

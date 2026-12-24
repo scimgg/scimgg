@@ -5,7 +5,7 @@ import {
   STAT_RESTORE_FORMULAS,
   type StatRestoreFormula,
 } from '../data/itemEffects';
-import { prayerEnhanceSchedule, prayerRestoreAmount } from '../data/prayerRestoration';
+import { prayerEnhanceSchedule, prayerRestoreAmount, restorePrayerPoints } from '../data/prayerRestoration';
 import type { Inventory } from '../types/inventory';
 import type {
   CombatTimers,
@@ -230,7 +230,7 @@ function handleDrain(state: ItemActionState, stat: RestorableStat, amount: numbe
 }
 
 function handleRestorePrayer(state: ItemActionState, amount: number): ItemActionState {
-  const newPoints = Math.min(state.prayerState.maxPoints, state.prayerState.points + amount);
+  const newPoints = restorePrayerPoints(state.prayerState.points, state.prayerState.maxPoints, amount);
 
   return {
     ...state,
@@ -344,6 +344,14 @@ export function applyEffectOp(op: EffectOp, state: ItemActionState, modifiers?: 
       );
     }
 
+    case 'heal_full': {
+      const overheal = modifiers?.blockOverheal
+        ? 0
+        : scaledStatAmount(state.stats.hitpoints.max, op.overhealPercent, op.overhealFlat);
+      const missing = Math.max(0, state.maxHP + overheal - state.playerHP);
+      return { ...state, playerHP: state.playerHP + scaleAmount(missing, modifiers?.healing) };
+    }
+
     case 'heal_limited_overheal': {
       const overheal = modifiers?.blockOverheal
         ? 0
@@ -393,6 +401,13 @@ export function applyEffectOp(op: EffectOp, state: ItemActionState, modifiers?: 
         modifiers?.enhancedPrayerRestoration ?? false,
       );
       return handleRestorePrayer(state, scaleAmount(amount, modifiers?.prayerRestore));
+    }
+
+    case 'restore_prayer_full': {
+      const { points, maxPoints } = state.prayerState;
+      const boosted = maxPoints + scaledStatAmount(state.stats.prayer.max, op.boostPercent, op.boostFlat);
+      const restored = scaleAmount(Math.max(0, boosted - points), modifiers?.prayerRestore);
+      return { ...state, prayerState: { ...state.prayerState, points: points + restored } };
     }
 
     case 'restore_all_stats':

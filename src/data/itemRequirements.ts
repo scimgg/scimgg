@@ -23,8 +23,10 @@ export const ITEM_WIELD_REQUIREMENTS: Record<number, PresetRequirements> = {
   21003: { attack: 75, strength: 75 }, // Elder maul — /w/Elder_maul
   26219: { attack: 82 }, // Osmumten's fang — /w/Osmumten's_fang
   24417: { attack: 80 }, // Inquisitor's mace — /w/Inquisitor's_mace (raised to 80 in 2022)
+  27291: { attack: 80 }, // Keris partisan of the sun — /w/Keris_partisan_of_the_sun
   29589: { attack: 77 }, // Emberlight — /w/Emberlight
   11806: { attack: 75 }, // Saradomin godsword — /w/Saradomin_godsword (Attack only, no Strength)
+  11804: { attack: 75 }, // Bandos godsword — /w/Bandos_godsword?oldid=15364757
   27690: { attack: 75 }, // Voidwaker — /w/Voidwaker (Attack only)
   12006: { attack: 75 }, // Abyssal tentacle — /w/Abyssal_tentacle
   13652: { attack: 60 }, // Dragon claws — /w/Dragon_claws
@@ -46,6 +48,7 @@ export const ITEM_WIELD_REQUIREMENTS: Record<number, PresetRequirements> = {
   25865: { ranged: 80 }, // Bow of faerdhinen (c) — /w/Bow_of_faerdhinen (also 70 Agility, not a combat stat)
   12926: { ranged: 75 }, // Toxic blowpipe — /w/Toxic_blowpipe
   29000: { ranged: 75, attack: 50, strength: 50 }, // Eclipse atlatl — /w/Eclipse_atlatl (Attack/Strength added 27 March 2024)
+  26374: { ranged: 80 }, // Zaryte crossbow — /w/Zaryte_crossbow?oldid=15382611
   11785: { ranged: 70 }, // Armadyl crossbow — /w/Armadyl_crossbow (fires up to dragon bolts)
   21902: { ranged: 64 }, // Dragon crossbow — /w/Dragon_crossbow (fires up to dragon bolts)
   9185: { ranged: 61 }, // Rune crossbow — /w/Rune_crossbow (fires up to RUNITE bolts — no dragon bolts)
@@ -74,6 +77,8 @@ export const ITEM_WIELD_REQUIREMENTS: Record<number, PresetRequirements> = {
   22326: { defence: 75 }, // Justiciar faceguard — /w/Justiciar_faceguard
   4753: { defence: 70 }, // Verac's helm — /w/Verac's_helm
   21733: { defence: 75 }, // Guardian boots — /w/Guardian_boots
+  13239: { strength: 75, defence: 75 }, // Primordial boots — /w/Primordial_boots?oldid=15290842
+  11840: { defence: 60 }, // Dragon boots — /w/Dragon_boots?oldid=15387554
 
   27235: { ranged: 80, defence: 80 }, // Masori mask (f) — /w/Masori_mask_(f)
   27238: { ranged: 80, defence: 80 }, // Masori body (f) — /w/Masori_body_(f)
@@ -81,6 +86,8 @@ export const ITEM_WIELD_REQUIREMENTS: Record<number, PresetRequirements> = {
   26235: { ranged: 80, defence: 45 }, // Zaryte vambraces — /w/Zaryte_vambraces
   13237: { ranged: 75, defence: 75 }, // Pegasian boots — /w/Pegasian_boots
   22109: { ranged: 70 }, // Ava's assembler — /w/Ava's_assembler
+  28951: { ranged: 75 }, // Dizana's quiver — /w/Dizana's_quiver?oldid=15376019
+  21000: { ranged: 75, defence: 75 }, // Twisted buckler — /w/Twisted_buckler?oldid=15188072
   23971: { defence: 70 }, // Crystal helm — /w/Crystal_helm (also 50 Agility, not a combat stat)
   23975: { defence: 70 }, // Crystal body — /w/Crystal_body (also 50 Agility)
   23979: { defence: 70 }, // Crystal legs — /w/Crystal_legs (also 50 Agility)
@@ -102,6 +109,7 @@ export const ITEM_WIELD_REQUIREMENTS: Record<number, PresetRequirements> = {
   29013: { magic: 75, defence: 50 }, // Blue moon chestplate — /w/Blue_moon_chestplate
   29016: { magic: 75, defence: 50 }, // Blue moon tassets — /w/Blue_moon_tassets
   29037: { magic: 75, defence: 50 }, // Blue moon chestplate (used variant) — /w/Blue_moon_chestplate
+  26241: { magic: 78, defence: 75 }, // Virtus mask — /w/Virtus_mask?oldid=15315043
   26243: { magic: 78, defence: 75 }, // Virtus robe top — /w/Virtus_robe_top
   26245: { magic: 78, defence: 75 }, // Virtus robe bottom — /w/Virtus_robe_bottom
   4712: { magic: 70, defence: 70 }, // Ahrim's robetop — /w/Ahrim's_robetop
@@ -120,6 +128,8 @@ export const ITEM_WIELD_REQUIREMENTS: Record<number, PresetRequirements> = {
   31097: { defence: 80, strength: 80, ranged: 80, magic: 80 }, // Avernic treads (max) — /w/Avernic_treads
   31106: { hitpoints: 90 }, // Confliction gauntlets — /w/Confliction_gauntlets
   19544: { hitpoints: 75 }, // Tormented bracelet — /w/Tormented_bracelet
+  19547: { hitpoints: 75 }, // Necklace of anguish — /w/Necklace_of_anguish?oldid=15301384
+  33639: { hitpoints: 90 }, // Necklace of rupture — /w/Necklace_of_rupture?oldid=15379787
   29801: { hitpoints: 90 }, // Amulet of rancour — /w/Amulet_of_rancour
   29804: { hitpoints: 90 }, // Amulet of rancour (s) (recolor of Amulet of rancour)
 };

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/re
 import type React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DebugActionInfo, MechanicsToggleContext, MechanicsToggleInfo } from '../../core/encounters/types';
+import { WARDENS_CONTROLS } from '../../encounters/wardens/controls';
 import { buildYamaControls } from '../../encounters/yamaP3/controls';
 import { buildZukControls } from '../../encounters/zuk/controls';
 import { loadUnifiedKeybindStore } from '../../hooks/keybindStore';
@@ -66,6 +67,68 @@ function dwellOn(region: Element | null | undefined): void {
 }
 
 describe('MechanicsSettings choice control', () => {
+  it('keeps the invocation switches independent of the stepped raid level in Practice', () => {
+    const config = { infiniteHealth: false, ...WARDENS_CONTROLS.defaultMechanicsConfig, wardensRaidLevel: '450' };
+    const onConfigChange = vi.fn();
+    const view = render(
+      <MechanicsSettings
+        variant="practice"
+        optionsExpanded
+        config={config}
+        onConfigChange={onConfigChange}
+        mechanicsToggles={WARDENS_CONTROLS.mechanicsToggles}
+        debugActions={[]}
+      />,
+    );
+    const slider = view.getByRole('slider', { name: 'Raid level' });
+    const group = slider.closest('[data-practice-group]');
+    expect(group).toHaveAttribute('data-practice-group', 'section:Invocations');
+    expect(view.getByRole('radiogroup', { name: 'Rows left' }).closest('[data-practice-group]')).not.toBe(group);
+    expect(view.queryByRole('radiogroup', { name: 'Raid level' })).toBeNull();
+    expect(view.getByText('450')).toBeVisible();
+    expect(slider).toHaveAttribute('aria-valuetext', '450');
+    expect(slider).toHaveAttribute('tabindex', '-1');
+    for (const [label, key] of [
+      ['Insanity', 'wardensInsanity'],
+      ['Dehydration', 'wardensDehydration'],
+    ]) {
+      const checkbox = view.getByRole('checkbox', { name: label });
+      expect(checkbox.closest('[data-practice-group]')).toBe(group);
+      fireEvent.click(checkbox);
+      expect(onConfigChange).toHaveBeenLastCalledWith({ ...config, [key]: true });
+    }
+    fireEvent.click(view.getByRole('button', { name: 'Decrease Raid level' }));
+    expect(onConfigChange).toHaveBeenLastCalledWith({ ...config, wardensRaidLevel: '425' });
+    fireEvent.click(view.getByRole('button', { name: 'Increase Raid level' }));
+    expect(onConfigChange).toHaveBeenLastCalledWith({ ...config, wardensRaidLevel: '475' });
+    fireEvent.change(slider, { target: { value: '5' } });
+    expect(onConfigChange).toHaveBeenLastCalledWith({ ...config, wardensRaidLevel: '125' });
+  });
+
+  it('shows the saved level or its fallback, stops at the bounds and resets the modified row', () => {
+    const props = {
+      defaultConfig: { infiniteHealth: false, ...WARDENS_CONTROLS.defaultMechanicsConfig },
+      mechanicsToggles: WARDENS_CONTROLS.mechanicsToggles,
+      debugActions: [],
+      onConfigChange: vi.fn(),
+    };
+    const row = (wardensRaidLevel: string) => (
+      <MechanicsSettings {...props} config={{ ...props.defaultConfig, wardensRaidLevel }} />
+    );
+    const view = render(row('310'));
+    const slider = view.getByRole('slider', { name: 'Raid level' });
+    expect(slider).toHaveAttribute('aria-valuetext', '300');
+    view.rerender(row('0'));
+    expect(view.getByRole('button', { name: 'Decrease Raid level' })).toBeDisabled();
+    view.rerender(row('600'));
+    expect(view.getByRole('button', { name: 'Increase Raid level' })).toBeDisabled();
+    expect(slider.closest('.setting-row')).toHaveClass('setting-row--modified');
+    fireEvent.click(view.getByRole('button', { name: 'Reset to default' }));
+    expect(props.onConfigChange).toHaveBeenCalledExactlyOnceWith(props.defaultConfig);
+    view.rerender(row('300'));
+    expect(slider.closest('.setting-row')).not.toHaveClass('setting-row--modified');
+  });
+
   it('puts the Zuk opening choice in Fight Setup while keeping Set Timer in Practice aids', () => {
     const controls = buildZukControls();
     const config = { infiniteHealth: false, ...controls.defaultMechanicsConfig };

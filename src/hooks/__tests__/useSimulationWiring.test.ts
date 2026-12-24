@@ -41,6 +41,7 @@ import { SolHereditEncounter } from '../../encounters/solHeredit/SolHereditEncou
 import type { SolHereditPublicState } from '../../encounters/solHeredit/snapshot';
 import { VERZIK_PHASE_THREE_ID, VERZIK_TORNADO_ID } from '../../encounters/verzik/constants';
 import { VERZIK_START_KEY, VerzikEncounter } from '../../encounters/verzik/VerzikEncounter';
+import { WardensEncounter } from '../../encounters/wardens/WardensEncounter';
 import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
 import { runSyntheticInput } from '../../input/inputProvenance';
 import { diffResumableState } from '../../replay/resumableState';
@@ -1034,6 +1035,38 @@ describe('useSimulationWiring practice jump countdown', () => {
       expect(result.current.fightStartOpeningLabel).toBe(label);
       expect(result.current.fightStartCountdown?.key).toBe(key);
     }
+  });
+
+  it('keeps the opening of the run when a setup edit comes during it, until the restart that takes it up', () => {
+    const { result, rerender, frame } = mount();
+    act(() => result.current.handleReset());
+    for (let timeMs = 600; result.current.simulationState.currentTick < 2; timeMs += 600) frame(timeMs);
+    params = { ...params, activeMechanicsConfig: { ...mechanics, [VERZIK_START_KEY]: 'webs' } };
+    rerender(params);
+    expect(result.current.simulationState.mechanicsConfig[VERZIK_START_KEY]).toBe('webs');
+    expect(result.current.fightStartOpeningLabel).toBe('Phase 3');
+    act(() => result.current.handleReset());
+    expect(result.current.fightStartOpeningLabel).toBe('Phase 3 · Webs');
+  });
+
+  it('names the start of a restart that overrides the saved one', () => {
+    params = {
+      ...params,
+      sceneState: { kind: 'encounter', encounterKind: 'wardens' },
+      activeMechanicsConfig: { infiniteHealth: false },
+    };
+    const view = renderHook(useSimulationWiring, { initialProps: params });
+    act(() => view.result.current.setEngine(new SimulationEngine({ encounter: new WardensEncounter(1) })));
+    act(() => view.result.current.handleReset());
+    expect(view.result.current.fightStartOpeningLabel).toBe('Last row');
+    act(() =>
+      expect(
+        view.result.current.handleExecuteEncounterCommand({ encounter: 'wardens', type: 'restart-at', start: '3' }),
+      ).toBe(true),
+    );
+    expect(view.result.current.fightStartOpeningLabel).toBe('3 rows left');
+    act(() => view.result.current.handleReset());
+    expect(view.result.current.fightStartOpeningLabel).toBe('Last row');
   });
 
   it('names no opening for an encounter that has none', () => {

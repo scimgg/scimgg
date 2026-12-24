@@ -11,6 +11,6 @@ export function npcDisplayName(npc: { readonly npcTypeId: number; readonly arche
     npc.archetypeId
       .replace(/[_-]+/g, ' ')
       .replace(/([a-z])([A-Z])/g, '$1 $2')
-      .replace(/\b[a-z]/g, (c) => c.toUpperCase())
+      .replace(/(^|\s)[a-z]/g, (start) => start.toUpperCase())
   );
 }

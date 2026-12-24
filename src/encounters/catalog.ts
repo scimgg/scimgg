@@ -81,6 +81,7 @@ export const LEGACY_DUKE_KIND = 'duke_practice';
 export const LEVIATHAN_KIND = 'leviathan';
 export const VARDORVIS_KIND = 'vardorvis';
 export const BANDOS_KIND = 'bandos';
+export const WARDENS_KIND = 'wardens';
 
 export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   // 2: the `set-opening-style` command (a recorded encounter command) was removed. 1 plays back only.
@@ -157,6 +158,8 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   // 3: the Webs start and jump open five tiles north of the anchor and walk in before the spin.
   // Versions 1 and 2 play back only.
   { kind: 'verzik', variantKinds: [], slug: 'verzik', registered: true, replayVersion: 3 },
+  // Unlisted until the fight has been checked in-world.
+  { kind: WARDENS_KIND, variantKinds: [], slug: 'wardens', registered: true, unlisted: true, replayVersion: 1 },
 ];
 
 const ENTRY_BY_KIND: ReadonlyMap<string, EncounterCatalogEntry> = new Map(

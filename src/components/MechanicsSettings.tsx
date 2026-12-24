@@ -200,7 +200,8 @@ interface MechanicsChoiceRowProps {
   /** When this control takes effect, where that is later than now (`MechanicsToggleInfo`). */
   note?: string;
   choices: readonly MechanicsChoice[];
-  value: string;
+  selected: MechanicsChoice;
+  slider: boolean;
   disabled: boolean;
   /** Filed under another toggle; the practice panel indents it beneath that parent. */
   dependent: boolean;
@@ -210,12 +211,59 @@ interface MechanicsChoiceRowProps {
   onSelect: (value: string) => void;
 }
 
+/** The range moves by index. Only the authored choice strings ever leave this control. */
+function ChoiceSlider({
+  label,
+  choices,
+  selected,
+  disabled,
+  onSelect,
+}: Pick<MechanicsChoiceRowProps, 'label' | 'choices' | 'selected' | 'disabled' | 'onSelect'>) {
+  const index = choices.indexOf(selected);
+  const nudge = (direction: -1 | 1) => {
+    const next = choices[index + direction];
+    return (
+      <OsrsButton variant="small" disabled={disabled || !next} onClick={() => onSelect(next.value)}>
+        <span className="panel-sr-only">{`${direction < 0 ? 'Decrease' : 'Increase'} ${label}`}</span>
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+          <path d="M1 5h10v2H1z" />
+          {direction > 0 && <path d="M5 1h2v10H5z" />}
+        </svg>
+      </OsrsButton>
+    );
+  };
+  return (
+    <>
+      <span className="mechanics-slider-value">{selected.label}</span>
+      <div className="mechanics-slider">
+        {nudge(-1)}
+        <input
+          type="range"
+          tabIndex={-1}
+          className="slider-input"
+          aria-label={label}
+          aria-valuetext={selected.label}
+          min={0}
+          max={choices.length - 1}
+          step={1}
+          value={index}
+          disabled={disabled}
+          onFocus={(event) => event.currentTarget.blur()}
+          onChange={(event) => onSelect(choices[event.currentTarget.valueAsNumber].value)}
+        />
+        {nudge(1)}
+      </div>
+    </>
+  );
+}
+
 const MechanicsChoiceRow: React.FC<MechanicsChoiceRowProps> = ({
   label,
   info,
   note,
   choices,
-  value,
+  selected,
+  slider,
   disabled,
   dependent,
   isModified,
@@ -233,40 +281,44 @@ const MechanicsChoiceRow: React.FC<MechanicsChoiceRowProps> = ({
       onReset={onReset}
       className={dependent ? 'setting-row--dependent' : undefined}
     >
-      <div className={`mechanics-choice${disabled ? ' is-disabled' : ''}`}>
+      <div className={`mechanics-choice${slider ? ' mechanics-choice--slider' : ''}${disabled ? ' is-disabled' : ''}`}>
         <div ref={labelRef} className={`mechanics-choice-label${info ? ' info-hint-region' : ''}`}>
-          {label}
+          <span>{label}</span>
           {info && <InfoHint label={label} text={info} hoverRegionRef={labelRef} />}
           {note && <span className="mechanics-row-note">{note}</span>}
         </div>
-        <div
-          className={`mechanics-choice-segmented${choices.some((choice) => choice.icon) ? ' has-icons' : ''}`}
-          role="radiogroup"
-          aria-label={label}
-          aria-disabled={disabled || undefined}
-          style={{
-            // A long list (Inferno's 68 start waves) wraps into rows rather than shrinking past use.
-            gridTemplateColumns: `repeat(${Math.min(choices.length, MAX_CHOICE_COLUMNS)}, minmax(0, 1fr))`,
-          }}
-        >
-          {choices.map((choice) => (
-            /* biome-ignore lint/a11y/useSemanticElements: matches the Compact Orbs / UI-scale pickers; a native radio cannot carry the segmented styling. */
-            <button
-              key={choice.value}
-              type="button"
-              role="radio"
-              aria-checked={choice.value === value}
-              disabled={disabled}
-              className={`mechanics-choice-segment${choice.value === value ? ' is-active' : ''}`}
-              data-choice-icon={choice.icon}
-              onClick={() => onSelect(choice.value)}
-              aria-label={choice.icon ? choice.label : undefined}
-            >
-              {choice.icon && <MechanicsChoiceGlyph icon={choice.icon} />}
-              <span>{choice.label}</span>
-            </button>
-          ))}
-        </div>
+        {slider ? (
+          <ChoiceSlider label={label} choices={choices} selected={selected} disabled={disabled} onSelect={onSelect} />
+        ) : (
+          <div
+            className={`mechanics-choice-segmented${choices.some((choice) => choice.icon) ? ' has-icons' : ''}`}
+            role="radiogroup"
+            aria-label={label}
+            aria-disabled={disabled || undefined}
+            style={{
+              // A long list (Inferno's 68 start waves) wraps into rows rather than shrinking past use.
+              gridTemplateColumns: `repeat(${Math.min(choices.length, MAX_CHOICE_COLUMNS)}, minmax(0, 1fr))`,
+            }}
+          >
+            {choices.map((choice) => (
+              /* biome-ignore lint/a11y/useSemanticElements: matches the Compact Orbs / UI-scale pickers; a native radio cannot carry the segmented styling. */
+              <button
+                key={choice.value}
+                type="button"
+                role="radio"
+                aria-checked={choice === selected}
+                disabled={disabled}
+                className={`mechanics-choice-segment${choice === selected ? ' is-active' : ''}`}
+                data-choice-icon={choice.icon}
+                onClick={() => onSelect(choice.value)}
+                aria-label={choice.icon ? choice.label : undefined}
+              >
+                {choice.icon && <MechanicsChoiceGlyph icon={choice.icon} />}
+                <span>{choice.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </SettingRow>
   );
@@ -374,7 +426,7 @@ export const MechanicsSettings: React.FC<MechanicsSettingsProps> = ({
   };
 
   const renderToggle = (
-    { key, label, choices, dependsOn, info, setup, appliesLater }: MechanicsToggleInfo,
+    { key, label, choices, choiceSlider, dependsOn, info, setup, appliesLater }: MechanicsToggleInfo,
     sectionNote: string | null | undefined = headNote,
   ) => {
     // The encounter answers when its own control lands; this component only places the answer,
@@ -407,10 +459,13 @@ export const MechanicsSettings: React.FC<MechanicsSettingsProps> = ({
           choices={choices}
           disabled={gatedByParent}
           dependent={dependsOn != null && !setup}
-          // Falls back to the first choice for anything not in `choices`, matching the
-          // encounter's own guard. Echoing an unrecognized persisted value instead would
-          // leave every segment unselected while the fight ran on the fallback.
-          value={(choices.find((choice) => choice.value === currentValue) ?? choices[0]).value}
+          slider={choiceSlider != null}
+          // Match the encounter's guard rather than echoing an unrecognized persisted value.
+          selected={
+            choices.find((choice) => choice.value === currentValue) ??
+            choices.find((choice) => choice.value === choiceSlider?.fallback) ??
+            choices[0]
+          }
           isModified={isModified}
           hideReset={defaultConfig == null}
           onReset={() => onConfigChange({ ...config, [key]: defaultValue })}

@@ -107,6 +107,13 @@ export function MobilePracticeControls(props: MobilePracticeControlsProps) {
   const practiceContext = { config: mechanicsConfig, stage: runStage ?? undefined, encounterSnapshot: encounter };
   const debugActions = useVisibleInPractice(props.debugActions, practiceContext);
   const visibleToggles = useVisibleInPractice(practice.inFightMechanicsToggles, practiceContext);
+  // Settings needs the run's snapshot only for its rows' notes. Each tick publishes a new one, so the
+  // last is kept while the notes it gives still stand, and the memo holds.
+  const notes = JSON.stringify(visibleToggles.map((toggle) => toggle.appliesLater?.(practiceContext) ?? null));
+  const noteContextRef = useRef({ config: mechanicsConfig, notes, encounter });
+  if (noteContextRef.current.config !== mechanicsConfig || noteContextRef.current.notes !== notes) {
+    noteContextRef.current = { config: mechanicsConfig, notes, encounter };
+  }
   const [selected, setSelected] = useState(session ? 'session' : 'health');
   const [picking, setPicking] = useState(false);
   const groupHeadRef = useRef<HTMLDivElement>(null);
@@ -292,7 +299,6 @@ export function MobilePracticeControls(props: MobilePracticeControlsProps) {
             </OsrsButton>
           </div>
         ) : (
-          // No run snapshot: Mobile filters before Settings, and a per-tick prop would defeat the memo.
           <Settings
             config={props.mechanicsConfig}
             onConfigChange={props.onMechanicsConfigChange}
@@ -301,6 +307,7 @@ export function MobilePracticeControls(props: MobilePracticeControlsProps) {
             onExecuteEncounterCommand={props.onExecuteEncounterCommand}
             // The run's stage, so a row's own "applies later" note reads the fight being played.
             setupRun={setupRun}
+            encounterSnapshot={noteContextRef.current.encounter}
           />
         )}
       </div>

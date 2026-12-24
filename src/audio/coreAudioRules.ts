@@ -156,6 +156,10 @@ const DRINK_POTION = 2401;
 // A surge potion drink adds 6182 to the ordinary drink sound (weapon sweep capture, ticks 541 and 1036).
 const SURGE_POTION_DRINK = 6182;
 const SURGE_POTION_IDS: ReadonlySet<number> = new Set([30875, 30878, 30881, 30884]);
+// Smelling salts, recorded on 109 uses (docs/encounters/wardens-facts-spec.md). Ambrosia and liquid
+// adrenaline play the ordinary drink there.
+const SMELLING_SALTS_USE = 2608;
+const SMELLING_SALTS_IDS: ReadonlySet<number> = new Set([27343, 27345]);
 
 const EQUIP_FUN = 2238;
 const EQUIP_METAL_BODY = 2239;
@@ -525,6 +529,9 @@ const ZAMORAKIAN_SPEAR_STYLE_SOUNDS: Partial<Record<AttackKind, number>> = {
 
 const STYLE_ATTACK_SOUNDS: Record<number, Partial<Record<AttackKind, number>>> = {
   11889: { melee_stab: 2562, melee_slash: 2524, melee_crush: 2555 },
+  // Keris partisan of the sun: its stab recorded once (docs/encounters/wardens-facts-spec.md). Pound is
+  // assumed the hasta's, as its clip is.
+  27291: { melee_stab: 2562, melee_crush: 2555 },
   23528: { melee_crush: 2508, melee_stab: 2509 },
   13263: { melee_crush: 1309 },
   // Ghrazi rapier: 2549 on 12/12 Lunge swings (colosseum capture) and the sweep capture's Stab (573);
@@ -983,9 +990,10 @@ export const coreAudioRules: Record<string, SoundRule> = {
     resolve: (event: GameEvent) => {
       if (!isCoreEvent(event, 'item_consumed')) return silent;
       if (SURGE_POTION_IDS.has(event.itemId)) return play([SURGE_POTION_DRINK, DRINK_POTION]);
+      if (SMELLING_SALTS_IDS.has(event.itemId)) return play(SMELLING_SALTS_USE);
       return play(event.track === 'potion' ? DRINK_POTION : EAT_FOOD);
     },
-    preloadIds: [EAT_FOOD, DRINK_POTION, SURGE_POTION_DRINK],
+    preloadIds: [EAT_FOOD, DRINK_POTION, SURGE_POTION_DRINK, SMELLING_SALTS_USE],
   },
 
   item_equipped: {

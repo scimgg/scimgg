@@ -74,6 +74,90 @@
   text-shadow: 1px 1px 0 #000;
 }
 
+.mechanics-choice--slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.mechanics-slider-value {
+  grid-column: 2;
+  color: var(--color-text-body);
+  font:
+    16px / 16px "RuneScape Bold 12",
+    sans-serif;
+}
+
+.mechanics-slider {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mechanics-slider .osrs-btn {
+  flex: none;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+
+/* Keep the hit area as tall as the step buttons, even on a narrow rail. */
+.mechanics-slider .slider-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  border: 0;
+  background: linear-gradient(var(--color-primary-structure) 0 0) center / 100% 4px no-repeat;
+  touch-action: pan-y;
+}
+
+.mechanics-slider .slider-input::-webkit-slider-thumb {
+  background: var(--color-text-body);
+}
+
+.mechanics-slider .slider-input::-moz-range-thumb {
+  background: var(--color-text-body);
+}
+
+@media (pointer: coarse) {
+  .mechanics-slider .osrs-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .mechanics-slider .slider-input {
+    height: 40px;
+  }
+}
+
+/* In Mobile Practice the whole group can be just 103px wide. Give the slider its own
+   row and step around the value, leaving the label's help target in its usual column. */
+.osm-tools__practice-content .mechanics-choice--slider {
+  grid-template-columns: 1fr auto 1fr;
+}
+
+.osm-tools__practice-content .mechanics-choice--slider .mechanics-choice-label,
+.osm-tools__practice-content .mechanics-slider .slider-input {
+  grid-column: 1 / -1;
+}
+
+.osm-tools__practice-content .mechanics-slider {
+  display: contents;
+}
+
+.osm-tools__practice-content .mechanics-slider-value {
+  grid-row: 2;
+  min-width: 28px;
+  text-align: center;
+}
+
+.osm-tools__practice-content .mechanics-slider .osrs-btn {
+  grid-row: 2;
+  min-width: 0;
+}
+
 .mechanics-choice-segmented {
   display: grid;
   gap: 2px;

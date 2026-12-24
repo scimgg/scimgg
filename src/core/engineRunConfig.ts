@@ -103,7 +103,10 @@ export interface EngineRunBootstrap {
 // Version 34: the magic shortbow and its (i) (861, 12788) fire arrows and have Snapshot; an imported setup
 // could already carry them, which attacked as if unarmed before. Every bow that fires arrows also fires
 // ice arrows (78), which none did. Version 33 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 34;
+// Version 35: the Keris partisan of the sun (27291) attacks with Partisan styles and has Tumeken's Light,
+// refused outside the Tombs of Amascut; an imported setup could already carry it, which attacked as if
+// unarmed before. Version 34 plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 35;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;

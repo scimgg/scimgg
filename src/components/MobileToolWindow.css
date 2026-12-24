@@ -513,7 +513,9 @@
   min-width: 32px;
   min-height: 40px;
 }
-.osm-tools__practice-content.osm-tools__practice-content--single-choice .mechanics-choice-label {
+/* The page's head already names a picker on its own page, so only a note is left to say. */
+.osm-tools__practice-content--single-choice .mechanics-choice-label > :not(.mechanics-row-note),
+.osm-tools__practice-content--single-choice .mechanics-choice-label:not(:has(> .mechanics-row-note)) {
   display: none;
 }
 .osm-tools__practice-content .mechanics-actions {

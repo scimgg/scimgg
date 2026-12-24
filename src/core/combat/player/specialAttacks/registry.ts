@@ -149,6 +149,18 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   12904: { energyCost: 100, instantEffect: 'powerOfDeath' },
   22296: { energyCost: 100, instantEffect: 'powerOfDeath' },
   24144: { energyCost: 100, instantEffect: 'powerOfDeath' },
+  // KERIS_PARTISAN_SUN — Tumeken's Light: 75% energy and 50 prayer points, in the Tombs of Amascut only
+  // (/w/Keris_partisan_of_the_sun, rev 15314679); its effects are `TUMEKENS_LIGHT_EFFECTS`. Recorded, 7 uses
+  // (docs/encounters/wardens-facts-spec.md): clip 9546 (gameval TOA_TUMEKANS_LIGHT_CAST01) with graphic
+  // 2112 (SP_ATTACKGLOW_YELLOW), 118 Hitpoints at 99, and the 50 prayer and 75% (37.5% under adrenaline).
+  27291: {
+    energyCost: 75,
+    prayerCost: 50,
+    raid: 'tombs_of_amascut',
+    instantEffect: 'tumekensLight',
+    animationId: 9546,
+    graphicId: 2112,
+  },
   12006: BINDING_TENTACLE,
   26484: BINDING_TENTACLE,
   // DRAGON_CLAWS — Slice and Dice's graphic starts 10 cycles after the swing: observed in game

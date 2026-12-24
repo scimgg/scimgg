@@ -52,8 +52,8 @@ Licensed under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3
   [below](#spellsjson). [`docs/legal/data-provenance.md`](./docs/legal/data-provenance.md) records
   each file's fields and the changes made to them.
 - **`src/data/playerPresets.ts`**: the loadouts that follow the Wiki's Inferno, Fortis Colosseum,
-  Yama, Duke Sucellus, Vardorvis, The Leviathan, Zulrah, Great Olm, General Graardor and Theatre of Blood strategy
-  guides, each citing its page. The Zulrah sets keep the Wiki's Inventory Setups slot for slot, with
+  Yama, Duke Sucellus, Vardorvis, The Leviathan, Zulrah, Great Olm, General Graardor, Theatre of Blood and Tombs of
+  Amascut strategy guides, each citing its page. The Zulrah sets keep the Wiki's Inventory Setups slot for slot, with
   the substitutions listed beside them. The file's other presets are not Wiki-derived: the Inferno
   replicas copy community players' published setups, each cited by screenshot and date, and the
   Colosseum's `Max (Shadow)` and the Leviathan's `Max (Twisted bow / Ascension crossbows)` copy
