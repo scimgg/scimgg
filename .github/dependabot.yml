@@ -21,8 +21,10 @@ updates:
     # build, which a test checks. Changing it takes a deliberate change to both.
     ignore:
       - dependency-name: "@foxglove/wasm-bz2"
-      # Locked at 2.3.2: the license notices list the crates compiled into that build's wasm.
+      # Locked at 2.3.2 and 2.2.0: they decode the game cache, a test pins their exact packages, and
+      # the license notices list the crates compiled into brotli-dec-wasm's build.
       - dependency-name: "brotli-dec-wasm"
+      - dependency-name: "brotli"
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]

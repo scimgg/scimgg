@@ -706,6 +706,30 @@ describe('CacheManager install integrity and storage failures', () => {
     }
   });
 
+  it('loads once for callers that overlap, from before the manifest arrives', async () => {
+    await Promise.all([manager.ensureCache(), manager.ensureCache()]);
+
+    expect(client.getManifest).toHaveBeenCalledTimes(1);
+    expect(client.downloadCache).toHaveBeenCalledTimes(1);
+    expect(initialize).toHaveBeenCalledTimes(1);
+  });
+
+  // A manifest left in the HTTP cache by an older deployment names a hash the served pack never matches.
+  it('fetches the manifest past the HTTP cache on Retry', async () => {
+    const stale = { ...cacheInfo, packSha256: 'a'.repeat(64) };
+    vi.mocked(client.getManifest).mockImplementation(async (cache) => (cache === 'reload' ? cacheInfo : stale));
+    vi.mocked(client.downloadCache).mockImplementation(async (_id, _onProgress, options) => {
+      if (options?.packSha256 !== PACK_SHA256) throw new Error('cache.pack does not match its published checksum');
+      return { data: PACK, matchesManifest: true };
+    });
+    await expect(manager.ensureCache()).rejects.toThrow('published checksum');
+
+    await manager.retry();
+
+    expect(manager.getState().state).toBe('LOADED');
+    expect(storage.storeCacheMeta).toHaveBeenCalledWith(expect.objectContaining({ manifestHash: PACK_SHA256 }));
+  });
+
   it('replaces a same-id copy in place, leaving its other stored data such as XTEA keys alone', async () => {
     vi.mocked(storage.getCacheMeta).mockResolvedValue({ ...storedMeta, manifestHash: 'previous-hash' });
 

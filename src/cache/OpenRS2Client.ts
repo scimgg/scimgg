@@ -96,12 +96,13 @@ export class OpenRS2Client {
   /**
    * The mirror's manifest.json. Same-origin, so HTTP caching is all the caching it needs; one that is
    * not valid may be an older deployment's cached copy, so it is fetched once more past that cache.
+   * `cache: 'reload'` goes past it from the start.
    */
-  async getManifest(): Promise<CacheInfo> {
-    const fetchManifest = (cache?: RequestCache) =>
-      retryTransient(() => fetchJson(`${this.baseUrl}/manifest.json`, cache));
+  async getManifest(cache?: RequestCache): Promise<CacheInfo> {
+    const fetchManifest = (mode?: RequestCache) =>
+      retryTransient(() => fetchJson(`${this.baseUrl}/manifest.json`, mode));
     try {
-      let data = await fetchManifest();
+      let data = await fetchManifest(cache);
       if (!isValidManifest(data)) data = await fetchManifest('reload');
       if (!isValidManifest(data)) {
         throw new Error(

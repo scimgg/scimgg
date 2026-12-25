@@ -27,7 +27,9 @@ export const PACK_HEADER_SIZE = 10;
 export const PACK_MAX_NUMBER = 0xffffffff;
 /**
  * The most a chunk may decompress to: three times the largest archive's 2.7 MB, so only a damaged
- * directory asks for more, and is refused before anything that size is allocated.
+ * directory asks for more. This bounds what the directory claims, not what a damaged chunk really
+ * decompresses to, which is known (and refused) only once it is decompressed: the pack's SHA-256 is
+ * what vouches for the chunks.
  */
 export const PACK_MAX_CHUNK_LENGTH = 8 * 1024 * 1024;
 

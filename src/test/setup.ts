@@ -124,6 +124,7 @@ const TEST_CACHE_MANIFEST = {
   environment: 'live',
   timestamp: '2024-01-01T00:00:00.000Z',
   builds: [{ major: 232, minor: 0 }],
+  packSha256: '0'.repeat(64),
 };
 
 function getRequestUrl(input: RequestInfo | URL): string {

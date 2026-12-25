@@ -195,6 +195,8 @@ export class CacheManager {
   private client: OpenRS2Client;
   private state: CacheState = 'UNLOADED';
   private error?: string;
+  /** The load in progress, which every caller shares. */
+  private loading: Promise<void> | null = null;
   /** Neither Brotli decoder loaded: see {@link retry}. */
   private decoderFailed = false;
   private downloadProgress?: {
@@ -270,18 +272,16 @@ export class CacheManager {
     }
   }
 
-  async ensureCache(cacheId?: number): Promise<void> {
+  async ensureCache(cacheId?: number, manifestCache?: RequestCache): Promise<void> {
+    if (this.state === 'LOADED') return;
+    this.loading ??= this.load(cacheId, manifestCache).finally(() => {
+      this.loading = null;
+    });
+    return this.loading;
+  }
+
+  private async load(cacheId?: number, manifestCache?: RequestCache): Promise<void> {
     profiler.start('CacheManager.ensureCache');
-
-    if (this.state === 'LOADED') {
-      profiler.end('CacheManager.ensureCache');
-      return;
-    }
-
-    if (this.state === 'DOWNLOADING' || this.state === 'EXTRACTING') {
-      profiler.end('CacheManager.ensureCache');
-      return this.waitForState('LOADED');
-    }
 
     // Fetched alongside the cache; initializeCacheSystem() waits for it, and tries again if this fails.
     Brotli.init().catch(() => {});
@@ -290,7 +290,7 @@ export class CacheManager {
       let targetCacheId = cacheId;
       if (!targetCacheId) {
         profiler.start('CacheManager.getManifest');
-        const manifest = await this.client.getManifest();
+        const manifest = await this.client.getManifest(manifestCache);
         targetCacheId = manifest.id;
         this.cacheInfo = manifest;
         profiler.end('CacheManager.getManifest');
@@ -1156,7 +1156,8 @@ export class CacheManager {
     this.error = undefined;
     this.setState('UNLOADED');
 
-    return this.ensureCache();
+    // Past the HTTP cache: a stale manifest there would name an older pack's hash on every attempt.
+    return this.ensureCache(undefined, 'reload');
   }
 
   async getBlob(path: string): Promise<ArrayBuffer | null> {
@@ -1215,32 +1216,6 @@ export class CacheManager {
     const state = this.getState();
     this.listeners.forEach((listener) => {
       listener(state);
-    });
-  }
-
-  /** @param timeout - Timeout in milliseconds (default: 5 minutes) */
-  private async waitForState(targetState: CacheState, timeout = 300000): Promise<void> {
-    if (this.state === targetState) {
-      return;
-    }
-
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        unsubscribe();
-        reject(new Error(`Timeout waiting for state ${targetState}`));
-      }, timeout);
-
-      const unsubscribe = this.subscribe((state) => {
-        if (state.state === targetState) {
-          clearTimeout(timer);
-          unsubscribe();
-          resolve();
-        } else if (state.state === 'ERROR') {
-          clearTimeout(timer);
-          unsubscribe();
-          reject(new Error(state.error || 'Unknown error'));
-        }
-      });
     });
   }
 }

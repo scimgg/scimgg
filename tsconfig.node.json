@@ -14,6 +14,7 @@
     "scripts/licensePolicy.ts",
     "scripts/vendoredNotices.ts",
     "scripts/check-licenses.ts",
+    "scripts/check-wasm.ts",
     "scripts/__tests__/licenseNotices.test.ts",
     "scripts/__tests__/licensePolicy.test.ts"
   ]

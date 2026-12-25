@@ -275,6 +275,14 @@ describe('OpenRS2Client manifest and mirror URLs', () => {
       expect(fetch).toHaveBeenCalledTimes(2);
     });
 
+    it('goes past the HTTP cache at once when asked to', async () => {
+      global.fetch = vi.fn().mockImplementation(async () => jsonResponse(manifest));
+
+      await client.getManifest('reload');
+
+      expect(vi.mocked(fetch).mock.calls.map(([, init]) => init?.cache)).toEqual(['reload']);
+    });
+
     it('throws on HTTP failure', async () => {
       global.fetch = vi.fn().mockResolvedValue({
         ok: false,

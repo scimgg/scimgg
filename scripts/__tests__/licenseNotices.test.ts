@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { WASM_SHA256 } from '../check-wasm';
 import {
   buildLicenseNotices,
   collectPackageNotices,
@@ -355,7 +356,7 @@ describe('renderLicenseNotices', () => {
     expect(installed.version).toBe('0.3.0');
 
     for (const [committed, built, expected] of [
-      ['bzip2.wasm', 'module.wasm', 'a8a96ffc1118ed9c2adc93a8ddd4e8069c617320cd6dc141bd1029b9104265d7'],
+      ['bzip2.wasm', 'module.wasm', WASM_SHA256['@foxglove/wasm-bz2 0.3.0']],
       ['bzip2-module.js', 'module.js', '05243622b34a0fa405576c7ac686a45a86d99ca1d8d6b5d7506c08b3857d5723'],
     ]) {
       const committedBytes = readFileSync(join(root, 'public', committed));
@@ -380,15 +381,52 @@ describe('renderLicenseNotices', () => {
     expect(rendered).toContain('Copyright 2013 Google Inc. All Rights Reserved.');
   });
 
-  // Those crates were read from this build's binary, so another version needs its notices checked again.
+  // Those crates were read from this build's binary, and both decoders must keep decoding the cache
+  // exactly, so the packages are locked. Changing one is deliberate: update the version, the lockfile,
+  // the notices and these hashes (the wasm's is in check-wasm.ts) together.
   it('locks the Brotli decoders those notices describe', () => {
-    const manifest = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf-8'));
-    const wasm = readFileSync(createRequire(import.meta.url).resolve('brotli-dec-wasm/web/bg.wasm'));
+    const root = process.cwd();
+    const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf-8'));
+    const lockfile = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf-8'));
+    const require = createRequire(import.meta.url);
 
-    expect(manifest.dependencies).toMatchObject({ 'brotli-dec-wasm': '2.3.2', brotli: '2.2.0' });
-    expect(createHash('sha256').update(wasm).digest('hex')).toBe(
-      '79b29cb1790560f0a0f32b4a31d935e2782875e4a367fde23c81d986b327ec3f',
-    );
+    for (const [name, version, integrity, files] of [
+      [
+        'brotli-dec-wasm',
+        '2.3.2',
+        'sha512-5H+k8eVLIJY6B4olN2HP9QzJAxcplf0jV7mWnkpxvOSeUE9Npg3dQ2pgLn30a9MUFHNro1iSmtdu6VNdlb+TIw==',
+        [
+          ['pkg/brotli_dec_wasm_bg.wasm', WASM_SHA256['brotli-dec-wasm 2.3.2']],
+          ['pkg/brotli_dec_wasm.js', '19cf5d13fa62df4ebdf3fcefddeefa54b41fd7cca83be2b553dd5a1e9c81b2d0'],
+        ],
+      ],
+      [
+        'brotli',
+        '2.2.0',
+        'sha512-rgAdFn9g2B2bY1zSaojrjamA6aa7zrt8iFfGr4rziJv6aCg2CT5beDXo15vXv+tM3qRI6kiOPfZOUtfaLCK/8w==',
+        [
+          ['dec/decode.js', '590e81f2b4ef18cf8b8536f46164ff3de6a5efb2254f086a40052546fdab207e'],
+          ['dec/dictionary.bin.js', 'd6b641bcba03821987dc4e367ab70194148fcda13aa99ea300c7c4d5006f2125'],
+        ],
+      ],
+    ] as const) {
+      expect(manifest.dependencies[name]).toBe(version);
+      expect(lockfile.packages[`node_modules/${name}`]).toMatchObject({
+        version,
+        resolved: `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`,
+        integrity,
+      });
+      const directory = join(root, 'node_modules', name);
+      expect(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf-8')).version).toBe(version);
+      for (const [file, expected] of files) {
+        const sha256 = createHash('sha256')
+          .update(readFileSync(join(directory, file)))
+          .digest('hex');
+        expect(sha256, `sha256 of ${name}/${file}`).toBe(expected);
+      }
+    }
+    // The file the app imports is the one hashed above.
+    expect(require.resolve('brotli-dec-wasm/web/bg.wasm')).toMatch(/pkg[\\/]brotli_dec_wasm_bg\.wasm$/);
   });
 
   it('records the Mulberry32 public-domain dedications', () => {

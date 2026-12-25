@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type CacheMeta, CacheStorage } from '../CacheStorage';
 
 describe('CacheStorage', () => {
@@ -93,22 +93,25 @@ describe('CacheStorage', () => {
     });
   });
 
-  describe('quota exceeded handling', () => {
-    it('should handle quota exceeded errors gracefully', async () => {
-      const fileName = 'quota_test.dat';
-      const data = new ArrayBuffer(1024);
-
-      try {
-        await storage.storeCacheFile(fileName, data);
-        expect(true).toBe(true);
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('quota')) {
-          expect(error.message).toMatch(/quota/i);
-        } else {
-          throw error;
-        }
-      }
+  // Running out of quota as the write is flushed aborts the transaction after its request succeeded.
+  it('rejects, rather than never settling, when the transaction aborts after the write', async () => {
+    const put = IDBObjectStore.prototype.put;
+    const abortAfterPut = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
+      this: IDBObjectStore,
+      value,
+    ) {
+      const request = put.call(this, value);
+      request.addEventListener('success', () => this.transaction.abort());
+      return request;
     });
+    try {
+      await expect(storage.storeCacheFile('quota_test.dat', new ArrayBuffer(1024))).rejects.toThrow(
+        'Transaction aborted',
+      );
+    } finally {
+      abortAfterPut.mockRestore();
+    }
+    expect(await storage.getCacheFile('quota_test.dat')).toBeNull();
   });
 
   describe('cache metadata', () => {
