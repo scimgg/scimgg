@@ -495,10 +495,17 @@ Named practice entries skip the transitions before them, keep the playable prepa
 to practise, and then run the real cadence. The encounter owns the schedule each entry opens on, and
 a fresh start and its matching jump share it (Verzik's `phaseThreeOpeningDelay`: the captured +6 for
 P3, +5 for Enrage, +1 for Webs). There is no universal delay and no engine scheduler for this. A jump
-gets its lead-in from the fight-start countdown, as a fresh start does: an encounter module's
-`practiceJumpCountdown` names the commands that open a new fight, and the live wiring holds that
+gets its lead-in from the fight-start countdown, as a fresh start does: the live wiring holds the new
 fight on the jump's tick until GO, which runs the next tick. The hold is wall-clock only, so the
-recording and replay are the same as without it.
+recorded ticks and their reconstruction are the same as without it.
+
+- **Phase chips** (`EncounterControls.bossHpPresets`) all count down, on every encounter, with nothing
+  to opt in to. The hold is on the tick the chip was picked, where it applies at once; a chip the fight
+  refuses (`applyBossHpPreset` returns false) does not count, and the HP slider never does.
+- **Jump commands** count down where the module's `practiceJumpCountdown` names them (Verzik's
+  `jump-to-phase`), from the next tick, which runs them.
+- A jump made while a countdown already holds the fight keeps that count, and any start-tile walk, and
+  only changes the opening it names: the chip's own label, or the module's `openingLabel` for a command.
 
 ## Adding an encounter
 

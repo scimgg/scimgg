@@ -247,6 +247,25 @@ describe('Lobby exploration', () => {
     expect(props.onEnter).toHaveBeenLastCalledWith('zulrah', { zulrahRotation: '3' });
   });
 
+  it("offers the Doom's phases, starts the chosen one and hands it to Configure", () => {
+    const { props } = setup({
+      initialSelection: { kind: 'doom' },
+      getSavedMechanics: () => ({ doomStartPhase: 'shield' }),
+    });
+    expect(button('Start at Shield')).toBeEnabled();
+    // Four names too long for one row, so they open from the current one.
+    click('Shield');
+    expect(button('Shield')).toHaveAttribute('aria-pressed', 'true');
+    for (const start of ['Opening', 'Burrow', 'Shockwaves']) expect(button(start)).toBeEnabled();
+    click('Shockwaves');
+    click('Configure');
+    expect(props.onConfigure).toHaveBeenCalledExactlyOnceWith('doom', 'Doom of Mokhaiotl', expect.any(String), {
+      doomStartPhase: 'shockwaves',
+    });
+    click('Start at Shockwaves');
+    expect(props.onEnter).toHaveBeenCalledExactlyOnceWith('doom', { doomStartPhase: 'shockwaves' });
+  });
+
   it('names the standard start without repeating Contract', () => {
     const { props } = setup({ initialSelection: { kind: 'yama_p3' } });
     expect(button('No Contract')).toBeInTheDocument();

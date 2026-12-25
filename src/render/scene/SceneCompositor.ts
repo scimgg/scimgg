@@ -518,7 +518,7 @@ export class SceneCompositor {
   /** Each NPC type the scene loads, with the settings it loads with; see `setEncounterRenderConfig`. */
   private declaredNpcTypes: ReadonlyMap<number, NpcTypeLoadConfig> = new Map();
   /** The render config's own NPC types, which replay readiness waits for: not the thralls. */
-  private declaredNpcTypeIds: readonly number[] = [];
+  protected declaredNpcTypeIds: readonly number[] = [];
   /**
    * Every effect the render config declares, once each: its `spotAnimIds` and the primary NPC's death
    * effect. Preloaded with the encounter's assets, and what their readiness waits for.
@@ -1260,6 +1260,14 @@ export class SceneCompositor {
   }
 
   /**
+   * Whether a clip cued on `npc` on `tick` may still start in live play: the clips' counterpart of
+   * `encounterEffectFilter`. Replay poses NPCs from history instead.
+   */
+  protected retainsNpcClip(_npc: NpcSnapshot, _tick: number, _state: SimulationState): boolean {
+    return true;
+  }
+
+  /**
    * The encounter's filter, limited to the effects of ticks `state` has reached. The live viewport
    * reads a tick's events from the engine at once but its snapshot from React state, which can commit
    * a frame later; that older snapshot knows nothing of the new cues and must not drop them.
@@ -1585,7 +1593,9 @@ export class SceneCompositor {
     for (const { cue, cycle: start } of this.cues.takeAnimations(cycle)) {
       // Only on an actor still standing when it starts, as a replayed pose is: one killed on the cue's
       // tick may still swing until its death animation (B:3356), a corpse never does.
-      if (!state.npcs.some((npc) => npc.id === cue.actorId && isNpcStandingAt(npc, start))) continue;
+      const npc = state.npcs.find(({ id }) => id === cue.actorId);
+      if (!npc || !isNpcStandingAt(npc, start)) continue;
+      if (!this.retainsNpcClip(npc, (start - cue.delayCycles) / 30, state)) continue;
       if (this.attackClipsOf(cue.actorId, state)?.[cue.clipId] === undefined) continue;
       // A fresh trigger each time: the instance manager keeps one whose model has not loaded yet.
       due.push({

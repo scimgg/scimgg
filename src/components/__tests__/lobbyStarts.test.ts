@@ -62,7 +62,7 @@ describe('lobbyStarts', () => {
       ['Last row', ...[2, 3, 4, 5, 6, 7, 8].map((rows) => `${rows} rows left`), 'Enrage'],
       'Last row',
     ],
-    ['doom', 'single', ['Fight'], 'Fight'],
+    ['doom', 'phase', ['Opening', 'Shield', 'Burrow', 'Shockwaves'], 'Opening'],
     ['zulrah', 'rotation', ['Random', 'Rotation 1', 'Rotation 2', 'Rotation 3', 'Rotation 4'], 'Random'],
     ['bandos', 'single', ['Fight'], 'Fight'],
     [
@@ -86,13 +86,23 @@ describe('lobbyStarts', () => {
     expect(starts.choices).toContain(starts.current);
   });
 
+  // Zulrah alone has two settings that could be its quick start, which carries one: the rotation a run follows from its
+  // first phase, by which players know the fight. Its starting phase is chosen in Configure.
+  const CHOSEN_OVER_START: Readonly<Record<string, { type: string; key: string }>> = {
+    zulrah: { type: 'rotation', key: 'zulrahRotation' },
+  };
+
   it('offers every listed fight that has a start setting, with one label and one setting per choice', () => {
     for (const card of cards) {
       const { type, choices } = lobbyStarts(card);
-      const chooses = encounterControlsForKind(card.kind)?.mechanicsToggles.some(
+      const chosen = CHOSEN_OVER_START[card.kind];
+      const start = encounterControlsForKind(card.kind)?.mechanicsToggles.find(
         ({ label, choices: options }) => options && /^start\b/i.test(label),
       );
-      if (chooses) expect(['phase', 'wave'], card.kind).toContain(type);
+      if (chosen) expect(type, card.kind).toBe(chosen.type);
+      else if (start) expect(['phase', 'wave'], card.kind).toContain(type);
+      const key = chosen?.key ?? start?.key;
+      if (key) for (const { mechanics } of choices) expect(Object.keys(mechanics ?? {}), card.kind).toEqual([key]);
       expect(new Set(choices.map(({ label }) => label)).size, card.kind).toBe(choices.length);
       for (const { mechanics } of choices) expect(Object.keys(mechanics ?? {}).length).toBeLessThanOrEqual(1);
     }
@@ -106,6 +116,8 @@ describe('lobbyStarts', () => {
     ['great_olm', { olmStartPhase: 'head', olmSide: 'west' }, 'Head'],
     ['great_olm', { olmStartPhase: '7' }, 'P1'],
     ['duke', { dukeStartPhase: 'nothing' }, 'Opening'],
+    ['doom', { doomStartPhase: 'burrow', doomStartingAcid: 'deep' }, 'Burrow'],
+    ['doom', { doomStartPhase: 'enrage' }, 'Opening'],
     ['inferno', { infernoStartWave: '63' }, 'Wave 63'],
     ['inferno', { infernoStartWave: '70' }, 'Wave 69'],
     ['sol_heredit', { colosseumStartWave: '4' }, 'Wave 4'],
@@ -282,6 +294,9 @@ describe('searchLobbyStarts', () => {
     ['olm 3', ['great_olm: P3']],
     ['awakened enrage', ['duke: Enrage', 'leviathan: Enrage', 'vardorvis: Enrage']],
     ['zulrah rotation 2', ['zulrah: Rotation 2']],
+    ['shockwaves', ['doom: Shockwaves']],
+    ['doom burrow', ['doom: Burrow']],
+    ['mokhaiotl shield', ['doom: Shield']],
     ['forfeit breath', ['yama_p3: Forfeit Breath']],
     ['contract of forfeit breath', ['yama_p3: Forfeit Breath']],
     ['no contract', ['yama_p3: No Contract']],

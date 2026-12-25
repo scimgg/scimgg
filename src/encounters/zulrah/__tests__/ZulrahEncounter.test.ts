@@ -31,8 +31,9 @@ import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
 import { isCoreEvent } from '../../../core/events/types';
 import { canReceiveNewAttack } from '../../../core/npcDeath';
 import { VENOM_THRESHOLD } from '../../../core/poison';
+import { ReplayRecorder } from '../../../core/ReplayRecorder';
 import { mulberry32 } from '../../../core/rng';
-import { SimulationEngine } from '../../../core/SimulationEngine';
+import { type EngineAction, SimulationEngine } from '../../../core/SimulationEngine';
 import type { WorldState } from '../../../core/WorldState';
 import {
   PLAYER_STUNNED_SPOTANIM_ID,
@@ -61,12 +62,16 @@ import {
   zulrahDefinition,
   zulrahTailSide,
 } from '../../../npcs/zulrah/zulrah';
+import { cueCutFilter } from '../../../render/scene/cueCutSceneBuilder';
+import { diffResumableState } from '../../../replay/resumableState';
 import { getBoundsFromRegion } from '../../../rs/collision/WalkabilityAnalyzer';
 import { enqueueEnginePendingHit } from '../../../test/helpers/pendingHits';
+import { createEmptyCombatSupplies } from '../../../types/encounterLoadout';
 import { createEmptyStats } from '../../../types/equipmentStats';
-import { parseInventoryFromSetup } from '../../../types/inventory';
-import { createDefaultTimers } from '../../../types/playerState';
+import { createEmptyInventory, parseInventoryFromSetup } from '../../../types/inventory';
+import { createDefaultStats, createDefaultTimers } from '../../../types/playerState';
 import { type Coordinate, type MechanicsConfig, PrayerType } from '../../../types/simulation';
+import { createSimulationEngineForNewRun, reconstructReplayPrefix } from '../../simulationEngineFactory';
 import {
   cloudCenter,
   isInCloud,
@@ -77,6 +82,8 @@ import {
   zulrahCloudSequence,
 } from '../clouds';
 import { zulrahIslandTiles } from '../constants';
+import { buildZulrahControls, ZULRAH_ROTATION_KEY, ZULRAH_START_PHASE_KEY, type ZulrahStartPhase } from '../controls';
+import { ZULRAH_FIGHT_SPOT_ANIM_IDS } from '../renderConfig';
 import {
   ZULRAH_DIVE_TICKS,
   ZULRAH_EMERGE_TICKS,
@@ -89,6 +96,7 @@ import {
   ZULRAH_SPOTS,
   ZULRAH_SURFACE_PAUSE_TICKS,
   ZULRAH_UNDERWATER_TICKS,
+  zulrahPhaseActions,
 } from '../rotation';
 import { randomSnakelingSite, ZULRAH_SNAKELING_SITES, zulrahSnakelingSequence } from '../snakelingOrbs';
 import { ZULRAH_ACTOR_ID, ZULRAH_PLAYER_START, ZulrahEncounter } from '../ZulrahEncounter';
@@ -2452,5 +2460,611 @@ describe('Zulrah line of sight, against private gameplay captures', () => {
     // S S C C S S, the first on the tick after the last blocked one, then every 3 ticks.
     const first = blockedFrom + ZULRAH_LOS_GIVE_UP_TICKS;
     expect(specials).toEqual([0, 1, 2, 3, 4, 5].map((i) => first + i * ZULRAH_ATTACK_SPEED_TICKS));
+  });
+});
+
+describe('Zulrah practice entries (simulator policy)', () => {
+  const originalArena = getArenaConfig();
+  const originalFallback = getArenaAllowUnboundedFallback();
+  afterEach(() => {
+    clearResolvedArenaConfigs();
+    setArenaConfig(originalArena, originalFallback);
+  });
+
+  /** Where each entry comes up, by rotation (`ZULRAH_ROTATIONS`). */
+  const ENTRY_INDEX = {
+    melee: { 1: 1, 2: 1, 3: 2, 4: 4 },
+    jad: { 1: 8, 2: 8, 3: 9, 4: 10 },
+  } as const;
+  const CASES = (['melee', 'jad'] as const).flatMap((entry) =>
+    ZULRAH_ROTATION_NUMBERS.flatMap((n) => (['start', 'chip'] as const).map((via) => [entry, n, via] as const)),
+  );
+
+  function chipAction(phase: ZulrahStartPhase): EngineAction {
+    const preset = buildZulrahControls().bossHpPresets?.find((entry) => entry.phase === phase);
+    if (!preset) throw new Error(`No ${phase} chip`);
+    return { type: 'applyBossHpPreset', hp: preset.hp, phase: preset.phase };
+  }
+  const pick = (run: Run, phase: ZulrahStartPhase) => run.engine.applyAction(chipAction(phase));
+
+  function zulrahOf(run: Run): NpcActor {
+    const zulrah = run.zulrah();
+    if (!zulrah) throw new Error('No Zulrah');
+    return zulrah;
+  }
+
+  function cloudsOf(run: Run) {
+    const snapshot = run.engine.getEncounterSnapshot();
+    if (snapshot.kind !== 'zulrah') throw new Error('Not a Zulrah run');
+    return snapshot.visuals.clouds;
+  }
+
+  const snakelingsIn = (run: Run) => run.world.getNpcs().filter((npc) => snakelingDefinition.isActor(npc));
+
+  /** What Zulrah is and does next, leaving out absolute ticks: two entries taken up alike match. */
+  function mechanicalState(run: Run) {
+    const zulrah = zulrahOf(run);
+    const since = (tick: number | undefined) =>
+      tick === undefined || tick === Number.MAX_SAFE_INTEGER ? tick : tick - run.world.tick;
+    return structuredClone({
+      snapshot: { ...stateOf(run), cueCutBeforeTick: undefined },
+      clouds: cloudsOf(run),
+      npcs: run.world.getNpcs().map((npc) => npc.id),
+      hits: run.world.pendingHits.length,
+      state: getZulrahState(zulrah),
+      npcTypeId: zulrah.npcTypeId,
+      position: zulrah.position,
+      vitals: zulrah.vitals,
+      hidden: zulrah.hidden,
+      actionFacing: zulrah.actionFacing,
+      targetId: zulrah.combat.targetId,
+      burn: [zulrah.burnStacks ?? [], zulrah.burnNextPulseTick],
+      poison: zulrah.poison,
+      debuffs: zulrah.debuffs,
+      spawned: since(zulrah.spawnTick),
+      locked: since(zulrah.attackBlockedUntilTick),
+      nextTurn: since(zulrah.combat.nextActionTick),
+    });
+  }
+
+  it('offers Opening, Melee and Jad at full HP, as Start at above Rotation and as named chips', () => {
+    const controls = buildZulrahControls();
+    const keys = controls.mechanicsToggles.map((toggle) => toggle.key);
+    expect(ZULRAH_START_PHASE_KEY).toBe('zulrahStartPhase');
+    expect(keys.indexOf(ZULRAH_START_PHASE_KEY)).toBe(keys.indexOf(ZULRAH_ROTATION_KEY) - 1);
+    const startAt = controls.mechanicsToggles.find((toggle) => toggle.key === ZULRAH_START_PHASE_KEY);
+    expect(startAt).toMatchObject({ label: 'Start at', setup: true });
+    expect(startAt?.choices).toEqual([
+      { value: 'opening', label: 'Opening' },
+      { value: 'melee', label: 'Melee' },
+      { value: 'jad', label: 'Jad' },
+    ]);
+    expect(startAt?.visibleInPractice?.({ config: {} })).toBe(false);
+    expect(controls.defaultMechanicsConfig[ZULRAH_START_PHASE_KEY]).toBe('opening');
+    expect(new ZulrahEncounter(1).runStartMechanicsKeys).toContain(ZULRAH_START_PHASE_KEY);
+    expect(controls.bossHpPresets).toEqual([
+      { label: 'Opening', phase: 'opening', hp: 500 },
+      { label: 'Melee', phase: 'melee', hp: 500, hint: expect.any(String) },
+      { label: 'Jad', phase: 'jad', hp: 500, hint: expect.any(String) },
+    ]);
+  });
+
+  it.each(CASES)('comes straight up in the %s phase of rotation %i by a %s, then carries on', (entry, n, via) => {
+    const run = startRun(1, { zulrahRotation: String(n), ...(via === 'start' ? { zulrahStartPhase: entry } : {}) });
+    if (via === 'chip') {
+      while (run.world.tick < 30) run.tick();
+      zulrahOf(run).vitals.hp = 123;
+      pick(run, entry);
+    }
+    const zulrah = zulrahOf(run);
+    expect(zulrah.hidden).toBe(true);
+    expect(stateOf(run)).toMatchObject({ stage: 'submerged', phaseIndex: 0, rotation: null, hp: 500 });
+
+    run.tick();
+    const emerged = run.world.tick;
+    const index = ENTRY_INDEX[entry][n];
+    const phase = ZULRAH_ROTATIONS[n][index];
+    expect(phase.mode).toBe(entry === 'melee' ? 'tail' : 'jad');
+    expect(zulrahOf(run)).toBe(zulrah);
+    expect(stateOf(run)).toMatchObject({
+      phaseIndex: index,
+      rotation: n,
+      phaseInRotation: index + 1,
+      rotationLength: ZULRAH_ROTATIONS[n].length,
+      form: phase.form,
+      spot: phase.spot,
+      stage: 'emerging',
+      hp: 500,
+    });
+    expect(zulrah).toMatchObject({
+      npcTypeId: ZULRAH_NPC_ID_BY_FORM[phase.form],
+      position: ZULRAH_SPOTS[phase.spot],
+      spawnTick: emerged,
+      hidden: false,
+      vitals: { hp: 500, maxHp: 500 },
+    });
+    // The ordinary emerge: clickable at once, attackable on E+4, its first turn on E+3.
+    expect(isNpcTargetable(zulrah, emerged)).toBe(true);
+    expect(canInitiateAttackOnNpc(zulrah, emerged + ZULRAH_EMERGE_TICKS - 1)).toBe(false);
+    expect(canInitiateAttackOnNpc(zulrah, emerged + ZULRAH_EMERGE_TICKS)).toBe(true);
+    // Straight to its attacks, the phase's trailing specials after them.
+    expect(getZulrahState(zulrah)?.actions).toEqual(zulrahPhaseActions({ ...phase, before: [] }));
+    while (zulrah.combat.lastAttackTick === null) {
+      expect(cloudsOf(run)).toEqual([]);
+      expect(snakelingsIn(run)).toEqual([]);
+      run.tick();
+    }
+    expect(zulrah.combat.lastAttackTick).toBe(emerged + ZULRAH_SURFACE_PAUSE_TICKS);
+    if (entry === 'jad') expect(zulrah.combat.attackStyle).toBe(phase.jadOpening);
+
+    // The fight's own progression from there, the next phase's leading specials included.
+    runToPhase(run, index + 1);
+    const next = ZULRAH_ROTATIONS[n][index + 1];
+    expect(stateOf(run)).toMatchObject({ rotation: n, form: next.form, spot: next.spot });
+    expect(getZulrahState(zulrah)?.actions).toEqual(zulrahPhaseActions(next));
+  });
+
+  it('starts again from the opening rise by the Opening chip, on its own timing', () => {
+    const fresh = startRun(4);
+    fresh.tick();
+    const run = startRun(4);
+    runToPhase(run, 2);
+    pick(run, 'opening');
+    run.tick();
+    expect(mechanicalState(run)).toEqual(mechanicalState(fresh));
+    const risen = run.world.tick;
+    const zulrah = zulrahOf(run);
+    expect(zulrah.spawnTick).toBe(risen);
+    expect(zulrah.attackBlockedUntilTick).toBe(risen + ZULRAH_OPENING_RISE_TICKS);
+    const clips = run.engine.getLastTickEvents().filter(isEncounterVisualEvent);
+    expect(clips.flatMap((v) => v.animations)).toEqual([{ actorId: ZULRAH_ACTOR_ID, clipId: 'spawn', delayCycles: 0 }]);
+    while (cloudsOf(run).length === 0) run.tick();
+    expect(run.world.tick - risen).toBe(ZULRAH_OPENING_RISE_TICKS + ZULRAH_OPENING_PAUSE_TICKS);
+  });
+
+  it('works from every live stage, before the first tick too', () => {
+    for (const stage of ['submerged', 'emerging', 'active', 'diving'] as const) {
+      const run = startRun(2);
+      runToPhase(run, 1);
+      while (stateOf(run).stage !== stage) run.tick();
+      pick(run, 'jad');
+      expect(stateOf(run).stage, stage).toBe('submerged');
+      run.tick();
+      expect(stateOf(run), stage).toMatchObject({ stage: 'emerging', phaseIndex: ENTRY_INDEX.jad[1] });
+    }
+    const unstarted = startRun(2);
+    pick(unstarted, 'jad');
+    unstarted.tick();
+    expect(stateOf(unstarted)).toMatchObject({ stage: 'emerging', phaseIndex: ENTRY_INDEX.jad[1] });
+  });
+
+  /** A run in rotation 4's phase 2 with snakelings up, one dying, orbs or clouds about and hits both ways. */
+  function busyRun(): Run {
+    const run = startRun(8, { zulrahRotation: '4' });
+    runToPhase(run, 1);
+    while (snakelingsIn(run).length < 3) run.tick();
+    const [dying] = snakelingsIn(run);
+    dying.vitals.hp = 1;
+    const hit = {
+      style: 'melee',
+      attackKind: 'melee_stab',
+      launchTick: run.world.tick,
+      rolledDamage: 1,
+      accuracySucceeded: true,
+    } as const;
+    enqueueEnginePendingHit(run.engine, {
+      ...hit,
+      sourceId: 'player',
+      targetId: dying.id,
+      impactTick: run.world.tick + 1,
+    });
+    run.tick();
+    expect(snakelingsIn(run).some((npc) => !npc.alive)).toBe(true);
+    const lasting = { ...hit, launchTick: run.world.tick, impactTick: run.world.tick + 3 };
+    const living = snakelingsIn(run).find((npc) => npc.alive);
+    if (!living) throw new Error('No living snakeling');
+    // A recoil held for the next form, a spell in the air at it, and hits that outlive their source.
+    enqueueEnginePendingHit(run.engine, { ...lasting, sourceId: 'player', targetId: ZULRAH_ACTOR_ID, recoil: true });
+    enqueueEnginePendingHit(run.engine, { ...lasting, sourceId: 'player', targetId: living.id });
+    for (const sourceId of [ZULRAH_ACTOR_ID, living.id])
+      enqueueEnginePendingHit(run.engine, { ...lasting, sourceId, targetId: 'player', sourceDeathPolicy: 'persist' });
+    return run;
+  }
+
+  it('leaves nothing of the old fight to act, hit or show once a chip is picked', () => {
+    const run = busyRun();
+    const zulrah = zulrahOf(run);
+    const player = run.world.getPlayer();
+    if (!player) throw new Error('No player');
+    expect(cloudsOf(run).length).toBeGreaterThan(0);
+    zulrah.debuffs = { defenceDrain: 40 };
+    zulrah.burnStacks = [{ origin: 'eclipse', sourceId: 'player', pulsesRemaining: 9 }];
+    zulrah.burnNextPulseTick = run.world.tick + 1;
+    player.poisonState = { ...player.poisonState, poisonVarp: VENOM_THRESHOLD };
+    run.engine.applyAction({ type: 'attackTarget', targetId: ZULRAH_ACTOR_ID });
+    const kept = structuredClone({ position: player.position, vitals: player.vitals, venom: player.poisonState });
+
+    pick(run, 'melee');
+    expect(cloudsOf(run)).toEqual([]);
+    expect(run.world.getNpcs()).toEqual([zulrah]);
+    expect(run.world.pendingHits).toEqual([]);
+    // Underwater: no model, no health bar, no attack.
+    expect(zulrah.hidden).toBe(true);
+    expect(canShowNpcHealthBar(zulrah, run.world.tick)).toBe(false);
+    expect(player).toMatchObject({ attackTarget: null, attackInteractionActive: false });
+    expect({ position: player.position, vitals: player.vitals, venom: player.poisonState }).toEqual(kept);
+
+    for (let i = 0; i < 1 + ZULRAH_SURFACE_PAUSE_TICKS; i++) {
+      run.tick();
+      expect(cloudsOf(run)).toEqual([]);
+      expect(run.world.getNpcs()).toEqual([zulrah]);
+      expect(zulrah.vitals.hp).toBe(500);
+      expect(run.engine.getLastTickEvents().filter((e) => isCoreEvent(e, 'hit_applied'))).toEqual([]);
+      expect(player.attackTarget).toBeNull();
+    }
+  });
+
+  it('drops a tail in mid-stare and the stun of one that landed', () => {
+    const stare = startRun(1);
+    runToPhase(stare, 1);
+    while (!getZulrahState(zulrahOf(stare))?.pendingTail) stare.tick();
+    const lands = getZulrahState(zulrahOf(stare))?.pendingTail?.landTick ?? 0;
+    pick(stare, 'jad');
+    while (stare.world.tick < lands + 1) {
+      stare.tick();
+      expect(stare.engine.getLastTickEvents().some((e) => e.type === 'player_graphic_applied')).toBe(false);
+    }
+
+    const stunned = startRun(1);
+    runToPhase(stunned, 1);
+    const stunLanded = () => stunned.engine.getLastTickEvents().some((e) => e.type === 'player_graphic_applied');
+    while (!stunLanded()) stunned.tick();
+    pick(stunned, 'jad');
+    stunned.engine.advanceTick([26, 61]);
+    expect(stunned.world.getPlayer()?.position).toEqual([26, 61]);
+  });
+
+  it('lands on the same state from the same chip twice, whatever came before', () => {
+    for (const phase of ['opening', 'melee', 'jad'] as const) {
+      const run = busyRun();
+      const seen: unknown[] = [];
+      for (let i = 0; i < 2; i++) {
+        pick(run, phase);
+        const waiting = mechanicalState(run);
+        run.tick();
+        seen.push([waiting, mechanicalState(run)]);
+        for (let t = 0; t < 25; t++) run.tick();
+      }
+      expect(seen[1], phase).toEqual(seen[0]);
+      // Again before the first is taken up.
+      pick(run, phase);
+      pick(run, phase);
+      run.tick();
+      expect(mechanicalState(run), phase).toEqual((seen[0] as unknown[])[1]);
+    }
+  });
+
+  it('keeps counting snakeling ids across a chip', () => {
+    const run = busyRun();
+    const before = new Set(snakelingsIn(run).map((npc) => npc.id));
+    pick(run, 'jad'); // Rotation 4's next phase is four snakeling orbs.
+    while (snakelingsIn(run).length === 0) run.tick();
+    for (const npc of snakelingsIn(run)) expect(before.has(npc.id)).toBe(false);
+  });
+
+  it('draws one rotation for Melee or Jad when random, none when pinned or for the Opening', () => {
+    /** The rotations an encounter at `seed` draws, in order, from successive openings' ends. */
+    const draws = (seed: number, count: number) => {
+      const encounter = new ZulrahEncounter(seed);
+      return Array.from({ length: count }, () => encounter['chooseRotation']());
+    };
+    const seen = new Set<number | null>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const [first, second, third] = draws(seed, 3);
+      const run = startRun(seed, { zulrahRotation: 'random', zulrahStartPhase: 'jad' });
+      expect(stateOf(run).rotation).toBeNull();
+      run.tick();
+      expect(stateOf(run).rotation).toBe(first);
+      seen.add(stateOf(run).rotation);
+      pick(run, 'melee');
+      run.tick();
+      expect(stateOf(run).rotation).toBe(second);
+      pick(run, 'opening');
+      run.tick();
+      expect(stateOf(run).rotation).toBeNull();
+      runToPhase(run, 1);
+      expect(stateOf(run).rotation).toBe(third);
+    }
+    expect(seen).toEqual(new Set([1, 2, 3, 4]));
+
+    const pinned = startRun(1, { zulrahRotation: '3', zulrahStartPhase: 'jad' });
+    const draw = vi.spyOn(pinned.encounter as unknown as { rotationRandom: () => number }, 'rotationRandom');
+    pinned.tick();
+    pick(pinned, 'melee');
+    pinned.tick();
+    expect(stateOf(pinned).rotation).toBe(3);
+    expect(draw).not.toHaveBeenCalled();
+  });
+
+  it('takes tick-zero edits without a draw, a waiting chip standing over them', () => {
+    const edit = (run: Run, mechanics: Partial<MechanicsConfig>) =>
+      run.engine.setMechanicsConfig({ infiniteHealth: true, zulrahRotation: 'random', ...mechanics });
+    const direct = startRun(5, { zulrahRotation: 'random', zulrahStartPhase: 'melee' });
+    const edited = startRun(5, { zulrahRotation: 'random' });
+    for (const zulrahStartPhase of ['jad', 'opening', 'melee']) edit(edited, { zulrahStartPhase });
+    direct.tick();
+    edited.tick();
+    expect(stateOf(edited).form).toBe('magma');
+    expect(mechanicalState(edited)).toEqual(mechanicalState(direct));
+
+    // The chip keeps its phase and takes the edited pin.
+    const chipped = startRun(5);
+    pick(chipped, 'jad');
+    edit(chipped, { zulrahRotation: '2', zulrahStartPhase: 'melee' });
+    chipped.tick();
+    expect(stateOf(chipped)).toMatchObject({ rotation: 2, phaseIndex: ENTRY_INDEX.jad[2] });
+    // Once the run is on, an edit waits for the next one. A restart opens on the setup, not the chip.
+    edit(chipped, { zulrahRotation: '3', zulrahStartPhase: 'melee' });
+    chipped.tick();
+    expect(stateOf(chipped)).toMatchObject({ rotation: 2, phaseIndex: ENTRY_INDEX.jad[2] });
+    chipped.engine.reset();
+    chipped.tick();
+    expect(stateOf(chipped)).toMatchObject({ rotation: 3, phaseIndex: ENTRY_INDEX.melee[3] });
+    // Restarted before the chip came up, too.
+    pick(chipped, 'jad');
+    chipped.engine.reset();
+    chipped.tick();
+    expect(stateOf(chipped)).toMatchObject({ rotation: 3, phaseIndex: ENTRY_INDEX.melee[3] });
+  });
+
+  it.each([undefined, 'opening', 'tail', 3])('opens the ordinary fight on a stored start phase of %s', (stored) => {
+    const play = (mechanics: Partial<MechanicsConfig>) => {
+      const engine = new SimulationEngine({
+        encounter: new ZulrahEncounter(11),
+        combatSeed: 5,
+        startPos: [...ZULRAH_PLAYER_START],
+        mechanics: { infiniteHealth: true, ...mechanics },
+      });
+      return Array.from({ length: 160 }, () => {
+        engine.advanceTick([...ZULRAH_PLAYER_START]);
+        const { currentTick, npcs, encounter, playerPosition, damageHistory } = engine.getState();
+        return structuredClone({
+          state: { currentTick, npcs, encounter, playerPosition, damageHistory },
+          events: engine.getLastTickEvents(),
+        });
+      });
+    };
+    const ticks = play({ zulrahStartPhase: stored } as Partial<MechanicsConfig>);
+    expect(ticks).toEqual(play({}));
+    for (const { state } of ticks)
+      if (state.encounter.kind === 'zulrah') expect(state.encounter.state).not.toHaveProperty('cueCutBeforeTick');
+  });
+
+  it('does nothing once Zulrah is defeated', () => {
+    const run = startRun(1);
+    while (run.world.tick < 20) run.tick();
+    run.engine.setBossHp(0);
+    run.tick();
+    expect(stateOf(run).stage).toBe('defeated');
+    const before = stateOf(run);
+    pick(run, 'jad');
+    expect(stateOf(run)).toEqual(before);
+    for (let i = 0; i < 6; i++) run.tick();
+    expect(run.zulrah()).toBeUndefined();
+    expect(run.encounter.getOutcome().phase).toBe('victory');
+  });
+
+  it('keeps the entry timing with Zulrah Attacks off', () => {
+    const turns = (zulrahAttacks: boolean) => {
+      const run = startRun(3, { zulrahRotation: '4', zulrahStartPhase: 'melee', zulrahAttacks });
+      const seen: string[] = [];
+      for (let i = 0; i < 90; i++) {
+        if (i === 45) pick(run, 'jad');
+        run.tick();
+        const { stage, phaseIndex } = stateOf(run);
+        seen.push(`${stage}:${phaseIndex}:${zulrahOf(run).combat.lastAttackTick}`);
+      }
+      return seen;
+    };
+    expect(turns(false)).toEqual(turns(true));
+  });
+
+  it.each(ZULRAH_ROTATION_NUMBERS)('sees the player on the start tile from the Jad spot of rotation %i', (n) => {
+    const run = startRun(1, { zulrahRotation: String(n), zulrahStartPhase: 'jad' });
+    setResolvedArenaConfig('zulrah', zulrahPillarArena());
+    run.engine.reapplyArenaConfig();
+    run.tick();
+    const emerged = run.world.tick;
+    while (run.world.tick < emerged + ZULRAH_SURFACE_PAUSE_TICKS) run.tick();
+    expect(zulrahOf(run).combat.lastAttackTick).toBe(run.world.tick);
+  });
+
+  it("cuts the old fight's cues at the chip's tick, and nothing before a chip or after a reset", () => {
+    const run = startRun(1);
+    const cut = () => stateOf(run).cueCutBeforeTick;
+    while (run.world.tick < 14) run.tick();
+    expect(stateOf(run)).not.toHaveProperty('cueCutBeforeTick');
+    const picked = run.world.tick;
+    pick(run, 'jad');
+    const keeps = cueCutFilter(new Set(ZULRAH_FIGHT_SPOT_ANIM_IDS), cut());
+    for (const id of ZULRAH_FIGHT_SPOT_ANIM_IDS) {
+      expect(keeps?.(id, picked), `${id} on the chip's tick`).toBe(false);
+      expect(keeps?.(id, picked + 1), `${id} on the next tick`).toBe(true);
+    }
+    // The player's own graphics stay.
+    expect(keeps?.(1, picked)).toBe(true);
+    run.tick();
+    expect(cut()).toBe(picked + 1);
+    run.engine.reset();
+    expect(stateOf(run)).not.toHaveProperty('cueCutBeforeTick');
+  });
+
+  /** A run built as the app builds one, with its recording begun. */
+  function recordedRun(mechanics: Partial<MechanicsConfig>) {
+    const start: Coordinate = [...ZULRAH_PLAYER_START];
+    const engine = createSimulationEngineForNewRun({
+      encounterConfig: { kind: 'zulrah', mechanics: { infiniteHealth: true, ...mechanics } },
+      enableIntro: false,
+      stats: createDefaultStats(),
+      inventory: createEmptyInventory(),
+      equipment: {},
+      combatSupplies: createEmptyCombatSupplies(),
+      attackStylePerCategory: {},
+      combatSeed: 21,
+    });
+    const recorder = new ReplayRecorder();
+    recorder.startRun(engine.getRunConfig());
+    recorder.recordFrame(0, start, engine.getState(), []);
+    return { start, engine, recorder };
+  }
+
+  // A rebuild applies the first tick's settings, then its picks, whichever came first live.
+  it.each(
+    (['chip, then edit', 'edit, then chip'] as const).flatMap(
+      (order) =>
+        [
+          { order, changed: 'Start at', edit: { zulrahStartPhase: 'melee' }, chip: 'jad', opensOn: [1, 8] },
+          {
+            order,
+            changed: 'Start at, the chip the Opening',
+            edit: { zulrahStartPhase: 'jad' },
+            chip: 'opening',
+            opensOn: [null, 0],
+          },
+          { order, changed: 'the rotation pin', edit: { zulrahRotation: '3' }, chip: 'jad', opensOn: [3, 9] },
+        ] as const,
+    ),
+  )('opens on the chip, live and rebuilt, both before the first tick: $order ($changed)', ({
+    order,
+    edit,
+    chip,
+    opensOn: [rotation, phaseIndex],
+  }) => {
+    const { start, engine, recorder } = recordedRun({ zulrahRotation: '1' });
+    const pickChip = () => {
+      recorder.recordAction(chipAction(chip));
+      engine.applyAction(chipAction(chip));
+    };
+    if (order === 'chip, then edit') pickChip();
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), ...edit });
+    if (order === 'edit, then chip') pickChip();
+    for (let tick = 1; tick <= 30; tick++) {
+      engine.advanceTick([...start]);
+      recorder.recordFrame(tick, start, engine.getState(), engine.getLastTickEvents());
+      const live = engine.getEncounterSnapshot();
+      if (tick === 1 && live.kind === 'zulrah')
+        expect(live.state).toMatchObject({ stage: 'emerging', rotation, phaseIndex });
+      const config = recorder.getRunConfig();
+      if (!config) throw new Error('No run config');
+      const rebuilt = reconstructReplayPrefix(config, recorder.exportData().frames, tick, null);
+      if (!rebuilt) throw new Error('The run could not be rebuilt');
+      expect(diffResumableState(engine.getState(), rebuilt.getState()), `tick ${tick}`).toEqual([]);
+      expect(rebuilt.getEncounterSnapshot(), `tick ${tick}`).toEqual(live);
+    }
+  });
+
+  it.each([
+    ['the Opening chip', 'opening', 20],
+    ['the Melee chip', 'melee', 20],
+    ['the Jad chip', 'jad', 20],
+    ['a run yet to start', null, 0],
+  ] as const)('reports HP set by the slider before %s comes up, live and rebuilt', (_name, chip, at) => {
+    const { start, engine, recorder } = recordedRun({ zulrahRotation: '1' });
+    const act = (action: EngineAction) => {
+      recorder.recordAction(action);
+      engine.applyAction(action);
+    };
+    const advance = () => {
+      engine.advanceTick([...start]);
+      recorder.recordFrame(engine.currentTick, start, engine.getState(), engine.getLastTickEvents());
+    };
+    const hps = () => {
+      const { npcs, encounter } = engine.getState();
+      if (encounter.kind !== 'zulrah') throw new Error('Not a Zulrah run');
+      return { npc: npcs.find((npc) => npc.id === ZULRAH_ACTOR_ID)?.hp, encounter: encounter.state.hp };
+    };
+    while (engine.currentTick < at) advance();
+    if (chip) act(chipAction(chip));
+    act({ type: 'setBossHp', hp: 245 });
+    expect(hps(), 'held').toEqual({ npc: 245, encounter: 245 });
+    for (let i = 1; i <= 3; i++) {
+      advance();
+      expect(hps(), `tick ${i}`).toEqual({ npc: 245, encounter: 245 });
+      const config = recorder.getRunConfig();
+      if (!config) throw new Error('No run config');
+      const rebuilt = reconstructReplayPrefix(config, recorder.exportData().frames, engine.currentTick, null);
+      if (!rebuilt) throw new Error('The run could not be rebuilt');
+      expect(diffResumableState(engine.getState(), rebuilt.getState()), `tick ${i}`).toEqual([]);
+      expect(rebuilt.getEncounterSnapshot(), `tick ${i}`).toEqual(engine.getEncounterSnapshot());
+    }
+  });
+
+  it.each([
+    'opening',
+    'melee',
+    'jad',
+  ] as const)('wins the fight when the slider goes to 0 before %s comes up', (chip) => {
+    const run = startRun(1);
+    while (run.world.tick < 20) run.tick();
+    pick(run, chip);
+    const picked = run.world.tick;
+    expect(run.engine.setBossHp(0)).toBe(0);
+    expect(stateOf(run).hp).toBe(0);
+    run.tick();
+    expect(stateOf(run)).toMatchObject({ stage: 'defeated', hp: 0 });
+    expect(run.zulrah()).toBeUndefined();
+    for (let i = 0; i < 12; i++) {
+      run.tick();
+      expect(stateOf(run)).toMatchObject({ stage: 'defeated', hp: 0 });
+      expect(run.world.pendingHits).toEqual([]);
+      expect(cloudsOf(run)).toEqual([]);
+    }
+    expect(run.encounter.getOutcome()).toMatchObject({ phase: 'victory', decisiveTick: picked });
+
+    // Back up before the next tick, it lives and comes up on that health.
+    const revived = startRun(1);
+    while (revived.world.tick < 20) revived.tick();
+    pick(revived, chip);
+    revived.engine.setBossHp(0);
+    revived.engine.setBossHp(245);
+    revived.tick();
+    expect(stateOf(revived)).toMatchObject({ stage: 'emerging', hp: 245 });
+    expect(zulrahOf(revived)).toMatchObject({ alive: true, hidden: false, vitals: { hp: 245 } });
+  });
+
+  it('rebuilds a recorded run with a set start and chips tick for tick', () => {
+    const { start, engine, recorder } = recordedRun({ zulrahRotation: 'random', zulrahStartPhase: 'jad' });
+    const picks = new Map<number, ZulrahStartPhase>([
+      [40, 'melee'],
+      [41, 'melee'],
+      [75, 'opening'],
+      [120, 'jad'],
+    ]);
+    const live: unknown[] = [];
+    for (let tick = 1; tick <= 200; tick++) {
+      const phase = picks.get(tick);
+      if (phase) {
+        const action = chipAction(phase);
+        recorder.recordAction(action);
+        engine.applyAction(action);
+      }
+      engine.advanceTick([...start]);
+      recorder.recordFrame(tick, start, engine.getState(), engine.getLastTickEvents());
+      live.push(structuredClone(engine.getEncounterSnapshot()));
+    }
+    const config = recorder.getRunConfig();
+    if (!config) throw new Error('No run config');
+    const frames = recorder.getReconstructionFrames();
+    const rebuilt = reconstructReplayPrefix(config, frames, 0, null);
+    if (!rebuilt) throw new Error('The run could not be rebuilt');
+    for (let tick = 1; tick <= 200; tick++) {
+      const frame = frames[tick];
+      const recorded = recorder.getFrame(tick);
+      if (!frame || !recorded) throw new Error(`No frame ${tick}`);
+      for (const action of frame.actions) rebuilt.applyAction(action);
+      rebuilt.advanceTick(frame.input);
+      expect(diffResumableState(recorded.state, rebuilt.getState()), `tick ${tick}`).toEqual([]);
+      expect(rebuilt.getEncounterSnapshot(), `tick ${tick}`).toEqual(live[tick - 1]);
+    }
   });
 });

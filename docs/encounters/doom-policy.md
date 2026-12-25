@@ -15,6 +15,7 @@ fight.
 
 A run opens on delve 8's first tick with the chosen loadout at full Hitpoints, prayer and special energy,
 no rocks and no Demonic Charge, on the acid the Starting acid setup lays (policy 23: delve 8's by default).
+The Start at setup can have him appear in a later phase instead of his opening (policy 39).
 In the game a player reaches delve 8 with what delves 1 to 7 left: Demonic Charge stacks, spent supplies and
 unregenerated special energy, and the acid of delves 6 and 7. A new attempt is the ordinary Restart fight,
 which opens the same kind of start again, its acid drawn afresh; leaving the encounter and coming back does
@@ -391,3 +392,14 @@ He stays where he stands. The player's health and tile, the standing rocks excep
 larvae out, the Demonic Charge and what the player has done to him (drained Defence, poison, a burn) are left alone.
 Health set by hand after a chip and before the next tick is what the phase starts on. With Doom Attacks off a chip
 sets his health and starts nothing, since he stands idle. Before he appears and once he is dead it does nothing.
+
+### 39. Starting at a later phase
+
+The Start at setup opens a run at one of policy 38's phases; Opening is the default and the fight's own start. The
+arrival, the acid (policy 23) and the tick he appears on are the same for all of them. On that tick he comes up
+already in the phase, which starts and goes on as its chip has it: Shield in his shielded form, his charge begun;
+Burrow the same, starting to burrow two ticks on, which cuts his rise short; Shockwaves as he surfaces, the volatile
+earth six ticks on. With Doom Attacks off he stands idle on the phase's health.
+
+It is the run's setup, as the acid is: read before the first tick, kept by a recording, and what a new attempt opens
+at, whatever chip was picked last. Tests: `DoomEncounter.test.ts` "the starting phase", `doomRestart.test.ts`.

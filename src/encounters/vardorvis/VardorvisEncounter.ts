@@ -1,12 +1,13 @@
 import type { NpcActor } from '../../core/actors/NpcActor';
 import type { ArenaConfig } from '../../core/arena/ArenaConfig';
 import { scheduleNpcAction } from '../../core/combat/npcActionClock';
-import { getArenaAllowUnboundedFallback, setArenaConfig } from '../../core/constants';
+import { getArenaAllowUnboundedFallback, SIMULATION_START_TICK, setArenaConfig } from '../../core/constants';
 import { exactBearing } from '../../core/coordinates';
 import { ACTIVE_ENCOUNTER_OUTCOME, type EncounterOutcome } from '../../core/encounters/outcome';
 import type { EncounterSnapshot, EncounterSnapshotContext } from '../../core/encounters/snapshot';
 import type {
   Encounter,
+  EncounterCommandContext,
   EncounterCompletionOwnership,
   EncounterContext,
   EncounterEngineContext,
@@ -83,6 +84,7 @@ import {
   VARDORVIS_ID,
   VARDORVIS_NPC_ID,
   vardorvisDefinitions,
+  wakeVardorvis,
 } from '../../npcs/vardorvis/vardorvis';
 import { CLIENT_CYCLES_PER_TICK } from '../../render/core/animation';
 import { type Coordinate, type MechanicsConfig, PrayerType } from '../../types/simulation';
@@ -327,6 +329,8 @@ export class VardorvisEncounter implements Encounter {
   private lastBossHitTick: number | null = null;
   /** The practice switches as this tick started (`readMechanics`). */
   private switchedOn = { axes: true, heads: true, strangle: true };
+  /** See `VardorvisState.cueCutBeforeTick`; null until a practice phase jump. */
+  private cueCutBeforeTick: number | null = null;
 
   constructor(private encounterSeed = newEncounterSeed()) {
     this.random = mulberry32(encounterSeed);
@@ -372,7 +376,23 @@ export class VardorvisEncounter implements Encounter {
     }
     this.random = mulberry32(this.encounterSeed);
     this.axeRandom = mulberry32((this.encounterSeed + AXE_STREAM_SALT) >>> 0);
+    this.headRandom = mulberry32((this.encounterSeed + HEAD_STREAM_SALT) >>> 0);
+    this.strangleRandom = mulberry32((this.encounterSeed + STRANGLE_STREAM_SALT) >>> 0);
+    this.spikeRandom = mulberry32((this.encounterSeed + SPIKE_STREAM_SALT) >>> 0);
     this.outcome = ACTIVE_ENCOUNTER_OUTCOME;
+    this.wallRaisedTick = null;
+    this.wallFallTick = null;
+    this.rockRestoreTick = null;
+    this.wallBlocking = false;
+    this.cueCutBeforeTick = null;
+    // The engine clears the world and the movement bind for a new run.
+    this.clearCombatSequence();
+  }
+
+  /**
+   * Everything a new run and a practice phase jump both start over: what he has under way, his clocks and what they count. What belongs to the run (its seed and streams, its outcome, the wall and the exit rock, the practice switches) is not here, so a jump keeps it. State only: the caller removes the actors (`removeHazards`) and ends the Strangle's movement bind.
+   */
+  private clearCombatSequence(): void {
     this.waves = [];
     this.nextWaveTick = null;
     this.bleed = [];
@@ -381,23 +401,15 @@ export class VardorvisEncounter implements Encounter {
     this.axeHitsDue = [];
     this.healed = 0;
     this.pendingHeals = [];
-    this.headRandom = mulberry32((this.encounterSeed + HEAD_STREAM_SALT) >>> 0);
     this.lastVolleyTick = null;
     this.volleyDue = false;
     this.enraged = false;
     this.queuedHead = null;
     this.heads = [];
-    this.wallRaisedTick = null;
-    this.wallFallTick = null;
-    this.rockRestoreTick = null;
-    this.wallBlocking = false;
-    // The engine clears the movement bind for a new run.
-    this.strangleRandom = mulberry32((this.encounterSeed + STRANGLE_STREAM_SALT) >>> 0);
     this.strangleDue = false;
     this.lastWaveWasStrangle = false;
     this.strangle = null;
     this.strangles = 0;
-    this.spikeRandom = mulberry32((this.encounterSeed + SPIKE_STREAM_SALT) >>> 0);
     this.attacksSinceDash = 0;
     this.dartsLeft = 0;
     this.dart = 0;
@@ -411,6 +423,16 @@ export class VardorvisEncounter implements Encounter {
     this.lastBossHitTick = null;
   }
 
+  /** Takes his tendrils, axes and heads out of the world, for his death and a practice phase jump. */
+  private removeHazards(ctx: Pick<EncounterContext, 'despawnNpc'>): void {
+    for (const wave of this.waves) {
+      for (const id of [...wave.tendrilIds, ...wave.staticIds, ...wave.axes.keys()]) ctx.despawnNpc(id);
+    }
+    this.waves = [];
+    for (const head of this.heads) ctx.despawnNpc(head.id);
+    this.heads = [];
+  }
+
   refineArenaConfig(base: ArenaConfig): ArenaConfig {
     this.arenaBase = base;
     return composeTendrilWallArena(base, this.wallBlocking);
@@ -420,18 +442,25 @@ export class VardorvisEncounter implements Encounter {
     const hp = vardorvisStartHp(mechanics[VARDORVIS_START_PHASE_KEY]);
     if (hp === this.startHp) return;
     this.startHp = hp;
+    // The chip wins whichever came first: a rebuilt run applies the first tick's setup before its chips (`reconstructReplayPrefix`).
+    if (this.chipOpenedRun()) return;
     if (ctx.world.getNpc(VARDORVIS_ID)) {
       ctx.despawnNpc(VARDORVIS_ID);
       ctx.spawnNpc(this.createBoss());
     }
   }
 
+  /** Whether a phase chip picked before the run's first tick put its boss in the world. */
+  private chipOpenedRun(): boolean {
+    return this.cueCutBeforeTick === SIMULATION_START_TICK + 1;
+  }
+
   createNpcs(): NpcActor[] {
     return [this.createBoss()];
   }
 
-  private createBoss(): NpcActor {
-    const boss = createVardorvis(BOSS_SPAWN_TILE, 'player', this.startHp);
+  private createBoss(position: Coordinate = BOSS_SPAWN_TILE, hp = this.startHp): NpcActor {
+    const boss = createVardorvis(position, 'player', hp);
     boss.alwaysShowHealthBar = true;
     return boss;
   }
@@ -440,6 +469,28 @@ export class VardorvisEncounter implements Encounter {
   syncBossHp(_hp: number, ctx: Pick<EncounterContext, 'world'>): void {
     const boss = ctx.world.getNpc(VARDORVIS_ID);
     if (boss) applyVardorvisScaling(boss);
+  }
+
+  /**
+   * A practice phase chip (docs/encounters/vardorvis-policy.md#phase-jumps): the combat sequence starts over at `hp` where he stands, in the same run. The engine has already revived a boss the health slider killed since the last tick; one whose defeat was adjudicated takes no chip (`setBossHp`), so the wall's fall and the exit rock are never pending here.
+   */
+  enterBossHpPhase(hp: number, ctx: Omit<EncounterCommandContext, 'playerPos'>): void {
+    const boss = ctx.world.getNpc(VARDORVIS_ID);
+    if (!boss?.alive) return;
+    const awake = getVardorvisState(boss)?.firstActionTick != null;
+    this.removeHazards(ctx);
+    if (this.strangle) ctx.releasePlayerMovementBind?.();
+    this.clearCombatSequence();
+    // A new actor rather than the old one edited: it has no pose, hold, swing override or cooldown, hits in flight to or from the old one never land (they are bound to the instance), and its removal ends his looping Strangle clip, which his melee clip could not replace.
+    ctx.despawnNpc(VARDORVIS_ID);
+    const replacement = this.createBoss(boss.position, hp);
+    replacement.facing = boss.facing;
+    ctx.spawnNpc(replacement);
+    ctx.resetPlayerHostileTargets?.();
+    // Awake, he goes on as if first hit on this tick, and `scheduleWave` times the first wave from that swing.
+    if (awake) wakeVardorvis(replacement, ctx.tick);
+    // Picked between ticks, so this tick's cues are the replaced fight's.
+    this.cueCutBeforeTick = ctx.tick + 1;
   }
 
   getNpcDamageSourceLabel(): string {
@@ -493,12 +544,7 @@ export class VardorvisEncounter implements Encounter {
     this.bleedHitTick = null;
     this.dartsLeft = 0;
     this.hop = null;
-    for (const wave of this.waves) {
-      for (const id of [...wave.tendrilIds, ...wave.staticIds, ...wave.axes.keys()]) ctx.despawnNpc(id);
-    }
-    this.waves = [];
-    for (const head of this.heads) ctx.despawnNpc(head.id);
-    this.heads = [];
+    this.removeHazards(ctx);
     this.queuedHead = null;
     this.volleyDue = false;
     this.spikes = [];
@@ -1173,6 +1219,7 @@ export class VardorvisEncounter implements Encounter {
         headsInFlight: this.heads.filter((head) => head.landTick > ctx.tick).length,
         exitRockLocId: this.exitRockLocId(ctx.tick),
         strangle: this.strangleSnapshot(ctx.tick),
+        ...(this.cueCutBeforeTick === null ? {} : { cueCutBeforeTick: this.cueCutBeforeTick }),
       },
       visuals: { tendrilWall: standingTendrils(this.wallRaisedTick, this.wallFallTick, ctx.tick) },
     };

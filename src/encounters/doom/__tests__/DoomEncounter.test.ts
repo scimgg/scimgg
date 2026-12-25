@@ -6,6 +6,7 @@ import {
   buildDoomControls,
   DOOM_ATTACKS_KEY,
   DOOM_PHASE_JUMPS,
+  DOOM_START_PHASE_KEY,
   DOOM_STARTING_ACID_KEY,
   type DoomJumpPhase,
 } from '../controls';
@@ -1007,14 +1008,14 @@ describe('the phase chips (policy 38)', () => {
     ],
   ];
 
-  it('are the four phases in fight order, each named, with a hint', () => {
+  it('are the four named phases in fight order', () => {
     expect(buildDoomControls().bossHpPresets?.map(({ label, hp }) => [label, hp])).toEqual([
       ['Opening', SEEN.hitpoints],
       ['Shield', QUARTER_DOWN],
       ['Burrow', QUARTER_DOWN],
       ['Shockwaves', QUARTER_DOWN],
     ]);
-    for (const { phase, hint } of DOOM_PHASE_JUMPS) expect([phase, hint?.length]).not.toContain(undefined);
+    expect(DOOM_PHASE_JUMPS.map(({ phase }) => phase)).toEqual(['opening', 'shield', 'burrow', 'shockwaves']);
   });
 
   it.each(FROM)('start each phase the same from %s, and leave the player and the floor alone', (_label, to) => {
@@ -1155,6 +1156,148 @@ describe('the phase chips (policy 38)', () => {
       expect(run.visuals().rocks.map(String)).not.toContain(String(playerTile));
       expect(playerTile).not.toEqual([31, 37]);
     }
+  });
+});
+
+describe('the starting phase (policy 39)', () => {
+  const HIS_OWN = Math.floor(SEEN.hitpoints * 0.75);
+  const LATER = ['shield', 'burrow', 'shockwaves'] as const;
+  const startAt = (phase: unknown, mechanics: Record<string, unknown> = QUIET, seed = 12) =>
+    startDoomRun({ seed, mechanics: { ...mechanics, [DOOM_START_PHASE_KEY]: phase } as DoomRunOptions['mechanics'] });
+  /** His own clips sent on the tick just run. */
+  const clips = (run: DoomRun) =>
+    run.engine
+      .getLastTickEvents()
+      .filter(isEncounterVisualEvent)
+      .flatMap((event) => event.animations)
+      .filter(({ actorId }) => actorId === BOSS)
+      .map(({ clipId }) => clipId);
+  /** What a tick is, with everything sent on it. */
+  const rowsOf = (run: DoomRun, ticks: number) =>
+    Array.from({ length: ticks }, () => [run.step(), run.engine.getLastTickEvents(), run.visuals()]);
+
+  it("is a setup choice of the chips' phases, listed first, the opening by default", () => {
+    const { mechanicsToggles, defaultMechanicsConfig } = buildDoomControls();
+    expect(DOOM_START_PHASE_KEY).toBe('doomStartPhase');
+    expect(defaultMechanicsConfig[DOOM_START_PHASE_KEY]).toBe('opening');
+    const [first, second] = mechanicsToggles;
+    expect(first).toMatchObject({ key: DOOM_START_PHASE_KEY, label: 'Start at', setup: true });
+    expect(first?.choices).toEqual(DOOM_PHASE_JUMPS.map(({ phase, label }) => ({ value: phase, label })));
+    expect(second?.key).toBe(DOOM_STARTING_ACID_KEY);
+    for (const toggle of [first, second]) expect(toggle?.visibleInPractice?.({} as never)).toBe(false);
+  });
+
+  it('opens at the opening on its default or anything unreadable, tick for tick as a run without the setting', () => {
+    const plain = rowsOf(startDoomRun({ seed: 12, mechanics: SAFE }), 120);
+    for (const phase of ['opening', undefined, 'enrage', 3])
+      expect(rowsOf(startAt(phase, SAFE), 120), String(phase)).toEqual(plain);
+  });
+
+  it('starts each phase on the tick he appears, sending the clip he comes up with once', () => {
+    const starts = {
+      shield: { phase: 'shield', bossForm: 14708, bossHp: 500 },
+      burrow: { phase: 'burrow', bossForm: 14708, bossHp: 500, charge: null },
+      shockwaves: { phase: 'normal', bossForm: 14707, bossHp: HIS_OWN, charge: null },
+    };
+    for (const phase of LATER) {
+      const run = startAt(phase);
+      // The arrival is any run's.
+      expect(run.step(), phase).toMatchObject({ stage: 'arrival', bossTile: null, messages: ['Delve level: 8'] });
+      const t0 = toT0(run);
+      expect(t0, phase).toMatchObject({
+        engineTick: SEEN.appearAfterLanding,
+        bossTile: doomSpawnTile(),
+        ...starts[phase],
+      });
+      expect(clips(run), phase).toEqual([DOOM_CLIPS.emerge]);
+      if (phase === 'shield')
+        expect(t0.charge).toEqual({ kind: 'shield', startTick: t0.engineTick, fireTick: t0.engineTick + 17 });
+      // Then the phase's own: the shield's charge at once, the burrow two ticks on.
+      run.step();
+      expect(clips(run), phase).toEqual(phase === 'shield' ? [DOOM_CLIPS.chargeLoop] : []);
+      run.step();
+      expect(clips(run), phase).toEqual(
+        { shield: [DOOM_CLIPS.chargeLoop], burrow: [DOOM_CLIPS.burrow], shockwaves: [] }[phase],
+      );
+    }
+  });
+
+  it('goes on as the fight does: burrow, volley, turns and the next shield', () => {
+    for (const phase of LATER) {
+      const run = startAt(phase);
+      const t0 = toT0(run).engineTick;
+      let surfaced = t0;
+      if (phase !== 'shockwaves') {
+        const formed = run.stepUntil((row) => row.bossForm === 14709, 40).at(-1)!;
+        const beam = phase === 'shield' ? t0 + 17 : t0;
+        expect(formed.engineTick).toBe(beam + SEEN.burrowAfterShieldBeam + SEEN.burrowedForm);
+        expect(formed.bossHp).toBe(HIS_OWN);
+        surfaced = run.stepUntil((row) => row.phase === 'normal', 120).at(-1)!.engineTick;
+      }
+      const rows = run.stepUntil((row) => row.phase === 'shield', 120);
+      const tickOf = (found: (row: DoomTraceRow) => boolean) => rows.find(found)!.engineTick;
+      expect(tickOf((row) => row.attacks.length > 0)).toBe(surfaced + SEEN.attackAfterSurfacing);
+      expect(tickOf((row) => row.earth > 0)).toBe(surfaced + SEEN.earthAfterSurfacing);
+      expect(tickOf((row) => row.attacks.some(({ name }) => name === 'shockwave'))).toBe(
+        surfaced + SEEN.earthAfterSurfacing + SEEN.shockwaveAfterEarth,
+      );
+    }
+  });
+
+  it('leaves the floor to the Starting acid setup, whichever it is', () => {
+    for (const { phase } of DOOM_PHASE_JUMPS)
+      for (const level of ['none', 'delve8', 'deep'] as const) {
+        const run = startAt(phase, { ...QUIET, [DOOM_STARTING_ACID_KEY]: level });
+        const laid = doomStartingPools(level, 12).map(({ tile }) => String(tile));
+        expect(run.visuals().acid.map(String)).toEqual(laid);
+        toT0(run);
+        expect(run.visuals().acid.map(String), `${phase} on ${level}`).toEqual(laid);
+      }
+  });
+
+  it('with his attacks off sets his health and starts nothing, and he still comes up', () => {
+    for (const { phase, hp } of DOOM_PHASE_JUMPS) {
+      const run = startAt(phase, { ...QUIET, [DOOM_ATTACKS_KEY]: false });
+      const t0 = toT0(run);
+      expect(clips(run), phase).toEqual([DOOM_CLIPS.emerge]);
+      for (const row of [t0, ...Array.from({ length: 20 }, () => run.step())])
+        expect(row, phase).toMatchObject({
+          phase: 'normal',
+          bossForm: 14707,
+          bossHp: hp,
+          charge: null,
+          attacks: [],
+          earth: 0,
+        });
+    }
+  });
+
+  it('follows an edit before the first tick, of the phase, the acid or both, and none after it', () => {
+    const edits = [
+      { [DOOM_START_PHASE_KEY]: 'burrow' },
+      { [DOOM_STARTING_ACID_KEY]: 'deep' },
+      { [DOOM_START_PHASE_KEY]: 'burrow', [DOOM_STARTING_ACID_KEY]: 'deep' },
+    ];
+    for (const edit of edits) {
+      const setup = { ...QUIET, [DOOM_START_PHASE_KEY]: 'shield', [DOOM_STARTING_ACID_KEY]: 'delve8', ...edit };
+      const run = startAt('shield', { ...QUIET, [DOOM_STARTING_ACID_KEY]: 'delve8' });
+      run.engine.setMechanicsConfig(setup);
+      const rows = rowsOf(run, 40);
+      expect(rows).toEqual(rowsOf(startDoomRun({ seed: 12, mechanics: setup }), 40));
+      expect(rows[SEEN.appearAfterLanding - 1]![0]).toMatchObject({ tick: 0, phase: setup[DOOM_START_PHASE_KEY] });
+    }
+    const started = startAt('shield');
+    started.step();
+    started.engine.setMechanicsConfig({ ...QUIET, [DOOM_START_PHASE_KEY]: 'opening' });
+    expect(toT0(started)).toMatchObject({ phase: 'shield' });
+  });
+
+  it('is not changed by a chip picked before he appears', () => {
+    const run = startAt('burrow');
+    run.step();
+    run.engine.applyAction({ type: 'applyBossHpPreset', hp: SEEN.hitpoints, phase: 'opening' });
+    expect(toT0(run)).toMatchObject({ phase: 'burrow' });
+    expect(run.step()).toMatchObject({ phase: 'burrow' });
   });
 });
 

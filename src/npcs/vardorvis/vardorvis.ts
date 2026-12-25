@@ -126,7 +126,7 @@ const definition = createNpcDefinition<VardorvisState, undefined>({
   id: VARDORVIS_ID,
   onDamageResolved: ({ actor, context }) => {
     applyVardorvisScaling(actor);
-    actor.state.firstActionTick ??= context.tick + VARDORVIS_FIRST_SWING_AFTER_HIT_TICKS;
+    wakeVardorvis(actor, context.tick);
   },
   move: ({ actor, context }) => {
     if (actor.state.firstActionTick === null || !canNpcActThisTurn(actor, context.tick)) return [];
@@ -207,6 +207,12 @@ export function isVardorvisUnreachable(
     moveNear: false,
   });
   return route.kind === 'failed';
+}
+
+/** Starts his fight on `tick`, as his first hit does: his first swing comes `VARDORVIS_FIRST_SWING_AFTER_HIT_TICKS` later. Does nothing once he is awake. */
+export function wakeVardorvis(actor: NpcActor, tick: number): void {
+  const state = definition.getState(actor);
+  if (state) state.firstActionTick ??= tick + VARDORVIS_FIRST_SWING_AFTER_HIT_TICKS;
 }
 
 /** Keeps him from swinging before `untilTick`; never shortens a hold already set. */

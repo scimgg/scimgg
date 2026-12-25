@@ -143,9 +143,12 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     // 4: Always Bile respects the bile HP threshold. Version 3 plays back only.
     replayVersion: 4,
   },
-  { kind: 'zulrah', variantKinds: [], slug: 'zulrah', registered: true, replayVersion: 2 },
+  // 3: the recorded settings gained the start phase (`zulrahStartPhase`), which a version 2 recording lacks,
+  // so its rebuilt state could never match. A default start is unchanged. Version 2 plays back only.
+  { kind: 'zulrah', variantKinds: [], slug: 'zulrah', registered: true, replayVersion: 3 },
   { kind: LEVIATHAN_KIND, variantKinds: [], slug: 'awakened-leviathan', registered: true, replayVersion: 3 },
-  { kind: VARDORVIS_KIND, variantKinds: [], slug: 'awakened-vardorvis', registered: true, replayVersion: 2 },
+  // 3: a phase chip rebuilds the fight at its health rather than only setting it. Version 2 plays back only.
+  { kind: VARDORVIS_KIND, variantKinds: [], slug: 'awakened-vardorvis', registered: true, replayVersion: 3 },
   { kind: 'great_olm', variantKinds: [], slug: 'olm', registered: true, replayVersion: 9 },
   {
     kind: BANDOS_KIND,
@@ -165,7 +168,9 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   // recording lacks, so its rebuilt state could never match. The fight is unchanged. Version 1 plays back only.
   // 3: a falling tile hurts the player and pushes them south-west, and the setup gained both path levels.
   { kind: WARDENS_KIND, variantKinds: [], slug: 'wardens', registered: true, replayVersion: 3 },
-  { kind: DOOM_KIND, variantKinds: [], slug: 'doom', registered: true, replayVersion: 1 },
+  // 2: the recorded settings gained the start phase (`doomStartPhase`), which a version 1 recording lacks, so
+  // its rebuilt state could never match. A default start is unchanged. Version 1 plays back only.
+  { kind: DOOM_KIND, variantKinds: [], slug: 'doom', registered: true, replayVersion: 2 },
 ];
 
 const ENTRY_BY_KIND: ReadonlyMap<string, EncounterCatalogEntry> = new Map(

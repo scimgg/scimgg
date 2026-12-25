@@ -10,6 +10,8 @@ export const DOOM_ATTACKS_KEY = 'doomAttacks';
 export const DOOM_LARVAE_KEY = 'doomLarvae';
 /** Mechanics key: the earthen shield's true tiles, a practice aid on by default (simulator policy 25). */
 export const DOOM_SHIELD_TRUE_TILE_KEY = 'doomShieldTrueTile';
+/** Mechanics key: the phase he appears in (simulator policy 39). */
+export const DOOM_START_PHASE_KEY = 'doomStartPhase';
 /** Mechanics key: the acid on the floor as the run opens (simulator policy 23). */
 export const DOOM_STARTING_ACID_KEY = 'doomStartingAcid';
 
@@ -28,23 +30,32 @@ export function doomStartingAcidOf(value: unknown): DoomStartingAcid {
 export type DoomJumpPhase = 'opening' | 'shield' | 'burrow' | 'shockwaves';
 /** The health his first shield can come at, and so what every phase after the opening starts on. */
 const SHIELD_PHASE_HP = Math.floor(DOOM_DELVE_8.hitpoints * DOOM_SHIELD_HP_FRACTION);
-/** Practice's phase chips, in fight order (simulator policy 38). The phases share a health, so each is named. */
-export const DOOM_PHASE_JUMPS: readonly (BossHpPreset & { readonly phase: DoomJumpPhase })[] = [
-  {
-    label: 'Opening',
-    phase: 'opening',
-    hp: DOOM_DELVE_8.hitpoints,
-    hint: 'Full HP in his normal form, his first shield still to come.',
-  },
-  { label: 'Shield', phase: 'shield', hp: SHIELD_PHASE_HP, hint: 'Raises his demonic shield at 75% HP.' },
-  { label: 'Burrow', phase: 'burrow', hp: SHIELD_PHASE_HP, hint: 'Sends him into his burrow at 75% HP.' },
+export type DoomPhaseJump = BossHpPreset & { readonly phase: DoomJumpPhase };
+const OPENING: DoomPhaseJump = {
+  label: 'Opening',
+  phase: 'opening',
+  hp: DOOM_DELVE_8.hitpoints,
+};
+/**
+ * Practice's phase chips (simulator policy 38) and the phases a run can start at (39), in fight order. The phases
+ * share a health, so each is named.
+ */
+export const DOOM_PHASE_JUMPS: readonly DoomPhaseJump[] = [
+  OPENING,
+  { label: 'Shield', phase: 'shield', hp: SHIELD_PHASE_HP },
+  { label: 'Burrow', phase: 'burrow', hp: SHIELD_PHASE_HP },
   {
     label: 'Shockwaves',
     phase: 'shockwaves',
     hp: SHIELD_PHASE_HP,
-    hint: 'Brings him up from his burrow at 75% HP, the volatile earth next.',
+    hint: 'Volatile earth appears before the waves.',
   },
 ];
+
+/** The phase a run starts at, as stored; anything else reads as the opening. */
+export function doomStartPhaseOf(value: unknown): DoomPhaseJump {
+  return DOOM_PHASE_JUMPS.find(({ phase }) => phase === value) ?? OPENING;
+}
 
 export function buildDoomControls(): EncounterControls {
   return {
@@ -53,10 +64,18 @@ export function buildDoomControls(): EncounterControls {
       infiniteHealth: false,
       [DOOM_ATTACKS_KEY]: true,
       [DOOM_LARVAE_KEY]: true,
+      [DOOM_START_PHASE_KEY]: OPENING.phase,
       [DOOM_STARTING_ACID_KEY]: DOOM_STARTING_ACID_DEFAULT,
       [DOOM_SHIELD_TRUE_TILE_KEY]: true,
     },
     mechanicsToggles: [
+      {
+        key: DOOM_START_PHASE_KEY,
+        label: 'Start at',
+        setup: true,
+        choices: DOOM_PHASE_JUMPS.map(({ phase, label }) => ({ value: phase, label })),
+        visibleInPractice: () => false,
+      },
       {
         key: DOOM_STARTING_ACID_KEY,
         label: 'Starting acid',
@@ -66,14 +85,14 @@ export function buildDoomControls(): EncounterControls {
           { value: 'delve8', label: 'Delve 8' },
           { value: 'deep', label: 'Deep delve' },
         ],
-        info: `None: a clean floor. Delve 8: what delves 6 and 7 leave. Deep delve: as much as delve ${DOOM_STARTING_ACID.deepDelve} opens on. The layout is random each run.`,
+        info: `Deep delve uses delve ${DOOM_STARTING_ACID.deepDelve} acid levels. Layouts are random.`,
         // The run's start: nothing to change once the fight is on.
         visibleInPractice: () => false,
       },
       {
         key: DOOM_ATTACKS_KEY,
         label: 'Doom Attacks',
-        info: 'Turn this off and he stands idle, dropping whatever he has under way.',
+        info: 'Turning this off cancels active attacks.',
       },
       // He drops every one of them, on his turns or from his shield, so none comes with his attacks off.
       { key: DOOM_LARVAE_KEY, label: 'Demonic larvae', dependsOn: DOOM_ATTACKS_KEY },
@@ -83,7 +102,7 @@ export function buildDoomControls(): EncounterControls {
         key: DOOM_SHIELD_TRUE_TILE_KEY,
         label: 'Earthen shield tiles',
         group: 'aid',
-        info: 'Outlines the tiles that cover you from the shockwaves. The shield itself is drawn a little off them as it walks.',
+        info: "Shows where you're safe from shockwaves.",
       },
     ],
     debugActions: [],

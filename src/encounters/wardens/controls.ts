@@ -118,7 +118,7 @@ export const WARDENS_CONTROLS: EncounterControls = {
       key: WARDENS_START_KEY,
       label: 'Starting rows',
       setup: true,
-      info: '9 is the enrage and 1 is the last row. On 1 to 8 he starts at 25% health.',
+      info: '9 is the enrage, 1 the last row.',
       // Numbers alone: Practice splits one narrow row between all nine.
       choices: WARDENS_STARTS.map((value, index) => ({ value, label: String(index + 1) })),
       appliesLater: waitsForRestart('start'),
@@ -129,7 +129,7 @@ export const WARDENS_CONTROLS: EncounterControls = {
       setup: true,
       choices: RAID_LEVELS.map((value) => ({ value, label: value })),
       choiceSlider: { fallback: DEFAULT_RAID_LEVEL },
-      info: 'Scales his health and Defence, and the damage you take. Insanity and Dehydration do not change it.',
+      info: 'Scales his health and Defence, and the damage you take.',
       appliesLater: waitsForRestart('raidLevel'),
     },
     {
@@ -137,7 +137,7 @@ export const WARDENS_CONTROLS: EncounterControls = {
       label: 'Zebak path level',
       compactLabel: 'Zebak path',
       setup: true,
-      info: 'Higher levels make his hits stronger, and from level 4 his shot lands sooner. He does not attack more often.',
+      info: 'Stronger hits. From level 4 his shot lands sooner.',
       choices: PATH_LEVELS.map((value) => ({ value, label: value })),
       appliesLater: waitsForRestart('zebakPathLevel'),
     },
@@ -146,7 +146,7 @@ export const WARDENS_CONTROLS: EncounterControls = {
       label: 'Ba-Ba path level',
       compactLabel: 'Ba-Ba path',
       setup: true,
-      info: 'Higher levels make her boulders hit harder. She does not attack more often.',
+      info: 'Boulders hit harder.',
       choices: PATH_LEVELS.map((value) => ({ value, label: value })),
       appliesLater: waitsForRestart('babaPathLevel'),
     },
@@ -155,7 +155,7 @@ export const WARDENS_CONTROLS: EncounterControls = {
       label: 'Insanity',
       section: 'Invocations',
       setup: true,
-      info: "The floor falls faster, both phantoms attack more often and Ba-Ba's boulders land sooner.",
+      info: 'Faster floor, phantom attacks and boulders.',
       appliesLater: waitsForRestart('insanity'),
     },
     {
@@ -163,7 +163,7 @@ export const WARDENS_CONTROLS: EncounterControls = {
       label: 'Dehydration',
       section: 'Invocations',
       setup: true,
-      info: 'You cannot use healing potions.',
+      info: 'No healing potions.',
       appliesLater: waitsForRestart('dehydration'),
     },
     { key: WARDENS_ZEBAK_ATTACKS_KEY, label: 'Zebak Attacks' },
@@ -172,7 +172,7 @@ export const WARDENS_CONTROLS: EncounterControls = {
     {
       key: WARDENS_FALLING_FLOOR_KEY,
       label: 'Falling floor',
-      info: 'Turn off to keep the rows you start with for the whole fight.',
+      info: 'Turn off to keep your starting rows.',
       appliesLater: ({ config, encounterSnapshot: run }) =>
         run?.kind === 'wardens' && resolveWardensSetup(config).fallingFloor === (run.state.floorHeld === true)
           ? 'On restart'

@@ -158,7 +158,7 @@ export const VERZIK_CONTROLS: EncounterControls = {
     {
       key: VERZIK_START_KEY,
       label: 'Start at',
-      info: 'P2 opens with the pillar collapse and continues into P3. Webs opens P3 as she walks in to spin the webs.',
+      info: 'P2 starts with the pillar collapse.',
       choices: [
         { value: 'phase-two-entry', label: 'P2' },
         { value: 'phase-three', label: 'P3' },
@@ -170,12 +170,12 @@ export const VERZIK_CONTROLS: EncounterControls = {
     {
       key: VERZIK_PURPLE_NYLOCAS_KEY,
       label: 'Purple Nylocas',
-      info: 'Turn off to stop her casting it, and the small Nylocas that comes with it.',
+      info: 'Also disables the small Nylocas when off.',
     },
     {
       key: VERZIK_P3_SPECIALS_KEY,
       label: 'P3 Specials',
-      info: 'Turn off and she makes basic attacks instead. The enrage tornado stays, and Webs starts still open with webs.',
+      info: 'The tornado and Webs start are unaffected.',
     },
   ],
   debugActions: [],

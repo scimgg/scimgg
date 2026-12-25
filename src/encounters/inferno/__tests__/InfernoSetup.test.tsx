@@ -1077,9 +1077,7 @@ describe('Inferno setup copy stays in the pixel fonts', () => {
     expect(screen.getByText('Unplaced monsters spawn at random.')).toBeVisible();
     expectCoveredText();
     fireEvent.click(screen.getByRole('button', { name: 'About Start wave' }));
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'The wave this layout is for. Changing it saves the start wave. Start wave applies your setup; unplaced monsters spawn at random.',
-    );
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Changing this saves your start wave.');
     expectCoveredText();
   });
   it('covers the edited-setup copy hint and gear consequence', async () => {

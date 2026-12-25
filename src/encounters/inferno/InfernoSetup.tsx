@@ -28,10 +28,9 @@ export const INFERNO_SETUP_KEYS: readonly string[] = [
 
 /** A wave starts where the run does, so the two surfaces owe the player different sentences. */
 const START_WAVE_INFO = {
-  rail: 'The wave the run starts on. Clearing a wave carries straight into the next one, through TzKal-Zuk on wave 69.',
-  practice:
-    'The saved start wave. Typing or stepping saves it; Go or Enter starts a fresh run with this setup. Wave shortcuts save and start immediately.',
-  tool: 'The wave this layout is for. Changing it saves the start wave. Start wave applies your setup; unplaced monsters spawn at random.',
+  rail: 'Zuk is on wave 69.',
+  practice: 'Press Go or Enter to start. Shortcuts start immediately.',
+  tool: 'Changing this saves your start wave.',
 } as const;
 
 export interface InfernoSetupProps {
@@ -160,7 +159,7 @@ export const InfernoSetup: React.FC<InfernoSetupProps> = ({
               className="osrs-btn osrs-btn--default inferno-setup__go"
               // The name is the action, as the face reads it; the hint only says what it will do.
               aria-label={goLabel}
-              hint={`Restart from saved wave ${startWave} with this setup. This starts a fresh run.`}
+              hint={`Restart at wave ${startWave}.`}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => goToWave(startWave)}
             >

@@ -1,21 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../../core/constants';
-import { SimulationEngine } from '../../../core/SimulationEngine';
-import { FIRST_AXE_WAVE_AFTER_SWING_TICKS } from '../../../npcs/vardorvis/axe';
+import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
+import { isArenaFootprintWalkable } from '../../../core/npcMovementCollision';
+import { ReplayRecorder } from '../../../core/ReplayRecorder';
+import { type EngineAction, SimulationEngine } from '../../../core/SimulationEngine';
+import { AXE_WAVE_INTERVAL_TICKS, FIRST_AXE_WAVE_AFTER_SWING_TICKS } from '../../../npcs/vardorvis/axe';
 import { HEAD_PAIR_HP, HEAD_START_HP } from '../../../npcs/vardorvis/head';
 import {
+  createVardorvis,
   getVardorvisState,
   scaledVardorvisLevels,
   VARDORVIS_AWAKENED_MAX_HP,
   VARDORVIS_FIRST_SWING_AFTER_HIT_TICKS,
   VARDORVIS_ID,
 } from '../../../npcs/vardorvis/vardorvis';
-import { PrayerType } from '../../../types/simulation';
-import { VARDORVIS_START_PHASE_KEY } from '../../../types/vardorvis';
+import { diffResumableState } from '../../../replay/resumableState';
+import { type Coordinate, PrayerType } from '../../../types/simulation';
+import { VARDORVIS_START_PHASE_KEY, VARDORVIS_STRANGLE_KEY } from '../../../types/vardorvis';
+import { createSimulationEngineFromRunConfig, reconstructReplayPrefix } from '../../simulationEngineFactory';
 import { BESIDE_BOSS_TILE } from '../arena';
 import { VARDORVIS_NPC_IDS } from '../constants';
 import { VARDORVIS_CONTROLS, VARDORVIS_START_PHASES, vardorvisStartHp } from '../controls';
+import type { VardorvisState } from '../snapshot';
 import { ENRAGE_BELOW_HP } from '../specials';
+import { DASH_CLIP } from '../spikes';
+import { STRANGLE_DAMAGE_SOURCE, STRANGLE_INTERFACE_ID } from '../strangle';
+import { EXIT_ROCK, TENDRIL_WALL, TENDRIL_WALL_FALL_AFTER_KILL_TICKS } from '../tendrilWall';
 import { VardorvisEncounter } from '../VardorvisEncounter';
 
 let arena = getArenaConfig();
@@ -265,5 +275,383 @@ describe('Awakened Vardorvis start phases', () => {
     expect(npc.vitals.hp).toBe(279);
     const { strength, defence } = scaledVardorvisLevels(279);
     expect(npc.formulaStats?.levels).toMatchObject({ strength, defence });
+  });
+});
+
+const HP = Object.fromEntries(VARDORVIS_START_PHASES.map(({ value, hp }) => [value, hp])) as Record<Phase, number>;
+const FAR_TILE: Coordinate = [BESIDE_BOSS_TILE[0] - 4, BESIDE_BOSS_TILE[1] - 3];
+
+/** The encounter's fields a phase jump keeps; every other one must read as in a new run. */
+const RUN_FIELDS: ReadonlySet<string> = new Set([
+  'arena',
+  'arenaBase',
+  'axeRandom',
+  'cueCutBeforeTick',
+  'encounterSeed',
+  'headRandom',
+  'outcome',
+  'random',
+  'rockRestoreTick',
+  'spikeRandom',
+  'startHp',
+  'strangleRandom',
+  'switchedOn',
+  'wallBlocking',
+  'wallFallTick',
+  'wallRaisedTick',
+]);
+
+const sequenceOf = (encounter: VardorvisEncounter) =>
+  Object.fromEntries(Object.entries(encounter).filter(([field]) => !RUN_FIELDS.has(field)));
+const runFieldsOf = (encounter: VardorvisEncounter) =>
+  Object.fromEntries(
+    Object.entries(encounter).filter(([field]) => RUN_FIELDS.has(field) && field !== 'cueCutBeforeTick'),
+  );
+
+function stateOf(engine: SimulationEngine): VardorvisState {
+  const snapshot = engine.getEncounterSnapshot();
+  if (snapshot.kind !== 'vardorvis') throw new TypeError('not a Vardorvis snapshot');
+  return snapshot.state;
+}
+
+function wallTiles(engine: SimulationEngine): number {
+  const snapshot = engine.getEncounterSnapshot();
+  return snapshot.kind === 'vardorvis' ? snapshot.visuals.tendrilWall.length : 0;
+}
+
+const playerTile = (engine: SimulationEngine) => [...(world(engine).getPlayer()?.position ?? [])];
+
+/** The clips he was cued on the last tick. */
+const clipsOf = (engine: SimulationEngine) =>
+  engine
+    .getLastTickEvents()
+    .filter(isEncounterVisualEvent)
+    .flatMap((event) => event.animations)
+    .filter(({ actorId }) => actorId === VARDORVIS_ID)
+    .map(({ clipId }) => clipId);
+
+const damageAfter = (engine: SimulationEngine, tick: number) =>
+  engine.getDamageHistory().filter((hit) => hit.targetId === 'player' && hit.tick > tick);
+
+/** A woken run with his health pinned at `hp`, stepped until `when`, over seeds until one gets there. */
+function runUntil(hp: number, when: (engine: SimulationEngine, encounter: VardorvisEncounter) => boolean) {
+  for (let seed = 1; seed <= 20; seed++) {
+    const engine = createRun('full', seed);
+    const encounter = engine['encounter'] as VardorvisEncounter;
+    wake(engine);
+    while (engine.currentTick < 300) {
+      engine.setBossHp(hp);
+      engine.advanceTick(BESIDE_BOSS_TILE);
+      if (when(engine, encounter)) return { engine, encounter };
+    }
+  }
+  throw new Error('never happened');
+}
+
+const holds = (engine: SimulationEngine, npcTypeId: number) =>
+  world(engine)
+    .getNpcs()
+    .some((npc) => npc.npcTypeId === npcTypeId);
+
+const SITUATIONS: [string, number, (engine: SimulationEngine, encounter: VardorvisEncounter) => boolean][] = [
+  ['a Strangle is due', 1000, (_engine, encounter) => encounter['strangleDue']],
+  ['he has just entangled', 1000, (_engine, encounter) => encounter['strangle'] !== null],
+  ['a Strangle is open', 1000, (engine) => stateOf(engine).strangle !== null],
+  ['tendrils are up', 1000, (engine) => holds(engine, VARDORVIS_NPC_IDS.tendril)],
+  ['axes are in flight', 1000, (engine) => holds(engine, VARDORVIS_NPC_IDS.travellingAxe)],
+  ['the player bleeds', 1000, (engine) => stateOf(engine).bleedHitsLeft > 0],
+  ['heads are in flight', 650, (engine) => stateOf(engine).headsInFlight > 0],
+  ['a dash attack is under way', 650, (_engine, encounter) => encounter['dartsLeft'] > 0],
+  ['cracks have still to land', 1000, (_engine, encounter) => encounter['spikes'].length > 0],
+];
+
+describe('Vardorvis phase jumps', () => {
+  it.each(
+    SITUATIONS.flatMap(([when, hp, reached]) =>
+      VARDORVIS_START_PHASES.map(({ value }) => [when, value, hp, reached] as const),
+    ),
+  )('while %s, %s starts the combat sequence over where he stands and keeps the run', (_when, phase, hp, reached) => {
+    const { engine, encounter } = runUntil(hp, reached);
+    const before = boss(engine);
+    const { facing } = before;
+    const position = [...before.position];
+    const kept = runFieldsOf(encounter);
+    const wall = wallTiles(engine);
+    expect(wall).toBeGreaterThan(0);
+    const tile = playerTile(engine);
+    const vitals = { ...world(engine).getPlayer()?.vitals };
+    const tick = engine.currentTick;
+    expect(sequenceOf(encounter)).not.toEqual(sequenceOf(new VardorvisEncounter(1)));
+
+    engine.applyAction({ type: 'applyBossHpPreset', hp: HP[phase] });
+
+    expect(sequenceOf(encounter)).toEqual(sequenceOf(new VardorvisEncounter(1)));
+    // The same functions, so the live streams run on.
+    expect(runFieldsOf(encounter)).toEqual(kept);
+    for (const [field, value] of Object.entries(runFieldsOf(encounter))) expect(value, field).toBe(kept[field]);
+    const npc = boss(engine);
+    expect(world(engine).getNpcs()).toEqual([npc]);
+    const fresh = createVardorvis(BESIDE_BOSS_TILE, 'player', HP[phase]);
+    expect(npc).toMatchObject({ position, facing, vitals: fresh.vitals, formulaStats: fresh.formulaStats });
+    expect(npc.combat).toEqual(fresh.combat);
+    expect(getVardorvisState(npc)).toEqual({
+      ...getVardorvisState(fresh),
+      firstActionTick: tick + VARDORVIS_FIRST_SWING_AFTER_HIT_TICKS,
+    });
+    expect(playerTile(engine)).toEqual(tile);
+    expect(world(engine).getPlayer()?.vitals).toEqual(vitals);
+    expect(stateOf(engine)).toMatchObject({ strangle: null, bleedHitsLeft: 0, headsInFlight: 0, phase: 'fighting' });
+    expect(wallTiles(engine)).toBe(wall);
+
+    // The opening of a start in that phase: his swing now, and the first wave 8 ticks after it (which a Strangle could take).
+    engine.setMechanicsConfig({ infiniteHealth: true, [VARDORVIS_STRANGLE_KEY]: false });
+    const swing = tick + VARDORVIS_FIRST_SWING_AFTER_HIT_TICKS;
+    engine.advanceTick(BESIDE_BOSS_TILE);
+    expect(clipsOf(engine)).toEqual(['attack']);
+    const { tendrils, heads } = watchSpawns(engine, swing + FIRST_AXE_WAVE_AFTER_SWING_TICKS);
+    expect([...tendrils.keys()]).toEqual([swing + FIRST_AXE_WAVE_AFTER_SWING_TICKS]);
+    // Nothing of the replaced fight lands: on a full start only his melee can before that wave.
+    if (phase !== 'full') return;
+    expect(heads.size).toBe(0);
+    const others = damageAfter(engine, tick).filter(
+      (hit) => hit.tick < swing + FIRST_AXE_WAVE_AFTER_SWING_TICKS && hit.sourceNpcTypeId !== VARDORVIS_NPC_IDS.boss,
+    );
+    expect(others).toEqual([]);
+  });
+
+  it('closes an open Strangle at once and frees the player on the next tick', () => {
+    const { engine } = runUntil(1000, (run) => stateOf(run).strangle !== null);
+    const held = playerTile(engine);
+    const tick = engine.currentTick;
+    const press = { kind: 'interfaceClick', interfaceId: STRANGLE_INTERFACE_ID, component: 0 } as const;
+    engine.advanceTick(FAR_TILE);
+    expect(playerTile(engine)).toEqual(held);
+    expect(engine.acceptsEncounterInput(press)).toBe(true);
+    engine.applyBossHpPreset(HP.full);
+    expect(stateOf(engine).strangle).toBeNull();
+    expect(engine.acceptsEncounterInput(press)).toBe(false);
+    engine.advanceTick(FAR_TILE);
+    expect(playerTile(engine)).not.toEqual(held);
+    while (engine.currentTick < tick + 8) engine.advanceTick(FAR_TILE);
+    expect(damageAfter(engine, tick).filter((hit) => hit.source === STRANGLE_DAMAGE_SOURCE)).toEqual([]);
+  });
+
+  it('leaves his enrage for a full fight: no heads, and two darts a dash', () => {
+    const { engine, encounter } = runUntil(HP.enrage, (_run, fight) => fight['enraged']);
+    engine.applyBossHpPreset(HP.full);
+    const end = engine.currentTick + 45;
+    let darts = 0;
+    const dashes: number[] = [];
+    while (engine.currentTick < end) {
+      engine.setBossHp(HP.full);
+      engine.advanceTick(BESIDE_BOSS_TILE);
+      expect(encounter['enraged']).toBe(false);
+      expect(encounter['heads']).toEqual([]);
+      if (clipsOf(engine).includes(DASH_CLIP)) darts++;
+      else if (darts > 0) {
+        dashes.push(darts);
+        darts = 0;
+      }
+    }
+    expect(dashes.length).toBeGreaterThan(0);
+    for (const count of dashes) expect(count).toBeLessThanOrEqual(2);
+  });
+
+  it('opens the enrage as an enrage start does: a pair on an ordinary first swing, enraged from the next', () => {
+    const { engine, encounter } = runUntil(HP.full, (run) => run.currentTick === 40);
+    engine.applyBossHpPreset(HP.enrage);
+    const swing = engine.currentTick + 1;
+    expect(encounter['enraged']).toBe(false);
+    const { heads } = watchSpawns(engine, swing + 1, HP.enrage);
+    expect([...heads]).toEqual([
+      [swing, 1],
+      [swing + 1, 1],
+    ]);
+    // Set by that first attack, for the ones after it.
+    expect(encounter['enraged']).toBe(true);
+  });
+
+  it.each(
+    VARDORVIS_START_PHASES.map(({ value }) => value),
+  )('before the first hit, %s sets his phase and he keeps waiting', (phase) => {
+    const engine = createRun('full');
+    while (engine.currentTick < 5) engine.advanceTick(BESIDE_BOSS_TILE);
+    engine.applyBossHpPreset(HP[phase]);
+    while (engine.currentTick < 45) engine.advanceTick(BESIDE_BOSS_TILE);
+    expect(getVardorvisState(boss(engine))?.firstActionTick).toBeNull();
+    expect(boss(engine).vitals.hp).toBe(HP[phase]);
+    expect([stateOf(engine).phase, wallTiles(engine), stateOf(engine).exitRockLocId]).toEqual([
+      'waiting',
+      0,
+      EXIT_ROCK.idle,
+    ]);
+    const { swing, hitTick } = wake(engine);
+    expect(swing).toBe(hitTick + VARDORVIS_FIRST_SWING_AFTER_HIT_TICKS);
+    const { tendrils } = watchSpawns(engine, swing + FIRST_AXE_WAVE_AFTER_SWING_TICKS);
+    expect([...tendrils.keys()]).toEqual([swing + FIRST_AXE_WAVE_AFTER_SWING_TICKS]);
+  });
+
+  it('lands on the same mechanical state and opening each time a chip is picked', () => {
+    const { engine, encounter } = runUntil(1000, (run) => holds(run, VARDORVIS_NPC_IDS.travellingAxe));
+    engine.setMechanicsConfig({ infiniteHealth: true, [VARDORVIS_STRANGLE_KEY]: false });
+    const openings = Array.from({ length: 3 }, () => {
+      engine.applyBossHpPreset(HP.heads);
+      const picked = engine.currentTick;
+      const { state, combat, vitals } = boss(engine);
+      const landed = {
+        state: { ...(state as object), firstActionTick: null },
+        combat: { ...combat },
+        vitals: { ...vitals },
+      };
+      const sequence = structuredClone(sequenceOf(encounter));
+      const cues: [number, string[]][] = [];
+      const waves: number[] = [];
+      while (engine.currentTick < picked + 1 + FIRST_AXE_WAVE_AFTER_SWING_TICKS + AXE_WAVE_INTERVAL_TICKS) {
+        engine.advanceTick(BESIDE_BOSS_TILE);
+        const at = engine.currentTick - picked;
+        const clips = clipsOf(engine);
+        if (clips.length > 0) cues.push([at, clips]);
+        if (
+          world(engine)
+            .getNpcs()
+            .some((npc) => npc.npcTypeId === VARDORVIS_NPC_IDS.tendril && npc.spawnTick === engine.currentTick)
+        )
+          waves.push(at);
+      }
+      return { landed, sequence, firstCue: cues[0], waves };
+    });
+    expect(openings[1]).toEqual(openings[0]);
+    expect(openings[2]).toEqual(openings[0]);
+    expect(openings[0]).toMatchObject({ firstCue: [1, ['attack']], waves: [9, 17] });
+  });
+
+  it('drops a hit still in flight to him, and the attack behind it', () => {
+    const engine = createRun('full');
+    wake(engine);
+    engine.setEquipment({ weapon: 22323 }); // Sanguinesti staff
+    engine.setAttackTarget(VARDORVIS_ID);
+    while (!world(engine).pendingHits.some((hit) => hit.targetId === VARDORVIS_ID)) {
+      if (engine.currentTick > 60) throw new Error('nothing in flight');
+      engine.advanceTick(BESIDE_BOSS_TILE);
+    }
+    engine.applyBossHpPreset(HP.pairs);
+    const picked = engine.currentTick;
+    while (engine.currentTick < picked + 12) engine.advanceTick(BESIDE_BOSS_TILE);
+    const taken = engine.getDamageHistory().filter((hit) => hit.targetId === VARDORVIS_ID && hit.tick > picked);
+    expect(taken).toEqual([]);
+    expect(boss(engine).vitals.hp).toBeGreaterThanOrEqual(HP.pairs);
+  });
+
+  it('brings back a boss the slider just killed, with the wall still up and the exit still shut', () => {
+    const { engine } = runUntil(1000, (run) => holds(run, VARDORVIS_NPC_IDS.travellingAxe));
+    engine.applyAction({ type: 'setBossHp', hp: 0 });
+    expect(boss(engine).alive).toBe(false);
+    engine.applyAction({ type: 'applyBossHpPreset', hp: HP.pairs });
+    const picked = engine.currentTick;
+    expect(boss(engine)).toMatchObject({ alive: true, vitals: { hp: HP.pairs } });
+    while (engine.currentTick < picked + TENDRIL_WALL_FALL_AFTER_KILL_TICKS + 3) {
+      engine.advanceTick(BESIDE_BOSS_TILE);
+      expect(engine.getState().encounterOutcome.phase).toBe('active');
+      expect(wallTiles(engine)).toBe(TENDRIL_WALL.length);
+      expect(stateOf(engine).exitRockLocId).toBe(EXIT_ROCK.fighting);
+    }
+    expect(isArenaFootprintWalkable(TENDRIL_WALL[0].tile, 1)).toBe(false);
+  });
+
+  it('does nothing once his defeat is adjudicated: the wall still falls and the fight is won', () => {
+    const { engine, encounter } = runUntil(1000, (run) => run.currentTick === 40);
+    engine.setBossHp(0);
+    engine.advanceTick(BESIDE_BOSS_TILE);
+    const before = sequenceOf(encounter);
+    engine.applyBossHpPreset(HP.full);
+    expect(sequenceOf(encounter)).toEqual(before);
+    expect(boss(engine).alive).toBe(false);
+    expect(stateOf(engine).cueCutBeforeTick).toBeUndefined();
+    for (let guard = 0; guard < 10 && engine.canAdvance(); guard++) engine.advanceTick(BESIDE_BOSS_TILE);
+    expect(wallTiles(engine)).toBe(0);
+    expect(engine.getState().encounterOutcome.phase).toBe('victory');
+  });
+
+  it('keeps the configured start health for the next restart', () => {
+    const engine = createRun('heads');
+    wake(engine);
+    engine.applyBossHpPreset(HP.enrage);
+    expect(stateOf(engine).cueCutBeforeTick).toBe(engine.currentTick + 1);
+    engine.reset();
+    expect(boss(engine).vitals.hp).toBe(HP.heads);
+    expect(stateOf(engine).cueCutBeforeTick).toBeUndefined();
+  });
+
+  it.each([
+    ['the chip then the setup', ['chip', 'setup']],
+    ['the setup then the chip', ['setup', 'chip']],
+  ] as const)('before the first tick, the chip opens the run and the setup its restart: %s', (_order, inputs) => {
+    const engine = createRun('full', 3);
+    const config = engine.getRunConfig();
+    const recorder = new ReplayRecorder();
+    recorder.startRun(config);
+    recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), []);
+    for (const input of inputs) {
+      if (input === 'setup') {
+        engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [VARDORVIS_START_PHASE_KEY]: 'heads' });
+        continue;
+      }
+      const chip: EngineAction = { type: 'applyBossHpPreset', hp: HP.enrage };
+      recorder.recordAction(chip);
+      engine.applyAction(chip);
+    }
+    expect(boss(engine).vitals.hp).toBe(HP.enrage);
+    for (let tick = 1; tick <= 5; tick++) {
+      engine.advanceTick(BESIDE_BOSS_TILE);
+      recorder.recordFrame(tick, BESIDE_BOSS_TILE, engine.getState(), engine.getLastTickEvents());
+      const rebuilt = reconstructReplayPrefix(config, recorder.exportData().frames, tick, null);
+      if (!rebuilt) throw new TypeError('Missing Vardorvis reconstruction');
+      expect(boss(rebuilt).vitals.hp).toBe(HP.enrage);
+      expect(diffResumableState(engine.getState(), rebuilt.getState()), `tick ${tick}`).toEqual([]);
+    }
+    engine.reset();
+    expect(boss(engine).vitals.hp).toBe(HP.heads);
+    // The chip went with its run: a setup edit opens the new one again.
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [VARDORVIS_START_PHASE_KEY]: 'pairs' });
+    expect(boss(engine).vitals.hp).toBe(HP.pairs);
+  });
+
+  it('rebuilds the same fight from the recorded chips', () => {
+    const engine = createRun('full', 3);
+    const config = engine.getRunConfig();
+    const recorder = new ReplayRecorder();
+    recorder.startRun(config);
+    recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), []);
+    const preset = (phase: Phase): EngineAction => ({ type: 'applyBossHpPreset', hp: HP[phase] });
+    const attack: EngineAction = { type: 'attackTarget', targetId: VARDORVIS_ID };
+    const actions = new Map<number, EngineAction[]>([
+      [1, [preset('heads')]],
+      [3, [attack]],
+      [25, [preset('enrage')]],
+      [26, [attack]],
+      [47, [{ type: 'setBossHp', hp: 0 }, preset('pairs')]],
+      [48, [preset('pairs')]],
+      [90, [preset('full'), attack]],
+    ]);
+    for (let tick = 1; tick <= 120; tick++) {
+      for (const action of actions.get(tick) ?? []) {
+        recorder.recordAction(action);
+        engine.applyAction(action);
+      }
+      engine.advanceTick(BESIDE_BOSS_TILE);
+      recorder.recordFrame(tick, BESIDE_BOSS_TILE, engine.getState(), engine.getLastTickEvents());
+    }
+    const rebuilt = createSimulationEngineFromRunConfig(config, null);
+    if (!rebuilt) throw new TypeError('Missing Vardorvis reconstruction');
+    for (const frame of recorder.exportData().frames.slice(1)) {
+      const recorded = recorder.getFrame(frame.tick);
+      if (!recorded) throw new TypeError('Missing recorded frame');
+      for (const action of frame.actions) rebuilt.applyAction(action);
+      rebuilt.advanceTick(frame.input);
+      expect(diffResumableState(recorded.state, rebuilt.getState()), `tick ${frame.tick}`).toEqual([]);
+      expect(rebuilt.getLastTickEvents().map(({ eventId: _id, ...event }) => event)).toEqual(
+        frame.events.map(({ eventId: _id, ...event }) => event),
+      );
+    }
   });
 });

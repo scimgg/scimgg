@@ -20,7 +20,7 @@ import {
   reconstructReplayPrefix,
 } from '../../simulationEngineFactory';
 import { DOOM_BOSS_ID } from '../constants';
-import { DOOM_PHASE_JUMPS, type DoomJumpPhase } from '../controls';
+import { DOOM_PHASE_JUMPS, DOOM_START_PHASE_KEY, type DoomJumpPhase } from '../controls';
 import type { DoomPublicState, DoomVisuals } from '../snapshot';
 import { doomStartingPools } from '../startingAcid';
 import { createDoomFixtureObjTypeLoader } from '../trace';
@@ -117,6 +117,34 @@ describe('Restart fight', () => {
   });
 });
 
+describe('Restart fight from a later start (policy 39)', () => {
+  const toAppearance = (engine: SimulationEngine) => {
+    while (doom(engine).stage === 'arrival') engine.advanceTick(engine.getState().playerPosition);
+    return doom(engine);
+  };
+
+  it('opens at the phase of the setup, never the last chip', () => {
+    for (const [start, chip] of [
+      ['burrow', 'shield'],
+      ['opening', 'shield'],
+    ] as const) {
+      const engine = newRun(0x5eed, 21);
+      engine.setMechanicsConfig({ infiniteHealth: true, [DOOM_START_PHASE_KEY]: start });
+      const phase = start === 'opening' ? 'normal' : start;
+      expect(toAppearance(engine)).toMatchObject({ phase, bossSpawnTick: engine.currentTick });
+      const { hp } = DOOM_PHASE_JUMPS.find((entry) => entry.phase === chip)!;
+      engine.applyAction({ type: 'applyBossHpPreset', hp, phase: chip });
+      engine.advanceTick(engine.getState().playerPosition);
+      expect(doom(engine).phase).toBe(chip);
+      // A chip still waiting for its tick goes with the attempt too.
+      engine.applyAction({ type: 'applyBossHpPreset', hp, phase: chip });
+      engine.reset();
+      expect(doom(engine)).toMatchObject({ stage: 'arrival', phase: 'normal', charge: null });
+      expect(toAppearance(engine)).toMatchObject({ phase, bossSpawnTick: engine.currentTick });
+    }
+  });
+});
+
 describe('leaving the encounter and coming back', () => {
   it('opens a clean run, whatever the last run left behind', () => {
     const pristine = newRun(0x5eed, 11).getState();
@@ -168,6 +196,29 @@ describe('a recorded run', () => {
       for (const action of frame.actions) rebuilt.applyAction(action);
       rebuilt.advanceTick(frame.input);
       expect(diffResumableState(recorder.getFrame(index)!.state, rebuilt.getState()), `tick ${index}`).toEqual([]);
+    }
+  });
+
+  it("opens at its own starting phase, whatever the viewer's setup says, and replays tick for tick", () => {
+    for (const start of ['shield', 'burrow', 'shockwaves'] as const) {
+      const engine = newRun(0x5eed, 21);
+      engine.setMechanicsConfig({ infiniteHealth: true, [DOOM_START_PHASE_KEY]: start });
+      const recorder = new ReplayRecorder();
+      recorder.startRun(engine.getRunConfig());
+      recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), []);
+      for (let tick = 1; tick <= 80; tick++) {
+        const input = engine.getState().playerPosition;
+        engine.advanceTick(input);
+        recorder.recordFrame(engine.currentTick, input, engine.getState(), engine.getLastTickEvents());
+      }
+      const frames = recorder.getReconstructionFrames();
+      const rebuilt = reconstructReplayPrefix(recorder.getRunConfig()!, frames, 0, loader)!;
+      rebuilt.setMechanicsConfig({ infiniteHealth: true, [DOOM_START_PHASE_KEY]: 'opening' });
+      for (let index = 1; index < frames.length; index++) {
+        rebuilt.advanceTick(frames[index]!.input);
+        const differences = diffResumableState(recorder.getFrame(index)!.state, rebuilt.getState());
+        expect(differences, `${start}, tick ${index}`).toEqual([]);
+      }
     }
   });
 

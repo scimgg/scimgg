@@ -469,6 +469,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=36,zulrah=2': '041f4e62',
     'engine=37,zulrah=2': '041f4e62',
     'engine=38,zulrah=2': '041f4e62',
+    // Version 3: the start phase joined the recorded settings. This run starts at the opening: the same run.
+    'engine=38,zulrah=3': '041f4e62',
   },
   'zulrah/rotation1-suffering-and-venom': {
     'engine=17,zulrah=1': '2906dc52',
@@ -494,6 +496,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=36,zulrah=2': 'aac72882',
     'engine=37,zulrah=2': 'aac72882',
     'engine=38,zulrah=2': 'aac72882',
+    // Version 3: the start phase joined the recorded settings. This run starts at the opening: the same run.
+    'engine=38,zulrah=3': 'aac72882',
   },
   'vardorvis/heads-start': {
     'engine=20,vardorvis=1': '94e557d6',
@@ -517,6 +521,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=36,vardorvis=2': '94e557d6',
     'engine=37,vardorvis=2': '94e557d6',
     'engine=38,vardorvis=2': '94e557d6',
+    // Version 3: a phase chip rebuilds the fight. This run picks none: the same run.
+    'engine=38,vardorvis=3': '94e557d6',
   },
   'vardorvis/enrage-start': {
     'engine=20,vardorvis=1': '9928de71',
@@ -540,6 +546,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=36,vardorvis=2': '9928de71',
     'engine=37,vardorvis=2': '9928de71',
     'engine=38,vardorvis=2': '9928de71',
+    // Version 3: a phase chip rebuilds the fight. This run picks none: the same run.
+    'engine=38,vardorvis=3': '9928de71',
   },
   'great_olm/barrier-entry': {
     // Version 9: P1 starts outside the Mystical Barrier at [32, 31], Quick-passes through with
@@ -864,5 +872,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=36,doom=1': 'f5f45faa',
     'engine=37,doom=1': 'f5f45faa',
     'engine=38,doom=1': 'f5f45faa',
+    // Version 2: the start phase joined the recorded settings. This run starts at the opening: the same run.
+    'engine=38,doom=2': 'f5f45faa',
   },
 };

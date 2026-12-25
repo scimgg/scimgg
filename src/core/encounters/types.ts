@@ -1186,10 +1186,6 @@ export interface Encounter {
    * the floor beforehand. Omit it and a preset behaves like any other HP set. `phase` is the
    * preset's {@link BossHpPreset.phase}, when it has one.
    */
-  enterBossHpPhase?(
-    hp: number,
-    ctx: Pick<EncounterContext, 'tick' | 'world' | 'spawnNpc' | 'despawnNpc'>,
-    phase?: string,
-  ): void;
+  enterBossHpPhase?(hp: number, ctx: Omit<EncounterCommandContext, 'playerPos'>, phase?: string): void;
   getEngineRules?(): EncounterEngineRules | undefined;
 }

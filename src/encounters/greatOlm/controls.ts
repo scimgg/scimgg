@@ -23,10 +23,10 @@ const OLM_ELEMENT_LABELS: Readonly<Record<OlmElement, string>> = { acid: 'Acid',
 
 /** Olm's phases, as the `Start at` setup choice and the phase chips name them. */
 const OLM_PHASE_CHOICES = [
-  { value: '1', label: 'P1', hint: 'Restarts Phase 1 on this wall with both claws up.' },
-  { value: '2', label: 'P2', hint: 'Restarts Phase 2 on this wall with both claws up.' },
-  { value: '3', label: 'P3', hint: 'Restarts Phase 3 on this wall with both claws up.' },
-  { value: 'head', label: 'Head', hint: 'Restarts the Head Phase on this wall with the head at full HP.' },
+  { value: '1', label: 'P1', hint: 'Both claws restored.' },
+  { value: '2', label: 'P2', hint: 'Both claws restored.' },
+  { value: '3', label: 'P3', hint: 'Both claws restored.' },
+  { value: 'head', label: 'Head' },
 ] as const;
 
 export function buildGreatOlmControls(): EncounterControls {
@@ -35,12 +35,11 @@ export function buildGreatOlmControls(): EncounterControls {
     // The head is full in every phase before the Head Phase (it heals every hit), so the chips name
     // their phase rather than relying on HP.
     bossHpPresets: [
-      ...OLM_PHASE_CHOICES.map(({ value, label, hint }) => ({ label, hp: headHp, phase: value, hint })),
+      ...OLM_PHASE_CHOICES.map(({ value, ...choice }) => ({ ...choice, hp: headHp, phase: value })),
       {
         label: 'Head 50%',
         hp: Math.floor(headHp * 0.5),
         phase: 'head',
-        hint: 'Restarts the Head Phase on this wall with the head at half HP.',
       },
     ],
     defaultMechanicsConfig: {
@@ -84,20 +83,19 @@ export function buildGreatOlmControls(): EncounterControls {
         key: 'olmSpecials',
         label: 'Special Attacks',
         dependsOn: 'olmAttacks',
-        info: 'Turn this off to limit Olm to standard attacks and Prayer Spheres.',
+        info: 'Prayer Spheres still occur when off.',
       },
       {
         key: 'olmMageHandDead',
         label: 'Start 4:1 (Mage Dead)',
         group: 'aid',
         setup: true,
-        info: 'Starts with the Right Claw defeated so you can drill 4:1 Melee immediately.',
       },
       {
         key: 'olmShowFov',
         label: 'Head FOV Overlay',
         group: 'aid',
-        info: 'Highlights the tiles currently inside Great Olm’s head vision cone.',
+        info: 'Shows which tiles Olm can see.',
       },
     ],
     debugActions: GREAT_OLM_DEBUG_ACTIONS,

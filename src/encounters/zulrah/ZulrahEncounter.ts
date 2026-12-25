@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { type NpcActor, submergeNpc } from '../../core/actors/NpcActor';
+import { clearBurnStacks, clearNpcPoison, type NpcActor, submergeNpc } from '../../core/actors/NpcActor';
 import type { ArenaConfig } from '../../core/arena/ArenaConfig';
 import { ACTIVE_ENCOUNTER_OUTCOME, type EncounterOutcome } from '../../core/encounters/outcome';
 import type { EncounterSnapshotContext, ZulrahSnapshot } from '../../core/encounters/snapshot';
 import type {
   Encounter,
+  EncounterCommandContext,
   EncounterCompletionOwnership,
   EncounterContext,
   EncounterEngineRules,
@@ -16,15 +17,20 @@ import { emitEncounterVisual } from '../../core/events/encounterVisual';
 import { markNpcDead } from '../../core/npcDeath';
 import { NpcDefinitionCollection, type NpcDefinitionContext } from '../../core/npcs';
 import { mulberry32 } from '../../core/rng';
-import { getMonsterHp } from '../../data/monsterData';
-import { SNAKELING, ZULRAH_CLOUD, ZULRAH_RANGED_NPC_ID } from '../../npcs/zulrah/constants';
+import { SNAKELING, ZULRAH_CLOUD } from '../../npcs/zulrah/constants';
 import {
   createSnakeling,
   type SnakelingStyle,
   snakelingDefinition,
   snakelingExpireTick,
 } from '../../npcs/zulrah/snakeling';
-import { createZulrahActor, getZulrahState, transformZulrah, zulrahDefinition } from '../../npcs/zulrah/zulrah';
+import {
+  createZulrahActor,
+  getZulrahState,
+  transformZulrah,
+  type ZulrahAction,
+  zulrahDefinition,
+} from '../../npcs/zulrah/zulrah';
 import { getBoundsFromRegion } from '../../rs/collision/WalkabilityAnalyzer';
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import {
@@ -39,11 +45,15 @@ import {
 import { zulrahIslandTiles } from './constants';
 import {
   buildZulrahControls,
+  parseZulrahStartPhase,
   ZULRAH_ATTACKS_KEY,
   ZULRAH_CLOUDS_KEY,
   ZULRAH_ROTATION_KEY,
   ZULRAH_SNAKELINGS_KEY,
+  ZULRAH_START_PHASE_KEY,
   ZULRAH_VENOM_KEY,
+  type ZulrahStartPhase,
+  zulrahMaxHp,
   zulrahRotationPin,
 } from './controls';
 import {
@@ -59,6 +69,7 @@ import {
   type ZulrahPosition,
   type ZulrahRotationNumber,
   zulrahDiveTick,
+  zulrahFirstPhaseIn,
   zulrahFirstTurnDelay,
   zulrahHeldUntil,
   zulrahPhaseActions,
@@ -69,6 +80,7 @@ import type { ZulrahStage } from './snapshot';
 
 /** Zulrah is one actor for the whole fight; each form change transforms it in place. */
 export const ZULRAH_ACTOR_ID = 'zulrah';
+const SNAKELING_ID_PREFIX = 'zulrah-snakeling-';
 
 /** On the island's base, centered between the arms. Wiki tile-marker (28, 61) in region 9007. */
 export const ZULRAH_PLAYER_START: Coordinate = [28, 61];
@@ -80,7 +92,7 @@ const VICTORY_COMPLETION_DELAY_TICKS = 4;
 const TANZANITE_MAGIC_CHANCE = 2 / 3;
 
 type PhaseRuntime = {
-  /** Phases surfaced since the fight began, counting from 0. */
+  /** Phases surfaced since the fight began, counting from 0; a practice entry counts from its rotation's index. */
   index: number;
   position: ZulrahPosition;
   /** Cloud barrages spat so far this phase. */
@@ -115,6 +127,11 @@ function diveTick(actor: NpcActor): number | null {
   return zulrahDiveTick(state.lastImpactTick, actor.combat.nextActionTick);
 }
 
+/** Zulrah or one of its snakelings, still in the world or not. */
+function isFightActorId(id: string): boolean {
+  return id === ZULRAH_ACTOR_ID || id.startsWith(SNAKELING_ID_PREFIX);
+}
+
 /** A snakeling orb in flight: where it lands, when, and what comes out. */
 type PendingSnakeling = { readonly tile: Coordinate; readonly landTick: number; readonly style: SnakelingStyle };
 
@@ -138,10 +155,13 @@ export class ZulrahEncounter implements Encounter {
   private pendingSnakelings: PendingSnakeling[] = [];
   private snakelingsEnabled = true;
   private venomEnabled = true;
-  /** Whether the opening form's rise (SNAKEBOSS_SPAWN) has been cued. */
-  private openingRiseCued = false;
-  /** Where the player stood when the fight was built: moving off it counts as acting. */
   private snakelingCounter = 0;
+  /** The setup's start phase. */
+  private startPhase: ZulrahStartPhase = 'opening';
+  /** What Zulrah, underwater, comes up in at the end of the next tick: the run's start phase (`setup`), or a chip's. */
+  private pendingEntry: ZulrahStartPhase | 'setup' | null = 'setup';
+  /** See `ZulrahPublicState.cueCutBeforeTick`. */
+  private cueCutBeforeTick: number | null = null;
   /** The setup's rotation pin; null picks each rotation at random. */
   private rotationPin: ZulrahRotationNumber | null = null;
   private phase: PhaseRuntime;
@@ -155,9 +175,7 @@ export class ZulrahEncounter implements Encounter {
   private npcDefinitions: NpcDefinitionCollection;
 
   constructor(encounterSeed = Math.floor(Math.random() * 0x100000000)) {
-    const maxHp = getMonsterHp(ZULRAH_RANGED_NPC_ID);
-    if (maxHp === undefined) throw new TypeError('Missing Zulrah monster HP');
-    this.maxHp = maxHp;
+    this.maxHp = zulrahMaxHp();
     this.encounterSeed = encounterSeed >>> 0;
     this.random = mulberry32(this.encounterSeed);
     this.rotationRandom = mulberry32(this.encounterSeed ^ ROTATION_STREAM_SALT);
@@ -167,11 +185,17 @@ export class ZulrahEncounter implements Encounter {
     this.npcDefinitions = this.createNpcDefinitions();
   }
 
-  readonly runStartMechanicsKeys = [ZULRAH_ROTATION_KEY] as const;
+  readonly runStartMechanicsKeys = [ZULRAH_START_PHASE_KEY, ZULRAH_ROTATION_KEY] as const;
 
-  /** Stores the rotation pin. Phase 1 is shared by all four, so nothing is rebuilt and no draw is made. */
+  /**
+   * Stores the start phase and the rotation pin. Zulrah is still underwater, the same for every start, so
+   * nothing is rebuilt, and the rotation is drawn only as it comes up. A phase chip waiting to come up
+   * stands over a later edit: a rebuild applies the first tick's settings before its picks
+   * (`reconstructReplayPrefix`), so either order must open on the chip.
+   */
   configureRunStart(mechanics: Readonly<Partial<MechanicsConfig>>): void {
     this.rotationPin = zulrahRotationPin(mechanics);
+    this.startPhase = parseZulrahStartPhase(mechanics[ZULRAH_START_PHASE_KEY]) ?? 'opening';
   }
 
   getDefaultPlayerStart(): Coordinate {
@@ -189,13 +213,77 @@ export class ZulrahEncounter implements Encounter {
    * simulator skips).
    */
   createNpcs(_playerStart: Coordinate): NpcActor[] {
-    this.openingRiseCued = false;
-    this.phase = { ...this.initialPhase(), stage: 'submerged', stageEndTick: null };
     const zulrah = this.createPhaseActor(ZULRAH_OPENING_POSITION, 0, this.maxHp);
+    this.awaitEntry(zulrah, 'setup');
+    return [zulrah];
+  }
+
+  /**
+   * Practice: a phase chip replaces the fight at once with a run's own start, Zulrah underwater, and it
+   * comes up in the chip's phase at the end of the next tick. Everything of the old fight that could
+   * still act or hit goes now; the player, the random streams and the snakeling ids carry on
+   * (docs/encounters/zulrah-policy.md, Practice entries).
+   */
+  enterBossHpPhase(_hp: number, ctx: Omit<EncounterCommandContext, 'playerPos'>, phase?: string): void {
+    const entry = parseZulrahStartPhase(phase);
+    const zulrah = ctx.world.getNpc(ZULRAH_ACTOR_ID);
+    if (entry === undefined || this.phase.stage === 'defeated' || !zulrah?.alive) return;
+    this.clearHazards();
+    for (const npc of ctx.world.getNpcs()) {
+      if (snakelingDefinition.isActor(npc)) ctx.despawnNpc(npc.id);
+    }
+    // By id: a snakeling already gone may still have a bolt in the air or a recoil due.
+    const { pendingHits } = ctx.world;
+    for (let index = pendingHits.length - 1; index >= 0; index--) {
+      const { sourceId, targetId } = pendingHits[index];
+      if (isFightActorId(sourceId) || isFightActorId(targetId)) pendingHits.splice(index, 1);
+    }
+    ctx.resetPlayerHostileTargets?.();
+
+    clearBurnStacks(zulrah);
+    clearNpcPoison(zulrah);
+    delete zulrah.debuffs;
+    delete zulrah.lastDamagedBy;
+    zulrah.combat.targetId = null;
+    const opening = zulrahPhaseAt(ZULRAH_OPENING_POSITION);
+    transformZulrah(zulrah, {
+      form: opening.form,
+      mode: opening.mode,
+      actions: [],
+      position: [...ZULRAH_SPOTS[opening.spot]],
+      spawnTick: ctx.tick,
+      emergeTicks: ZULRAH_OPENING_RISE_TICKS,
+    });
+    this.awaitEntry(zulrah, entry);
+    // Applied between ticks: this tick's cues are the old fight's.
+    this.cueCutBeforeTick = ctx.tick + 1;
+  }
+
+  /** The HP slider, applied between ticks: the snapshot agrees with Zulrah's own HP at once. */
+  syncBossHp(hp: number): void {
+    this.phase.hp = hp;
+  }
+
+  /** Puts Zulrah underwater, hidden and untargetable, until `processPostTick` brings it up in `entry`'s phase. */
+  private awaitEntry(zulrah: NpcActor, entry: ZulrahStartPhase | 'setup'): void {
+    this.pendingEntry = entry;
+    this.phase = { ...this.initialPhase(), stage: 'submerged', stageEndTick: null, hp: zulrah.vitals.hp };
     zulrah.hidden = true;
     submergeNpc(zulrah, Number.MAX_SAFE_INTEGER);
     zulrah.combat.nextActionTick = Number.MAX_SAFE_INTEGER;
-    return [zulrah];
+  }
+
+  /** Brings Zulrah up in `entry`'s phase: the opening rise, or a form surfacing as after a dive. */
+  private takeUpEntry(actor: NpcActor, entry: ZulrahStartPhase, ctx: EncounterContext): void {
+    this.pendingEntry = null;
+    if (entry === 'opening') {
+      this.riseForOpening(actor, ctx);
+      return;
+    }
+    const position = zulrahFirstPhaseIn(this.chooseRotation(), entry === 'melee' ? 'tail' : 'jad');
+    // It opens on the attacks being practiced: rotation 3's red phase has six specials before them.
+    const actions = zulrahPhaseActions({ ...zulrahPhaseAt(position), before: [] });
+    this.surface(ctx, position, position.index, actions);
   }
 
   /** Raises the opening form on SNAKEBOSS_SPAWN, as if it had surfaced this tick. */
@@ -213,7 +301,6 @@ export class ZulrahEncounter implements Encounter {
     actor.combat.nextActionTick = ctx.tick + zulrahFirstTurnDelay(ZULRAH_OPENING_POSITION);
     this.phase.stage = 'emerging';
     this.phase.stageEndTick = ctx.tick + ZULRAH_OPENING_RISE_TICKS;
-    this.openingRiseCued = true;
     emitEncounterVisual(ctx.tickEvents, {
       animations: [{ actorId: actor.id, clipId: 'spawn', delayCycles: 0 }],
       projectiles: [],
@@ -230,14 +317,20 @@ export class ZulrahEncounter implements Encounter {
     this.rotationRandom = mulberry32(this.encounterSeed ^ ROTATION_STREAM_SALT);
     this.cloudRandom = mulberry32(this.encounterSeed ^ CLOUD_STREAM_SALT);
     this.snakelingRandom = mulberry32(this.encounterSeed ^ SNAKELING_STREAM_SALT);
-    this.pendingSnakelings = [];
     this.snakelingCounter = 0;
-    this.clouds = [];
+    this.clearHazards();
+    this.cueCutBeforeTick = null;
     this.phase = this.initialPhase();
     this.outcome = ACTIVE_ENCOUNTER_OUTCOME;
     this.attacksEnabled = true;
-    this.stunUntilTick = 0;
     this.npcDefinitions = this.createNpcDefinitions();
+  }
+
+  /** Drops the clouds and snakeling orbs, in flight or landed, and the tail's stun. */
+  private clearHazards(): void {
+    this.clouds = [];
+    this.pendingSnakelings = [];
+    this.stunUntilTick = 0;
   }
 
   getSeeds(): { encounterSeed: number } {
@@ -297,12 +390,11 @@ export class ZulrahEncounter implements Encounter {
     if (phase.stage === 'defeated') return [];
     this.landSnakelings(ctx);
     const actor = ctx.world.getNpc(phase.actorId);
-    if (actor && !this.openingRiseCued) {
-      // The fight's first tick; later forms surface on EMERGEFAST instead.
-      this.riseForOpening(actor, ctx);
+    if (actor) phase.hp = actor.vitals.hp;
+    if (actor && this.pendingEntry !== null) {
+      this.takeUpEntry(actor, this.pendingEntry === 'setup' ? this.startPhase : this.pendingEntry, ctx);
       return [];
     }
-    if (actor) phase.hp = actor.vitals.hp;
 
     switch (phase.stage) {
       case 'emerging':
@@ -341,6 +433,7 @@ export class ZulrahEncounter implements Encounter {
         spot: current.spot,
         stage: this.phase.stage,
         hp: this.phase.hp,
+        ...(this.cueCutBeforeTick === null ? {} : { cueCutBeforeTick: this.cueCutBeforeTick }),
       },
       visuals: {
         clouds: this.clouds.map((cloud) => ({
@@ -479,13 +572,23 @@ export class ZulrahEncounter implements Encounter {
   /** The next form surfaces: the same actor, transformed, at its next spot. */
   private surfaceNextForm(ctx: EncounterContext): void {
     const position = nextZulrahPosition(this.phase.position, () => this.chooseRotation());
+    this.surface(ctx, position, this.phase.index + 1, zulrahPhaseActions(zulrahPhaseAt(position)));
+  }
+
+  /** Zulrah surfaces on EMERGEFAST in the phase at `position`, the fight's `index`th, to take `actions`. */
+  private surface(
+    ctx: EncounterContext,
+    position: ZulrahPosition,
+    index: number,
+    actions: readonly ZulrahAction[],
+  ): void {
     const zulrah = ctx.world.getNpc(this.phase.actorId);
     if (zulrah) {
       const phase = zulrahPhaseAt(position);
       transformZulrah(zulrah, {
         form: phase.form,
         mode: phase.mode,
-        actions: zulrahPhaseActions(phase),
+        actions,
         jadOpening: phase.jadOpening,
         position: [...ZULRAH_SPOTS[phase.spot]],
         spawnTick: ctx.tick,
@@ -495,7 +598,7 @@ export class ZulrahEncounter implements Encounter {
       this.phase.hp = zulrah.vitals.hp;
     }
     this.phase = {
-      index: this.phase.index + 1,
+      index,
       position,
       cloudBarrages: 0,
       snakelingSites: [],
@@ -539,7 +642,7 @@ export class ZulrahEncounter implements Encounter {
     for (const orb of landed) {
       ctx.spawnNpc(
         createSnakeling({
-          id: `zulrah-snakeling-${this.snakelingCounter++}`,
+          id: `${SNAKELING_ID_PREFIX}${this.snakelingCounter++}`,
           style: orb.style,
           position: [orb.tile[0], orb.tile[1]],
           spawnTick: ctx.tick,

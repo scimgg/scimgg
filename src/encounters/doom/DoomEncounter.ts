@@ -163,11 +163,14 @@ import {
   DOOM_ATTACKS_KEY,
   DOOM_LARVAE_KEY,
   DOOM_PHASE_JUMPS,
+  DOOM_START_PHASE_KEY,
   DOOM_STARTING_ACID_DEFAULT,
   DOOM_STARTING_ACID_KEY,
   type DoomJumpPhase,
+  type DoomPhaseJump,
   type DoomStartingAcid,
   doomStartingAcidOf,
+  doomStartPhaseOf,
 } from './controls';
 import type {
   DoomAttackName,
@@ -419,10 +422,12 @@ export class DoomEncounter implements Encounter {
   private larvaeEnabled = true;
   /** The phase chip picked since the last tick, and the health to start it on (`enterBossHpPhase`). */
   private pendingJump: { readonly phase: DoomJumpPhase; hp: number } | null = null;
+  /** The phase he appears in: the run's setup, read at its start alone, and apart from any chip (`pendingJump`). */
+  private startAt: DoomPhaseJump = doomStartPhaseOf(undefined);
   /** The acid the run opens with: the run's setup, read at its start alone (`configureRunStart`). */
   private startingAcid: DoomStartingAcid = DOOM_STARTING_ACID_DEFAULT;
   /** A reconstructed run keeps its recorded start, whatever the viewer's own setup says. */
-  readonly runStartMechanicsKeys = [DOOM_STARTING_ACID_KEY];
+  readonly runStartMechanicsKeys = [DOOM_START_PHASE_KEY, DOOM_STARTING_ACID_KEY];
   private nextAttackTick = 0;
   private attacksMade = 0;
   private turnsSinceLarva = 0;
@@ -627,8 +632,12 @@ export class DoomEncounter implements Encounter {
     this.layStartingAcid();
   }
 
-  /** The run's setup: the acid it opens with. Laid again on a tick-zero edit, from the run seed alone. */
+  /**
+   * The run's setup: the phase he appears in and the acid it opens with. The acid is laid again on a tick-zero edit
+   * of it, from the run seed alone.
+   */
   configureRunStart(mechanics: Readonly<Partial<MechanicsConfig>>): void {
+    this.startAt = doomStartPhaseOf(mechanics[DOOM_START_PHASE_KEY]);
     const level = doomStartingAcidOf(mechanics[DOOM_STARTING_ACID_KEY]);
     if (level === this.startingAcid) return;
     this.startingAcid = level;
@@ -720,7 +729,7 @@ export class DoomEncounter implements Encounter {
     this.attacksAfterShockwave = 0;
   }
 
-  // --- Phase chips (simulator policy 38) -----------------------------------------------------------
+  // --- Phase chips and starts (simulator policies 38 and 39) ---------------------------------------
 
   /** The health slider moved after a chip, before the tick that takes it up: the phase starts on that instead. */
   syncBossHp(hp: number): void {
@@ -738,7 +747,8 @@ export class DoomEncounter implements Encounter {
 
   /**
    * Starts a phase from the same state whatever he was at: everything he has under way goes, as when his attacks
-   * are switched off, and the fight's own rules start the phase and carry on from it.
+   * are switched off, and the fight's own rules start the phase and carry on from it. A run set to start at one
+   * comes here too, as he appears.
    */
   private startPhase(boss: NpcActor, { phase, hp }: { phase: DoomJumpPhase; hp: number }, ctx: EncounterContext): void {
     // The volley's own start brings him up with the clip that ends any other.
@@ -1647,18 +1657,11 @@ export class DoomEncounter implements Encounter {
       this.bossSpawnTick = ctx.tick;
       this.nextAttackTick = ctx.tick + DOOM_FIRST_ATTACK_DELAY_TICKS;
       this.stage = 'fight';
-      emitEncounterVisual(ctx.tickEvents, {
-        animations: [{ actorId: this.bossId, clipId: DOOM_CLIPS.emerge, delayCycles: 0 }],
-        projectiles: [],
-        graphics: [
-          {
-            spotAnimId: DOOM_SPOTANIMS.emerge,
-            target: { kind: 'attached', actorId: this.bossId },
-            delayCycles: 0,
-            height: 0,
-          },
-        ],
-      });
+      // The volley's own start brings him up with this clip (`emerge`), unless his attacks are off and none starts.
+      if (this.startAt.phase !== 'shockwaves' || !this.attacksEnabled)
+        this.cue(ctx, DOOM_CLIPS.emerge, DOOM_SPOTANIMS.emerge);
+      const doom = ctx.world.getNpc(this.bossId);
+      if (doom && this.startAt.phase !== 'opening') this.startPhase(doom, this.startAt, ctx);
     }
     const boss = ctx.world.getNpc(this.bossId);
     if (

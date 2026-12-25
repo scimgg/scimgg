@@ -37,4 +37,29 @@ registered, with what would settle it, in the [open questions](./zulrah-open-que
 | Projectiles | 1044 ranged, 1045 cloud orbs, 1046 magic, 1047 snakeling orb; attacks fly 40→90 cycles at any distance (capture) |
 | Arena | Map squares 35_47 and 35_48: the engine accepts any tile inside the arena bounds (`isInTileSpace`), and terrain heights are composed across both squares |
 | Arena before the cache bake | The island's own 69 walkable tiles (`zulrahIslandTiles`, the pinned cache's bake tile for tile), without collision (no pillar line of sight) until the bake replaces it, as Sol Heredit serves its own arena; never the global default, which the cache sets to Yama's arena |
+| Practice entries | Simulator policy, below |
 | Loadouts | The wiki's five inventory setups slot for slot, plus Ranged Only with a Twisted bow; substitutions are in the open questions |
+
+## Practice entries
+
+Simulator policy, not the game's. An attempt can start at the Opening, Melee or Jad (`Start at`), and
+Practice's phase chips of the same names jump there mid-fight. All three are at full HP.
+
+- Melee is the rotation's first red phase and Jad its Jad phase. The rotation is the `Rotation` setting,
+  or one draw from the fight's own rotation stream as Zulrah comes up; the Opening leaves it open and
+  draws nothing.
+- Zulrah comes straight up in the form, at its spot, with no dive: at the end of the run's first tick for
+  a start, of the next tick for a chip. The Opening keeps its own rise and pause (above). Melee and Jad
+  take the ordinary emerge, attackable on E+4 and the first turn on E+3.
+- Melee opens on the first stare: the specials the wiki lists before rotation 3's red phase are skipped.
+  The phase's later specials, and every phase after it, are the fight's own.
+- A chip works from any stage of a live fight and does nothing once Zulrah is defeated. The old fight ends
+  as it is picked: the clouds, the snakelings and their orbs, the tail and its stun, every hit to or from
+  Zulrah or a snakeling (held recoil included), what the player had done to Zulrah (burn, poison, drained
+  stats) and the player's attack on it. Until it comes up Zulrah is underwater, as before a run's first
+  tick: not drawn, no health bar, out of reach. Projectiles still in the air are no longer drawn.
+  The stun's graphic on the player, if one is playing, runs to its end.
+- The player keeps their tile, Hitpoints, venom and supplies. The random streams and the snakeling count
+  run on, so a chip never replays the fight's earlier rolls.
+- A chip picked before the first tick replaces that attempt's start phase, even if `Start at` is changed
+  after it. A restart uses the setup.

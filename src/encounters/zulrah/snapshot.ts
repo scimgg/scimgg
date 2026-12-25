@@ -8,9 +8,9 @@ export type ZulrahStage = 'emerging' | 'active' | 'diving' | 'submerged' | 'defe
  * clones it every frame.
  */
 export interface ZulrahPublicState {
-  /** Zero-based count of phases since the fight began. */
+  /** Zero-based count of phases since the fight began, or since phase 1 of the rotation a practice entry joined. */
   readonly phaseIndex: number;
-  /** Rotation 1-4, or null during the opening phase, which all four share. */
+  /** Rotation 1-4, or null during the opening phase, which all four share, and while an entry waits to come up. */
   readonly rotation: 1 | 2 | 3 | 4 | null;
   /** One-based phase within the rotation. */
   readonly phaseInRotation: number;
@@ -19,6 +19,8 @@ export interface ZulrahPublicState {
   readonly spot: ZulrahSpot;
   readonly stage: ZulrahStage;
   readonly hp: number;
+  /** The fight's cues from before this tick belong to one a phase chip replaced: not drawn. Absent until a chip is used. */
+  readonly cueCutBeforeTick?: number;
 }
 
 /** A venom cloud: its 3x3 center, when it lands, and when it is gone. */

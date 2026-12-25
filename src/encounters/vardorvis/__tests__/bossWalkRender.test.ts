@@ -5,17 +5,21 @@ import { type ReplayDisplayFrame, ReplayRecorder } from '../../../core/ReplayRec
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { getVardorvisState, VARDORVIS_ID, VARDORVIS_NPC_ID } from '../../../npcs/vardorvis/vardorvis';
 import { PRIMARY_NPC_ACTOR_ID } from '../../../render/npc/NpcInstanceManager';
-import { configureEncounterScene } from '../../../render/scene/encounterSceneBuilder';
 import { SceneCompositor } from '../../../render/scene/SceneCompositor';
+import type { SceneBuilderOptions } from '../../../render/scene/sceneBuilderFactory';
+import type { RenderContext } from '../../../render/scene/types';
 import { SeqType } from '../../../rs/config/seqtype/SeqType';
 import {
   IDENTITY_PROJECTION,
+  installSyntheticSpotAnims,
   observeScene,
+  replayContextAt,
   SCENE_OPTIONS,
   syntheticNpcAssets,
   VIEWPORT,
 } from '../../../test/helpers/sceneObservation';
-import type { Coordinate } from '../../../types/simulation';
+import type { Coordinate, SimulationState } from '../../../types/simulation';
+import { encounterPresentationModuleForKind } from '../../presentationModules';
 import { BESIDE_BOSS_TILE } from '../arena';
 import { toLocal, VARDORVIS_SEQS } from '../constants';
 import { VARDORVIS_RENDER_CONFIG } from '../renderConfig';
@@ -104,8 +108,12 @@ function recordDash(stand: Coordinate = BESIDE_BOSS_TILE): readonly ReplayDispla
   return recorder.getDisplayFrames();
 }
 
-/** Tick by tick at 1,000 health, attacking him until he wakes and then standing beside him, through his first Strangle (left to fail) and a few ticks after it. Returns the frames and the tick of his entangle clip. */
-function recordStrangle(): { frames: readonly ReplayDisplayFrame[]; start: number } {
+/** Tick by tick at 1,000 health, attacking him until he wakes and then standing beside him, through his first Strangle (left to fail, or replaced by a phase chip picked `jump.after` ticks after its entangle) and a few ticks after it. Returns the frames, the tick of his entangle clip and, with a chip, the state it left the fight holding on. */
+function recordStrangle(jump?: { readonly after: number; readonly hp: number }): {
+  frames: readonly ReplayDisplayFrame[];
+  start: number;
+  held: SimulationState | null;
+} {
   for (let seed = 1; seed <= 20; seed++) {
     const engine = new SimulationEngine({
       encounter: new VardorvisEncounter(seed),
@@ -128,11 +136,16 @@ function recordStrangle(): { frames: readonly ReplayDisplayFrame[]; start: numbe
     record();
     engine.setAttackTarget(VARDORVIS_ID);
     let start = -1;
+    let held: SimulationState | null = null;
     for (let tick = 1; tick <= 400 && (start < 0 || tick <= start + 10); tick++) {
       const npc = engine['worldState'].getNpc(VARDORVIS_ID);
       if (npc !== null && getVardorvisState(npc)?.firstActionTick != null) {
         engine.setAttackTarget(null);
-        engine.setBossHp(1000);
+        if (start < 0 || !jump || tick <= start + jump.after) engine.setBossHp(1000);
+        else if (tick === start + jump.after + 1) {
+          engine.applyBossHpPreset(jump.hp);
+          held = engine.getState();
+        }
       }
       engine.advanceTick(BESIDE_BOSS_TILE);
       record();
@@ -145,7 +158,7 @@ function recordStrangle(): { frames: readonly ReplayDisplayFrame[]; start: numbe
         );
       if (start < 0 && entangled) start = tick;
     }
-    if (start >= 0) return { frames: recorder.getDisplayFrames(), start };
+    if (start >= 0) return { frames: recorder.getDisplayFrames(), start, held };
   }
   throw new Error('No Strangle started');
 }
@@ -161,8 +174,12 @@ describe('Vardorvis running his chase on screen', () => {
   });
 
   async function vardorvisScene(frames: readonly ReplayDisplayFrame[]) {
-    const scene = configureEncounterScene(new SceneCompositor(), { encounterRenderConfig: VARDORVIS_RENDER_CONFIG });
+    const scene = encounterPresentationModuleForKind('vardorvis')?.sceneBuilder?.({
+      encounterRenderConfig: VARDORVIS_RENDER_CONFIG,
+    } as SceneBuilderOptions);
+    if (!(scene instanceof SceneCompositor)) throw new TypeError('no Vardorvis scene');
     built.push(scene);
+    installSyntheticSpotAnims(scene, VARDORVIS_RENDER_CONFIG.spotAnimIds ?? []);
     const { loader, animation } = syntheticNpcAssets((id) => (id === VARDORVIS_NPC_ID ? 2 : 1));
     const loadNpcType = loader.loadNpcType.bind(loader);
     vi.spyOn(loader, 'loadNpcType').mockImplementation((id) => {
@@ -187,18 +204,18 @@ describe('Vardorvis running his chase on screen', () => {
       interaction: { hoveredTile: null, targetTile: null },
       options: SCENE_OPTIONS,
     };
-    /** Tick `tick`'s snapshot drawn at `cycle`: his sequence and the south-west corner he is drawn at. */
-    const draw = (tick: number, cycle: number) => {
+    const observe = (
+      frame: Pick<RenderContext, 'simulationState' | 'events' | 'interpolatedTick'> & Partial<RenderContext>,
+    ) => observeScene(scene, scene.build({ ...context, ...frame }, IDENTITY_PROJECTION, VIEWPORT));
+    /** Tick `tick`'s snapshot (or `state` in its place) drawn at `cycle`: his sequence and the south-west corner he is drawn at. */
+    const draw = (tick: number, cycle: number, state?: SimulationState) => {
       const frame = frames[tick];
       if (!frame) throw new RangeError(`No frame for tick ${tick}`);
-      const observed = observeScene(
-        scene,
-        scene.build(
-          { ...context, simulationState: frame.state, events: frame.events, interpolatedTick: cycle / 30 },
-          IDENTITY_PROJECTION,
-          VIEWPORT,
-        ),
-      );
+      const observed = observe({
+        simulationState: state ?? frame.state,
+        events: frame.events,
+        interpolatedTick: cycle / 30,
+      });
       const position = scene['npcInstanceManager'].getVisualPosition(PRIMARY_NPC_ACTOR_ID);
       return { seqId: observed.poses[PRIMARY_NPC_ACTOR_ID]?.seqId, position };
     };
@@ -209,7 +226,24 @@ describe('Vardorvis running his chase on screen', () => {
         scene['npcInstanceManager']['instanceRegistry'].get(PRIMARY_NPC_ACTOR_ID)?.animController?.['baseTrack']?.clip
           .seqId,
     });
-    return Object.assign(draw, { manager });
+    /** His sequence and its frame in a replay of the frames at `cycle`. */
+    const replay = (cycle: number) => observe(replayContextAt(frames, cycle, true)).poses[PRIMARY_NPC_ACTOR_ID];
+    /** Practice restored at the end of tick `tick`: each later frame joins its history as it runs. Draws `state` (the recorded one by default) at `cycle`, live. */
+    const restoredAt = (tick: number) => {
+      const history = { frames: frames.slice(0, tick + 1), throughFrameIndex: tick };
+      const restoredPresentation = { engine: {} as SimulationEngine, tick, timeMs: (tick + 1) * 600, history };
+      return (shown: number, cycle: number, state?: SimulationState) => {
+        while (history.frames.length <= shown) history.frames.push(frames[history.frames.length]);
+        return observe({
+          simulationState: state ?? frames[shown].state,
+          events: frames[shown].events,
+          interpolatedTick: cycle / 30,
+          restoredPresentation,
+          timeline: { timelineKey: 'takeover', paused: shown === tick, ...(shown === tick && { timeMs: cycle * 20 }) },
+        }).poses[PRIMARY_NPC_ACTOR_ID]?.seqId;
+      };
+    };
+    return Object.assign(draw, { manager, replay, restoredAt });
   }
 
   it('covers both tiles of a 2-tile tick across the tick with his walk, the middle tile at half way', async () => {
@@ -321,6 +355,78 @@ describe('Vardorvis running his chase on screen', () => {
     expect(shown).toEqual([]);
     // The release ends the loop: he is back in his idle once it has played.
     expect(live(release + 1, (release + 1) * 30 + 1).seqId).toBe(IDLE);
+  });
+
+  describe.each([0, 1, 3])('when a phase chip replaces his Strangle %i ticks after the entangle', (after) => {
+    const strangling = [VARDORVIS_SEQS.strangleStart, VARDORVIS_SEQS.strangleHold];
+
+    /** The scene drawn live up to the picked tick, half way through it unless `unseen`. */
+    async function untilPicked(unseen = false) {
+      const { frames, start, held } = recordStrangle({ after, hp: 1400 });
+      if (!held) throw new TypeError('no chip');
+      const live = await vardorvisScene(frames);
+      const picked = start + after;
+      expect(held.currentTick).toBe(picked);
+      const end = picked * 30 + (unseen ? 0 : 15);
+      for (let cycle = (start - 2) * 30; cycle < end; cycle++) live(Math.floor(cycle / 30), cycle);
+      return { live, picked, held };
+    }
+
+    /** Every sequence from the tick after the chip: his first swing plays whole, once, from its first cycle, then his idle. */
+    function expectFirstSwing(live: Awaited<ReturnType<typeof vardorvisScene>>, picked: number) {
+      const seqs = Array.from(
+        { length: 4 * 30 },
+        (_, i) => live(picked + 1 + Math.floor(i / 30), (picked + 1) * 30 + i).seqId,
+      );
+      expect(seqs).toEqual([...Array(30).fill(VARDORVIS_SEQS.melee), ...Array(3 * 30).fill(IDLE)]);
+    }
+
+    it('stands him in his idle while the fight holds on that tick, and swings on the next', async () => {
+      const { live, picked, held } = await untilPicked();
+      expect(strangling).toContain(live(picked, picked * 30 + 15).seqId);
+      for (let cycle = picked * 30 + 15; cycle <= (picked + 1) * 30; cycle++)
+        expect(live(picked, cycle, held).seqId, `cycle ${cycle}`).toBe(IDLE);
+      // The countdown then holds the end of the tick.
+      for (let frame = 0; frame < 5; frame++) expect(live(picked, (picked + 1) * 30, held).seqId).toBe(IDLE);
+      expectFirstSwing(live, picked);
+    });
+
+    it('starts none of the replaced clips when it is picked before the tick was ever drawn', async () => {
+      const { live, picked, held } = await untilPicked(true);
+      for (let cycle = picked * 30; cycle <= (picked + 1) * 30; cycle++)
+        expect(live(picked, cycle, held).seqId, `cycle ${cycle}`).toBe(IDLE);
+      expectFirstSwing(live, picked);
+    });
+
+    it.each([
+      ['on a restored tick already drawn', true],
+      ['before the restored tick was ever drawn', false],
+    ])('stands him in his idle through the hold when it is picked %s', async (_when, drawn) => {
+      const { frames, start, held } = recordStrangle({ after, hp: 1400 });
+      if (!held) throw new TypeError('no chip');
+      const picked = start + after;
+      const end = (picked + 1) * 30;
+      const restored = (await vardorvisScene(frames)).restoredAt(picked);
+      if (drawn) for (let frame = 0; frame < 3; frame++) expect(strangling).toContain(restored(picked, end));
+      for (let frame = 0; frame < 5; frame++) expect(restored(picked, end, held), `frame ${frame}`).toBe(IDLE);
+      const seqs = Array.from({ length: 60 }, (_, i) => restored(picked + 1 + Math.floor(i / 30), end + i));
+      expect(seqs).toEqual([...Array(30).fill(VARDORVIS_SEQS.melee), ...Array(30).fill(IDLE)]);
+    });
+
+    it('replays the Strangle up to the chip and his swing from it, scrubbed either way across it', async () => {
+      const { frames, start } = recordStrangle({ after, hp: 1400 });
+      const cut = (start + after + 1) * 30;
+      const cycles = Array.from({ length: 60 }, (_, i) => cut - 30 + i);
+      const forward = await vardorvisScene(frames);
+      const played = cycles.map((cycle) => forward.replay(cycle));
+      expect(played.map((pose) => pose?.seqId)).toEqual([
+        ...Array(30).fill(after >= 2 ? VARDORVIS_SEQS.strangleHold : VARDORVIS_SEQS.strangleStart),
+        ...Array(30).fill(VARDORVIS_SEQS.melee),
+      ]);
+      const back = [...cycles].reverse().map((cycle) => forward.replay(cycle));
+      expect(back.reverse()).toEqual(played);
+      expect((await vardorvisScene(frames)).replay(cut + 10)).toEqual(played[40]);
+    });
   });
 
   it('walks a 1-tile tick over the whole tick too', async () => {

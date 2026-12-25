@@ -277,6 +277,17 @@ Both change only what is drawn: no fight timing, collision, line of sight or rep
 - **Heads off:** no volley starts, on a wave, on his first swing below 1,134 or in his enrage, and one still waiting for his swing is dropped. A launched volley finishes, the second head of a pair included. Back on, the next comes by the ordinary [head spacing](#head-spacing).
 - **Strangle off:** no wave gives way to one. A Strangle a wave has already given way to still runs to its end, or lapses as usual if he cannot swing.
 
+## Phase jumps
+
+The practice chips **Full**, **Heads**, **Pairs** and **Enrage** (`enterBossHpPhase`) start his combat sequence over in that phase, inside the same run. This is simulator practice policy, not a claim about the game. The health slider still sets only his health.
+
+- **Cleared:** his tendrils, axes and heads, cracks still to land, the wave clock, the bleed, heals still to come and the healing counted toward the [axe count](#axe-count), his head volleys, dash clock, enrage and Strangle count. An open Strangle closes at once with no damage, and the player may move from the next tick. Hits in flight to him never land, and the player has to attack him again.
+- **He stands where he stood**, at the chip's health with his levels scaled to it, with no pose, hold or cooldown left. If the fight is on, he goes on as if first hit on the tick the chip was picked: his [first swing](#first-swing-delay) comes a tick later and the [first wave](#first-wave-timing) 8 ticks after that swing. So the Enrage chip opens as an enrage start does: an ordinary first swing with a pair, and he is [enraged](#enrage) from his next attack. If he is still waiting for the first hit, he keeps waiting.
+- **Kept:** the player's tile, gear, cooldowns, health, prayer and thralls, the [practice switches](#practice-switches), the raised [Tendril wall](#tendril-wall), the run's seed, and the start phase a restart uses. The random streams run on, so picking a chip again gives the same opening with other rolls.
+- **Before the run's first tick** a chip wins over the setup's start phase, whichever was picked last. A restart uses the setup's.
+- **After his defeat** a chip does nothing. One picked after the slider kills him, before the next tick, brings him back; his defeat never counted, so the wall stays up and the exit stays shut.
+- **Drawn effects** of the replaced fight (a head's projectile and impact, crack warnings and spikes, the tendrils on the player) go as the chip is picked (`cueCutBeforeTick`), and he stands in his idle until his first swing. A spike landing's delayed sound (7109) already on its way still plays.
+
 ## Known limitations
 
 Gaps the rules above leave; others sit with their rules ([the leap](#the-leap), [the hop's `playerRan`](#hop-in-place), [later darts](#later-darts), [spore clicks](#spore-clicks), [the game view](#game-view), [contact](#contact) and [the bleed](#bleed)).

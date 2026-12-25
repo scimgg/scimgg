@@ -3,6 +3,7 @@ import { VERZIK_DEATH_FORM_SEQ_ID, VERZIK_FIGHT_SPOT_ANIM_IDS } from '../../enco
 import type { SeqType } from '../../rs/config/seqtype/SeqType';
 import type { SimulationState } from '../../types/simulation';
 import type { EncounterEffectFilter } from '../effects/NpcProjectileFlights';
+import { cueCutFilter } from './cueCutSceneBuilder';
 import { configureEncounterScene } from './encounterSceneBuilder';
 import { SceneCompositor } from './SceneCompositor';
 import type { SceneBuilderFactory } from './sceneBuilderFactory';
@@ -48,9 +49,7 @@ export class VerzikSceneCompositor extends SceneCompositor {
 
   protected override encounterEffectFilter(state: SimulationState): EncounterEffectFilter | undefined {
     if (state.encounter.kind !== 'verzik') return undefined;
-    const cut = state.encounter.state.cueCutBeforeTick;
-    if (cut === undefined) return undefined;
-    return (spotAnimId, tick) => tick >= cut || !FIGHT_SPOT_ANIM_IDS.has(spotAnimId);
+    return cueCutFilter(FIGHT_SPOT_ANIM_IDS, state.encounter.state.cueCutBeforeTick);
   }
 }
 

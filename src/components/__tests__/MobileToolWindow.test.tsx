@@ -351,7 +351,7 @@ describe('left-slot tools', () => {
     const hint = tab('About Special Attacks');
     fireEvent.pointerDown(hint, { pointerType: 'touch' });
     fireEvent.click(hint);
-    expect(screen.getByRole('tooltip')).toHaveTextContent('standard attacks and Prayer Spheres');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Prayer Spheres still occur when off.');
     expect(props.onMechanicsConfigChange).toHaveBeenCalledOnce();
   });
   it('keeps busy practice actions disabled', () => {

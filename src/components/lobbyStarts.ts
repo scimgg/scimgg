@@ -4,6 +4,7 @@
  * there is offered here without a second list. Nothing in this file saves.
  */
 import { DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WARDENS_KIND } from '../encounters/catalog';
+import { DOOM_START_PHASE_KEY } from '../encounters/doom/controls';
 import { OLM_START_PHASE_KEY } from '../encounters/greatOlm/controls';
 import { FIRST_INFERNO_WAVE, ZUK_WAVE } from '../encounters/inferno/constants';
 import { INFERNO_START_WAVE_KEY, resolveInfernoRunSetup } from '../encounters/inferno/controls';
@@ -72,6 +73,7 @@ const START_SETTINGS: Readonly<Record<string, StartSetting>> = {
   [DUKE_KIND]: { type: 'phase', key: DUKE_START_PHASE_KEY },
   [LEVIATHAN_KIND]: { type: 'phase', key: LEVIATHAN_START_PHASE_KEY },
   [VARDORVIS_KIND]: { type: 'phase', key: VARDORVIS_START_PHASE_KEY },
+  doom: { type: 'phase', key: DOOM_START_PHASE_KEY },
   great_olm: { type: 'phase', key: OLM_START_PHASE_KEY },
   verzik: { type: 'phase', key: VERZIK_START_KEY },
   inferno: {
@@ -85,6 +87,7 @@ const START_SETTINGS: Readonly<Record<string, StartSetting>> = {
     key: COLOSSEUM_START_WAVE_KEY,
     read: (saved) => String(resolveColosseumStartWave(saved)),
   },
+  // Its starting phase stays in Configure: a quick start carries one setting, and Zulrah's is its rotation.
   zulrah: { type: 'rotation', key: ZULRAH_ROTATION_KEY },
   [WARDENS_KIND]: {
     type: 'phase',

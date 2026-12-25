@@ -47,7 +47,7 @@ describe('BossHealthControl', () => {
     fireEvent.focus(preJad);
 
     const card = screen.getByRole('tooltip');
-    expect(card.textContent).toBe('No minions. Damage Zuk to spawn Jad. Heals the shield in place.');
+    expect(card.textContent).toBe('Damage Zuk to spawn Jad.');
     expect(preJad.getAttribute('aria-describedby')).toBe(card.id);
   });
 

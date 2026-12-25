@@ -40,6 +40,7 @@ import { VARDORVIS_NPC_ID } from '../npcs/vardorvis/vardorvis';
 import { ZULRAH_RANGED_NPC_ID, ZULRAH_SEQS } from '../npcs/zulrah/constants';
 import type { BossPortraitConfig } from '../render/preview/bossPortraitFraming';
 import { OSRS_DEFAULT_PITCH, OSRS_MIN_FOV_SCALE } from '../render/projections/Projection3D';
+import { createCueCutSceneBuilder } from '../render/scene/cueCutSceneBuilder';
 import { createDoomSceneBuilder } from '../render/scene/doomSceneBuilder';
 import { createDukeSceneBuilder, DUKE_ASLEEP_MENU_TYPE } from '../render/scene/dukeSceneBuilder';
 import { createLeviathanSceneBuilder } from '../render/scene/leviathanSceneBuilder';
@@ -70,9 +71,11 @@ import { WARDEN_STANDING_NPC_ID } from './lobby/metadata';
 import { ENCOUNTER_CORE_MODULES, encounterKindsOf } from './modules';
 import { COLOSSEUM_START_WAVE_KEY } from './solHeredit/controls';
 import { vardorvisNpcHighlights } from './vardorvis/axeTrueTiles';
+import { VARDORVIS_FIGHT_SPOT_ANIM_IDS } from './vardorvis/renderConfig';
 import { StrangleOverlay } from './vardorvis/StrangleOverlay';
 import { strangleBlocksGameView } from './vardorvis/strangleInterface';
 import { VERZIK_PHASE_THREE_NPC_ID, VERZIK_PHASE_THREE_SEQS } from './verzik/constants';
+import { ZULRAH_FIGHT_SPOT_ANIM_IDS } from './zulrah/renderConfig';
 
 /** Orbit camera the scene opens on. Omit to accept the default south-facing view. */
 export interface EncounterCameraConfig {
@@ -475,6 +478,11 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     // The common scene: the cues are `encounter_visual`, and the render config (`encounters/renderConfigs.ts`)
     // brings the forms' clips and the cloud locs.
     kind: 'zulrah',
+    // Drops the replaced fight's cues still playing after a practice phase chip.
+    sceneBuilder: createCueCutSceneBuilder({
+      spotAnimIds: ZULRAH_FIGHT_SPOT_ANIM_IDS,
+      cutBeforeTick: ({ encounter }) => (encounter.kind === 'zulrah' ? encounter.state.cueCutBeforeTick : undefined),
+    }),
     // Facing north from the island's base, toward Zulrah's middle spot. Simulator policy.
     defaultCamera: { yaw: 0, pitch: -40, zoom: 200 },
     presentation: {
@@ -529,6 +537,11 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
   {
     kind: VARDORVIS_KIND,
     audioRules: vardorvisAudioRules,
+    // Drops the replaced fight's cues still playing after a practice phase jump.
+    sceneBuilder: createCueCutSceneBuilder({
+      spotAnimIds: VARDORVIS_FIGHT_SPOT_ANIM_IDS,
+      cutBeforeTick: ({ encounter }) => (encounter.kind === 'vardorvis' ? encounter.state.cueCutBeforeTick : undefined),
+    }),
     // Looking south, toward him from the run's start north-west of him (`RUN_START_TILE`).
     defaultCamera: { yaw: 180, pitch: -57, zoom: 235 },
     presentation: {

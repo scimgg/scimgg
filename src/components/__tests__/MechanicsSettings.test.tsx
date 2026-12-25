@@ -658,7 +658,7 @@ describe('MechanicsSettings choice control', () => {
     fireEvent.pointerDown(mark, { pointerType: 'touch' });
     fireEvent.pointerUp(mark, { pointerType: 'touch' });
     fireEvent.click(mark);
-    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Manually track when the next set spawns.');
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Track the next set manually.');
     expect(onConfigChange).toHaveBeenCalledTimes(1);
   });
 

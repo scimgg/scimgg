@@ -88,7 +88,7 @@ export const VARDORVIS_CONTROLS: EncounterControls = {
       label: 'Start at',
       setup: true,
       choices: VARDORVIS_START_PHASES.map(({ value, label }) => ({ value, label })),
-      info: 'Choose the phase and Hitpoints for the next attempt. Heads and Strangle start below 1,134, paired heads below 700 and his enrage below 280, with three darts a dash and a head pair on nearly every swing. He still waits for your first hit.',
+      info: 'Vardorvis waits for your first hit.',
       visibleInPractice: () => false,
     },
     { key: VARDORVIS_AXES_KEY, label: 'Axes' },
@@ -96,14 +96,14 @@ export const VARDORVIS_CONTROLS: EncounterControls = {
     {
       key: VARDORVIS_STRANGLE_KEY,
       label: 'Strangle',
-      info: 'Turn off to stop new ones. One he is about to start still happens.',
+      info: 'One about to start still happens.',
     },
     // On by default: play reports say almost every player runs it (docs/encounters/vardorvis-policy.md#display-options). A display option, so it is not part of the route query, which carries only the run's start.
     {
       key: VARDORVIS_AXE_TRUE_TILES_KEY,
       label: 'Axe true tiles',
       group: 'aid',
-      info: 'Outline the tiles each tendril and axe can hit, where the server has it this tick.',
+      info: 'Shows where axes and tendrils hit.',
     },
   ],
   debugActions: [],

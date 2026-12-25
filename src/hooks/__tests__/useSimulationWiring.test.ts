@@ -18,21 +18,23 @@ import {
 import type { EncounterCommand } from '../../core/encounters/commands';
 import type { EncounterModifierSelection } from '../../core/encounters/encounterFactory';
 import { type InfernoSnapshot, isSolHereditSnapshot } from '../../core/encounters/snapshot';
-import type { EncounterContext, EncounterInput, EquipmentClickSlot } from '../../core/encounters/types';
+import type { BossHpPreset, EncounterContext, EncounterInput, EquipmentClickSlot } from '../../core/encounters/types';
 import { isEncounterVisualEvent } from '../../core/events/encounterVisual';
 import { ReplayRecorder } from '../../core/ReplayRecorder';
 import { frameIndexAtMs, frameStartMs } from '../../core/replayTimeline';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import type { WorldState } from '../../core/WorldState';
+import { DUKE_KIND } from '../../encounters/catalog';
 import { colosseumDefaultModifiers } from '../../encounters/colosseum/modifiers/defaults';
 import { colosseumRunState } from '../../encounters/colosseum/waves/snapshot';
+import { OLM_START_PHASE_KEY } from '../../encounters/greatOlm/controls';
 import { loadInfernoArena } from '../../encounters/inferno/__tests__/infernoArenaFixture';
 import { INFERNO_SPAWN_LAYOUT_KEY, INFERNO_START_WAVE_KEY } from '../../encounters/inferno/controls';
 import { buildInfernoControls, InfernoEncounter } from '../../encounters/inferno/InfernoEncounter';
 import { planWaveSpawns } from '../../encounters/inferno/layout';
 import { layoutFromPlacements, parseSpawnLayout, serializeSpawnLayout } from '../../encounters/inferno/spawnLayout';
 import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
-import { encounterModuleForKind } from '../../encounters/modules';
+import { ENCOUNTER_CORE_MODULES, encounterControlsForKind, encounterModuleForKind } from '../../encounters/modules';
 import { encounterSetupStage } from '../../encounters/practiceChrome';
 import { encounterRegistry } from '../../encounters/registry';
 import * as engineFactory from '../../encounters/simulationEngineFactory';
@@ -42,6 +44,7 @@ import type { SolHereditPublicState } from '../../encounters/solHeredit/snapshot
 import { VERZIK_PHASE_THREE_ID, VERZIK_TORNADO_ID } from '../../encounters/verzik/constants';
 import { VERZIK_START_KEY, VerzikEncounter } from '../../encounters/verzik/VerzikEncounter';
 import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
+import { ZULRAH_ROTATION_KEY, ZULRAH_START_PHASE_KEY } from '../../encounters/zulrah/controls';
 import { runSyntheticInput } from '../../input/inputProvenance';
 import { diffResumableState } from '../../replay/resumableState';
 import type { CacheInfo } from '../../rs/cache/CacheInfo';
@@ -50,10 +53,12 @@ import { enqueueEnginePendingHit } from '../../test/helpers/pendingHits';
 import { skipWithoutSetup } from '../../test/helpers/setupAssets';
 import { tickBus } from '../../tutorial/runtime/tickBus';
 import { getWeaponCategoryKey } from '../../types/attackStyles';
+import { DUKE_START_PHASE_KEY } from '../../types/duke';
 import { type CombatSupplies, createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
 import { DEFAULT_PLAYER_CONFIG, type PlayerConfig } from '../../types/player';
 import { type Coordinate, DEFAULT_MECHANICS_CONFIG, type MechanicsConfig, PrayerType } from '../../types/simulation';
+import { VARDORVIS_START_PHASE_KEY } from '../../types/vardorvis';
 import { cloneInventory, type WornLoadout } from '../../util/loadoutUtils';
 import { resetPageActivityForTests } from '../pageActivity';
 import { type UseAudioManagerReturn, useAudioManager } from '../useAudioManager';
@@ -1226,6 +1231,378 @@ describe('useSimulationWiring practice jump countdown', () => {
     expect(result.current.simulationState.currentTick).toBe(1);
     for (let tick = 2; tick <= 6; tick++) frame(3000 + (tick - 1) * 600);
     expect(result.current.fightStartCountdownPhase).not.toBe('holding');
+  });
+
+  describe('for the phase chips', () => {
+    const CHIP_KINDS = ENCOUNTER_CORE_MODULES.filter((module) => module.controls.bossHpPresets?.length).map(
+      ({ kind }) => kind,
+    );
+    /** Setups whose boss is on the field without playing up to it. */
+    const BOSS_SETUPS: Readonly<Record<string, Partial<MechanicsConfig>>> = {
+      inferno: { [INFERNO_START_WAVE_KEY]: '69' },
+      great_olm: { [OLM_START_PHASE_KEY]: '2' },
+    };
+    const [DUKE_ENRAGE, DUKE_VENTS] = ['Enrage', 'Vents'].map((label) => chipOf(DUKE_KIND, label));
+    if (!DUKE_ENRAGE || !DUKE_VENTS) throw new Error('missing Duke chips');
+
+    function chipOf(kind: string, label: string): BossHpPreset {
+      const chip = encounterControlsForKind(kind)?.bossHpPresets?.find((preset) => preset.label === label);
+      if (!chip) throw new Error(`missing ${kind} chip ${label}`);
+      return chip;
+    }
+
+    /** `kind` already in its scene, from fixed seeds, so nothing counts down until a chip or a restart. */
+    function mountBoss(kind: string, overrides: Partial<WiringParams> = {}) {
+      const module = encounterModuleForKind(kind);
+      if (!module) throw new Error(`missing ${kind}`);
+      const setup = { ...module.controls.defaultMechanicsConfig, ...BOSS_SETUPS[kind], infiniteHealth: true };
+      params = {
+        ...params,
+        sceneState: { kind: 'encounter', encounterKind: kind },
+        activeMechanicsConfig: { ...DEFAULT_MECHANICS_CONFIG, ...setup },
+        ...overrides,
+      };
+      const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      const view = renderHook(useSimulationWiring, { initialProps: params });
+      const engine = new SimulationEngine({
+        encounter: module.factory(),
+        enableIntro: false,
+        combatSeed: 1,
+        mechanics: params.activeMechanicsConfig,
+      });
+      act(() => view.result.current.setEngine(engine));
+      random.mockRestore();
+      const { result } = view;
+      const pick = (chip: BossHpPreset) => result.current.handleApplyBossHpPreset(chip.hp, chip.phase);
+      const step = (ms = 600) => advanceFrame(nowMs + ms);
+      return { ...view, engine, pick, step, tick: () => result.current.engine.currentTick };
+    }
+
+    /** Pick `chip` on the first tick the boss takes it (one still rising, or between phases, refuses). */
+    function pickWhenTaken(view: ReturnType<typeof mountBoss>, chip: BossHpPreset): void {
+      const applied = vi.spyOn(SimulationEngine.prototype, 'applyBossHpPreset');
+      for (let waited = 0; waited < 60; waited++) {
+        act(() => view.pick(chip));
+        if (applied.mock.results.at(-1)?.value === true) {
+          applied.mockRestore();
+          return;
+        }
+        expect(view.result.current.fightStartCountdownPhase).not.toBe('holding');
+        view.step();
+      }
+      throw new Error(`${chip.label} was never taken`);
+    }
+
+    it('covers every encounter with phase chips', () => {
+      expect(CHIP_KINDS).toEqual(
+        expect.arrayContaining([
+          'sol_heredit',
+          'inferno',
+          DUKE_KIND,
+          'leviathan',
+          'vardorvis',
+          'zulrah',
+          'great_olm',
+          'doom',
+        ]),
+      );
+    });
+
+    it.each(CHIP_KINDS)('%s: every chip holds its tick under its own label until GO, which runs the next', (kind) => {
+      const view = mountBoss(kind);
+      const { result, step, tick } = view;
+      step();
+      step();
+      for (const chip of encounterControlsForKind(kind)?.bossHpPresets ?? []) {
+        pickWhenTaken(view, chip);
+        const held = tick();
+        expect(result.current.fightStartCountdownPhase, chip.label).toBe('holding');
+        expect(result.current.fightStartOpeningLabel).toBe(chip.label);
+        expect(result.current.fightStartPresentation).toBe('restart');
+        step();
+        step();
+        step(599);
+        expect(tick(), chip.label).toBe(held);
+        expect(result.current.replay.exportReplayData().frames.at(-1)?.tick).toBe(held);
+        step(1);
+        expect(result.current.fightStartCountdownPhase).toBe('released');
+        expect(tick(), chip.label).toBe(held + 1);
+        step();
+        expect(tick()).toBe(held + 2);
+      }
+    });
+
+    it.each(CHIP_KINDS)('%s: records the same run as with the countdown off', (kind) => {
+      const run = (fightStartCountdownTicks: number | null) => {
+        nowMs = 0;
+        frames.clear();
+        const view = mountBoss(kind, { fightStartCountdownTicks });
+        view.step();
+        view.step();
+        for (const chip of encounterControlsForKind(kind)?.bossHpPresets ?? []) {
+          pickWhenTaken(view, chip);
+          const until = view.tick() + 8;
+          while (view.tick() < until) view.step();
+        }
+        const recording = view.result.current.replay.exportReplayData();
+        const seen = {
+          runConfig: recording.runConfig,
+          frames: recording.frames.map(({ tick, input, actions, state }) => ({ tick, input, actions, state })),
+        };
+        cleanup();
+        return seen;
+      };
+      expect(run(3)).toEqual(run(null));
+    });
+
+    it('does not count down for the HP slider', () => {
+      const { result, step, tick } = mountBoss(DUKE_KIND);
+      step();
+      act(() => result.current.handleSetBossHp(DUKE_ENRAGE.hp));
+      expect(result.current.fightStartCountdownActive).toBe(false);
+      step();
+      expect(tick()).toBe(2);
+    });
+
+    it('counts once for two picks before React renders the first, and leads into the second', () => {
+      const { result, pick, step, tick } = mountBoss(DUKE_KIND);
+      step();
+      nowMs += 100;
+      act(() => {
+        pick(DUKE_ENRAGE);
+        pick(DUKE_VENTS);
+      });
+      const held = result.current.fightStartCountdown;
+      expect(held?.key).toBe(1);
+      expect(result.current.fightStartOpeningLabel).toBe('Vents');
+      // A later pick keeps the count's time too.
+      step();
+      act(() => pick(DUKE_ENRAGE));
+      expect(result.current.fightStartCountdown).toEqual(held);
+      expect(result.current.fightStartOpeningLabel).toBe('Enrage');
+      step();
+      step();
+      expect(tick()).toBe(2);
+      expect(result.current.replay.exportReplayData().frames.at(-1)?.actions).toEqual(
+        [DUKE_ENRAGE, DUKE_VENTS, DUKE_ENRAGE].map(({ hp }) => ({ type: 'applyBossHpPreset', hp })),
+      );
+    });
+
+    it('keeps a fresh start’s count and start-tile walk, and only renames what they lead into', () => {
+      const duke = encounterModuleForKind(DUKE_KIND);
+      if (!duke) throw new Error('missing Duke');
+      Object.defineProperty(duke, 'countdownMovement', { configurable: true, value: () => true });
+      try {
+        const { result, pick, step, tick } = mountBoss(DUKE_KIND);
+        step();
+        act(() => {
+          result.current.handleReset();
+          // Before React renders the restart's own hold.
+          pick(DUKE_ENRAGE);
+        });
+        const held = result.current.fightStartCountdown;
+        expect(result.current.fightStartOpeningLabel).toBe('Enrage');
+        const [x, y] = result.current.engine.playerPosition;
+        result.current.targetTileRef.current = [x, y - 4];
+        const walked = () => result.current.inputPresentation.getStartPositionPreparation()?.sequence ?? null;
+        step();
+        expect(walked()).toBe(1);
+        act(() => pick(DUKE_VENTS));
+        expect(result.current.fightStartCountdown).toEqual(held);
+        expect(result.current.fightStartOpeningLabel).toBe('Vents');
+        step();
+        expect(walked()).toBe(2);
+        const startTile = result.current.engine.playerPosition;
+        expect(startTile).not.toEqual([x, y]);
+        expect(tick()).toBe(0);
+        step();
+        expect(tick()).toBe(1);
+        expect(result.current.replay.exportReplayData().runConfig?.bootstrap?.startPosition).toEqual(startTile);
+      } finally {
+        Reflect.deleteProperty(duke, 'countdownMovement');
+      }
+    });
+
+    it('counts down from tick zero without a walk where the fresh run did not count', () => {
+      const duke = encounterModuleForKind(DUKE_KIND);
+      if (!duke) throw new Error('missing Duke');
+      Object.defineProperty(duke, 'fightStartCountdown', { configurable: true, value: () => false });
+      Object.defineProperty(duke, 'countdownMovement', { configurable: true, value: () => true });
+      try {
+        const { result, pick, step, tick } = mountBoss(DUKE_KIND);
+        act(() => result.current.handleReset());
+        expect(result.current.fightStartCountdownActive).toBe(false);
+        act(() => pick(DUKE_ENRAGE));
+        expect(result.current.fightStartCountdownPhase).toBe('holding');
+        const [x, y] = result.current.engine.playerPosition;
+        result.current.targetTileRef.current = [x, y - 4];
+        step();
+        step();
+        expect(tick()).toBe(0);
+        expect(result.current.engine.playerPosition).toEqual([x, y]);
+        step();
+        expect(tick()).toBe(1);
+      } finally {
+        Reflect.deleteProperty(duke, 'fightStartCountdown');
+        Reflect.deleteProperty(duke, 'countdownMovement');
+      }
+    });
+
+    it('drops the chip’s name when a tick-zero setup edit opens another fight, in the same count', () => {
+      const { result, pick, rerender } = mountBoss(DUKE_KIND);
+      act(() => result.current.handleReset());
+      act(() => pick(DUKE_VENTS));
+      const held = result.current.fightStartCountdown;
+      const edit = (change: Partial<MechanicsConfig>) => {
+        params = { ...params, activeMechanicsConfig: { ...params.activeMechanicsConfig, ...change } };
+        rerender(params);
+      };
+      // Not part of the setup: the chip's fight stands.
+      edit({ infiniteHealth: false });
+      expect(result.current.fightStartOpeningLabel).toBe('Vents');
+      edit({ [DUKE_START_PHASE_KEY]: 'enrage' });
+      expect(result.current.fightStartOpeningLabel).toBeNull();
+      expect(result.current.fightStartCountdown).toEqual(held);
+    });
+
+    it.each([
+      { kind: 'zulrah', label: 'Jad', edit: { [ZULRAH_ROTATION_KEY]: '3' } },
+      { kind: 'zulrah', label: 'Jad', edit: { [ZULRAH_START_PHASE_KEY]: 'melee' } },
+      { kind: 'vardorvis', label: 'Enrage', edit: { [VARDORVIS_START_PHASE_KEY]: 'heads' } },
+      { kind: 'inferno', label: 'Pre-Jad', edit: { zukShieldStart: 'left' } },
+    ])('keeps the $kind chip’s name through a tick-zero $edit, which leaves its fight standing', ({
+      kind,
+      label,
+      edit,
+    }) => {
+      const { result, engine, pick, rerender } = mountBoss(kind);
+      act(() => result.current.handleReset());
+      act(() => pick(chipOf(kind, label)));
+      const held = result.current.fightStartCountdown;
+      const hp = engine.getState().npcs[0]?.hp;
+      params = { ...params, activeMechanicsConfig: { ...params.activeMechanicsConfig, ...edit } };
+      rerender(params);
+      expect(engine.getOpeningMechanicsConfig()).toMatchObject(edit);
+      expect(engine.getState().npcs[0]?.hp).toBe(hp);
+      expect(result.current.fightStartOpeningLabel).toBe(label);
+      expect(result.current.fightStartCountdown).toEqual(held);
+    });
+
+    it('does not count down for a chip the fight refuses', () => {
+      const { result, engine, pick, step, tick } = mountBoss(DUKE_KIND);
+      step();
+      act(() => result.current.handleSetBossHp(0));
+      step();
+      act(() => pick(DUKE_ENRAGE));
+      expect(engine.getState().npcs[0]?.hp).toBe(0);
+      expect(result.current.fightStartCountdownActive).toBe(false);
+      const before = tick();
+      step();
+      expect(tick()).toBe(before + 1);
+    });
+
+    it.each([
+      ['with the countdown off', { fightStartCountdownTicks: null }],
+      ['while stepping manually', { autoAdvance: false }],
+    ] as const)('does not count down %s', (_, overrides) => {
+      const { result, engine, pick, tick } = mountBoss(DUKE_KIND, overrides);
+      act(() => result.current.fastForwardTicks(2));
+      act(() => pick(DUKE_ENRAGE));
+      expect(engine.getState().npcs[0]?.hp).toBe(DUKE_ENRAGE.hp);
+      expect(result.current.fightStartCountdownActive).toBe(false);
+      act(() => result.current.fastForwardTicks(3));
+      expect(tick()).toBe(3);
+    });
+
+    it('does not count down while a tutorial holds the fight', () => {
+      const { result, pick, step } = mountBoss(DUKE_KIND);
+      step();
+      act(() => result.current.setTutorialPaused(true));
+      act(() => pick(DUKE_ENRAGE));
+      expect(result.current.fightStartCountdownActive).toBe(false);
+    });
+
+    it('ignores chips in replay viewing, and keeps a restored boundary’s own release in live practice', () => {
+      const { result, rerender, pick, step, tick } = mountBoss(DUKE_KIND);
+      const live = params;
+      rerender({ ...live, autoAdvance: false });
+      act(() => result.current.fastForwardTicks(8));
+      act(() => result.current.replay.controlProps.onEnterReplay());
+      act(() => result.current.replay.controlProps.onSeek(4));
+      act(() => pick(DUKE_ENRAGE));
+      expect(result.current.fightStartCountdownActive).toBe(false);
+      expect(result.current.engine.getState().npcs[0]?.hp).not.toBe(DUKE_ENRAGE.hp);
+      rerender(live);
+      act(() => {
+        void result.current.replay.replayPractice.onStartPractice();
+      });
+      step(0);
+      step(0);
+      expect(tick()).toBe(3);
+      const held = result.current.fightStartCountdown;
+      expect(result.current.fightStartOpeningLabel).toBeNull();
+      act(() => pick(DUKE_ENRAGE));
+      expect(result.current.fightStartCountdown).toEqual(held);
+      expect(result.current.fightStartOpeningLabel).toBe('Enrage');
+      step();
+      step();
+      step();
+      // GO opens a whole tick to act in, as for any restored boundary.
+      expect(result.current.fightStartCountdownPhase).toBe('released');
+      expect(tick()).toBe(3);
+      step();
+      expect(tick()).toBe(4);
+      // Past the boundary it is an ordinary live chip.
+      act(() => pick(DUKE_VENTS));
+      expect(result.current.fightStartCountdownPhase).toBe('holding');
+      step();
+      step();
+      step();
+      expect(tick()).toBe(5);
+    });
+
+    it('leads into a jump command queued for the next tick, which still replaces the chip’s fight, in one count', () => {
+      const olm = encounterModuleForKind('great_olm');
+      if (!olm) throw new Error('missing Great Olm');
+      Object.defineProperty(olm, 'practiceJumpCountdown', { configurable: true, value: () => true });
+      Object.defineProperty(olm, 'openingLabel', {
+        configurable: true,
+        value: (opening: object) => ('command' in opening ? 'Command' : null),
+      });
+      try {
+        const { result, pick, step, tick } = mountBoss('great_olm');
+        const jump = () =>
+          expect(
+            result.current.handleExecuteEncounterCommand({ encounter: 'great_olm', type: 'jump-phase', phase: 3 }),
+          ).toBe(true);
+        const chip = chipOf('great_olm', 'Head 50%');
+        step();
+        act(() => {
+          jump();
+          pick(chip);
+          pick(chip);
+        });
+        expect(result.current.fightStartOpeningLabel).toBe('Command');
+        step();
+        step();
+        step();
+        // GO ran the jump, with no second count behind it.
+        expect(tick()).toBe(2);
+        expect(result.current.fightStartCountdownPhase).toBe('released');
+        step();
+        expect(tick()).toBe(3);
+        // Held by the command's own jump, which has run: a chip is the fight now.
+        act(jump);
+        step();
+        expect(result.current.fightStartCountdownPhase).toBe('holding');
+        expect(result.current.fightStartOpeningLabel).toBe('Command');
+        act(() => pick(chip));
+        expect(result.current.fightStartOpeningLabel).toBe('Head 50%');
+      } finally {
+        Reflect.deleteProperty(olm, 'practiceJumpCountdown');
+        Reflect.deleteProperty(olm, 'openingLabel');
+      }
+    });
   });
 });
 

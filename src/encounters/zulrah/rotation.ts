@@ -134,6 +134,13 @@ export function zulrahPhaseAt(position: ZulrahPosition): ZulrahPhase {
   return phase;
 }
 
+/** Where `rotation` first attacks in `mode`: the phase a practice entry opens on. */
+export function zulrahFirstPhaseIn(rotation: ZulrahRotationNumber, mode: ZulrahAttackMode): ZulrahPosition {
+  const index = ZULRAH_ROTATIONS[rotation].findIndex((phase) => phase.mode === mode);
+  if (index < 0) throw new TypeError(`Rotation ${rotation} has no ${mode} phase`);
+  return { rotation, index };
+}
+
 /**
  * The phase after `position`. Phase 1 ending fixes the first rotation; a rotation's last phase is the
  * next one's phase 1, so the next rotation (freshly chosen) continues from its second phase.
