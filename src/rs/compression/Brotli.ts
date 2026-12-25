@@ -1,5 +1,5 @@
 import initWasmDecoder, { decompress as decompressWithWasm } from 'brotli-dec-wasm/web';
-import { fetchBody, NetworkError, networkStep, retryTransient, withContext } from '../../cache/networkRetry';
+import { fetchBody, networkStep, retryTransient, withContext } from '../../cache/networkRetry';
 import { log } from '../../util/Logger';
 
 /** Decompresses synchronously, which no browser API can do for Brotli. */
@@ -66,9 +66,11 @@ export async function loadBrotliDecoder(loadWasm: () => Promise<ArrayBuffer>): P
 
 async function loadJavaScriptDecoder(wasmError: unknown): Promise<BrotliDecoder> {
   const reason = wasmError instanceof Error ? wasmError.message : String(wasmError);
-  log.warn('Compression', `Using the slower JavaScript Brotli decoder: ${reason}`);
   try {
     const { decompress } = await retryTransient(() => networkStep(import('brotli/decompress')));
+    // An error, though the game plays on: it is slower, and a build whose wasm is missing or broken
+    // shows no other sign. Only once this decoder is here, so that being offline does not log it.
+    log.error('Compression', `Using the slower JavaScript Brotli decoder: ${reason}`);
     return {
       decompress,
       // Every chunk (about 64 MB): one takes tens of milliseconds here, or hundreds without a JIT, so
@@ -76,12 +78,12 @@ async function loadJavaScriptDecoder(wasmError: unknown): Promise<BrotliDecoder>
       keepBytes: Number.POSITIVE_INFINITY,
     };
   } catch (error) {
-    const failure = withContext(
-      error,
-      `the WebAssembly decoder did not load (${reason}), and neither did its JavaScript replacement`,
+    // Never a NetworkError, which is logged as no defect: the cache itself has arrived by the time this
+    // surfaces (`CacheManager`), so the decoders are more likely missing or blocked than the connection down.
+    throw new Error(
+      `the WebAssembly decoder did not load (${reason}), and neither did its JavaScript replacement: ` +
+        (error instanceof Error ? error.message : String(error)),
     );
-    // Either one loading would have been enough, so a network failure of either is worth retrying.
-    throw wasmError instanceof NetworkError ? new NetworkError(failure.message) : failure;
   }
 }
 

@@ -109,7 +109,7 @@ export class AnimationSystem implements IAnimationSystem {
       this.skeletalSeqCache.set(skeletalId, skeletalSeq);
       return skeletalSeq;
     } catch (e) {
-      log.warn('AnimationSystem', `Failed to load SkeletalSeq ${skeletalId}`, e);
+      log.error('AnimationSystem', `Failed to load SkeletalSeq ${skeletalId}`, e);
       this.skeletalSeqCache.set(skeletalId, undefined);
       return undefined;
     }

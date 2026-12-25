@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { brotliCompressSync, constants } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { log } from '../../../util/Logger';
 
 declare const global: typeof globalThis;
 
@@ -11,7 +10,6 @@ beforeEach(() => {
   // Each test starts with no decoder chosen. The wasm package itself stays loaded once it has been:
   // a test about its loading mocks it.
   vi.resetModules();
-  vi.spyOn(log, 'warn').mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -100,8 +98,9 @@ describe('loadBrotliDecoder', () => {
   it.each([
     ['is blocked with a 404', 1, async () => new Response('', { status: 404 })],
     ['is still dropped after its retries', 3, () => Promise.reject(new TypeError('Load failed'))],
-  ])('uses JavaScript where the wasm download %s', async (_name, requests, respond) => {
+  ])('uses JavaScript, and logs an error, where the wasm download %s', async (_name, requests, respond) => {
     const { fetchWasm, loadBrotliDecoder } = await loadModule();
+    const logged = vi.spyOn((await import('../../../util/Logger')).log, 'error').mockImplementation(() => {});
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     global.fetch = vi.fn(respond);
 
@@ -110,21 +109,30 @@ describe('loadBrotliDecoder', () => {
     const decoder = await loading;
 
     expect(fetch).toHaveBeenCalledTimes(requests);
+    expect(logged).toHaveBeenCalledExactlyOnceWith(
+      'Compression',
+      expect.stringMatching(/^Using the slower JavaScript Brotli decoder: (404|Load failed)/),
+    );
     expect(decoder.keepBytes).toBe(Number.POSITIVE_INFINITY);
     expect([...decoder.decompress(compress(samples['a small chunk']), 3)]).toEqual([1, 2, 3]);
   });
 
-  it('stays a network failure when the wasm download was dropped and JavaScript did not load either', async () => {
+  // Offline, the cache fails to arrive as well, and that failure is the one shown and logged.
+  it('fails as a defect, not a dropped connection, when JavaScript did not load either', async () => {
     const { loadBrotliDecoder } = await loadModule();
     // The class this copy of the module uses: `vi.resetModules` gives each test its own.
-    const { NetworkError } = await import('../../../cache/networkRetry');
+    const { logLoadFailure, NetworkError } = await import('../../../cache/networkRetry');
+    const { log } = await import('../../../util/Logger');
+    const logged = vi.spyOn(log, 'error').mockImplementation(() => {});
     vi.doMock('brotli/decompress', () => {
       throw new Error('blocked');
     });
 
     const error = await loadBrotliDecoder(() => Promise.reject(new NetworkError('Load failed'))).catch((e) => e);
+    expect(logged).not.toHaveBeenCalled();
 
-    expect(error).toBeInstanceOf(NetworkError);
+    logLoadFailure('Cache', 'Failed to load cache:', error);
+    expect(logged).toHaveBeenCalledExactlyOnceWith('Cache', 'Failed to load cache:', error);
     expect(error.message).toMatch(
       /^the WebAssembly decoder did not load \(Load failed\), and neither did its JavaScript replacement: /,
     );
@@ -169,7 +177,6 @@ describe('Brotli.init', () => {
     const { Brotli } = await loadModule();
 
     const error = await Brotli.init().catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(NetworkError);
     expect((error as Error).message).toMatch(/^Failed to load the cache decoder: the WebAssembly decoder did not load/);
 
     await Brotli.init();
