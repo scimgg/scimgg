@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameEvent } from '../../core/events/types';
 import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS } from '../../data/daggers';
+import { BOLT_EFFECT_CUES } from '../../data/enchantedBolts';
 import { EQUIPMENT_COMBAT_FAMILIES } from '../../data/equipmentCombatFamilies';
 import { PrayerType } from '../../types/simulation';
 import type { AudioEngine } from '../AudioEngine';
@@ -1972,6 +1973,101 @@ describe('coreAudioRules', () => {
     player.onEvents([event], [31, 37]);
 
     expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(expected);
+  });
+
+  // Ruby's is captured with both the ordinary 2695 and Evoke's 5306 (docs/research/enchanted-bolts.md).
+  it.each([
+    {
+      gem: 'ruby',
+      weaponId: 9185,
+      spec: false,
+      expected: [
+        [2695, undefined],
+        [2911, 40],
+      ],
+    },
+    {
+      gem: 'ruby',
+      weaponId: 26374,
+      spec: true,
+      expected: [
+        [5306, 400],
+        [2911, 40],
+      ],
+    },
+    {
+      gem: 'diamond',
+      weaponId: 34681,
+      spec: false,
+      expected: [
+        [12648, undefined],
+        [2913, 20],
+      ],
+    },
+    {
+      gem: 'sapphire',
+      weaponId: 9185,
+      spec: false,
+      expected: [
+        [2695, undefined],
+        [2912, undefined],
+      ],
+    },
+    {
+      gem: 'opal',
+      weaponId: 21012,
+      spec: false,
+      expected: [
+        [2695, undefined],
+        [2918, 40],
+      ],
+    },
+    { gem: undefined, weaponId: 9185, spec: false, expected: [[2695, undefined]] },
+  ] as const)('sounds the $gem bolt effect beside the shot of $weaponId (special $spec)', ({
+    gem,
+    weaponId,
+    spec,
+    expected,
+  }) => {
+    const event: GameEvent = {
+      type: 'attack_started',
+      eventId: 20,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'yama',
+      style: 'range',
+      attackKind: 'range_arrow',
+      weaponId,
+      usingSpecialAttack: spec,
+      ...(gem === undefined ? {} : { boltEffect: gem }),
+    };
+
+    createPlayer().onEvents([event], [31, 37]);
+
+    expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(expected);
+  });
+
+  // docs/research/enchanted-bolts.md § Graphics and sounds: sound, cycles from the shot.
+  it('gives every bolt effect its documented sound and delay', () => {
+    const sounds = Object.entries(BOLT_EFFECT_CUES).map(([gem, cue]) => [gem, [cue.soundId, cue.soundDelayCycles]]);
+    expect(Object.fromEntries(sounds)).toEqual({
+      opal: [2918, 2],
+      pearl: [2920, 2],
+      sapphire: [2912, 0],
+      emerald: [2919, 2],
+      ruby: [2911, 2],
+      diamond: [2913, 1],
+      dragonstone: [2915, 2],
+      onyx: [2917, 2],
+    });
+  });
+
+  it('preloads every bolt effect sound and keeps it in a trimmed cache', () => {
+    const preloaded = new Set(createPlayer().getAllSoundIds());
+    for (const [gem, { soundId }] of Object.entries(BOLT_EFFECT_CUES)) {
+      expect(preloaded.has(soundId), gem).toBe(true);
+      expect(ALL_SOUND_IDS, gem).toContain(soundId);
+    }
   });
 
   // A manual spell sounds as the spell, whatever weapon casts it.

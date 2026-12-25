@@ -12,7 +12,7 @@ import type {
   ReadyPlayerAttackPlan,
   SelectedBranch,
 } from './playerAttackTypes';
-import { accurateHitBonusDamage, appliedPlayerHitDamage } from './playerHitApplication';
+import { appliedPlayerHitDamage, hitBonusDamage } from './playerHitApplication';
 
 type Branch = {
   readonly probability: number;
@@ -230,9 +230,10 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
       continue;
     }
 
-    const procChance = step.hit.proc?.chance ?? 0;
-    if (step.hit.proc !== undefined && procChance > 0) {
-      visitProcDamageOutcomes(step.hit.proc, (rolledDamage, damageProbability) => {
+    const { proc, hitBonus: bonus } = step.hit;
+    const procChance = proc?.rolledAfterAccuracy === true ? 0 : (proc?.chance ?? 0);
+    if (proc !== undefined && procChance > 0) {
+      visitProcDamageOutcomes(proc, (rolledDamage, damageProbability) => {
         recordOutcome(branch, {
           accuracySucceeded: true,
           rolledDamage,
@@ -244,41 +245,58 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
 
     const successChance = accuracySuccessChance(step, branch);
     if (successChance < 1) {
+      const missProbability = branch.probability * (1 - procChance) * (1 - successChance);
+      const missBonusChance = bonus?.rolledBeforeAccuracy === true ? bonus.chance : 0;
+      if (bonus !== undefined && missBonusChance > 0) {
+        recordOutcome(branch, {
+          accuracySucceeded: false,
+          rolledDamage: bonus.damage,
+          probability: missProbability * missBonusChance,
+          procActivated: true,
+        });
+      }
       recordOutcome(branch, {
         accuracySucceeded: false,
         rolledDamage: 0,
-        probability: branch.probability * (1 - procChance) * (1 - successChance),
+        probability: missProbability * (1 - missBonusChance),
       });
     }
-    if (successChance > 0 && step.hit.proc?.guaranteedOnAccurateHit === true) {
-      visitProcDamageOutcomes(step.hit.proc, (rolledDamage, damageProbability) => {
+    // The chance that an accurate hit activates each effect: certain when guaranteed.
+    const accurateProcChance =
+      proc?.guaranteedOnAccurateHit === true ? 1 : proc?.rolledAfterAccuracy === true ? proc.chance : 0;
+    const bonusChance = bonus?.guaranteedOnAccurateHit === true ? 1 : (bonus?.chance ?? 0);
+    if (successChance > 0 && proc !== undefined && accurateProcChance > 0) {
+      visitProcDamageOutcomes(proc, (rolledDamage, damageProbability) => {
         recordOutcome(branch, {
           accuracySucceeded: true,
           rolledDamage,
-          probability: branch.probability * (1 - procChance) * successChance * damageProbability,
+          probability: branch.probability * (1 - procChance) * successChance * accurateProcChance * damageProbability,
           procActivated: true,
         });
       });
-    } else if (successChance > 0) {
-      const bonus = step.hit.accurateHitBonus;
+    }
+    if (successChance > 0 && accurateProcChance < 1) {
       visitDamageSpecOutcomes(
         step.hit.damage,
         priorDamage,
         branch.selectedBranch,
         (rolledDamage, damageProbability) => {
-          const probability = branch.probability * (1 - procChance) * successChance * damageProbability;
-          if (bonus !== undefined) {
+          const probability =
+            branch.probability * (1 - procChance) * successChance * (1 - accurateProcChance) * damageProbability;
+          if (bonus !== undefined && bonusChance > 0) {
             recordOutcome(branch, {
               accuracySucceeded: true,
-              rolledDamage: accurateHitBonusDamage(bonus, rolledDamage, true),
-              probability: probability * bonus.chance,
+              rolledDamage: hitBonusDamage(bonus, rolledDamage, true),
+              probability: probability * bonusChance,
               procActivated: true,
             });
           }
+          // An outcome that cannot happen must not reach the maxima.
+          if (bonusChance >= 1) return;
           recordOutcome(branch, {
             accuracySucceeded: true,
-            rolledDamage: bonus === undefined ? rolledDamage : accurateHitBonusDamage(bonus, rolledDamage, false),
-            probability: probability * (1 - (bonus?.chance ?? 0)),
+            rolledDamage: bonus === undefined ? rolledDamage : hitBonusDamage(bonus, rolledDamage, false),
+            probability: probability * (1 - bonusChance),
           });
         },
       );

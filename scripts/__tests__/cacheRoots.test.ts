@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { BOLT_EFFECT_CUES } from '../../src/data/enchantedBolts';
 import { SPECIAL_ATTACK_ENUM_ID } from '../../src/data/specialAttacks';
 import { LOBBY_BOSS_NPCS } from '../../src/encounters/lobby/metadata';
 import { ENCOUNTER_CORE_MODULES } from '../../src/encounters/modules';
@@ -115,6 +116,14 @@ describe('collectCacheRoots', () => {
   it('roots the Surge potion drink graphic in its item action (the 3232 production gap)', () => {
     // Surge declares its graphic through withPlayerGraphic(chain, 3232), which no source pattern sees.
     expect(roots.spotAnims.get(3232)).toMatch(/^ITEM_ACTIONS\[\d+\]\.playerGraphic$/);
+  });
+
+  it('roots every enchanted bolt effect graphic and sound without source discovery', () => {
+    const registryRoots = collectCacheRoots();
+    for (const [bolt, cue] of Object.entries(BOLT_EFFECT_CUES)) {
+      expect(registryRoots.spotAnims.get(cue.spotAnimId)).toBe(`BOLT_EFFECT_CUES.${bolt}`);
+      expect(registryRoots.soundEffects.get(cue.soundId)).toBe('ALL_SOUND_IDS');
+    }
   });
 
   it('roots the Freezing Gaze model and both of its sequences from the render config', () => {

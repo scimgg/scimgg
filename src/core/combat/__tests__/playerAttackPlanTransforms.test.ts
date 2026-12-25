@@ -414,7 +414,7 @@ describe('transformPlayerAttackPlan minimum damage with hit effects', () => {
       hit({
         accuracy: { kind: 'guaranteed' },
         damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 33 },
-        accurateHitBonus: { chance: 0.2, damage: 8 },
+        hitBonus: { chance: 0.2, damage: 8 },
       }),
     );
 
@@ -437,7 +437,7 @@ describe('transformPlayerAttackPlan minimum damage with hit effects', () => {
         hit({
           accuracy: { kind: 'guaranteed' },
           damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 33 },
-          accurateHitBonus: { chance: 0.2, damage: 8 },
+          hitBonus: { chance: 0.2, damage: 8 },
         }),
       ]),
       { guaranteedAccuracy: false, guaranteedMaximum: false, minimumDamage: (maximum) => Math.floor(maximum / 2) },
@@ -452,6 +452,42 @@ describe('transformPlayerAttackPlan minimum damage with hit effects', () => {
     const rolls = Array.from({ length: 34 }, (_, roll) => roll);
     const expected = rolls.reduce((total, roll) => total + 0.8 * Math.max(16, roll) + 0.2 * Math.max(20, roll + 8), 0);
     expect(projectPlayerAttack(leech).hits[0].expectedRolledDamage).toBeCloseTo(expected / 34, 10);
+  });
+
+  it("lifts an opal bolt's accurate rolls to the minimum, never the bonus a miss deals alone", () => {
+    const opal = withMinimum(
+      hit({
+        accuracy: { kind: 'roll', chance: 0.5 },
+        damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 33 },
+        hitBonus: { chance: 0.05, damage: 9, rolledBeforeAccuracy: true },
+      }),
+    );
+
+    // The effect roll, accuracy, then the damage roll: 98% of 33, and of 42 with the bonus.
+    expect(resolvePlayerAttack(opal, sequence(0.5, 0.1, 0)).hits[0].rolledDamage).toBe(32);
+    expect(resolvePlayerAttack(opal, sequence(0, 0.1, 0)).hits[0].rolledDamage).toBe(41);
+    expect(resolvePlayerAttack(opal, sequence(0, 0.9)).hits[0].rolledDamage).toBe(9);
+    expect(resolvePlayerAttack(opal, sequence(0.5, 0.9)).hits[0].rolledDamage).toBe(0);
+  });
+
+  it("rolls from the minimum where the bonus adds no damage, as an emerald bolt's does not", () => {
+    const withRoll = (damage: number) =>
+      transformPlayerAttackPlan(
+        plan([
+          hit({
+            accuracy: { kind: 'guaranteed' },
+            damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 32 },
+            hitBonus: { chance: 0.55, damage },
+          }),
+        ]),
+        { guaranteedAccuracy: false, guaranteedMaximum: false, damageRoll: { minimumPercent: 50, rolls: 2 } },
+      ).hits[0];
+
+    expect(withRoll(0)).toMatchObject({ hitBonus: { chance: 0.55, damage: 0 } });
+    expect(withRoll(0).damage).not.toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 32 });
+    expect(withRoll(0).hitBonus).not.toHaveProperty('minimumDamage');
+    expect(withRoll(8).damage).toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 32 });
+    expect(withRoll(8).hitBonus).toMatchObject({ minimumDamage: { plain: 16, boosted: 20 } });
   });
 
   it("floors a bolt effect's damage from its own max and leaves the plain roll under its own", () => {

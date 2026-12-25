@@ -1,3 +1,4 @@
+import type { BoltEffectKind } from '../../data/enchantedBolts';
 import type { Coordinate, PrayerType } from '../../types/simulation';
 import { log } from '../../util/Logger';
 import type { ActorBase } from '../actors/ActorBase';
@@ -126,6 +127,11 @@ export interface AttackResolution {
   attackKind: AttackKind;
   rolledDamage: DamageValue;
   accuracySucceeded: boolean;
+  /**
+   * The roll failed, but the hit still deals `rolledDamage`, with no minimum: an opal or pearl bolt's
+   * bonus. Without it a miss deals 0 whatever `rolledDamage` says.
+   */
+  dealsDamageOnMiss?: true;
   impactDelayTicks: number;
   applyPoison?: number;
   prayerReduction?: PrayerReduction;
@@ -172,6 +178,8 @@ export interface AttackResolution {
   ricochets?: readonly RicochetFlight[];
   /** Presentation only: which of the weapon's swings this is (`WeaponMotion`). */
   weaponMotion?: WeaponMotion;
+  /** Presentation only: the enchanted bolt effect that activated, for its sound. */
+  boltEffect?: BoltEffectKind;
   /**
    * See {@link SourceDeathPolicy}. Production NPC requests always set it (`NpcAttackRequest`
    * requires it). Absent, a player attack persists and an NPC attack cancels, which is how every
@@ -236,6 +244,7 @@ export interface TargetHitParams {
   readonly style: DamageType;
   readonly attackKind: AttackKind;
   readonly damage: number;
+  /** Whether the roll landed. A miss can still deal damage (`AttackResolution.dealsDamageOnMiss`). */
   readonly accurate: boolean;
   /**
    * The tick the hit's attack launched: every splat of one launch shares it (the Twinflame staff's two
@@ -666,6 +675,7 @@ export class CombatSystem {
         ammoSource: attack.ammoSource,
         ...(attack.ricochets === undefined ? {} : { ricochets: attack.ricochets }),
         ...(attack.weaponMotion === undefined ? {} : { weaponMotion: attack.weaponMotion }),
+        ...(attack.boltEffect === undefined ? {} : { boltEffect: attack.boltEffect }),
       };
       bridge.events.emit(attackStartedEvent);
       bridge.onAttackStarted?.();
@@ -722,11 +732,12 @@ export class CombatSystem {
         attackKind: attack.attackKind,
         launchTick: currentTick,
         impactTick: currentTick + attack.impactDelayTicks,
-        rolledDamage: attack.accuracySucceeded ? damageRoll : 0,
+        rolledDamage: attack.accuracySucceeded || attack.dealsDamageOnMiss === true ? damageRoll : 0,
         ...(attack.maxDamage === undefined ? {} : { maxDamage: attack.maxDamage }),
         damageCapAtCalculation,
         ...(capAtImpact ? { capAtImpact: true } : {}),
         accuracySucceeded: attack.accuracySucceeded,
+        ...(attack.dealsDamageOnMiss === true ? { dealsDamageOnMiss: true } : {}),
         damageBonusPercent: attack.damageBonusPercent,
         prayerCheckAt: attack.prayerCheckAt ?? DEFAULT_PRAYER_CHECK_TIMING,
         // Seeded with the launch-tick overhead; a hit whose check tick falls later
@@ -942,6 +953,7 @@ export class CombatSystem {
           rolledDamage: pendingHit.rolledDamage,
           maxDamage: pendingHit.maxDamage,
           accuracySucceeded: pendingHit.accuracySucceeded,
+          dealsDamageOnMiss: pendingHit.dealsDamageOnMiss,
           impactDelayTicks: Math.max(0, pendingHit.impactTick - pendingHit.launchTick),
           damageBonusPercent: pendingHit.damageBonusPercent,
           applyPoison: pendingHit.applyPoison,
@@ -1235,6 +1247,7 @@ export class CombatSystem {
       rolledDamage: override.rolledDamage ?? baseAttack.rolledDamage,
       maxDamage: override.maxDamage,
       accuracySucceeded: override.accuracySucceeded ?? baseAttack.accuracySucceeded,
+      dealsDamageOnMiss: override.dealsDamageOnMiss,
       impactDelayTicks: this.normalizeNonNegativeInt(override.impactDelayTicks ?? baseAttack.impactDelayTicks),
       applyPoison: override.applyPoison,
       prayerReduction: override.prayerReduction ?? baseAttack.prayerReduction,
@@ -1253,6 +1266,7 @@ export class CombatSystem {
       damageCap: override.damageCap,
       ricochets: override.ricochets,
       weaponMotion: override.weaponMotion,
+      boltEffect: override.boltEffect,
       sourceDeathPolicy: override.sourceDeathPolicy,
       splashesOnMiss: override.splashesOnMiss,
     };
@@ -1291,7 +1305,7 @@ export class CombatSystem {
     // made prayed-against attacks (e.g. Yama P3 range/mage) always deal ≥1, so
     // they could never land a 0 and would leave the player stuck at 1 HP.
     const resolved = this.normalizeNonNegativeInt(resolveDamage(attack.rolledDamage, this.random));
-    const minDamageOnHit = source.kind === 'player' ? 1 : 0;
+    const minDamageOnHit = source.kind === 'player' && attack.accuracySucceeded ? 1 : 0;
     // The roll and the hit's maximum take the same steps, so a maximum roll stays the maximum.
     const scaleRoll = (roll: number): number => {
       let damage = Math.max(minDamageOnHit, roll);
@@ -1304,7 +1318,7 @@ export class CombatSystem {
       }
       return damage;
     };
-    let baseDamage = attack.accuracySucceeded ? scaleRoll(resolved) : 0;
+    let baseDamage = attack.accuracySucceeded || attack.dealsDamageOnMiss === true ? scaleRoll(resolved) : 0;
     const rolledDamage = baseDamage;
     // The roll is the hit's maximum: its own maximum (`maxDamage`), scaled as the roll was.
     let rolledMax =

@@ -2,6 +2,7 @@ import { findWeaponCategoryKey } from '../types/attackStyles';
 import type { EquipmentCatalogItem } from './equipmentCatalog';
 import { getEquipmentCombatBaseId } from './equipmentCombatFamilies';
 import {
+  AMMO_VERIFICATION_LIMITATIONS,
   findWeaponVerification,
   type VERIFIED_WEAPONS,
   WEAPON_VERIFICATION_GAPS,
@@ -62,10 +63,11 @@ function hasProjectileWhenItNeedsOne(itemId: number, category: string): boolean 
  * Verification status, including explicitly accepted limitations.
  *
  * Non-weapons are verified: their stats come from the equipment catalog, and they have no
- * animation, sound or special of their own. A weapon is verified only when we have checked it
- * ourselves ({@link VERIFIED_WEAPONS}, which cites the evidence for each aspect), or explicitly
- * accepted its limitations ({@link WEAPON_VERIFICATION_LIMITATIONS}). Either way it must still
- * pass the checks below, so a listed weapon whose tables later lose an entry fails loudly.
+ * animation, sound or special of their own. An enchanted bolt whose effect is partly assumed carries
+ * accepted limitations ({@link AMMO_VERIFICATION_LIMITATIONS}). A weapon is verified only when we have
+ * checked it ourselves ({@link VERIFIED_WEAPONS}, which cites the evidence for each aspect), or
+ * explicitly accepted its limitations ({@link WEAPON_VERIFICATION_LIMITATIONS}). Either way it must
+ * still pass the checks below, so a listed weapon whose tables later lose an entry fails loudly.
  *
  * Those checks cover what fails worst. A weapon's attack styles, stance timing, hit delay and
  * animation all hang off {@link findWeaponCategoryKey}, a hand-maintained map (the live client
@@ -81,7 +83,7 @@ export function getEquipmentVerificationStatus(
   piece: Pick<EquipmentCatalogItem, 'id' | 'slot'>,
 ): 'verified' | 'verified-with-limitations' | 'unverified' {
   if (piece.slot !== 'weapon') {
-    return 'verified';
+    return AMMO_VERIFICATION_LIMITATIONS[piece.id] === undefined ? 'verified' : 'verified-with-limitations';
   }
   if (!passesWeaponCapabilityChecks(piece.id)) {
     return 'unverified';
@@ -112,6 +114,13 @@ function weaponCapabilityGaps(weaponId: number): readonly string[] {
   if (!hasOwnAttackAnimation(itemId)) gaps.push('Attack animation missing.');
   if (!hasProjectileWhenItNeedsOne(itemId, category)) gaps.push('Projectile missing.');
   return gaps;
+}
+
+/** A verified piece's accepted limitations, one player-facing line each: a weapon's, or an enchanted bolt's. */
+export function describeEquipmentLimitations(piece: Pick<EquipmentCatalogItem, 'id' | 'slot'>): readonly string[] {
+  return piece.slot === 'weapon'
+    ? describeWeaponVerificationGaps(piece.id)
+    : (AMMO_VERIFICATION_LIMITATIONS[piece.id] ?? []);
 }
 
 /**

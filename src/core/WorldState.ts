@@ -80,6 +80,8 @@ export interface PendingHit {
   /** Sample the HP cap on the impact tick. */
   readonly capAtImpact?: true;
   accuracySucceeded: boolean;
+  /** See `AttackResolution.dealsDamageOnMiss`. */
+  readonly dealsDamageOnMiss?: true;
   /**
    * Groups multiple hits from the same multi-hit spec (e.g., dragon claws 4-hit) for presentation
    * only. Each splat is its own entry, so ordering comes from {@link enqueueSequence}, never this.

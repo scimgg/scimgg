@@ -142,6 +142,7 @@ increases the damage they deal."
 | Crush-only | `monsterStatOverrides` | A restat, not a forced miss (below) |
 | Inverted prayer drain | `prayerDrain.modifyDrainResistance` = `max(40, 60 - 2*prayerBonus)` | No published formula. One point: at +46 both captures drain 0.903 points/tick on piety + overhead = resistance **40** (ordinary Yama: 152). The bare sign-flip is falsified (negative at +46); the curve between +10 and +46 is unconstrained |
 | Prayer bonus → damage | `outgoingDamageMultiplier` = `1 + 0.0155 × prayerBonus` | Measured from max-hit splats (below) |
+| Ruby and diamond bolt effects off | `disabledBoltEffects` | "No longer trigger during this contract" ([wiki](https://oldschool.runescape.wiki/w/Contract_of_Glyphic_Attenuation) § Changes, 11 June 2025, rev 15387161). No other gem is named, so the rest still work. Diamond ascension bolts (e) are newer than that wording and assumed off. No capture fires a crossbow here |
 | Penetration | Inherits sigil ranged/magic 12% | Glyphic's leak of 6 is the lower bound that sets 12% (§5) |
 | Void flares | Defaults | Pairs at control+61+70k, 71 HP, 25-tick fuse, no drumbeat |
 | Glyph duration | N/A in P3 | Every glyph message falls before the P3 control tick. Captures show a **2**-tick absorb→fade gap against 10 in base/forfeit/divine (wiki says 3) |

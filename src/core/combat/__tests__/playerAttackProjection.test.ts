@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { projectPlayerAttack } from '../playerAttackProjection';
+import { resolvePlayerAttack } from '../playerAttackResolution';
 import type {
   DamageSpec,
   NonEmptyReadonlyArray,
@@ -7,6 +8,7 @@ import type {
   PlayerDamageApplication,
   ReadyPlayerAttackPlan,
 } from '../playerAttackTypes';
+import { appliedPlayerHitDamage } from '../playerHitApplication';
 
 const IDENTITY_APPLICATION: PlayerDamageApplication = {
   outgoingDamageMultiplier: 1,
@@ -420,7 +422,7 @@ describe('projectPlayerAttack with accuracy-dependent procs and rolls', () => {
       plan([
         hit(
           { kind: 'uniform', minimumInclusive: 1, maximumInclusive: 4 },
-          { accuracy: { kind: 'roll', chance: 0.5 }, accurateHitBonus: { chance: 0.2, damage: 8 } },
+          { accuracy: { kind: 'roll', chance: 0.5 }, hitBonus: { chance: 0.2, damage: 8 } },
         ),
       ]),
     );
@@ -441,6 +443,82 @@ describe('projectPlayerAttack with accuracy-dependent procs and rolls', () => {
       ]),
     );
     expect(bolt.hits[0].procProbability).toBeCloseTo(0.06);
+  });
+
+  // Every chance is a quarter or a half and every roll spans four values, so a grid of four draws per
+  // roll is each shape's exact distribution: the projection must be the mean of what resolves.
+  const EFFECT_SHAPES: Readonly<Record<string, Partial<PlannedHit>>> = {
+    'opal and pearl': { hitBonus: { chance: 0.25, damage: 9, rolledBeforeAccuracy: true } },
+    'opal and pearl on Evoke': {
+      hitBonus: { chance: 0.25, damage: 9, rolledBeforeAccuracy: true, guaranteedOnAccurateHit: true },
+    },
+    dragonstone: { hitBonus: { chance: 0.25, damage: 19 } },
+    'dragonstone on Evoke': { hitBonus: { chance: 1, damage: 19 } },
+    'emerald and sapphire': { hitBonus: { chance: 0.25, damage: 0 } },
+    onyx: {
+      proc: {
+        kind: 'uniformDamage',
+        chance: 0.25,
+        minimumInclusive: 4,
+        maximumInclusive: 7,
+        rolledAfterAccuracy: true,
+      },
+    },
+    'onyx on Evoke': {
+      proc: {
+        kind: 'uniformDamage',
+        chance: 0.25,
+        minimumInclusive: 4,
+        maximumInclusive: 7,
+        rolledAfterAccuracy: true,
+        guaranteedOnAccurateHit: true,
+      },
+    },
+    diamond: { proc: { kind: 'uniformDamage', chance: 0.25, minimumInclusive: 4, maximumInclusive: 7 } },
+    'ruby on Evoke': { proc: { kind: 'fixedDamage', chance: 0.25, damage: 20, guaranteedOnAccurateHit: true } },
+  };
+  it.each(Object.entries(EFFECT_SHAPES))('projects %s bolts as they resolve', (_bolt, effect) => {
+    const attack = plan(
+      [
+        hit(
+          { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 3 },
+          { accuracy: { kind: 'roll', chance: 0.5 }, ...effect },
+        ),
+      ],
+      { outgoingDamageMultiplier: 1.5, specialAttackDamageMultiplier: 1 },
+    );
+    const quarters = [0.125, 0.375, 0.625, 0.875];
+    const resolved = quarters.flatMap((a) =>
+      quarters.flatMap((b) =>
+        quarters.map((c) => {
+          const draws = [a, b, c];
+          return resolvePlayerAttack(attack, () => draws.shift() ?? expect.fail('drew more than three times')).hits[0];
+        }),
+      ),
+    );
+    const mean = (read: (outcome: (typeof resolved)[number]) => number) =>
+      resolved.reduce((total, outcome) => total + read(outcome), 0) / resolved.length;
+
+    const projected = projectPlayerAttack(attack).hits[0];
+    expect(projected.accuracyProbability).toBeCloseTo(
+      mean((outcome) => (outcome.accuracySucceeded ? 1 : 0)),
+      10,
+    );
+    expect(projected.procProbability).toBeCloseTo(
+      mean((outcome) => (outcome.procActivated === true ? 1 : 0)),
+      10,
+    );
+    expect(projected.expectedRolledDamage).toBeCloseTo(
+      mean((outcome) => outcome.rolledDamage),
+      10,
+    );
+    expect(projected.expectedAppliedDamage).toBeCloseTo(
+      mean((outcome) =>
+        appliedPlayerHitDamage({}, outcome.accuracySucceeded, outcome.rolledDamage, attack.application),
+      ),
+      10,
+    );
+    expect(projected.maximumRolledDamage).toBe(Math.max(...resolved.map((outcome) => outcome.rolledDamage)));
   });
 
   it('reads a dealt-damage follow-up from the earlier hit as dealt, and does not scale it again', () => {

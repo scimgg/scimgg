@@ -1520,11 +1520,12 @@ export class GreatOlmEncounter implements Encounter {
 
   /**
    * Whether a launched hit on a claw would deal damage: Project Rebalance boosts an accurate player
-   * roll of 0 to 1 (CombatSystem.ts), and an off-style hit deals floor(damage / 3). A thrall's 0 is
+   * roll of 0 to 1 (CombatSystem.ts), an opal or pearl bolt's bonus lands even on a miss, and an
+   * off-style hit deals floor(damage / 3). A thrall's 0 is
    * read the same way, though it lands as 0 (great-olm-open-questions.md 10).
    */
   private hitTurnsHead(hit: EncounterPlayerAttackHitRoll, onStyle: DamageType): boolean {
-    if (!hit.accurate) return false;
+    if (!hit.accurate && hit.dealsDamageOnMiss !== true) return false;
     const baseHit = Math.max(1, hit.rolledDamage);
     return (hit.attackType === onStyle ? baseHit : Math.floor(baseHit / 3)) > 0;
   }

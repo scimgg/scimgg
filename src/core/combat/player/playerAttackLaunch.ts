@@ -1,3 +1,4 @@
+import { BOLT_EFFECT_CUES } from '../../../data/enchantedBolts';
 import { getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies';
 import { getWeaponCategory } from '../../../types/attackStyles';
 import type { NpcActor } from '../../actors/NpcActor';
@@ -8,6 +9,7 @@ import type { AttackResolution, DamageAppliedInfo } from '../CombatSystem';
 import { chebyshevDistanceToRect } from '../distance';
 import type { CombatFormulaStyle } from '../formulas';
 import { calculateProjectileEndTime } from '../hitDelay';
+import type { BoltEffect } from '../playerAttackTypes';
 import { appliedPlayerHitDamage } from '../playerHitApplication';
 import { notifyNpcOfPlayerAttack } from '../retaliation';
 import { getProjectileTiming } from '../weaponCombatData';
@@ -116,6 +118,8 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
   const targetHpAtLaunch = input.target.vitals.hp;
   const equipmentHitEffects = captureEquipmentHitEffects(input.player.equipment, input.formulaStyle);
   const accuracySucceeded = !forcedMiss && firstHit.accurate;
+  // A crossbow shot is one hit on one target, so only the primary's first hit can carry a bolt effect.
+  const boltEffect = forcedMiss ? undefined : firstHit.boltEffect;
   // The primary hit's rolled effects, kept for the launch notification: resolveAttack rolls them
   // before onAttackStarted runs.
   let firstHitPostHitEffects: readonly SpecialAttackEffect[] | undefined;
@@ -128,13 +132,13 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
     resolveTargetHitDamage: input.deps.resolveTargetHitDamage,
     getAttackSpeed: () => input.finalSpeed,
     resolveAttack: (): Partial<AttackResolution> => {
-      firstHitPostHitEffects = rollPostHitEffects();
+      firstHitPostHitEffects = withEmeraldPoison(rollPostHitEffects(), boltEffect);
       return {
         style: firstHit.style,
         attackKind: firstHit.attackKind,
         rolledDamage: firstHit.damage,
         maxDamage: firstHit.maxDamage,
-        accuracySucceeded,
+        ...hitLanding(firstHit, forcedMiss),
         impactDelayTicks: firstHit.impactDelayTicks,
         spellId: input.spellId,
         usingSpecialAttack: input.isSpecialAttack,
@@ -148,6 +152,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
         sourceSelfDamageRatio: accuracySucceeded ? firstHit.procSelfDamageRatio : undefined,
         ...(input.ricochets === undefined ? {} : { ricochets: input.ricochets }),
         ...(input.weaponMotion === undefined ? {} : { weaponMotion: input.weaponMotion }),
+        ...(boltEffect === undefined ? {} : { boltEffect: boltEffect.kind }),
       };
     },
     onDamageApplied: (info: DamageAppliedInfo): void => input.deps.onDamageApplied(info),
@@ -187,6 +192,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
       if (accuracySucceeded && firstHit.procActivated === true && isSanguinestiStaff(input.player.equipment.weapon)) {
         healSanguinestiLeechAtLaunch(input, firstHit);
       }
+      if (boltEffect !== undefined) applyBoltEffectAtLaunch(input, boltEffect, firstHit);
       if (input.onLaunchEffects && input.onLaunchEffects.length > 0) {
         applyOnFireSpecialAttackEffects(
           input.player,
@@ -203,6 +209,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
         attackKind: firstHit.attackKind,
         accurate: accuracySucceeded,
         rolledDamage: firstHit.damage,
+        ...missDamage(firstHit, forcedMiss),
         ...(remainingHits.length === 0
           ? {}
           : {
@@ -210,6 +217,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
                 attackType: hit.style,
                 accurate: !forcedMiss && hit.accurate,
                 rolledDamage: hit.damage,
+                ...missDamage(hit, forcedMiss),
               })),
             }),
         ...(input.spellId === undefined ? {} : { spellId: input.spellId }),
@@ -238,7 +246,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
             attackKind: hit.attackKind,
             rolledDamage: hit.damage,
             ...(hit.maxDamage === undefined ? {} : { maxDamage: hit.maxDamage }),
-            accuracySucceeded: supplemental.forcedMisses[hitIndex] !== true && hit.accurate,
+            ...hitLanding(hit, supplemental.forcedMisses[hitIndex] === true),
             impactDelayTicks: hit.impactDelayTicks,
             spellId: input.spellId,
             usingSpecialAttack: input.isSpecialAttack,
@@ -290,7 +298,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
         impactTick: input.deps.world.tick + hit.impactDelayTicks,
         rolledDamage: hit.damage,
         ...(hit.maxDamage === undefined ? {} : { maxDamage: hit.maxDamage }),
-        accuracySucceeded: !forcedMiss && hit.accurate,
+        ...hitLanding(hit, forcedMiss),
         usingSpecialAttack: input.isSpecialAttack,
         onKillEffect,
         postHitEffects: rollPostHitEffects(),
@@ -320,6 +328,58 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
       hpAtLaunch: supplemental.hpAtLaunch,
     })),
   ]);
+}
+
+/** Whether a hit lands, and whether a miss deals its damage anyway; a forced miss does neither. */
+function hitLanding(
+  hit: FirstPartyPlayerAttackResult['hits'][number],
+  forcedMiss: boolean,
+): Pick<AttackResolution, 'accuracySucceeded' | 'dealsDamageOnMiss'> {
+  return { accuracySucceeded: !forcedMiss && hit.accurate, ...missDamage(hit, forcedMiss) };
+}
+
+/** A missed hit's damage is only ever a bonus that lands alone (`HitBonusSpec.rolledBeforeAccuracy`). */
+function missDamage(
+  hit: FirstPartyPlayerAttackResult['hits'][number],
+  forcedMiss: boolean,
+): Pick<AttackResolution, 'dealsDamageOnMiss'> {
+  return !forcedMiss && !hit.accurate && hit.damage > 0 ? { dealsDamageOnMiss: true } : {};
+}
+
+/** An activated emerald bolt's poison rides its hit, like Smoke's: laid when the hit lands and deals damage. */
+function withEmeraldPoison(
+  effects: readonly SpecialAttackEffect[] | undefined,
+  boltEffect: BoltEffect | undefined,
+): readonly SpecialAttackEffect[] | undefined {
+  return boltEffect?.kind === 'emerald'
+    ? [...(effects ?? []), { effect: 'poison', severity: boltEffect.poisonSeverity }]
+    : effects;
+}
+
+/**
+ * An activated bolt effect's graphic on the target, and what it restores. Onyx's heal and sapphire's
+ * prayer are assumed to come on the shot's tick, as {@link LaunchHeal} and the Sanguinesti staff's
+ * leech do (docs/research/enchanted-bolts.md). The sound is the `attack_started` event's
+ * (`BOLT_EFFECT_CUES`).
+ */
+function applyBoltEffectAtLaunch(
+  input: PlayerAttackLaunchInput,
+  boltEffect: BoltEffect,
+  hit: FirstPartyPlayerAttackResult['hits'][number],
+): void {
+  if (boltEffect.kind === 'onyx') {
+    restoreAtLaunch(input, { percentOfDamage: boltEffect.healPercent, minimumHeal: 0 }, hit);
+  } else if (boltEffect.kind === 'sapphire') {
+    restorePrayer(input.player, boltEffect.prayerRestore);
+  }
+  const cue = BOLT_EFFECT_CUES[boltEffect.kind];
+  input.deps.tickEvents.emit({
+    type: 'npc_graphic_applied',
+    targetId: input.target.id,
+    spotAnimId: cue.spotAnimId,
+    height: 0,
+    delayCycles: cue.graphicDelayCycles,
+  });
 }
 
 /**
@@ -365,7 +425,7 @@ function isSanguinestiStaff(weaponId: number | undefined): boolean {
 }
 
 /**
- * The Sanguinesti staff's leech (its `accurateHitBonus`, the +8 already in `hit`'s damage) heals
+ * The Sanguinesti staff's leech (its `hitBonus`, the +8 already in `hit`'s damage) heals
  * half the boosted hit on the cast tick, like {@link LaunchHeal}: observed in game (community
  * encounter recordings), the player's Hitpoints rise on the cast tick of every proc below full
  * health (12/12) and on no other cast. The graphic plays even at full health, timed to the
@@ -412,14 +472,19 @@ function restoreAtLaunch(
     player.vitals.hp = Math.min(player.vitals.maxHp, player.vitals.hp + healed);
     player.stats.hitpoints.current = player.vitals.hp;
   }
-  if (heal.prayer && player.prayerState.points < player.prayerState.maxPoints) {
-    const restored = Math.max(
-      heal.prayer.minimumRestore,
-      Math.floor((scaledDamage * heal.prayer.percentOfDamage) / 100),
+  if (heal.prayer) {
+    restorePrayer(
+      player,
+      Math.max(heal.prayer.minimumRestore, Math.floor((scaledDamage * heal.prayer.percentOfDamage) / 100)),
     );
-    player.prayerState.points = Math.min(player.prayerState.maxPoints, player.prayerState.points + restored);
-    player.stats.prayer.current = player.prayerState.points;
   }
+}
+
+/** Up to the maximum; points boosted above it stay. */
+function restorePrayer(player: PlayerActor, points: number): void {
+  if (player.prayerState.points >= player.prayerState.maxPoints) return;
+  player.prayerState.points = Math.min(player.prayerState.maxPoints, player.prayerState.points + points);
+  player.stats.prayer.current = player.prayerState.points;
 }
 
 function isForcedMiss(
@@ -446,8 +511,8 @@ function emitPlayerAttackXp(input: PlayerAttackLaunchInput, targets: readonly Xp
   const xpDamage = targets.reduce((castTotal, target) => {
     let projectedHpLost = 0;
     const targetDamage = target.hits.reduce((targetTotal, hit) => {
-      if (target.forcedMiss || !hit.accurate || hit.grantsExperience === false) return targetTotal;
-      const scaledDamage = appliedPlayerHitDamage(hit, true, Math.floor(hit.damage), input);
+      if (target.forcedMiss || hit.grantsExperience === false) return targetTotal;
+      const scaledDamage = appliedPlayerHitDamage(hit, hit.accurate, Math.floor(hit.damage), input);
       const remainingHp = Math.max(0, target.hpAtLaunch - projectedHpLost);
       const appliedDamage = Math.min(scaledDamage, remainingHp);
       projectedHpLost += appliedDamage;

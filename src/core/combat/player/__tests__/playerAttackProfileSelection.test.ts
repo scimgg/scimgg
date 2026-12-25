@@ -2186,8 +2186,8 @@ describe('Twinflame staff profiles', () => {
       selectPlayerAttackProfile({ weaponId, formulaStyle: 'magic', targetSize: 1, isSpecialAttack: false });
     const leech = { chance: 0.2, damage: 8 };
     // 22323 and the holy staff (25731), its combat family.
-    expect(builtIn(22323)).toMatchObject({ kind: 'singleHit', hit: { accurateHitBonus: leech } });
-    expect(builtIn(25731)).toMatchObject({ kind: 'singleHit', hit: { accurateHitBonus: leech } });
+    expect(builtIn(22323)).toMatchObject({ kind: 'singleHit', hit: { hitBonus: leech } });
+    expect(builtIn(25731)).toMatchObject({ kind: 'singleHit', hit: { hitBonus: leech } });
     expect(cast(22323, 'Fire Wave')).toEqual(ORDINARY_ATTACK_PROFILE);
     expect(builtIn(11905)).toEqual(ORDINARY_ATTACK_PROFILE);
   });

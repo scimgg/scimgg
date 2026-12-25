@@ -505,6 +505,19 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
       }),
     ).toBe('RIGHT');
 
+    // A missed opal or pearl bolt still deals its bonus: 4, an off-style floor(4 / 3) = 1 here.
+    const missedBolt = {
+      tick: 10,
+      sourceId: 'player',
+      targetId: OLM_RIGHT_CLAW_ACTOR_ID,
+      attackType: 'range',
+      attackKind: 'range_arrow',
+      accurate: false,
+      rolledDamage: 4,
+    } as const;
+    expect(stepUntilNullWithAttack([37, 45], { ...missedBolt, dealsDamageOnMiss: true })).toBe('LEFT');
+    expect(stepUntilNullWithAttack([37, 45], missedBolt)).toBe('MIDDLE');
+
     // Splash (accurate: false) or off-style rolledDamage: 0 (floor(1 / 3) = 0) does NOT pull Olm from MIDDLE.
     expect(
       stepUntilNullWithAttack([37, 45], {

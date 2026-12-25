@@ -111,7 +111,10 @@ export interface EngineRunBootstrap {
 // Version 37: Infinite Run Energy (`infiniteStamina`) keeps run energy full in every fight; before, it only
 // skipped an encounter's own drains, so running still emptied it. With it off, nothing changed. Version 36
 // plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 37;
+// Version 38: opal, pearl, sapphire, emerald, dragonstone and onyx bolts (e) have their effects, the onyx
+// ascension bolts included, each rolling its chance off the combat stream; before, only ruby and diamond
+// bolts had one. Version 37 plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 38;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;

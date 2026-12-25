@@ -15,6 +15,7 @@
  */
 import { ALL_SOUND_IDS } from '../src/audio/soundNames';
 import { SPECIAL_ATTACK_REGISTRY } from '../src/core/combat/player/specialAttacks/registry';
+import { BOLT_EFFECT_CUES } from '../src/data/enchantedBolts';
 import { getEquipmentCatalog } from '../src/data/equipmentCatalog';
 import { getEquipmentCombatBaseId } from '../src/data/equipmentCombatFamilies';
 import { ITEM_ACTIONS } from '../src/data/itemEffects';
@@ -137,6 +138,9 @@ export function collectCacheRoots(usage?: CacheUsage): CacheRoots {
     add(roots.spotAnims, v.castSpotanimId, `${at}.castSpotanimId`);
     add(roots.spotAnims, v.hitSpotanimId, `${at}.hitSpotanimId`);
     add(roots.spotAnims, v.projectileId, `${at}.projectileId`);
+  }
+  for (const [bolt, cue] of Object.entries(BOLT_EFFECT_CUES)) {
+    add(roots.spotAnims, cue.spotAnimId, `BOLT_EFFECT_CUES.${bolt}`);
   }
   const weaponVisuals = [
     ...Object.entries(WEAPON_COMBAT_VISUALS).map(([item, v]) => [`WEAPON_COMBAT_VISUALS[${item}]`, v] as const),

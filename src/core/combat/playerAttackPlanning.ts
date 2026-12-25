@@ -306,7 +306,8 @@ function compileHit(profile: HitRollProfile, gate: HitGate, context: PlanningCon
     accuracy: compileAccuracy(profile.accuracy, context),
     damage: compileDamage(profile.damage, context),
     ...(profile.proc === undefined ? {} : { proc: compileProc(profile.proc, context.maxHit) }),
-    ...(profile.accurateHitBonus === undefined ? {} : { accurateHitBonus: profile.accurateHitBonus }),
+    ...(profile.hitBonus === undefined ? {} : { hitBonus: profile.hitBonus }),
+    ...(profile.boltEffect === undefined ? {} : { boltEffect: profile.boltEffect }),
   };
 }
 
@@ -322,11 +323,13 @@ function compileProc(profile: HitProcProfile, maxHit: number): HitProcSpec {
         ...guaranteed,
       };
     case 'diamondBolt':
+    case 'onyxBolt':
       return {
         kind: 'uniformDamage',
         chance: profile.chancePercent / 100,
         minimumInclusive: 0,
         maximumInclusive: Math.floor((maxHit * profile.maxHitPercent) / 100),
+        ...(profile.kind === 'onyxBolt' ? { rolledAfterAccuracy: true as const } : {}),
         ...guaranteed,
       };
     default:

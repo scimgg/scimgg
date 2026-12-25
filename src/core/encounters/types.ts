@@ -1,3 +1,4 @@
+import type { BoltEffectKind } from '../../data/enchantedBolts';
 import type { MonsterStatOverrides } from '../../types/monsterStatOverride';
 import type { RestorableStat } from '../../types/playerState';
 import type { Raid } from '../../types/raid';
@@ -154,9 +155,9 @@ export interface EncounterEngineRules {
    * The damage roll of the player's attack, or null to leave it: each hit rolls `rolls` times uniformly from
    * `minimumPercent` of its max hit, floored, to the max and keeps the highest, where `playerMinimumHit` lifts every
    * lower roll to its minimum. Read at launch, like `playerMinimumHit`, so it must be side-effect free. A roll that is
-   * not plain uniform (magic's, kept at least 1, counts as plain), or a hit with a bolt effect or an accurate-hit bonus,
-   * takes only the minimum, as `playerMinimumHit` would (`PlayerAttackPlanTransformOptions.damageRoll`). It replaces a special attack's own cap on
-   * its hits where the special says so (Swarm's 40%, `playerAttackProfileSelection.ts`).
+   * not plain uniform (magic's, kept at least 1, counts as plain), or a hit whose bolt effect or hit bonus changes its
+   * damage, takes only the minimum, as `playerMinimumHit` would (`PlayerAttackPlanTransformOptions.damageRoll`). It
+   * replaces a special attack's own cap on its hits where the special says so (Swarm's 40%, `playerAttackProfileSelection.ts`).
    */
   playerDamageRoll?(attack: EncounterPlayerAttackRef, ctx: EncounterEngineContext): PlayerDamageRoll | null;
   /**
@@ -175,6 +176,11 @@ export interface EncounterEngineRules {
    * delay, so it must be side-effect free.
    */
   playerAttackIgnoresDelay?(attack: EncounterPlayerAttackRef, ctx: EncounterEngineContext): boolean;
+  /**
+   * Enchanted bolt effects that never activate in this encounter, by gem, whatever the bolt's metal or the
+   * target. The bolts still fire as ordinary ones: no chance is rolled, no cue shows, and Evoke forces nothing.
+   */
+  readonly disabledBoltEffects?: readonly BoltEffectKind[];
   incomingDamageMultiplier?: EncounterDynamic<number>;
   outgoingDamageMultiplier?: EncounterDynamic<number>;
   /**
@@ -619,6 +625,8 @@ export interface EncounterPlayerAttackStartedInfo {
    */
   readonly accurate: boolean;
   readonly rolledDamage: number;
+  /** See {@link EncounterPlayerAttackHitRoll.dealsDamageOnMiss}. */
+  readonly dealsDamageOnMiss?: true;
   /**
    * The attack's later hits on this same target, in landing order, with the launch-time meaning of
    * `accurate` and `rolledDamage` above: a Scythe of vitur's second and third hits, the later splats of a
@@ -630,7 +638,8 @@ export interface EncounterPlayerAttackStartedInfo {
   readonly spellId?: string;
   /**
    * The primary hit's launch rolls gave it a poison effect (a Smoke spell's chance, a poisoned
-   * weapon's), which it applies on landing if it deals damage and the target can be poisoned.
+   * weapon's, an emerald bolt's effect), which it applies on landing if it deals damage and the
+   * target can be poisoned.
    */
   readonly carriesPoison?: true;
   /** See {@link EncounterPlayerAttackInfo.via}. */
@@ -642,6 +651,8 @@ export interface EncounterPlayerAttackHitRoll {
   readonly attackType: DamageType;
   readonly accurate: boolean;
   readonly rolledDamage: number;
+  /** The hit missed, but deals `rolledDamage` anyway: an opal or pearl bolt's bonus. */
+  readonly dealsDamageOnMiss?: true;
 }
 
 export interface NpcAttackRequest {

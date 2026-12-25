@@ -864,7 +864,7 @@ describe("each hit's maximum beside its bolt effect or accurate-hit bonus", () =
   const ruby = hit({
     proc: { kind: 'fixedDamage', chance: 0.06, damage: 100, selfDamageRatio: { numerator: 1, denominator: 10 } },
   });
-  const bonus = hit({ accurateHitBonus: { chance: 0.2, damage: 8 } });
+  const bonus = hit({ hitBonus: { chance: 0.2, damage: 8 } });
 
   it("gives a hit whose effect did not activate its own roll's maximum, not the effect's", () => {
     // The proc roll misses (0.5 >= 0.06); the damage roll is the plain 0-30.

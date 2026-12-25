@@ -3730,6 +3730,19 @@ describe('max-hit splats', () => {
     expect(splatsOf({ rolledDamage: 0, maxDamage: 0 })).toEqual([[1, false]]);
   });
 
+  // An opal or pearl bolt's bonus on a shot that missed. Any other miss deals 0, whatever it rolled.
+  it('deals a miss its damage only when the attack says so, scaled and with no minimum', () => {
+    const miss = { rolledDamage: 9, accuracySucceeded: false };
+    expect(splatsOf(miss)).toEqual([[0, false]]);
+    expect(splatsOf({ ...miss, dealsDamageOnMiss: true })).toEqual([[9, false]]);
+    expect(splatsOf({ ...miss, dealsDamageOnMiss: true }, { bridge: { outgoingDamageMultiplier: 0.5 } })).toEqual([
+      [4, false],
+    ]);
+    expect(splatsOf({ ...miss, dealsDamageOnMiss: true }, { bridge: { outgoingDamageMultiplier: 0.1 } })).toEqual([
+      [0, false],
+    ]);
+  });
+
   it('carries the maximum on a queued hit to its impact', () => {
     const world = makeWorldState(10);
     const player = world.getPlayer();

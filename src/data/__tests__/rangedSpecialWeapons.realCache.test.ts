@@ -10,6 +10,7 @@ import type { SeqSoundEffect } from '../../rs/config/seqtype/SeqType';
 import { ArchiveSeqTypeLoader } from '../../rs/config/seqtype/SeqTypeLoader';
 import { ArchiveSpotAnimTypeLoader } from '../../rs/config/spotanimtype/SpotAnimTypeLoader';
 import { openRealCache, REAL_CACHE_TEST_TIMEOUT_MS, skipWithoutRealCache } from '../../test/helpers/real-cache';
+import { BOLT_EFFECT_CUES } from '../enchantedBolts';
 
 /**
  * The pinned-cache facts behind the Armadyl and Zaryte crossbows and the Tonalztics of Ralos
@@ -85,6 +86,20 @@ describe.skipIf(skipWithoutRealCache('pinned'))('ranged special weapons (pinned 
       ]);
       // The throw and special clips carry none, so no player clip doubles them.
       for (const seqId of [10914, 10923]) expect(seqs.load(seqId).frameSounds?.size ?? 0).toBe(0);
+    },
+    REAL_CACHE_TEST_TIMEOUT_MS,
+  );
+
+  // `BOLT_EFFECT_CUES` plays each effect's sound itself, so its graphic must not carry one too.
+  it(
+    'has every enchanted bolt effect graphic, none with a frame sound',
+    () => {
+      for (const [bolt, { spotAnimId }] of Object.entries(BOLT_EFFECT_CUES)) {
+        const { modelId, sequenceId } = spotAnims.load(spotAnimId);
+        expect(modelId, bolt).toBeGreaterThan(0);
+        expect(sequenceId, bolt).toBeGreaterThan(0);
+        expect(seqs.load(sequenceId).frameSounds?.size ?? 0, bolt).toBe(0);
+      }
     },
     REAL_CACHE_TEST_TIMEOUT_MS,
   );

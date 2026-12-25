@@ -1,3 +1,4 @@
+import type { BoltEffectKind } from '../../data/enchantedBolts';
 import type { EncounterPluginKey } from '../../data/encounterPlugins';
 import type { Coordinate, PrayerType } from '../../types/simulation';
 import type { ActorId, DamageType } from '../actors/types';
@@ -82,6 +83,8 @@ export type CoreGameEvent =
       readonly ricochets?: readonly RicochetFlight[];
       /** Presentation only; see {@link WeaponMotion}. */
       readonly weaponMotion?: WeaponMotion;
+      /** Presentation only: the enchanted bolt effect this shot activated; its sound is `BOLT_EFFECT_CUES`'. */
+      readonly boltEffect?: BoltEffectKind;
     } & BaseGameEvent)
   | ({
       readonly type: 'spell_targeted';

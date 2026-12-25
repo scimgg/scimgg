@@ -3,7 +3,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getGearCatalog } from '../../data/customEquipmentPresets';
+import { getAmmoCatalog, getGearCatalog } from '../../data/customEquipmentPresets';
 import { getInventoryCatalog } from '../../data/inventoryItemCatalog';
 import { computeAnchoredPosition, distinguishCatalogItems, SlotPickerPopover } from '../SlotPickerPopover';
 
@@ -632,6 +632,20 @@ describe('SlotPickerPopover scope', () => {
     fireEvent.change(search(), { target: { value: 'Sarachnis cudgel' } });
     const cudgel = within(screen.getByRole('listbox')).getByRole('option', { name: 'Sarachnis cudgel' });
     expect(cudgel.querySelector('.slot-picker__item-note')).toBeNull();
+  });
+
+  it('says what is assumed of an enchanted bolt on its row, and never warns about it', () => {
+    renderPopover({ catalogNoun: 'ammunition', listLabel: 'Ammunition', catalog: getAmmoCatalog() });
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dragon bolts (e)' } });
+    const rows = within(screen.getByRole('listbox')).getAllByRole('option');
+    const row = (name: string) => rows.find((option) => option.textContent?.startsWith(name));
+    expect(row('Opal dragon bolts (e)')?.querySelector('.slot-picker__item-note')).toHaveTextContent(
+      'Effect sound assumed. Effect damage on a missed shot assumed.',
+    );
+    expect(row('Opal dragon bolts (e)')?.querySelector('.loadout-slot-note')).not.toBeNull();
+    expect(row('Ruby dragon bolts (e)')?.querySelector('.slot-picker__item-note')).toBeNull();
+    expect(screen.getByRole('listbox').querySelector('.loadout-slot-unverified')).toBeNull();
   });
 
   // The darts are the loadout's choice now (the Blowpipe darts row), so no fixed fact about them

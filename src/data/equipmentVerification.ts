@@ -55,6 +55,7 @@ const MELEE_STYLES_CAPTURE =
 const BLOWPIPE_BOWFA_CAPTURE = 'capture:blowpipe-spec-bowfa-attacks-packet-data.txt';
 const CRYSTAL_BOW_OBSERVATION = 'docs/research/crystal-bow.md#shot';
 const WIKI_GAMEVAL_EVIDENCE = 'docs/research/weapon-wiki-gameval-evidence.md';
+const CROSSBOWS_EVIDENCE = 'docs/research/armadyl-zaryte-crossbows-tonalztics.md';
 const INFERNO_CAPTURE = 'capture:inferno-waves-69-zuk-packet-data.txt';
 const BLUDGEON_SPECIAL_CAPTURE = 'capture:abyssal-bludgeon-special-attack-packet-data.txt';
 const COLOSSEUM_CAPTURE = 'capture:colosseum-no-sol-packet-data.txt';
@@ -384,6 +385,25 @@ export const VERIFIED_WEAPONS: Readonly<Record<number, WeaponVerification>> = {
     projectile: 'none',
     special: [COMMUNITY_RECORDINGS, 'docs/research/arkan-blade.md'],
   },
+  // Armadyl crossbow and Zaryte crossbow: specials and the Zaryte passive from /w/Armadyl_crossbow
+  // and /w/Zaryte_crossbow, their bolts named by gameval. Each shot, special and sound is observed in
+  // game (community encounter recordings), as is the Armadyl crossbow's special in the weapon sweep
+  // capture (tick 1024). The bolt effects they strengthen are in `enchantedBolts.ts`, and what is
+  // assumed of an effect is on its bolt (`AMMO_VERIFICATION_LIMITATIONS`).
+  11785: {
+    name: 'Armadyl crossbow',
+    animation: [COMMUNITY_RECORDINGS, `${CROSSBOWS_EVIDENCE}#armadyl-crossbow`, WEAPON_SWEEP_CAPTURE],
+    sound: [COMMUNITY_RECORDINGS, `${CROSSBOWS_EVIDENCE}#armadyl-crossbow`],
+    projectile: [COMMUNITY_RECORDINGS, 'src/data/weaponCombatVisuals.ts'],
+    special: [COMMUNITY_RECORDINGS, WEAPON_SWEEP_CAPTURE],
+  },
+  26374: {
+    name: 'Zaryte crossbow',
+    animation: [COMMUNITY_RECORDINGS, `${CROSSBOWS_EVIDENCE}#zaryte-crossbow`],
+    sound: [COMMUNITY_RECORDINGS, `${CROSSBOWS_EVIDENCE}#zaryte-crossbow`],
+    projectile: [COMMUNITY_RECORDINGS, 'src/data/weaponCombatVisuals.ts'],
+    special: [COMMUNITY_RECORDINGS, `${CROSSBOWS_EVIDENCE}#zaryte-crossbow`],
+  },
 };
 
 export function findWeaponVerification(itemId: number): WeaponVerification | undefined {
@@ -396,8 +416,6 @@ const CHINCHOMPA_SOUNDS_UNMODELLED = 'Throw and explosion sounds not modeled.';
 const CHINCHOMPA_GRAPHICS_UNVERIFIED = 'Projectile graphic unverified.';
 const CHARGES_NOT_TRACKED = 'Charges not tracked; always charged.';
 const ATTACKS_NOT_CAPTURED = 'Attacks not captured; animations and sounds assumed.';
-const ONLY_RUBY_DIAMOND_BOLT_EFFECTS = 'Only ruby and diamond bolt effects modeled.';
-const RUBY_BOLT_SOUND_NOT_PLAYED = 'Ruby bolt effect sound not played.';
 const IMPACT_GRAPHICS_NOT_SHOWN = 'Impact graphics not shown.';
 const DAGGER_SLASH_NOT_OBSERVED = 'Slash not observed; animation and sound assumed.';
 const DRAGON_DAGGER_SIBLING = 'Not observed; assumed to match the dragon dagger (p++).';
@@ -500,17 +518,10 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   // recordings) on the 100 copy, which the simulator does not offer: degradation is not modeled, so
   // the numbered copies are not in the catalog.
   4718: ['Degradation not tracked; always undegraded.'],
-  // Armadyl crossbow and Zaryte crossbow: specials and the Zaryte passive from /w/Armadyl_crossbow
-  // and /w/Zaryte_crossbow, their bolts named by gameval. Each shot, special and sound is observed in
-  // game (community encounter recordings), as is the Armadyl crossbow's special in the weapon sweep
-  // capture (tick 1024): docs/research/armadyl-zaryte-crossbows-tonalztics.md. Accepted with the
-  // bolt effects the specials and passive strengthen modeled for ruby and diamond bolts only, and
-  // without the ruby effect's own sound (2911, observed on these shots), which no bolt proc reaches.
-  11785: [ONLY_RUBY_DIAMOND_BOLT_EFFECTS, RUBY_BOLT_SOUND_NOT_PLAYED],
-  26374: [ONLY_RUBY_DIAMOND_BOLT_EFFECTS, RUBY_BOLT_SOUND_NOT_PLAYED],
   // Tonalztics of Ralos: rules from /w/Tonalztics_of_Ralos; clips, graphics and projectiles by gameval
-  // name (same research doc). The charged throw and Division are observed in game (community encounter
-  // recordings). The uncharged glaive is not offered (`EXCLUDED_EQUIPMENT_IDS` in sync-osrs-data.ts).
+  // name (docs/research/armadyl-zaryte-crossbows-tonalztics.md). The charged throw and Division are
+  // observed in game (community encounter recordings). The uncharged glaive is not offered
+  // (`EXCLUDED_EQUIPMENT_IDS` in sync-osrs-data.ts).
   // Its sounds were reported wrong in review; the ids, cycles and volumes the app plays match the
   // recordings, so the cause is unresolved (same research doc, § Sounds in review).
   28922: [IMPACT_GRAPHICS_NOT_SHOWN, CHARGES_NOT_TRACKED, 'Sounds reported wrong in review; unresolved.'],
@@ -569,9 +580,9 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
     'Pierce targets and large-target tiles approximated.',
     'Smash seen twice; sounds from two swings.',
   ],
-  // Ascension crossbows: alternating right and left shots in `ascensionCrossbows.ts`, the halved
-  // diamond bolt effect in `playerAttackProfileSelection.ts`.
-  34681: ['Onyx bolt effect not modeled.', 'Only diamond bolts (e) observed; other bolt graphics by name.'],
+  // Ascension crossbows: alternating right and left shots in `ascensionCrossbows.ts`, the halved bolt
+  // effects in `enchantedBolts.ts`.
+  34681: ['Only diamond bolts (e) observed; other bolt graphics by name.'],
   // Blue Moon spear (docs/research/blue-moon-spear.md): Bladed Staff styles and Break Shackles from the
   // wiki (`playerAttackProfileSelection.ts`, `registry.ts`). Break Shackles (clip, target graphic,
   // sound, hit timing), and so Fend's clip and sound, and the wield sound are captured (capture
@@ -579,6 +590,55 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   // game (community encounter recordings). Accepted without the Frostweaver set effect, whose inputs
   // (Bind spells, Grasp binds) the simulator lacks, and with Jab and Swipe assumed.
   28988: ['Frostweaver set effect not simulated.', 'Jab and Swipe not observed; animations and sounds assumed.'],
+};
+
+const BOLT_SOUND_ASSUMED = 'Effect sound assumed.';
+const OPAL_BOLTS: Gaps = [BOLT_SOUND_ASSUMED, 'Effect damage on a missed shot assumed.'];
+const PEARL_BOLTS: Gaps = ['Effect graphic, sound and timing assumed.'];
+const SAPPHIRE_BOLTS: Gaps = [
+  'Zaryte crossbow assumed to give no bonus.',
+  "Target's prayer not simulated.",
+  'Prayer restore timing assumed.',
+];
+const EMERALD_BOLTS: Gaps = [
+  'Effect graphic, sound and timing assumed.',
+  'No effect on poison-immune targets assumed.',
+];
+const DRAGONSTONE_BOLTS: Gaps = [BOLT_SOUND_ASSUMED, 'Dragonfire immunity approximated.'];
+const ONYX_BOLTS: Gaps = [BOLT_SOUND_ASSUMED, 'Healing timing and rounding assumed.'];
+const JADE_BOLTS: Gaps = ['Effect on monsters not modeled.'];
+const TOPAZ_BOLTS: Gaps = ['Effect only works on players.'];
+
+/**
+ * What is assumed or missing about an enchanted bolt's effect, by exact item id, shown on the bolt as
+ * a weapon's accepted limitations are on the weapon (docs/research/enchanted-bolts.md). Ammunition
+ * not listed has nothing to say: regular and dragon ruby and diamond bolts' effects, cues included, are
+ * observed.
+ */
+export const AMMO_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
+  9236: OPAL_BOLTS,
+  9237: JADE_BOLTS,
+  9238: PEARL_BOLTS,
+  9239: TOPAZ_BOLTS,
+  9240: SAPPHIRE_BOLTS,
+  9241: EMERALD_BOLTS,
+  9244: DRAGONSTONE_BOLTS,
+  9245: ONYX_BOLTS,
+  21932: OPAL_BOLTS,
+  21934: JADE_BOLTS,
+  21936: PEARL_BOLTS,
+  21938: TOPAZ_BOLTS,
+  21940: SAPPHIRE_BOLTS,
+  21942: EMERALD_BOLTS,
+  21948: DRAGONSTONE_BOLTS,
+  21950: ONYX_BOLTS,
+  // Opal dragon bolts (e), the Last Man Standing copy.
+  27192: OPAL_BOLTS,
+  // Diamond ascension bolts (e): the contract's wiki page names only the regular and dragon bolts
+  // (`GLYPHIC_ATTENUATION_CONFIG`).
+  34696: ['Assumed disabled in Glyphic Attenuation.'],
+  // Onyx ascension bolts (e).
+  34708: ONYX_BOLTS,
 };
 
 const SPECIAL_NOT_IMPLEMENTED = 'Special attack not implemented.';

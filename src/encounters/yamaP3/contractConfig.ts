@@ -565,6 +565,13 @@ export const GLYPHIC_ATTENUATION_CONFIG: YamaContractConfig = {
     },
     outgoingDamageMultiplier: ({ player }) => 1 + GLYPHIC_DAMAGE_PER_PRAYER_BONUS * player.equipmentStats.prayer,
     /**
+     * "The effects of the enchanted ruby and diamond bolts no longer trigger during this contract"
+     * (/w/Contract_of_Glyphic_Attenuation § Changes, 11 June 2025, rev 15387161). No source names
+     * another gem, so theirs still work. "Both in their adamantite and dragon variants" predates the
+     * diamond ascension bolts (e), which are assumed disabled too.
+     */
+    disabledBoltEffects: ['ruby', 'diamond'],
+    /**
      * "Yama is now weak to crush, and nothing else" is a RESTAT, not a rule: the contract
      * drops his crush defence and pushes everything else to +666, so crush is the only
      * viable style rather than the only permitted one. Modeling it as stats rather than a

@@ -4,9 +4,11 @@ import { selectPlayerAttackProfile } from '../../core/combat/player/playerAttack
 import { getSpecialAttackDef } from '../../core/combat/player/specialAttacks/registry';
 import * as attackStyles from '../../types/attackStyles';
 import { findWeaponCategoryKey } from '../../types/attackStyles';
-import { findEquipmentCatalogItem } from '../equipmentCatalog';
+import { enchantedBoltGem } from '../enchantedBolts';
+import { findEquipmentCatalogItem, getCanonicalEquipmentItemId, getEquipmentCatalog } from '../equipmentCatalog';
 import { EQUIPMENT_COMBAT_FAMILIES } from '../equipmentCombatFamilies';
 import {
+  describeEquipmentLimitations,
   describeWeaponVerificationGaps,
   getEquipmentVerificationStatus,
   isVerifiedEquipmentPiece,
@@ -105,6 +107,8 @@ describe('weapons we have verified', () => {
     [4151, 'Abyssal whip: wiki sounds, gameval swing, the tentacle-shared Energy Drain'],
     [13576, 'Dragon warhammer: every style and Smash'],
     [28810, 'Zombie axe: every style'],
+    [11785, 'Armadyl crossbow: its shot and Armadyl Eye'],
+    [26374, 'Zaryte crossbow: its shot, Evoke and passive'],
     [11905, 'Trident of the seas (full)'],
     [11907, 'Trident of the seas'],
     [22288, 'Trident of the seas (e)'],
@@ -115,6 +119,57 @@ describe('weapons we have verified', () => {
   it("gives Inquisitor's mace its Spiked category but keeps it unverified for Spike", () => {
     expect(passesWeaponCapabilityChecks(24417)).toBe(true);
     expect(isVerifiedEquipmentPiece(weapon(24417))).toBe(false);
+  });
+});
+
+describe('enchanted bolts', () => {
+  const SOUND = 'Effect sound assumed.';
+  const CUE = 'Effect graphic, sound and timing assumed.';
+  it.each([
+    { bolt: 'opal', ids: [9236, 21932, 27192], notices: [SOUND, 'Effect damage on a missed shot assumed.'] },
+    { bolt: 'jade', ids: [9237, 21934], notices: ['Effect on monsters not modeled.'] },
+    { bolt: 'pearl', ids: [9238, 21936], notices: [CUE] },
+    { bolt: 'topaz', ids: [9239, 21938], notices: ['Effect only works on players.'] },
+    {
+      bolt: 'sapphire',
+      ids: [9240, 21940],
+      notices: [
+        'Zaryte crossbow assumed to give no bonus.',
+        "Target's prayer not simulated.",
+        'Prayer restore timing assumed.',
+      ],
+    },
+    { bolt: 'emerald', ids: [9241, 21942], notices: [CUE, 'No effect on poison-immune targets assumed.'] },
+    { bolt: 'dragonstone', ids: [9244, 21948], notices: [SOUND, 'Dragonfire immunity approximated.'] },
+    { bolt: 'diamond ascension', ids: [34696], notices: ['Assumed disabled in Glyphic Attenuation.'] },
+    { bolt: 'onyx', ids: [9245, 21950, 34708], notices: [SOUND, 'Healing timing and rounding assumed.'] },
+  ])('says what is assumed of $bolt bolts, which stay offered as verified', ({ ids, notices }) => {
+    for (const id of ids) {
+      const bolt = findEquipmentCatalogItem(id);
+      if (bolt === undefined) return expect.fail(`${id} is not in the catalog`);
+      expect(bolt.slot, String(id)).toBe('ammo');
+      expect(isVerifiedEquipmentPiece(bolt), String(id)).toBe(true);
+      expect(getEquipmentVerificationStatus(bolt), String(id)).toBe('verified-with-limitations');
+      expect(describeEquipmentLimitations(bolt), String(id)).toEqual(notices);
+    }
+  });
+
+  it.each([9242, 21944, 9243, 21946, 9144, 21905])('has nothing to say of %i', (id) => {
+    const bolt = findEquipmentCatalogItem(id);
+    if (bolt === undefined) return expect.fail(`${id} is not in the catalog`);
+    expect(getEquipmentVerificationStatus(bolt)).toBe('verified');
+    expect(describeEquipmentLimitations(bolt)).toEqual([]);
+  });
+
+  it('covers every enchanted bolt but ruby and diamond', () => {
+    const enchanted = getEquipmentCatalog().filter(
+      (item) => enchantedBoltGem(getCanonicalEquipmentItemId(item.id)) !== undefined,
+    );
+    const silent = enchanted.filter((item) => describeEquipmentLimitations(item).length === 0);
+    expect(enchanted.length).toBeGreaterThan(22);
+    expect(new Set(silent.map((item) => enchantedBoltGem(getCanonicalEquipmentItemId(item.id))))).toEqual(
+      new Set(['ruby', 'diamond']),
+    );
   });
 });
 
@@ -134,7 +189,6 @@ describe('weapons with accepted limitations', () => {
       '8878',
       '10033',
       '10034',
-      '11785',
       '11804',
       '11959',
       '12788',
@@ -156,7 +210,6 @@ describe('weapons with accepted limitations', () => {
       '25878',
       '25880',
       '25882',
-      '26374',
       '27291',
       '27610',
       '27655',
@@ -187,8 +240,6 @@ describe('weapons with accepted limitations', () => {
       'partisan',
       ['Pound not observed; animation and sound assumed.', 'Kalphite and scabarite bonus not simulated.'],
     ],
-    [11785, 'crossbow', ['Only ruby and diamond bolt effects modeled.', 'Ruby bolt effect sound not played.']],
-    [26374, 'crossbow', ['Only ruby and diamond bolt effects modeled.', 'Ruby bolt effect sound not played.']],
     [
       28922,
       'thrown',
