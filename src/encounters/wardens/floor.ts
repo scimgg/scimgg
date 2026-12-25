@@ -97,7 +97,7 @@ export function newlyFallenTiles(before: FallenTiles, after: FallenTiles): Coord
 }
 
 /** The standing tile nearest `from`: the least diagonal distance, then the straightest, then the westmost. */
-export function nearestStandingTile(fallen: FallenTiles, from: Readonly<Coordinate>): Coordinate {
+function nearestStandingTile(fallen: FallenTiles, from: Readonly<Coordinate>): Coordinate {
   const cost = ([x, y]: Coordinate): number => {
     const dx = Math.abs(x - from[0]);
     const dy = Math.abs(y - from[1]);
@@ -106,10 +106,13 @@ export function nearestStandingTile(fallen: FallenTiles, from: Readonly<Coordina
   return standingTiles(fallen).reduce((best, tile) => (cost(tile) < cost(best) ? tile : best));
 }
 
-/** Where a falling tile puts whoever is on it: a tile south-west, or the nearest standing one if that is not floor. */
-export function pushedOffTile(fallen: FallenTiles, from: Readonly<Coordinate>): Coordinate {
-  const southWest: Coordinate = [from[0] - 1, from[1] - 1];
-  return isStandingTile(fallen, southWest) ? southWest : nearestStandingTile(fallen, from);
+/**
+ * Where a falling tile puts whoever is on it: a tile south-west, or the standing tile nearest that one where it is
+ * not floor. Measured from there, not from the falling tile, it is never along the row, whose next tile may be about
+ * to fall too.
+ */
+export function pushedOffTile(fallen: FallenTiles, [x, y]: Readonly<Coordinate>): Coordinate {
+  return nearestStandingTile(fallen, [x - 1, y - 1]);
 }
 
 /**

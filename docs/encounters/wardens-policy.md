@@ -9,7 +9,7 @@ Rules the simulator should follow where the [facts spec](./wardens-facts-spec.md
 | Insanity's rocks use graphic 2251 and land 4 ticks after the attack. | Recorded: the graphic in two kills here, the landing by one hit here and five in Ba-Ba's own room |
 | A tile stops being walkable on the tick its object changes. | Recorded for the player: all four were pushed on that tick |
 | A player on a falling tile takes an even roll from 12 to 15, scaled by raid level and not by path or prayer, and is pushed one tile south-west with clip 1114. | The hits, the pushes and the clip are recorded four times, in one kill at raid level 170 with a prayer up. The rest is Policy: the roll is exactly the range seen and may be a little wider, and its scaling is the bolt's, which fits all four without the paths (4) |
-| Where there is no floor south-west, the push goes to the nearest standing tile. | One recorded case, pushed south; the rest is Policy (4) |
+| Where there is no floor south-west, the push goes to the standing tile nearest that one: south, or south-east from the west end of a row that is wider than the next. It never goes along the falling row. | One recorded case, pushed south; the west end is Policy (4) |
 | A push, a bolt and a rock can all hit on one tick, the push first, each judged on the tile the player began it on. The push neither causes nor respects the bolt's grace. | Policy: no recording shows two of them together (5) |
 | The player's thrall on a falling tile is moved the same way, unhurt. | Policy: no source or recording shows one |
 | A ring of recoil reflects nothing onto Zebak's phantom. | Policy: the player cannot attack him, and no source gives him Hitpoints |

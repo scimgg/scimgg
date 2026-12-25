@@ -5,7 +5,7 @@ import type { SimulationState } from '../../../types/simulation';
 import {
   fallenTilesAt,
   INTACT_FLOOR,
-  nearestStandingTile,
+  isStandingTile,
   pushedOffTile,
   rowsStanding,
   standingTiles,
@@ -67,15 +67,20 @@ describe('the collapse', () => {
     expect(collisionMap?.getFlag(30, 44)).toBe(0);
   });
 
-  it('finds the standing tile next to one that fell', () => {
-    expect(nearestStandingTile(fallenTilesAt(9, false, SEED), [30, 45])).toEqual([30, 44]);
-    expect(nearestStandingTile(fallenTilesAt(1000, false, SEED), [24, 38])).toEqual([28, 37]);
-  });
-
-  it('pushes a tile south-west, or to the nearest standing one where that is not floor', () => {
-    const backRowGone = fallenTilesAt(9, false, SEED);
-    expect(pushedOffTile(backRowGone, [30, 45])).toEqual([29, 44]);
-    expect(pushedOffTile(backRowGone, [22, 45])).toEqual([22, 44]);
+  it('pushes a tile south-west, or where that is not floor to the tile of the next row nearest it', () => {
+    // Every fallen tile, on each tick of its row's fall: never along the falling row.
+    for (const [index, { y, minX, maxX }] of WARDENS_FLOOR_ROWS.entries()) {
+      if (index === 0) continue;
+      const start = rowFallStart(WARDENS_FLOOR_ROWS.length - 1 - index, false);
+      for (const clock of [start, start + 1, start + 2, start + 3]) {
+        const fallen = fallenTilesAt(clock, false, SEED);
+        for (let x = minX; x <= maxX; x++) {
+          if (isStandingTile(fallen, [x, y])) continue;
+          const westEnd = WARDENS_FLOOR_ROWS[index - 1]!.minX;
+          expect(pushedOffTile(fallen, [x, y]), `${x},${y} at ${clock}`).toEqual([Math.max(x - 1, westEnd), y - 1]);
+        }
+      }
+    }
   });
 
   it('draws one floor object on every tile, from the snapshot alone', () => {
