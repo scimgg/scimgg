@@ -259,10 +259,11 @@ if (isMain) {
 /**
  * Bump when the TRIMMER'S trace LOGIC changes which archives it pulls (a new trace
  * step / input) or how it writes them (v7: bzip2 containers re-encoded as gzip; v8: only the
- * app indices ship; v9: runtime-spawned transform locs keep their targets) without a matching
- * source-id change, so builds still re-trim.
+ * app indices ship; v9: runtime-spawned transform locs keep their targets; v10: ring squares keep only
+ * terrain, unread loc, enum, struct and texture entries are emptied, reference tables lose their unread
+ * fields and keyframes are compacted; v11: ships as cache.pack) without a matching source-id change, so builds still re-trim.
  */
-export const TRACE_SPEC_VERSION = 9;
+export const TRACE_SPEC_VERSION = 11;
 
 /**
  * Files the trimmer traces directly whose cache-relevant content is NOT captured by the

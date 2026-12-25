@@ -7,12 +7,9 @@ import { OpenRS2Client } from '../OpenRS2Client';
 
 declare const global: typeof globalThis;
 
-/** A buffer that starts like a zip ("PK"); the client itself does not check this. */
-function zipBytes(length: number, fill = 0): ArrayBuffer {
-  const bytes = new Uint8Array(length).fill(fill);
-  bytes[0] = 0x50;
-  bytes[1] = 0x4b;
-  return bytes.buffer;
+/** The client does not look inside what it downloads, so any bytes stand in for a pack. */
+function packBytes(length: number, fill = 0): ArrayBuffer {
+  return new Uint8Array(length).fill(fill).buffer;
 }
 
 function bodylessResponse(buffer: ArrayBuffer, contentType: string | null = null) {
@@ -43,7 +40,7 @@ describe('OpenRS2Client', () => {
 
   describe('downloadCache', () => {
     it('should download cache without progress tracking', async () => {
-      const mockBuffer = zipBytes(1024);
+      const mockBuffer = packBytes(1024);
 
       global.fetch = vi.fn().mockResolvedValue({
         ok: true,
@@ -56,7 +53,7 @@ describe('OpenRS2Client', () => {
 
       const result = await client.downloadCache(2258);
 
-      expect(fetch).toHaveBeenCalledWith('https://test.openrs2.org/disk.zip', expect.anything());
+      expect(fetch).toHaveBeenCalledWith('https://test.openrs2.org/cache.pack', expect.anything());
       expect(result).toEqual({ data: mockBuffer, matchesManifest: true });
     });
 
@@ -96,7 +93,7 @@ describe('OpenRS2Client', () => {
     });
 
     it('should call progress callback with 100 when no streaming', async () => {
-      const mockBuffer = zipBytes(1024);
+      const mockBuffer = packBytes(1024);
 
       global.fetch = vi.fn().mockResolvedValue({
         ok: true,
@@ -181,6 +178,7 @@ describe('OpenRS2Client manifest and mirror URLs', () => {
     timestamp: '2026-04-01T10:45:07.976649Z',
     builds: [{ major: 237, minor: 0 }],
     size: 167043756,
+    packSha256: 'ab'.repeat(32),
   };
   let client: OpenRS2Client;
 
@@ -191,7 +189,7 @@ describe('OpenRS2Client manifest and mirror URLs', () => {
 
   describe('constructor', () => {
     it('reads the same-origin mirror by default', () => {
-      expect(new OpenRS2Client().getDiskZipUrl()).toBe('/osrs-cache/disk.zip');
+      expect(new OpenRS2Client().getPackUrl()).toBe('/osrs-cache/cache.pack');
     });
   });
 
@@ -242,6 +240,41 @@ describe('OpenRS2Client manifest and mirror URLs', () => {
       await expect(client.getManifest()).rejects.toThrow('Invalid mirror manifest');
     });
 
+    // Fields of the manifest deployed before the cache was packed, as a browser may still have cached.
+    const { packSha256: _, ...unhashed } = manifest;
+    const zipManifest = {
+      ...unhashed,
+      diskZipSha256: 'de13b1425847cb28b83610e93c36c12019c2e664adff8579635d7c52a76def88',
+      diskZipBytes: 24536540,
+      trimmed: true,
+      containerCompressions: ['none', 'gzip'],
+    };
+
+    it('replaces a cached manifest from before the cache was packed by fetching past the HTTP cache', async () => {
+      global.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(zipManifest))
+        .mockResolvedValueOnce(jsonResponse(manifest));
+
+      const cache = await client.getManifest();
+
+      expect(cache.packSha256).toBe(manifest.packSha256);
+      expect(vi.mocked(fetch).mock.calls.map(([, init]) => init?.cache)).toEqual(['default', 'reload']);
+    });
+
+    it.each([
+      ['is from before the cache was packed', zipManifest],
+      ['has a hash that is not a string', { ...manifest, packSha256: 42 }],
+      ['has a hash that is not SHA-256', { ...manifest, packSha256: 'abc123' }],
+    ])('refetches once, then throws, when the manifest %s', async (_name, served) => {
+      global.fetch = vi.fn().mockImplementation(async () => jsonResponse(served));
+
+      await expect(client.getManifest()).rejects.toThrow(
+        /^Failed to fetch the cache manifest: Invalid mirror manifest: .*SHA-256 of cache\.pack/,
+      );
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
     it('throws on HTTP failure', async () => {
       global.fetch = vi.fn().mockResolvedValue({
         ok: false,
@@ -254,8 +287,8 @@ describe('OpenRS2Client manifest and mirror URLs', () => {
   });
 
   describe('downloadCache', () => {
-    it('fetches /osrs-cache/disk.zip with no id in the URL when no content hash is known', async () => {
-      const mockBuffer = zipBytes(2048);
+    it('fetches /osrs-cache/cache.pack with no id in the URL when no content hash is known', async () => {
+      const mockBuffer = packBytes(2048);
       global.fetch = vi.fn().mockResolvedValue({
         ok: true,
         headers: { get: () => null },
@@ -265,12 +298,12 @@ describe('OpenRS2Client manifest and mirror URLs', () => {
 
       const result = await client.downloadCache(2509);
 
-      expect(fetch).toHaveBeenCalledWith('/osrs-cache/disk.zip', expect.anything());
+      expect(fetch).toHaveBeenCalledWith('/osrs-cache/cache.pack', expect.anything());
       expect(result).toEqual({ data: mockBuffer, matchesManifest: true });
     });
 
-    it('adds the manifest content hash to mirror disk.zip URLs when known', async () => {
-      const mockBuffer = zipBytes(2048);
+    it('adds the manifest content hash to mirror cache.pack URLs when known', async () => {
+      const mockBuffer = packBytes(2048);
       global.fetch = vi.fn().mockResolvedValue({
         ok: true,
         headers: { get: () => null },
@@ -279,14 +312,14 @@ describe('OpenRS2Client manifest and mirror URLs', () => {
       });
 
       const hash = sha256Hex(mockBuffer);
-      const result = await client.downloadCache(2509, undefined, { diskZipSha256: hash });
+      const result = await client.downloadCache(2509, undefined, { packSha256: hash });
 
-      expect(fetch).toHaveBeenCalledWith(`/osrs-cache/disk.zip?v=${hash}`, expect.anything());
+      expect(fetch).toHaveBeenCalledWith(`/osrs-cache/cache.pack?v=${hash}`, expect.anything());
       expect(result).toEqual({ data: mockBuffer, matchesManifest: true });
     });
 
     it('reports the same content-versioned mirror URL used for downloads', () => {
-      expect(client.getDiskZipUrl({ diskZipSha256: 'abc123' })).toBe('/osrs-cache/disk.zip?v=abc123');
+      expect(client.getPackUrl({ packSha256: 'abc123' })).toBe('/osrs-cache/cache.pack?v=abc123');
     });
 
     it('ignores the id argument, since the mirror holds one cache', async () => {
@@ -294,12 +327,12 @@ describe('OpenRS2Client manifest and mirror URLs', () => {
         ok: true,
         headers: { get: () => null },
         body: null,
-        arrayBuffer: async () => zipBytes(4),
+        arrayBuffer: async () => packBytes(4),
       });
 
       await client.downloadCache(9999);
 
-      expect(fetch).toHaveBeenCalledWith('/osrs-cache/disk.zip', expect.anything());
+      expect(fetch).toHaveBeenCalledWith('/osrs-cache/cache.pack', expect.anything());
     });
   });
 
@@ -333,6 +366,7 @@ describe('OpenRS2Client transient failures and response validation', () => {
     environment: 'live',
     timestamp: '2026-10-14T10:45:06.506210Z',
     builds: [{ major: 241, minor: 0 }],
+    packSha256: 'ab'.repeat(32),
   };
   let client: OpenRS2Client;
 
@@ -427,7 +461,7 @@ describe('OpenRS2Client transient failures and response validation', () => {
     expect((error as Error).message).toBe('Failed to download keys for cache 2740: no data received for 60s');
   });
 
-  it('times out a disk.zip body that stops arriving and gives up after three attempts', async () => {
+  it('times out a cache.pack body that stops arriving and gives up after three attempts', async () => {
     global.fetch = vi
       .fn()
       .mockImplementation(async (_url: string, init: RequestInit) =>
@@ -441,7 +475,7 @@ describe('OpenRS2Client transient failures and response validation', () => {
     expect((error as Error).message).toBe('Failed to download cache 2740: no data received for 60s');
   });
 
-  it('finishes a slow disk.zip download that keeps receiving bytes, however long it takes', async () => {
+  it('finishes a slow cache.pack download that keeps receiving bytes, however long it takes', async () => {
     // 40 chunks 50s apart: over half an hour in total, but never 60s without data.
     const chunks = Array.from({ length: 40 }, (_, i) => new Uint8Array([i]));
     global.fetch = vi
@@ -469,7 +503,7 @@ describe('OpenRS2Client transient failures and response validation', () => {
     expect((error as Error).message).toBe('Failed to fetch the cache manifest: 404 Not Found');
   });
 
-  it('retries a disk.zip download whose body stream drops mid-transfer', async () => {
+  it('retries a cache.pack download whose body stream drops mid-transfer', async () => {
     const reader = {
       read: vi
         .fn()
@@ -479,7 +513,7 @@ describe('OpenRS2Client transient failures and response validation', () => {
     global.fetch = vi
       .fn()
       .mockResolvedValueOnce({ ok: true, headers: { get: () => null }, body: { getReader: () => reader } })
-      .mockResolvedValueOnce(bodylessResponse(zipBytes(8)));
+      .mockResolvedValueOnce(bodylessResponse(packBytes(8)));
 
     const result = await settle(client.downloadCache(2740));
 
@@ -488,65 +522,65 @@ describe('OpenRS2Client transient failures and response validation', () => {
   });
 
   // The label is not authoritative: parsing decides whether the bytes are a cache.
-  it('accepts a zip served as text/html and reports the label', async () => {
+  it('accepts a pack served as text/html and reports the label', async () => {
     const error = vi.spyOn(log, 'error').mockImplementation(() => {});
-    const zip = zipBytes(16);
-    global.fetch = vi.fn().mockResolvedValue(bodylessResponse(zip, 'text/html; charset=utf-8'));
+    const pack = packBytes(16);
+    global.fetch = vi.fn().mockResolvedValue(bodylessResponse(pack, 'text/html; charset=utf-8'));
 
     const result = await settle(client.downloadCache(2740));
 
-    expect(result).toEqual({ data: zip, matchesManifest: true });
+    expect(result).toEqual({ data: pack, matchesManifest: true });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledWith('Cache', expect.stringContaining('text/html'));
   });
 
-  it('returns a body without the zip signature for the archive parser to judge', async () => {
-    const notZip = new TextEncoder().encode('<!DOCTYPE html>').buffer;
-    global.fetch = vi.fn().mockResolvedValue(bodylessResponse(notZip, 'application/octet-stream'));
+  it('returns a body that is not a pack for the pack reader to judge', async () => {
+    const notPack = new TextEncoder().encode('<!DOCTYPE html>').buffer;
+    global.fetch = vi.fn().mockResolvedValue(bodylessResponse(notPack, 'application/octet-stream'));
 
     const result = await settle(client.downloadCache(2740));
 
-    expect(result.data).toBe(notZip);
+    expect(result.data).toBe(notPack);
   });
 
   it('accepts a download that matches the manifest sha256', async () => {
-    const good = zipBytes(64, 7);
+    const good = packBytes(64, 7);
     global.fetch = vi.fn().mockResolvedValue(bodylessResponse(good));
 
-    const result = await settle(client.downloadCache(2740, undefined, { diskZipSha256: sha256Hex(good) }));
+    const result = await settle(client.downloadCache(2740, undefined, { packSha256: sha256Hex(good) }));
 
     expect(result).toEqual({ data: good, matchesManifest: true });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('re-downloads once from a cache-busted URL when the sha256 does not match', async () => {
-    const good = zipBytes(64, 7);
-    const corrupt = zipBytes(64, 9);
+    const good = packBytes(64, 7);
+    const corrupt = packBytes(64, 9);
     const hash = sha256Hex(good);
     global.fetch = vi
       .fn()
       .mockResolvedValueOnce(bodylessResponse(corrupt))
       .mockResolvedValueOnce(bodylessResponse(good));
 
-    const result = await settle(client.downloadCache(2740, undefined, { diskZipSha256: hash }));
+    const result = await settle(client.downloadCache(2740, undefined, { packSha256: hash }));
 
     expect(result).toEqual({ data: good, matchesManifest: true });
     const urls = vi.mocked(fetch).mock.calls.map(([url]) => url);
-    expect(urls[0]).toBe(`/osrs-cache/disk.zip?v=${hash}`);
-    expect(urls[1]).toMatch(new RegExp(`^/osrs-cache/disk\\.zip\\?v=${hash}&retry=\\d+$`));
+    expect(urls[0]).toBe(`/osrs-cache/cache.pack?v=${hash}`);
+    expect(urls[1]).toMatch(new RegExp(`^/osrs-cache/cache\\.pack\\?v=${hash}&retry=\\d+$`));
   });
 
   it('rejects bytes that keep failing the sha256 check instead of returning them', async () => {
     vi.spyOn(log, 'warn').mockImplementation(() => {});
-    const first = zipBytes(64, 8);
-    const second = zipBytes(64, 9);
+    const first = packBytes(64, 8);
+    const second = packBytes(64, 9);
     global.fetch = vi
       .fn()
       .mockResolvedValueOnce(bodylessResponse(first))
       .mockResolvedValueOnce(bodylessResponse(second));
 
     const error = await settle(
-      client.downloadCache(2740, undefined, { diskZipSha256: sha256Hex(zipBytes(64, 7)) }),
+      client.downloadCache(2740, undefined, { packSha256: sha256Hex(packBytes(64, 7)) }),
     ).catch((e: unknown) => e);
 
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -554,7 +588,7 @@ describe('OpenRS2Client transient failures and response validation', () => {
     // Not a network failure: retrying the same deployment cannot fix it.
     expect(error).not.toBeInstanceOf(NetworkError);
     expect((error as Error).message).toMatch(
-      /^Failed to download cache 2740: disk\.zip does not match its published checksum, even after a fresh download/,
+      /^Failed to download cache 2740: cache\.pack does not match its published checksum, even after a fresh download/,
     );
   });
 
@@ -563,27 +597,27 @@ describe('OpenRS2Client transient failures and response validation', () => {
   it('returns the download as unverified, and says so, when SubtleCrypto is unavailable', async () => {
     const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
     vi.stubGlobal('crypto', {});
-    const zip = zipBytes(64, 7);
-    global.fetch = vi.fn().mockResolvedValue(bodylessResponse(zip));
+    const pack = packBytes(64, 7);
+    global.fetch = vi.fn().mockResolvedValue(bodylessResponse(pack));
 
-    const result = await settle(client.downloadCache(2740, undefined, { diskZipSha256: sha256Hex(zip) }));
+    const result = await settle(client.downloadCache(2740, undefined, { packSha256: sha256Hex(pack) }));
 
-    expect(result).toEqual({ data: zip, matchesManifest: false });
+    expect(result).toEqual({ data: pack, matchesManifest: false });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith('Cache', expect.stringContaining('SubtleCrypto unavailable'));
-    expect(warn).toHaveBeenCalledWith('Cache', expect.stringContaining('disk.zip is unverified'));
+    expect(warn).toHaveBeenCalledWith('Cache', expect.stringContaining('cache.pack is unverified'));
   });
 
   it('returns the download as unverified, and reports it, when hashing itself fails', async () => {
     const error = vi.spyOn(log, 'error').mockImplementation(() => {});
     vi.spyOn(log, 'warn').mockImplementation(() => {});
     vi.stubGlobal('crypto', { subtle: { digest: () => Promise.reject(new Error('OperationError')) } });
-    const zip = zipBytes(64, 7);
-    global.fetch = vi.fn().mockResolvedValue(bodylessResponse(zip));
+    const pack = packBytes(64, 7);
+    global.fetch = vi.fn().mockResolvedValue(bodylessResponse(pack));
 
-    const result = await settle(client.downloadCache(2740, undefined, { diskZipSha256: 'abc' }));
+    const result = await settle(client.downloadCache(2740, undefined, { packSha256: 'abc' }));
 
-    expect(result).toEqual({ data: zip, matchesManifest: false });
+    expect(result).toEqual({ data: pack, matchesManifest: false });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledWith('Cache', expect.stringContaining('Could not check'), expect.any(Error));
   });

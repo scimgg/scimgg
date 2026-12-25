@@ -211,6 +211,14 @@ No production dependency is under GPL, AGPL or LGPL. Notes:
   `licenses.txt`.
 - **pako** is `MIT AND Zlib`. Both bind, and both texts are reproduced: the zlib notice is read from
   the package's `lib/zlib/README`.
+- **brotli-dec-wasm** is `MIT OR Apache-2.0`, and this project elects MIT. Its license covers only the
+  wrapper: the WebAssembly file a build ships also contains Dropbox's Brotli decoder and allocator
+  crates (BSD-3-Clause), Google's Brotli dictionary (MIT), wasm-bindgen, dlmalloc, cfg-if,
+  console_error_panic_hook and the Rust standard library (MIT or Apache-2.0; this project takes MIT),
+  and Unicode data tables (Unicode-3.0). The crates were read from the paths in the 2.3.2 binary, so
+  the version is locked and another one needs them checked again.
+- **brotli** declares MIT and ships no license file. A build ships only its JavaScript decoder, whose
+  files carry Google's Apache-2.0 headers; that notice and license are reproduced.
 - **isarray** ships no license file. Its MIT notice (Copyright (c) 2013 Julian Gruber) is in its
   README's License section, which is where `licenses.txt` reads it from. A package with neither
   gets a pointer to its repository instead. On Linux x64 those are only the platform binaries of

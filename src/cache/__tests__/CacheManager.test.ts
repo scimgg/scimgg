@@ -1,43 +1,33 @@
 import 'fake-indexeddb/auto';
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CacheSystem } from '../../rs/cache/CacheSystem';
-import { Bzip2 } from '../../rs/compression/Bzip2';
+import { type PackIndex, packIndices } from '../../../scripts/packCache';
+import { PackedCacheStore } from '../../rs/cache/store/PackedCacheStore';
+import { Brotli } from '../../rs/compression/Brotli';
 import { CacheManager, isStoredCacheStale } from '../CacheManager';
-import type { CacheMeta, CacheStorage } from '../CacheStorage';
+import { type CacheMeta, CacheStorage } from '../CacheStorage';
 import type { CacheInfo, OpenRS2Client } from '../OpenRS2Client';
 
-/** The indices CacheManager loads; a copy without any of them is incomplete. */
-const { LOADED_INDICES } = vi.hoisted(() => ({ LOADED_INDICES: [0, 1, 2, 4, 5, 7, 8, 9, 22] }));
+const LOADED_INDICES = [0, 1, 2, 4, 5, 7, 8, 9, 22];
 
-/** A complete stored or extracted file set, optionally without some files. */
-function cacheFiles(...omit: string[]): Map<string, ArrayBuffer> {
-  const names = [
-    'main_file_cache.dat2',
-    'main_file_cache.idx255',
-    ...LOADED_INDICES.map((i) => `main_file_cache.idx${i}`),
-  ];
-  return new Map(names.filter((name) => !omit.includes(name)).map((name) => [name, new ArrayBuffer(6)]));
+/** A pack of every index CacheManager loads and their reference tables, without the omitted ones. */
+async function cachePack(omit: { index?: number; table?: number } = {}): Promise<ArrayBuffer> {
+  const pack = (id: number, archiveIds: number[]): PackIndex => ({
+    id,
+    archiveCount: 23,
+    archives: new Map(archiveIds.map((archiveId) => [archiveId, Uint8Array.of(id, archiveId)])),
+  });
+  const tables = LOADED_INDICES.filter((id) => id !== omit.table);
+  const packed = await packIndices(
+    [pack(255, tables), ...LOADED_INDICES.map((id) => pack(id, [0]))].filter(({ id }) => id !== omit.index),
+  );
+  return packed.buffer as ArrayBuffer;
 }
 
-vi.mock('jszip', () => ({
-  default: {
-    loadAsync: vi.fn().mockResolvedValue({
-      files: Object.fromEntries(
-        ['main_file_cache.dat2', 'main_file_cache.idx255', ...LOADED_INDICES.map((i) => `main_file_cache.idx${i}`)].map(
-          (name) => [`cache/${name}`, { dir: false, async: () => new ArrayBuffer(6) }],
-        ),
-      ),
-    }),
-  },
-}));
+const sha256 = (data: ArrayBuffer) => createHash('sha256').update(new Uint8Array(data)).digest('hex');
 
-vi.mock('../../rs/cache/CacheSystem', () => ({
-  CacheSystem: {
-    fromMap: vi.fn().mockReturnValue({
-      getIndex: vi.fn().mockReturnValue({}),
-    }),
-  },
-}));
+const PACK = await cachePack();
+const PACK_SHA256 = sha256(PACK);
 
 vi.mock('../../rs/map/MapLoader', () => ({
   MapLoader: class MockMapLoader {},
@@ -56,15 +46,7 @@ describe('CacheManager', () => {
       storeCacheMeta: vi.fn(),
       deleteOlderCaches: vi.fn(),
       getCacheFile: vi.fn(),
-      getCacheFilesParallel: vi.fn().mockImplementation(async (names: string[]) => {
-        const result = new Map<string, ArrayBuffer>();
-        for (const name of names) {
-          if (name === 'main_file_cache.dat2') result.set(name, new ArrayBuffer(1024));
-          else if (name === 'main_file_cache.idx255') result.set(name, new ArrayBuffer(6));
-          else if (name.startsWith('main_file_cache.idx')) result.set(name, new ArrayBuffer(6));
-        }
-        return result;
-      }),
+      deleteCacheFiles: vi.fn(),
       getParsed: vi.fn(),
       storeParsed: vi.fn(),
       deleteCache: vi.fn(),
@@ -74,7 +56,7 @@ describe('CacheManager', () => {
       getManifest: vi.fn(),
       downloadCache: vi.fn(),
       downloadKeys: vi.fn().mockResolvedValue([]),
-      getDiskZipUrl: vi.fn().mockReturnValue('/osrs-cache/disk.zip'),
+      getPackUrl: vi.fn().mockReturnValue('/osrs-cache/cache.pack'),
     } as any;
 
     manager = new CacheManager(mockStorage, mockClient);
@@ -105,6 +87,7 @@ describe('CacheManager', () => {
         environment: 'live',
         timestamp: '2024-01-01T00:00:00Z',
         builds: [{ major: 220, minor: 1 }],
+        packSha256: PACK_SHA256,
       };
 
       vi.mocked(mockClient.getManifest).mockResolvedValue(mockCacheInfo);
@@ -114,7 +97,7 @@ describe('CacheManager', () => {
           onProgress(50, 512);
           onProgress(100, 1024);
         }
-        return { data: new ArrayBuffer(1024), matchesManifest: true };
+        return { data: PACK, matchesManifest: true };
       });
       vi.mocked(mockStorage.storeCacheFile).mockResolvedValue(undefined);
       vi.mocked(mockStorage.storeCacheMeta).mockResolvedValue(undefined);
@@ -142,6 +125,7 @@ describe('CacheManager', () => {
         environment: 'live',
         timestamp: '2024-01-01T00:00:00Z',
         builds: [{ major: 220, minor: 1 }],
+        packSha256: PACK_SHA256,
       };
 
       vi.mocked(mockClient.getManifest).mockResolvedValue(mockCacheInfo);
@@ -166,14 +150,14 @@ describe('CacheManager', () => {
         environment: 'live',
         timestamp: '2024-01-01T00:00:00Z',
         builds: [{ major: 220, minor: 1 }],
-        diskZipSha256: 'new-hash',
+        packSha256: 'new-hash',
       };
       const staleMeta: CacheMeta = {
         cacheId: 123,
         buildMajor: 220,
         buildMinor: 1,
         fetchedAt: Date.now(),
-        sourceUrl: 'https://archive.openrs2.org/caches/123/disk.zip',
+        sourceUrl: '/osrs-cache/cache.pack',
         manifestHash: 'old-hash',
       };
 
@@ -186,7 +170,7 @@ describe('CacheManager', () => {
       await expect(manager.ensureCache()).rejects.toThrow('Network error');
 
       expect(mockClient.downloadCache).toHaveBeenCalled();
-      expect(mockStorage.getCacheFilesParallel).not.toHaveBeenCalled();
+      expect(mockStorage.getCacheFile).not.toHaveBeenCalled();
       // A failed re-download must leave the previous copy intact for a later retry.
       expect(mockStorage.deleteCache).not.toHaveBeenCalled();
     });
@@ -200,6 +184,7 @@ describe('CacheManager', () => {
         environment: 'live',
         timestamp: '2024-01-01T00:00:00Z',
         builds: [{ major: 220, minor: 1 }],
+        packSha256: PACK_SHA256,
       };
 
       vi.mocked(mockClient.getManifest).mockResolvedValue(mockCacheInfo);
@@ -209,7 +194,7 @@ describe('CacheManager', () => {
       await expect(manager.ensureCache()).rejects.toThrow('Network error');
       expect(manager.getState().state).toBe('ERROR');
 
-      vi.mocked(mockClient.downloadCache).mockResolvedValueOnce({ data: new ArrayBuffer(1024), matchesManifest: true });
+      vi.mocked(mockClient.downloadCache).mockResolvedValueOnce({ data: PACK, matchesManifest: true });
       vi.mocked(mockStorage.storeCacheFile).mockResolvedValue(undefined);
       vi.mocked(mockStorage.storeCacheMeta).mockResolvedValue(undefined);
 
@@ -237,6 +222,7 @@ describe('CacheManager', () => {
         environment: 'live',
         timestamp: '2024-01-01T00:00:00Z',
         builds: [{ major: 220, minor: 1 }],
+        packSha256: PACK_SHA256,
       };
 
       vi.mocked(mockClient.getManifest).mockResolvedValue(mockCacheInfo);
@@ -248,7 +234,7 @@ describe('CacheManager', () => {
           onProgress(75, 768);
           onProgress(100, 1024);
         }
-        return { data: new ArrayBuffer(1024), matchesManifest: true };
+        return { data: PACK, matchesManifest: true };
       });
       vi.mocked(mockStorage.storeCacheFile).mockResolvedValue(undefined);
       vi.mocked(mockStorage.storeCacheMeta).mockResolvedValue(undefined);
@@ -270,6 +256,7 @@ describe('CacheManager', () => {
         environment: 'live',
         timestamp: '2024-01-01T00:00:00Z',
         builds: [{ major: 220, minor: 1 }],
+        packSha256: PACK_SHA256,
       };
 
       vi.mocked(mockClient.getManifest).mockResolvedValue(mockCacheInfo);
@@ -278,7 +265,7 @@ describe('CacheManager', () => {
         if (onProgress) {
           onProgress(100, 1024);
         }
-        return { data: new ArrayBuffer(1024), matchesManifest: true };
+        return { data: PACK, matchesManifest: true };
       });
       vi.mocked(mockStorage.storeCacheFile).mockResolvedValue(undefined);
       vi.mocked(mockStorage.storeCacheMeta).mockResolvedValue(undefined);
@@ -306,6 +293,7 @@ describe('CacheManager', () => {
         environment: 'live',
         timestamp: '2024-01-01T00:00:00Z',
         builds: [{ major: 220, minor: 1 }],
+        packSha256: PACK_SHA256,
       };
 
       vi.mocked(mockClient.getManifest).mockResolvedValue(mockCacheInfo);
@@ -343,6 +331,7 @@ describe('CacheManager', () => {
         environment: 'live',
         timestamp: '2024-01-01T00:00:00Z',
         builds: [{ major: 220, minor: 1 }],
+        packSha256: PACK_SHA256,
       };
 
       const mockMeta: CacheMeta = {
@@ -350,16 +339,14 @@ describe('CacheManager', () => {
         buildMajor: 220,
         buildMinor: 1,
         fetchedAt: Date.now(),
-        sourceUrl: 'https://archive.openrs2.org/caches/123/disk.zip',
-        manifestHash: 'abc123',
+        sourceUrl: `/osrs-cache/cache.pack?v=${PACK_SHA256}`,
+        manifestHash: PACK_SHA256,
       };
 
       vi.mocked(mockClient.getManifest).mockResolvedValue(mockCacheInfo);
       vi.mocked(mockStorage.getCacheMeta).mockResolvedValue(mockMeta);
       vi.mocked(mockStorage.getCacheFile).mockImplementation(async (name: string) => {
-        if (name === 'main_file_cache.dat2') return new ArrayBuffer(1024);
-        if (name === 'main_file_cache.idx255') return new ArrayBuffer(6);
-        if (name === 'main_file_cache.idx5') return new ArrayBuffer(6);
+        if (name === 'cache.pack') return PACK;
         return null;
       });
 
@@ -378,6 +365,7 @@ describe('CacheManager', () => {
         environment: 'live',
         timestamp: '2024-01-01T00:00:00Z',
         builds: [{ major: 220, minor: 1 }],
+        packSha256: PACK_SHA256,
       };
 
       vi.mocked(mockClient.getManifest).mockResolvedValue(mockCacheInfo);
@@ -410,6 +398,7 @@ describe('CacheManager', () => {
         environment: 'live',
         timestamp: '2024-01-01T00:00:00Z',
         builds: [{ major: 220, minor: 1 }],
+        packSha256: PACK_SHA256,
       };
 
       const mockMeta: CacheMeta = {
@@ -417,16 +406,14 @@ describe('CacheManager', () => {
         buildMajor: 220,
         buildMinor: 1,
         fetchedAt: Date.now(),
-        sourceUrl: 'https://archive.openrs2.org/caches/123/disk.zip',
-        manifestHash: 'abc123',
+        sourceUrl: `/osrs-cache/cache.pack?v=${PACK_SHA256}`,
+        manifestHash: PACK_SHA256,
       };
 
       vi.mocked(mockClient.getManifest).mockResolvedValue(mockCacheInfo);
       vi.mocked(mockStorage.getCacheMeta).mockResolvedValue(mockMeta);
       vi.mocked(mockStorage.getCacheFile).mockImplementation(async (name: string) => {
-        if (name === 'main_file_cache.dat2') return new ArrayBuffer(1024);
-        if (name === 'main_file_cache.idx255') return new ArrayBuffer(6);
-        if (name === 'main_file_cache.idx5') return new ArrayBuffer(6);
+        if (name === 'cache.pack') return PACK;
         if (name === 'test.dat') return new ArrayBuffer(1024);
         return null;
       });
@@ -452,15 +439,15 @@ describe('CacheManager install integrity and storage failures', () => {
     environment: 'live',
     timestamp: '2026-10-14T10:45:06Z',
     builds: [{ major: 241, minor: 0 }],
-    diskZipSha256: 'deployed-hash',
+    packSha256: PACK_SHA256,
   };
   const storedMeta: CacheMeta = {
     cacheId: 2740,
     buildMajor: 241,
     buildMinor: 0,
     fetchedAt: 0,
-    sourceUrl: '/osrs-cache/disk.zip?v=deployed-hash',
-    manifestHash: 'deployed-hash',
+    sourceUrl: `/osrs-cache/cache.pack?v=${PACK_SHA256}`,
+    manifestHash: PACK_SHA256,
   };
 
   let calls: string[];
@@ -486,13 +473,15 @@ describe('CacheManager install integrity and storage failures', () => {
       deleteOlderCaches: vi.fn(async () => {
         calls.push('deleteOlderCaches');
       }),
+      deleteCacheFiles: vi.fn(async (prefix: string) => {
+        calls.push(`delete:${prefix}`);
+      }),
       getCacheFile: vi.fn().mockResolvedValue(null),
-      getCacheFilesParallel: vi.fn(),
     } as unknown as CacheStorage;
     client = {
       getManifest: vi.fn().mockResolvedValue(cacheInfo),
-      downloadCache: vi.fn().mockResolvedValue({ data: new ArrayBuffer(8), matchesManifest: true }),
-      getDiskZipUrl: vi.fn().mockReturnValue('/osrs-cache/disk.zip?v=deployed-hash'),
+      downloadCache: vi.fn().mockResolvedValue({ data: PACK, matchesManifest: true }),
+      getPackUrl: vi.fn().mockReturnValue(`/osrs-cache/cache.pack?v=${PACK_SHA256}`),
     } as unknown as OpenRS2Client;
     manager = new CacheManager(storage, client);
     // Loader construction needs a real cache; these cases are about what happens around it.
@@ -502,16 +491,24 @@ describe('CacheManager install integrity and storage failures', () => {
     (manager as unknown as { initializeCacheSystem: typeof initialize }).initializeCacheSystem = initialize;
   });
 
-  it('writes the completion marker only after every file is stored and initialization succeeds', async () => {
+  it('writes the completion marker only after the pack is stored and initialization succeeds', async () => {
     await manager.ensureCache();
 
     expect(manager.getState().state).toBe('LOADED');
-    expect(calls[0]).toBe('deleteCacheMeta');
-    expect(calls.slice(1, -3).every((call) => call.startsWith('store:main_file_cache.'))).toBe(true);
-    expect(calls.slice(-3)).toEqual(['initialize', 'storeMeta', 'deleteOlderCaches']);
+    expect(calls).toEqual([
+      'deleteCacheMeta',
+      'delete:main_file_cache.',
+      'store:cache.pack',
+      'initialize',
+      'storeMeta',
+      'deleteOlderCaches',
+    ]);
+    // Stored as downloaded, still packed.
+    expect(storage.storeCacheFile).toHaveBeenCalledWith('cache.pack', PACK, 2740);
+    expect(storage.deleteCacheFiles).toHaveBeenCalledWith('main_file_cache.', 2740);
     expect(storage.deleteOlderCaches).toHaveBeenCalledWith(2740);
     expect(storage.storeCacheMeta).toHaveBeenCalledWith(
-      expect.objectContaining({ cacheId: 2740, manifestHash: 'deployed-hash' }),
+      expect.objectContaining({ cacheId: 2740, manifestHash: PACK_SHA256 }),
     );
   });
 
@@ -533,6 +530,17 @@ describe('CacheManager install integrity and storage failures', () => {
 
     expect(manager.getState().state).toBe('LOADED');
     expect(storage.deleteOlderCaches).not.toHaveBeenCalled();
+  });
+
+  it('still stores the pack when the unpacked files cannot be removed', async () => {
+    vi.mocked(storage.deleteCacheFiles).mockRejectedValueOnce(
+      new Error('Failed to delete cache files: Internal error.'),
+    );
+
+    await manager.ensureCache();
+
+    expect(calls).toEqual(['deleteCacheMeta', 'store:cache.pack', 'initialize', 'storeMeta', 'deleteOlderCaches']);
+    expect(manager.getState().state).toBe('LOADED');
   });
 
   it('still loads when pruning older caches fails', async () => {
@@ -573,8 +581,8 @@ describe('CacheManager install integrity and storage failures', () => {
 
   it('re-downloads when a stored copy cannot be read back', async () => {
     vi.mocked(storage.getCacheMeta).mockResolvedValue(storedMeta);
-    vi.mocked(storage.getCacheFilesParallel).mockRejectedValue(
-      new Error('Failed to retrieve cache file main_file_cache.idx203: Database deleted by request of the user'),
+    vi.mocked(storage.getCacheFile).mockRejectedValue(
+      new Error('Failed to retrieve cache file: Database deleted by request of the user'),
     );
 
     await manager.ensureCache();
@@ -583,61 +591,119 @@ describe('CacheManager install integrity and storage failures', () => {
     expect(manager.getState().state).toBe('LOADED');
   });
 
-  it('re-downloads when the stored copy is missing its index table', async () => {
-    vi.mocked(storage.getCacheMeta).mockResolvedValue(storedMeta);
-    vi.mocked(storage.getCacheFilesParallel).mockResolvedValue(cacheFiles('main_file_cache.idx255'));
-
-    await manager.ensureCache();
-
-    expect(client.downloadCache).toHaveBeenCalledTimes(1);
-  });
-
-  // Initializing a copy without idx2 fails every time, so Retry must not keep rereading it.
-  it('re-downloads instead of initializing a stored copy that is missing a loaded index', async () => {
-    vi.mocked(storage.getCacheMeta).mockResolvedValue(storedMeta);
-    vi.mocked(storage.getCacheFilesParallel).mockResolvedValue(cacheFiles('main_file_cache.idx2'));
+  // Initializing a copy without index 2 fails every time, so Retry must not keep rereading it.
+  it.each([
+    ['is not there', async () => null],
+    ['lacks the reference tables', () => cachePack({ index: 255 })],
+    ['lacks a loaded index', () => cachePack({ index: 2 })],
+    ['lacks the reference table of a loaded index', () => cachePack({ table: 7 })],
+    ['is not a pack', async () => new ArrayBuffer(64)],
+    [
+      'has another format version',
+      async () => {
+        const other = PACK.slice(0);
+        new DataView(other).setUint16(4, 99);
+        return other;
+      },
+    ],
+  ])('re-downloads instead of initializing a stored pack that %s', async (_name, stored) => {
+    // Its hash matches the manifest's, so only the pack itself can tell.
+    const pack = await stored();
+    const packSha256 = sha256(pack ?? PACK);
+    vi.mocked(client.getManifest).mockResolvedValue({ ...cacheInfo, packSha256 });
+    vi.mocked(storage.getCacheMeta).mockResolvedValue({
+      ...storedMeta,
+      sourceUrl: `/osrs-cache/cache.pack?v=${packSha256}`,
+      manifestHash: packSha256,
+    });
+    vi.mocked(storage.getCacheFile).mockResolvedValue(pack);
 
     await manager.ensureCache();
 
     expect(client.downloadCache).toHaveBeenCalledTimes(1);
     expect(initialize).toHaveBeenCalledTimes(1);
-    expect(initialize.mock.calls[0]?.[0].has('main_file_cache.idx2')).toBe(true);
     expect(manager.getState().state).toBe('LOADED');
+  });
+
+  // Brotli has no checksum of its own, so a flipped byte could decode to wrong data.
+  it('re-downloads a stored pack whose bytes no longer match its checksum', async () => {
+    const damaged = PACK.slice(0);
+    new Uint8Array(damaged)[damaged.byteLength - 1] ^= 1;
+    vi.mocked(storage.getCacheMeta).mockResolvedValue(storedMeta);
+    vi.mocked(storage.getCacheFile).mockResolvedValue(damaged);
+
+    await manager.ensureCache();
+
+    expect(client.downloadCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a download that is not a readable pack, without storing it', async () => {
+    vi.mocked(client.downloadCache).mockResolvedValue({
+      data: new TextEncoder().encode('<!DOCTYPE html>').buffer as ArrayBuffer,
+      matchesManifest: true,
+    });
+
+    await expect(manager.ensureCache()).rejects.toThrow('Cache archive is corrupt or incomplete: not a packed cache');
+
+    expect(storage.storeCacheFile).not.toHaveBeenCalled();
+    expect(initialize).not.toHaveBeenCalled();
+    expect(manager.getState().state).toBe('ERROR');
+  });
+
+  it('reports a downloaded pack that lacks a reference table as corrupt', async () => {
+    vi.mocked(client.downloadCache).mockResolvedValue({ data: await cachePack({ table: 7 }), matchesManifest: true });
+
+    await expect(manager.ensureCache()).rejects.toThrow(
+      'Cache archive is corrupt or incomplete: missing cache index 7',
+    );
+
+    expect(storage.storeCacheFile).not.toHaveBeenCalled();
+    expect(initialize).not.toHaveBeenCalled();
   });
 
   it('loads a complete stored copy without downloading', async () => {
     vi.mocked(storage.getCacheMeta).mockResolvedValue(storedMeta);
-    vi.mocked(storage.getCacheFilesParallel).mockResolvedValue(cacheFiles());
+    vi.mocked(storage.getCacheFile).mockResolvedValue(PACK);
 
     await manager.ensureCache();
 
     expect(client.downloadCache).not.toHaveBeenCalled();
     expect(storage.deleteOlderCaches).not.toHaveBeenCalled();
-    expect(initialize).toHaveBeenCalledWith(cacheFiles());
+    expect(initialize).toHaveBeenCalledWith(expect.any(PackedCacheStore));
     expect(manager.getState().state).toBe('LOADED');
   });
 
   it('does not fall back to a download when initializing a complete stored copy fails', async () => {
     vi.mocked(storage.getCacheMeta).mockResolvedValue(storedMeta);
-    vi.mocked(storage.getCacheFilesParallel).mockResolvedValue(cacheFiles());
-    initialize.mockRejectedValueOnce(new Error('Failed to load bzip2 decoder'));
+    vi.mocked(storage.getCacheFile).mockResolvedValue(PACK);
+    initialize.mockRejectedValueOnce(new Error('Failed to load the cache decoder: Load failed'));
 
-    await expect(manager.ensureCache()).rejects.toThrow('Failed to load bzip2 decoder');
+    await expect(manager.ensureCache()).rejects.toThrow('Failed to load the cache decoder');
 
     expect(client.downloadCache).not.toHaveBeenCalled();
     expect(manager.getState().state).toBe('ERROR');
   });
 
-  it('loads a stored copy that names its data file .dat instead of .dat2', async () => {
-    vi.mocked(storage.getCacheMeta).mockResolvedValue(storedMeta);
-    const files = cacheFiles('main_file_cache.dat2');
-    files.set('main_file_cache.dat', new ArrayBuffer(6));
-    vi.mocked(storage.getCacheFilesParallel).mockResolvedValue(files);
+  // Chromium 98 and Firefox 94 never fetch a script again once an import() of it has failed.
+  it('reloads the page to retry when neither Brotli decoder loaded, and only then', async () => {
+    const reload = vi.fn();
+    vi.stubGlobal('window', { location: { reload } });
+    const init = vi.spyOn(Brotli, 'init').mockRejectedValue(new Error('Failed to load the cache decoder'));
+    try {
+      // The real method: it stops at the decoder, before anything that needs a real cache.
+      Reflect.deleteProperty(manager, 'initializeCacheSystem');
+      vi.mocked(client.getManifest).mockRejectedValueOnce(new Error('Failed to fetch the cache manifest: 404'));
+      await expect(manager.ensureCache()).rejects.toThrow('manifest');
 
-    await manager.ensureCache();
+      await expect(manager.retry()).rejects.toThrow('Failed to load the cache decoder');
+      expect(reload).not.toHaveBeenCalled();
 
-    expect(client.downloadCache).not.toHaveBeenCalled();
-    expect(initialize).toHaveBeenCalledWith(files);
+      await manager.retry();
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      init.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('replaces a same-id copy in place, leaving its other stored data such as XTEA keys alone', async () => {
@@ -650,7 +716,7 @@ describe('CacheManager install integrity and storage failures', () => {
   });
 
   it('uses an unverified download for this session only, so the next visit downloads again', async () => {
-    vi.mocked(client.downloadCache).mockResolvedValue({ data: new ArrayBuffer(8), matchesManifest: false });
+    vi.mocked(client.downloadCache).mockResolvedValue({ data: PACK, matchesManifest: false });
 
     await manager.ensureCache();
 
@@ -670,7 +736,7 @@ describe('CacheManager install integrity and storage failures', () => {
 
   it('reports a download that fails its checksum as an error, without parsing or storing it', async () => {
     const message =
-      'Failed to download cache 2740: disk.zip does not match its published checksum, even after a fresh download';
+      'Failed to download cache 2740: cache.pack does not match its published checksum, even after a fresh download';
     vi.mocked(client.downloadCache).mockRejectedValue(new Error(message));
 
     await expect(manager.ensureCache()).rejects.toThrow(message);
@@ -689,7 +755,7 @@ describe('isStoredCacheStale (cache-busting policy)', () => {
     buildMajor: 238,
     buildMinor: 0,
     fetchedAt: 0,
-    sourceUrl: 'https://archive.openrs2.org/caches/2607/disk.zip',
+    sourceUrl: '/osrs-cache/cache.pack',
     manifestHash,
   });
 
@@ -698,7 +764,7 @@ describe('isStoredCacheStale (cache-busting policy)', () => {
     buildMajor: 238,
     buildMinor: 0,
     fetchedAt: 0,
-    sourceUrl: `https://example.com/osrs-cache/disk.zip?v=${manifestHash}`,
+    sourceUrl: `https://example.com/osrs-cache/cache.pack?v=${manifestHash}`,
     manifestHash,
   });
 
@@ -706,7 +772,7 @@ describe('isStoredCacheStale (cache-busting policy)', () => {
     expect(isStoredCacheStale(null, 'abc')).toBe(false);
   });
 
-  it('is false in dev/openrs2 mode where the manifest carries no content hash', () => {
+  it('is false without a deployed hash, when no manifest was read', () => {
     expect(isStoredCacheStale(meta('abc'), undefined)).toBe(false);
   });
 
@@ -727,54 +793,69 @@ describe('isStoredCacheStale (cache-busting policy)', () => {
   });
 });
 
-describe('CacheManager bzip2 decoder', () => {
-  const cacheInfo = (containerCompressions?: string[]): CacheInfo => ({
-    id: 2740,
-    scope: 'runescape',
-    game: 'oldschool',
-    language: 'en',
-    environment: 'live',
-    timestamp: '2026-10-14T10:45:06Z',
-    builds: [{ major: 241, minor: 0 }],
-    ...(containerCompressions ? { containerCompressions } : {}),
-  });
+describe('CacheManager replacing a copy stored before the cache was packed', () => {
+  const unpackedNames = ['main_file_cache.dat2', 'main_file_cache.idx255', 'main_file_cache.idx7'];
+  let storage: CacheStorage;
+  let manager: CacheManager;
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  /** Runs initialization up to the first container decode and reports whether bzip2 was loaded. */
-  async function loadsBzip2(info: CacheInfo | undefined): Promise<boolean> {
-    const initWasm = vi.spyOn(Bzip2, 'initWasm').mockResolvedValue();
-    vi.mocked(CacheSystem.fromMap).mockImplementationOnce(() => {
-      throw new Error('stopped at the first decode');
+  beforeEach(async () => {
+    storage = new CacheStorage();
+    const old = new ArrayBuffer(16);
+    for (const name of [...unpackedNames, 'xtea_keys_2772.json']) await storage.storeCacheFile(name, old, 2772);
+    await storage.storeCacheMeta({
+      cacheId: 2772,
+      buildMajor: 242,
+      buildMinor: 0,
+      fetchedAt: 0,
+      sourceUrl: '/osrs-cache/disk.zip?v=unpacked',
+      manifestHash: 'unpacked',
     });
-    const manager = new CacheManager({} as CacheStorage, {} as OpenRS2Client);
-    const internals = manager as unknown as {
-      cacheInfo?: CacheInfo;
-      initializeCacheSystem(files: Map<string, ArrayBuffer>): Promise<void>;
-    };
-    internals.cacheInfo = info;
-
-    await expect(internals.initializeCacheSystem(new Map())).rejects.toThrow('stopped at the first decode');
-    return initWasm.mock.calls.length > 0;
-  }
-
-  it('never loads bzip2 for the gzip-only production mirror', async () => {
-    expect(await loadsBzip2(cacheInfo(['none', 'gzip']))).toBe(false);
+    manager = new CacheManager(storage, {
+      getManifest: async () => ({
+        id: 2772,
+        scope: 'runescape',
+        game: 'oldschool',
+        language: 'en',
+        environment: 'live',
+        timestamp: '2026-11-18T14:45:05Z',
+        builds: [{ major: 242, minor: 0 }],
+        packSha256: PACK_SHA256,
+      }),
+      downloadCache: async () => ({ data: PACK, matchesManifest: true }),
+      getPackUrl: () => `/osrs-cache/cache.pack?v=${PACK_SHA256}`,
+    } as unknown as OpenRS2Client);
+    (manager as unknown as { initializeCacheSystem: () => Promise<void> }).initializeCacheSystem = async () => {};
   });
 
-  it('loads bzip2 before decoding the full upstream cache, whose listing declares no compressions', async () => {
-    expect(await loadsBzip2(cacheInfo())).toBe(true);
-    expect(await loadsBzip2(undefined)).toBe(true);
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await storage.close();
+    indexedDB.deleteDatabase('osrs-yama-cache');
   });
 
-  // The decoder ships so an artifact or manifest without `containerCompressions` loads.
-  it('loads bzip2 for a mirror manifest without containerCompressions', async () => {
-    expect(await loadsBzip2({ ...cacheInfo(), diskZipSha256: 'older-deploy' })).toBe(true);
+  it('leaves only the pack and the XTEA keys of that cache in browser storage', async () => {
+    await manager.ensureCache();
+
+    for (const name of unpackedNames) expect(await storage.getCacheFile(name, 2772), name).toBeNull();
+    expect((await storage.getCacheFile('cache.pack', 2772))?.byteLength).toBe(PACK.byteLength);
+    expect((await storage.getCacheFile('xtea_keys_2772.json', 2772))?.byteLength).toBe(16);
+    expect((await storage.getCacheMeta(2772))?.manifestHash).toBe(PACK_SHA256);
   });
 
-  it('loads bzip2 for a mirror that lists it', async () => {
-    expect(await loadsBzip2(cacheInfo(['bzip2', 'gzip']))).toBe(true);
+  // The unpacked files are three times the pack's size, so they must not take up the quota it needs.
+  it('frees the unpacked files before writing the pack, and plays on unmarked if it still does not fit', async () => {
+    let leftAtWrite: string[] | undefined;
+    vi.spyOn(storage, 'storeCacheFile').mockImplementation(async () => {
+      const files = await Promise.all(unpackedNames.map((name) => storage.getCacheFile(name, 2772)));
+      leftAtWrite = unpackedNames.filter((_, i) => files[i] !== null);
+      throw new Error('Storage quota exceeded while storing cache.pack');
+    });
+
+    await manager.ensureCache();
+
+    expect(leftAtWrite).toEqual([]);
+    expect(manager.getState().state).toBe('LOADED');
+    expect(await storage.getCacheMeta(2772)).toBeNull();
+    expect((await storage.getCacheFile('xtea_keys_2772.json', 2772))?.byteLength).toBe(16);
   });
 });

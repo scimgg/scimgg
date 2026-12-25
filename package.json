@@ -29,6 +29,8 @@
   },
   "dependencies": {
     "@foxglove/wasm-bz2": "0.3.0",
+    "brotli": "2.2.0",
+    "brotli-dec-wasm": "2.3.2",
     "driver.js": "1.4.0",
     "gl-matrix": "^3.4.4",
     "jszip": "^3.10.2",

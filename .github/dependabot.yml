@@ -21,6 +21,8 @@ updates:
     # build, which a test checks. Changing it takes a deliberate change to both.
     ignore:
       - dependency-name: "@foxglove/wasm-bz2"
+      # Locked at 2.3.2: the license notices list the crates compiled into that build's wasm.
+      - dependency-name: "brotli-dec-wasm"
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]

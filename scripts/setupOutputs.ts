@@ -32,8 +32,8 @@ const exists = (relative: string) => existsSync(path.join(REPO_ROOT, relative));
 
 /**
  * One line per kind of missing output. `verify` (`setup --check`) also hashes what it can against
- * its pin: the trimmed cache (`verifyMirror`: its zip, its upstream cache, its keys), item icons
- * and healthbars. Without it (the dev server's notice) only presence and the zip's length count.
+ * its pin: the trimmed cache (`verifyMirror`: its pack, its upstream cache, its keys), item icons
+ * and healthbars. Without it (the dev server's notice) only presence and the pack's length count.
  *
  * A trimmed cache whose trace spec no longer matches the source (an id added to `ALL_SOUND_IDS`,
  * an encounter's new NPC) counts as missing too: the trim dropped archives the app now requests.

@@ -4,13 +4,14 @@
  *         ↘ ERROR ↗
  */
 
-import JSZip from 'jszip';
 import type { ArenaConfig } from '../core/arena/ArenaConfig';
 import { setDefaultArenaConfig } from '../core/constants';
 import { type AnimationSystem, createAnimationSystem } from '../render/backends/picogl/AnimationSystem';
 import type { CacheIndex } from '../rs/cache/CacheIndex';
 import type { CacheInfo as RsCacheInfo } from '../rs/cache/CacheInfo';
 import { CacheSystem } from '../rs/cache/CacheSystem';
+import { META_INDEX_ID } from '../rs/cache/store/MemoryStore';
+import { PackedCacheStore } from '../rs/cache/store/PackedCacheStore';
 import {
   analyzeWalkability,
   applyMapSquareCollision,
@@ -23,7 +24,7 @@ import {
   type LocCollisionLoader,
   type MapSquareCollisionSource,
 } from '../rs/collision/WalkabilityAnalyzer';
-import { Bzip2 } from '../rs/compression/Bzip2';
+import { Brotli } from '../rs/compression/Brotli';
 import { ArchiveEnumTypeLoader, type EnumTypeLoader } from '../rs/config/enumtype/EnumTypeLoader';
 import {
   ArchiveOverlayTypeLoader,
@@ -60,7 +61,7 @@ import type { TextureLoader } from '../rs/texture/TextureLoader';
 import { LogLevel, log } from '../util/Logger';
 import { profiler } from '../util/Profiler';
 import { type CacheMeta, CacheStorage } from './CacheStorage';
-import { type CacheInfo, cacheNeedsBzip2, OpenRS2Client } from './OpenRS2Client';
+import { type CacheInfo, matchesSha256, OpenRS2Client } from './OpenRS2Client';
 
 export type { ArenaBounds } from '../rs/collision/WalkabilityAnalyzer';
 export type CacheState = 'UNLOADED' | 'DOWNLOADING' | 'EXTRACTING' | 'LOADED' | 'ERROR';
@@ -75,8 +76,8 @@ export type CacheDownloadState =
   | { status: 'error'; message: string };
 
 /**
- * With a deployed hash, a missing or unequal stored hash is stale. With no deployed hash in the
- * manifest this returns false and only the cacheId decides.
+ * With a deployed hash, a missing or unequal stored hash is stale. Without one, because the caller
+ * named the cache id and no manifest was read, this returns false and only the cacheId decides.
  */
 export function isStoredCacheStale(meta: CacheMeta | null, deployedHash: string | undefined): boolean {
   if (!meta || !deployedHash) return false;
@@ -106,13 +107,20 @@ const LOADED_INDICES = [
   ANIM_KEY_FRAMES_INDEX,
 ];
 
-/** `.dat` is accepted as an alias of `.dat2`, as the cache store itself does. */
-function hasRequiredCacheFiles(files: ReadonlyMap<string, ArrayBuffer>): boolean {
-  return (
-    (files.has('main_file_cache.dat2') || files.has('main_file_cache.dat')) &&
-    files.has('main_file_cache.idx255') &&
-    LOADED_INDICES.every((index) => files.has(`main_file_cache.idx${index}`))
-  );
+/** The packed cache's file name in browser storage. */
+const PACK_FILE = 'cache.pack';
+/** The files a copy stored before the cache was packed holds, in place of {@link PACK_FILE}. */
+const UNPACKED_FILE_PREFIX = 'main_file_cache.';
+
+/**
+ * Throws unless `pack` is a readable packed cache holding every index the app loads and its reference
+ * table: without one, `CacheIndexDat2` would load the index as if it listed no archives.
+ */
+function openPack(pack: ArrayBuffer): PackedCacheStore {
+  const store = new PackedCacheStore(pack);
+  const missing = LOADED_INDICES.filter((index) => !store.hasIndex(index) || !store.hasArchive(META_INDEX_ID, index));
+  if (missing.length > 0) throw new Error(`missing cache index ${missing.join(', ')}`);
+  return store;
 }
 
 export interface LocWithType {
@@ -187,6 +195,8 @@ export class CacheManager {
   private client: OpenRS2Client;
   private state: CacheState = 'UNLOADED';
   private error?: string;
+  /** Neither Brotli decoder loaded: see {@link retry}. */
+  private decoderFailed = false;
   private downloadProgress?: {
     percent: number;
     downloadedMB: number;
@@ -273,6 +283,9 @@ export class CacheManager {
       return this.waitForState('LOADED');
     }
 
+    // Fetched alongside the cache; initializeCacheSystem() waits for it, and tries again if this fails.
+    Brotli.init().catch(() => {});
+
     try {
       let targetCacheId = cacheId;
       if (!targetCacheId) {
@@ -287,7 +300,7 @@ export class CacheManager {
       const meta = await this.readStoredMeta(targetCacheId);
       profiler.end('CacheManager.checkIndexedDB');
 
-      const deployedHash = this.cacheInfo?.diskZipSha256;
+      const deployedHash = this.cacheInfo?.packSha256;
       const contentChanged = isStoredCacheStale(meta, deployedHash);
 
       if (meta && !contentChanged) {
@@ -297,10 +310,10 @@ export class CacheManager {
         );
         this.setLoadingProgress('loading-from-storage', 0, 'Reading from browser storage...');
         this.setState('DOWNLOADING');
-        const storedFiles = await this.readStoredFiles(targetCacheId);
-        if (storedFiles) {
+        const stored = await this.readStoredPack(targetCacheId, meta);
+        if (stored) {
           this.setLoadingProgress('initializing', 8, 'Initializing cache system...');
-          await this.initializeCacheSystem(storedFiles);
+          await this.initializeCacheSystem(stored);
           this.setState('LOADED');
           profiler.end('CacheManager.ensureCache');
           return;
@@ -332,8 +345,8 @@ export class CacheManager {
     try {
       const estimatedTotalBytes = this.cacheInfo?.size;
       const estimatedTotalMB = estimatedTotalBytes ? Math.round(estimatedTotalBytes / (1024 * 1024)) : 160;
-      profiler.start('CacheManager.downloadZip');
-      const { data: zipData, matchesManifest } = await this.client.downloadCache(
+      profiler.start('CacheManager.downloadPack');
+      const { data: pack, matchesManifest } = await this.client.downloadCache(
         cacheId,
         (percent, receivedBytes) => {
           const downloadedMB = receivedBytes / (1024 * 1024);
@@ -343,45 +356,48 @@ export class CacheManager {
         },
         {
           ...(estimatedTotalBytes ? { estimatedTotalBytes } : {}),
-          ...(this.cacheInfo?.diskZipSha256 ? { diskZipSha256: this.cacheInfo.diskZipSha256 } : {}),
+          ...(this.cacheInfo?.packSha256 ? { packSha256: this.cacheInfo.packSha256 } : {}),
         },
       );
-      profiler.end('CacheManager.downloadZip');
+      profiler.end('CacheManager.downloadPack');
 
-      const actualMB = (zipData.byteLength / 1024 / 1024).toFixed(1);
+      const actualMB = (pack.byteLength / 1024 / 1024).toFixed(1);
       log.info('Cache', `Downloaded cache ${cacheId} (${actualMB} MB)`);
 
       this.setLoadingProgress('extracting', 0, 'Unpacking cache archive...');
       this.setState('EXTRACTING');
-      profiler.start('CacheManager.extractZip');
-      const files = await this.extractZip(zipData);
-      profiler.end('CacheManager.extractZip');
+      let store: PackedCacheStore;
+      try {
+        store = openPack(pack);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`Cache archive is corrupt or incomplete: ${message}`);
+      }
 
       // A copy that could not be confirmed against the manifest is used for this session only,
       // so the next visit downloads again instead of keeping it as the published cache.
-      let filesStored = false;
+      let packStored = false;
       if (matchesManifest) {
         this.setLoadingProgress('storing', 0, 'Saving to browser storage...');
         profiler.start('CacheManager.storeToIndexedDB');
-        filesStored = await this.storeFiles(cacheId, files);
+        packStored = await this.storePack(cacheId, pack);
         profiler.end('CacheManager.storeToIndexedDB');
       }
 
-      await this.initializeCacheSystem(files);
+      await this.initializeCacheSystem(store);
 
       // The meta record is the completion marker that lets a later load skip the
-      // download, so it is written last: only once every file is stored and the set
-      // has initialized.
-      if (filesStored && (await this.storeMeta(cacheId))) {
+      // download, so it is written last: only once the pack is stored and has initialized.
+      if (packStored && (await this.storeMeta(cacheId))) {
         await this.pruneOlderCaches(cacheId);
       }
       this.setState('LOADED');
-      const persisted = filesStored
+      const persisted = packStored
         ? ' and stored in IndexedDB'
         : matchesManifest
           ? ' (not persisted)'
           : ' (unverified, for this session only)';
-      log.info('Cache', `Cache ${cacheId} extracted${persisted}`);
+      log.info('Cache', `Cache ${cacheId} loaded${persisted}`);
       profiler.end('CacheManager.downloadCache');
     } catch (error) {
       profiler.end('CacheManager.downloadCache');
@@ -392,7 +408,7 @@ export class CacheManager {
   /**
    * Browser storage only spares the next visit a download, so its failures (WebKit's
    * "Internal error.", "Database deleted by request of the user", quota) are logged
-   * and the session continues from the in-memory files.
+   * and the session continues from the in-memory copy.
    */
   private async readStoredMeta(cacheId: number): Promise<CacheMeta | null> {
     try {
@@ -404,18 +420,14 @@ export class CacheManager {
   }
 
   /** @returns false when nothing was persisted, in which case no completion marker may be written. */
-  private async storeFiles(cacheId: number, files: Map<string, ArrayBuffer>): Promise<boolean> {
+  private async storePack(cacheId: number, pack: ArrayBuffer): Promise<boolean> {
     try {
-      // Drop the completion marker before overwriting anything, so files left by an
-      // interrupted write are never treated as complete.
+      // Drop the completion marker before overwriting anything, so a copy left by an
+      // interrupted write is never treated as complete.
       await this.storage.deleteCacheMeta(cacheId);
-      const fileEntries = [...files.entries()];
-      for (let i = 0; i < fileEntries.length; i++) {
-        const [name, data] = fileEntries[i];
-        await this.storage.storeCacheFile(name, data, cacheId);
-        const pct = Math.round(((i + 1) / fileEntries.length) * 100);
-        this.setLoadingProgress('storing', pct, `Saving ${name} (${i + 1}/${fileEntries.length})`);
-      }
+      await this.deleteUnpackedFiles(cacheId);
+      await this.storage.storeCacheFile(PACK_FILE, pack, cacheId);
+      this.setLoadingProgress('storing', 100, 'Saving to browser storage...');
       return true;
     } catch (error) {
       log.warn('Cache', 'Could not save the cache to browser storage; using it for this session only:', error);
@@ -423,16 +435,29 @@ export class CacheManager {
     }
   }
 
+  /**
+   * Removes this id's files from before the cache was packed, which are unusable once the completion
+   * marker is gone. Done before the pack is written, because about 30 MB of them could leave a phone
+   * no quota for it, and then every visit would download again.
+   */
+  private async deleteUnpackedFiles(cacheId: number): Promise<void> {
+    try {
+      await this.storage.deleteCacheFiles(UNPACKED_FILE_PREFIX, cacheId);
+    } catch (error) {
+      log.warn('Cache', 'Could not remove the unpacked cache files from browser storage:', error);
+    }
+  }
+
   /** @returns whether the completion marker was written. */
   private async storeMeta(cacheId: number): Promise<boolean> {
-    const diskZipSha256 = this.cacheInfo?.diskZipSha256;
+    const packSha256 = this.cacheInfo?.packSha256;
     const meta: CacheMeta = {
       cacheId,
       buildMajor: this.cacheInfo?.builds[0]?.major || 0,
       buildMinor: this.cacheInfo?.builds[0]?.minor || 0,
       fetchedAt: Date.now(),
-      sourceUrl: this.client.getDiskZipUrl(diskZipSha256 ? { diskZipSha256 } : {}),
-      manifestHash: diskZipSha256 ?? '',
+      sourceUrl: this.client.getPackUrl(packSha256 ? { packSha256 } : {}),
+      manifestHash: packSha256 ?? '',
     };
     try {
       await this.storage.storeCacheMeta(meta);
@@ -444,8 +469,8 @@ export class CacheManager {
   }
 
   /**
-   * Older cache ids are never loaded again once a newer install is complete, but
-   * would otherwise keep their full copy in browser storage indefinitely.
+   * Older cache ids are never loaded again once a newer install is complete, but would otherwise stay
+   * in browser storage indefinitely.
    */
   private async pruneOlderCaches(cacheId: number): Promise<void> {
     try {
@@ -455,57 +480,22 @@ export class CacheManager {
     }
   }
 
-  private async extractZip(zipData: ArrayBuffer): Promise<Map<string, ArrayBuffer>> {
-    let zip: JSZip;
-    try {
-      zip = await JSZip.loadAsync(zipData);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`Cache archive is corrupt or incomplete: ${message}`);
-    }
-    const files = new Map<string, ArrayBuffer>();
-
-    for (const [relativePath, zipEntry] of Object.entries(zip.files)) {
-      if (zipEntry.dir) continue;
-
-      const fileName = relativePath.split('/').pop() || relativePath;
-      if (!this.isCacheFile(fileName)) continue;
-
-      const data = await zipEntry.async('arraybuffer');
-      files.set(fileName, data);
-    }
-
-    if (!hasRequiredCacheFiles(files)) {
-      throw new Error('Invalid cache zip: missing required cache files');
-    }
-
-    return files;
-  }
-
-  private isCacheFile(name: string): boolean {
-    return name === 'main_file_cache.dat2' || name === 'main_file_cache.dat' || name.startsWith('main_file_cache.idx');
-  }
-
-  private async initializeCacheSystem(files: Map<string, ArrayBuffer>): Promise<void> {
+  private async initializeCacheSystem(store: PackedCacheStore): Promise<void> {
     profiler.start('CacheManager.initializeCacheSystem');
 
     const revision = this.cacheInfo?.builds[0]?.major || 232;
     this.minimapNpcDotUrl = null;
 
-    // The mirror is re-encoded to gzip at trim time, so a normal load never fetches the bzip2
-    // WebAssembly decoder. It is still shipped and loaded here, before the first container decode,
-    // whenever bzip2 cannot be ruled out: a manifest without `containerCompressions`.
-    if (cacheNeedsBzip2(this.cacheInfo)) {
-      this.setLoadingProgress('initializing', 10, 'Starting Bzip2 decompressor...');
-      profiler.start('CacheManager.Bzip2.initWasm');
-      await Bzip2.initWasm();
-      profiler.end('CacheManager.Bzip2.initWasm');
-    }
+    this.setLoadingProgress('initializing', 10, 'Starting decompressor...');
+    profiler.start('CacheManager.Brotli.init');
+    await Brotli.init().catch((error: unknown) => {
+      this.decoderFailed = true;
+      throw error;
+    });
+    profiler.end('CacheManager.Brotli.init');
 
     this.setLoadingProgress('initializing', 18, 'Reading cache index files...');
-    profiler.start('CacheManager.CacheSystem.fromMap');
-    this.cacheSystem = CacheSystem.fromMap('dat2', files, LOADED_INDICES);
-    profiler.end('CacheManager.CacheSystem.fromMap');
+    this.cacheSystem = CacheSystem.fromStore(store, LOADED_INDICES);
 
     profiler.start('CacheManager.MapLoader.init');
     const mapIndex = this.cacheSystem.getIndex(MAP_INDEX);
@@ -820,39 +810,24 @@ export class CacheManager {
     }
   }
 
-  /** @returns null when the stored copy cannot be read or is incomplete, so the caller downloads instead. */
-  private async readStoredFiles(cacheId: number): Promise<Map<string, ArrayBuffer> | null> {
+  /** @returns null when the stored copy cannot be read or is damaged, so the caller downloads instead. */
+  private async readStoredPack(cacheId: number, meta: CacheMeta): Promise<PackedCacheStore | null> {
     this.setLoadingProgress('loading-from-storage', 2, 'Reading cache files...');
-    profiler.start('CacheManager.readStoredFiles');
-
-    const filesToRead = ['main_file_cache.dat2', 'main_file_cache.dat', 'main_file_cache.idx255'];
-    for (const index of LOADED_INDICES) {
-      filesToRead.push(`main_file_cache.idx${index}`);
-    }
-
-    let files: Map<string, ArrayBuffer>;
+    profiler.start('CacheManager.readStoredPack');
     try {
-      // Progress mapped to percent 2→7 (file reading phase)
-      files = await this.storage.getCacheFilesParallel(
-        filesToRead,
-        (completed, total) => {
-          const pct = 2 + Math.round((completed / total) * 5);
-          this.setLoadingProgress('loading-from-storage', pct, `Reading cache files (${completed}/${total})...`);
-        },
-        cacheId,
-      );
+      const pack = await this.storage.getCacheFile(PACK_FILE, cacheId);
+      if (!pack) throw new Error('it is incomplete');
+      // Brotli has no checksum, so damage to the stored bytes could otherwise decode to wrong data.
+      if (meta.manifestHash && (await matchesSha256(pack, meta.manifestHash)) === false) {
+        throw new Error('it does not match its checksum');
+      }
+      return openPack(pack);
     } catch (error) {
-      profiler.end('CacheManager.readStoredFiles');
-      log.warn('Cache', 'Could not read the stored cache from browser storage; downloading instead:', error);
+      log.warn('Cache', `Could not use stored cache ${cacheId}; downloading instead:`, error);
       return null;
+    } finally {
+      profiler.end('CacheManager.readStoredPack');
     }
-    profiler.end('CacheManager.readStoredFiles');
-
-    if (!hasRequiredCacheFiles(files)) {
-      log.warn('Cache', `Stored cache ${cacheId} is incomplete; downloading instead`);
-      return null;
-    }
-    return files;
   }
 
   getMapLoader(): MapLoader | null {
@@ -1170,6 +1145,12 @@ export class CacheManager {
   async retry(): Promise<void> {
     if (this.state !== 'ERROR') {
       throw new Error('Cannot retry: not in ERROR state');
+    }
+    if (this.decoderFailed) {
+      // Older browsers (Chromium 98 and Firefox 94 among them) remember a failed import() of the
+      // JavaScript decoder until the page is reloaded, so trying again here could never succeed.
+      window.location.reload();
+      return;
     }
 
     this.error = undefined;

@@ -90,6 +90,13 @@ export class ArchiveTypeLoader<T extends Type> extends BaseTypeLoader<T> {
       }
       return undefined;
     }
+    if (file.data.length === 0) {
+      // `load` logs this and answers with a default type, as for any entry it cannot decode.
+      throw new Error(
+        `Config entry ${this.archive.id}/${id} is empty: the build-time trim (scripts/trim-cache.ts) dropped it. ` +
+          `Root the id in scripts/cacheRoots.ts.`,
+      );
+    }
     const buffer = file.getDataAsBuffer();
     if (id === 12140 || id === 12141 || id === 12142) {
       log.trace('Config', `file ${id} found, bufferLength=${buffer.length}`);

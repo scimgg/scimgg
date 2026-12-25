@@ -93,33 +93,6 @@ describe('CacheStorage', () => {
     });
   });
 
-  describe('hasCacheFile', () => {
-    it('should return false for non-existent file', async () => {
-      const exists = await storage.hasCacheFile('nonexistent.dat');
-      expect(exists).toBe(false);
-    });
-
-    it('should return true after storing a file', async () => {
-      const fileName = 'exists.dat';
-      const data = new ArrayBuffer(100);
-
-      await storage.storeCacheFile(fileName, data);
-
-      const exists = await storage.hasCacheFile(fileName);
-      expect(exists).toBe(true);
-    });
-
-    it('should return true immediately after storage', async () => {
-      const fileName = 'immediate.dat';
-      const data = new ArrayBuffer(100);
-
-      await storage.storeCacheFile(fileName, data);
-      const exists = await storage.hasCacheFile(fileName);
-
-      expect(exists).toBe(true);
-    });
-  });
-
   describe('quota exceeded handling', () => {
     it('should handle quota exceeded errors gracefully', async () => {
       const fileName = 'quota_test.dat';
@@ -373,6 +346,24 @@ describe('CacheStorage', () => {
       expect(await storage.getCacheMeta(2740)).toBeNull();
       expect(await storage.getCacheFile('main_file_cache.dat2', 2740)).not.toBeNull();
       expect(await storage.getCacheFile('xtea_keys_2740.json', 2740)).not.toBeNull();
+    });
+  });
+
+  describe('deleteCacheFiles', () => {
+    it("removes one cache's files with the prefix and nothing else", async () => {
+      const data = new ArrayBuffer(4);
+      for (const name of ['main_file_cache.dat2', 'main_file_cache.idx255', 'cache.pack', 'xtea_keys_7.json']) {
+        await storage.storeCacheFile(name, data, 7);
+      }
+      await storage.storeCacheFile('main_file_cache.dat2', data, 8);
+
+      await storage.deleteCacheFiles('main_file_cache.', 7);
+
+      expect(await storage.getCacheFile('main_file_cache.dat2', 7)).toBeNull();
+      expect(await storage.getCacheFile('main_file_cache.idx255', 7)).toBeNull();
+      expect(await storage.getCacheFile('cache.pack', 7)).not.toBeNull();
+      expect(await storage.getCacheFile('xtea_keys_7.json', 7)).not.toBeNull();
+      expect(await storage.getCacheFile('main_file_cache.dat2', 8)).not.toBeNull();
     });
   });
 

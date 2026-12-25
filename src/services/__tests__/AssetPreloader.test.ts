@@ -509,7 +509,7 @@ describe('PRELOADABLE_ASSET_PATH', () => {
 
   it.each([
     '/assets/items/11802.png',
-    '/osrs-cache/disk.zip',
+    '/osrs-cache/cache.pack',
   ])('ignores %s, which is fetched on demand by design', (path) => {
     expect(PRELOADABLE_ASSET_PATH.test(path)).toBe(false);
   });

@@ -1,14 +1,19 @@
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
+import { Archive } from '../../src/rs/cache/Archive';
 import { CacheSystem } from '../../src/rs/cache/CacheSystem';
 import { MemoryStore } from '../../src/rs/cache/store/MemoryStore';
 import { CompressionType } from '../../src/rs/compression/CompressionType';
+import { ArchiveObjTypeLoader } from '../../src/rs/config/objtype/ObjTypeLoader';
+import { ByteBuffer } from '../../src/rs/io/ByteBuffer';
 import {
   ArchiveReadRecorder,
   findArchiveProblems,
   findUncoveredEncounterKinds,
+  formatArchiveProblems,
   installArchiveReadTracing,
   RecordingStore,
+  recordingTextureMapper,
   ScenarioNotExercisedError,
   ScenarioRunner,
 } from '../cacheRuntimeFixture';
@@ -128,9 +133,9 @@ describe('findArchiveProblems', () => {
     expect(findArchiveProblems([read(7, 3)], served(corrupt))[0]?.reason).toMatch(/^undecodable/);
   });
 
-  it('refuses a bzip2 container production cannot decode, without decoding it', () => {
+  it('fails a bzip2 container, which has no decoder loaded', () => {
     const bzip2 = compressedContainer(CompressionType.Bzip2, DATA, DATA.length);
-    expect(findArchiveProblems([read(7, 3)], served(bzip2))[0]?.reason).toMatch(/^undecodable: Bzip2 container/);
+    expect(findArchiveProblems([read(7, 3)], served(bzip2))[0]?.reason).toMatch(/^undecodable: .*Bzip2/i);
   });
 
   it('still fails when the production code that made the read swallowed its error', () => {
@@ -204,9 +209,80 @@ describe('installArchiveReadTracing', () => {
     restore = tracing.restore;
     const files = buildCacheFiles([{ indexId: 7, archiveId: 3, container: storedContainer(DATA) }]);
     // The synthetic cache has no reference table for index 7, so opening it throws - after the read.
-    expect(() => CacheSystem.fromMap('dat2', files, [7])).toThrow();
+    expect(() => CacheSystem.fromStore(MemoryStore.fromFiles(files), [7])).toThrow();
     expect(tracing.sources).toHaveLength(1);
     expect(recorder.has(255, 7)).toBe(true);
+  });
+
+  /** A one-chunk config archive holding `files`, as `Archive.decode` reads one. */
+  const configArchive = (archiveId: number, files: ReadonlyMap<number, readonly number[]>): Archive => {
+    const ids = Int32Array.from(files.keys());
+    const contents = [...files.values()];
+    const bytes = contents.flat();
+    const data = new Int8Array(bytes.length + contents.length * 4 + 1);
+    data.set(bytes);
+    const view = new DataView(data.buffer);
+    contents.forEach((content, i) => {
+      view.setInt32(bytes.length + i * 4, content.length - (contents[i - 1]?.length ?? 0));
+    });
+    data[data.length - 1] = 1;
+    return Archive.decode(
+      archiveId,
+      ids[ids.length - 1],
+      ids.length,
+      ids,
+      new Int32Array(ids.length),
+      new ByteBuffer(data),
+    );
+  };
+
+  it('reports a zero-length config entry only when it is requested, with the scenario that asked first', async () => {
+    const recorder = new ArchiveReadRecorder(false);
+    const runner = new ScenarioRunner(recorder);
+    restore = installArchiveReadTracing(recorder).restore;
+    const info = { name: 't', game: 'oldschool', environment: 'live', revision: 242, timestamp: '', size: 0 } as const;
+    // Entry 1 is stored with only its terminator; 2 and 3 are blanked; 9 does not exist.
+    const loader = new ArchiveObjTypeLoader(
+      info,
+      configArchive(
+        10,
+        new Map([
+          [1, [0]],
+          [2, []],
+          [3, []],
+          [4, [0]],
+        ]),
+      ),
+    );
+    const load = (label: string, id: number) =>
+      runner.run('family', label, (scenario) => {
+        scenario.confirm(`loaded ${loader.load(id).id}`);
+      });
+    await load('intact', 1);
+    await load('absent upstream', 9);
+    expect(recorder.fileProblems).toEqual([]);
+
+    await load('first', 2);
+    await load('second', 2);
+    expect(recorder.fileProblems).toEqual([
+      { read: { indexId: 2, archiveId: 10, fileId: 2, scenario: 'first' }, reason: 'blank entry' },
+    ]);
+    expect(formatArchiveProblems(recorder.fileProblems)).toBe('  [first] 2:10:2 blank entry');
+    expect(recorder.filesRequested(2)).toBe(2);
+  });
+});
+
+describe('recordingTextureMapper', () => {
+  it('reports a texture with no loaded layer, with the scenario that drew it', async () => {
+    const recorder = new ArchiveReadRecorder(false);
+    const runner = new ScenarioRunner(recorder);
+    const layerOf = recordingTextureMapper(recorder, new Map([[40, 1]]));
+    await runner.run('family', 'loaded', (scenario) => scenario.require(layerOf(40) === 1, 'layer 1'));
+    expect(recorder.fileProblems).toEqual([]);
+    await runner.run('family', 'lost', (scenario) => scenario.require(layerOf(59) === -1, 'no layer'));
+    layerOf(59);
+    expect(formatArchiveProblems(recorder.fileProblems)).toBe('  [lost] 9:0:59 texture not loaded');
+    expect(recorder.filesRequested(9)).toBe(2);
   });
 });
 

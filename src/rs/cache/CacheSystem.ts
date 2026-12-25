@@ -3,6 +3,7 @@ import type { ApiType } from './ApiType';
 import { CacheFiles } from './CacheFiles';
 import { type CacheIndex, CacheIndexDat, CacheIndexDat2 } from './CacheIndex';
 import type { CacheType } from './CacheType';
+import type { CacheStore } from './store/CacheStore';
 import { MemoryStore } from './store/MemoryStore';
 
 export class CacheSystem<A extends ApiType = ApiType.SYNC> {
@@ -48,6 +49,15 @@ export class CacheSystem<A extends ApiType = ApiType.SYNC> {
     const result = CacheSystem.fromFiles(cacheType, cacheFiles, indicesToLoad);
     profiler.end('CacheSystem.fromMap');
     return result;
+  }
+
+  /** The dat2 cache `store` serves, with the given indices loaded; a missing or undecodable one throws. */
+  static fromStore(store: CacheStore<ApiType.SYNC>, indexIds: readonly number[]): CacheSystem {
+    profiler.start('CacheSystem.fromStore');
+    const indices: CacheIndex[] = [];
+    for (const id of indexIds) indices[id] = CacheIndexDat2.fromStore(id, store);
+    profiler.end('CacheSystem.fromStore');
+    return new CacheSystem(indices);
   }
 
   constructor(readonly indices: (CacheIndex<A> | undefined)[]) {}

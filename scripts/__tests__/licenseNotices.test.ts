@@ -367,6 +367,30 @@ describe('renderLicenseNotices', () => {
     }
   });
 
+  // The npm package's own license covers only the wrapper around the crates compiled into its wasm.
+  it('attributes everything compiled into the WebAssembly Brotli decoder, and the JavaScript one', () => {
+    const rendered = renderLicenseNotices([], VENDORED_NOTICES);
+
+    expect(rendered).toContain('Copyright (c) 2016 Dropbox, Inc.');
+    expect(rendered).toContain('Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.');
+    expect(rendered).toContain('Copyright (c) 2014 Alex Crichton');
+    expect(rendered).toContain('Copyright (c) 2018 Nick Fitzgerald');
+    expect(rendered).toContain('Copyright (c) The Rust Project Contributors');
+    expect(rendered).toContain('Copyright © 1991-2024 Unicode, Inc.');
+    expect(rendered).toContain('Copyright 2013 Google Inc. All Rights Reserved.');
+  });
+
+  // Those crates were read from this build's binary, so another version needs its notices checked again.
+  it('locks the Brotli decoders those notices describe', () => {
+    const manifest = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf-8'));
+    const wasm = readFileSync(createRequire(import.meta.url).resolve('brotli-dec-wasm/web/bg.wasm'));
+
+    expect(manifest.dependencies).toMatchObject({ 'brotli-dec-wasm': '2.3.2', brotli: '2.2.0' });
+    expect(createHash('sha256').update(wasm).digest('hex')).toBe(
+      '79b29cb1790560f0a0f32b4a31d935e2782875e4a367fde23c81d986b327ec3f',
+    );
+  });
+
   it('records the Mulberry32 public-domain dedications', () => {
     const rendered = renderLicenseNotices([], VENDORED_NOTICES);
 

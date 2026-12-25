@@ -12,6 +12,9 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const MIRROR_DIR = path.join(REPO_ROOT, 'public', 'osrs-cache');
 export const MIRROR_MANIFEST_PATH = path.join(MIRROR_DIR, 'manifest.json');
+/** The trimmed cache the app downloads (scripts/packCache.ts). */
+export const MIRROR_PACK_PATH = path.join(MIRROR_DIR, 'cache.pack');
+/** The full cache while it waits for trim-cache, which replaces it with the pack; it must never ship. */
 export const MIRROR_DISK_ZIP_PATH = path.join(MIRROR_DIR, 'disk.zip');
 export const MIRROR_KEYS_PATH = path.join(MIRROR_DIR, 'keys.json');
 
@@ -54,13 +57,16 @@ export const FULL_CACHE_DIR = path.join(REPO_ROOT, '.setup-cache');
 export const FULL_CACHE_ZIP = path.join(FULL_CACHE_DIR, `openrs2-${PINNED_CACHE.id}-disk.zip`);
 
 /**
- * Superset of CacheEntry written to public/osrs-cache/manifest.json.
- * Runtime OpenRS2Client reads this and wraps it as a CacheInfo in prod.
+ * Superset of CacheEntry written to public/osrs-cache/manifest.json; the app's OpenRS2Client reads it
+ * as its CacheInfo. fetch-cache writes the `diskZip*` fields for the full disk.zip it stages, and
+ * trim-cache replaces them with `pack*` for the cache.pack it writes and `trimmedFrom*` for its source.
  */
 export interface Manifest extends CacheEntry {
   fetchedAt: string;
-  diskZipSha256: string;
-  diskZipBytes: number;
+  diskZipSha256?: string;
+  diskZipBytes?: number;
+  packSha256?: string;
+  packBytes?: number;
   source: string;
   /**
    * Fingerprint of the trimmer's trace inputs (source-declared cache deps + data
@@ -69,9 +75,12 @@ export interface Manifest extends CacheEntry {
    */
   traceSpecHash?: string;
   trimmed?: boolean;
-  /** Written by trim-cache: the full cache the trimmed disk.zip was cut from. */
+  trimmedAt?: string;
+  /** Written by trim-cache: the full cache the trimmed one was cut from. */
   trimmedFromSha256?: string;
   trimmedFromBytes?: number;
+  /** How many archives the trim's trace read. */
+  trimTraceCount?: number;
 }
 
 export function readExistingManifest(manifestPath: string = MIRROR_MANIFEST_PATH): Manifest | null {
@@ -85,22 +94,22 @@ export function readExistingManifest(manifestPath: string = MIRROR_MANIFEST_PATH
 }
 
 /**
- * The cheap presence check, for the dev server's instant notice only: both files exist and the zip
- * has the length the manifest names. A corrupt zip of the right length passes; `verifyMirror` is
+ * The cheap presence check, for the dev server's instant notice only: both files exist and the pack
+ * has the length the manifest names. A corrupt pack of the right length passes; `verifyMirror` is
  * what decides whether a mirror may be accepted or reused.
  */
 export function isMirrorConsistent(
   manifest: Manifest,
-  diskZipPath: string = MIRROR_DISK_ZIP_PATH,
+  packPath: string = MIRROR_PACK_PATH,
   keysPath: string = MIRROR_KEYS_PATH,
 ): boolean {
-  if (!existsSync(diskZipPath) || !existsSync(keysPath)) return false;
+  if (!existsSync(packPath) || !existsSync(keysPath)) return false;
   try {
-    const actualSize = statSync(diskZipPath).size;
-    if (actualSize !== manifest.diskZipBytes) {
+    const actualSize = statSync(packPath).size;
+    if (actualSize !== manifest.packBytes) {
       console.warn(
-        `[fetch-cache] Local mirror is inconsistent: manifest.diskZipBytes=${manifest.diskZipBytes} ` +
-          `but disk.zip is ${actualSize} bytes.`,
+        `[fetch-cache] Local mirror is inconsistent: manifest.packBytes=${manifest.packBytes} ` +
+          `but cache.pack is ${actualSize} bytes.`,
       );
       return false;
     }
@@ -128,17 +137,19 @@ export interface MirrorPin {
  * Why the mirror cannot be accepted or reused, or null when it is the pinned cache:
  *   - the manifest names the pinned cache, and the full cache it came from has the pinned size and
  *     SHA-256 (`trimmedFrom*` once trimmed; the manifest's own hash before, when it is a straight copy);
- *   - disk.zip has the size and SHA-256 the manifest records;
+ *   - cache.pack, or the full disk.zip before it is trimmed, has the size and SHA-256 the manifest records;
+ *   - a trimmed mirror holds no disk.zip, which would be deployed beside the pack for nothing;
  *   - keys.json is the pinned key list.
- * Hashes the whole zip, so it is for `setup --check` and setup itself, not the dev server's notice.
+ * Hashes the whole file, so it is for `setup --check` and setup itself, not the dev server's notice.
  */
 export async function verifyMirror(
   manifest: Manifest,
   {
+    packPath = MIRROR_PACK_PATH,
     diskZipPath = MIRROR_DISK_ZIP_PATH,
     keysPath = MIRROR_KEYS_PATH,
     pin = PINNED_CACHE,
-  }: { diskZipPath?: string; keysPath?: string; pin?: MirrorPin } = {},
+  }: { packPath?: string; diskZipPath?: string; keysPath?: string; pin?: MirrorPin } = {},
 ): Promise<string | null> {
   if (manifest.id !== pin.id) return `its manifest names cache ${manifest.id}, not the pinned ${pin.id}`;
   const [fromSha, fromBytes] = manifest.trimmed
@@ -147,13 +158,16 @@ export async function verifyMirror(
   if (fromSha !== pin.diskZipSha256 || fromBytes !== pin.diskZipBytes) {
     return `its manifest records upstream sha256 ${fromSha ?? 'none'} (${fromBytes ?? '?'} bytes), not the pinned ${pin.diskZipSha256}`;
   }
-  if (!existsSync(diskZipPath)) return 'disk.zip is missing';
-  const bytes = statSync(diskZipPath).size;
-  if (bytes !== manifest.diskZipBytes)
-    return `disk.zip is ${bytes} bytes, not the ${manifest.diskZipBytes} its manifest records`;
-  const sha = await sha256File(diskZipPath);
-  if (sha !== manifest.diskZipSha256)
-    return `disk.zip has sha256 ${sha}, not the ${manifest.diskZipSha256} its manifest records`;
+  const [file, recordedSha, recordedBytes] = manifest.trimmed
+    ? [packPath, manifest.packSha256, manifest.packBytes]
+    : [diskZipPath, manifest.diskZipSha256, manifest.diskZipBytes];
+  const name = path.basename(file);
+  if (!existsSync(file)) return `${name} is missing`;
+  const bytes = statSync(file).size;
+  if (bytes !== recordedBytes) return `${name} is ${bytes} bytes, not the ${recordedBytes} its manifest records`;
+  const sha = await sha256File(file);
+  if (sha !== recordedSha) return `${name} has sha256 ${sha}, not the ${recordedSha} its manifest records`;
+  if (manifest.trimmed && existsSync(diskZipPath)) return 'a disk.zip is left beside the trimmed cache.pack';
   if (!existsSync(keysPath)) return 'keys.json is missing';
   let keys: unknown;
   try {

@@ -3,23 +3,27 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import JSZip from 'jszip';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Archive } from '../../src/rs/cache/Archive';
 import { ArchiveFile } from '../../src/rs/cache/ArchiveFile';
 import { CacheIndexDat2 } from '../../src/rs/cache/CacheIndex';
 import { CacheSystem } from '../../src/rs/cache/CacheSystem';
 import { ReferenceTable } from '../../src/rs/cache/ref/ReferenceTable';
 import { MemoryStore } from '../../src/rs/cache/store/MemoryStore';
+import { PackedCacheStore } from '../../src/rs/cache/store/PackedCacheStore';
+import { Brotli } from '../../src/rs/compression/Brotli';
 import { ByteBuffer } from '../../src/rs/io/ByteBuffer';
 import { StringUtil } from '../../src/rs/util/StringUtil';
 import { type CacheRoots, collectCacheRoots } from '../cacheRoots';
 import { ArtifactChecker, checkArtifact, checkRoots, readArtifact } from '../check-trimmed-cache';
 import { computeTraceSpecHash, discoverCacheUsage } from '../discoverCacheUsage';
+import { type PackIndex, packIndices } from '../packCache';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const LOCAL_MIRROR = path.join(REPO_ROOT, 'public', 'osrs-cache');
-const hasLocalMirror = existsSync(path.join(LOCAL_MIRROR, 'disk.zip'));
+const hasLocalMirror = existsSync(path.join(LOCAL_MIRROR, 'cache.pack'));
+
+beforeAll(() => Brotli.init());
 
 let tempDir: string | undefined;
 afterEach(() => {
@@ -70,12 +74,15 @@ function noRoots(): CacheRoots {
     npcs: new Map(),
     models: new Map(),
     wornItems: new Map(),
+    wornGenders: new Map(),
     droppedItems: new Map(),
     identKits: new Map(),
     locs: new Map(),
+    enums: new Map(),
     sprites: new Map(),
     soundEffects: new Map(),
     mapSquares: new Map(),
+    drawnMapSquares: new Map(),
   };
 }
 
@@ -110,27 +117,38 @@ describe('ArtifactChecker', () => {
   });
 });
 
-/** Serves only the loc config archive (2:6) from `locs` and records the chain of every model read. */
-class LocOnlyChecker extends ArtifactChecker {
+/** Serves only `archives` (by `index:archive`), and records the chain of every model and sprite read. */
+class FakeArchiveChecker extends ArtifactChecker {
   readonly modelChains: string[] = [];
+  readonly spriteChains: string[] = [];
 
-  constructor(private readonly locArchive: Archive) {
+  constructor(private readonly archives: Record<string, Archive>) {
     super({} as CacheSystem, {} as MemoryStore);
   }
 
+  /** The cache `checkRoots` opens its texture and map indices from. */
+  readonly cacheSystem = {
+    getIndex: (indexId: number) => ({
+      table: { named: false },
+      archiveExists: (id: number) => `${indexId}:${id}` in this.archives,
+      getArchive: (id: number) => this.archives[`${indexId}:${id}`],
+      getFile: (id: number, fileId: number) => this.archives[`${indexId}:${id}`]?.getFile(fileId),
+    }),
+  } as unknown as CacheSystem;
+
   override archive(indexId: number, archiveId: number, chain: string): Archive | undefined {
-    if (indexId === 2 && archiveId === 6) return this.locArchive;
     if (indexId === 7) this.modelChains.push(chain);
-    return undefined;
+    if (indexId === 8) this.spriteChains.push(chain);
+    return this.archives[`${indexId}:${archiveId}`];
   }
 }
 
-function locArchive(locs: Record<number, readonly number[]>): Archive {
-  const ids = Object.keys(locs).map(Number);
-  const files = new Map(ids.map((id) => [id, new ArchiveFile(id, 6, Int8Array.from(locs[id]))]));
+function archiveOf(archiveId: number, contents: Record<number, readonly number[]>): Archive {
+  const ids = Object.keys(contents).map(Number);
+  const files = new Map(ids.map((id) => [id, new ArchiveFile(id, archiveId, Int8Array.from(contents[id]))]));
   return new Archive(
     StringUtil.hashDjb2,
-    6,
+    archiveId,
     Math.max(...ids),
     ids.length,
     Int32Array.from(ids),
@@ -141,95 +159,183 @@ function locArchive(locs: Record<number, readonly number[]>): Archive {
 
 describe('checkRoots', () => {
   it('follows a runtime-spawned transform loc to the models of every loc its varbit can draw', async () => {
-    const locs = locArchive({
+    const locs = archiveOf(6, {
       // Opcode 77: varbit 5, no varp, transforms [2, 3] then the -1 default.
       1: [77, 0, 5, 0xff, 0xff, 1, 0, 2, 0, 3, 0],
       // Opcode 5: one model each.
       2: [5, 1, 0, 20, 0],
       3: [5, 1, 0, 30, 0],
     });
-    const checker = new LocOnlyChecker(locs);
-    const cache = { getIndex: () => ({ table: { named: false } }) } as unknown as CacheSystem;
+    const checker = new FakeArchiveChecker({ '2:6': locs });
 
-    await checkRoots(checker, cache, { ...noRoots(), locs: new Map([[1, 'pillar']]) }, 241);
+    await checkRoots(checker, checker.cacheSystem, { ...noRoots(), locs: new Map([[1, 'pillar']]) }, 241);
 
     expect(checker.modelChains).toEqual([
       'pillar -> loc 1 transform -> loc 2 -> model 20',
       'pillar -> loc 1 transform -> loc 3 -> model 30',
     ]);
   });
-});
 
-/** An artifact whose only container is the reference table 255:0, compressed as `compression`. */
-function artifactWithOneContainer(compression: number, containerCompressions: unknown) {
-  const container = Uint8Array.from([compression, 0, 0, 0, 1, 0, 0, 0, 1, 0x5a]);
-  const dat2 = new ArrayBuffer(528 + container.length);
-  new DataView(dat2).setUint8(527, 255);
-  new Uint8Array(dat2, 528).set(container);
-  const idx255 = new ArrayBuffer(6);
-  new DataView(idx255).setUint16(1, container.length);
-  new DataView(idx255).setUint8(5, 1);
-  const files = new Map([
-    ['main_file_cache.dat2', dat2],
-    ['main_file_cache.idx255', idx255],
-  ]);
-  return { files, revision: 241, containerCompressions };
-}
+  it('fails a rooted loc, enum or transform target the trim emptied, naming what needs it', async () => {
+    const checker = new FakeArchiveChecker({
+      '2:6': archiveOf(6, { 1: [77, 0, 5, 0xff, 0xff, 0, 0, 2, 0], 2: [], 3: [] }),
+      '2:8': archiveOf(8, { 906: [] }),
+    });
+    const roots = { ...noRoots(), locs: new Map([[1, 'pillar']]), enums: new Map([[906, 'SPEC_ENUM']]) };
 
-describe('checkArtifact compression', () => {
-  it('fails a bzip2 container, which production has no decoder for', async () => {
-    const report = await checkArtifact(artifactWithOneContainer(1, ['bzip2']), onlySpotAnim(1, 'root'));
+    await checkRoots(checker, checker.cacheSystem, roots, 241);
 
-    expect(report.compression).toEqual([
+    // Loc 3 is emptied too, but nothing needs it.
+    const reason = 'empty (dropped by the trim)';
+    expect(checker.missing).toEqual([
+      { key: 'config 6/2', reason, chain: 'pillar -> loc 1 transform -> loc 2' },
+      { key: 'config 8/906', reason, chain: 'SPEC_ENUM -> enum 906' },
+    ]);
+    expect(checker.upstream).toEqual([]);
+  });
+
+  it('fails any empty entry of a config archive that ships whole, rooted or not', async () => {
+    const checker = new FakeArchiveChecker({ '2:10': archiveOf(10, { 1: [0], 2: [] }) });
+
+    await checkRoots(checker, checker.cacheSystem, noRoots(), 241);
+
+    expect(checker.missing).toEqual([
       {
-        key: '255:0',
-        reason: 'bzip2 container; production decodes only stored and gzip containers',
-        chain: 'artifact container scan',
+        key: 'config 10/2',
+        reason: 'empty (dropped by the trim)',
+        chain: 'app config archive 10, which ships whole',
       },
     ]);
   });
 
-  it.each([
-    ['is missing', undefined],
-    ['omits a compression the artifact holds', ['none']],
-  ])('fails a manifest whose containerCompressions %s', async (_name, declared) => {
-    const report = await checkArtifact(artifactWithOneContainer(2, declared), onlySpotAnim(1, 'root'));
+  it('follows the worn models of the rooted genders only', async () => {
+    // Opcodes 23 and 25: the male and female worn models, each model id then a vertical offset.
+    const items = archiveOf(10, { 1: [23, 0, 20, 0, 25, 0, 30, 0, 0] });
+    const wornBy = async (gender: 0 | 1) => {
+      const checker = new FakeArchiveChecker({ '2:10': items });
+      const roots = { ...noRoots(), wornItems: new Map([[1, 'gear']]), wornGenders: new Map([[gender, 'body']]) };
+      await checkRoots(checker, checker.cacheSystem, roots, 241);
+      return checker.modelChains;
+    };
 
-    expect(report.compression).toEqual([
-      expect.objectContaining({ key: 'manifest.containerCompressions', reason: expect.stringContaining('["gzip"]') }),
+    expect(await wornBy(0)).toEqual(['gear -> item 1 worn (gender 0) -> model 20']);
+    expect(await wornBy(1)).toEqual(['gear -> item 1 worn (gender 1) -> model 30']);
+  });
+
+  it('follows the locs and NPC spawns of a drawn map square, but only the terrain of a ring one', async () => {
+    // Loc file: loc 1 (id delta 2) at one tile; spawn file: NPC 5. Both squares hold the same data.
+    const square = { 0: [0], 1: [2, 1, 40, 0, 0], 2: [0, 0, 0, 5] };
+    const checker = new FakeArchiveChecker({
+      '2:6': archiveOf(6, { 1: [5, 1, 0, 20, 0] }),
+      '2:9': archiveOf(9, { 5: [1, 1, 0, 50, 0] }),
+      '5:257': archiveOf(257, square),
+      '5:258': archiveOf(258, square),
+    });
+    const follow = async (drawn: readonly string[]) => {
+      checker.modelChains.length = 0;
+      const mapSquares = new Map([
+        ['1,1', 'arena'],
+        ['1,2', 'arena'],
+      ]);
+      const drawnMapSquares = new Map(drawn.map((key) => [key, 'arena']));
+      await checkRoots(checker, checker.cacheSystem, { ...noRoots(), mapSquares, drawnMapSquares }, 241);
+      return checker.modelChains;
+    };
+
+    expect(await follow(['1,1'])).toEqual([
+      'arena -> map square 1,1 locs -> loc 1 -> model 20',
+      'arena -> map square 1,1 npc spawns -> npc 5 -> model 50',
     ]);
+    expect(await follow([])).toEqual([]);
+  });
+
+  describe('textures', () => {
+    // Sprite id, average HSL, opaque, animation direction, animation speed.
+    const definition = (spriteId: number) => [0, spriteId, 0, 1, 1, 0, 0];
+    // One vertex and one face, whose texture is 16.
+    const texturedModel = [0, 1, 2, 64, 64, 64, 0, 16, 0, 0, 0, 0, 0, 0]
+      .concat([0, 1, 0, 1, 1, 1, 0, 0, 0, 0])
+      .concat([0, 0, 0, 0, 0, 0, 0, 3]);
+    const locs = {
+      1: [5, 1, 0, 20, 0],
+      // Opcode 41: retexture 3 -> 17.
+      2: [41, 1, 0, 3, 0, 17, 0],
+    };
+
+    it.each([
+      ["a kept model's faces", 16, 'pillar -> loc 1 -> model 20 -> texture 16'],
+      ["a rooted loc's retexture", 17, 'pillar -> loc 2 retexture -> texture 17'],
+      ['any overlay', 18, 'overlay 0 -> texture 18'],
+      // Not a root: an imported loadout can hold any item.
+      ["any item's retexture", 19, 'item 7 retexture -> texture 19'],
+    ])('fails a texture named by %s whose definition the trim emptied', async (_name, textureId, chain) => {
+      const definitions = {
+        16: definition(160),
+        17: definition(170),
+        18: definition(180),
+        19: definition(190),
+        20: [],
+      };
+      const checker = new FakeArchiveChecker({
+        '2:4': archiveOf(4, { 0: [2, 18, 0] }),
+        '2:6': archiveOf(6, locs),
+        '2:10': archiveOf(10, { 7: [41, 1, 0, 3, 0, 19, 0] }),
+        '7:20': archiveOf(20, { 0: texturedModel }),
+        '9:0': archiveOf(0, { ...definitions, [textureId]: [] }),
+      });
+      const roots = {
+        ...noRoots(),
+        locs: new Map([
+          [1, 'pillar'],
+          [2, 'pillar'],
+        ]),
+      };
+
+      await checkRoots(checker, checker.cacheSystem, roots, 241);
+
+      // Texture 20 is emptied too, but nothing names it.
+      expect(checker.missing).toEqual([{ key: `texture ${textureId}`, reason: 'empty (dropped by the trim)', chain }]);
+      // Every texture still defined has its sprite read, with the chain that needs it.
+      expect(checker.spriteChains).toHaveLength(3);
+    });
+
+    it('reads the sprite of a needed texture under the chain that needs it', async () => {
+      const checker = new FakeArchiveChecker({
+        '2:4': archiveOf(4, { 0: [2, 18, 0] }),
+        '9:0': archiveOf(0, { 18: definition(80) }),
+      });
+
+      await checkRoots(checker, checker.cacheSystem, noRoots(), 241);
+
+      expect(checker.spriteChains).toEqual(['overlay 0 -> texture 18 -> sprite 80']);
+    });
   });
 });
 
 /** The app's indices, then sound effects (4): every index the trimmed mirror carries, in its order. */
 const APP_INDEX_IDS = [0, 1, 2, 5, 7, 8, 9, 22, 4];
-/** A stored container holding a reference table that lists no archives. */
-const EMPTY_TABLE = [0, 0, 0, 0, 4, 5, 0, 0, 0];
+/** A reference table that lists no archives. */
+const EMPTY_TABLE = [5, 0, 0, 0];
 
 /**
- * An artifact whose app indices hold no archives. `tables[i]` is the 255:i container (omitted: an
- * empty idx255 entry); `withoutIndexFile` drops that index's idx file.
+ * A pack whose app indices hold no archives. `tables[i]` is the reference table 255:i (omitted: a
+ * dropped archive); `withoutIndex` leaves that index out.
  */
-function artifactWithTables(tables: Record<number, readonly number[]>, withoutIndexFile?: number) {
-  const entries = Object.entries(tables);
-  const dat2 = new Uint8Array((entries.length + 1) * 520);
-  const idx255 = new Uint8Array(23 * 6);
-  entries.forEach(([indexId, container], i) => {
-    const sector = (i + 1) * 520;
-    dat2[sector + 1] = Number(indexId);
-    dat2[sector + 7] = 255;
-    dat2.set(container, sector + 8);
-    idx255[Number(indexId) * 6 + 2] = container.length;
-    idx255[Number(indexId) * 6 + 5] = i + 1;
-  });
-  const files = new Map<string, ArrayBuffer>([
-    ['main_file_cache.dat2', dat2.buffer],
-    ['main_file_cache.idx255', idx255.buffer],
-  ]);
-  for (const indexId of APP_INDEX_IDS) {
-    if (indexId !== withoutIndexFile) files.set(`main_file_cache.idx${indexId}`, new ArrayBuffer(6));
-  }
-  return { files, revision: 241, containerCompressions: entries.length > 0 ? ['none'] : [] };
+async function packWithTables(tables: Record<number, readonly number[]>, withoutIndex?: number): Promise<Uint8Array> {
+  const archives = new Map(Object.entries(tables).map(([id, table]) => [Number(id), Uint8Array.from(table)]));
+  const indices = APP_INDEX_IDS.filter((id) => id !== withoutIndex).map(
+    (id): PackIndex => ({ id, archiveCount: 1, archives: new Map() }),
+  );
+  return packIndices([{ id: 255, archiveCount: 23, archives }, ...indices]);
+}
+
+const artifactOf = (pack: Uint8Array) => ({
+  store: new PackedCacheStore(pack.buffer as ArrayBuffer),
+  revision: 241,
+});
+
+async function artifactWithTables(...args: Parameters<typeof packWithTables>) {
+  return artifactOf(await packWithTables(...args));
 }
 
 const validTables = (): Record<number, readonly number[]> =>
@@ -238,8 +344,8 @@ const validTables = (): Record<number, readonly number[]> =>
 const keys = (problems: readonly { key: string }[]) => problems.map((problem) => problem.key);
 
 describe('checkArtifact reference tables', () => {
-  it('fails an all-zero idx255 instead of reading every archive as an upstream omission', async () => {
-    const report = await checkArtifact(artifactWithTables({}), onlySpotAnim(1, 'root'));
+  it('fails reference tables the trim dropped instead of reading every archive as an upstream omission', async () => {
+    const report = await checkArtifact(await artifactWithTables({}), onlySpotAnim(1, 'root'));
 
     expect(keys(report.missing)).toEqual(APP_INDEX_IDS.map((indexId) => `255:${indexId}`));
     expect(report.missing[0].reason).toBe('reference table is empty');
@@ -247,27 +353,25 @@ describe('checkArtifact reference tables', () => {
   });
 
   it('fails one undecodable reference table', async () => {
-    const tables = { ...validTables(), 7: [0, 0, 0, 0, 4, 99, 0, 0, 0] };
+    const tables = { ...validTables(), 7: [99, 0, 0, 0] };
 
-    const report = await checkArtifact(artifactWithTables(tables), onlySpotAnim(1, 'root'));
+    const report = await checkArtifact(await artifactWithTables(tables), onlySpotAnim(1, 'root'));
 
     expect(report.missing).toEqual([
       { key: '255:7', reason: expect.stringContaining('reference table is unreadable'), chain: 'app index 7' },
     ]);
   });
 
-  it('fails an app index whose idx file is missing', async () => {
-    const report = await checkArtifact(artifactWithTables(validTables(), 22), onlySpotAnim(1, 'root'));
+  it('fails an app index the pack leaves out', async () => {
+    const report = await checkArtifact(await artifactWithTables(validTables(), 22), onlySpotAnim(1, 'root'));
 
-    expect(report.missing).toEqual([
-      { key: '255:22', reason: 'index file main_file_cache.idx22 is missing', chain: 'app index 22' },
-    ]);
+    expect(report.missing).toEqual([{ key: '255:22', reason: 'index 22 is not in the pack', chain: 'app index 22' }]);
   });
 
   it('fails startup archives the reference table omits, but not an optional root it omits', async () => {
     const roots = { ...onlySpotAnim(1, 'root'), sprites: new Map([[5, 'optional sprite']]) };
 
-    const report = await checkArtifact(artifactWithTables(validTables()), roots);
+    const report = await checkArtifact(await artifactWithTables(validTables()), roots);
 
     expect(keys(report.missing)).toEqual([...[1, 3, 4, 6, 8, 9, 10, 12, 13, 34].map((a) => `2:${a}`), '9:0']);
     expect(report.missing[0].reason).toBe('mandatory archive is not in the reference table');
@@ -279,7 +383,7 @@ describe('checkArtifact reference tables', () => {
   it('fails an app sound effect the reference table omits', async () => {
     const roots = { ...onlySpotAnim(1, 'root'), soundEffects: new Map([[11414, 'ALL_SOUND_IDS']]) };
 
-    const report = await checkArtifact(artifactWithTables(validTables()), roots);
+    const report = await checkArtifact(await artifactWithTables(validTables()), roots);
 
     expect(report.missing).toContainEqual({
       key: '4:11414',
@@ -291,19 +395,44 @@ describe('checkArtifact reference tables', () => {
 });
 
 describe('readArtifact', () => {
-  it('refuses a disk.zip whose sha256 is not the one the manifest names', async () => {
+  const writeArtifact = async (manifest: object): Promise<string> => {
     tempDir = mkdtempSync(path.join(tmpdir(), 'check-trimmed-cache-'));
-    const zip = await new JSZip()
-      .file('main_file_cache.dat2', new Uint8Array(520))
-      .generateAsync({ type: 'nodebuffer' });
-    writeFileSync(path.join(tempDir, 'disk.zip'), zip);
-    writeFileSync(path.join(tempDir, 'manifest.json'), JSON.stringify({ diskZipSha256: 'stale' }));
+    writeFileSync(path.join(tempDir, 'cache.pack'), await packWithTables(validTables()));
+    writeFileSync(path.join(tempDir, 'manifest.json'), JSON.stringify(manifest));
+    return tempDir;
+  };
+  const validSha = async () =>
+    createHash('sha256')
+      .update(await packWithTables(validTables()))
+      .digest('hex');
 
-    await expect(readArtifact(tempDir)).rejects.toThrow('does not match disk.zip');
+  it('refuses a cache.pack whose sha256 is not the one the manifest names', async () => {
+    await expect(readArtifact(await writeArtifact({ packSha256: 'stale' }))).rejects.toThrow(
+      'does not match cache.pack',
+    );
+    await expect(readArtifact(await writeArtifact({ packSha256: await validSha() }))).resolves.toMatchObject({
+      revision: 232,
+    });
+  });
 
-    const sha = createHash('sha256').update(zip).digest('hex');
-    writeFileSync(path.join(tempDir, 'manifest.json'), JSON.stringify({ diskZipSha256: sha }));
-    await expect(readArtifact(tempDir)).resolves.toMatchObject({ revision: 232 });
+  it('refuses an artifact that still holds the zip the pack replaced', async () => {
+    const dir = await writeArtifact({ packSha256: await validSha() });
+    writeFileSync(path.join(dir, 'disk.zip'), 'left over');
+
+    await expect(readArtifact(dir)).rejects.toThrow('still holds a disk.zip');
+  });
+});
+
+describe('checkArtifact chunks', () => {
+  it('fails a chunk that does not decompress, whether or not a root needs it', async () => {
+    const pack = await packWithTables(validTables());
+    pack.fill(0xff, pack.length - 8);
+
+    const report = await checkArtifact(artifactOf(pack), onlySpotAnim(1, 'root'));
+
+    expect(keys(report.missing)).toEqual([...APP_INDEX_IDS].sort((a, b) => a - b).map((indexId) => `255:${indexId}`));
+    expect(report.missing[0].reason).toMatch(/^unreadable: /);
+    expect(report.missing[0].chain).toBe('artifact archive scan');
   });
 });
 
@@ -319,19 +448,14 @@ it('runs on every production build, after the build has copied the mirror into d
 
 // The real cache is not in the repository; without a local mirror the guarantee is the build step
 // above, which never skips.
-// Both need a mirror trimmed since bzip2 was re-encoded: the check decodes like production, without bzip2.
-const localMirrorIsGzip =
-  hasLocalMirror &&
-  Array.isArray(JSON.parse(readFileSync(path.join(LOCAL_MIRROR, 'manifest.json'), 'utf-8')).containerCompressions);
-
-describe.skipIf(!localMirrorIsGzip)('the local trimmed mirror (public/osrs-cache)', () => {
+describe.skipIf(!hasLocalMirror)('the local trimmed mirror (public/osrs-cache)', () => {
   it('fails with the full chain when an archive a root needs is zeroed', async () => {
     const artifact = await readArtifact(LOCAL_MIRROR);
-    const idx7 = artifact.files.get('main_file_cache.idx7')!.slice(0);
-    new Uint8Array(idx7, 48339 * 6, 6).fill(0);
-    const files = new Map(artifact.files).set('main_file_cache.idx7', idx7);
+    const read = artifact.store.read.bind(artifact.store);
+    artifact.store.read = (indexId, archiveId) =>
+      indexId === 7 && archiveId === 48339 ? new Int8Array(0) : read(indexId, archiveId);
 
-    const report = await checkArtifact({ ...artifact, files }, onlySpotAnim(3232, 'ITEM_ACTIONS[30875].playerGraphic'));
+    const report = await checkArtifact(artifact, onlySpotAnim(3232, 'ITEM_ACTIONS[30875].playerGraphic'));
 
     expect(report.missing).toEqual([
       {
@@ -354,6 +478,5 @@ describe.skipIf(!localMirrorIsGzip)('the local trimmed mirror (public/osrs-cache
     );
 
     expect(report.missing).toEqual([]);
-    expect(report.compression).toEqual([]);
   }, 120000);
 });

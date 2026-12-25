@@ -280,8 +280,9 @@ square as mapSquare") and the registry test checks every descriptor.
 [`mapSquareBlock.ts`](../../src/rs/map/mapSquareBlock.ts) entries:
 
 - **Scene squares** (`sceneOffsets`), every declared square: the terrain mesh and locs (render
-  config `mapSquareOffsets`), `loadMapLocs`, the cache trim ([`cacheRoots.ts`](../../scripts/cacheRoots.ts))
-  and the collision bake (`CacheManager.buildArenaConfig`). A scene of several squares widens the
+  config `mapSquareOffsets`), `loadMapLocs`, the cache trim ([`cacheRoots.ts`](../../scripts/cacheRoots.ts),
+  which keeps only the terrain of the ring of squares around them) and the collision bake
+  (`CacheManager.buildArenaConfig`). A scene of several squares widens the
   loc filter's bounds to all of them; the origin alone keeps the encounter's own filter, or the
   default arena clip. The bake writes every square's static collision, and the descriptor's
   `dynamicLocs` (origin-local, so they may reach a neighbor), into one block map before it reads

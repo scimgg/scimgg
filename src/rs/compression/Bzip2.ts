@@ -34,8 +34,8 @@ class WasmBzip2InstanceImpl {
 }
 
 /**
- * A bzip2 container was reached without the decoder loaded. The production mirror holds no bzip2
- * (trim-cache re-encodes it as gzip), so there this means a stale or mis-built artifact.
+ * A bzip2 container was reached without the decoder loaded. Only scripts and tests, which read the
+ * full upstream cache, load it: the cache the app downloads holds no bzip2.
  */
 export class Bzip2UnavailableError extends Error {
   override name = 'Bzip2UnavailableError';
@@ -48,10 +48,9 @@ export class Bzip2 {
   /**
    * Every caller awaits the SAME initialization, and a failure rejects.
    *
-   * A `boolean` flag set before the await cannot do this: `main.tsx` starts the
-   * bootstrap without awaiting it, so `CacheManager` reaching the flag mid-flight
-   * would return from an "initialized" module whose instance is still null, and
-   * the next decompress would throw. Swallowing the error instead is just as
+   * A `boolean` flag set before the await cannot do this: a second caller reaching
+   * the flag mid-flight would return from an "initialized" module whose instance is
+   * still null, and the next decompress would throw. Swallowing the error instead is just as
    * wrong — it strands a permanently broken decompressor that every later
    * `await initWasm()` reports as success.
    */
@@ -63,8 +62,7 @@ export class Bzip2 {
         return instance;
       })
       .catch((error: unknown) => {
-        // Cleared so a transient failure (a dropped .wasm fetch) can be retried
-        // rather than poisoning the module for the rest of the session.
+        // Cleared so a failure can be retried rather than poisoning the module.
         initialization = null;
         log.warn('Compression', 'Bzip2 WASM failed to initialize; bzip2 cache containers cannot be read:', error);
         throw error;
@@ -82,9 +80,7 @@ export class Bzip2 {
    */
   static decompress(compressed: Uint8Array, actualSize: number): Int8Array {
     if (!wasmInstance) {
-      throw new Bzip2UnavailableError(
-        'Bzip2 WASM is not available. Call Bzip2.initWasm() before decompressing, and check the browser supports WebAssembly.',
-      );
+      throw new Bzip2UnavailableError('Bzip2 WASM is not available. Call Bzip2.initWasm() before decompressing.');
     }
 
     const compressedBzip = new Uint8Array(compressed.length + 4);

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { log } from '../../util/Logger';
-import { logLoadFailure, NetworkError, UnsupportedBrowserError } from '../networkRetry';
+import { logLoadFailure, NetworkError } from '../networkRetry';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -15,18 +15,6 @@ describe('logLoadFailure', () => {
     logLoadFailure('useCacheBootstrap', 'Failed to load cache:', failure);
 
     expect(warn).toHaveBeenCalledWith('useCacheBootstrap', 'Failed to load cache:', failure);
-    expect(error).not.toHaveBeenCalled();
-  });
-
-  // The browser-support gate already shows the unsupported screen for this.
-  it('logs a missing browser capability as a warning', () => {
-    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
-    const error = vi.spyOn(log, 'error').mockImplementation(() => {});
-    const failure = new UnsupportedBrowserError('WebAssembly is unavailable in this browser');
-
-    logLoadFailure('App', 'Bootstrap failed:', failure);
-
-    expect(warn).toHaveBeenCalledWith('App', 'Bootstrap failed:', failure);
     expect(error).not.toHaveBeenCalled();
   });
 

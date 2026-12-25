@@ -1,9 +1,10 @@
 /**
  * Runtime cache coverage: drives production simulation and render-loading code against the
  * trimmed artifact that ships, records every archive it reads, and fails on any read the artifact
- * serves empty or in a container the production mirror may not use (stored and gzip only, no bzip2).
+ * serves empty or undecodable, any config entry it requests that is zero-length, and any texture it draws with that is not loaded.
  * Independent of the trimmer's root discovery by design; see `cacheRuntimeFixture.ts`. Run with
- * `npm run check:cache-runtime` (`CACHE_RUNTIME_TRIMMED_DIR=dist/osrs-cache` checks a built artifact). */
+ * `npm run check:cache-runtime` (`CACHE_RUNTIME_TRIMMED_DIR=dist/osrs-cache` checks a built artifact).
+ */
 // biome-ignore-all lint/complexity/useLiteralKeys: the check reads private engine and renderer state, which TypeScript allows only through bracket access.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -38,6 +39,7 @@ import { getItemAction, ITEM_ACTIONS, type ItemActionOption } from '../src/data/
 import { collectItemIconIds } from '../src/data/itemIconIds';
 import { WATERING_CAN_DOSE_ITEM_IDS } from '../src/data/itemIds';
 import { EQUIPMENT_PRESETS } from '../src/data/playerPresets';
+import { weaponHasSimulatedSpecialAttack } from '../src/data/specialAttacks';
 import { getAutocastableSpells } from '../src/data/spellCatalog';
 import { DEATH_CHARGE_SPELL, getSpellRuneRequirement, RUNE } from '../src/data/spellRunes';
 import { getMeleeSweep, getWeaponCombatVisuals } from '../src/data/weaponCombatVisuals';
@@ -118,6 +120,7 @@ import { log } from '../src/util/Logger';
 import {
   type ArchiveProblem,
   ArchiveReadRecorder,
+  CONFIG_INDEX,
   DEFAULT_TRIMMED_DIR,
   findArchiveProblems,
   findUncoveredEncounterKinds,
@@ -126,8 +129,10 @@ import {
   installArchiveReadTracing,
   LocalCacheTransport,
   readTrimmedManifest,
+  recordingTextureMapper,
   type ScenarioContext,
   ScenarioRunner,
+  TEXTURE_INDEX,
 } from './cacheRuntimeFixture';
 
 const TRIMMED_DIR = path.resolve(process.env.CACHE_RUNTIME_TRIMMED_DIR ?? DEFAULT_TRIMMED_DIR);
@@ -414,8 +419,9 @@ async function openEncounter(
   };
 }
 
-let textureLayers = new Map<number, number>();
-const textureLayerOf = (textureId: number): number => textureLayers.get(textureId) ?? -1;
+/** Loaded texture ids by layer, filled by the renderer texture scenario before any mesh is built. */
+const textureLayers = new Map<number, number>();
+const textureLayerOf = recordingTextureMapper(recorder, textureLayers);
 
 function drawFrame(session: EncounterSession, interpolatedTick: number): RenderQueue {
   virtualNowMs += TICK_MS / FRAMES_PER_TICK;
@@ -464,15 +470,12 @@ function playerOf(engine: SimulationEngine) {
   return engine['player']();
 }
 
-it('serves every archive the production runtime reads from the trimmed cache', async () => {
+it('serves every archive, config entry and texture the production runtime asks the trimmed cache for', async () => {
   // ---- Bootstrap: the real CacheManager over the trimmed artifact, as the mirror serves it. ----
   const manifest = readTrimmedManifest(TRIMMED_DIR);
   cacheId = manifest.id;
-  const zip = readFileSync(path.join(TRIMMED_DIR, 'disk.zip'));
-  cacheManager = new CacheManager(
-    new InMemoryCacheStorage(),
-    new LocalCacheTransport(manifest, zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.byteLength) as ArrayBuffer),
-  );
+  const pack = new Uint8Array(readFileSync(path.join(TRIMMED_DIR, 'cache.pack')));
+  cacheManager = new CacheManager(new InMemoryCacheStorage(), new LocalCacheTransport(manifest, pack.buffer));
   // A scenario stops at the first asset the artifact lacks; the archive report below still names it.
   let workloadError: unknown;
   try {
@@ -486,7 +489,9 @@ it('serves every archive the production runtime reads from the trimmed cache', a
       const textureLoader = need(cacheManager.getTextureLoader(), 'texture loader');
       const ids = textureLoader.getTextureIds();
       // PicoGLRenderer.loadTextures decodes every cache texture into its layer array at 128px.
-      textureLayers = new Map(ids.map((id, index) => [id, index + 1]));
+      ids.forEach((id, index) => {
+        textureLayers.set(id, index + 1);
+      });
       let decoded = 0;
       for (const id of ids) {
         if (textureLoader.getPixelsArgb(id, 128, true, 1).length > 0) decoded++;
@@ -517,7 +522,7 @@ it('serves every archive the production runtime reads from the trimmed cache', a
   // ---- Every recorded read, re-read from the artifact the way production decodes it. ----
   const observed = recorder.entries();
   const traced = tracing.sources[0];
-  const archiveProblems = traced ? findArchiveProblems(observed, traced) : [];
+  const archiveProblems = [...(traced ? findArchiveProblems(observed, traced) : []), ...recorder.fileProblems];
 
   report(archiveProblems, observed.length);
 
@@ -540,13 +545,16 @@ it('serves every archive the production runtime reads from the trimmed cache', a
     if (![...playedSounds.values()].some((trigger) => trigger.startsWith('frame:'))) {
       problems.push('no animation frame sound was played');
     }
+    // Likewise the config entries and textures: with none recorded, the hooks are off the production path.
+    if (recorder.filesRequested(CONFIG_INDEX) === 0) problems.push('no config entry request was recorded');
+    if (recorder.filesRequested(TEXTURE_INDEX) === 0) problems.push('no texture request was recorded');
   }
   for (const [soundId, trigger] of notInCacheSounds) {
     problems.push(`sound ${soundId} (${trigger}) is not in the trimmed cache`);
   }
   if (archiveProblems.length > 0) {
     problems.push(
-      `${archiveProblems.length} archive(s) the runtime read are not served by the trimmed cache:\n${formatArchiveProblems(archiveProblems)}`,
+      `${archiveProblems.length} archive(s), config entries or textures the runtime requested are not served by the trimmed cache:\n${formatArchiveProblems(archiveProblems)}`,
     );
   }
   expect(problems, problems.join('\n')).toEqual([]);
@@ -555,7 +563,11 @@ it('serves every archive the production runtime reads from the trimmed cache', a
 function report(archiveProblems: readonly ArchiveProblem[], observed: number): void {
   const lines = [
     `[cache-runtime] cache ${cacheId}, trimmed artifact ${TRIMMED_DIR}`,
-    `[cache-runtime] ${runner.results.length} scenarios, ${observed} archives read, ${archiveProblems.length} failing`,
+    `[cache-runtime] ${runner.results.length} scenarios, ${observed} archives read, ` +
+      `${recorder.filesRequested(CONFIG_INDEX)} config entries and ${recorder.filesRequested(TEXTURE_INDEX)} textures ` +
+      `requested, ${archiveProblems.length} failing`,
+    `[cache-runtime] ${tracing.chunks.decodes} chunk decodes (${tracing.chunks.distinct.size} distinct chunks) in ` +
+      `${tracing.chunks.totalMs.toFixed(0)} ms, slowest ${tracing.chunks.slowestMs.toFixed(1)} ms`,
     `[cache-runtime] peak rss ${(process.resourceUsage().maxRSS / 1024).toFixed(0)} MiB`,
   ];
   const byFamily = new Map<string, { scenarios: number; reads: number; ms: number }>();
@@ -573,7 +585,7 @@ function report(archiveProblems: readonly ArchiveProblem[], observed: number): v
   for (const { read } of archiveProblems) {
     failuresByScenario.set(read.scenario, (failuresByScenario.get(read.scenario) ?? 0) + 1);
   }
-  for (const [scenario, count] of failuresByScenario) lines.push(`  FAIL ${scenario}: ${count} archive(s)`);
+  for (const [scenario, count] of failuresByScenario) lines.push(`  FAIL ${scenario}: ${count} lost`);
   if (refusedSpecials.size > 0) {
     lines.push(
       `  note: ${refusedSpecials.size} registered specials the engine refuses to launch: ${[...refusedSpecials].join(', ')}`,
@@ -760,6 +772,13 @@ async function runEquipment(): Promise<void> {
   const playerModelLoader = need(cacheManager.getPlayerModelLoader(), 'player model loader');
   const played = new Set<number>();
 
+  // The special-attack control reads its costs from a cache enum. The report names a lost one.
+  await runner.run('equipment', 'special attack controls', (scenario) => {
+    const enumTypeLoader = need(cacheManager.getEnumTypeLoader(), 'enum type loader');
+    const offered = getGearCatalog('weapon').filter((item) => weaponHasSimulatedSpecialAttack(item.id, enumTypeLoader));
+    scenario.confirm(`${offered.length} weapons offer a special attack`);
+  });
+
   for (const slot of CUSTOMIZABLE_GEAR_SLOTS) {
     const ids = [
       ...new Set([
@@ -776,20 +795,16 @@ async function runEquipment(): Promise<void> {
       let models = 0;
       let poses = 0;
       for (const id of ids) {
-        for (const gender of [0, 1] as const) {
-          const model = playerModelLoader.loadPlayerModel(
-            { ...DEFAULT_PLAYER_CONFIG.appearance, gender },
-            { [slot]: id },
-          );
-          if (model && model.mergedModel.faceCount > 0) models++;
-        }
+        // Every player and ghost has the default appearance, so only its gender's worn models are read.
+        const model = playerModelLoader.loadPlayerModel(DEFAULT_PLAYER_CONFIG.appearance, { [slot]: id });
+        if (model && model.mergedModel.faceCount > 0) models++;
         if (posed) {
           const result = await wearAndPose(session, { [slot]: id }, played);
           scenario.require(result.loaded, `${slot} ${id} worn by the scene player`);
           poses += result.posesPlayed;
         }
       }
-      scenario.require(models === ids.length * 2, `${models}/${ids.length * 2} ${slot} player models (both genders)`);
+      scenario.require(models === ids.length, `${models}/${ids.length} ${slot} player models`);
       if (posed) scenario.confirm(`${poses} new poses played`);
     });
   }

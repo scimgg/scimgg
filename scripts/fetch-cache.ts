@@ -4,8 +4,8 @@
  * The full cache (OpenRS2 cache `PINNED_CACHE.id`, ~213 MB) is downloaded once into
  * `.setup-cache/` and verified against its pinned size and SHA-256; every later run, and every
  * generator in `scripts/setup.ts`, reads that copy offline. The mirror the browser loads is a copy
- * of it in public/osrs-cache/, which `trim-cache.ts` then rewrites in place:
- *   - public/osrs-cache/disk.zip      the cache archive (trimmed afterwards)
+ * of it in public/osrs-cache/, which `trim-cache.ts` then trims:
+ *   - public/osrs-cache/disk.zip      the cache archive, which trim-cache replaces with cache.pack
  *   - public/osrs-cache/keys.json     XTEA key list (empty for the pinned cache)
  *   - public/osrs-cache/manifest.json metadata (see Manifest)
  *
@@ -25,6 +25,7 @@ import {
   existsSync,
   mkdirSync,
   renameSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -41,6 +42,7 @@ import {
   MIRROR_DISK_ZIP_PATH,
   MIRROR_KEYS_PATH,
   MIRROR_MANIFEST_PATH,
+  MIRROR_PACK_PATH,
   type MirrorPin,
   PINNED_CACHE,
   readExistingManifest,
@@ -188,6 +190,7 @@ export async function ensureFullCache(offline: boolean): Promise<string> {
 export interface MirrorPaths {
   readonly dir: string;
   readonly manifestPath: string;
+  readonly packPath: string;
   readonly diskZipPath: string;
   readonly keysPath: string;
 }
@@ -195,6 +198,7 @@ export interface MirrorPaths {
 const MIRROR_PATHS: MirrorPaths = {
   dir: MIRROR_DIR,
   manifestPath: MIRROR_MANIFEST_PATH,
+  packPath: MIRROR_PACK_PATH,
   diskZipPath: MIRROR_DISK_ZIP_PATH,
   keysPath: MIRROR_KEYS_PATH,
 };
@@ -214,7 +218,8 @@ export async function stageMirror(
 ): Promise<'kept' | 'copied'> {
   const existing = readExistingManifest(paths.manifestPath);
   if (!force && existing?.trimmed === true && existing.traceSpecHash === traceSpecHash) {
-    const problem = await verifyMirror(existing, { diskZipPath: paths.diskZipPath, keysPath: paths.keysPath, pin });
+    const { packPath, diskZipPath, keysPath } = paths;
+    const problem = await verifyMirror(existing, { packPath, diskZipPath, keysPath, pin });
     if (problem === null) {
       console.log(`[fetch-cache] Mirror already holds cache ${pin.id}, trimmed for the current trace spec.`);
       return 'kept';
@@ -226,6 +231,7 @@ export async function stageMirror(
   // next run treats as no mirror and copies again.
   mkdirSync(paths.dir, { recursive: true });
   if (existsSync(paths.manifestPath)) unlinkSync(paths.manifestPath);
+  rmSync(paths.packPath, { force: true });
   copyFileSync(fullZip, paths.diskZipPath);
   writeFileSync(paths.keysPath, JSON.stringify(pin.keys));
   const { keys: _keys, ...entry } = PINNED_CACHE;
@@ -235,7 +241,6 @@ export async function stageMirror(
     builds: entry.builds.map((build) => ({ ...build })),
     diskZipSha256: pin.diskZipSha256,
     diskZipBytes: pin.diskZipBytes,
-    // CacheEntry.size mirrors diskZipBytes so runtime download progress matches reality.
     size: pin.diskZipBytes,
     fetchedAt: new Date().toISOString(),
     source: `${OPENRS2}/caches/runescape/${pin.id}`,

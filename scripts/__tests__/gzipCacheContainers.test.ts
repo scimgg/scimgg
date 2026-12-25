@@ -4,7 +4,7 @@ import { Container } from '../../src/rs/cache/Container';
 import { Bzip2 } from '../../src/rs/compression/Bzip2';
 import { CompressionType } from '../../src/rs/compression/CompressionType';
 import { ByteBuffer } from '../../src/rs/io/ByteBuffer';
-import { gzipBzip2Container } from '../gzipCacheContainers';
+import { gzipBzip2Container, rewriteContainer } from '../gzipCacheContainers';
 
 const DATA = 'scim.gg cache container payload, scim.gg cache container payload';
 // `printf '<DATA>' | bzip2 -1`; a container stores the stream without its 4-byte "BZh1" header.
@@ -78,5 +78,40 @@ describe('gzipBzip2Container', () => {
     const truncated = bzip2Container([]).subarray(0, 20);
 
     expect(() => gzipBzip2Container(truncated, '0:4')).toThrow('declares a');
+  });
+});
+
+describe('rewriteContainer', () => {
+  const shout = (data: Uint8Array) => Buffer.from(Buffer.from(data).toString().toUpperCase());
+  const stored = (trailer: readonly number[]) => {
+    const header = Buffer.alloc(5);
+    header.writeUInt32BE(DATA.length, 1);
+    return new Uint8Array(Buffer.concat([header, Buffer.from(DATA), Buffer.from(trailer)]));
+  };
+
+  it.each([
+    ['stored', stored([1, 2])],
+    ['bzip2', bzip2Container([1, 2])],
+    ['gzip', null],
+  ])('stores the rewritten data of a %s container as gzip, with its version trailer', (_name, container) => {
+    const original = container ?? gzipBzip2Container(bzip2Container([1, 2]), '2:6');
+
+    const rewritten = rewriteContainer(original, '2:6', shout);
+
+    const decoded = decode(rewritten);
+    expect(rewritten[0]).toBe(CompressionType.Gzip);
+    expect(Buffer.from(decoded.data).toString()).toBe(DATA.toUpperCase());
+    expect(decoded.revision).toBe(0x0102);
+  });
+
+  it('is byte-deterministic, with no build-machine OS in the gzip header', () => {
+    const first = rewriteContainer(stored([]), '2:6', shout);
+
+    expect(rewriteContainer(stored([]), '2:6', shout)).toEqual(first);
+    expect(first[9 + 9]).toBe(0xff);
+  });
+
+  it('refuses a container that runs past its end', () => {
+    expect(() => rewriteContainer(stored([]).subarray(0, 20), '2:6', shout)).toThrow('declares a');
   });
 });

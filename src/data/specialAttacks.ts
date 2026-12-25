@@ -9,7 +9,7 @@ import type { EnumTypeLoader } from '../rs/config/enumtype/EnumTypeLoader';
  * Values are stored as tenths of a percent (e.g., 500 = 50%, 250 = 25%).
  * A value of -1 (the enum default) means no special attack.
  */
-const SPECIAL_ATTACK_ENUM_ID = 906;
+export const SPECIAL_ATTACK_ENUM_ID = 906;
 
 let cachedSpecMap: ReadonlyMap<number, number> | null = null;
 let cachedEnumLoader: EnumTypeLoader | null = null;

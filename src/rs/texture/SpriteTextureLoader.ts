@@ -97,17 +97,19 @@ export class SpriteTextureLoader implements TextureLoader {
     const definitions = new Map<number, TextureDefinition>();
 
     const textureArchive = textureIndex.getArchive(0);
-    const textureIds = Array.from(textureArchive.fileIds);
+    // The renderer gives each listed texture a layer by position, so ids and definitions must agree.
+    const textureIds: number[] = [];
 
-    for (let i = 0; i < textureIds.length; i++) {
-      const textureId = textureIds[i];
+    for (const textureId of textureArchive.fileIds) {
       const file = textureArchive.getFile(textureId);
-      if (file) {
+      // The trimmed cache keeps an unused texture listed but empty (scripts/trim-cache.ts).
+      if (file && file.data.length > 0) {
         const buffer = file.getDataAsBuffer();
         const definition = isSimplified
           ? TextureDefinition.decodeSimplified(textureId, buffer)
           : TextureDefinition.decode(textureId, buffer);
         definitions.set(textureId, definition);
+        textureIds.push(textureId);
       }
     }
 

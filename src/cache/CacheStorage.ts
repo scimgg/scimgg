@@ -170,70 +170,6 @@ export class CacheStorage {
     });
   }
 
-  /** Uses a single transaction for better performance. */
-  async getCacheFilesParallel(
-    names: string[],
-    onProgress?: (completed: number, total: number) => void,
-    cacheId: number = 0,
-  ): Promise<Map<string, ArrayBuffer>> {
-    const db = await this.openDatabase();
-    const results = new Map<string, ArrayBuffer>();
-
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction('blobs', 'readonly');
-      const store = transaction.objectStore('blobs');
-
-      let completed = 0;
-      const total = names.length;
-
-      for (const name of names) {
-        const request = store.get([cacheId, name]);
-
-        request.onerror = () => {
-          reject(new Error(`Failed to retrieve cache file ${name}: ${request.error?.message}`));
-        };
-
-        request.onsuccess = () => {
-          const entry = request.result as BlobEntry | undefined;
-          if (entry) {
-            results.set(name, entry.data);
-          }
-          completed++;
-          if (onProgress) {
-            onProgress(completed, total);
-          }
-          if (completed === total) {
-            resolve(results);
-          }
-        };
-      }
-
-      if (names.length === 0) {
-        resolve(results);
-      }
-
-      transaction.onerror = () => reject(new Error(`Transaction failed: ${transaction.error?.message}`));
-    });
-  }
-
-  async hasCacheFile(name: string, cacheId: number = 0): Promise<boolean> {
-    const db = await this.openDatabase();
-
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction('blobs', 'readonly');
-      const store = transaction.objectStore('blobs');
-      const request = store.getKey([cacheId, name]);
-
-      request.onerror = () => {
-        reject(new Error(`Failed to check cache file: ${request.error?.message}`));
-      };
-
-      request.onsuccess = () => {
-        resolve(request.result !== undefined);
-      };
-    });
-  }
-
   async storeCacheMeta(meta: CacheMeta): Promise<void> {
     const db = await this.openDatabase();
 
@@ -329,6 +265,20 @@ export class CacheStorage {
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(new Error(`Failed to delete cache metadata: ${transaction.error?.message}`));
       transaction.onabort = () => reject(new Error(`Failed to delete cache metadata: ${transaction.error?.message}`));
+    });
+  }
+
+  /** Deletes the files of one cache whose names start with `prefix`, without reading them. */
+  async deleteCacheFiles(prefix: string, cacheId: number): Promise<void> {
+    const db = await this.openDatabase();
+
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction('blobs', 'readwrite');
+      transaction.objectStore('blobs').delete(IDBKeyRange.bound([cacheId, prefix], [cacheId, `${prefix}\uffff`]));
+
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(new Error(`Failed to delete cache files: ${transaction.error?.message}`));
+      transaction.onabort = () => reject(new Error(`Failed to delete cache files: ${transaction.error?.message}`));
     });
   }
 

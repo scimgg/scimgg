@@ -12,10 +12,6 @@ document.addEventListener('dragstart', (e) => e.preventDefault());
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 installInputModality();
 
-// No bzip2 bootstrap here: the production mirror is gzip-only, and CacheManager loads bzip2 on
-// demand only when a cache may need it (dev's OpenRS2 mode, or a manifest without
-// containerCompressions).
-
 const REQUIRED_FONTS = [
   'RuneScape Plain 11',
   'RuneScape Plain 12',
