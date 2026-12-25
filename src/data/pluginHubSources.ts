@@ -18,13 +18,13 @@ const TZHAAR_COLO_ADDITIONS: PluginHubSource = {
  * The Plugin Hub plugins ours are based on or match, credited and linked under the row's description
  * so players know the real one exists. Only the Hub's: plugins modeled on ones built into RuneLite
  * (Tile Markers, Camera, Status Bars) have no Hub page, so they have no entry.
+ * Tile Grid and Zuk Set Timer are left out on purpose.
  */
 export const PLUGIN_HUB_SOURCES: { readonly [K in PluginKey]?: readonly PluginHubSource[] } = {
   colosseumAdditions: [TZHAAR_COLO_ADDITIONS],
   infernoAdditions: [TZHAAR_COLO_ADDITIONS],
   tobMistakes: [{ name: 'Tob Mistake Tracker', author: 'Questing Pet', slug: 'tob-mistake-tracker' }],
   tzhaarHpTracker: [{ name: 'Tzhaar/Colo Hp Tracker', author: 'Buchus, Supalosa and Bop', slug: 'tzhaar-hp-tracker' }],
-  setTimer: [{ name: 'Set Timer', author: 'InfernoStats', slug: 'set-timer' }],
   vardorvisAdditions: [
     // The slug predates its name.
     { name: 'DT2 Boss Utilities', author: 'DominickCobb and zom', slug: 'dt2-mistake-tracker' },
@@ -36,7 +36,6 @@ export const PLUGIN_HUB_SOURCES: { readonly [K in PluginKey]?: readonly PluginHu
   instantInventory: [{ name: 'Instant Inventory', author: 'Elg', slug: 'instant-inventory' }],
   lineMarkers: [{ name: 'Line Markers', author: 'Skretzo', slug: 'line-markers' }],
   tickCounter: [{ name: 'Visual Metronome', author: 'Vincent0955', slug: 'visual-metronome' }],
-  tileGrid: [{ name: 'Grid', author: 'Notloc', slug: 'tile-grid' }],
   visualTicks: [{ name: 'Visual Ticks', author: 'Nerdpuff', slug: 'visual-ticks' }],
   xpDrops: [{ name: 'Customizable XP drops', author: 'L2-', slug: 'customizable-xp-drops' }],
 };
