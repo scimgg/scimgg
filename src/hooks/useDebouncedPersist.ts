@@ -6,7 +6,7 @@ export type DebouncedPersist<T = number> = ((value: T) => void) & {
 };
 
 /**
- * Debounce a numeric persist call (e.g. UI-scale writes during an Alt+scroll
+ * Debounce a numeric persist call (e.g. UI-scale writes during a wheel-resize
  * burst) so rapid updates don't thrash localStorage / re-render the app tree on
  * every step. The trailing write fires after `delayMs` of quiet.
  *

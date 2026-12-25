@@ -10,6 +10,7 @@ import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '
 import type { ReplayChapterSet } from '../../core/replayTimeline';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
+import { KEYBINDS_UPDATED_EVENT, saveKeybindingChanges, UNIFIED_KEYBINDS_KEY } from '../../hooks/keybindStore';
 import { useAppHotkeys } from '../../hooks/useAppHotkeys';
 import { useSimulationWiring } from '../../hooks/useSimulationWiring';
 import { __resetKeyStateForTest } from '../../input/keyState';
@@ -19,6 +20,7 @@ import { createEmptyInventory } from '../../types/inventory';
 import { DEFAULT_PLAYER_CONFIG } from '../../types/player';
 import { DEFAULT_MECHANICS_CONFIG } from '../../types/simulation';
 import { animationFrames } from '../../util/animationFrames';
+import { deleteSetting } from '../../util/storage';
 import { prayerFlickTimeline } from '../prayerFlickTimeline';
 import { ReplayControls } from '../ReplayControls';
 import { makeReplayPractice } from './ReplayPractice.fixtures';
@@ -412,6 +414,21 @@ describe('ReplayControls', () => {
     rerender(<ReplayControls {...props} replayFrameIndex={finalIndex} />);
     expect(field).toHaveValue(String(finalIndex + 1));
     expect(screen.getByRole('slider')).toHaveValue(String(finalIndex));
+  });
+
+  it('leaves a transport key alone once Adjust layout is bound to it', () => {
+    try {
+      saveKeybindingChanges([{ target: { domain: 'ui', action: 'adjustLayout' }, value: ' ' }], true);
+      const props = makeProps();
+      render(<ReplayControls {...props} />);
+      fireEvent.keyDown(document.body, { key: ' ' });
+      expect(props.onPlayPause).not.toHaveBeenCalled();
+      fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+      expect(props.onStepForward).toHaveBeenCalledOnce();
+    } finally {
+      deleteSetting(UNIFIED_KEYBINDS_KEY);
+      window.dispatchEvent(new Event(KEYBINDS_UPDATED_EVENT));
+    }
   });
 
   it('lets a clip-editor seek supersede an unacknowledged tick seek', () => {

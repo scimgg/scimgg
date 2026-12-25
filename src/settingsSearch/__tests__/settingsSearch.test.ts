@@ -568,6 +568,15 @@ describe('index', () => {
     );
   });
 
+  it('finds the two held keys under the page that edits each', () => {
+    for (const query of ['alt drag', 'drag camera', 'alt click', 'mouse camera']) {
+      expect(topIds(query, 3), query).toContain(GAMEPANEL_KEYBINDS_CAMERA_ID);
+    }
+    for (const query of ['move panels key', 'layout key', 'adjust layout', 'resize panels key']) {
+      expect(topIds(query, 1), query).toEqual([GAMEPANEL_KEYBINDS_ID]);
+    }
+  });
+
   it('finds the dismissal binding by its plain-language action and Escape key', () => {
     for (const query of ['close or cancel', 'close menu', 'cancel action', 'escape', 'esc']) {
       expect(topIds(query, 1), query).toEqual([GAMEPANEL_KEYBINDS_ID]);

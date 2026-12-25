@@ -158,7 +158,7 @@ export const BossHealthBarOverlay: React.FC<BossHealthBarOverlayProps> = ({
       width={shownWidth}
       height={shownHeight}
       scale={overlayScale}
-      // Sized by Auto alone: Alt+scroll over it is taken and does nothing, so it never
+      // Sized by Auto alone: the wheel resize over it is taken and does nothing, so it never
       // reaches the camera or a panel underneath.
       scaleLocked
       onPositionChange={onPositionChange}
@@ -167,7 +167,7 @@ export const BossHealthBarOverlay: React.FC<BossHealthBarOverlayProps> = ({
       viewportHeight={viewportHeight}
       exclusionRects={exclusionRects}
       pointerPassthrough
-      altHintLabel="Boss HP"
+      layoutHintLabel="Boss HP"
       dataTutorial="boss-health-bar-panel"
     >
       {/* A browser page translation rewriting text nodes React owns tears the live game HUD

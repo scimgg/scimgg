@@ -32,7 +32,7 @@ import './XpDropOverlay.css';
  * holds them where they are.
  *
  * Because the panel is empty space most of the time it is fully click-through;
- * DraggablePanel makes its footprint visible and grabbable while Alt is held.
+ * DraggablePanel makes its footprint visible and grabbable while the Adjust layout key is held.
  *
  * Animation is direct-DOM from an imperative subscription to the timeline (no
  * per-frame React renders), matching how DraggablePanel and the drag
@@ -209,7 +209,7 @@ export const XpDropOverlay: React.FC<XpDropOverlayProps> = ({
       width={PANEL_WIDTH}
       height={PANEL_HEIGHT}
       scale={overlayScale}
-      // Sized by Auto alone: Alt+scroll over it is taken and does nothing, so it never
+      // Sized by Auto alone: the wheel resize over it is taken and does nothing, so it never
       // reaches the camera or a panel underneath.
       scaleLocked
       onPositionChange={onPositionChange}
@@ -218,7 +218,7 @@ export const XpDropOverlay: React.FC<XpDropOverlayProps> = ({
       viewportHeight={viewportHeight}
       exclusionRects={exclusionRects}
       pointerPassthrough
-      altHintLabel="XP drops"
+      layoutHintLabel="XP drops"
       dataTutorial="xp-drops-panel"
     >
       <div className="xp-drop-panel">

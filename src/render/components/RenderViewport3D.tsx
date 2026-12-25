@@ -14,8 +14,10 @@ import { type CameraAction, type CameraKeybindMap, DEFAULT_CAMERA_KEYBINDS } fro
 import { useClickAnimation } from '../../hooks/useClickAnimation';
 import { useDevicePixelRatio } from '../../hooks/useDevicePixelRatio';
 import { useIsTouchOnly } from '../../hooks/useIsTouchOnly';
+import { isDragCameraKeyHeld, isLayoutKeyHeld } from '../../input/holdKeys';
 import { isSyntheticInput } from '../../input/inputProvenance';
-import { isEditableTarget, isKeyHeld } from '../../input/keyState';
+import { isEditableTarget, isKeyHeld, MOUSE_BUTTON_BIT } from '../../input/keyState';
+import { pressedMouseButton } from '../../input/mouseButton';
 import { pinchZoomDelta } from '../../input/pinchZoom';
 import { REPLAY_CLICK_OWNERSHIP_PROPS, type WorldClickType } from '../../input/replayClickFeedback';
 import { isTouchPointer } from '../../input/touchHold';
@@ -102,9 +104,6 @@ const MAX_3D_DEVICE_PIXEL_RATIO = 2;
 const FOLLOW_RETAIN = 15 / 16; // fraction of gap retained per OSRS frame
 const FOLLOW_SNAP_TILES = 500 / 128; // ~3.9 tiles
 
-const LEFT_MOUSE_BUTTON_MASK = 1;
-const MIDDLE_MOUSE_BUTTON_MASK = 4;
-const RIGHT_MOUSE_BUTTON_MASK = 2;
 /**
  * 0.9 OSRS angle units per pixel, at 2048 units = 360 degrees.
  * Source: rs-map-viewer MapViewerRenderer.ts:148-156.
@@ -221,7 +220,10 @@ type MouseMoveSample = {
   readonly movementY: number;
 };
 
-type CameraDragButton = 'middle' | 'right';
+type CameraDragButton = 'left' | 'middle' | 'right';
+
+/** `MouseEvent.button` to the drag it can hold. */
+const CAMERA_DRAG_BUTTONS: readonly (CameraDragButton | undefined)[] = ['left', 'middle', 'right'];
 
 export type ViewportInputOwnership =
   | { readonly kind: 'camera-drag' }
@@ -2469,10 +2471,10 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     [onContextMenuProp],
   );
 
-  const startRightDrag = useCallback(
-    (clientX: number, clientY: number) => {
+  const startCanvasDrag = useCallback(
+    (button: 'left' | 'right', clientX: number, clientY: number) => {
       if (cameraDragButtonRef.current === 'middle' || isCameraHeld()) return;
-      cameraDragButtonRef.current = 'right';
+      cameraDragButtonRef.current = button;
       lastMouseRef.current = { x: clientX, y: clientY };
     },
     [isCameraHeld],
@@ -2481,19 +2483,17 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
   const handleMouseDown = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
       if (isWatchInputGated()) return;
-      // macOS Firefox reports Ctrl+left-click as button 2 with only the left bit set in `buttons`
-      // (Mozilla bug 1837973); Chrome and Safari already report button 0. Treat it as the left press
-      // it is, ignoring other held buttons such as a middle drag.
-      const physicalButton =
-        e.button === 2 &&
-        e.ctrlKey &&
-        (e.buttons & (LEFT_MOUSE_BUTTON_MASK | RIGHT_MOUSE_BUTTON_MASK)) === LEFT_MOUSE_BUTTON_MASK
-          ? 0
-          : e.button;
+      const physicalButton = pressedMouseButton(e);
+      // Before the layout key: that one is for panels, and a press on a panel never reaches the canvas.
+      if (isDragCameraKeyHeld(e) && (physicalButton === 0 || physicalButton === 2)) {
+        e.preventDefault(); // a left drag would otherwise select text in the panels it crosses
+        startCanvasDrag(physicalButton === 0 ? 'left' : 'right', e.clientX, e.clientY);
+        return;
+      }
       // A blocking interface takes the press: no walk, attack, click cross or menu. The view behind it has no menu entries, so a right press can only turn the camera, as it does over a view without any.
       if (sceneInputBlockedRef.current && physicalButton === 0) return;
       if (sceneInputBlockedRef.current && physicalButton === 2) {
-        if (!e.altKey && rightClickMovesCameraRef.current) startRightDrag(e.clientX, e.clientY);
+        if (!isLayoutKeyHeld(e) && rightClickMovesCameraRef.current) startCanvasDrag('right', e.clientX, e.clientY);
         return;
       }
 
@@ -2516,14 +2516,14 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
           }
         }
       } else if (physicalButton === 2) {
-        if (e.altKey) return;
+        if (isLayoutKeyHeld(e)) return;
         // Firefox reserves Shift+right-click for its own native menu (the contextmenu
         // event never fires), so Ctrl+right-click is offered as an equivalent trigger
         // for the shift-gated extras (tile markers / NPC highlights).
         const ownership = requestContextMenu(e.clientX, e.clientY, e.shiftKey || e.ctrlKey);
         switch (ownership.kind) {
           case 'camera-drag':
-            startRightDrag(e.clientX, e.clientY);
+            startCanvasDrag('right', e.clientX, e.clientY);
             break;
           case 'claimed':
           case 'none':
@@ -2535,11 +2535,11 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         }
       }
     },
-    [onTileClick, triggerClickAnim, requestContextMenu, onVoidClickProp, startRightDrag],
+    [onTileClick, triggerClickAnim, requestContextMenu, onVoidClickProp, startCanvasDrag],
   );
 
   const handleMouseUp = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
-    const releasedButton = e.button === 1 ? 'middle' : e.button === 2 ? 'right' : null;
+    const releasedButton = CAMERA_DRAG_BUTTONS[e.button];
     if (releasedButton && cameraDragButtonRef.current === releasedButton) {
       cameraDragButtonRef.current = null;
     }
@@ -2719,19 +2719,15 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
     const handleWindowMouseMove = (e: MouseEvent) => {
       const dragButton = cameraDragButtonRef.current;
       if (!dragButton && !isPointerLockedRef.current) return;
-      const dragButtonMask = dragButton === 'middle' ? MIDDLE_MOUSE_BUTTON_MASK : RIGHT_MOUSE_BUTTON_MASK;
-      if (dragButton && (e.buttons & dragButtonMask) === 0) {
+      if (dragButton && (e.buttons & MOUSE_BUTTON_BIT[dragButton]) === 0) {
         stopDrag(dragButton);
         return;
       }
       handleCameraMouseMove(e);
     };
     const handleWindowMouseUp = (e: MouseEvent) => {
-      if (e.button === 1) {
-        stopDrag('middle');
-      } else if (e.button === 2) {
-        stopDrag('right');
-      }
+      const releasedButton = CAMERA_DRAG_BUTTONS[e.button];
+      if (releasedButton) stopDrag(releasedButton);
     };
     window.addEventListener('mousedown', handleWindowMouseDown, true);
     window.addEventListener('mousemove', handleWindowMouseMove);
@@ -2772,9 +2768,9 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
 
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
-      // Alt+wheel resizes UI panels, never the camera. Let it bubble to the window-level
-      // resize gesture, so a burst whose panel shrank out from under the cursor carries on.
-      if (e.altKey) return;
+      // With the Adjust layout key held the wheel resizes UI panels, never the camera. Let it bubble to
+      // the window-level resize gesture, so a burst whose panel shrank out from under the cursor carries on.
+      if (isLayoutKeyHeld(e)) return;
       e.stopPropagation();
       if (isWatchInputGated()) return;
       if (isCameraHeld()) return;

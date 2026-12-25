@@ -329,7 +329,7 @@ describe('KeybindingsContent', () => {
     render(<KeybindingsContent />);
     expect(screen.queryByRole('tab', { name: 'Simulation' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Rebind Simulation:/ })).toBeNull();
-    expect(loadUnifiedKeybindStore().ui).toEqual({ closeOverlay: 'Escape' });
+    expect(loadUnifiedKeybindStore().ui).toEqual({ closeOverlay: 'Escape', adjustLayout: 'Alt' });
   });
 
   it('edits a plugin shortcut directly from the Plugins tab', () => {
@@ -717,5 +717,35 @@ describe('KeybindingsContent', () => {
   it('disables editing while replay owns the panel', () => {
     render(<KeybindingsContent readOnly />);
     expect(screen.getByRole('button', { name: 'Rebind Panel: Prayer' })).toBeDisabled();
+  });
+
+  it('records a lone Alt for Drag camera and says where Adjust layout went', () => {
+    render(<KeybindingsContent />);
+    edit('Camera: Drag Camera', 'Alt', { altKey: true });
+    expect(isCapturingKeybind()).toBe(false);
+    expect(loadUnifiedKeybindStore()).toMatchObject({ camera: { dragCamera: 'Alt' }, ui: { adjustLayout: 'l' } });
+    expect(screen.getByRole('status')).toHaveTextContent('Key changed: GeneralAdjust layout: L');
+    expect(screen.getByRole('status').parentElement).toHaveClass('has-unbound');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Unbound');
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    expect(screen.getByRole('button', { name: 'Rebind General: Adjust layout' })).toHaveTextContent('L');
+  });
+
+  it('records a lone Ctrl for Adjust layout, and keeps recording past Shift', () => {
+    render(<KeybindingsContent />);
+    edit('General: Adjust layout', 'Shift', { shiftKey: true });
+    expect(isCapturingKeybind()).toBe(true);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Record shortcut' }), { key: 'Control', ctrlKey: true });
+    expect(loadUnifiedKeybindStore().ui.adjustLayout).toBe('Control');
+    expect(screen.getByRole('button', { name: 'Rebind General: Adjust layout' })).toHaveTextContent('Ctrl');
+  });
+
+  it('unbinds Drag camera when Adjust layout is reset to the key it holds', () => {
+    saveSetting('osrs-unified-keybinds', { camera: { dragCamera: 'Alt' }, ui: { adjustLayout: 'l' } });
+    render(<KeybindingsContent />);
+    openEditor('General: Adjust layout');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Adjust layout binding to default' }));
+    expect(loadUnifiedKeybindStore()).toMatchObject({ camera: { dragCamera: '' }, ui: { adjustLayout: 'Alt' } });
+    expect(screen.getByRole('status')).toHaveTextContent('Unbound: CameraDrag Camera');
   });
 });

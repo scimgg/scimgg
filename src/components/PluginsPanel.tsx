@@ -6,7 +6,9 @@ import { PLUGIN_KEYBINDS } from '../data/pluginKeybinds';
 import { REPLAY_PLUGIN_POLICY } from '../data/replayPluginPolicy';
 import { ANTI_DRAG_DEFAULTS } from '../hooks/useAntiDrag';
 import { BOSS_HEALTH_BAR_DEFAULTS } from '../hooks/useBossHealthBarSettings';
+import { formatKeyName } from '../hooks/useGamePanelShortcuts';
 import { type FixedLayoutScale, PERSISTED_SETTINGS_DEFAULTS } from '../hooks/usePersistedSettings';
+import { useUnifiedKeybinds } from '../hooks/useUnifiedKeybinds';
 import { XP_DROP_DEFAULTS } from '../hooks/useXpDropSettings';
 import type { OverheadNumberPlacement } from '../render/overlay/UIOverlayRenderer';
 import { INNER_ZOOM_LEVEL_MAX, INNER_ZOOM_LEVEL_MIN } from '../render/projections/Projection3D';
@@ -1332,6 +1334,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   compactOrbsOrder,
   onCompactOrbsOrderChange,
 }) => {
+  const layoutKey = formatKeyName(useUnifiedKeybinds().ui.adjustLayout);
   const [expandedPlugins, setExpandedPlugins] = useState<Record<string, boolean>>({});
   const contentRef = useRef<HTMLDivElement>(null);
   const search = useSidebarSearch('plugins', visible);
@@ -2712,9 +2715,11 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                       </button>
                     ))}
                   </div>
-                  <p className="stretched-mode-hint">
-                    <kbd className="kbd">Alt + Scroll</kbd> over the game UI
-                  </p>
+                  {layoutKey && (
+                    <p className="stretched-mode-hint">
+                      <kbd className="kbd">{`${layoutKey} + Scroll`}</kbd> over the game UI
+                    </p>
+                  )}
                 </div>
               )}
               <AutoOverlaySizeSetting

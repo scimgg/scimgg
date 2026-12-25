@@ -161,7 +161,7 @@ export interface ReplayPresentationInsets {
  * recording falls back to when its own never validated; live captures record it concretely.
  *
  * NOT captured: the XP-drop overlay and boss health bar. Both are read-only
- * displays — their contents are pointer-inert and only an Alt-drag moves them —
+ * displays — their contents are pointer-inert and only a layout drag moves them —
  * and captured clickable followers already include any inferred attachment
  * displacement. Playback does not infer docking, so the viewer's placement of
  * these overlays cannot move a recorded target. They remain viewer preferences.

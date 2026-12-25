@@ -11,6 +11,7 @@ import { frameIndexAtMs } from '../../core/replayTimeline';
 import type { SimulationEngine } from '../../core/SimulationEngine';
 import { useClickAnimation } from '../../hooks/useClickAnimation';
 import { useDevicePixelRatio } from '../../hooks/useDevicePixelRatio';
+import { isLayoutKeyHeld } from '../../input/holdKeys';
 import { REPLAY_CLICK_OWNERSHIP_PROPS, type WorldClickType } from '../../input/replayClickFeedback';
 import { MAP_SQUARE_SIZE } from '../../rs/map/MapLoader';
 import { WATCH_INPUT_GATED_ATTR } from '../../tutorial/runtime/tutorialInputBoundary';
@@ -1275,8 +1276,8 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
 
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
-      // Alt+wheel resizes UI panels, never the camera (see RenderViewport3D).
-      if (e.altKey) return;
+      // With the Adjust layout key held the wheel resizes UI panels, never the camera (see RenderViewport3D).
+      if (isLayoutKeyHeld(e)) return;
       e.stopPropagation();
       if (isWatchInputGated()) return;
 

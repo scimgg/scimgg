@@ -39,6 +39,14 @@ export function isBindableKey(key: string | undefined): key is string {
 }
 
 /**
+ * Keys a binding that is held down (Adjust layout, Drag camera) takes: any bindable key, plus Alt or
+ * Ctrl alone. Not Shift, which already means snapping on a panel and the extended menu on the scene.
+ */
+export function isHoldableKey(key: string | undefined): key is string {
+  return key === 'Alt' || key === 'Control' || (isBindableKey(key) && key.toLowerCase() !== 'shift');
+}
+
+/**
  * Case-fold single characters so `Ctrl+q` and `Ctrl+Q` are the same bind:
  * Shift and Caps Lock can each change the case reported by `event.key`.
  */

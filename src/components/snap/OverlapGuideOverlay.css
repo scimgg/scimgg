@@ -1,7 +1,7 @@
-/* Alt-held guide for panels hidden under other panels. It borrows the drafting convention
+/* Layout-key guide for panels hidden under other panels. It borrows the drafting convention
    for hidden edges: the covered panel's outline is dashed, drawn straight through whatever
    sits on top, and the shared region is lightly hatched so the stack reads at a glance.
-   Everything is quieter than the Alt move affordance it appears beside, so the panel you
+   Everything is quieter than the move affordance it appears beside, so the panel you
    can grab still reads first. */
 
 .overlap-guide-overlay {
@@ -49,7 +49,7 @@
   border-radius: 2px;
 }
 
-/* The hidden panel's nameplate, redrawn where its own Alt nameplate sits (centered) but
+/* The hidden panel's nameplate, redrawn where its own nameplate sits (centered) but
    under the cover. Same chip as the move affordance's, with a dashed edge and the stack
    mark so it reads as "beneath" rather than as a second grabbable panel. Opaque surface
    and no outer shadow keep the 16px pixel face (its native grid) on LCD text. */

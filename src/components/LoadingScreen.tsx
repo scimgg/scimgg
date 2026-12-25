@@ -2,7 +2,9 @@ import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CacheDownloadState, LoadingStage } from '../cache/CacheManager';
 import { TIPS, tipsForDevice } from '../data/tips';
+import { formatKeyName } from '../hooks/useGamePanelShortcuts';
 import { useIsTouchOnly } from '../hooks/useIsTouchOnly';
+import { useUnifiedKeybinds } from '../hooks/useUnifiedKeybinds';
 import { detectGpuStatus } from '../util/gpuDetection';
 import { HardwareAccelWarning } from './HardwareAccelWarning';
 import './LoadingScreen.css';
@@ -38,10 +40,25 @@ function loadingText(cacheState: CacheDownloadState, isFullyLoaded: boolean): { 
   return { status: 'Initializing...', detail: '' };
 }
 
-/** Wraps each key or mouse gesture in a tip in a <kbd>; whole words only, so "Alt" never splits "Alternate". */
-export function formatTipText(text: string) {
+/**
+ * Wraps each key or mouse gesture in a tip in a <kbd>; whole words only, so "Alt" never splits
+ * "Alternate". `layoutKey` is only looked for in "Hold <key> and", since it can be any character.
+ */
+export function formatTipText(text: string, layoutKey = 'Alt') {
+  const hold = `Hold ${layoutKey} and`;
+  if (layoutKey && text.startsWith(hold)) {
+    return (
+      <>
+        Hold <kbd className="kbd">{layoutKey}</kbd> and{formatFixedKeys(text.slice(hold.length))}
+      </>
+    );
+  }
+  return formatFixedKeys(text);
+}
+
+function formatFixedKeys(text: string) {
   const regex =
-    /\b(Ctrl\+[Kk]|Alt|Shift\+Right-click|Right-click|Middle-click|Esc|F[1-9][0-2]?|F[1-9]-F[1-9]|WASD|Ctrl\+click)\b/g;
+    /\b(Ctrl\+[Kk]|Shift\+Right-click|Right-click|Middle-click|Esc|F[1-9][0-2]?|F[1-9]-F[1-9]|WASD|Ctrl\+click)\b/g;
   const parts = text.split(regex);
   return parts.map((part, i) => {
     if (part.match(regex)) {
@@ -77,7 +94,8 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ cacheState, isFull
   // Touch devices get no shortcut or mouse tips. The counter only ever advances and is wrapped at
   // render, so the rotation stays valid if the device's tip list changes length mid-load.
   const isTouchOnly = useIsTouchOnly();
-  const tips = useMemo(() => tipsForDevice(isTouchOnly), [isTouchOnly]);
+  const layoutKey = formatKeyName(useUnifiedKeybinds().ui.adjustLayout);
+  const tips = useMemo(() => tipsForDevice(isTouchOnly, layoutKey), [isTouchOnly, layoutKey]);
   const [tipCounter, setTipCounter] = useState(() => Math.floor(Math.random() * TIPS.length));
   const [tipVisible, setTipVisible] = useState(true);
   const tip = tips[tipCounter % tips.length];
@@ -253,7 +271,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ cacheState, isFull
         <div className={`loading-tip-container ${tipVisible ? 'visible' : 'hidden'}`}>
           <div className="loading-tip-content">
             <span className="loading-tip-prefix">Did you know? </span>
-            <span className="loading-tip-text">{formatTipText(tip.text)}</span>
+            <span className="loading-tip-text">{formatTipText(tip.text, layoutKey)}</span>
           </div>
         </div>
 

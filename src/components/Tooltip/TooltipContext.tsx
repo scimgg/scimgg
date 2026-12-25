@@ -69,7 +69,7 @@ export const TooltipProvider: React.FC<{
    *
    * Fixed layout uses this: its chrome is laid out from cache coordinates and
    * scaled by one frame-wide stretch factor, so a panel that could also be
-   * resized by Alt+wheel would drift off the frame it is pinned to. Every
+   * resized by the wheel would drift off the frame it is pinned to. Every
    * consumer of `useTooltipScale` — panel chrome, inventory drag math, the
    * context menu — then reads the same factor the frame was built with.
    */
@@ -481,7 +481,7 @@ export const TooltipProvider: React.FC<{
 
   // API context value — all-stable references, so it never changes after
   // mount and never re-renders its consumers. The live scale is published
-  // through TooltipScaleContext instead, so Alt+scroll resize bursts only
+  // through TooltipScaleContext instead, so wheel-resize bursts only
   // touch components that render from the scale.
   const apiValue = useMemo(
     () => ({

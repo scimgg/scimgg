@@ -24,7 +24,7 @@ describe('keybindStore', () => {
       },
     });
     const store = keybindStore.loadUnifiedKeybindStore();
-    expect(store.ui).toEqual({ closeOverlay: 'q' });
+    expect(store.ui).toEqual({ closeOverlay: 'q', adjustLayout: 'Alt' });
     expect(store.plugins).toEqual({ ...DEFAULT_PLUGIN_KEYBINDS, zukSetTimerAdvance: 'Alt+H' });
     expect(store.gamePanel.prayer).toBe('p');
     expect(store.camera.orbitRotateLeft).toBe('j');
@@ -107,7 +107,7 @@ describe('keybindStore', () => {
       gamePanel: { ...before.gamePanel, prayer: value },
       camera: { ...before.camera, orbitRotateLeft: value, toggleFreeform: value },
       plugins: { ...before.plugins, zukSetTimerAdvance: value },
-      ui: { closeOverlay: value },
+      ui: { ...before.ui, closeOverlay: value },
     });
     const normalized = keybindStore.loadUnifiedKeybindStore();
     expect(normalized).toEqual({
@@ -143,7 +143,7 @@ describe('keybindStore', () => {
       gamePanel: { ...before.gamePanel, prayer: 'Tab' },
       camera: { ...before.camera, toggleFreeform: 'Tab' },
       plugins: { ...before.plugins, zukSetTimerAdvance: 'Shift+Tab' },
-      ui: { closeOverlay: 'Tab' },
+      ui: { ...before.ui, closeOverlay: 'Tab' },
     };
     saveSetting(keybindStore.UNIFIED_KEYBINDS_KEY, persisted);
     expect(keybindStore.loadUnifiedKeybindStore()).toEqual(persisted);
@@ -499,5 +499,104 @@ describe('keybindStore', () => {
     expect(result.conflicts).toEqual([]);
     expect(result.unbound).toEqual([]);
     expect(keybindStore.loadUnifiedKeybindStore().plugins.zukSetTimerAdvance).toBe(value);
+  });
+
+  describe('the two held bindings', () => {
+    const adjustLayout: keybindStore.KeybindingTarget = { domain: 'ui', action: 'adjustLayout' };
+    const dragCamera: keybindStore.KeybindingTarget = { domain: 'camera', action: 'dragCamera' };
+    const definition = (target: keybindStore.KeybindingTarget) =>
+      keybindStore.KEYBINDING_DEFINITIONS.find(
+        (binding) => keybindStore.keybindingId(binding) === keybindStore.keybindingId(target),
+      );
+    const save = (target: keybindStore.KeybindingTarget, value: string) =>
+      keybindStore.saveKeybindingChanges([{ target, value }], true);
+
+    it('loads a store saved before they existed with their defaults, keeping its other keys', () => {
+      saveSetting(keybindStore.UNIFIED_KEYBINDS_KEY, {
+        gamePanel: { prayer: 'l' },
+        camera: { orbitRotateLeft: 'j' },
+        ui: { closeOverlay: 'q' },
+      });
+      const store = keybindStore.loadUnifiedKeybindStore();
+      expect(store.ui).toEqual({ closeOverlay: 'q', adjustLayout: 'Alt' });
+      expect(store.camera).toMatchObject({ orbitRotateLeft: 'j', dragCamera: '' });
+      expect(store.gamePanel.prayer).toBe('l');
+      expect(loadSetting(keybindStore.UNIFIED_KEYBINDS_KEY)).toEqual(store);
+    });
+
+    it.each([adjustLayout, dragCamera])('takes Alt, Ctrl or a plain key for $action', (target) => {
+      for (const value of ['Control', 'Alt', 'k', 'F8']) {
+        expect(save(target, value).saved, value).toBe(true);
+        expect(keybindStore.getKeybindingValue(keybindStore.loadUnifiedKeybindStore(), target)).toBe(value);
+      }
+    });
+
+    it.each([adjustLayout, dragCamera])('refuses Shift, Meta and AltGraph for $action, saved or stored', (target) => {
+      const before = keybindStore.loadUnifiedKeybindStore();
+      for (const value of ['Shift', 'Meta', 'AltGraph', 'Dead']) {
+        expect(save(target, value).saved, value).toBe(false);
+        expect(keybindStore.loadUnifiedKeybindStore()).toEqual(before);
+      }
+      saveSetting(keybindStore.UNIFIED_KEYBINDS_KEY, {
+        ...before,
+        [target.domain]: { ...before[target.domain], [target.action]: 'Shift' },
+      });
+      expect(keybindStore.getKeybindingValue(keybindStore.loadUnifiedKeybindStore(), target)).toBe('');
+    });
+
+    it('moves Adjust layout to L when Drag camera takes its key', () => {
+      const result = save(dragCamera, 'Alt');
+      expect(result.saved).toBe(true);
+      expect(result.moved).toEqual([{ binding: definition(adjustLayout), value: 'l' }]);
+      expect(result.unbound).toEqual([]);
+      expect(keybindStore.loadUnifiedKeybindStore()).toMatchObject({
+        ui: { adjustLayout: 'l' },
+        camera: { dragCamera: 'Alt' },
+      });
+      // Giving the key up does not bring it back.
+      expect(save(dragCamera, '').moved).toEqual([]);
+      expect(keybindStore.loadUnifiedKeybindStore().ui.adjustLayout).toBe('l');
+    });
+
+    it('moves it past the keys in use, the one just taken included', () => {
+      save({ domain: 'gamePanel', action: 'prayer' }, 'L');
+      expect(save(dragCamera, 'Alt').moved[0]?.value).toBe('c');
+      // A plugin chord on V overlaps the bare key, as it does for any other binding.
+      save(advance, 'Shift+V');
+      expect(save(dragCamera, 'c').moved[0]?.value).toBe('g');
+    });
+
+    it('unbinds it when no fallback is free', () => {
+      const panels = ['combat', 'inventory', 'equipment', 'prayer'] as const;
+      ['l', 'c', 'v', 'g'].forEach((value, index) => {
+        save({ domain: 'gamePanel', action: panels[index] }, value);
+      });
+      const result = save(dragCamera, 'Alt');
+      expect(result.moved).toEqual([]);
+      expect(result.unbound).toEqual([definition(adjustLayout)]);
+      expect(result.store.ui.adjustLayout).toBe('');
+    });
+
+    it('uses the ordinary rule the other way round, and for any other binding', () => {
+      save(dragCamera, 'Alt');
+      const back = save(adjustLayout, 'Alt');
+      expect(back.moved).toEqual([]);
+      expect(back.unbound).toEqual([definition(dragCamera)]);
+      expect(back.store.camera.dragCamera).toBe('');
+
+      save(adjustLayout, 'k');
+      const taken = save({ domain: 'gamePanel', action: 'prayer' }, 'k');
+      expect(taken.moved).toEqual([]);
+      expect(taken.unbound).toEqual([definition(adjustLayout)]);
+    });
+
+    it('does not move it without reassignment', () => {
+      const result = keybindStore.saveKeybindingChanges([{ target: dragCamera, value: 'Alt' }]);
+      expect(result.saved).toBe(false);
+      expect(result.moved).toEqual([]);
+      expect(result.conflicts).toEqual([
+        { binding: definition(adjustLayout), label: 'General: Adjust layout', value: 'Alt' },
+      ]);
+    });
   });
 });

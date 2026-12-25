@@ -2,6 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { KEYBINDS_UPDATED_EVENT, saveKeybindingChanges, UNIFIED_KEYBINDS_KEY } from '../../../hooks/keybindStore';
+import { deleteSetting } from '../../../util/storage';
 import { TUTORIAL_REPLAY_ENTERED_EVENT } from '../../events';
 import { filterSpotlightSteps } from '../../runtime/SpotlightRunner';
 import type { SpotlightStep } from '../../types';
@@ -37,6 +39,8 @@ const mobileReplayPane = (note: string) =>
 
 afterEach(() => {
   document.body.innerHTML = '';
+  deleteSetting(UNIFIED_KEYBINDS_KEY);
+  window.dispatchEvent(new Event(KEYBINDS_UPDATED_EVENT));
 });
 
 describe('onboardingAdvancedTutorial — only what Getting started does not cover', () => {
@@ -136,5 +140,20 @@ describe('onboardingAdvancedTutorial — the game panel', () => {
     expect(target('Move and resize panels')).toBeNull();
     expect(step('Move and resize panels').skipIfMissing).toBe(true);
     expect(step('Move and resize panels').desktopOnly).toBe(true);
+  });
+
+  it('names the bound Adjust layout key, and skips the step when there is none', () => {
+    const bindLayout = (value: string) =>
+      saveKeybindingChanges([{ target: { domain: 'ui', action: 'adjustLayout' }, value }], true);
+    const description = () => step('Move and resize panels').popover.description;
+    document.body.innerHTML = '<div data-tutorial="game-panel"></div>';
+    expect(description()).toContain('Hold <kbd class="kbd">Alt</kbd> and drag');
+    bindLayout('l');
+    expect(description()).toContain('Hold <kbd class="kbd">L</kbd> and drag');
+    expect(description()).toContain('<kbd class="kbd">L + Scroll</kbd> resizes it.');
+    bindLayout('<');
+    expect(description()).toContain('<kbd class="kbd">&lt;</kbd>');
+    bindLayout('');
+    expect(target('Move and resize panels')).toBeNull();
   });
 });

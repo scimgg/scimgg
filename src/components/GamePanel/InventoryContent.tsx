@@ -5,6 +5,7 @@ import { isEquipInventoryAction } from '../../data/equipInventoryActions';
 import { resolveDefaultInventoryAction } from '../../data/equipmentCatalog';
 import { ITEM_ACTIONS, type ItemActionOption } from '../../data/itemEffects';
 import { useRafDrag } from '../../hooks/useRafDrag';
+import { isLayoutKeyHeld } from '../../input/holdKeys';
 import { useModifiers } from '../../input/keyState';
 import type { ObjTypeLoader } from '../../rs/config/objtype/ObjTypeLoader';
 import { getItemSpriteUrl } from '../../services/ItemSpriteService';
@@ -342,7 +343,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
   const handleMouseDown = useCallback(
     (e: React.MouseEvent, index: number) => {
       if (e.button !== 0) return;
-      if (e.altKey) return;
+      if (isLayoutKeyHeld(e)) return;
       if (!displayInventory || !displayInventory[index]) return;
 
       const { shiftDrop, canDrag, dragThresholdMs } = pressRules(e);

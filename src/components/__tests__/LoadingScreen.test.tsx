@@ -90,27 +90,48 @@ describe('LoadingScreen', () => {
 
   it('rotates through every desktop tip and no touch-only tip on a mouse and keyboard device', () => {
     const shown = shownTips();
-    expect(shown).toEqual(new Set(tipsForDevice(false).map((tip) => tip.text)));
+    expect(shown).toEqual(new Set(tipsForDevice(false, 'Alt').map((tip) => tip.text)));
     for (const tip of TIPS.filter((t) => t.device === 'touch')) expect(shown.has(tip.text)).toBe(false);
   });
 
-  it('rotates through every touch tip and no desktop-only tip on a touch-only device', () => {
+  it('rotates through every touch tip and no desktop tip on a touch-only device', () => {
     touchOnly.current = true;
     const shown = shownTips();
-    expect(shown).toEqual(new Set(tipsForDevice(true).map((tip) => tip.text)));
+    expect(shown).toEqual(new Set(tipsForDevice(true, 'Alt').map((tip) => tip.text)));
     for (const tip of TIPS.filter((t) => t.device === 'desktop')) expect(shown.has(tip.text)).toBe(false);
   });
 });
 
 describe('tipsForDevice', () => {
   it('leaves both devices tips to show, and shares the device-neutral ones', () => {
-    const desktop = tipsForDevice(false);
-    const touch = tipsForDevice(true);
+    const desktop = tipsForDevice(false, 'Alt');
+    const touch = tipsForDevice(true, 'Alt');
     expect(desktop.length).toBeGreaterThan(0);
     expect(touch.length).toBeGreaterThan(0);
     for (const tip of TIPS.filter((t) => t.device === undefined)) {
       expect(desktop).toContain(tip);
       expect(touch).toContain(tip);
+    }
+  });
+});
+
+describe('tipsForDevice layout key', () => {
+  const layoutTips = (key: string) => tipsForDevice(false, key).filter((tip) => tip.text.startsWith('Hold '));
+
+  it('names the bound key, and leaves out the tips that need it when unbound', () => {
+    expect(layoutTips('Alt')).toHaveLength(4);
+    expect(layoutTips('L').map((tip) => tip.text)).toContain('Hold L and scroll over a movable panel to resize it.');
+    expect(tipsForDevice(false, 'L').some((tip) => /\bAlt\b|\{/.test(tip.text))).toBe(false);
+    expect(layoutTips('')).toEqual([]);
+    expect(tipsForDevice(false, '')).toHaveLength(tipsForDevice(false, 'L').length - 4);
+  });
+
+  it('marks the bound key in the tip, whatever character it is', () => {
+    for (const key of ['L', '[', 'Space']) {
+      const { container, unmount } = render(<p>{formatTipText(`Hold ${key} and Right-click a [L] thing.`, key)}</p>);
+      expect([...container.querySelectorAll('kbd')].map((kbd) => kbd.textContent)).toEqual([key, 'Right-click']);
+      expect(container.textContent).toBe(`Hold ${key} and Right-click a [L] thing.`);
+      unmount();
     }
   });
 });

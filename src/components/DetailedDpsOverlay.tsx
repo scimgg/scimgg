@@ -258,7 +258,7 @@ export const DetailedDpsOverlay: React.FC<DetailedDpsOverlayProps> = ({
       width={PANEL_WIDTH}
       height={measuredHeight}
       scale={overlayScale}
-      // Sized by Auto alone: Alt+scroll over it is taken and does nothing, so it never
+      // Sized by Auto alone: the wheel resize over it is taken and does nothing, so it never
       // reaches the camera or a panel underneath.
       scaleLocked
       onPositionChange={onPositionChange}
@@ -268,7 +268,7 @@ export const DetailedDpsOverlay: React.FC<DetailedDpsOverlayProps> = ({
       viewportHeight={viewportHeight}
       exclusionRects={exclusionRects}
       pointerPassthrough
-      altHintLabel="DPS Overlay"
+      layoutHintLabel="DPS Overlay"
       dataTutorial="detailed-dps-panel"
     >
       <section ref={contentRef} className="detailed-dps" aria-label="DPS Overlay">

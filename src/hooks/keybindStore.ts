@@ -5,7 +5,7 @@ import {
   type PluginKeybindAction,
   type PluginKeybindMap,
 } from '../data/pluginKeybinds';
-import { formatHotkey, isBindableKey, matchesKeyboardKey, parseHotkey } from '../util/hotkey';
+import { formatHotkey, isBindableKey, isHoldableKey, normalizeHotkeyKey, parseHotkey } from '../util/hotkey';
 import { loadSetting, saveSetting } from '../util/storage';
 
 export type GamePanelTab = 'inventory' | 'combat' | 'skills' | 'spellbook' | 'prayer' | 'equipment' | 'settings';
@@ -16,6 +16,7 @@ export type CameraAction =
   | 'orbitRotateRight'
   | 'orbitTiltUp'
   | 'orbitTiltDown'
+  | 'dragCamera'
   | 'freeformForward'
   | 'freeformBackward'
   | 'freeformLeft'
@@ -25,7 +26,7 @@ export type CameraAction =
   | 'toggleFreeform';
 
 export type CameraKeybindMap = Record<CameraAction, string>;
-export type UiKeybindMap = { closeOverlay: string };
+export type UiKeybindMap = { closeOverlay: string; adjustLayout: string };
 
 export interface UnifiedKeybindStore {
   gamePanel: KeybindMap;
@@ -49,13 +50,17 @@ export const DEFAULT_KEYBINDS: KeybindMap = {
 
 export const DEFAULT_UI_KEYBINDS: UiKeybindMap = {
   closeOverlay: 'Escape',
+  adjustLayout: 'Alt',
 };
+
+const UI_ACTIONS = Object.keys(DEFAULT_UI_KEYBINDS) as (keyof UiKeybindMap)[];
 
 export const DEFAULT_CAMERA_KEYBINDS: CameraKeybindMap = {
   orbitRotateLeft: 'a',
   orbitRotateRight: 'd',
   orbitTiltUp: 'w',
   orbitTiltDown: 's',
+  dragCamera: '',
   freeformForward: 'w',
   freeformBackward: 's',
   freeformLeft: 'a',
@@ -81,6 +86,7 @@ export const CAMERA_ACTION_LABELS: Record<CameraAction, string> = {
   orbitRotateRight: 'Rotate Right',
   orbitTiltUp: 'Tilt Up',
   orbitTiltDown: 'Tilt Down',
+  dragCamera: 'Drag Camera',
   freeformForward: 'Forward',
   freeformBackward: 'Backward',
   freeformLeft: 'Strafe Left',
@@ -103,16 +109,15 @@ function normalizeStore(
   for (const action of PLUGIN_KEYBIND_ACTIONS) {
     if (raw?.plugins && Object.hasOwn(raw.plugins, action)) plugins[action] = raw.plugins[action] as string;
   }
+  const ui = { ...DEFAULT_UI_KEYBINDS };
+  for (const action of UI_ACTIONS) {
+    if (raw?.ui && Object.hasOwn(raw.ui, action)) ui[action] = raw.ui[action] as string;
+  }
   const store = {
     gamePanel: { ...DEFAULT_KEYBINDS, ...(raw?.gamePanel ?? {}) },
     camera: { ...DEFAULT_CAMERA_KEYBINDS, ...(raw?.camera ?? {}) },
     plugins,
-    ui: {
-      closeOverlay:
-        raw?.ui && Object.hasOwn(raw.ui, 'closeOverlay')
-          ? (raw.ui.closeOverlay as string)
-          : DEFAULT_UI_KEYBINDS.closeOverlay,
-    },
+    ui,
   };
   for (const binding of KEYBINDING_DEFINITIONS) {
     if (!isValidKeybindingValue(binding, getKeybindingValue(store, binding))) {
@@ -191,8 +196,20 @@ const PANEL_ACTIONS = [
   ['settings', 'Keybinds'],
 ] as const;
 
+const ADJUST_LAYOUT: KeybindingDefinition = {
+  domain: 'ui',
+  action: 'adjustLayout',
+  label: 'Adjust layout',
+  group: 'General',
+  defaultKey: DEFAULT_UI_KEYBINDS.adjustLayout,
+};
+
+/** Where Adjust layout goes, first free first, when Drag camera takes its key. */
+const ADJUST_LAYOUT_FALLBACK_KEYS = ['l', 'c', 'v', 'g'] as const;
+
 export const KEYBINDING_DEFINITIONS: readonly KeybindingDefinition[] = [
   { domain: 'ui', action: 'closeOverlay', label: 'Close or cancel', group: 'General', defaultKey: 'Escape' },
+  ADJUST_LAYOUT,
   ...PANEL_ACTIONS.map(([action, label]) => ({
     domain: 'gamePanel' as const,
     action,
@@ -200,7 +217,7 @@ export const KEYBINDING_DEFINITIONS: readonly KeybindingDefinition[] = [
     group: 'Panel',
     defaultKey: DEFAULT_KEYBINDS[action],
   })),
-  ...[...ORBIT_ACTIONS, 'toggleFreeform' as const, ...FREEFORM_ACTIONS].map((action) => ({
+  ...[...ORBIT_ACTIONS, 'dragCamera' as const, 'toggleFreeform' as const, ...FREEFORM_ACTIONS].map((action) => ({
     domain: 'camera' as const,
     action,
     label: CAMERA_ACTION_LABELS[action],
@@ -248,10 +265,20 @@ export function isChordBinding(target: KeybindingTarget): boolean {
   return target.domain === 'plugins';
 }
 
+function isDragCamera(target: KeybindingTarget): boolean {
+  return target.domain === 'camera' && target.action === 'dragCamera';
+}
+
+/** Whether a pressed key can be recorded for the binding: Alt or Ctrl alone only for the two that are held. */
+export function acceptsKeybindingKey(target: KeybindingTarget, key: string): boolean {
+  const held = isDragCamera(target) || (target.domain === 'ui' && target.action === 'adjustLayout');
+  return held ? isHoldableKey(key) : isBindableKey(key);
+}
+
 function isValidKeybindingValue(target: KeybindingTarget, value: unknown): boolean {
   return (
     typeof value === 'string' &&
-    (value === '' || (isChordBinding(target) ? parseHotkey(value) !== null : isBindableKey(value)))
+    (value === '' || (isChordBinding(target) ? parseHotkey(value) !== null : acceptsKeybindingKey(target, value)))
   );
 }
 
@@ -279,7 +306,7 @@ function bindingsOverlap(a: KeybindingChange, b: KeybindingChange): boolean {
   const aHotkey = isChordBinding(a.target) ? parseHotkey(a.value) : null;
   const bHotkey = isChordBinding(b.target) ? parseHotkey(b.value) : null;
   if (aHotkey && bHotkey) return formatHotkey(aHotkey) === formatHotkey(bHotkey);
-  return matchesKeyboardKey(aHotkey?.key ?? a.value, bHotkey?.key ?? b.value);
+  return normalizeHotkeyKey(aHotkey?.key ?? a.value) === normalizeHotkeyKey(bHotkey?.key ?? b.value);
 }
 
 export function getKeybindingConflicts(
@@ -305,6 +332,16 @@ export function getKeybindingConflicts(
   return conflicts;
 }
 
+export interface MovedKeybinding {
+  readonly binding: KeybindingDefinition;
+  readonly value: string;
+}
+
+/**
+ * With `reassign`, a key another binding holds is taken from it, and that binding is left unbound
+ * (`unbound`). One exception: Adjust layout is too useful to lose to Drag camera, so it moves to the
+ * first free fallback key instead (`moved`), and is unbound only if none is free.
+ */
 export function saveKeybindingChanges(
   changes: readonly KeybindingChange[],
   reassign = false,
@@ -313,12 +350,14 @@ export function saveKeybindingChanges(
   readonly store: UnifiedKeybindStore;
   readonly conflicts: readonly KeybindingConflict[];
   readonly unbound: readonly KeybindingDefinition[];
+  readonly moved: readonly MovedKeybinding[];
 } {
   const store = loadUnifiedKeybindStore();
   const conflicts = getKeybindingConflicts(store, changes);
   if (conflicts.some((conflict) => !conflict.binding) || (conflicts.length > 0 && !reassign)) {
-    return { saved: false, store, conflicts, unbound: [] };
+    return { saved: false, store, conflicts, unbound: [], moved: [] };
   }
+  const layoutBefore: KeybindingChange = { target: ADJUST_LAYOUT, value: store.ui.adjustLayout };
   const unboundById = new Map<string, KeybindingDefinition>();
   for (const { binding } of conflicts) {
     if (binding && !unboundById.has(keybindingId(binding))) {
@@ -327,9 +366,24 @@ export function saveKeybindingChanges(
     }
   }
   for (const change of changes) setKeybindingValue(store, change);
+  const moved: MovedKeybinding[] = [];
+  const layoutId = keybindingId(ADJUST_LAYOUT);
+  if (
+    unboundById.has(layoutId) &&
+    changes.some((change) => isDragCamera(change.target) && bindingsOverlap(change, layoutBefore))
+  ) {
+    const value = ADJUST_LAYOUT_FALLBACK_KEYS.find(
+      (key) => getKeybindingConflicts(store, [{ target: ADJUST_LAYOUT, value: key }]).length === 0,
+    );
+    if (value) {
+      setKeybindingValue(store, { target: ADJUST_LAYOUT, value });
+      unboundById.delete(layoutId);
+      moved.push({ binding: ADJUST_LAYOUT, value });
+    }
+  }
   persistStore(store);
   notifyKeybindsUpdated();
-  return { saved: true, store, conflicts: [], unbound: [...unboundById.values()] };
+  return { saved: true, store, conflicts: [], unbound: [...unboundById.values()], moved };
 }
 
 export function getEffectivePluginKeybinds(store: UnifiedKeybindStore): PluginKeybindMap {

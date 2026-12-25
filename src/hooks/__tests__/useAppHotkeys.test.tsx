@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { captureKeybind } from '../../input/keybindCapture';
 import { deleteSetting, saveSetting } from '../../util/storage';
+import { KEYBINDS_UPDATED_EVENT, saveKeybindingChanges } from '../keybindStore';
 import { useAppHotkeys } from '../useAppHotkeys';
 
 function renderUseAppHotkeys() {
@@ -24,6 +25,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   deleteSetting('osrs-unified-keybinds');
+  window.dispatchEvent(new Event(KEYBINDS_UPDATED_EVENT));
 });
 
 describe('useAppHotkeys replay practice', () => {
@@ -236,6 +238,50 @@ describe('useAppHotkeys browser shortcut suppression', () => {
     // Ctrl+wheel stays the browser-zoom guard with its resize hint.
     expect(wheel({ ctrlKey: true })).toBe(true);
     expect(triggerHintToast).toHaveBeenCalledOnce();
+  });
+});
+
+describe('useAppHotkeys layout key hints', () => {
+  const bindLayout = (value: string) =>
+    saveKeybindingChanges([{ target: { domain: 'ui', action: 'adjustLayout' }, value }], true);
+  const wheel = (flag: 'altKey' | 'ctrlKey') => {
+    const event = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    Object.defineProperty(event, flag, { value: true });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  const lastToast = (triggerHintToast: ReturnType<typeof renderUseAppHotkeys>['triggerHintToast']) => {
+    const { container } = render(<div>{triggerHintToast.mock.lastCall?.[1]}</div>);
+    return container.textContent;
+  };
+
+  it.each([
+    { key: 'Alt', resize: 'Use Alt + Scroll to resize UI panels', move: 'Use Alt + Drag to move UI panels' },
+    { key: 'l', resize: 'Use L + Scroll to resize UI panels', move: 'Use L + Drag to move UI panels' },
+    {
+      key: '',
+      resize: 'Set an Adjust layout key in the Keybinds tab to resize UI panels',
+      move: 'Set an Adjust layout key in the Keybinds tab to move UI panels',
+    },
+  ])('names the layout key bound to "$key"', ({ key, resize, move }) => {
+    bindLayout(key);
+    const { triggerHintToast } = renderUseAppHotkeys();
+    wheel('ctrlKey');
+    expect(lastToast(triggerHintToast)).toBe(resize);
+    act(() => {
+      window.dispatchEvent(new CustomEvent('shortcut-hint:ctrl-drag'));
+    });
+    expect(lastToast(triggerHintToast)).toBe(move);
+  });
+
+  it('bound to Ctrl, cancels the browser zoom without the hint, and still cancels Alt+wheel', () => {
+    bindLayout('Control');
+    const { triggerHintToast } = renderUseAppHotkeys();
+    expect(wheel('ctrlKey')).toBe(true);
+    expect(wheel('altKey')).toBe(true);
+    expect(triggerHintToast).not.toHaveBeenCalled();
   });
 });
 

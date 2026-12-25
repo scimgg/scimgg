@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CHAT_HIGHLIGHT_COLORS } from '../core/events/gameMessages';
 import type { OverheadTextSegment } from '../core/events/types';
+import { isLayoutKeyHeld } from '../input/holdKeys';
 import { makeWheelDetentReader } from '../input/wheelDetents';
 import {
   FIXED_CHAT,
@@ -437,8 +438,8 @@ export const Chatbox = memo(function Chatbox({
   };
 
   const onWheel = (event: React.WheelEvent) => {
-    // Ctrl is the browser's zoom and Alt the panel-resize gesture; both belong to their owners.
-    if (event.ctrlKey || event.altKey) return;
+    // The browser's chords, and the panels' resize gesture on whatever key it is bound to.
+    if (event.ctrlKey || event.altKey || isLayoutKeyHeld(event)) return;
     const notches = wheelNotches(event.nativeEvent);
     if (notches !== 0) scrollBy(notches * CHAT_WHEEL_STEP);
   };
@@ -450,7 +451,7 @@ export const Chatbox = memo(function Chatbox({
   useEffect(() => {
     if (!clickThrough || !visible || !sceneRef) return;
     const onWindowWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || event.altKey) return;
+      if (event.ctrlKey || event.altKey || isLayoutKeyHeld(event)) return;
       const root = rootRef.current;
       const area = scrollAreaRef.current;
       const scene = sceneRef.current;

@@ -1,9 +1,11 @@
+import { formatKeyName } from '../hooks/useGamePanelShortcuts';
 import {
   type InfoboxPinTarget,
   infoboxPinTargetUnavailableReason,
   PERSISTED_SETTINGS_DEFAULTS,
   resolveInfoboxPinTarget,
 } from '../hooks/usePersistedSettings';
+import { useUnifiedKeybinds } from '../hooks/useUnifiedKeybinds';
 import type { ClientLayoutMode } from '../layout/osrsClientLayout';
 import { TileIndicatorColorInput } from './TileIndicatorColorInput';
 import { OsrsCheckbox } from './ui/OsrsCheckbox';
@@ -44,6 +46,7 @@ export function InfoboxAppearanceSettings({
   textOutlineColor,
   onTextOutlineColorChange,
 }: InfoboxAppearanceProps) {
+  const layoutKey = formatKeyName(useUnifiedKeybinds().ui.adjustLayout);
   const effectivePinTarget = resolveInfoboxPinTarget(pinTarget, clientLayoutMode);
   // Duplicates each disabled segment's `title` on purpose: a title is only reachable by
   // hovering a control the user has already been told not to use.
@@ -91,7 +94,9 @@ export function InfoboxAppearanceSettings({
             ? 'Infoboxes sit in a band above the chatbox, as wide as it, and wrap upward. Clicks go through them.'
             : effectivePinTarget === 'inventory'
               ? 'Infoboxes sit above the inventory panel (bottom-right).'
-              : 'Infoboxes float free: drag them anywhere with Alt.'}
+              : layoutKey
+                ? `Infoboxes float free: hold ${layoutKey} and drag them anywhere.`
+                : 'Infoboxes float free.'}
         </p>
         {unavailableReasons.map((reason) => (
           <p key={reason} className="settings-hint infobox-field__unavailable">

@@ -14,10 +14,17 @@ import { INFERNO_RENDER_CONFIG } from '../../../encounters/inferno/renderConfig'
 import { LobbyEncounter } from '../../../encounters/lobby/LobbyEncounter';
 import { LOBBY_BOSS_NPCS, LOBBY_NPC_ENCOUNTERS, LOBBY_STATUE_SIZE } from '../../../encounters/lobby/metadata';
 import { SolHereditEncounter } from '../../../encounters/solHeredit/SolHereditEncounter';
+import {
+  KEYBINDS_UPDATED_EVENT,
+  type KeybindingTarget,
+  saveKeybindingChanges,
+  UNIFIED_KEYBINDS_KEY,
+} from '../../../hooks/keybindStore';
 import { DEFAULT_CAMERA_KEYBINDS } from '../../../hooks/useCameraKeybinds';
 import { PERSISTED_SETTINGS_DEFAULTS, resolveAntialias } from '../../../hooks/usePersistedSettings';
 import { useReplay } from '../../../hooks/useReplay';
 import { runSyntheticInput } from '../../../input/inputProvenance';
+import { getModifiers } from '../../../input/keyState';
 import { REPLAY_CLICK_OWNER_ATTRIBUTE, REPLAY_CLICK_OWNERS } from '../../../input/replayClickFeedback';
 import { TOUCH_SLOP_PX } from '../../../input/touchHold';
 import { TOUCH_LONG_PRESS_DEFAULT_MS } from '../../../input/touchPrefs';
@@ -47,6 +54,7 @@ import {
 import type { Coordinate, SimulationState } from '../../../types/simulation';
 import type { StartPositionPreparation } from '../../../types/startPositionPreparation';
 import { LogLevel, log } from '../../../util/Logger';
+import { deleteSetting } from '../../../util/storage';
 import { AnimationSystem } from '../../backends/picogl/AnimationSystem';
 import { createPicoGLRenderer, type PicoGLRenderer } from '../../backends/picogl/PicoGLRenderer';
 import type { Projection2D } from '../../core/camera';
@@ -1825,6 +1833,150 @@ describe('RenderViewport3D mouse input', () => {
     fireEvent.mouseMove(window, { buttons: 2, clientX: 160, clientY: 100 });
 
     expect(projection3D.getCameraState().yaw).toBeCloseTo(initialYaw - (60 * 0.9 * 360) / 2048);
+  });
+
+  describe('Drag camera key', () => {
+    const bind = (target: KeybindingTarget, value: string) =>
+      act(() => {
+        saveKeybindingChanges([{ target, value }], true);
+      });
+    const bindCamera = (value: string) => bind({ domain: 'camera', action: 'dragCamera' }, value);
+
+    afterEach(() => {
+      fireEvent.blur(window);
+      deleteSetting(UNIFIED_KEYBINDS_KEY);
+      window.dispatchEvent(new Event(KEYBINDS_UPDATED_EVENT));
+    });
+
+    const renderScene = (sceneInputBlocked = false) => {
+      getModifiers(); // starts key tracking, which the frame loop's camera keys do in the app
+      const projection3D = makeProjection3D();
+      const onTileClick = vi.fn();
+      const onVoidClick = vi.fn(() => false);
+      const onContextMenu = vi.fn(() => ({ kind: 'claimed' }) as const);
+      render(
+        <RenderViewport3D
+          simulationState={makeSimulationState()}
+          onTileClick={onTileClick}
+          showCoordinates={false}
+          renderer={makeRenderer()}
+          sceneBuilder={makeSceneBuilder()}
+          projection3D={projection3D}
+          onVoidClick={onVoidClick}
+          onContextMenu={onContextMenu}
+          sceneInputBlocked={sceneInputBlocked}
+        />,
+      );
+      const canvas = screen.getByLabelText('3D Game Grid');
+      stubCanvasRect(canvas);
+      return { projection3D, canvas, onTileClick, onVoidClick, onContextMenu };
+    };
+    const BUTTONS = [
+      { name: 'left', button: 0, buttons: 1 },
+      { name: 'right', button: 2, buttons: 2 },
+    ];
+
+    it.each(BUTTONS)('turns the camera on Alt + $name drag, without clicking the world', ({ button, buttons }) => {
+      bindCamera('Alt');
+      const { projection3D, canvas, onTileClick, onVoidClick, onContextMenu } = renderScene();
+      const initialYaw = projection3D.getCameraState().yaw;
+
+      fireEvent.mouseDown(canvas, { button, buttons, altKey: true, clientX: 100, clientY: 100 });
+      // Letting go of the key mid-drag keeps the drag: the button holds it.
+      fireEvent.mouseMove(window, { buttons, clientX: 160, clientY: 100 });
+      const draggedYaw = projection3D.getCameraState().yaw;
+      expect(draggedYaw).toBeCloseTo(initialYaw - (60 * 0.9 * 360) / 2048);
+
+      fireEvent.mouseUp(window, { button, clientX: 160, clientY: 100 });
+      fireEvent.mouseMove(window, { buttons, clientX: 220, clientY: 100 });
+      expect(projection3D.getCameraState().yaw).toBe(draggedYaw);
+      expect(onTileClick).not.toHaveBeenCalled();
+      expect(onVoidClick).not.toHaveBeenCalled();
+      expect(onContextMenu).not.toHaveBeenCalled();
+    });
+
+    it.each(BUTTONS)('turns the camera with a letter held, $name button', ({ button, buttons }) => {
+      bindCamera('k');
+      const { projection3D, canvas, onVoidClick, onContextMenu } = renderScene();
+      const initialYaw = projection3D.getCameraState().yaw;
+      fireEvent.keyDown(window, { key: 'k', code: 'KeyK' });
+      fireEvent.mouseDown(canvas, { button, buttons, clientX: 100, clientY: 100 });
+      fireEvent.mouseMove(window, { buttons, clientX: 160, clientY: 100 });
+      expect(projection3D.getCameraState().yaw).not.toBe(initialYaw);
+      expect(onVoidClick).not.toHaveBeenCalled();
+      expect(onContextMenu).not.toHaveBeenCalled();
+    });
+
+    it.each(BUTTONS)('turns the camera on Alt + $name drag behind a blocking interface', ({ button, buttons }) => {
+      bindCamera('Alt');
+      const { projection3D, canvas } = renderScene(true);
+      const initialYaw = projection3D.getCameraState().yaw;
+      fireEvent.mouseDown(canvas, { button, buttons, altKey: true, clientX: 100, clientY: 100 });
+      fireEvent.mouseMove(window, { buttons, altKey: true, clientX: 160, clientY: 100 });
+      expect(projection3D.getCameraState().yaw).not.toBe(initialYaw);
+    });
+
+    it('wins over the Adjust layout key on the scene when both are held', () => {
+      bindCamera('Control');
+      const { projection3D, canvas } = renderScene();
+      const initialYaw = projection3D.getCameraState().yaw;
+      fireEvent.mouseDown(canvas, { button: 2, buttons: 2, altKey: true, ctrlKey: true, clientX: 100, clientY: 100 });
+      fireEvent.mouseMove(window, { buttons: 2, clientX: 160, clientY: 100 });
+      expect(projection3D.getCameraState().yaw).not.toBe(initialYaw);
+    });
+
+    it('leaves presses without the key to the world', () => {
+      bindCamera('Alt');
+      const { projection3D, canvas, onVoidClick, onContextMenu } = renderScene();
+      const initialYaw = projection3D.getCameraState().yaw;
+      for (const { button, buttons } of BUTTONS) {
+        fireEvent.mouseDown(canvas, { button, buttons, clientX: 100, clientY: 100 });
+        fireEvent.mouseMove(window, { buttons, clientX: 160, clientY: 100 });
+        fireEvent.mouseUp(window, { button, clientX: 160, clientY: 100 });
+      }
+      expect(onVoidClick).toHaveBeenCalledOnce();
+      expect(onContextMenu).toHaveBeenCalledOnce();
+      expect(projection3D.getCameraState().yaw).toBe(initialYaw);
+    });
+
+    it('unbound, Alt + left still clicks the world and nothing turns the camera', () => {
+      const { projection3D, canvas, onVoidClick, onContextMenu } = renderScene();
+      const initialYaw = projection3D.getCameraState().yaw;
+      for (const { button, buttons } of BUTTONS) {
+        fireEvent.mouseDown(canvas, { button, buttons, altKey: true, clientX: 100, clientY: 100 });
+        fireEvent.mouseMove(window, { buttons, altKey: true, clientX: 160, clientY: 100 });
+        fireEvent.mouseUp(window, { button, altKey: true, clientX: 160, clientY: 100 });
+      }
+      expect(onVoidClick).toHaveBeenCalledOnce();
+      expect(onContextMenu).not.toHaveBeenCalled();
+      expect(projection3D.getCameraState().yaw).toBe(initialYaw);
+    });
+
+    it('zooms on Alt+wheel once Alt is the camera key, and leaves the wheel to the new layout key', () => {
+      bindCamera('Alt');
+      const { projection3D, canvas } = renderScene();
+      const start = projection3D.getCameraState().fovScale;
+      const wheel = (altKey: boolean) => {
+        const event = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
+        // happy-dom's WheelEvent ignores modifier keys in its init dict.
+        Object.defineProperties(event, { altKey: { value: altKey }, wheelDeltaY: { value: -120 } });
+        fireEvent(canvas, event);
+        return event;
+      };
+      expect(wheel(true).defaultPrevented).toBe(true);
+      expect(projection3D.getCameraState().fovScale).toBe(start - 25);
+      // Adjust layout moved to L when Drag camera took Alt.
+      fireEvent.keyDown(window, { key: 'l', code: 'KeyL' });
+      wheel(false);
+      expect(projection3D.getCameraState().fovScale).toBe(start - 25);
+    });
+
+    it('opens the menu on Alt + right-click when Alt is neither key', () => {
+      bind({ domain: 'ui', action: 'adjustLayout' }, 'l');
+      const { canvas, onContextMenu } = renderScene();
+      fireEvent.mouseDown(canvas, { button: 2, buttons: 2, altKey: true, clientX: 100, clientY: 100 });
+      expect(onContextMenu).toHaveBeenCalledOnce();
+    });
   });
 
   it('multiplies right-mouse camera rotation by dragSpeed', () => {

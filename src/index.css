@@ -194,7 +194,7 @@
 
    Scope is the GamePanel only. The settings sidebar, plugins panel, encounter
    Configure panel, modals and top nav all keep ordinary web cursors — they are
-   app chrome, not the reproduced game interface. DraggablePanel's Alt-to-move
+   app chrome, not the reproduced game interface. DraggablePanel's layout-key move
    `grab` cursor is preserved by a higher-specificity rule in DraggablePanel.css. */
 .panel-surface * {
   /* biome-ignore lint/complexity/noImportantStyles: the shared ui/ primitives

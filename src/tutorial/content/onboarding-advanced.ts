@@ -1,3 +1,5 @@
+import { formatKeyName } from '../../hooks/useGamePanelShortcuts';
+import { getLayoutKey } from '../../input/holdKeys';
 import { TUTORIAL_REPLAY_ENTERED_EVENT } from '../events';
 import { panelTabSelector } from '../targetSelectors';
 import type { SpotlightStep, Tutorial } from '../types';
@@ -28,6 +30,12 @@ function replayEntry(): Element | null {
  * (DraggablePanel's data-locked), and a step that cannot be done is skipped rather than shown.
  */
 const MOVABLE_GAME_PANEL = '[data-tutorial="game-panel"]:not([data-locked])';
+
+/** The Adjust layout key in a keycap, with what to do while it is held. Popover copy is HTML, and the key can be `<` or `&`. */
+function layoutKeycap(gesture = ''): string {
+  const key = formatKeyName(getLayoutKey()).replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+  return `<kbd class="kbd">${key}${gesture && ` + ${gesture}`}</kbd>`;
+}
 
 // A gate that moves on by itself has no completed line: it would show for one frame
 // (docs/design/training-guidelines.md, Reading).
@@ -96,14 +104,19 @@ const STEPS: SpotlightStep[] = [
   },
   {
     kind: 'spotlight',
-    element: MOVABLE_GAME_PANEL,
+    // With Adjust layout unbound the step cannot be done either.
+    element: () => (getLayoutKey() ? document.querySelector(MOVABLE_GAME_PANEL) : null),
     popover: {
       title: 'Move and resize panels',
-      description:
-        'Hold <kbd class="kbd">Alt</kbd> and drag the game panel or the minimap to move it. ' +
-        '<kbd class="kbd">Alt + Scroll</kbd> resizes it.<br><br>' +
-        '<kbd class="kbd">Alt + Right-click</kbd> puts it back; ' +
-        '<kbd class="kbd">Alt + Middle-click</kbd> resets its size.',
+      // Read when the step shows, so it names the key bound now.
+      get description() {
+        return (
+          `Hold ${layoutKeycap()} and drag the game panel or the minimap to move it. ` +
+          `${layoutKeycap('Scroll')} resizes it.<br><br>` +
+          `${layoutKeycap('Right-click')} puts it back; ` +
+          `${layoutKeycap('Middle-click')} resets its size.`
+        );
+      },
       side: 'left',
       align: 'center',
     },

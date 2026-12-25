@@ -1,6 +1,6 @@
 /**
  * Wheel input in notches, shared by every wheel gesture that steps something: the
- * camera zoom and the Alt+scroll panel/overlay resize. One reader per gesture.
+ * camera zoom and the panel resize. One reader per gesture.
  */
 
 /**

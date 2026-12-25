@@ -5,6 +5,7 @@ import type { ReplayClickType } from '../../core/ReplayRecorder';
 import { getThrallVariant } from '../../core/thralls/thrallData';
 import { DEATH_CHARGE_SPELL, MARK_OF_DARKNESS_SPELL } from '../../data/spellRunes';
 import { useRafDrag } from '../../hooks/useRafDrag';
+import { isLayoutKeyHeld } from '../../input/holdKeys';
 import { THEME } from '../../theme';
 import type { SpellFilterOptions } from '../../types/panelFilters';
 import { ALL_SPELL_CATEGORIES, type SpellCategory } from '../../types/panelFilters';
@@ -359,7 +360,7 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent, index: number) => {
-      if (!reorderMode || e.button !== 0 || e.altKey) return;
+      if (!reorderMode || e.button !== 0 || isLayoutKeyHeld(e)) return;
 
       const ctrlBypass = antiDragCtrlToDrag && e.ctrlKey;
       const canDrag = ctrlBypass || !(antiDragEnabled && dragOnShiftOnly && !e.shiftKey);

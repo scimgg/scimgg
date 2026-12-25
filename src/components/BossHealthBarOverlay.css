@@ -3,7 +3,7 @@
    readout in an info row, above a thin, clean, text-free track.
 
    Colors come entirely from the semantic tokens (--hud-bg,
-   --color-secondary, --color-success, --color-error, text ramp). DraggablePanel owns the Alt-held
+   --color-secondary, --color-success, --color-error, text ramp). DraggablePanel owns the layout-key
    grab footprint shared by movable panels. */
 
 .boss-hp {

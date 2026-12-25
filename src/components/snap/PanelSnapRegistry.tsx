@@ -11,9 +11,9 @@
  */
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef } from 'react';
 import type { UIPosition } from '../../hooks/usePersistedSettings';
-import { getModifiers } from '../../input/keyState';
-import { isAltWheelGestureActive } from '../altWheelResize';
+import { isLayoutKeyHeld } from '../../input/holdKeys';
 import { prefersReducedMotion } from '../chromeZoom';
+import { isLayoutWheelGestureActive } from '../layoutWheelResize';
 import type { PanelPlacement } from '../panelPlacement';
 import { type LayoutPanel, type LayoutRect, projectPanel, solvePanelLayout } from './layoutSolver';
 import { type Attachment, detectAttachments, SNAP_GAP_PX } from './panelAttachment';
@@ -28,8 +28,8 @@ export interface PanelRect {
 }
 
 /**
- * What a movable panel adds to its rect so the Alt overlap guide can find it: its element,
- * to ask the browser which panel paints on top, and the name its Alt affordance shows.
+ * What a movable panel adds to its rect so the overlap guide can find it: its element,
+ * to ask the browser which panel paints on top, and the name its move affordance shows.
  * Passive targets (menu buttons) register without it and never take part.
  */
 export interface PanelStackInfo {
@@ -228,7 +228,7 @@ export function createPanelLayoutStore() {
       const inputs = new Map([...entries].map(([id, entry]) => [id, entry.input]));
       let scaleChanged = false;
       let viewportChanged = false;
-      let snap = getModifiers().alt || isAltWheelGestureActive() || prefersReducedMotion();
+      let snap = isLayoutKeyHeld() || isLayoutWheelGestureActive() || prefersReducedMotion();
       const mounted = new Set<string>();
       const panels: LayoutPanel[] = [];
       for (const [id, input] of inputs) {

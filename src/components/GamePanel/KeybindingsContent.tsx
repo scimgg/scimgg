@@ -9,8 +9,10 @@ import {
   type KeybindingChange,
   type KeybindingDefinition,
   keybindingId,
+  type MovedKeybinding,
   saveKeybindingChanges,
 } from '../../hooks/keybindStore';
+import { formatKeyName } from '../../hooks/useGamePanelShortcuts';
 import { useUnifiedKeybinds } from '../../hooks/useUnifiedKeybinds';
 import { TAB_ICONS } from '../../resourcePack';
 import {
@@ -52,6 +54,30 @@ const CATEGORY_SEARCH_IDS = {
   Camera: GAMEPANEL_KEYBINDS_CAMERA_ID,
   Plugins: GAMEPANEL_KEYBINDS_PLUGINS_ID,
 };
+
+/** What a binding does, where its label alone does not say. */
+const BINDING_HINTS: Readonly<Record<string, string>> = {
+  'ui.closeOverlay':
+    'Closes the topmost menu, panel or dialog. Also cancels a selected spell or backs out of a replay.',
+  'ui.adjustLayout':
+    'Hold it and drag a panel to move it, or scroll over one to resize it. Right-click resets its position, middle-click its size.',
+  'camera.dragCamera': 'Hold it and drag the scene with the left or right mouse button to rotate the camera.',
+};
+
+/** The label with its hint mark kept on the line of the last word. */
+function HintedLabel({ id, label, hint }: { readonly id: string; readonly label: string; readonly hint: string }) {
+  const regionRef = useRef<HTMLSpanElement>(null);
+  const lastWordStart = label.lastIndexOf(' ') + 1;
+  return (
+    <span className="keybindings-label keybindings-label--hint info-hint-region" ref={regionRef}>
+      <span id={`${id}-label`}>{label.slice(0, lastWordStart)}</span>
+      <span className="keybindings-hint-word">
+        <span id={`${id}-label-end`}>{label.slice(lastWordStart)}</span>
+        <InfoHint label={label} text={hint} hoverRegionRef={regionRef} />
+      </span>
+    </span>
+  );
+}
 
 function DisclosureSummary({ children }: { readonly children: React.ReactNode }) {
   return (
@@ -118,12 +144,15 @@ export function KeybindingsContent({
   const [editing, setEditing] = useState<KeybindingDefinition | null>(null);
   const [notice, setNotice] = useState<
     | { readonly kind: 'saved' | 'reserved'; readonly text: string }
-    | { readonly kind: 'unbound'; readonly bindings: readonly KeybindingDefinition[] }
+    | {
+        readonly kind: 'reassigned';
+        readonly unbound: readonly KeybindingDefinition[];
+        readonly moved: readonly MovedKeybinding[];
+      }
     | null
   >(null);
   const footerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const dismissalLabelRef = useRef<HTMLSpanElement>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
   const pendingFlashes = useRef<string[]>([]);
   const activeFlashes = useRef(new Map<string, () => void>());
@@ -147,7 +176,7 @@ export function KeybindingsContent({
         getKeybindingConflicts(store, [{ target: binding, value: getKeybindingValue(store, binding) }]),
       ]),
   );
-  const unboundScopes = new Set(notice?.kind === 'unbound' ? notice.bindings.map(scopeFor) : []);
+  const unboundScopes = new Set(notice?.kind === 'reassigned' ? notice.unbound.map(scopeFor) : []);
   const unboundScope = unboundScopes.size === 1 ? [...unboundScopes][0] : null;
 
   useEffect(() => clearFlashes, [clearFlashes]);
@@ -201,8 +230,8 @@ export function KeybindingsContent({
       .map(keybindingId);
     cancel();
     setNotice(
-      result.unbound.length
-        ? { kind: 'unbound', bindings: result.unbound }
+      result.unbound.length || result.moved.length
+        ? { kind: 'reassigned', unbound: result.unbound, moved: result.moved }
         : { kind: 'saved', text: `${label} saved.` },
     );
   };
@@ -213,7 +242,7 @@ export function KeybindingsContent({
     const value = getKeybindingValue(store, binding);
     const conflicts = unavailable.get(id) ?? [];
     const isPlugin = binding.domain === 'plugins';
-    const lastWordStart = binding.label.lastIndexOf(' ') + 1;
+    const hint = BINDING_HINTS[id];
     return (
       <div
         key={id}
@@ -226,18 +255,8 @@ export function KeybindingsContent({
         {binding.domain === 'gamePanel' && (
           <PixelSprite src={TAB_ICONS[binding.action]} alt="" width={15} height={15} />
         )}
-        {binding.domain === 'ui' ? (
-          <span className="keybindings-label keybindings-label--hint info-hint-region" ref={dismissalLabelRef}>
-            <span id={`${ariaId}-label`}>{binding.label.slice(0, lastWordStart)}</span>
-            <span className="keybindings-hint-word">
-              <span id={`${ariaId}-label-end`}>{binding.label.slice(lastWordStart)}</span>
-              <InfoHint
-                label={binding.label}
-                text="Closes the topmost menu, panel or dialog. Also cancels a selected spell or backs out of a replay."
-                hoverRegionRef={dismissalLabelRef}
-              />
-            </span>
-          </span>
+        {hint ? (
+          <HintedLabel id={ariaId} label={binding.label} hint={hint} />
         ) : (
           <span className="keybindings-label" id={`${ariaId}-label`}>
             {binding.label}
@@ -253,7 +272,7 @@ export function KeybindingsContent({
           value={value}
           editing={!readOnly && !!editing && keybindingId(editing) === id}
           readOnly={readOnly}
-          description={`${ariaId}-label${binding.domain === 'ui' ? ` ${ariaId}-label-end` : ''} ${ariaId}-value${conflicts.length ? ` ${ariaId}-status` : ''}${editing && keybindingId(editing) === id ? ` ${feedbackId}` : ''}`}
+          description={`${ariaId}-label${hint ? ` ${ariaId}-label-end` : ''} ${ariaId}-value${conflicts.length ? ` ${ariaId}-status` : ''}${editing && keybindingId(editing) === id ? ` ${feedbackId}` : ''}`}
           footerRef={footerRef}
           onEdit={() => {
             clearFlashes();
@@ -353,7 +372,7 @@ export function KeybindingsContent({
         </div>
       )}
       <div
-        className={`keybindings-footer${editing ? ' is-editing' : ''}${notice?.kind === 'unbound' ? ' has-unbound' : ''}`}
+        className={`keybindings-footer${editing ? ' is-editing' : ''}${notice?.kind === 'reassigned' ? ' has-unbound' : ''}`}
         ref={footerRef}
       >
         <div
@@ -361,14 +380,26 @@ export function KeybindingsContent({
           id={feedbackId}
           role="status"
         >
-          {notice?.kind === 'unbound' ? (
+          {notice?.kind === 'reassigned' ? (
             <>
-              <span className="keybindings-notice-label">Unbound: {unboundScope ?? ''}</span>
-              <span className="keybindings-notice-actions">
-                {notice.bindings
-                  .map((binding) => (unboundScope ? binding.label : `${scopeFor(binding)}: ${binding.label}`))
-                  .join(', ')}
-              </span>
+              {notice.moved.map(({ binding, value }) => (
+                <span key={keybindingId(binding)}>
+                  <span className="keybindings-notice-label">Key changed: {scopeFor(binding)}</span>
+                  <span className="keybindings-notice-actions">
+                    {binding.label}: {formatKeyName(value)}
+                  </span>
+                </span>
+              ))}
+              {notice.unbound.length > 0 && (
+                <>
+                  <span className="keybindings-notice-label">Unbound: {unboundScope ?? ''}</span>
+                  <span className="keybindings-notice-actions">
+                    {notice.unbound
+                      .map((binding) => (unboundScope ? binding.label : `${scopeFor(binding)}: ${binding.label}`))
+                      .join(', ')}
+                  </span>
+                </>
+              )}
             </>
           ) : (
             (notice?.text ??

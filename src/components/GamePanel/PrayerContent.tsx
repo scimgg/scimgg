@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReplayClickType } from '../../core/ReplayRecorder';
 import type { PrayerFilterOptions } from '../../hooks/usePanelFilters';
 import { useRafDrag } from '../../hooks/useRafDrag';
+import { isLayoutKeyHeld } from '../../input/holdKeys';
 import { PRAYER } from '../../resourcePack';
 import { THEME } from '../../theme';
 import type { PrayerState } from '../../types/simulation';
@@ -384,7 +385,7 @@ export const PrayerContent: React.FC<PrayerContentProps> = ({
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent, index: number) => {
-      if (!reorderMode || e.button !== 0 || e.altKey) return;
+      if (!reorderMode || e.button !== 0 || isLayoutKeyHeld(e)) return;
 
       const ctrlBypass = antiDragCtrlToDrag && e.ctrlKey;
       const canDrag = ctrlBypass || !(antiDragEnabled && dragOnShiftOnly && !e.shiftKey);

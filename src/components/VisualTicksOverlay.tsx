@@ -54,7 +54,7 @@ export const VisualTicksOverlay: React.FC<VisualTicksOverlayProps> = ({
       width={layout.width}
       height={layout.height}
       scale={overlayScale}
-      // Sized by its own options: Alt+scroll over it is taken and does nothing, so it never
+      // Sized by its own options: the wheel resize over it is taken and does nothing, so it never
       // reaches the camera or a panel underneath.
       scaleLocked
       onPositionChange={onPositionChange}
@@ -64,7 +64,7 @@ export const VisualTicksOverlay: React.FC<VisualTicksOverlayProps> = ({
       viewportHeight={viewportHeight}
       exclusionRects={exclusionRects}
       pointerPassthrough
-      altHintLabel="Visual Ticks"
+      layoutHintLabel="Visual Ticks"
     >
       <div className="visual-ticks" role="img" aria-label={`Visual Ticks. ${options.tickCount} ticks.`}>
         {layout.cells.map((cell, index) => {

@@ -1,8 +1,13 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
-import { isChordBinding, type KeybindingDefinition, keybindingId } from '../../hooks/keybindStore';
+import {
+  acceptsKeybindingKey,
+  isChordBinding,
+  type KeybindingDefinition,
+  keybindingId,
+} from '../../hooks/keybindStore';
 import { formatKeyName } from '../../hooks/useGamePanelShortcuts';
 import { captureKeybind } from '../../input/keybindCapture';
-import { formatHotkey, hotkeyFromEvent, isBindableKey } from '../../util/hotkey';
+import { formatHotkey, hotkeyFromEvent } from '../../util/hotkey';
 
 interface KeybindingEditorProps {
   readonly binding: KeybindingDefinition;
@@ -38,7 +43,7 @@ export function KeybindingEditor({
       if (event.target !== buttonRef.current) return false;
       // Unsupported keys leave this field recording. A handled key (returning true) is prevented
       // by captureKeybind, so recording Tab does not move focus.
-      if (event.repeat || event.isComposing || !isBindableKey(event.key)) return true;
+      if (event.repeat || event.isComposing || !acceptsKeybindingKey(binding, event.key)) return true;
       const hotkey = hotkeyFromEvent(event);
       if (chord && !hotkey) return true;
       handlers.current.onChange(chord && hotkey ? formatHotkey(hotkey) : event.key);
@@ -62,7 +67,7 @@ export function KeybindingEditor({
       window.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('focusin', outside);
     };
-  }, [editing, chord, footerRef]);
+  }, [editing, binding, chord, footerRef]);
 
   useLayoutEffect(() => {
     if (editing) buttonRef.current?.focus({ preventScroll: true });

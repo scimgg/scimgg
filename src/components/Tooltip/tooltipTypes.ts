@@ -115,7 +115,7 @@ export interface TooltipDisplayContextType {
 
 export const TooltipAPIContext = createContext<TooltipAPIContextType | undefined>(undefined);
 /**
- * Live UI scale. Split out of the API context so Alt+scroll resize bursts
+ * Live UI scale. Split out of the API context so wheel-resize bursts
  * only re-render components that actually render from the scale — keeping
  * bindTooltip-only consumers (item slots, orbs, viewport bridges with
  * render-prop children) out of the per-step commit.
@@ -123,7 +123,7 @@ export const TooltipAPIContext = createContext<TooltipAPIContextType | undefined
 export const TooltipScaleContext = createContext<number | undefined>(undefined);
 /**
  * True while `forcedScale` pins the UI scale (fixed layout or replay playback).
- * A panel MUST refuse its own Alt+scroll step while this is set: `setScale`
+ * A panel MUST refuse its own wheel-resize step while this is set: `setScale`
  * going inert in the provider is not enough on its own, because
  * DraggablePanel keeps local scale state and suppresses exactly one sync-back
  * from the controlled prop — so the step would stick on that panel alone and

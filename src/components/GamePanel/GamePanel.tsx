@@ -445,7 +445,7 @@ interface GamePanelProps {
   hotkeysCloseSidePanel?: boolean;
   /** The mobile gameframe. Required for the mobile layout, which pins its chrome to it. */
   mobileFrame?: OsmFrame;
-  /** Suppresses Alt-drag. Set in fixed layout, where the column is pinned to the frame. */
+  /** Suppresses layout drags. Set in fixed layout, where the column is pinned to the frame. */
   locked?: boolean;
   /** Status Bars plugin: hitpoints and prayer bars flanking the panel. */
   statusBarsEnabled?: boolean;

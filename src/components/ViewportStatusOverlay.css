@@ -7,7 +7,7 @@
    animation or `will-change`, both of which are LCD-text vetoes over text that has to be read
    (docs/agent-reference.md, LCD text).
 
-   z-index sits in Grid's layer ladder (Grid.tsx), above its HUD layer at 20 and below the Alt
+   z-index sits in Grid's layer ladder (Grid.tsx), above its HUD layer at 20 and below the layout
    overlap guide at 25. It has to clear 20: that one container holds every readout, and in the
    Mobile layouts the side panel covers the middle of the scene, so a lower notice was simply
    invisible on iPad and iPhone portrait, which is the state it exists to explain. Tooltips and

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PLUGIN_DESCRIPTIONS, type PluginKey } from '../../data/pluginDescriptions';
 import { REPLAY_PLUGIN_POLICY, type ReplayPluginPolicy } from '../../data/replayPluginPolicy';
 import { buildZukControls } from '../../encounters/zuk/controls';
-import { loadUnifiedKeybindStore } from '../../hooks/keybindStore';
+import { loadUnifiedKeybindStore, saveKeybindingChanges } from '../../hooks/keybindStore';
 import { ANTI_DRAG_DEFAULTS } from '../../hooks/useAntiDrag';
 import { BOSS_HEALTH_BAR_DEFAULTS } from '../../hooks/useBossHealthBarSettings';
 import { PERSISTED_SETTINGS_DEFAULTS } from '../../hooks/usePersistedSettings';
@@ -1030,6 +1030,23 @@ describe('PluginsPanel Stretched Mode scale', () => {
     expect(caps).toHaveLength(1);
     expect(caps[0]?.textContent).toBe('Alt + Scroll');
     expect(caps[0]?.parentElement?.textContent).toBe('Alt + Scroll over the game UI');
+  });
+
+  it('names the bound Adjust layout key in the resize shortcut, and drops it when unbound', () => {
+    const bindLayout = (value: string) =>
+      act(() => {
+        saveKeybindingChanges([{ target: { domain: 'ui', action: 'adjustLayout' }, value }], true);
+      });
+    try {
+      const { container } = render(<PluginsPanel {...baseProps} />);
+      const row = expandStretchedMode(container);
+      bindLayout('l');
+      expect(row.querySelector('kbd.kbd')?.textContent).toBe('L + Scroll');
+      bindLayout('');
+      expect(row.querySelector('kbd.kbd')).toBeNull();
+    } finally {
+      deleteSetting('osrs-unified-keybinds');
+    }
   });
 
   it('offers the Fixed layout scale in place of the UI scale in the Fixed layout', () => {

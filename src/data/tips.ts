@@ -2,7 +2,7 @@
  * A loading-screen "Did you know?" tip.
  *
  * `device` limits a tip to the input it describes: `'desktop'` for mouse and keyboard (shortcuts,
- * right-click, Alt gestures, layouts a touch device never gets) and `'touch'` for touch-only
+ * right-click, layout gestures, layouts a touch device never gets) and `'touch'` for touch-only
  * devices. Without it the tip shows everywhere, so its wording must not assume either input.
  * "Touch-only" is `isTouchOnlyDevice` (util/mobileDetection): touchscreen laptops count as desktop.
  */
@@ -11,16 +11,19 @@ export interface Tip {
   readonly device?: 'desktop' | 'touch';
 }
 
+/** Stands in a tip for the key Adjust layout is bound to. */
+const LAYOUT_KEY = '{layout key}';
+
 export const TIPS: readonly Tip[] = [
   { text: 'Press Ctrl+K to search for anything.', device: 'desktop' },
   { text: 'Use the magnifying glass in Settings or Plugins to search every option.' },
   {
-    text: 'Hold Alt and drag to move the game panel, minimap and overlays. In Fixed, only the overlays move.',
+    text: `Hold ${LAYOUT_KEY} and drag to move the game panel, minimap and overlays. In Fixed, only the overlays move.`,
     device: 'desktop',
   },
-  { text: 'Hold Alt and scroll over a movable panel to resize it.', device: 'desktop' },
-  { text: "Hold Alt and Right-click to reset a panel's position to default.", device: 'desktop' },
-  { text: "Hold Alt and Middle-click to reset a panel's size to default.", device: 'desktop' },
+  { text: `Hold ${LAYOUT_KEY} and scroll over a movable panel to resize it.`, device: 'desktop' },
+  { text: `Hold ${LAYOUT_KEY} and Right-click to reset a panel's position to default.`, device: 'desktop' },
+  { text: `Hold ${LAYOUT_KEY} and Middle-click to reset a panel's size to default.`, device: 'desktop' },
   { text: 'Open an encounter straight from its URL, for example /yama.' },
   { text: "Change your panel and camera keys in the game panel's wrench tab, under Keybindings.", device: 'desktop' },
   { text: 'Use WASD to rotate and tilt the camera, or press F10 to switch to the free camera.', device: 'desktop' },
@@ -45,8 +48,14 @@ export const TIPS: readonly Tip[] = [
   },
 ];
 
-/** The tips for this device: every tip without a `device`, plus its own. */
-export function tipsForDevice(isTouchOnly: boolean): readonly Tip[] {
+/**
+ * The tips for this device: every tip without a `device`, plus its own. `layoutKey` is the Adjust
+ * layout key as shown to the player; empty (unbound) leaves out the tips that need it.
+ */
+export function tipsForDevice(isTouchOnly: boolean, layoutKey: string): readonly Tip[] {
   const device = isTouchOnly ? 'touch' : 'desktop';
-  return TIPS.filter((tip) => tip.device === undefined || tip.device === device);
+  return TIPS.filter((tip) => tip.device === undefined || tip.device === device).flatMap((tip) => {
+    if (!tip.text.includes(LAYOUT_KEY)) return [tip];
+    return layoutKey ? [{ ...tip, text: tip.text.replace(LAYOUT_KEY, () => layoutKey) }] : [];
+  });
 }

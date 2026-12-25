@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { ReplayChapter, ReplayChapterSet, ReplayLateTick, ReplayTimelineFrame } from '../core/replayTimeline';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { TAKE_OVER_UNAVAILABLE_TEXT, type TakeOverUnavailableReason } from '../hooks/useReplay';
+import { isHoldBindingKey } from '../input/holdKeys';
 import { replayCaptureNotice } from '../replay/capturePresentation';
 import type { ReplayCapture } from '../replay/format/capture';
 import type { ReplayClipRange } from '../replay/replayClip';
@@ -524,6 +525,8 @@ export const ReplayControls: React.FC<ReplayControlsProps> = ({
       if (!(target instanceof HTMLElement)) return;
       if (isFormField(target)) return;
       if (target.closest('button') && (e.key === ' ' || e.key === 'Enter')) return;
+      // Held to move panels or the camera; its auto-repeat would work the transport.
+      if (isHoldBindingKey(e.key)) return;
 
       const dispatch = (action: () => void) => {
         e.preventDefault();

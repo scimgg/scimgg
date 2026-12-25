@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useRef } from 'react';
+import { getLayoutKey, isLayoutKeyHeld } from '../input/holdKeys';
 import { isCapturingKeybind } from '../input/keybindCapture';
 import { matchesKeyboardKey } from '../util/hotkey';
 import { loadUnifiedKeybindStore } from './keybindStore';
+import { formatKeyName } from './useGamePanelShortcuts';
 
 /** Ctrl+(+ / - / 0): the browser's page zoom, which the app turns into a hint instead. */
 function isZoomKey(event: KeyboardEvent): boolean {
@@ -52,6 +54,23 @@ export function isAppShortcut(event: KeyboardEvent): boolean {
   );
 }
 
+/** Read as the toast is shown, so it names the key bound now. */
+function layoutGestureHint(gesture: 'Scroll' | 'Drag', purpose: string): ReactNode {
+  const key = formatKeyName(getLayoutKey());
+  if (!key) {
+    return (
+      <>
+        Set an Adjust layout key in the <span className="zoom-hint-toast__emph">Keybinds</span> tab to {purpose}
+      </>
+    );
+  }
+  return (
+    <>
+      Use <span className="zoom-hint-toast__emph">{`${key} + ${gesture}`}</span> to {purpose}
+    </>
+  );
+}
+
 interface UseAppHotkeysParams {
   onReset: () => void;
   onToggleQuickSearch: () => void;
@@ -79,21 +98,18 @@ export function useAppHotkeys({
   useEffect(() => {
     const preventBrowserWheelActions = (event: WheelEvent) => {
       if (event.altKey) {
-        // Alt+scroll is the panel-resize gesture, but Firefox on Windows and Linux maps it
-        // to history back/forward (mousewheel.with_alt.action). Panels only cancel the wheel
-        // they resize, so one that lands anywhere else (chrome, a gap between slots) would
-        // leave the site. Cancel it everywhere.
+        // The Alt key itself, whatever Adjust layout is bound to: Firefox on Windows and Linux
+        // maps Alt+scroll to history back/forward (mousewheel.with_alt.action). Panels only
+        // cancel the wheel they resize, so one that lands anywhere else (chrome, a gap between
+        // slots) would leave the site. Cancel it everywhere.
         event.preventDefault();
         return;
       }
       if (!event.ctrlKey) return;
-      triggerHintToast(
-        'resize',
-        <>
-          Use <span className="zoom-hint-toast__emph">Alt + Scroll</span> to resize UI panels
-        </>,
-      );
       event.preventDefault();
+      // Bound to Ctrl, this is the resize gesture itself.
+      if (isLayoutKeyHeld(event)) return;
+      triggerHintToast('resize', layoutGestureHint('Scroll', 'resize UI panels'));
     };
 
     window.addEventListener('wheel', preventBrowserWheelActions, { passive: false });
@@ -104,12 +120,7 @@ export function useAppHotkeys({
     const interceptZoomKeys = (event: KeyboardEvent) => {
       if (!isZoomKey(event)) return;
 
-      triggerHintToast(
-        'resize',
-        <>
-          Use <span className="zoom-hint-toast__emph">Alt + Scroll</span> to resize UI panels
-        </>,
-      );
+      triggerHintToast('resize', layoutGestureHint('Scroll', 'resize UI panels'));
       event.preventDefault();
     };
 
@@ -128,12 +139,7 @@ export function useAppHotkeys({
 
   useEffect(() => {
     const handleCtrlDrag = () => {
-      triggerHintToast(
-        'drag',
-        <>
-          Use <span className="zoom-hint-toast__emph">Alt + Drag</span> to move UI panels
-        </>,
-      );
+      triggerHintToast('drag', layoutGestureHint('Drag', 'move UI panels'));
     };
 
     window.addEventListener('shortcut-hint:ctrl-drag', handleCtrlDrag);

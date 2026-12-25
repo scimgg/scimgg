@@ -11,6 +11,7 @@ export { DEFAULT_KEYBINDS };
 export function formatKeyName(key: string): string {
   if (key === 'Escape') return 'Esc';
   if (key === ' ') return 'Space';
+  if (key === 'Control') return 'Ctrl';
   if (key.startsWith('F') && key.length <= 3) return key;
   return key.length === 1 ? key.toUpperCase() : key;
 }

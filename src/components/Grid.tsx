@@ -36,6 +36,7 @@ import {
 import { type SafeAreaInsets, useSafeAreaInsets } from '../hooks/useSafeAreaInsets';
 import { committedPrayerPresentation, type LiveInputPresentation } from '../hooks/useSimulationWiring';
 import type { ZukSetTimerControls } from '../hooks/useZukSetTimer';
+import { isLayoutKeyHeld } from '../input/holdKeys';
 import { isCapturingKeybind } from '../input/keybindCapture';
 import {
   getModifiers,
@@ -371,7 +372,7 @@ const ENCOUNTER_INTERFACE_Z = 15;
  * overlay, but it must stay below the layer the centered transport claims.
  */
 const REPLAY_STACK_Z = 30;
-/** The Alt overlap guide: over every panel and the tool window, under the replay stack it never shows with. */
+/** The layout key's overlap guide: over every panel and the tool window, under the replay stack it never shows with. */
 const OVERLAP_GUIDE_Z = 25;
 /**
  * The 3D view's status notice is the one layer above the HUD, at 24 in ViewportStatusOverlay.css.
@@ -2241,12 +2242,12 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     const layer = configuring ? document.documentElement : exploreLayerRef.current;
     if (!exploring || !layer) return;
     // Two gestures the game takes from anywhere in the window: a middle drag turns the player's
-    // camera, and Alt+wheel resizes the panel last hovered.
+    // camera, and the wheel with the Adjust layout key resizes the panel last hovered.
     const holdDrag = (event: MouseEvent) => {
       if (event.buttons & MOUSE_BUTTON_BIT.middle) event.stopPropagation();
     };
     const holdWheel = (event: WheelEvent) => {
-      if (!event.altKey) return;
+      if (!isLayoutKeyHeld(event)) return;
       event.preventDefault();
       event.stopPropagation();
     };
@@ -2257,7 +2258,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       layer.removeEventListener('wheel', holdWheel);
     };
   }, [exploring, configuring]);
-  // Hidden twice over: a panel's Alt outline sets its own `visibility`, which only opacity covers.
+  // Hidden twice over: a panel's move outline sets its own `visibility`, which only opacity covers.
   const hudHiddenStyle: React.CSSProperties | undefined = exploring ? { visibility: 'hidden', opacity: 0 } : undefined;
 
   // Null where the scene is the whole frame: the resizable layouts, Mobile, and Fixed under Explore,
@@ -3230,9 +3231,9 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       // once by `useState` at mount, and this provider is already mounted when playback
       // starts, so the recorder's scale would never reach the panels — they would keep the
       // viewer's, under a cursor recorded against the recorder's. Forcing also makes the
-      // viewer's Alt+wheel inert for the duration, which it must be: resizing mid-playback
+      // viewer's wheel resize inert for the duration, which it must be: resizing mid-playback
       // moves every hit target out from under the recorded cursor.
-      // The Stretched Mode plugin being off pins 100% the same way, so Alt+wheel is inert and
+      // The Stretched Mode plugin being off pins 100% the same way, so the wheel resize is inert and
       // the user's own scale waits in the provider until the plugin is back on.
       forcedScale={
         isFixedLayout

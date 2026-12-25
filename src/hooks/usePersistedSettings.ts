@@ -738,12 +738,12 @@ export const DEFAULT_INFOBOX_POSITION: UIPosition | null = null;
 export const DEFAULT_ZUK_SET_TIMER_POSITION: UIPosition | null = null;
 /**
  * `null` = follow the Prayer Flick Helper overlay's own default slot, which the
- * component owns. Becomes a concrete UIPosition once the player Alt+drags it.
+ * component owns. Becomes a concrete UIPosition once the player drags it.
  */
 export const DEFAULT_PRAYER_FLICK_POSITION: UIPosition | null = null;
 /**
  * `null` = follow the Detailed DPS overlay's own default slot, which the
- * component owns. Becomes a concrete UIPosition once the player Alt+drags it.
+ * component owns. Becomes a concrete UIPosition once the player drags it.
  */
 export const DEFAULT_DETAILED_DPS_POSITION: UIPosition | null = null;
 export const DEFAULT_UI_SCALE = 1.0;

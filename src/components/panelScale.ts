@@ -1,7 +1,7 @@
 /**
- * The notch ladder used by the scale picker and Alt+scroll.
+ * The notch ladder used by the scale picker and the wheel resize.
  *
- * A custom value can sit between notches, but the next Alt+scroll returns it to this ladder.
+ * A custom value can sit between notches, but the next wheel resize returns it to this ladder.
  *
  * Keep fractional stops on sixths. Arbitrary ratios make equivalent 1px sprite outlines land at
  * different device-pixel widths, and values below 7/6 do not leave enough pixels to reconstruct
