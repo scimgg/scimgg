@@ -106,7 +106,9 @@ export interface EngineRunBootstrap {
 // Version 35: the Keris partisan of the sun (27291) attacks with Partisan styles and has Tumeken's Light,
 // refused outside the Tombs of Amascut; an imported setup could already carry it, which attacked as if
 // unarmed before. Version 34 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 35;
+// Version 36: Tumeken's shadow (27275) multiplies the worn magic bonuses for its built-in spell only, not
+// for a spell cast with it in hand. Version 35 plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 36;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;

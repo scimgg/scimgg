@@ -305,6 +305,32 @@ describe('planPlayerAttackFromRuntime', () => {
     expect(shadow.diagnostics?.baseAttackRoll).toBe(trident.diagnostics?.baseAttackRoll);
   });
 
+  it.each([
+    undefined,
+    'tombs_of_amascut',
+  ] as const)("leaves a spell cast with Tumeken's shadow in hand on the worn bonuses (raid: %s)", (raid) => {
+    const cast = (weapon: number) =>
+      ready(
+        planPlayerAttackFromRuntime(
+          runtimeInput({
+            player: {
+              ...runtimeInput().player,
+              equipment: { weapon },
+              equipmentStats: equipment({ attackMagic: 162, magicDamage: 25 }),
+            },
+            formulaStyle: 'magic',
+            resources: { kind: 'spell', source: 'none', spellId: 'Ice Barrage' },
+            manualCast: true,
+            raid,
+          }),
+        ),
+      ).diagnostics;
+    const shadow = cast(27275);
+    // Ice Barrage's 30, with 25% magic damage.
+    expect(shadow?.baseMaxHit).toBe(37);
+    expect(shadow?.baseAttackRoll).toBe(cast(21006)?.baseAttackRoll);
+  });
+
   it('compiles the required semantic profile instead of an internal ordinary default', () => {
     const input = runtimeInput({
       profile: {

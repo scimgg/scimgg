@@ -198,10 +198,12 @@ function applyWeaponStatEffects(
   ) {
     return { ...quiverStats, magicDamage: quiverStats.magicDamage + TWINFLAME_MAGIC_DAMAGE_PERCENT };
   }
-  if (weaponId !== TUMEKENS_SHADOW_ID) return quiverStats;
-  // /w/Tumeken's_shadow § Passive effect, rev 15411592: worn magic attack bonus and magic damage "are
-  // multiplied by three ... (four within the Tombs of Amascut), capped at a total of 100% magic damage",
-  // "tripling or quadrupling negative" bonuses too.
+  // /w/Tumeken's_shadow § Passive effect, rev 15411592: "exclusive to its built-in spell", so a spell cast
+  // with it in hand uses the worn bonuses as they are.
+  if (weaponId !== TUMEKENS_SHADOW_ID || input.resources.kind === 'spell') return quiverStats;
+  // The same section: worn magic attack bonus and magic damage "are multiplied by three ... (four within
+  // the Tombs of Amascut), capped at a total of 100% magic damage", "tripling or quadrupling negative"
+  // bonuses too.
   const multiplier = input.raid === 'tombs_of_amascut' ? 4 : 3;
   return {
     ...quiverStats,
