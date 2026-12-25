@@ -146,6 +146,42 @@ describe('unified encounter setup', () => {
     }
   });
 
+  // A frame keeps its final settings and its picks, not which of the two came first.
+  it.each(
+    [[1350], [540], [1350, 540]].flatMap((chips) =>
+      [
+        { before: false, after: true },
+        { before: true, after: false },
+      ].map((tornado) => ({ chips, ...tornado })),
+    ),
+  )('rebuilds the Leviathan with chips $chips picked before the first tick, its tornado switched $before then $after', ({
+    chips,
+    before,
+    after,
+  }) => {
+    const mechanics = { infiniteHealth: true, leviathanTornado: before };
+    const original = newRun({ encounterConfig: { kind: 'leviathan', mechanics } });
+    const config = original.getRunConfig();
+    const start = original.getState().playerPosition;
+    const recorder = new ReplayRecorder();
+    recorder.startRun(config);
+    recorder.recordFrame(0, start, original.getState(), []);
+    for (const hp of chips) {
+      const action = { type: 'applyBossHpPreset', hp } as const;
+      original.applyAction(action);
+      recorder.recordAction(action);
+    }
+    original.setMechanicsConfig({ ...original.getMechanicsConfig(), leviathanTornado: after });
+    for (let tick = 1; tick <= 5; tick++) {
+      original.advanceTick(start);
+      recorder.recordFrame(tick, start, original.getState(), original.getLastTickEvents());
+      const rebuilt = reconstructReplayPrefix(config, recorder.exportData().frames, tick, null);
+      if (!rebuilt) throw new TypeError('Missing Leviathan reconstruction');
+      expect(diffResumableState(original.getState(), rebuilt.getState()), `tick ${tick}`).toEqual([]);
+    }
+    expect(original.getState().npcs.some(({ id }) => id === 'leviathan-tornado')).toBe(after);
+  });
+
   it('continues event IDs past the recorded prefix so a taken-over branch never repeats one', () => {
     const original = newRun();
     // The recorded engine can be far ahead of a rebuild, e.g. after earlier attempts on the same engine.

@@ -124,7 +124,7 @@ export interface EncounterCoreModule {
   readonly enableIntro?: boolean;
   /**
    * Static control surface the UI renders without instantiating a fight. The Infinite Health,
-   * Infinite Prayer and Infinite Special Attack aids are appended by
+   * Infinite Prayer, Infinite Special Attack and Infinite Run Energy aids are appended by
    * {@link encounterControlsForKind}; listing one here again renders it twice.
    */
   readonly controls: EncounterControls;
@@ -421,7 +421,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: LEVIATHAN_KIND,
       displayName: 'The Leviathan',
-      description: 'Fight the Awakened Leviathan from the start or jump straight to enrage.',
+      description: 'Fight the Awakened Leviathan from the start or jump straight to the tornado or enrage.',
       mapSquare: LEVIATHAN_MAP_SQUARE,
       playerStart: [...LEVIATHAN_START],
       loadsMapLocs: true,
@@ -625,6 +625,11 @@ const INFINITE_SPECIAL_ATTACK_TOGGLE: MechanicsToggleInfo = {
   label: 'Infinite Special Attack',
   group: 'aid',
 };
+const INFINITE_RUN_ENERGY_TOGGLE: MechanicsToggleInfo = {
+  key: 'infiniteStamina',
+  label: 'Infinite Run Energy',
+  group: 'aid',
+};
 
 const CONTROLS_BY_KIND: ReadonlyMap<string, EncounterControls> = new Map(
   ENCOUNTER_CORE_MODULES.flatMap((module) =>
@@ -639,6 +644,7 @@ const CONTROLS_BY_KIND: ReadonlyMap<string, EncounterControls> = new Map(
             INFINITE_HEALTH_TOGGLE,
             INFINITE_PRAYER_TOGGLE,
             INFINITE_SPECIAL_ATTACK_TOGGLE,
+            INFINITE_RUN_ENERGY_TOGGLE,
           ],
         },
       ] as const;

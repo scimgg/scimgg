@@ -11,6 +11,7 @@ import {
   YAMA_VICTORY_COMPLETION_DELAY_TICKS,
 } from '../../../encounters/yamaP3/constants';
 import {
+  BASE_YAMA_CONFIG,
   FORFEIT_BREATH_CONFIG,
   MELEE_VOID_FLARE_CHARGE_TICKS,
   VOID_FLARE_CHARGE_TICKS,
@@ -697,13 +698,6 @@ describe('contract mechanics config', () => {
     expect(defaults).toHaveProperty('infiniteStamina', false);
   });
 
-  it('includes the Infinite Stamina toggle for FORFEIT_BREATH_CONFIG', () => {
-    const toggles = buildYamaControls(FORFEIT_BREATH_CONFIG).mechanicsToggles;
-    const toggle = toggles.find((entry) => entry.key === 'infiniteStamina');
-
-    expect(toggle?.label).toBe('Infinite Stamina');
-  });
-
   it('does not include infiniteStamina in base defaults', () => {
     const encounter = new YamaEncounter();
     const defaults = encounter.getDefaultMechanicsConfig();
@@ -711,8 +705,11 @@ describe('contract mechanics config', () => {
     expect(defaults).not.toHaveProperty('infiniteStamina');
   });
 
-  it('does not include the Infinite Stamina toggle in base encounter', () => {
-    const toggles = buildYamaControls().mechanicsToggles;
+  it.each([
+    ['the base fight', BASE_YAMA_CONFIG],
+    ['Forfeit Breath', FORFEIT_BREATH_CONFIG],
+  ])('leaves Infinite Run Energy to the encounter manifest for %s, which adds it to every fight', (_name, config) => {
+    const toggles = buildYamaControls(config).mechanicsToggles;
 
     expect(toggles.some((entry) => entry.key === 'infiniteStamina')).toBe(false);
   });

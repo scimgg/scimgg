@@ -184,7 +184,7 @@ the attempt, as mid-fight, even on the tick the last enemy dies.
 
 ## Practice toggles
 
-Mechanics groups two switches, both on by default. Turning off "Graardor attacks" leaves him
+Mechanics groups two switches, both on by default. Turning off "Graardor Attacks" leaves him
 chasing without attacking; the sergeants still attack, the clean-up included. Turning off
 "Sergeants" leaves the three sergeants out when the run opens, not mid-fight, and the fight is then
 won on Graardor's death. A run with either off is practice, not the fight. "Graardor's spawn", also

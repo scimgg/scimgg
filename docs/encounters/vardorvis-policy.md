@@ -268,6 +268,15 @@ Both change only what is drawn: no fight timing, collision, line of sight or rep
   - **Replace head projectiles** (on) with **Projectile style** (Inferno, CoX, ToB or ToA; default CoX) mirrors the Vardorvis Projectiles plugin (BSD-2-Clause, InfernoStats/vardorvis-projectiles at `c5571a568c5bce98e9243761ab5df9d89b1473db`): magic 2520 and ranged 2521 are drawn as the style's magic (1380, 1341, 1606, 2224) and ranged (1378, 1343, 1607, 2241) spotanims on the same flight. The head's tell, impact, style and prayer check are unchanged.
   - **Hide ground clutter** (off) stops drawing the arena's 48 unnamed, actionless ground decorations (LOC type 22, `VARDORVIS_GROUND_CLUTTER_LOC_IDS`). The named floor Tendrils (48495, 48499) stay, and the fight's tendrils, axes, heads, cracks and spikes are NPCs and graphics, not map LOCs.
 
+## Practice switches
+
+**Axes**, **Heads** and **Strangle**, on by default and live during a run, each stop new ones of that mechanic; one under way finishes. They are simulator practice options, not claims about the game, and with all three on the fight and its random draws are unchanged. His melee, Darting Spikes, enrage and reach for an unreachable player do not read them.
+
+- The wave clock runs on whatever is off, as heads and the Strangle are timed from it.
+- **Axes off:** a wave still decides its Strangle and its head volley but throws no axes. Axes already out, their hits and their bleeds finish.
+- **Heads off:** no volley starts, on a wave, on his first swing below 1,134 or in his enrage, and one still waiting for his swing is dropped. A launched volley finishes, the second head of a pair included. Back on, the next comes by the ordinary [head spacing](#head-spacing).
+- **Strangle off:** no wave gives way to one. A Strangle a wave has already given way to still runs to its end, or lapses as usual if he cannot swing.
+
 ## Known limitations
 
 Gaps the rules above leave; others sit with their rules ([the leap](#the-leap), [the hop's `playerRan`](#hop-in-place), [later darts](#later-darts), [spore clicks](#spore-clicks), [the game view](#game-view), [contact](#contact) and [the bleed](#bleed)).

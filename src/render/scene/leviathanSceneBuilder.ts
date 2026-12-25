@@ -1,6 +1,10 @@
 import { chebyshevDistance } from '../../core/coordinates';
+import { LEVIATHAN_SPOTANIMS } from '../../encounters/leviathan/constants';
 import { PATHFINDER_ID, pathfinderCentre } from '../../encounters/leviathan/pathfinder';
+import { TORNADO_ID } from '../../encounters/leviathan/tornado';
+import { LEVIATHAN_ID } from '../../npcs/leviathan/leviathan';
 import type { SimulationState } from '../../types/simulation';
+import type { EncounterEffectFilter } from '../effects/NpcProjectileFlights';
 import type { ColorOverride } from '../player/colorOverride';
 import { configureEncounterScene } from './encounterSceneBuilder';
 import { SceneCompositor } from './SceneCompositor';
@@ -12,10 +16,21 @@ import type { SceneBuilderFactory } from './sceneBuilderFactory';
  */
 export const PATHFINDER_GLOW: ColorOverride = [9, 7, 70, 70];
 
-/** The common scene plus the pathfinder's glow on the player. */
+/** The common scene plus the pathfinder's glow on the player, and the tornado's hit graphic cut with its tornado. */
 export class LeviathanSceneCompositor extends SceneCompositor {
   protected override playerColorOverride(simulationState: SimulationState): ColorOverride | null {
     return pathfinderGlow(simulationState);
+  }
+
+  /**
+   * The graphic riding the player is the tornado that caught them, hidden meanwhile. Switched off or replaced by a phase
+   * pick, that tornado is gone, so its graphic goes too. A kill leaves it to play out.
+   */
+  protected override encounterEffectFilter(state: SimulationState): EncounterEffectFilter | undefined {
+    if (!state.npcs.some((npc) => npc.id === LEVIATHAN_ID && npc.alive)) return undefined;
+    const tornado = state.npcs.find((npc) => npc.id === TORNADO_ID);
+    return (spotAnimId, tick) =>
+      spotAnimId !== LEVIATHAN_SPOTANIMS.tornadoHit || (tornado?.hidden === true && (tornado.spawnTick ?? 0) <= tick);
   }
 }
 

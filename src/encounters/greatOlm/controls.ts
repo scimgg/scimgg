@@ -21,7 +21,7 @@ export function greatOlmOpensAtBarrier(mechanics: Readonly<Partial<MechanicsConf
 
 const OLM_ELEMENT_LABELS: Readonly<Record<OlmElement, string>> = { acid: 'Acid', flame: 'Flame', crystal: 'Crystal' };
 
-/** Olm's phases, as the `Start Phase` setup choice and the phase chips name them. */
+/** Olm's phases, as the `Start at` setup choice and the phase chips name them. */
 const OLM_PHASE_CHOICES = [
   { value: '1', label: 'P1', hint: 'Restarts Phase 1 on this wall with both claws up.' },
   { value: '2', label: 'P2', hint: 'Restarts Phase 2 on this wall with both claws up.' },
@@ -56,7 +56,7 @@ export function buildGreatOlmControls(): EncounterControls {
     mechanicsToggles: [
       {
         key: OLM_START_PHASE_KEY,
-        label: 'Start Phase',
+        label: 'Start at',
         setup: true,
         choices: OLM_PHASE_CHOICES.map(({ value, label }) => ({ value, label })),
       },

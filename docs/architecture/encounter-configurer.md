@@ -18,9 +18,8 @@ tier changes. Off removes a modifier from the overview; all-off shows an explici
 reward, availability and Beta status are authored metadata. `StartingHitpointsField` is
 conditional on a variant declaring starting HP, and uses Bloodied's own defaults and clamps.
 Only Yama base offers Practice As. Learn (Tutorial Mode, shown as Lesson setup) is offered for a kind that has a training
-Tech of its own (`hasTrainingForEncounter`). Forfeit offers Infinite Stamina. Sol defaults
-to Blasphemy III. Zuk is wave 69 of the `inferno` encounter; the `zuk` alias kind
-enters that wave.
+Tech of its own (`hasTrainingForEncounter`). Sol defaults to Blasphemy III. Zuk is wave 69 of the `inferno`
+encounter; the `zuk` alias kind enters that wave.
 
 An edited loadout that matches no named set does not hold the fight. The edit is already this
 encounter's loadout: it travels `applyLoadout` to App's `setEncounterLoadout`, and
@@ -92,7 +91,8 @@ leave either. Opened there from the picker it keeps Start Encounter. Replays dis
   (`mechanicsConfigPerEncounter`), modifiers (`modifiersPerEncounter`) and starting hitpoints
   (`startingHpPerEncounter`), resolved as defaults -> variant's saved entry -> account toggles
   (`__player__`). Opening or closing a surface never resets anything. Practice aids (Infinite
-  Health, Infinite Prayer, Infinite Special Attack, Auto-Prepot) are remembered like any other choice.
+  Health, Infinite Prayer, Infinite Special Attack, Infinite Run Energy, Auto-Prepot) are remembered
+  like any other choice.
 - **Edits save at once** from the configurer, desktop and mobile Practice and the Inferno layout
   workbench.
 - **Modifiers** are saved per encounter kind as the whole selection: `{}` is "every modifier off",

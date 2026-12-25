@@ -72,7 +72,7 @@ export function buildDoomControls(): EncounterControls {
       },
       {
         key: DOOM_ATTACKS_KEY,
-        label: 'Doom attacks',
+        label: 'Doom Attacks',
         info: 'Turn this off and he stands idle, dropping whatever he has under way.',
       },
       // He drops every one of them, on his turns or from his shield, so none comes with his attacks off.

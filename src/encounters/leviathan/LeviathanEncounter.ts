@@ -77,7 +77,16 @@ import {
   type LeviathanOrbStyle,
   type LeviathanVolleyStep,
 } from './constants';
-import { ENRAGE_HP, LEVIATHAN_CONTROLS, LEVIATHAN_START_PHASE_KEY, leviathanStartHp } from './controls';
+import {
+  ENRAGE_HP,
+  LEVIATHAN_CONTROLS,
+  LEVIATHAN_SPECIALS_KEY,
+  LEVIATHAN_START_PHASE_KEY,
+  LEVIATHAN_TORNADO_KEY,
+  type LeviathanSpecialsChoice,
+  leviathanStartHp,
+  resolveLeviathanSpecials,
+} from './controls';
 import {
   beamDelayCycles,
   bearingTo,
@@ -357,8 +366,15 @@ function osrsAngle(bearing: number): number {
  */
 export class LeviathanEncounter implements Encounter {
   readonly kind = LEVIATHAN_KIND;
-  readonly runStartMechanicsKeys = [LEVIATHAN_START_PHASE_KEY];
+  readonly runStartMechanicsKeys = [LEVIATHAN_START_PHASE_KEY, LEVIATHAN_SPECIALS_KEY];
   private startHp = leviathanStartHp(undefined);
+  /** The run's specials choice, as it opened. */
+  private specials: LeviathanSpecialsChoice = 'alternate';
+  /**
+   * The Tornado switch as the last tick, or the run's setup, had it. A phase chip gets no mechanics, so it goes by
+   * this; the next tick reads the switch before anything acts.
+   */
+  private tornadoOn = true;
   private random: () => number;
   private debrisRandom: () => number;
   private outcome: EncounterOutcome = ACTIVE_ENCOUNTER_OUTCOME;
@@ -510,6 +526,8 @@ export class LeviathanEncounter implements Encounter {
   }
 
   configureRunStart(mechanics: Readonly<Partial<MechanicsConfig>>, ctx: EncounterRunStartContext): void {
+    this.specials = resolveLeviathanSpecials(mechanics);
+    this.readTornadoSwitch(mechanics, ctx);
     const hp = leviathanStartHp(mechanics[LEVIATHAN_START_PHASE_KEY]);
     if (hp === this.startHp) return;
     this.startHp = hp;
@@ -522,6 +540,26 @@ export class LeviathanEncounter implements Encounter {
       ctx.spawnNpc(this.createStartLeviathan());
       ctx.placePlayer(this.getDefaultPlayerStart(mechanics));
     }
+  }
+
+  /** Switched off, the tornado goes with its pending hit and pause, and may spawn again once switched back on. */
+  private readTornadoSwitch(
+    mechanics: Readonly<Partial<MechanicsConfig>>,
+    ctx: Pick<EncounterContext, 'world' | 'despawnNpc'>,
+  ): void {
+    this.tornadoOn = mechanics[LEVIATHAN_TORNADO_KEY] !== false;
+    if (this.tornadoOn) return;
+    this.tornado.despawn(ctx);
+    this.tornado.clear();
+  }
+
+  /**
+   * Spawns the tornado if it is due and switched on. Once enraged it rises on the enraged start's tile
+   * (`enrageTornadoTile`, Policy), for an enraged start, an "Enrage" pick or the switch turned back on.
+   */
+  private spawnTornadoIfDue(hp: number, ctx: Pick<EncounterContext, 'tick' | 'spawnNpc'>, player: Coordinate): void {
+    if (!this.tornadoOn) return;
+    this.tornado.spawnIfDue(hp, ctx, this.enraged ? enrageTornadoTile(player) : tornadoSpawnTile(this.seed));
   }
 
   createNpcs(): NpcActor[] {
@@ -549,8 +587,11 @@ export class LeviathanEncounter implements Encounter {
     if (!this.enraged || !ctx.world.getNpc(TORNADO_ID)) {
       this.tornado.despawn(ctx);
       this.tornado.clear();
-      const player = ctx.world.getPlayer()?.position ?? START_TILE;
-      this.tornado.spawnIfDue(hp, ctx, this.enraged ? enrageTornadoTile(player) : tornadoSpawnTile(this.seed));
+      // Picked before the first tick, it waits for that tick, as for a start. A replay takeover applies the first
+      // frame's settings before its picks, so spawning here would turn on which came first: the pick or the switch.
+      if (ctx.tick > SIMULATION_START_TICK) {
+        this.spawnTornadoIfDue(hp, ctx, ctx.world.getPlayer()?.position ?? START_TILE);
+      }
     }
     // And the pathfinder, with its debris count: a fresh one at the enrage, as for an enraged start. Its chat comes on
     // the boss's next turn (`takeAnnouncement`): the pick comes between ticks, with no chat of its own.
@@ -963,13 +1004,7 @@ export class LeviathanEncounter implements Encounter {
     const player = ctx.world.getPlayer();
     if (actor.id !== LEVIATHAN_ID || !actor.alive) return { environmentalDamages: [] };
     // Before the enrage below, so one hit from above half HP to under 540 brings both, the tornado first.
-    // An enraged start opens with it where the recorded enrages had it (`enrageTornadoTile`, Policy).
-    const enragedStart = this.enraged && this.startHp <= ENRAGE_HP;
-    this.tornado.spawnIfDue(
-      actor.vitals.hp,
-      ctx,
-      enragedStart ? enrageTornadoTile(ctx.playerPos) : tornadoSpawnTile(this.seed),
-    );
+    this.spawnTornadoIfDue(actor.vitals.hp, ctx, ctx.playerPos);
     // A run started enraged has no enrage roar: the enrage begins on its first turn, with the pathfinder at once
     // (Policy, open question 11).
     if (this.enraged && this.enrageTick === null) this.startEnrage(ctx, 0);
@@ -1144,8 +1179,12 @@ export class LeviathanEncounter implements Encounter {
     return { environmentalDamages: [], npcAttacks: [attack] };
   }
 
-  /** The special the next wound starts: the run's first, then the other one in turn. */
+  /**
+   * The special the next wound starts: the one the run's setup chose, or the run's first, then the other one in turn.
+   * The first roar's telegraph shows this too.
+   */
   private upcomingSpecial(): LeviathanSpecial {
+    if (this.specials !== 'alternate') return this.specials;
     return nextSpecial(this.lastSpecial, firstSpecial(mulberry32(this.seed ^ FIRST_SPECIAL_SALT)));
   }
 
@@ -1246,7 +1285,9 @@ export class LeviathanEncounter implements Encounter {
     return rocks.map(({ tile, spotAnimId, delayCycles }) => tileGraphic(spotAnimId, tile, delayCycles));
   }
 
-  resolveHazards(ctx: EncounterContext): EnvironmentalDamage[] {
+  resolveHazards(ctx: EncounterContext, mechanics: Readonly<Partial<MechanicsConfig>>): EnvironmentalDamage[] {
+    // First in the tick, so a tornado switched off neither lands its pending hit nor takes a turn.
+    this.readTornadoSwitch(mechanics, ctx);
     const damages: EnvironmentalDamage[] =
       ctx.tick === this.chipTick
         ? [{ source: 'Leviathan roar', attackType: 'typeless', baseDamage: [...LEVIATHAN_ROAR_DAMAGE] }]
@@ -1451,6 +1492,8 @@ export class LeviathanEncounter implements Encounter {
         volleyStep: this.phase.kind === 'volley' ? this.phase.step : this.nextStep,
         stunnedUntilTick: this.stunnedUntilTick,
         enraged: this.enraged,
+        // Only when chosen, so a run without it publishes what it always has.
+        ...(this.specials === 'alternate' ? {} : { forcedSpecial: this.specials }),
       },
       visuals: {
         debris: this.debris.filter(({ landTick }) => landTick > ctx.tick),

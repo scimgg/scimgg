@@ -1685,6 +1685,17 @@ clear for the tick after the jump, and a boss killed with the health control jus
 the jump does not defeat the boss that replaces it. P2 jumps straight to the flying form.
 Reds begins with the normal Matomenos summon on the following boss turn.
 
+Practice's Mechanics group has two switches, both on by default and live during a run. They are
+practice options, not game behavior, and neither cuts short what is already under way.
+
+- **Purple Nylocas** off: she never casts a purple, nor the combat Nylocas summon that comes with it,
+  and takes her ordinary attack instead. One in flight or alive runs its course. Switched on, it
+  returns through its usual cooldown and draw.
+- **P3 Specials** off: each special's turn is a basic attack at her current speed, and the rotation
+  still advances, so switching on takes up the next special after four basics. A web walk under way
+  still goes on to its spin. The enrage tornado and speed stay, and a Webs start or jump still opens
+  with its webs.
+
 The Phase 3 scheduler uses the captured basic intervals, the special order and the fixed special
 recovery windows. It queues basic hits through combat and checks yellow cover and tornado contact
 on the player's start-of-tick tile. Webs bind after player movement. The yellow blast, like Phase 2's

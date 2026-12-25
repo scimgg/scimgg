@@ -1,7 +1,13 @@
 import type { EncounterControls, EncounterRouteQueryCodec } from '../../core/encounters/types';
 import { HEAD_PAIR_HP, HEAD_START_HP } from '../../npcs/vardorvis/head';
 import { VARDORVIS_AWAKENED_MAX_HP } from '../../npcs/vardorvis/vardorvis';
-import { VARDORVIS_AXE_TRUE_TILES_KEY, VARDORVIS_START_PHASE_KEY } from '../../types/vardorvis';
+import {
+  VARDORVIS_AXE_TRUE_TILES_KEY,
+  VARDORVIS_AXES_KEY,
+  VARDORVIS_HEADS_KEY,
+  VARDORVIS_START_PHASE_KEY,
+  VARDORVIS_STRANGLE_KEY,
+} from '../../types/vardorvis';
 import { ENRAGE_BELOW_HP } from './specials';
 
 /**
@@ -71,6 +77,9 @@ export const VARDORVIS_CONTROLS: EncounterControls = {
   defaultMechanicsConfig: {
     infiniteHealth: false,
     [VARDORVIS_START_PHASE_KEY]: FULL,
+    [VARDORVIS_AXES_KEY]: true,
+    [VARDORVIS_HEADS_KEY]: true,
+    [VARDORVIS_STRANGLE_KEY]: true,
     [VARDORVIS_AXE_TRUE_TILES_KEY]: true,
   },
   mechanicsToggles: [
@@ -81,6 +90,13 @@ export const VARDORVIS_CONTROLS: EncounterControls = {
       choices: VARDORVIS_START_PHASES.map(({ value, label }) => ({ value, label })),
       info: 'Choose the phase and Hitpoints for the next attempt. Heads and Strangle start below 1,134, paired heads below 700 and his enrage below 280, with three darts a dash and a head pair on nearly every swing. He still waits for your first hit.',
       visibleInPractice: () => false,
+    },
+    { key: VARDORVIS_AXES_KEY, label: 'Axes' },
+    { key: VARDORVIS_HEADS_KEY, label: 'Heads' },
+    {
+      key: VARDORVIS_STRANGLE_KEY,
+      label: 'Strangle',
+      info: 'Turn off to stop new ones. One he is about to start still happens.',
     },
     // On by default: play reports say almost every player runs it (docs/encounters/vardorvis-policy.md#display-options). A display option, so it is not part of the route query, which carries only the run's start.
     {

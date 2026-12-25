@@ -127,8 +127,8 @@ Run energy is the real `player.runEnergy` (0–10000). `onTickStart` drains 100 
 `onPlayerDamageTaken` drains 100 per damage point; reaching 0 fails with `'StaminaDepleted'`. Both
 magnitudes are simulator policy: no cited source states either rate, and the extracted capture
 facts do not include run energy. Hooks return `{ runEnergyDelta, fail }`, applied by
-`processHookResult()`. The `infiniteStamina` mechanic suppresses both drain and failure, so this
-contract defaults it **off**.
+`processHookResult()`. The Infinite Run Energy aid (`infiniteStamina`), offered in every fight,
+suppresses both drain and failure, so this contract defaults it **off**.
 
 ### 2.3 Glyphic Attenuation
 

@@ -10,8 +10,8 @@ import {
 } from '../../../encounters/leviathan/pathfinder';
 import { LEVIATHAN_RENDER_CONFIG, rubbleRotation } from '../../../encounters/leviathan/renderConfig';
 import { SMOKE_WAVE_GRAPHICS } from '../../../encounters/leviathan/smokeBlast';
-import { TORNADO_NPC_ID } from '../../../encounters/leviathan/tornado';
-import { LEVIATHAN_NPC_ID } from '../../../npcs/leviathan/leviathan';
+import { TORNADO_ID, TORNADO_NPC_ID } from '../../../encounters/leviathan/tornado';
+import { LEVIATHAN_ID, LEVIATHAN_NPC_ID } from '../../../npcs/leviathan/leviathan';
 import { ArchiveNpcTypeLoader } from '../../../rs/config/npctype/NpcTypeLoader';
 import { ArchiveSeqTypeLoader } from '../../../rs/config/seqtype/SeqTypeLoader';
 import { MAX_LEVELS, type MapSquareData } from '../../../rs/map/MapLoader';
@@ -227,6 +227,32 @@ function platformRim() {
   scene['prepareCenterTerrain'](map.tileHeights[0], { minX: 0, maxX: 63, minY: 0, maxY: 63, width: 64, height: 64 });
   return scene;
 }
+
+describe("the tornado's hit graphic", () => {
+  const HIT = LEVIATHAN_SPOTANIMS.tornadoHit;
+  const keeps = (npcs: readonly object[], tick: number, spotAnimId: number = HIT) =>
+    new LeviathanSceneCompositor()['encounterEffectFilter']({ npcs } as never)?.(spotAnimId, tick) ?? true;
+  const boss = { id: LEVIATHAN_ID, alive: true };
+  const tornado = { id: TORNADO_ID, alive: true, hidden: true, spawnTick: 3 };
+
+  it('stays on the player while the tornado that caught them is hidden', () => {
+    expect(keeps([boss, tornado], 12)).toBe(true);
+  });
+
+  it('goes with its tornado, and is not kept by a new one', () => {
+    expect(keeps([boss], 12)).toBe(false);
+    expect(keeps([boss, { ...tornado, hidden: undefined, spawnTick: 14 }], 12)).toBe(false);
+    // The new one's own hit, not the last one's.
+    const again = { ...tornado, spawnTick: 14 };
+    expect(keeps([boss, again], 12)).toBe(false);
+    expect(keeps([boss, again], 20)).toBe(true);
+  });
+
+  it('plays out after the kill, and leaves every other graphic alone', () => {
+    expect(keeps([{ ...boss, alive: false }], 12)).toBe(true);
+    expect(keeps([boss], 12, LEVIATHAN_SPOTANIMS.rockBreak)).toBe(true);
+  });
+});
 
 describe('tile overlays on a floor LOC', () => {
   it('get new mesh ids once the floor lifts them, so the renderer drops the buffers at the old height', () => {

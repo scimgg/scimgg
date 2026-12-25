@@ -15,7 +15,7 @@ Scim.GG runs locally in your browser. No account or backend is required.
 | The Inferno | Start from any of the 69 waves, including TzKal-Zuk |
 | Fortis Colosseum (Beta) | Start from any of the 12 waves, choose modifiers, and fight Sol Heredit |
 | Duke Sucellus (Beta) | Awakened mode, from the opening or a later phase |
-| The Leviathan (Beta) | Awakened mode, from the opening or enrage |
+| The Leviathan (Beta) | Awakened mode, from the opening or a later phase |
 | Vardorvis (Beta) | Awakened mode, from the opening or a later phase |
 | Zulrah (Beta) | All four rotations |
 | Great Olm (Beta) | All phases of the solo fight |
@@ -31,7 +31,7 @@ the evidence behind each fight, known limitations, and mechanics that still need
 
 - **Loadouts:** Start with an encounter preset or customize your equipment and inventory.
 - **Practice settings:** Restart a fight, adjust encounter-specific mechanics, or enable
-  infinite health, prayer, and special attack.
+  infinite health, prayer, special attack, and run energy.
 - **Lessons:** Watch an example, follow guided instructions, or drill a mechanic at full speed.
 - **Replays:** Review a recording tick by tick and take over a compatible replay to try a
   different approach.

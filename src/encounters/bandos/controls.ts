@@ -34,7 +34,7 @@ export function buildBandosControls(): EncounterControls {
       [BANDOS_APPEARANCE_KEY]: 'mixed',
     },
     mechanicsToggles: [
-      { key: BANDOS_BOSS_ATTACKS_KEY, label: 'Graardor attacks' },
+      { key: BANDOS_BOSS_ATTACKS_KEY, label: 'Graardor Attacks' },
       {
         key: BANDOS_SERGEANTS_KEY,
         label: 'Sergeants',

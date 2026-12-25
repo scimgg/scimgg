@@ -106,9 +106,10 @@ describe('MechanicsSettings choice control', () => {
       />,
     );
     const slider = view.getByRole('slider', { name: 'Raid level' });
-    const group = slider.closest('[data-practice-group]');
-    expect(group).toHaveAttribute('data-practice-group', 'section:Invocations');
-    expect(view.getByRole('radiogroup', { name: 'Starting rows' }).closest('[data-practice-group]')).not.toBe(group);
+    // Beside Starting rows, outside the Options disclosure: both set up the run.
+    const setup = slider.closest('[data-practice-group]');
+    expect(setup).toHaveAttribute('data-practice-group', 'fightSetup');
+    expect(view.getByRole('radiogroup', { name: 'Starting rows' }).closest('[data-practice-group]')).toBe(setup);
     expect(view.queryByRole('radiogroup', { name: 'Raid level' })).toBeNull();
     expect(view.getByText('450')).toBeVisible();
     expect(slider).toHaveAttribute('aria-valuetext', '450');
@@ -118,7 +119,7 @@ describe('MechanicsSettings choice control', () => {
       ['Dehydration', 'wardensDehydration'],
     ]) {
       const checkbox = view.getByRole('checkbox', { name: label });
-      expect(checkbox.closest('[data-practice-group]')).toBe(group);
+      expect(checkbox.closest('[data-practice-group]')).toHaveAttribute('data-practice-group', 'section:Invocations');
       fireEvent.click(checkbox);
       expect(onConfigChange).toHaveBeenLastCalledWith({ ...config, [key]: true });
     }

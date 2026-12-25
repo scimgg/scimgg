@@ -116,6 +116,15 @@ Values in [`pathfinder.ts`](../../src/encounters/leviathan/pathfinder.ts) and `E
 - There are no stuns, and so no wound hits or specials, once enraged; a special already running as the enrage begins ends then, as above. Policy for the special ended by a hit other than the wound (open question 11).
 - It despawns when the boss dies, the run resets or a start phase is picked; the debris and the orbs in flight stop with the boss. Recorded: R1's despawned on the death tick.
 
+## Practice options
+
+These are simulator practice options, not claims about the game. With them at their defaults the fight and its random draws are unchanged.
+
+- **Start at Tornado** opens at 1,350 HP, half health, on the ordinary opening tile and volley step. The tornado rises by its [own rule](#tornado). No first half is made up for it: there is no rubble yet, and the first roar still leaves its telegraph.
+- **The Tornado chip** sets the same health mid-fight and raises a fresh tornado at once, as any chip does its phase. The player's tile, the volley step, the rubble and the telegraph already shown stay as they are. A chip picked before the first tick brings its tornado on that tick, as a start does.
+- **Tornado** (on, live during a run) switched off removes the tornado as the next tick begins, with its pending hit and its pause, and none spawns, on an Enrage or Tornado start or chip included. Switched back on at or below half health, a new one rises on the next tick: on its seeded spawn tile, or once enraged on the enraged start's tile. The pathfinder, the enrage, the debris and the attacks do not read it.
+- **Specials** (Alternate) set to Lightning or Smoke makes every wound start that special, and the first roar's telegraph shows it. It is read as the run opens, so a change during a run waits for a restart. The timelines, the damage reduction and the volley reset are those of any special.
+
 ## Display options
 
 **Leviathan Additions** is an encounter plugin under "Leviathan" in the Plugins panel while the Leviathan is loaded, on by default. It changes only what is drawn: no rule or replayed state reads it, and a replay shows the viewer's own choice. The game draws none of it. The defaults are Policy.

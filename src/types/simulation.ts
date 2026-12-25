@@ -40,11 +40,10 @@ export interface MechanicsConfig {
   voidFlares?: boolean;
   /** Presentation only: the renderer reads it, the engine never does. */
   yamaStartGlyphs?: boolean;
+  /** Infinite Run Energy: full every tick, and a run-energy loss (Yama's Forfeit Breath) cannot happen. */
   infiniteStamina?: boolean;
   zukAttacks?: boolean;
   zukSets?: boolean;
-  zukJad?: boolean;
-  zukHealers?: boolean;
   zukSetTimer?: boolean;
   zukShieldSafeTiles?: boolean;
   solHereditAttacks?: boolean;
@@ -98,6 +97,18 @@ export interface MechanicsConfig {
   doomAttacks?: boolean;
   /** Doom of Mokhaiotl: demonic larvae. Off, none drop. */
   doomLarvae?: boolean;
+  /** Awakened Vardorvis: axe waves, head volleys and the Strangle. Off, no new one starts. */
+  vardorvisAxes?: boolean;
+  vardorvisHeads?: boolean;
+  vardorvisStrangle?: boolean;
+  /** Verzik: Phase 3's special rotation. Off, each special's turn is a basic attack. */
+  verzikP3Specials?: boolean;
+  /** Verzik: Phase 2's purple Nylocas. Off, she never casts one. */
+  verzikPurpleNylocas?: boolean;
+  /** Awakened Leviathan: the tornado from half health. Off, it leaves and none comes. */
+  leviathanTornado?: boolean;
+  /** Awakened Leviathan: the wound special ('alternate' | 'lightning' | 'smoke'). A run-start choice. */
+  leviathanSpecials?: string;
   /**
    * Death Charge pays out on two kills per cast instead of one. In OSRS this is the **rite of
    * vile transference**, a permanent account unlock rather than anything carried into the fight,
@@ -136,8 +147,6 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'zealPrayer',
   'zukAttacks',
   'zukSets',
-  'zukJad',
-  'zukHealers',
   'zukSetTimer',
   'zukShieldSafeTiles',
   'solHereditAttacks',
@@ -169,6 +178,12 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'doomAttacks',
   'doomLarvae',
   'doomShieldTrueTile',
+  'vardorvisAxes',
+  'vardorvisHeads',
+  'vardorvisStrangle',
+  'verzikP3Specials',
+  'verzikPurpleNylocas',
+  'leviathanTornado',
 ] as const;
 
 export const BOOLEAN_MECHANICS_KEY_SET: ReadonlySet<string> = new Set(BOOLEAN_MECHANICS_KEYS);
@@ -177,6 +192,7 @@ export const DEFAULT_MECHANICS_CONFIG: MechanicsConfig = {
   infiniteHealth: false,
   infiniteSpecialAttack: false,
   infinitePrayer: false,
+  infiniteStamina: false,
   autoPrepot: true,
   // On by default for the same reason the prayer book treats its unlock scrolls as earned: this
   // simulator has no account-unlock state to model, so an unlock a player would have by the time

@@ -940,7 +940,7 @@ export class SimulationEngine {
   private processHookResult(result: HookResult): FailCondition | null {
     if (result === null || result === undefined) return null;
     if (typeof result === 'string') {
-      // Plain string fail condition — suppress stamina failures when infinite stamina is on.
+      // Plain string fail condition — suppress stamina failures when Infinite Run Energy is on.
       if (this.mechanicsConfig.infiniteStamina && result === 'StaminaDepleted') return null;
       return result;
     }
@@ -1811,17 +1811,19 @@ export class SimulationEngine {
 
     // Reads the steps just taken, so it closes the player band — as in rsmod,
     // which updates run energy post-tick.
-    const staminaActive = player.activeEffects.some((effect) => effect.type === 'stamina');
-    player.runEnergy = tickRunEnergy(player.runEnergy, {
-      isRunning: player.isRunning,
-      agility: player.stats.agility.current,
-      // ObjTypeLoader caches decoded items; derive from the live loadout so consumption,
-      // swaps, and every other inventory mutation are reflected without invalidation hooks.
-      weight: this.objTypeLoader ? computeTotalWeight(player.equipment, player.inventory, this.objTypeLoader) : 0,
-      gracefulBonusPercent: gracefulRegenBonusPercent(player.equipment),
-      staminaActive,
-      ringOfEnduranceEquipped: player.equipment.ring === RING_OF_ENDURANCE_ITEM_ID,
-    });
+    if (!this.mechanicsConfig.infiniteStamina) {
+      const staminaActive = player.activeEffects.some((effect) => effect.type === 'stamina');
+      player.runEnergy = tickRunEnergy(player.runEnergy, {
+        isRunning: player.isRunning,
+        agility: player.stats.agility.current,
+        // ObjTypeLoader caches decoded items; derive from the live loadout so consumption,
+        // swaps, and every other inventory mutation are reflected without invalidation hooks.
+        weight: this.objTypeLoader ? computeTotalWeight(player.equipment, player.inventory, this.objTypeLoader) : 0,
+        gracefulBonusPercent: gracefulRegenBonusPercent(player.equipment),
+        staminaActive,
+        ringOfEnduranceEquipped: player.equipment.ring === RING_OF_ENDURANCE_ITEM_ID,
+      });
+    }
 
     if (player.runEnergy.energy <= 0 && player.isRunEnabled) {
       player.isRunEnabled = false;
@@ -2344,6 +2346,12 @@ export class SimulationEngine {
       if (prayerResult.drained) {
         this.finalizePrayerDepletion(nextTick);
       }
+    }
+
+    if (this.mechanicsConfig.infiniteStamina) {
+      // Refilled before this tick's movement, so switching it on at 0 lets the player run at once. Nothing
+      // drains it afterwards: the movement drain in the tick loop and every hook's `runEnergyDelta` are skipped.
+      player.runEnergy = createDefaultRunEnergy();
     }
 
     // Re-read the ring every tick rather than on equip alone: a mid-fight inventory switch changes

@@ -100,7 +100,6 @@ export const WARDENS_CONTROLS: EncounterControls = {
     {
       key: WARDENS_RAID_LEVEL_KEY,
       label: 'Raid level',
-      section: 'Invocations',
       setup: true,
       choices: RAID_LEVELS.map((value) => ({ value, label: value })),
       choiceSlider: { fallback: DEFAULT_RAID_LEVEL },
@@ -123,8 +122,8 @@ export const WARDENS_CONTROLS: EncounterControls = {
       info: 'You cannot use healing potions.',
       appliesLater: waitsForRestart('dehydration'),
     },
-    { key: WARDENS_ZEBAK_ATTACKS_KEY, label: 'Zebak attacks' },
-    { key: WARDENS_BABA_ATTACKS_KEY, label: 'Ba-Ba attacks' },
+    { key: WARDENS_ZEBAK_ATTACKS_KEY, label: 'Zebak Attacks' },
+    { key: WARDENS_BABA_ATTACKS_KEY, label: 'Ba-Ba Attacks' },
     { key: WARDENS_LIGHTNING_KEY, label: 'Lightning' },
     {
       key: WARDENS_FALLING_FLOOR_KEY,

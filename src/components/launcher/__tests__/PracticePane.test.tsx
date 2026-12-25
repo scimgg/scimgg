@@ -329,12 +329,13 @@ describe('a setup choice that waits for a restart', () => {
       screen.getByRole('radiogroup', { name: 'Starting rows' }),
     );
     view.rerender(
-      <PracticePane
-        {...running}
-        mechanicsConfig={{ ...saved, wardensRaidLevel: '450', wardensInsanity: true, wardensDehydration: true }}
-      />,
+      <PracticePane {...running} mechanicsConfig={{ ...saved, wardensInsanity: true, wardensDehydration: true }} />,
     );
     expect(screen.getByText(NOTE).closest('h3')).toHaveTextContent('Invocations');
+    view.rerender(<PracticePane {...running} mechanicsConfig={{ ...saved, wardensRaidLevel: '450' }} />);
+    expect(screen.getByText(NOTE).closest('.mechanics-choice')).toContainElement(
+      screen.getByRole('slider', { name: 'Raid level' }),
+    );
     view.rerender(<PracticePane {...running} mechanicsConfig={saved} />);
     expect(screen.queryByText(NOTE)).toBeNull();
   });

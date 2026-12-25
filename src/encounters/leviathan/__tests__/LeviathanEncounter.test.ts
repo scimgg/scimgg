@@ -23,7 +23,7 @@ import { createEmptyCombatSupplies } from '../../../types/encounterLoadout';
 import { createEmptyStats } from '../../../types/equipmentStats';
 import { LEVIATHAN_AUDIO_EVENT } from '../../../types/leviathan';
 import { createDefaultTimers } from '../../../types/playerState';
-import { type Coordinate, PrayerType } from '../../../types/simulation';
+import { type Coordinate, type MechanicsConfig, PrayerType } from '../../../types/simulation';
 import { LEVIATHAN_KIND } from '../../catalog';
 import {
   buildArena,
@@ -57,7 +57,14 @@ import {
   LEVIATHAN_WOUND_LATE_TICKS,
   LEVIATHAN_WOUND_RANGED_MINIMUM_PERCENT,
 } from '../constants';
-import { ENRAGE_HP, LEVIATHAN_START_PHASE_KEY } from '../controls';
+import {
+  ENRAGE_HP,
+  LEVIATHAN_CONTROLS,
+  LEVIATHAN_SPECIALS_KEY,
+  LEVIATHAN_START_PHASE_KEY,
+  LEVIATHAN_TORNADO_KEY,
+  resolveLeviathanSpecials,
+} from '../controls';
 import { ENRAGE_STEP, LeviathanEncounter, launchTile, scatterRocks, TELEGRAPH_SIDES } from '../LeviathanEncounter';
 import {
   beamTiles,
@@ -138,10 +145,15 @@ afterEach(() => {
   setArenaConfig(arena, allowUnbounded);
 });
 
-function createRun(startPhase = 'opening', seed = 7, startPos: Coordinate = START_TILE) {
+function createRun(
+  startPhase = 'opening',
+  seed = 7,
+  startPos: Coordinate = START_TILE,
+  mechanics: Partial<MechanicsConfig> = {},
+) {
   return new SimulationEngine({
     encounter: new LeviathanEncounter(seed),
-    mechanics: { [LEVIATHAN_START_PHASE_KEY]: startPhase, infiniteHealth: true },
+    mechanics: { [LEVIATHAN_START_PHASE_KEY]: startPhase, infiniteHealth: true, ...mechanics },
     startPos,
     combatSeed: 42,
   });
@@ -225,7 +237,12 @@ function orbTicks(played: Map<string, number[]>): number[] {
 }
 
 /** A run whose live Leviathan is captured, with player attacks started on it from a given tile. */
-function stunnableRun(seed = 7, objTypeLoader?: SimulationEngineOptions['objTypeLoader'], startPhase = 'opening') {
+function stunnableRun(
+  seed = 7,
+  objTypeLoader?: SimulationEngineOptions['objTypeLoader'],
+  startPhase = 'opening',
+  mechanics: Partial<MechanicsConfig> = {},
+) {
   const encounter = new LeviathanEncounter(seed);
   let boss: NpcActor | undefined;
   const processNpcTick = encounter.processNpcTick.bind(encounter);
@@ -235,7 +252,7 @@ function stunnableRun(seed = 7, objTypeLoader?: SimulationEngineOptions['objType
   };
   const engine = new SimulationEngine({
     encounter,
-    mechanics: { [LEVIATHAN_START_PHASE_KEY]: startPhase, infiniteHealth: true },
+    mechanics: { [LEVIATHAN_START_PHASE_KEY]: startPhase, infiniteHealth: true, ...mechanics },
     startPos: START_TILE,
     combatSeed: 42,
     ...(objTypeLoader === undefined ? {} : { objTypeLoader }),
@@ -4021,5 +4038,347 @@ describe('Awakened Leviathan presentation', () => {
     const left = blockers.map((tile) => tile.join(',')).filter((tile) => !before.has(tile));
     expect(left.length).toBeGreaterThan(0);
     expect(spitBlockers.map((tile) => tile.join(',')).sort()).toEqual(left.sort());
+  });
+});
+
+describe('Awakened Leviathan practice options', () => {
+  const SPAWN = tornadoSpawnTile(7);
+  const REACH = Math.max(Math.abs(SPAWN[0] - START_TILE[0]), Math.abs(SPAWN[1] - START_TILE[1]));
+  const OFF = { [LEVIATHAN_TORNADO_KEY]: false };
+  const tornado = (engine: SimulationEngine) => engine.getState().npcs.find(({ id }) => id === TORNADO_ID);
+  const pathfinder = (engine: SimulationEngine) => engine.getState().npcs.find(({ id }) => id === PATHFINDER_ID);
+  const bossHp = (engine: SimulationEngine) => engine.getState().npcs.find(({ id }) => id === LEVIATHAN_ID)?.hp;
+  /** Sets the Tornado switch between ticks, as the settings do, keeping the rest of the run's mechanics. */
+  const setTornado = (engine: SimulationEngine, on: boolean) =>
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [LEVIATHAN_TORNADO_KEY]: on });
+  /** Advances to `endTick`, failing on any tick that shows a tornado. */
+  function runWithout(engine: SimulationEngine, endTick: number, target: Coordinate = START_TILE): void {
+    while (engine.currentTick < endTick) {
+      advance(engine, target);
+      expect(tornado(engine), `tick ${engine.currentTick}`).toBeUndefined();
+    }
+  }
+  /** A run whose tornado, up since tick 3, reaches the player standing on `START_TILE` on the returned tick. */
+  function caughtRun(): { engine: SimulationEngine; contactTick: number } {
+    const engine = createRun();
+    runTo(engine, 2);
+    engine.setBossHp(TORNADO_SPAWN_HP);
+    runTo(engine, 3);
+    expect(tornado(engine)?.position).toEqual(SPAWN);
+    return { engine, contactTick: 3 + REACH };
+  }
+
+  describe('the Tornado start', () => {
+    it('is offered between Opening and Enrage, as a start and as a chip', () => {
+      const start = LEVIATHAN_CONTROLS.mechanicsToggles.find(({ key }) => key === LEVIATHAN_START_PHASE_KEY);
+      expect(start?.choices?.map(({ label }) => label)).toEqual(['Opening', 'Tornado', 'Enrage']);
+      expect(LEVIATHAN_CONTROLS.bossHpPresets).toEqual([
+        { label: 'Opening', hp: LEVIATHAN_MAX_HP },
+        { label: 'Tornado', hp: TORNADO_SPAWN_HP },
+        { label: 'Enrage', hp: ENRAGE_HP },
+      ]);
+    });
+
+    it('opens at half health on the entrance, with no rubble and the tornado on its own spawn tile', () => {
+      const engine = new SimulationEngine({
+        encounter: new LeviathanEncounter(7),
+        mechanics: { [LEVIATHAN_START_PHASE_KEY]: 'tornado', infiniteHealth: true },
+        combatSeed: 42,
+      });
+      expect(engine.getState().playerPosition).toEqual(ENTRANCE_TILE);
+      expect(bossHp(engine)).toBe(TORNADO_SPAWN_HP);
+      expect(snapshot(engine)).toMatchObject({
+        state: { volleyStep: LEVIATHAN_AWAKENED_OPENING_STEP, enraged: false },
+        visuals: { debris: [], blockers: [] },
+      });
+      advance(engine, ENTRANCE_TILE);
+      expect(tornado(engine)?.position).toEqual(SPAWN);
+      expect(pathfinder(engine)).toBeUndefined();
+    });
+
+    it('fires its first volley and roar on the ticks the opening does', () => {
+      const played = runTo(createRun('tornado'), 21);
+      const opening = runTo(createRun(), 21);
+      expect(orbTicks(played)).toEqual(orbTicks(opening));
+      expect(played.get('roar')).toEqual(opening.get('roar'));
+    });
+
+    it('raises a fresh tornado when its chip is picked, from above and from the enrage', () => {
+      const engine = createRun();
+      runTo(engine, 5);
+      engine.applyBossHpPreset(TORNADO_SPAWN_HP);
+      expect(tornado(engine)?.position).toEqual(SPAWN);
+      engine.applyBossHpPreset(ENRAGE_HP);
+      runTo(engine, 9);
+      expect(pathfinder(engine)).toBeDefined();
+      engine.applyBossHpPreset(TORNADO_SPAWN_HP);
+      expect(tornado(engine)?.position).toEqual(SPAWN);
+      expect(pathfinder(engine)).toBeUndefined();
+      expect(snapshot(engine).state.enraged).toBe(false);
+    });
+  });
+
+  describe('the Tornado switch', () => {
+    it('is a live boss mechanic, on by default', () => {
+      const toggle = LEVIATHAN_CONTROLS.mechanicsToggles.find(({ key }) => key === LEVIATHAN_TORNADO_KEY);
+      expect(toggle?.group ?? 'mechanics').toBe('mechanics');
+      expect(toggle?.appliesLater).toBeUndefined();
+      expect(LEVIATHAN_CONTROLS.defaultMechanicsConfig[LEVIATHAN_TORNADO_KEY]).toBe(true);
+      expect(new LeviathanEncounter(7).runStartMechanicsKeys).not.toContain(LEVIATHAN_TORNADO_KEY);
+    });
+
+    it.each(['opening', 'tornado', 'enrage'])('off, brings none on a start at %s nor on any chip', (phase) => {
+      const engine = createRun(phase, 7, START_TILE, OFF);
+      runWithout(engine, 4);
+      for (const { hp } of LEVIATHAN_CONTROLS.bossHpPresets ?? []) {
+        engine.applyBossHpPreset(hp);
+        expect(tornado(engine), `on the ${hp} chip`).toBeUndefined();
+        runWithout(engine, engine.currentTick + 4);
+      }
+      expect(engine.getState().damageHistory.some(({ source }) => source === TORNADO_DAMAGE_SOURCE)).toBe(false);
+    });
+
+    it.each([
+      TORNADO_SPAWN_HP,
+      ENRAGE_HP,
+    ])('waits for the first tick after a %i chip picked before it, and goes by the switch then', (hp) => {
+      const off = createRun('opening', 7, START_TILE, OFF);
+      off.applyBossHpPreset(hp);
+      expect(tornado(off)).toBeUndefined();
+      runWithout(off, 4);
+      const on = createRun();
+      on.applyBossHpPreset(hp);
+      expect(tornado(on)).toBeUndefined();
+      advance(on);
+      expect(tornado(on)).toMatchObject({ position: hp === ENRAGE_HP ? ENRAGE_TORNADO_TILE : SPAWN, spawnTick: 1 });
+    });
+
+    it('switched off just before a chip, never lets the tornado have a tick', () => {
+      const engine = createRun();
+      runTo(engine, 5);
+      setTornado(engine, false);
+      engine.applyBossHpPreset(ENRAGE_HP);
+      runWithout(engine, 10);
+    });
+
+    it('switched off as it chases, takes it away on the next tick', () => {
+      const { engine, contactTick } = caughtRun();
+      runTo(engine, contactTick - 2);
+      setTornado(engine, false);
+      runWithout(engine, contactTick + TORNADO_PAUSE_TICKS + 5);
+      expect(damageTicks(engine, TORNADO_DAMAGE_SOURCE)).toEqual([]);
+    });
+
+    it('switched off with its hit pending, drops the hit, which switching it back on does not return', () => {
+      const { engine, contactTick } = caughtRun();
+      runTo(engine, contactTick);
+      expect(tornado(engine)?.position).toEqual(START_TILE);
+      setTornado(engine, false);
+      runWithout(engine, contactTick + 1);
+      setTornado(engine, true);
+      advance(engine);
+      // A fresh one, on its spawn tile and moving from the next tick: nothing of the last one's pause is left.
+      expect(tornado(engine)).toMatchObject({ position: SPAWN, spawnTick: contactTick + 2 });
+      advance(engine);
+      expect(tornado(engine)?.position).toEqual(tornadoStep(SPAWN, START_TILE));
+      // Its own contact is the first to hit (the roar's rubble has moved the player off their tile by then).
+      const caught = () => tornado(engine)?.position.join() === engine.getState().playerPosition.join();
+      while (engine.currentTick < contactTick + 40 && !caught()) advance(engine);
+      expect(damageTicks(engine, TORNADO_DAMAGE_SOURCE)).toEqual([]);
+      const caughtTick = engine.currentTick;
+      advance(engine);
+      expect(damageTicks(engine, TORNADO_DAMAGE_SOURCE)).toEqual([caughtTick + 1]);
+    });
+
+    it('switched off during its pause, takes it away, and back on brings a visible one that chases at once', () => {
+      const { engine, contactTick } = caughtRun();
+      runTo(engine, contactTick + 3);
+      expect(tornado(engine)?.hidden).toBe(true);
+      setTornado(engine, false);
+      runWithout(engine, contactTick + 4);
+      setTornado(engine, true);
+      advance(engine);
+      expect(tornado(engine)?.position).toEqual(SPAWN);
+      expect(tornado(engine)?.hidden).toBeFalsy();
+      advance(engine);
+      expect(tornado(engine)?.position).toEqual(tornadoStep(SPAWN, START_TILE));
+    });
+
+    it('back on above half health, waits for half health', () => {
+      const engine = createRun('opening', 7, START_TILE, OFF);
+      runWithout(engine, 3);
+      setTornado(engine, true);
+      runWithout(engine, 5);
+      engine.setBossHp(TORNADO_SPAWN_HP);
+      advance(engine);
+      expect(tornado(engine)?.position).toEqual(SPAWN);
+    });
+
+    it('back on once enraged, raises it on the enraged start’s tile, however the enrage came', () => {
+      const started = createRun('enrage', 7, START_TILE, OFF);
+      const picked = createRun('opening', 7, START_TILE, OFF);
+      runWithout(picked, 2);
+      picked.applyBossHpPreset(ENRAGE_HP);
+      for (const engine of [started, picked]) {
+        runWithout(engine, 6);
+        setTornado(engine, true);
+        advance(engine);
+        expect(tornado(engine)?.position).toEqual(ENRAGE_TORNADO_TILE);
+      }
+    });
+
+    it('leaves the pathfinder, the enrage, the debris and the attacks as they are', () => {
+      const trace = (mechanics: Partial<MechanicsConfig>) => {
+        const engine = createRun('enrage', 7, START_TILE, mechanics);
+        return Array.from({ length: 40 }, () => {
+          advance(engine);
+          return {
+            pathfinder: pathfinder(engine)?.position,
+            encounter: snapshot(engine),
+            visuals: visuals(engine)
+              .filter(
+                ({ graphics }) => !graphics.some(({ spotAnimId }) => spotAnimId === LEVIATHAN_SPOTANIMS.tornadoHit),
+              )
+              .map(({ animations, projectiles, graphics }) => ({ animations, projectiles, graphics })),
+          };
+        });
+      };
+      expect(trace(OFF)).toEqual(trace({}));
+    });
+  });
+
+  describe('the Specials choice', () => {
+    /** The special each of `count` wounds starts, by its chat, the first stunned on `firstStun`. */
+    function wounds(run: ReturnType<typeof stunnableRun>, count: number, firstStun: number): LeviathanSpecial[] {
+      const specials: LeviathanSpecial[] = [];
+      let stunTick = firstStun;
+      for (let i = 0; i < count; i++) {
+        const woundTick = wound(run, stunTick);
+        advance(run.engine);
+        // `wound` resolves the hit before its tick runs, so the chat comes with that tick.
+        const said = run.engine
+          .getLastTickEvents()
+          .filter((event): event is Extract<CoreGameEvent, { type: 'game_message' }> => event.type === 'game_message')
+          .flatMap(({ segments }) => segments.map(({ text }) => text));
+        const special = (['lightning', 'smoke'] as const).find((kind) => said.includes(SPECIAL_MESSAGES[kind]));
+        if (!special) throw new Error(`No special on ${woundTick}`);
+        specials.push(special);
+        // The volleys resume 48 ticks after a wound's Lightning Barrage and 24 after its Smoke Blast.
+        stunTick = woundTick + (special === 'lightning' ? 48 : 24) + 1;
+      }
+      return specials;
+    }
+    const PINS = ['lightning', 'smoke'] as const;
+    const OTHER = { lightning: 'smoke', smoke: 'lightning' } as const;
+    /** Seeds 1 to 8 open with each special between them (the telegraph test above). */
+    const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
+    const saved = (choice: string): Partial<MechanicsConfig> => ({ [LEVIATHAN_SPECIALS_KEY]: choice });
+
+    it.each(PINS)('brings %s on every wound, whatever the seed draws first', (pin) => {
+      for (const seed of SEEDS) {
+        expect(wounds(stunnableRun(seed, undefined, 'opening', saved(pin)), 3, 9), `seed ${seed}`).toEqual([
+          pin,
+          pin,
+          pin,
+        ]);
+      }
+    });
+
+    it.each(PINS)('telegraphs %s at the first roar, and the wound after it brings that', (pin) => {
+      for (const seed of SEEDS) {
+        const run = stunnableRun(seed, undefined, 'opening', saved(pin));
+        expect(runTo(run.engine, 21).get('roar')).toEqual([21]);
+        const [x, y] = START_TILE;
+        const telegraph = snapshot(run.engine)
+          .visuals.debris.filter(
+            ({ permanent, tile }) => permanent && Math.abs(tile[0] - x) + Math.abs(tile[1] - y) > 1,
+          )
+          .map(({ tile }) => tile);
+        expect(telegraph, `seed ${seed}`).toHaveLength(2);
+        for (const [side, tile] of telegraph.entries()) {
+          expect(TELEGRAPH_SIDES[pin][side](tile), `seed ${seed}, ${tile}`).toBe(true);
+        }
+        expect(wounds(run, 2, 30), `seed ${seed}`).toEqual([pin, pin]);
+      }
+    });
+
+    it('reads a missing or unknown value as Alternate', () => {
+      for (const value of [undefined, 'alternate', 'Lightning', '']) {
+        expect(resolveLeviathanSpecials({ [LEVIATHAN_SPECIALS_KEY]: value }), String(value)).toBe('alternate');
+      }
+      const [first, ...rest] = wounds(stunnableRun(7, undefined, 'opening', saved('beam')), 3, 9);
+      expect(rest).toEqual([OTHER[first], first]);
+    });
+
+    it('is read as the run opens: a change during it waits for a restart, and says so', () => {
+      const toggle = LEVIATHAN_CONTROLS.mechanicsToggles.find(({ key }) => key === LEVIATHAN_SPECIALS_KEY);
+      expect(toggle).toMatchObject({ group: 'aid', setup: true });
+      expect(new LeviathanEncounter(7).runStartMechanicsKeys).toContain(LEVIATHAN_SPECIALS_KEY);
+      const note = (config: Partial<MechanicsConfig>, engine?: SimulationEngine) =>
+        toggle?.appliesLater?.({ config, encounterSnapshot: engine?.getState().encounter });
+
+      const run = stunnableRun(7, undefined, 'opening', saved('smoke'));
+      runTo(run.engine, 3);
+      expect(note(saved('smoke'), run.engine)).toBeNull();
+      expect(note({}, run.engine)).toBe('On restart');
+      run.engine.setMechanicsConfig({ ...run.engine.getMechanicsConfig(), ...saved('lightning') });
+      expect(note(saved('lightning'), run.engine)).toBe('On restart');
+      expect(wounds(run, 2, 9)).toEqual(['smoke', 'smoke']);
+      run.engine.reset(START_TILE);
+      expect(note(saved('lightning'), run.engine)).toBeNull();
+      expect(wounds(run, 2, 9)).toEqual(['lightning', 'lightning']);
+
+      // An alternating run, and a value it cannot read; and nothing before a fight.
+      const plain = createRun();
+      expect(note({}, plain)).toBeNull();
+      expect(note(saved('beam'), plain)).toBeNull();
+      expect(note(saved('smoke'), plain)).toBe('On restart');
+      expect(note(saved('smoke'))).toBeNull();
+      // Before the first tick the run takes the choice up at once.
+      plain.setMechanicsConfig(saved('smoke'));
+      expect(note(saved('smoke'), plain)).toBeNull();
+    });
+
+    it('publishes the choice only when it is not Alternate', () => {
+      expect(snapshot(createRun()).state).not.toHaveProperty('forcedSpecial');
+      expect(snapshot(createRun('opening', 7, START_TILE, saved('smoke'))).state.forcedSpecial).toBe('smoke');
+    });
+  });
+
+  it('at its defaults plays a run without the keys, tick for tick', () => {
+    const defaults = { [LEVIATHAN_TORNADO_KEY]: true, [LEVIATHAN_SPECIALS_KEY]: 'alternate' };
+    /** The encounter with none of the new keys in its own defaults either, as an older recording has it. */
+    const trace = (mechanics: Partial<MechanicsConfig> | null) => {
+      const run = stunnableRun(7, undefined, 'opening', mechanics ?? {});
+      if (mechanics === null) {
+        const {
+          [LEVIATHAN_TORNADO_KEY]: _tornado,
+          [LEVIATHAN_SPECIALS_KEY]: _specials,
+          ...older
+        } = LEVIATHAN_CONTROLS.defaultMechanicsConfig;
+        run.encounter.getDefaultMechanicsConfig = () => older as typeof LEVIATHAN_CONTROLS.defaultMechanicsConfig;
+        run.engine.setMechanicsConfig({ infiniteHealth: true });
+        expect(run.engine.getMechanicsConfig()).not.toHaveProperty(LEVIATHAN_TORNADO_KEY);
+      }
+      const ticks: unknown[] = [];
+      const record = (endTick: number) => {
+        while (run.engine.currentTick < endTick) {
+          advance(run.engine);
+          const { mechanicsConfig: _config, ...state } = run.engine.getState();
+          ticks.push(structuredClone({ state, events: run.engine.getLastTickEvents() }));
+        }
+      };
+      record(25);
+      wound(run, 30);
+      record(90);
+      run.engine.setBossHp(TORNADO_SPAWN_HP);
+      record(120);
+      run.engine.applyBossHpPreset(LEVIATHAN_MAX_HP);
+      record(125);
+      run.engine.applyBossHpPreset(ENRAGE_HP);
+      record(150);
+      return ticks;
+    };
+    expect(trace(defaults)).toEqual(trace(null));
   });
 });

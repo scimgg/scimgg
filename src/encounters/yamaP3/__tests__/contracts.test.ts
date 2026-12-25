@@ -406,7 +406,7 @@ describe('Forfeit Breath Contract', () => {
 
       expect(engine.getState().failedCondition).toBeNull();
       expect(engine.getState().isAlive).toBe(true);
-      expect(engine.getState().runEnergy.energy).toBeGreaterThan(0);
+      expect(engine.getState().runEnergy.energy).toBe(10000);
     });
 
     it('drains run energy when infiniteStamina is disabled', () => {

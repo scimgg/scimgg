@@ -99,6 +99,9 @@ import {
   VERZIK_THRONE_DEPARTURE,
 } from './phaseTwoOpening';
 export const VERZIK_START_KEY = 'verzikStart';
+/** Mechanics keys, live during a run: whether she casts purple in Phase 2, and takes her Phase 3 specials. */
+export const VERZIK_PURPLE_NYLOCAS_KEY = 'verzikPurpleNylocas';
+export const VERZIK_P3_SPECIALS_KEY = 'verzikP3Specials';
 const YELLOW_IMMUNE_MESSAGE = 'Verzik Vitur is currently immune!';
 const ARANEA_MESSAGE = 'Your Aranea boots let you avoid the spider-based attack.';
 const YELLOW_PROTECTED_MESSAGE = 'The power resonating here protects you from the blast.';
@@ -146,11 +149,15 @@ export function readVerzikStart(value: unknown): Start {
 }
 
 export const VERZIK_CONTROLS: EncounterControls = {
-  defaultMechanicsConfig: { [VERZIK_START_KEY]: DEFAULT_START },
+  defaultMechanicsConfig: {
+    [VERZIK_START_KEY]: DEFAULT_START,
+    [VERZIK_PURPLE_NYLOCAS_KEY]: true,
+    [VERZIK_P3_SPECIALS_KEY]: true,
+  },
   mechanicsToggles: [
     {
       key: VERZIK_START_KEY,
-      label: 'Start',
+      label: 'Start at',
       info: 'P2 opens with the pillar collapse and continues into P3. Webs opens P3 as she walks in to spin the webs.',
       choices: [
         { value: 'phase-two-entry', label: 'P2' },
@@ -159,6 +166,16 @@ export const VERZIK_CONTROLS: EncounterControls = {
         { value: 'enrage', label: 'Enrage' },
       ],
       setup: true,
+    },
+    {
+      key: VERZIK_PURPLE_NYLOCAS_KEY,
+      label: 'Purple Nylocas',
+      info: 'Turn off to stop her casting it, and the small Nylocas that comes with it.',
+    },
+    {
+      key: VERZIK_P3_SPECIALS_KEY,
+      label: 'P3 Specials',
+      info: 'Turn off and she makes basic attacks instead. The enrage tornado stays, and Webs starts still open with webs.',
     },
   ],
   debugActions: [],
@@ -601,17 +618,23 @@ export class VerzikEncounter implements Encounter {
     if (stepX !== 0 || stepY !== 0) boss.facing = exactBearing(stepX, stepY);
   }
 
-  moveNpc(npc: NpcActor, ctx: EncounterContext): NpcMovementRequest[] {
+  /**
+   * The special this turn takes in Phase 3's rotation, or null for a basic. With P3 Specials off, a web
+   * walk already begun still goes on to its spin: only the spin ends the walk's attack block and gives
+   * her back her target. `moveNpc` and `processNpcTick` both ask, so her step matches the turn she takes.
+   */
+  private dueSpecial(mechanics: Readonly<Partial<MechanicsConfig>>): (typeof SPECIALS)[number] | null {
+    if (this.basics !== 4) return null;
+    return mechanics[VERZIK_P3_SPECIALS_KEY] !== false || this.webWalk !== null ? SPECIALS[this.nextSpecial] : null;
+  }
+
+  moveNpc(npc: NpcActor, ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): NpcMovementRequest[] {
     if (npc.id === VERZIK_THRONE_DEPARTURE.id) return moveThroneDeparture(npc, ctx.tick);
     if (npc.id === VERZIK_PHASE_THREE_ID) {
       this.updateEnrage(npc, ctx);
       if (ctx.tick < (npc.spawnTick ?? 0) + phaseThreeOpeningDelay(this.phaseThreeOpening)) return [];
-      if (
-        this.webWalk === null &&
-        ctx.tick >= npc.combat.nextActionTick &&
-        this.basics === 4 &&
-        SPECIALS[this.nextSpecial] === 'webs'
-      ) {
+      const special = ctx.tick >= npc.combat.nextActionTick ? this.dueSpecial(mechanics) : null;
+      if (this.webWalk === null && special === 'webs') {
         const dx = VERZIK_WEB_ANCHOR[0] - npc.position[0];
         const dy = VERZIK_WEB_ANCHOR[1] - npc.position[1];
         // In A:t377–380 and C:t393–395, the spin faces the dominant axis
@@ -624,9 +647,7 @@ export class VerzikEncounter implements Encounter {
         npc.combat.targetId = null;
       }
       // All 12 recorded charges hold Verzik on the windup tick.
-      if (ctx.tick >= npc.combat.nextActionTick && this.basics === 4 && SPECIALS[this.nextSpecial] === 'yellows') {
-        return [];
-      }
+      if (special === 'yellows') return [];
       if (this.webWalk !== null) return stepToTile(npc, VERZIK_WEB_ANCHOR, findNpcTileRoute);
       if (this.webStart !== null) {
         if (ctx.tick < this.webStart + WEB_SPIN) return [];
@@ -656,10 +677,13 @@ export class VerzikEncounter implements Encounter {
     return [];
   }
 
-  processNpcTick(npc: NpcActor, ctx: EncounterContext): EncounterTickResult {
+  processNpcTick(npc: NpcActor, ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): EncounterTickResult {
     if (npc.id === VERZIK_ACTOR_ID) {
       if (this.phaseTwoEndedAt !== null) return NO_DAMAGE;
-      this.phaseTwo.processNpcTick(npc, ctx, () => this.summonNylo(ctx));
+      this.phaseTwo.processNpcTick(npc, ctx, {
+        castsPurple: mechanics[VERZIK_PURPLE_NYLOCAS_KEY] !== false,
+        summonCombatNylo: () => this.summonNylo(ctx),
+      });
       this.phaseTwo.resolveAthanatosTransfer(npc, ctx);
       return NO_DAMAGE;
     }
@@ -675,7 +699,7 @@ export class VerzikEncounter implements Encounter {
     if (ctx.tick < npc.combat.nextActionTick) return NO_DAMAGE;
 
     if (this.basics === 4) {
-      const special = SPECIALS[this.nextSpecial];
+      const special = this.dueSpecial(mechanics);
       if (special === 'webs') {
         const atCenter = chebyshevDistance(npc.position, VERZIK_WEB_ANCHOR) === 0;
         if (!atCenter || this.webWalk?.tick === ctx.tick || ctx.npcMovements?.get(npc.id)?.moved) {
@@ -707,6 +731,10 @@ export class VerzikEncounter implements Encounter {
           return NO_DAMAGE;
         case 'green':
           return this.greenBall(npc, ctx);
+        case null:
+          // P3 Specials off: a basic in the special's slot. The rotation still advances, so switching
+          // back on takes up the next special after four basics.
+          return this.basicAttack(npc, ctx);
       }
     }
 

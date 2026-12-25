@@ -2938,8 +2938,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
             const activeVariant = variants?.find((v) => v.encounterKind === selectedLobbyEncounter.encounterKind);
             const presetsKey = resolveEncounterPresetsKey(selectedLobbyEncounter.encounterKind, variants);
             // The setup reads, writes and resets against the SELECTED variant, not the parent
-            // descriptor's kind: a variant declares its own toggles and defaults (Forfeit
-            // Breath's Infinite Stamina), and resolving them from the parent showed the plain
+            // descriptor's kind: a variant can declare its own toggles and defaults (no contract
+            // offers Practice As), and resolving them from the parent showed the plain
             // Yama fight's set and stored one contract's overrides on every Yama kind. The card
             // always shows the saved setup, and every edit saves at once.
             const setupKind = selectedLobbyEncounter.encounterKind;

@@ -86,7 +86,13 @@ import {
 } from '../../npcs/vardorvis/vardorvis';
 import { CLIENT_CYCLES_PER_TICK } from '../../render/core/animation';
 import { type Coordinate, type MechanicsConfig, PrayerType } from '../../types/simulation';
-import { VARDORVIS_SEED_KEY, VARDORVIS_START_PHASE_KEY } from '../../types/vardorvis';
+import {
+  VARDORVIS_AXES_KEY,
+  VARDORVIS_HEADS_KEY,
+  VARDORVIS_SEED_KEY,
+  VARDORVIS_START_PHASE_KEY,
+  VARDORVIS_STRANGLE_KEY,
+} from '../../types/vardorvis';
 import { VARDORVIS_KIND } from '../catalog';
 import { BESIDE_BOSS_TILE, BOSS_SPAWN_TILE, buildArena, HEAD_AREA, RUN_START_TILE } from './arena';
 import { emitVardorvisAudio } from './audioCues';
@@ -319,6 +325,8 @@ export class VardorvisEncounter implements Encounter {
   private spikeHealsDue: number[] = [];
   /** The last tick a player hit on him resolved: only the first splat of a tick decides his hit sound. */
   private lastBossHitTick: number | null = null;
+  /** The practice switches as this tick started (`readMechanics`). */
+  private switchedOn = { axes: true, heads: true, strangle: true };
 
   constructor(private encounterSeed = newEncounterSeed()) {
     this.random = mulberry32(encounterSeed);
@@ -575,7 +583,7 @@ export class VardorvisEncounter implements Encounter {
    * Whether his swing now carries a head volley (docs/encounters/vardorvis-policy.md#head-spacing): never while a Strangle holds the player (he hits through it without his swing, OQ 30, and no recording shows a head during one), nor at 1,134 health or more. His first swing below 1,134 carries the first volley; in his enrage a swing carries a pair on a draw (`enragedSwingCarriesPair`); otherwise a volley a wave carries rides his first swing far enough from the last (`headGapTicks`).
    */
   private swingCarriesVolley(hp: number, enraged: boolean, tick: number): boolean {
-    if (this.strangle !== null || hp >= HEAD_START_HP) return false;
+    if (!this.switchedOn.heads || this.strangle !== null || hp >= HEAD_START_HP) return false;
     if (this.lastVolleyTick === null) return true;
     if (enraged) return enragedSwingCarriesPair(this.headRandom);
     if (!this.volleyDue || tick - this.lastVolleyTick < headGapTicks(hp)) return false;
@@ -771,7 +779,8 @@ export class VardorvisEncounter implements Encounter {
   }
 
   /** Swinging Axes, at the start of the tick against the player's tile from the end of the last one (docs/encounters/vardorvis-policy.md#swinging-axes). Each axe is checked on the tile it was put on last tick, its true tile as the player saw it while stepping; its own NPC turn then moves it a step on. A hit lands in `processPostTick`. */
-  resolveHazards(ctx: EncounterContext): EnvironmentalDamage[] {
+  resolveHazards(ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): EnvironmentalDamage[] {
+    this.readMechanics(mechanics);
     const damages: EnvironmentalDamage[] = [];
     // Kill + 5 in the kill recording: the Tendrils go before anyone moves that tick.
     if (ctx.tick === this.wallFallTick) {
@@ -797,6 +806,16 @@ export class VardorvisEncounter implements Encounter {
     // After the axes, which take the overhead the player had before a head drops it (policy).
     this.landHeads(ctx, damages);
     return damages;
+  }
+
+  /** The practice switches (docs/encounters/vardorvis-policy.md#practice-switches) stop new axes, volleys and Strangles only: whatever is under way finishes, a Strangle a wave has already given way to included. A volley still waiting for his swing has not started, so it goes. */
+  private readMechanics(mechanics: Partial<MechanicsConfig>): void {
+    this.switchedOn = {
+      axes: mechanics[VARDORVIS_AXES_KEY] !== false,
+      heads: mechanics[VARDORVIS_HEADS_KEY] !== false,
+      strangle: mechanics[VARDORVIS_STRANGLE_KEY] !== false,
+    };
+    if (!this.switchedOn.heads) this.volleyDue = false;
   }
 
   processPostTick(ctx: EncounterContext): EnvironmentalDamage[] {
@@ -869,7 +888,9 @@ export class VardorvisEncounter implements Encounter {
     const dashUnderWay = this.dartsLeft > 0 || this.spikes.some((crack) => crack.landTick > ctx.tick);
     const afterStrangle = this.lastWaveWasStrangle;
     const strangle =
-      !dashUnderWay && waveGivesWayToStrangle(boss.vitals.hp, this.lastWaveWasStrangle, this.strangleRandom);
+      this.switchedOn.strangle &&
+      !dashUnderWay &&
+      waveGivesWayToStrangle(boss.vitals.hp, this.lastWaveWasStrangle, this.strangleRandom);
     this.lastWaveWasStrangle = strangle;
     if (strangle) {
       // His next swing is the entangle (`pickSpecial`); the volley moves to the next wave.
@@ -877,6 +898,8 @@ export class VardorvisEncounter implements Encounter {
       return;
     }
     this.scheduleHeads(boss.vitals.hp, afterStrangle);
+    // Only the axes are left out: the heads and the Strangle are timed from the wave.
+    if (!this.switchedOn.axes) return;
     const damageTaken = boss.vitals.maxHp - boss.vitals.hp + this.healed;
     const count = axeCountFor(boss.vitals.hp, damageTaken, this.axeRandom);
     this.waves.push({
@@ -972,7 +995,7 @@ export class VardorvisEncounter implements Encounter {
 
   /** Whether this wave carries a head volley (docs/encounters/vardorvis-policy.md#head-spacing): only after his first volley, and not in his enrage, whose pairs ride his swings. */
   private scheduleHeads(hp: number, afterStrangle: boolean): void {
-    if (hp >= HEAD_START_HP || this.lastVolleyTick === null || this.enraged) return;
+    if (!this.switchedOn.heads || hp >= HEAD_START_HP || this.lastVolleyTick === null || this.enraged) return;
     this.volleyDue = waveCarriesVolley(hp, afterStrangle, this.headRandom);
   }
 

@@ -42,8 +42,8 @@ export function tornadoSpawnTile(seed: number): Coordinate {
   return TORNADO_SPAWN_TILES[Math.floor(mulberry32(seed ^ SPAWN_TILE_SALT)() * TORNADO_SPAWN_TILES.length)];
 }
 /**
- * Where the tornado stands when a run starts at the enrage, or an "Enrage" pick mid-fight finds none up. Policy (open
- * question 12), from the recorded enrages: at the enrage roar it stood 3 to 7 tiles from the player in all seven
+ * Where the tornado stands when a run starts at the enrage, when an "Enrage" pick mid-fight finds none up, or when the
+ * Tornado switch is turned back on once enraged. Policy (open question 12), from the recorded enrages: at the enrage roar it stood 3 to 7 tiles from the player in all seven
  * Awakened ones, and with the pathfinder spawning on the north-west corner, where an enraged start opens, it stood on
  * (29, 36) (leviathan-awakened-packet-data-1.txt tick 7133) and (29, 35)
  * (leviathan-awakened-packet-data-(incomplete-death)-2.txt tick 2856). On or beside the player's tile, it takes the
@@ -107,7 +107,7 @@ export class LeviathanTornado {
   /** The last tick it took a turn (stepped or held its tile unpaused), when a contact can happen. */
   private activeTick = Number.NEGATIVE_INFINITY;
 
-  /** A new run or phase: none is up, and the next one may spawn. The caller removes any actor first. */
+  /** A new run or phase, or switched off: none is up, and the next one may spawn. The caller removes any actor first. */
   clear(): void {
     this.spawned = false;
     this.stillUntilTick = Number.NEGATIVE_INFINITY;

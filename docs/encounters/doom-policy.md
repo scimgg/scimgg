@@ -359,7 +359,7 @@ his being struck, and nothing else: it makes no punish of another hit's kill. [O
 
 ### 37. His attacks switched off mid-fight
 
-The Doom attacks setting is this simulator's. Switched off with him up, it ends whatever he has under way on the
+The Doom Attacks setting is this simulator's. Switched off with him up, it ends whatever he has under way on the
 next tick: a charge, his beam and his orbs in the air, the shield, a burrow, the volley with its volatile earth and
 earthen shield, falling rocks and debris. He stands where he is in his own form with his own health, not the
 shield's, and does nothing. A thrown rock still splits, harmlessly, as after his death (policy 19), and a broken
@@ -389,5 +389,5 @@ it:
 
 He stays where he stands. The player's health and tile, the standing rocks except any under him, the acid, the
 larvae out, the Demonic Charge and what the player has done to him (drained Defence, poison, a burn) are left alone.
-Health set by hand after a chip and before the next tick is what the phase starts on. With Doom attacks off a chip
+Health set by hand after a chip and before the next tick is what the phase starts on. With Doom Attacks off a chip
 sets his health and starts nothing, since he stands idle. Before he appears and once he is dead it does nothing.

@@ -49,7 +49,7 @@ const fixture = (variants: EncounterVariant[]): BossCard => ({
 describe('lobbyStarts', () => {
   it.each([
     ['duke', 'phase', ['Opening', 'Vents', 'Bile', 'Orbs', 'Enrage'], 'Opening'],
-    ['leviathan', 'phase', ['Opening', 'Enrage'], 'Opening'],
+    ['leviathan', 'phase', ['Opening', 'Tornado', 'Enrage'], 'Opening'],
     ['vardorvis', 'phase', ['Full', 'Heads', 'Pairs', 'Enrage'], 'Full'],
     ['great_olm', 'phase', ['P1', 'P2', 'P3', 'Head'], 'P1'],
     ['verzik', 'phase', ['P2', 'P3', 'Webs', 'Enrage'], 'P2'],

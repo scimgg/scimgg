@@ -108,7 +108,10 @@ export interface EngineRunBootstrap {
 // unarmed before. Version 34 plays back only.
 // Version 36: Tumeken's shadow (27275) multiplies the worn magic bonuses for its built-in spell only, not
 // for a spell cast with it in hand. Version 35 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 36;
+// Version 37: Infinite Run Energy (`infiniteStamina`) keeps run energy full in every fight; before, it only
+// skipped an encounter's own drains, so running still emptied it. With it off, nothing changed. Version 36
+// plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 37;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;

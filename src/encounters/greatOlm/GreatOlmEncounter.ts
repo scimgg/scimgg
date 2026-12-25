@@ -721,7 +721,7 @@ function createPartAnim(seqId: number, seqStartTick = 0): PartAnimState {
   return { seqId, seqStartTick, returnTick: null, returnSeqId: null, deferred: null };
 }
 
-/** A phase id as the `Start Phase` choices and the phase chips write it (`OLM_PHASE_CHOICES`). */
+/** A phase id as the `Start at` choices and the phase chips write it (`OLM_PHASE_CHOICES`). */
 function parseOlmPhase(value: unknown): OlmPhase | null {
   if (value === '1') return 1;
   if (value === '2') return 2;

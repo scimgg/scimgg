@@ -42,7 +42,15 @@ import {
   VERZIK_TORNADO_ID,
 } from '../constants';
 import { VERZIK_RENDER_CONFIG } from '../renderConfig';
-import { SPECIALS, VERZIK_CONTROLS, VERZIK_PHASE_JUMPS, VERZIK_START_KEY, VerzikEncounter } from '../VerzikEncounter';
+import {
+  SPECIALS,
+  VERZIK_CONTROLS,
+  VERZIK_P3_SPECIALS_KEY,
+  VERZIK_PHASE_JUMPS,
+  VERZIK_PURPLE_NYLOCAS_KEY,
+  VERZIK_START_KEY,
+  VerzikEncounter,
+} from '../VerzikEncounter';
 import {
   ATHANATOS_BLOWPIPE_CAPTURE,
   ATHANATOS_DIRECT_HIT,
@@ -3040,6 +3048,7 @@ describe('Verzik Phase 2 combat', () => {
   it('offers playable starts and opens the plain route on P2 with the throne departure', () => {
     expect(VERZIK_CONTROLS.mechanicsToggles).toEqual([
       expect.objectContaining({
+        label: 'Start at',
         choices: [
           { value: 'phase-two-entry', label: 'P2' },
           { value: 'phase-three', label: 'P3' },
@@ -3047,8 +3056,14 @@ describe('Verzik Phase 2 combat', () => {
           { value: 'enrage', label: 'Enrage' },
         ],
       }),
+      expect.objectContaining({ key: VERZIK_PURPLE_NYLOCAS_KEY, label: 'Purple Nylocas' }),
+      expect.objectContaining({ key: VERZIK_P3_SPECIALS_KEY, label: 'P3 Specials' }),
     ]);
-    expect(VERZIK_CONTROLS.defaultMechanicsConfig).toEqual({ [VERZIK_START_KEY]: 'phase-two-entry' });
+    expect(VERZIK_CONTROLS.defaultMechanicsConfig).toEqual({
+      [VERZIK_START_KEY]: 'phase-two-entry',
+      [VERZIK_PURPLE_NYLOCAS_KEY]: true,
+      [VERZIK_P3_SPECIALS_KEY]: true,
+    });
     const query = VERZIK_CONTROLS.routeQuery;
     const mechanics = query?.read(new URLSearchParams(''));
     expect(mechanics).toEqual({ [VERZIK_START_KEY]: 'phase-two-entry' });
@@ -5189,6 +5204,283 @@ describe('Verzik game messages', () => {
       const { said, landed } = run('phase-three', BOSS, 5698, true, 0.05);
       expect(landed).toBeGreaterThan(0);
       expect(said).toBe(0);
+    });
+  });
+});
+
+describe('Verzik practice switches', () => {
+  /** Flips one switch on a live run, as Practice does, keeping its other mechanics. */
+  const flip = (engine: SimulationEngine, key: string, on: boolean) =>
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [key]: on });
+  const projectileIds = (engine: SimulationEngine) =>
+    cue(engine).flatMap(({ projectiles }) => projectiles.map(({ spotAnimId }) => spotAnimId));
+  const nylocasOut = (engine: SimulationEngine) => engine['worldState'].getNpcs().filter(isVerzikNylocas);
+
+  describe('P3 Specials', () => {
+    const [FIRST, BASIC, ENRAGED] = [CAPTURES.opening.first, 7, 5];
+    const GREEN = 1598;
+    const phaseThree = (options: Parameters<typeof setup>[0] = {}) =>
+      setup({ ...options, mechanics: { infiniteHealth: true, ...options.mechanics } });
+    const bossOf = (engine: SimulationEngine) => engine['worldState'].getNpc(BOSS)!;
+
+    /** Her turns through `last`: `basic`, or the special taken, a Nylocas summon included. */
+    const turns = (engine: SimulationEngine, last: number, eachTick?: () => void) => {
+      const taken: [number, string][] = [];
+      while (engine.currentTick < last) {
+        const nylocasBefore = new Set(nylocasOut(engine).map(({ id }) => id));
+        advance(engine, engine.currentTick + 1);
+        eachTick?.();
+        const clip = cue(engine)
+          .flatMap(({ animations }) => animations)
+          .find(({ actorId }) => actorId === BOSS)?.clipId;
+        if (!clip) continue;
+        const summoned = nylocasOut(engine).some(({ id }) => !nylocasBefore.has(id));
+        const special = clip === 'web' || clip === 'yellow' ? clip : projectileIds(engine).includes(GREEN) && 'green';
+        taken.push([engine.currentTick, summoned ? 'nylocas' : special || 'basic']);
+      }
+      return taken;
+    };
+    const basicsFrom = (first: number, count: number, interval: number) =>
+      Array.from({ length: count }, (_, index): [number, string] => [first + index * interval, 'basic']);
+    const expectFree = (engine: SimulationEngine) => {
+      expect(bossOf(engine).combat.targetId).toBe('player');
+      expect(bossOf(engine).attackBlockedUntilTick ?? 0).toBeLessThanOrEqual(engine.currentTick);
+    };
+
+    it.each([
+      { name: 'before enrage', start: 'phase-three', first: FIRST, interval: BASIC },
+      { name: 'during enrage', start: 'enrage', first: ENRAGED, interval: ENRAGED },
+    ])('makes every turn a basic over a full rotation $name', ({ start, first, interval }) => {
+      const engine = phaseThree({ start, mechanics: { [VERZIK_P3_SPECIALS_KEY]: false } });
+      // Four basics and a special's slot, four times over, then on into the next rotation.
+      const last = first + 25 * interval;
+      let tornado = false;
+      const taken = turns(engine, last, () => {
+        expectFree(engine);
+        tornado ||= engine['worldState'].getNpc(VERZIK_TORNADO_ID) !== null;
+      });
+      expect(taken).toEqual(basicsFrom(first, 26, interval));
+      expect(tornado).toBe(start === 'enrage');
+    });
+
+    it('still enrages, with its tornado and its speed', () => {
+      const engine = phaseThree({ mechanics: { [VERZIK_P3_SPECIALS_KEY]: false } });
+      advance(engine, FIRST + 1);
+      engine.setBossHp(525);
+      advance(engine, FIRST + 2);
+      expect(engine['worldState'].getNpc(VERZIK_TORNADO_ID)).not.toBeNull();
+      expect(turns(engine, FIRST + 2 + 12 * ENRAGED)).toEqual(basicsFrom(FIRST + 2 + ENRAGED, 12, ENRAGED));
+    });
+
+    it('keeps chasing on the turns that would open the web walk and the yellow charge', () => {
+      for (const special of ['webs', 'yellows'] as const) {
+        const engine = phaseThree({ tile: [24, 18], mechanics: { [VERZIK_P3_SPECIALS_KEY]: false } });
+        advance(engine, FIRST - 1);
+        const boss = bossOf(engine);
+        boss.position = [32, 18];
+        prepareNextSpecial(engine, special);
+        advance(engine, FIRST);
+        expect(boss.position, special).toEqual([31, 18]);
+        expectFree(engine);
+      }
+    });
+
+    describe.each([
+      { when: 'on the walk', flipAfter: (walk: number, _spin: number) => walk },
+      { when: 'on arrival', flipAfter: (_walk: number, spin: number) => spin - 1 },
+      { when: 'during the spin', flipAfter: (_walk: number, spin: number) => spin + 5 },
+    ])('switched off $when to the webs', ({ flipAfter }) => {
+      it('finishes the spin and its recovery, then makes basics', () => {
+        const probe = phaseThree();
+        const spin = beginWebSpin(probe, [33, 25]);
+        const engine = phaseThree();
+        bossOf(engine).position = [33, 25];
+        prepareNextSpecial(engine, 'webs');
+        const flippedAt = flipAfter(FIRST, spin);
+        advance(engine, flippedAt);
+        flip(engine, VERZIK_P3_SPECIALS_KEY, false);
+        let volleys = 0;
+        const taken = turns(engine, spin + CAPTURES.specials.webHold + 12 * BASIC, () => {
+          volleys += projectileIds(engine).includes(1601) ? 1 : 0;
+          if (engine.currentTick >= spin + 30) expectFree(engine);
+        });
+        expect(taken).toEqual([
+          ...(flippedAt < spin ? [[spin, 'web']] : []),
+          ...basicsFrom(spin + CAPTURES.specials.webHold, 13, BASIC),
+        ]);
+        expect(volleys).toBeGreaterThan(20);
+      });
+    });
+
+    it('lands a yellow charge already under way and recovers from it, then makes basics', () => {
+      const engine = phaseThree();
+      prepareNextSpecial(engine, 'yellows');
+      advance(engine, FIRST + 3);
+      flip(engine, VERZIK_P3_SPECIALS_KEY, false);
+      const taken = turns(engine, FIRST + CAPTURES.specials.yellowHold + 9 * BASIC, () => {
+        if (engine.currentTick >= FIRST + CAPTURES.specials.yellowImpact) expectFree(engine);
+      });
+      expect(taken).toEqual(basicsFrom(FIRST + CAPTURES.specials.yellowHold, 10, BASIC));
+      expect(
+        engine
+          .getDamageHistory()
+          .filter(({ source }) => source === 'Verzik power blast')
+          .map(({ tick }) => tick),
+      ).toEqual([FIRST + CAPTURES.specials.yellowImpact]);
+    });
+
+    it('lands a green ball already in the air', () => {
+      const engine = phaseThree();
+      prepareNextSpecial(engine, 'green');
+      advance(engine, FIRST);
+      expect(projectileIds(engine)).toContain(GREEN);
+      flip(engine, VERZIK_P3_SPECIALS_KEY, false);
+      advance(engine, FIRST + CAPTURES.specials.greenImpact);
+      expect(engine.getDamageHistory()).toContainEqual(
+        expect.objectContaining({ tick: FIRST + CAPTURES.specials.greenImpact, baseDamage: 74 }),
+      );
+    });
+
+    it('leaves a Nylocas already out to run its course', () => {
+      const engine = phaseThree();
+      prepareNextSpecial(engine, 'nylocas');
+      advance(engine, FIRST);
+      expect(nylocasOut(engine)).toHaveLength(1);
+      flip(engine, VERZIK_P3_SPECIALS_KEY, false);
+      let exploded = false;
+      turns(engine, FIRST + 40, () => {
+        exploded ||= nylocasOut(engine).some((nylo) => (nylo.state.explodesAt ?? Infinity) <= engine.currentTick);
+      });
+      expect(exploded).toBe(true);
+      expect(nylocasOut(engine)).toEqual([]);
+    });
+
+    it.each([
+      // Slots 5, 10, 15 and 20 are the specials' own: each one replaced moves the rotation on by one.
+      { replaced: 0, next: 'nylocas' },
+      { replaced: 1, next: 'web' },
+      { replaced: 2, next: 'yellow' },
+      { replaced: 3, next: 'green' },
+      { replaced: 4, next: 'nylocas' },
+    ])('takes up the $next after four basics when switched back on with $replaced replaced', ({ replaced, next }) => {
+      const engine = phaseThree({ mechanics: { [VERZIK_P3_SPECIALS_KEY]: false } });
+      const lastReplaced = FIRST + (5 * replaced - 1) * BASIC;
+      const from = replaced === 0 ? 1 : lastReplaced;
+      const before = turns(engine, from);
+      expect(before.every(([, turn]) => turn === 'basic')).toBe(true);
+      flip(engine, VERZIK_P3_SPECIALS_KEY, true);
+      const due = lastReplaced + 5 * BASIC;
+      // The web walk takes as long as she is far from the anchor.
+      const taken = turns(engine, due + 15);
+      expect(taken.slice(0, 5).map(([, turn]) => turn)).toEqual(['basic', 'basic', 'basic', 'basic', next]);
+      if (next === 'web') expect(taken[4][0]).toBeGreaterThanOrEqual(due);
+      else expect(taken[4][0]).toBe(due);
+    });
+
+    it.each(['start', 'jump'] as const)('opens a Webs %s with its webs, then makes basics', (origin) => {
+      const off = { [VERZIK_P3_SPECIALS_KEY]: false };
+      const engine = phaseThree({
+        start: origin === 'start' ? 'webs' : 'phase-three',
+        tile: [32, 20],
+        mechanics: off,
+      });
+      if (origin === 'jump') {
+        advance(engine, 10);
+        engine.queueEncounterCommand({ encounter: 'verzik', type: 'jump-to-phase', phase: 'webs' });
+      }
+      const spin = origin === 'start' ? 6 : 17;
+      const recovered = spin + CAPTURES.specials.webHold;
+      const taken = turns(engine, recovered + 21 * BASIC, () => {
+        if (engine.currentTick >= spin + 30) expectFree(engine);
+      });
+      expect(taken).toEqual([[spin, 'web'], ...basicsFrom(recovered, 22, BASIC)]);
+    });
+  });
+
+  describe('Purple Nylocas', () => {
+    const PURPLE = 1586;
+    const [URN, LIGHTNING] = [1583, 1585];
+    const FIRST = 3;
+    const phaseTwo = (roll: () => number, on: boolean) =>
+      setup({
+        start: 'phase-two-combat',
+        tile: [35, 26],
+        mechanics: { infiniteHealth: true, [VERZIK_PURPLE_NYLOCAS_KEY]: on },
+        roll,
+      });
+    /** Her projectiles on each tick through `last` that launched any. */
+    const casts = (engine: SimulationEngine, last: number) => {
+      const seen: [number, number[]][] = [];
+      while (engine.currentTick < last) {
+        advance(engine, engine.currentTick + 1);
+        const ids = projectileIds(engine);
+        if (ids.length > 0) seen.push([engine.currentTick, ids]);
+      }
+      return seen;
+    };
+
+    it('never casts one, nor its small Nylocas, through a long Phase 2, and keeps the urns and lightning', () => {
+      // A zero roll takes the purple on every turn that can cast it.
+      const engine = phaseTwo(() => 0, false);
+      const seen = casts(engine, FIRST + 4 * 59);
+      expect(seen).toEqual(
+        Array.from({ length: 60 }, (_, turn) => [FIRST + 4 * turn, [turn % 5 === 4 ? LIGHTNING : URN]]),
+      );
+      expect(engine['worldState'].getNpcs().map(({ id }) => id)).toEqual([VERZIK_ACTOR_ID]);
+    });
+
+    it('still summons the Matomenos and casts blood below the threshold', () => {
+      const engine = phaseTwo(() => 0, false);
+      advance(engine, FIRST);
+      engine.setBossHp(900);
+      const seen = casts(engine, FIRST + 60).flatMap(([, ids]) => ids);
+      expect(engine['worldState'].getNpcs().some(({ npcTypeId }) => npcTypeId === 8385)).toBe(true);
+      expect(seen).toContain(1591);
+      expect(seen).not.toContain(PURPLE);
+    });
+
+    it('comes back through its ordinary draw, not a forced cast', () => {
+      let roll = 0;
+      const engine = phaseTwo(() => roll, false);
+      advance(engine, FIRST + 4 * 30);
+      flip(engine, VERZIK_PURPLE_NYLOCAS_KEY, true);
+      roll = 0.9;
+      expect(casts(engine, FIRST + 4 * 33).flatMap(([, ids]) => ids)).not.toContain(PURPLE);
+      roll = 0.1;
+      expect(casts(engine, FIRST + 4 * 34)).toEqual([[FIRST + 4 * 34, [PURPLE]]]);
+    });
+
+    it('lands one already cast, which heals her, and keeps the cooldown it started', () => {
+      const engine = phaseTwo(() => 0, true);
+      advance(engine, FIRST);
+      expect(projectileIds(engine)).toContain(PURPLE);
+      flip(engine, VERZIK_PURPLE_NYLOCAS_KEY, false);
+      engine.setBossHp(1500);
+      advance(engine, FIRST + 12);
+      const world = engine['worldState'];
+      expect(world.getNpc('verzik-athanatos')?.alive).toBe(true);
+      expect(world.getNpc(VERZIK_ACTOR_ID)!.vitals.hp).toBeGreaterThan(1500);
+      // As after its poison transfer: gone, with the twenty attacks after the cast still to pass.
+      world.removeActor('verzik-athanatos');
+      flip(engine, VERZIK_PURPLE_NYLOCAS_KEY, true);
+      const purples = casts(engine, FIRST + 4 * 25).filter(([, ids]) => ids.includes(PURPLE));
+      expect(purples.map(([tick]) => tick)).toEqual([FIRST + 4 * 21]);
+    });
+
+    it('lets one alive pass on its poison and leave, with none after it', () => {
+      const engine = athanatosReady();
+      flip(engine, VERZIK_PURPLE_NYLOCAS_KEY, false);
+      reportAthanatosAttack(engine);
+      expect(verzikHpAfterTransferSlot(engine)).toBe(2625 - 65);
+      advance(engine, 23);
+      expect(engine['worldState'].getNpc('verzik-athanatos')).toBeNull();
+      expect(castsPurpleThrough(engine, 160)).toBe(false);
+    });
+
+    it('leaves the Phase 3 Nylocas alone', () => {
+      const engine = setup({ mechanics: { infiniteHealth: true, [VERZIK_PURPLE_NYLOCAS_KEY]: false } });
+      advance(engine, CAPTURES.opening.firstNylo);
+      expect(nylocasOut(engine)).toHaveLength(1);
     });
   });
 });

@@ -1,4 +1,5 @@
 import type { Coordinate } from '../../types/simulation';
+import type { LeviathanSpecial } from './specials';
 
 /** A boulder: its shadow shows from `thrownTick` and it lands on `landTick`. */
 export interface LeviathanDebris {
@@ -14,6 +15,8 @@ export interface LeviathanState {
   readonly volleyStep: number;
   readonly stunnedUntilTick: number;
   readonly enraged: boolean;
+  /** The special every wound of this run starts, where its setup chose one. Absent, they alternate. */
+  readonly forcedSpecial?: LeviathanSpecial;
 }
 
 export interface LeviathanVisuals {

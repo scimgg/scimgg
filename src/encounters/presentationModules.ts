@@ -513,10 +513,10 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       title: 'The Leviathan',
       section: 'Awakened',
       tagline: 'The Leviathan · Awakened',
-      librarySummary: 'Opening or enrage',
+      librarySummary: 'Opening, tornado or enrage',
       setupContext: 'Awakened',
       entryName: 'Awakened',
-      blurb: 'Start at full health or jump straight to enrage.',
+      blurb: 'Start at full health or jump straight to the tornado or enrage.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/The_Leviathan/Strategies#Awakened_mode',
       // Framing not yet tuned: the model rises about nine tiles out of the pool.
       portrait: {

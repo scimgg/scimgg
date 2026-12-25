@@ -258,6 +258,7 @@ describe('encounter registration invariants', () => {
       'infiniteHealth',
       'infinitePrayer',
       'infiniteSpecialAttack',
+      'infiniteStamina',
     ]);
     expect(controls?.mechanicsToggles.filter((toggle) => toggle.setup).map((toggle) => toggle.key)).toEqual([
       'doomStartingAcid',
@@ -1254,6 +1255,7 @@ describe('infinite cheat aids', () => {
     label: 'Infinite Special Attack',
     group: 'aid',
   };
+  const INFINITE_RUN_ENERGY_TOGGLE = { key: 'infiniteStamina', label: 'Infinite Run Energy', group: 'aid' };
 
   it('gives every registered kind exactly one of each infinite cheat in the HUD list', () => {
     for (const kind of encounterRegistry.getRegisteredKinds()) {
@@ -1266,6 +1268,11 @@ describe('infinite cheat aids', () => {
         toggles.filter((toggle) => toggle.key === 'infiniteSpecialAttack'),
         `'${kind}' HUD toggle list`,
       ).toEqual([INFINITE_SPECIAL_ATTACK_TOGGLE]);
+      // Forfeit Breath included, whose rule is run energy: it has no second toggle of its own.
+      expect(
+        toggles.filter((toggle) => toggle.key === 'infiniteStamina'),
+        `'${kind}' HUD toggle list`,
+      ).toEqual([INFINITE_RUN_ENERGY_TOGGLE]);
     }
   });
 
@@ -1294,6 +1301,7 @@ describe('infinite cheat aids', () => {
       expect(setupKeys, `'${kind}' setup rail`).not.toContain('infiniteHealth');
       expect(setupKeys, `'${kind}' setup rail`).not.toContain('infiniteSpecialAttack');
       expect(setupKeys, `'${kind}' setup rail`).not.toContain('infinitePrayer');
+      expect(setupKeys, `'${kind}' setup rail`).not.toContain('infiniteStamina');
     }
   });
 
@@ -1304,6 +1312,7 @@ describe('infinite cheat aids', () => {
       expect(merged.infiniteHealth, `'${kind}' starts invulnerable`).toBe(false);
       expect(merged.infiniteSpecialAttack, `'${kind}' starts with infinite special attack`).toBe(false);
       expect(merged.infinitePrayer, `'${kind}' starts with infinite prayer`).toBe(false);
+      expect(merged.infiniteStamina, `'${kind}' starts with infinite run energy`).toBe(false);
     }
   });
 

@@ -1405,7 +1405,7 @@ describe('EncounterPanel Verzik start', () => {
         })}
       />,
     );
-    const choices = screen.getByRole('radiogroup', { name: 'Start' });
+    const choices = screen.getByRole('radiogroup', { name: 'Start at' });
     expect(within(choices).getByRole('radio', { checked: true })).toHaveTextContent(label);
     // The footer's line beside Start says the start in the rail's words, as Inferno's says its wave.
     expect(document.querySelector('.configurer-start-summary strong')?.textContent).toBe(label);

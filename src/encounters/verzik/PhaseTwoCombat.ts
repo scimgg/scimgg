@@ -375,7 +375,11 @@ export class PhaseTwoCombat {
     return step ? [{ npcId: red.id, path: [step] }] : [];
   }
 
-  processNpcTick(boss: NpcActor, ctx: EncounterContext, summonCombatNylo: () => void): void {
+  processNpcTick(
+    boss: NpcActor,
+    ctx: EncounterContext,
+    { castsPurple, summonCombatNylo }: { castsPurple: boolean; summonCombatNylo: () => void },
+  ): void {
     if (ctx.tick < boss.combat.nextActionTick) return;
     const player = ctx.world.getPlayer();
     const roll = ctx.rollCombat;
@@ -451,6 +455,7 @@ export class PhaseTwoCombat {
     }
 
     if (
+      castsPurple &&
       this.nextRed === null &&
       this.attacksUntilPurple === 0 &&
       // A corpse left by a direct kill does not hold the next cast back (onAddDefeated).

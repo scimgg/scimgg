@@ -223,7 +223,7 @@ describe('Lobby exploration', () => {
     const caption = (name: string) =>
       button(name).querySelector('.lobby-explore__summary')?.textContent?.replace(/\s+/g, ' ');
     expect(caption('Duke Sucellus')).toBe('Opening · Vents · Bile · Orbs · Enrage');
-    expect(caption('The Leviathan')).toBe('Opening · Enrage');
+    expect(caption('The Leviathan')).toBe('Opening · Tornado · Enrage');
     expect(caption('Vardorvis')).toBe('Full · Heads · Pairs · Enrage');
     click('Raids');
     expect(caption('Great Olm')).toBe('P1 · P2 · P3 · Head');

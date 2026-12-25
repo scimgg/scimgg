@@ -888,7 +888,7 @@ describe('General Graardor: victory after the clean-up (policy 11)', () => {
     });
   });
 
-  it.each([true, false])('keeps the sergeants attacking after Graardor dies (Graardor attacks %s)', (bossAttacks) => {
+  it.each([true, false])('keeps the sergeants attacking after Graardor dies (Graardor Attacks %s)', (bossAttacks) => {
     const run = intoTheFight({ [BANDOS_BOSS_ATTACKS_KEY]: bossAttacks });
     queueKill(run.engine, GRAARDOR_ACTOR_ID);
     run.step();
