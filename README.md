@@ -13,13 +13,13 @@ Scim.GG runs locally in your browser. No account or backend is required.
 |---|---|
 | Yama | Phase 3, with or without any of the five supported contracts |
 | The Inferno | Start from any of the 69 waves, including TzKal-Zuk |
-| Fortis Colosseum (Beta) | Start from any of the 12 waves, choose modifiers, and fight Sol Heredit |
-| Duke Sucellus (Beta) | Awakened mode, from the opening or a later phase |
+| Fortis Colosseum | Start from any of the 12 waves, choose modifiers, and fight Sol Heredit |
+| Duke Sucellus | Awakened mode, from the opening or a later phase |
 | The Leviathan (Beta) | Awakened mode, from the opening or a later phase |
-| Vardorvis (Beta) | Awakened mode, from the opening or a later phase |
+| Vardorvis | Awakened mode, from the opening or a later phase |
 | Zulrah (Beta) | All four rotations |
 | Great Olm (Beta) | All phases of the solo fight |
-| General Graardor (Beta) | Solo Graardor and his three sergeants |
+| General Graardor | Solo Graardor and his three sergeants |
 | Verzik Vitur (Beta) | Solo Normal Mode, from Phase 2, Phase 3, webs or enrage |
 | Tumeken's Warden (Beta) | Solo enrage with 1–9 rows left, at raid levels 0–600 |
 | Doom of Mokhaiotl (Beta) | Delve 8 |

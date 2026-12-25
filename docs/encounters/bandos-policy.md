@@ -3,7 +3,6 @@
 What the simulator does where the sources in [`bandos-facts-spec.md`](./bandos-facts-spec.md) stop.
 Each policy is a decision of this simulator, not a claim about the game, and names the open
 question in [`bandos-open-questions.md`](./bandos-open-questions.md) whose answer would replace it.
-The encounter is listed as Beta while any of them stands.
 
 The fight uses the shared rules for everything it can: player pathing, NPC pursuit and collision,
 the red-X hold, retaliation and flinching, the NPC attack pipeline and projectile queue. Nothing

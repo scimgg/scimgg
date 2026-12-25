@@ -86,7 +86,6 @@ const BASE_KINDS = [
   'doom',
 ] as const;
 const BETA_ENCOUNTERS = [
-  { kind: 'sol_heredit', displayName: 'Fortis Colosseum', actorId: 'lobby-npc-2' },
   { kind: 'great_olm', displayName: 'Great Olm', actorId: 'lobby-npc-8' },
   { kind: 'verzik', displayName: 'Verzik Vitur', actorId: 'lobby-npc-9' },
   { kind: 'wardens', displayName: "Tumeken's Warden", actorId: 'lobby-npc-10' },
@@ -134,23 +133,12 @@ describe('encounter registration invariants', () => {
   });
 
   it('marks exactly the contributed and unfinished encounters with the Beta badge', () => {
-    // The Inferno and Yama (with every contract) are out of Beta; dropping or adding a badge is a
+    // Every other encounter, and every Yama contract, is out of Beta; dropping or adding a badge is a
     // product decision, so the whole set is pinned.
     const beta = ENCOUNTER_CORE_MODULES.flatMap((module) =>
       module.descriptor.isWorkInProgress ? [module.kind] : [],
     ).sort();
-    expect(beta).toEqual([
-      'bandos',
-      'doom',
-      'duke',
-      'great_olm',
-      'leviathan',
-      'sol_heredit',
-      'vardorvis',
-      'verzik',
-      'wardens',
-      'zulrah',
-    ]);
+    expect(beta).toEqual(['doom', 'great_olm', 'leviathan', 'verzik', 'wardens', 'zulrah']);
     for (const variant of encounterRegistry.getDescriptor(YAMA_BASE_KIND)?.variants ?? []) {
       expect(variant.isWorkInProgress, variant.encounterKind).toBeUndefined();
     }
@@ -186,7 +174,7 @@ describe('encounter registration invariants', () => {
     }
   });
 
-  it('registers General Graardor as a listed beta encounter routed at /bandos, on plane 2 of its square', () => {
+  it('registers General Graardor as a released encounter routed at /bandos, on plane 2 of its square', () => {
     expect(ENCOUNTER_CATALOG.find((entry) => entry.kind === 'bandos')).toEqual({
       kind: 'bandos',
       variantKinds: [],
@@ -202,10 +190,10 @@ describe('encounter registration invariants', () => {
       mapLevel: 2,
       playerStart: [54, 42],
       loadsMapLocs: true,
-      isWorkInProgress: true,
       collision: { mode: 'auto', seed: [54, 46] },
       victory: { narrative: 'GENERAL GRAARDOR DEFEATED' },
     });
+    expect(encounterRegistry.getDescriptor('bandos')?.isWorkInProgress).toBeUndefined();
     // The renderer stands actors and flies projectiles on the same level as the collision bake.
     expect(getEncounterRenderConfig('bandos')?.arenaLevel).toBe(2);
     // "Built by Mango" under the title: the same display name and profile as the Great Olm credit.

@@ -314,7 +314,6 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
           ? COLOSSEUM_DEFAULT_PRESETS.sol
           : COLOSSEUM_DEFAULT_PRESETS.waves,
       loadsMapLocs: true,
-      isWorkInProgress: true,
       // The open waves arena; Sol's shield warriors close it from his control tick
       // (`SolHereditEncounter.refineArenaConfig`), at once for a direct wave-12 start.
       collision: { mode: 'auto', seed: [...SOL_PLAYER_START] },
@@ -379,7 +378,6 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
       mapSquare: DUKE_MAP_SQUARE,
       playerStart: [...DUKE_START],
       loadsMapLocs: true,
-      isWorkInProgress: true,
       collision: { mode: 'custom' },
       credits: { authors: [{ name: 'drgardner43', github: 'drgardner43' }] },
       victory: {
@@ -447,7 +445,6 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
       mapSquare: VARDORVIS_MAP_SQUARE,
       playerStart: [...VARDORVIS_START],
       loadsMapLocs: true,
-      isWorkInProgress: true,
       collision: { mode: 'custom' },
       credits: { authors: [{ name: 'Crecket', github: 'Crecket' }], thanks: [{ name: 'Swelly' }] },
       victory: {
@@ -502,7 +499,6 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
       mapLevel: BANDOS_MAP_LEVEL,
       playerStart: [...BANDOS_PLAYER_START],
       loadsMapLocs: true,
-      isWorkInProgress: true,
       collision: { mode: 'auto', seed: [...BANDOS_COLLISION_SEED] },
       credits: { authors: [{ name: 'Mango', github: 'Mangodrink' }] },
       locInteractions: BANDOS_LOC_INTERACTIONS,
