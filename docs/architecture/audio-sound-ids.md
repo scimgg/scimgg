@@ -446,6 +446,31 @@ Live in [`leviathanAudioRules.ts`](../../src/audio/leviathanAudioRules.ts), thro
 
 7035 is also the frame sound of the crumble graphic 2474 after the kill, so it is in `extracted-frame-sounds.json` too; the landing's is the server's. The roar's `cam_shake` (on every debris tick above, `cam_reset` 5 ticks later) is not reproduced. Not played: the player's own sounds (weapons, prayers, potions, the 2766–2770 and 2841–2845 block sets).
 
+## 8b. General Graardor
+
+Live in [`bandosAudioRules.ts`](../../src/audio/bandosAudioRules.ts), through the room's `bandos_audio`
+cues ([`audioCues.ts`](../../src/npcs/bandos/audioCues.ts)). Read off capture K12
+(`general-graador-packet-data-12-kills-scrubbed.txt`, 12 normal-mode kills), whose sound packets are
+all server-sent; the counts are pinned as `CAPTURE_K12.sounds` in
+[`bandosCaptureK12.ts`](../../src/encounters/bandos/__tests__/fixtures/bandosCaptureK12.ts). Names are
+the transcript's. Every area sound has range 10.
+
+| Cause | Sound | Shape | Evidence |
+|---|---|---|---|
+| Graardor's punch (7018) | 3871 `godwars_bandos_avatar_attack` | synth | 10 of 10 |
+| A tick with a hitsplat on him, zeros included | 3867 `godwars_bandos_avatar_hit` | synth | 221 of 221 ticks; two splats play it once on 5 ticks and twice on 1 |
+| His death (7020) | 3838 `godwars_bandos_avatar_death` | synth | 12 of 12 |
+| His slam, failed | 227 `spellfail` `delay=70` | area, the player's tile | 3 of 3, sent at launch; the 1 that landed has none |
+| Strongstack's swing (6154) | 469 `goblin_attack` | synth | 217 of 217 |
+| Steelwill's cast (7071) | 3868 `godwars_bandos_magic_cast` | area, his tile | 300 of 300 |
+| His spell's result, landed / failed | 3873 `godwars_bandos_magic_impact` / 227 `spellfail`, delayed to the projectile's end | area, the player's tile at the cast | 51 of 51 / 249 of 249, sent with the cast |
+| Grimspike's throw (7073) | 3841 `godwars_axe_throw` | area, his tile | 285 of 285 |
+| A tick with a hitsplat on a sergeant, zeros included | 472 `goblin_hit` | synth | 417 of 417 ticks, once on each of the 8 with two splats; 2 lone venom splats play none |
+| A sergeant's death (6156) | 471 `goblin_death` | synth | 36 of 36 |
+
+Graardor's clips carry frame sounds as well (3843 on the punch, 3889 on the slam, 3834 on his walk, 3834
+and 3859 on his death), which play beside these. The sergeants' clips carry none.
+
 ## 9. Deliberately silent
 
 Every remaining id in the 255-id inventory belongs to something outside the simulation: fire walls and the stepping-stone approach (10215, 2461) and the Inferno captures' remaining player-spell ids (104–106, 170/171). The thralls' ids moved to §3 when they were wired. When one of those is added, its ids are here. Vardorvis's 7139, 7078, 7145 and 7109 were here until the fight was simulated; they play now (§8), as do the Leviathan's 7028–7051 (§8a).

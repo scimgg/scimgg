@@ -170,9 +170,12 @@ slam that hits). 1218 and 1215 appear in no capture and are not used.
 
 **The gap.** The slam projectile's angle varied from 8 to 23 between slams with the geometry
 unchanged; what sets it is not known. No slam was captured with the player to his east, so the
-source tile on that side is the captured rule mirrored. P's sounds for the sergeants (469, 471,
-472) are known and not played yet; Graardor's sound packets were not tabulated. The drawn cues
-have not been compared side by side with the live game.
+source tile on that side is the captured rule mirrored. The drawn cues have not been compared side
+by side with the live game.
+
+The sounds are settled by K12 but for two things: what made Graardor's hit sound play twice on one
+tick with two hitsplats and once on the other five, and whether a slam that lands ever has a sound,
+as K12 has only one.
 
 **Simulator choice.** Everything as captured, with the slam's projectile at A-3282's median angle,
 16. Presentation only. See policy 9.

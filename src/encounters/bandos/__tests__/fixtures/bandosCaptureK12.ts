@@ -162,6 +162,39 @@ export const CAPTURE_K12 = {
   },
 
   /**
+   * The server's sounds for the four NPCs, over the whole capture. `area` sounds are `sound_area` with
+   * range 10; the rest are `synth_sound`s, which carry no tile. `of` is how many times the cause happened
+   * and `played` how many of those had the sound on their tick, or delayed to the projectile's end time.
+   * The few plays left over are area sounds of other NPCs, outside the room.
+   */
+  sounds: {
+    areaRange: 10,
+    /** On each punch (sequence 7018). */
+    graardorPunch: { id: 3871, area: false, played: 10, of: 10 },
+    /** On a tick with any hitsplat on him, zeros included. Two splats play it once, 5 ticks of 6. */
+    graardorHit: { id: 3867, area: false, played: 221, of: 221 },
+    /** On the tick his death sequence starts, as is the sergeants'. */
+    graardorDeath: { id: 3838, area: false, played: 12, of: 12 },
+    /** On each swing. */
+    strongstackSwing: { id: 469, area: false, played: 217, of: 217 },
+    /** On Steelwill's tile. */
+    steelwillCast: { id: 3868, area: true, played: 300, of: 300 },
+    /** On the player's tile as the spell is cast, delayed to its arrival. */
+    spellHit: { id: 3873, area: true, played: 51, of: 51 },
+    /** The same for a spell that fails (249), and for a slam that does (3, delayed 70). */
+    attackFail: { id: 227, area: true, played: 252, of: 252 },
+    /** On Grimspike's tile. */
+    grimspikeThrow: { id: 3841, area: true, played: 285, of: 285 },
+    /** On a tick with any hitsplat from the player or thrall on a sergeant: two splats play it once, 8 ticks of 8. */
+    sergeantHit: { id: 472, area: false, played: 417, of: 417 },
+    /** A venom splat alone on a sergeant plays nothing. */
+    sergeantVenomSplats: { silent: 2, of: 2 },
+    sergeantDeath: { id: 471, area: false, played: 36, of: 36 },
+    /** The one slam that landed: no sound with its launch or its hit but the player's own. */
+    slamHit: { silent: 1, of: 1 },
+  },
+
+  /**
    * The 11 respawn kills. Seven open on his spawn tile with the lap's clicks and take no attack from
    * Graardor. The four that take one: three where he appears off his spawn tile, and one whose first
    * shot is late (T10).

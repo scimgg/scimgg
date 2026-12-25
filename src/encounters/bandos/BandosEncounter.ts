@@ -13,11 +13,14 @@ import type {
   EncounterLocInteraction,
   EncounterLocInteractionTarget,
   EncounterNpcDefeat,
+  EncounterPlayerAttackContext,
+  EncounterPlayerAttackInfo,
   EncounterTickResult,
   EnvironmentalDamage,
 } from '../../core/encounters/types';
 import { NpcDefinitionCollection, type NpcDefinitionContext } from '../../core/npcs';
 import { mulberry32 } from '../../core/rng';
+import { emitBandosAudio } from '../../npcs/bandos/audioCues';
 import { SERGEANT_NAMES, type SergeantName } from '../../npcs/bandos/constants';
 import {
   createGraardor,
@@ -173,6 +176,9 @@ export class BandosEncounter implements Encounter {
     sergeants: [],
   };
 
+  /** The last tick each NPC's hit sound played on, by actor id. */
+  private readonly lastHitSoundTick = new Map<string, number>();
+
   readonly runStartMechanicsKeys = [BANDOS_SERGEANTS_KEY, BANDOS_APPEARANCE_KEY] as const;
 
   constructor(options?: Partial<BandosEncounterOptions>, encounterSeed = Math.floor(Math.random() * 0x100000000)) {
@@ -230,6 +236,7 @@ export class BandosEncounter implements Encounter {
     this.lastBossAttack = null;
     this.bossAttackCount = 0;
     this.tickAttacks = { tick: -1, boss: [], sergeants: [] };
+    this.lastHitSoundTick.clear();
     // The registrations close over this instance's attack sinks and options; rebuilt with the run.
     this.npcDefinitions = this.createNpcDefinitions();
   }
@@ -305,6 +312,19 @@ export class BandosEncounter implements Encounter {
 
   onNpcDefeated(defeat: EncounterNpcDefeat, _ctx: EncounterContext, ownership: EncounterCompletionOwnership): void {
     if (this.victory.recordDefeat(defeat, ownership)) this.stage = 'defeated';
+  }
+
+  /**
+   * Each NPC's hit sound plays once on a tick with any hitsplat on it from the player or their thrall,
+   * zeros included (K12). A venom splat has none (2 of 2); poison and burn are taken to be the same. A
+   * splashed spell shows no hitsplat, so it has none either.
+   */
+  onPlayerAttackResolved(info: EncounterPlayerAttackInfo, { tickEvents }: EncounterPlayerAttackContext): void {
+    const splashed = info.attackType === 'magic' && info.effectiveDamage === 0 && info.via !== 'thrall';
+    if (splashed || info.attackType === 'typeless') return;
+    if (this.lastHitSoundTick.get(info.targetId) === info.tick) return;
+    this.lastHitSoundTick.set(info.targetId, info.tick);
+    emitBandosAudio(tickEvents, info.targetId === GRAARDOR_ACTOR_ID ? 'graardorHit' : 'sergeantHit');
   }
 
   acceptsInput(input: EncounterInput, _ctx: EncounterEngineContext): boolean {

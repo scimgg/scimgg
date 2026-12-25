@@ -10,6 +10,7 @@ import { createNpcDefinition } from '../../core/npcs';
 import { type Coordinate, PrayerType } from '../../types/simulation';
 import { actorVisualTarget } from '../projectileCue';
 import { createBandosActor, facingToward } from './actors';
+import { emitBandosAudio } from './audioCues';
 import {
   BANDOS_IMPACT_GRAPHIC_HEIGHT,
   BANDOS_SPOTANIMS,
@@ -96,6 +97,7 @@ export const graardorDefinition = createNpcDefinition<GraardorState, GraardorCon
   // The hit-queue rule: he keeps the turn he is killed on, and his death animation starts at the later
   // of the next tick and three ticks after his last step (capture K12, 12 of 12 deaths).
   deathPolicy: 'queued',
+  onDeathAnimation: ({ context }) => emitBandosAudio(context.tickEvents, 'graardorDeath'),
   // Movement is the shared default: one naive step a tick toward his target, held while the player
   // stands under him on a red-X interaction (docs/architecture/npc-combat-movement.md). His readiness
   // is the shared clock and his flinch the shared retaliation rule (docs/architecture/npc-retaliation.md):
@@ -185,6 +187,11 @@ export const graardorDefinition = createNpcDefinition<GraardorState, GraardorCon
             ]
           : [],
     });
+    // The slam's launch is a frame sound of its clip. The one slam K12 has landing sent no sound.
+    if (style === 'melee') emitBandosAudio(context.tickEvents, 'graardorPunch');
+    else if (!slamHits) {
+      emitBandosAudio(context.tickEvents, 'attackFail', target.position, GRAARDOR_SLAM_PROJECTILE.endCycles);
+    }
     state.attacksStarted += 1;
     combat.lastAttackTick = context.tick;
     scheduleNpcAction(combat, context.tick, GRAARDOR_ATTACK_SPEED);

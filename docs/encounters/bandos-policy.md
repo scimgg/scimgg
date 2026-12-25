@@ -159,8 +159,12 @@ Three choices past the captures. The slam projectile's angle differed from slam 
 with nothing else changing; every slam is drawn at A-3282's median, 16. A slam thrown into Protect
 from Missiles is drawn with the failed graphic, as K12's two were. The simulator keeps a dead NPC's
 actor for the engine's usual ten ticks, where the captures remove a sergeant four ticks after his
-death sequence and Graardor eight. None of this changes a tick. The sergeants' three captured
-sounds are not played yet. [Open question 10.]
+death sequence and Graardor eight. None of this changes a tick. [Open question 10.]
+
+The server's sounds are played as captured. Three choices go past K12. A hit sound plays once per NPC
+on a tick with several hitsplats, though Graardor's played twice on one such tick of six. A poison or
+burn hitsplat plays none, as K12's two venom hitsplats played none. A slam that lands has no sound of
+its own, from the one K12 has. [Open question 10.]
 
 ## 10. Loadout and markers
 

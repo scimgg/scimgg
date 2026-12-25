@@ -7,7 +7,6 @@ import { ruleSoundIds } from '../../audio/EventAudioPlayer';
 import { ENCOUNTER_FRAME_SOUND_IDS, FRAME_SOUND_IDS, SHARED_FRAME_SOUND_IDS } from '../../audio/frameSoundManifest';
 import { yamaAudioRules } from '../../audio/yamaAudioRules';
 import { decodeLegacyReplayFrames } from '../../core/legacyReplayEvents';
-import { BANDOS_KIND } from '../../encounters/catalog';
 import { ENCOUNTER_CORE_MODULES, encounterKindsOf } from '../../encounters/modules';
 import { encounterPresentationModuleForKind } from '../../encounters/presentationModules';
 import { LEGACY_INFERNO_EVENTS } from '../../test/helpers/legacyEncounterRecordings';
@@ -391,8 +390,9 @@ describe('sceneWarmSoundIds', () => {
   });
 
   it('warms an encounter without rules of its own on its frame sounds, core and the shared frame sounds', () => {
-    expect(sceneWarmSoundIds(BANDOS_KIND)).toEqual([
-      ...new Set([...ENCOUNTER_FRAME_SOUND_IDS[BANDOS_KIND], ...coreIds, ...SHARED_FRAME_SOUND_IDS]),
+    expect(encounterPresentationModuleForKind('zulrah')?.audioRules).toBeUndefined();
+    expect(sceneWarmSoundIds('zulrah')).toEqual([
+      ...new Set([...ENCOUNTER_FRAME_SOUND_IDS.zulrah, ...coreIds, ...SHARED_FRAME_SOUND_IDS]),
     ]);
   });
 

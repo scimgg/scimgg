@@ -103,9 +103,10 @@ Frame sounds (C: the sequences' own frame tables): Graardor's walk 7016 plays 38
 plays 3843, his slam 7021 plays 3889 and his death 7020 plays 3834 and 3859. The sergeants'
 sequences play none.
 
-Synth sounds (packet, P): `goblin_attack` 469 on each of Strongstack's 7 swings, `goblin_death` 471
-on each of the 3 deaths, and `goblin_hit` 472 on the ticks a sergeant is hit. No sound packet
-accompanies a cast or a throw. The simulator does not play these three yet.
+Server sounds (packet, K12; P agrees): every punch, cast, throw, swing, hit and death of the four has
+one, tabulated with its counts in
+[the sound audit](../architecture/audio-sound-ids.md#8b-general-graardor) and pinned as
+`CAPTURE_K12.sounds`. The simulator plays them all.
 
 Spot animations (RL names): 1202 `GODWARS_BANDOS_PROJ`, 1203 `GODWARS_BANDOS_SPOT`, 1215
 `SERGEANT_GOBLIN2_SONIC`, 1216 `GODWARS_GOBLIN2_SONIC_ATTK_SPOT`, 1217

@@ -14,6 +14,7 @@
  *
  */
 import type { ComponentType } from 'react';
+import { bandosAudioRules } from '../audio/bandosAudioRules';
 import { doomAudioRules } from '../audio/doomAudioRules';
 import { dukeAudioRules } from '../audio/dukeAudio';
 import type { SoundRules } from '../audio/EventAudioPlayer';
@@ -425,8 +426,9 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
   },
   {
     // The common scene: the room, the four NPCs and their cues all come from the render config
-    // (`encounters/renderConfigs.ts`). No audio rules: the attack clips carry their own frame sounds.
+    // (`encounters/renderConfigs.ts`). The rules are the server's sounds; his clips carry frame sounds of their own.
     kind: BANDOS_KIND,
+    audioRules: bandosAudioRules,
     // Facing north up the middle row from Shoot-Altar, the altar ahead and the door to the left.
     // Simulator policy.
     defaultCamera: { yaw: 0, pitch: -55, zoom: 190 },

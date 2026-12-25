@@ -11,6 +11,7 @@ import { createNpcDefinition } from '../../core/npcs';
 import { type Coordinate, PrayerType } from '../../types/simulation';
 import { actorVisualTarget, npcProjectileSource } from '../projectileCue';
 import { createBandosActor, facingToward } from './actors';
+import { emitBandosAudio } from './audioCues';
 import {
   BANDOS_IMPACT_GRAPHIC_HEIGHT,
   BANDOS_SPOTANIMS,
@@ -124,6 +125,7 @@ export const sergeantDefinition = createNpcDefinition<SergeantState, SergeantCon
   // The hit-queue rule, as Graardor's: death animation at the later of the next tick and three ticks
   // after the last step (capture K12: 34 of 36 deaths, the other two with a later zero hitsplat).
   deathPolicy: 'queued',
+  onDeathAnimation: ({ context }) => emitBandosAudio(context.tickEvents, 'sergeantDeath'),
   // Movement is the shared default: one naive step a tick until the sergeant has reach, which for
   // Steelwill and Grimspike is 10 tiles with line of sight and for Strongstack is cardinal contact.
   // A step that gains reach may be followed by the attack in the same turn.
@@ -213,6 +215,13 @@ export const sergeantDefinition = createNpcDefinition<SergeantState, SergeantCon
               ]
             : [],
     });
+    if (style === 'melee') emitBandosAudio(context.tickEvents, 'strongstackSwing');
+    else if (style === 'ranged') emitBandosAudio(context.tickEvents, 'grimspikeThrow', actor.position);
+    else {
+      emitBandosAudio(context.tickEvents, 'steelwillCast', actor.position);
+      const result = attack.accuracySucceeded ? 'spellHit' : 'attackFail';
+      emitBandosAudio(context.tickEvents, result, target.position, endCycles);
+    }
     actor.combat.lastAttackTick = context.tick;
     scheduleNpcAction(actor.combat, context.tick, SERGEANT_ATTACK_SPEED);
     config.onAttackStarted({
