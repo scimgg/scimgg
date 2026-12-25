@@ -8,6 +8,7 @@ import {
   WARDENS_EDGE_CORNER_SHADOWS,
   WARDENS_FALL_BEATS,
   WARDENS_FALLEN_TILE_OBJECTS,
+  WARDENS_FALLING_TILE_PUSHES,
   WARDENS_FIRST_PHANTOM_ATTACKS,
   WARDENS_FIRST_TICK_SPREAD,
   WARDENS_FIRST_WAVES_SHADOWS,
@@ -18,7 +19,10 @@ import {
   WARDENS_LAST_ROW_SHADOWS,
   WARDENS_OPEN_VOID_OBJECTS,
   WARDENS_ORDERED_SHADOWS,
+  WARDENS_PATH_ROCK_HITS,
   WARDENS_ROCK_HITS,
+  WARDENS_SECOND_INSANITY_FIRST_PHANTOM_ATTACKS,
+  WARDENS_SECOND_INSANITY_SHADOW_COUNTS,
   WARDENS_SHADOW_COUNTS,
   WARDENS_ZEBAK_HITS,
   WARDENS_ZEBAK_STYLE_CHANGES,
@@ -240,10 +244,13 @@ describe("Tumeken's Warden recorded facts", () => {
     expect(corners.map(zonesWith)).toEqual([[0], [9], [10, 11], [18, 19], [20, 21], [26, 27]]);
   });
 
-  it('gives the Insanity kill its shadows from the same walk on 12-tick cycles', () => {
+  it.each([
+    ['first', WARDENS_INSANITY_SHADOW_COUNTS],
+    ['second', WARDENS_SECOND_INSANITY_SHADOW_COUNTS],
+  ])('gives the %s Insanity kill its shadows from the same walk on 12-tick cycles', (_, kill) => {
     let recorded = 0;
     let expected = 0;
-    for (const { start, counts } of WARDENS_INSANITY_SHADOW_COUNTS) {
+    for (const { start, counts } of kill) {
       const mean = meanWave(start, 12, 400);
       counts.forEach((count, beat) => {
         recorded += count;
@@ -251,6 +258,17 @@ describe("Tumeken's Warden recorded facts", () => {
       });
     }
     expect(Math.abs(expected / recorded - 1)).toBeLessThan(0.05);
+  });
+
+  it('hurts and pushes a player off a falling tile, south-west where that is floor and south where not', () => {
+    for (const { tick, from, to, damage } of WARDENS_FALLING_TILE_PUSHES) {
+      const [x, y] = from;
+      const sinceRow = tick - (6 + (45 - y) * 12);
+      expect(sinceRow, `row ${y}`).toBeGreaterThanOrEqual(0);
+      expect(sinceRow, `row ${y}`).toBeLessThan(4);
+      expect(to).toEqual(isFloor(x - 1, y - 1) ? [x - 1, y - 1] : [x, y - 1]);
+      expect(scaled([12, 13, 14, 15], 170)).toContain(damage);
+    }
   });
 
   it('allows the four and then four other tiles recorded in both waves of the last row', () => {
@@ -290,6 +308,17 @@ describe("Tumeken's Warden recorded facts", () => {
     }
   });
 
+  it('adds 8% to a rock for the first path level and 5% for each after, on top of the raid level', () => {
+    const [atLevel2, atLevel4] = WARDENS_PATH_ROCK_HITS;
+    expect(atLevel2.damage).toBe(Math.floor(15 * raidMultiplier(atLevel2.raidLevel) * 1.13));
+    expect(atLevel4.damage).toBe(Math.floor(16 * raidMultiplier(atLevel4.raidLevel) * 1.23));
+    // Out of reach at path level 0, with the two increases added together, or with the raid level's part rounded first.
+    expect(scaled([17], atLevel4.raidLevel)[0]).toBeLessThan(atLevel4.damage);
+    expect(Math.floor(17 * (raidMultiplier(atLevel4.raidLevel) + 0.23))).toBeLessThan(atLevel4.damage);
+    const roundedFirst = scaled([13, 14, 15, 16, 17], atLevel4.raidLevel).map((hit) => Math.floor(hit * 1.23));
+    expect(roundedFirst).not.toContain(atLevel4.damage);
+  });
+
   it('keeps every unprayed Zebak hit within 16 before the raid level', () => {
     for (const [level, , , hit] of WARDENS_ZEBAK_HITS) {
       expect(hit).toBeLessThanOrEqual(scaled([16], level)[0]);
@@ -309,8 +338,12 @@ describe("Tumeken's Warden recorded facts", () => {
         else expect([5, 8]).toContain(first);
       }
     }
-    const { zebak, baba } = WARDENS_INSANITY_FIRST_PHANTOM_ATTACKS;
-    expect([zebak[1] - zebak[0], baba[1] - baba[0]]).toEqual([7, 6]);
+    for (const { zebak, baba } of [
+      WARDENS_INSANITY_FIRST_PHANTOM_ATTACKS,
+      WARDENS_SECOND_INSANITY_FIRST_PHANTOM_ATTACKS,
+    ]) {
+      expect([zebak[1] - zebak[0], baba[1] - baba[0]]).toEqual([7, 6]);
+    }
   });
 
   it('leaves an object on every fallen tile and opens it as the tile to the south falls', () => {

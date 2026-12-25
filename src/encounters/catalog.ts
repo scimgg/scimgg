@@ -163,7 +163,8 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   { kind: 'verzik', variantKinds: [], slug: 'verzik', registered: true, replayVersion: 3 },
   // 2: the recorded settings gained four switches (Zebak, Ba-Ba, lightning, falling floor), which a version 1
   // recording lacks, so its rebuilt state could never match. The fight is unchanged. Version 1 plays back only.
-  { kind: WARDENS_KIND, variantKinds: [], slug: 'wardens', registered: true, replayVersion: 2 },
+  // 3: a falling tile hurts the player and pushes them south-west, and the setup gained both path levels.
+  { kind: WARDENS_KIND, variantKinds: [], slug: 'wardens', registered: true, replayVersion: 3 },
   { kind: DOOM_KIND, variantKinds: [], slug: 'doom', registered: true, replayVersion: 1 },
 ];
 

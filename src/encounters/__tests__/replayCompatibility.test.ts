@@ -1592,9 +1592,9 @@ const SCENARIOS: readonly Scenario[] = [
     },
     verify: (run) => {
       expectExchange(run, WARDEN_ACTOR_ID);
-      // The middle tile of the back row goes from under the player on H + 6.
+      // The middle tile of the back row goes from under the player on H + 6, pushing them south-west.
       expect(run.states[7]?.playerPosition).toEqual([32, 45]);
-      expect(run.states[8]?.playerPosition).toEqual([32, 44]);
+      expect(run.states[8]?.playerPosition).toEqual([31, 44]);
       expect(last(run).encounter).toMatchObject({ kind: 'wardens', state: { clock: 38, rowsStanding: 7 } });
     },
   },

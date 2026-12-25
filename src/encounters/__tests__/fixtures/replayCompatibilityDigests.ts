@@ -847,6 +847,9 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=36,wardens=2': '0375c696',
     'engine=37,wardens=2': '0375c696',
     'engine=38,wardens=2': '0375c696',
+    // Version 3: a falling tile hurts the player and pushes them south-west, not unhurt to the nearest tile.
+    // Its snapshot also carries both path levels.
+    'engine=38,wardens=3': '1833297e',
   },
   'doom/delve-8-opening': {
     'engine=34,doom=1': 'f5f45faa',

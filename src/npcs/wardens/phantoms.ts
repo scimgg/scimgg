@@ -16,9 +16,12 @@ import {
   PHANTOM_SIZE,
   WARDENS_PHANTOM_SPOTANIMS,
   ZEBAK_BASE_MAX_HIT,
-  ZEBAK_IMPACT_TICKS,
+  ZEBAK_FAST_SHOT_LEVEL,
+  ZEBAK_FAST_SHOT_TIMING,
   ZEBAK_PHANTOM_NPC_ID,
+  ZEBAK_SECOND_GRAPHIC_LEVEL,
   ZEBAK_SHOT,
+  ZEBAK_SHOT_TIMING,
   ZEBAK_SPLIT,
   ZEBAK_STYLE_CHANGE_CHANCES,
 } from './constants';
@@ -38,7 +41,11 @@ export type PhantomConfig = {
   readonly attackInterval: () => number;
 };
 
-export type ZebakPhantomConfig = PhantomConfig & { readonly raidLevel: () => number };
+export type ZebakPhantomConfig = PhantomConfig & {
+  readonly raidLevel: () => number;
+  /** The Path of Crondis level, 0 to 6. */
+  readonly pathLevel: () => number;
+};
 export type BabaPhantomConfig = PhantomConfig & {
   /** Insanity's rock, which falls faster. */
   readonly fastRocks: () => boolean;
@@ -74,6 +81,8 @@ export const zebakPhantomDefinition = createNpcDefinition<ZebakPhantomState, Zeb
     const streak = nextZebakStreak(actor.state.streak, context.random);
     actor.state.streak = streak;
     const magic = streak.style === 'magic';
+    const pathLevel = config.pathLevel();
+    const timing = pathLevel >= ZEBAK_FAST_SHOT_LEVEL ? ZEBAK_FAST_SHOT_TIMING : ZEBAK_SHOT_TIMING;
     const attack = resolveAttackRequest({
       attacker: actor,
       target: player,
@@ -81,30 +90,43 @@ export const zebakPhantomDefinition = createNpcDefinition<ZebakPhantomState, Zeb
         formulaStyle: magic ? 'magic' : 'ranged',
         damageType: streak.style,
         attackKind: magic ? 'magic_water' : 'range_arrow',
-        impactDelayTicks: ZEBAK_IMPACT_TICKS,
-        maxHit: scaleRaidDamage(ZEBAK_BASE_MAX_HIT, config.raidLevel()),
+        impactDelayTicks: timing.impactTicks,
+        maxHit: scaleRaidDamage(ZEBAK_BASE_MAX_HIT, config.raidLevel(), pathLevel),
         prayerCheckAt: 'impact-start',
         sourceDeathPolicy: 'cancel-before-impact',
       },
       random: context.random,
     });
     if (!attack) return { environmentalDamages: [] };
-    emitZebakShot(context, actor, player, magic);
+    emitZebakShot(context, actor, player, { magic, secondGraphic: pathLevel >= ZEBAK_SECOND_GRAPHIC_LEVEL, timing });
     return { environmentalDamages: [], npcAttacks: [attack] };
   },
 });
 
-function emitZebakShot(context: NpcDefinitionContext, actor: NpcActor, player: PlayerActor, magic: boolean): void {
+type ZebakShot = {
+  readonly magic: boolean;
+  readonly secondGraphic: boolean;
+  readonly timing: typeof ZEBAK_SHOT_TIMING | typeof ZEBAK_FAST_SHOT_TIMING;
+};
+
+function emitZebakShot(
+  context: NpcDefinitionContext,
+  actor: NpcActor,
+  player: PlayerActor,
+  { magic, secondGraphic, timing }: ZebakShot,
+): void {
   const spots = WARDENS_PHANTOM_SPOTANIMS;
   const splits = spots.zebakRangedSplits;
   const center = ([x, y]: readonly [number, number]): Coordinate => [x + 0.5, y + 0.5];
-  const { burstCycles } = ZEBAK_SHOT;
-  const arrivalCycles = burstCycles + ZEBAK_SPLIT.flightCycles;
+  const { burstCycles } = timing;
+  const arrivalCycles = burstCycles + timing.splitCycles;
+  const magicShot = secondGraphic ? spots.zebakMagicSecond : spots.zebakMagic;
+  const rangedShot = secondGraphic ? spots.zebakRangedSecond : spots.zebakRanged;
   emitEncounterVisual(context.tickEvents, {
     animations: [{ actorId: actor.id, clipId: 'attack', delayCycles: 0 }],
     projectiles: [
       {
-        spotAnimId: magic ? spots.zebakMagic : spots.zebakRanged,
+        spotAnimId: magic ? magicShot : rangedShot,
         sourcePosition: center(ZEBAK_SHOT.from),
         target: { kind: 'tile', position: [...ZEBAK_SHOT.to] },
         startDelayCycles: ZEBAK_SHOT.startCycles,

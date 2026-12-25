@@ -106,6 +106,12 @@ export function nearestStandingTile(fallen: FallenTiles, from: Readonly<Coordina
   return standingTiles(fallen).reduce((best, tile) => (cost(tile) < cost(best) ? tile : best));
 }
 
+/** Where a falling tile puts whoever is on it: a tile south-west, or the nearest standing one if that is not floor. */
+export function pushedOffTile(fallen: FallenTiles, from: Readonly<Coordinate>): Coordinate {
+  const southWest: Coordinate = [from[0] - 1, from[1] - 1];
+  return isStandingTile(fallen, southWest) ? southWest : nearestStandingTile(fallen, from);
+}
+
 /**
  * The arena with the floor as it stands. Everything else is blocked as the game blocks it, the "Void"
  * floor objects on fallen tiles included: to walking, so a diagonal step cannot cut a corner of the

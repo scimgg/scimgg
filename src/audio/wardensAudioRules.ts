@@ -10,9 +10,13 @@ import { pass, play, type SoundRules, silent, type TimedSound } from './EventAud
 const WARDEN_CENTER: Coordinate = [32, 34];
 
 /** Zebak's launch and the burst his shot ends in, by the projectile he throws. */
+const MAGIC_SHOT = { launch: 5823, burst: 5878 };
+const RANGED_SHOT = { launch: 5819, burst: 5896 };
 const ZEBAK_SHOT_SOUNDS: ReadonlyMap<number, { readonly launch: number; readonly burst: number }> = new Map([
-  [PHANTOM.zebakMagic, { launch: 5823, burst: 5878 }],
-  [PHANTOM.zebakRanged, { launch: 5819, burst: 5896 }],
+  [PHANTOM.zebakMagic, MAGIC_SHOT],
+  [PHANTOM.zebakMagicSecond, MAGIC_SHOT],
+  [PHANTOM.zebakRanged, RANGED_SHOT],
+  [PHANTOM.zebakRangedSecond, RANGED_SHOT],
 ]);
 const ZEBAK_SPLITS: ReadonlySet<number> = new Set([PHANTOM.zebakMagicSplit, ...PHANTOM.zebakRangedSplits]);
 

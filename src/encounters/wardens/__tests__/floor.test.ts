@@ -6,6 +6,7 @@ import {
   fallenTilesAt,
   INTACT_FLOOR,
   nearestStandingTile,
+  pushedOffTile,
   rowsStanding,
   standingTiles,
   WARDENS_FLOOR_LOC_IDS,
@@ -69,6 +70,12 @@ describe('the collapse', () => {
   it('finds the standing tile next to one that fell', () => {
     expect(nearestStandingTile(fallenTilesAt(9, false, SEED), [30, 45])).toEqual([30, 44]);
     expect(nearestStandingTile(fallenTilesAt(1000, false, SEED), [24, 38])).toEqual([28, 37]);
+  });
+
+  it('pushes a tile south-west, or to the nearest standing one where that is not floor', () => {
+    const backRowGone = fallenTilesAt(9, false, SEED);
+    expect(pushedOffTile(backRowGone, [30, 45])).toEqual([29, 44]);
+    expect(pushedOffTile(backRowGone, [22, 45])).toEqual([22, 44]);
   });
 
   it('draws one floor object on every tile, from the snapshot alone', () => {

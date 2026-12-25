@@ -5,7 +5,7 @@ import { WARDEN_BASE_HP, WARDEN_BASE_STATS, ZEBAK_ACCURACY_BONUS, ZEBAK_ACCURACY
  * Raid level scaling of the Tombs of Amascut
  * (https://oldschool.runescape.wiki/w/Tombs_of_Amascut/Strategies?oldid=15434007): enemies' Hitpoints,
  * Defence, accuracy and damage grow by 2% of their base per 5 raid levels, and the damage increase
- * stops at +150%. Path levels are left out: whether they reach the Warden or the phantoms is unknown.
+ * stops at +150%. Path levels only raise the phantoms' damage (`scaleRaidDamage`).
  */
 function raidLevelMultiplier(raidLevel: number): number {
   return 1 + raidLevel / 250;
@@ -13,15 +13,32 @@ function raidLevelMultiplier(raidLevel: number): number {
 
 const MAX_DAMAGE_INCREASE = 1.5;
 
-/** `roll` times the damage multiplier, rounded down. Whole numbers until the end, so no exact hit drops by one. */
-export function scaleRaidDamage(roll: number, raidLevel: number): number {
-  return Math.floor((roll * Math.min(250 + raidLevel, 250 * (1 + MAX_DAMAGE_INCREASE))) / 250);
+/**
+ * A path level's damage in percent: 8% more for the first and 5% for each after it
+ * (https://oldschool.runescape.wiki/w/Tombs_of_Amascut?oldid=15439241).
+ */
+function pathDamagePercent(pathLevel: number): number {
+  return pathLevel === 0 ? 100 : 103 + 5 * pathLevel;
 }
 
-/** A hit in this fight: a whole roll in `[min, max]`, each as likely as the next, scaled by raid level. */
-export function rollRaidDamage([min, max]: readonly [number, number], raidLevel: number, random: () => number): number {
+/**
+ * `roll` times the raid level's damage multiplier, and for a phantom's hit its path level's, which the +150%
+ * cap leaves out. Whole numbers with one rounding down at the end, so no exact hit drops by one.
+ */
+export function scaleRaidDamage(roll: number, raidLevel: number, pathLevel = 0): number {
+  const raidScaled = roll * Math.min(250 + raidLevel, 250 * (1 + MAX_DAMAGE_INCREASE));
+  return Math.floor((raidScaled * pathDamagePercent(pathLevel)) / (250 * 100));
+}
+
+/** A hit in this fight: a whole roll in `[min, max]`, each as likely as the next, scaled as `scaleRaidDamage` does. */
+export function rollRaidDamage(
+  [min, max]: readonly [number, number],
+  raidLevel: number,
+  pathLevel: number,
+  random: () => number,
+): number {
   const roll = min + Math.floor(random() * (max - min + 1));
-  return scaleRaidDamage(roll, raidLevel);
+  return scaleRaidDamage(roll, raidLevel, pathLevel);
 }
 
 /**

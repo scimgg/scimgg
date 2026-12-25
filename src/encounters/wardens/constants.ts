@@ -97,6 +97,12 @@ export const ROW_WARNING_LEAD = 2;
 export const ROW_DOWN_DELAY = 4;
 export const ROW_SETTLED_DELAY = 10;
 export const ROW_FALL_FIRST_COLUMN = 32;
+/**
+ * A player on a tile as it falls is hurt and pushed off it that tick (four recorded falls): the roll, scaled
+ * by raid level (`rollRaidDamage`), spans exactly the hits seen, and the clip is the stumble.
+ */
+export const FALLING_TILE_ROLL: [number, number] = [12, 15];
+export const FALLING_TILE_PUSH_SEQ = 1114;
 /** A fallen tile's flight to the phantom behind the Warden (`WARDENS_SPOTANIMS.fallenTile`). */
 export const FALLEN_TILE_FLIGHT = { to: [32, 10], endCycles: 90, slope: 20, startHeight: 0, endHeight: 800 } as const;
 
@@ -109,7 +115,7 @@ export const PHANTOM_INTERVAL_BEFORE_ENRAGE = {
   insanity: { zebak: 7, baba: 6 },
 } as const;
 
-/** Ticks between the enraged phantoms' attacks. Insanity's come from one recorded kill. */
+/** Ticks between the enraged phantoms' attacks. Insanity's come from two recorded kills. */
 export const ZEBAK_PHANTOM_INTERVAL = 5;
 export const ZEBAK_PHANTOM_INTERVAL_INSANITY = 4;
 export const BABA_PHANTOM_INTERVAL = 5;

@@ -34,6 +34,9 @@ export const BABA_PHANTOM_ATTACK_SEQ_ID = 9743;
 export const WARDENS_PHANTOM_SPOTANIMS = {
   zebakMagic: 2176,
   zebakRanged: 2178,
+  /** The same from Crondis path level 2 (`ZEBAK_SECOND_GRAPHIC_LEVEL`). */
+  zebakMagicSecond: 2177,
+  zebakRangedSecond: 2179,
   /** Where his shot bursts over the floor. */
   zebakMagicBurst: 2186,
   zebakRangedBurst: 2185,
@@ -68,30 +71,33 @@ export const WARDEN_BASE_STATS: NpcFormulaStats = {
 
 /**
  * Ba-Ba's rock: it lands this many ticks after the attack, on the tile the player began that tick on,
- * for `floor(roll x damage multiplier)` whatever they pray. Insanity's rock was only seen to hit in
- * Ba-Ba's own room (docs/encounters/wardens-facts-spec.md).
+ * for `floor(roll x damage multiplier)` whatever they pray (docs/encounters/wardens-facts-spec.md). The
+ * Apmeken path level is part of that multiplier and changes nothing else here.
  */
 export const BABA_ROCK_IMPACT_TICKS = 6;
 export const BABA_FAST_ROCK_IMPACT_TICKS = 4;
 export const BABA_ROCK_ROLL: [number, number] = [13, 17];
 export const BABA_ROCK_DELAY_CYCLES = 20;
 
+/** The Crondis path levels from which Zebak throws his second pair of projectiles, and from which they fly faster. */
+export const ZEBAK_SECOND_GRAPHIC_LEVEL = 2;
+export const ZEBAK_FAST_SHOT_LEVEL = 4;
 /**
- * Zebak's shot bursts over the floor four ticks after the attack and hits after eight. Higher Path of
- * Crondis levels change it (docs/encounters/wardens-facts-spec.md); path levels are not simulated.
+ * When Zebak's shot bursts over the floor, in client cycles from the attack, how long what it splits into
+ * then flies, and the tick after the attack it hits on (docs/encounters/wardens-facts-spec.md).
  */
-export const ZEBAK_IMPACT_TICKS = 8;
-/** Its two flights, in client cycles from the attack, and the tiles the first leaves and reaches. */
+export const ZEBAK_SHOT_TIMING = { burstCycles: 120, splitCycles: 90, impactTicks: 8 } as const;
+export const ZEBAK_FAST_SHOT_TIMING = { burstCycles: 90, splitCycles: 60, impactTicks: 6 } as const;
+/** Its first flight: the tiles it leaves and reaches, and the client cycle it leaves on. */
 export const ZEBAK_SHOT = {
   from: [39, 36],
   to: [37, 39],
   startCycles: 30,
-  burstCycles: 120,
   startHeight: 200,
   burstHeight: 500,
   slope: 20,
 } as const;
-export const ZEBAK_SPLIT = { flightCycles: 90, endHeight: 90, slope: 127 } as const;
+export const ZEBAK_SPLIT = { endHeight: 90, slope: 127 } as const;
 
 /** FITTED: the chance that he changes style after one to six or more attacks in a row in it. */
 export const ZEBAK_STYLE_CHANGE_CHANCES = [0.2, 0.23, 0.26, 0.29, 0.34, 0.41] as const;

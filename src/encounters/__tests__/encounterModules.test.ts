@@ -362,7 +362,7 @@ describe('encounter registration invariants', () => {
       variantKinds: [],
       slug: 'wardens',
       registered: true,
-      replayVersion: 2,
+      replayVersion: 3,
     });
     expect(isEncounterListed('wardens')).toBe(true);
     expect(SLUG_TO_KIND.get('wardens')).toBe('wardens');

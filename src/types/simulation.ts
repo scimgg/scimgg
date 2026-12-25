@@ -85,6 +85,9 @@ export interface MechanicsConfig {
   wardensStart?: string;
   /** Tumeken's Warden: the raid level, a multiple of 25 from '0' to '600'. */
   wardensRaidLevel?: string;
+  /** Tumeken's Warden: the levels of the paths Zebak's and Ba-Ba's phantoms belong to, '0' to '6'. */
+  wardensZebakPathLevel?: string;
+  wardensBabaPathLevel?: string;
   wardensInsanity?: boolean;
   wardensDehydration?: boolean;
   /** Tumeken's Warden: each phantom's attacks and the lightning. Off drops what is under way. */

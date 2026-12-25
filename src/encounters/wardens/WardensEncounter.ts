@@ -45,6 +45,8 @@ import {
   ENRAGE_HP_FRACTION,
   ENRAGE_PHANTOM_CHANGE,
   FALLEN_TILE_FLIGHT,
+  FALLING_TILE_PUSH_SEQ,
+  FALLING_TILE_ROLL,
   LIGHTNING_BOLT_DELAY,
   LIGHTNING_GRACE_TICKS,
   LIGHTNING_ROLL,
@@ -79,8 +81,8 @@ import {
   fallenTilesAt,
   INTACT_FLOOR,
   isStandingTile,
-  nearestStandingTile,
   newlyFallenTiles,
+  pushedOffTile,
   rowsStanding,
   wardensArena,
 } from './floor';
@@ -98,6 +100,7 @@ import {
 
 export const LIGHTNING_DAMAGE_SOURCE = 'Lightning';
 export const BABA_ROCK_DAMAGE_SOURCE = 'Phantom rock';
+export const FALLING_FLOOR_DAMAGE_SOURCE = 'Falling floor';
 
 const ATTACKING_PHANTOM_IDS = [ZEBAK_PHANTOM_ACTOR_ID, BABA_PHANTOM_ACTOR_ID];
 const PHANTOM_STREAM_SALT = 0x5048_414e;
@@ -162,6 +165,7 @@ export class WardensEncounter implements Encounter {
       switchedOn: () => this.switchedOn.zebak,
       attackInterval: () => zebakPhantomInterval(this.setup.insanity),
       raidLevel: () => this.setup.raidLevel,
+      pathLevel: () => this.setup.zebakPathLevel,
     }),
     babaPhantomDefinition.register({
       attacksEnabled: () => this.defeatTick === null,
@@ -264,7 +268,7 @@ export class WardensEncounter implements Encounter {
   resolveHazards(ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): EnvironmentalDamage[] {
     this.readMechanics(ctx, mechanics);
     if (this.defeatTick !== null) return [];
-    this.collapseFloor(ctx);
+    const pushedOff = this.collapseFloor(ctx);
     const damages: EnvironmentalDamage[] = [];
     const boltsLanding = this.bolts.filter((bolt) => bolt.landTick === ctx.tick);
     this.bolts = this.bolts.filter((bolt) => bolt.landTick > ctx.tick);
@@ -277,18 +281,20 @@ export class WardensEncounter implements Encounter {
     this.rocks = this.rocks.filter((rock) => rock.landTick > ctx.tick);
 
     const underPlayer = ({ tile: [x, y] }: FallingHazard): boolean => x === ctx.playerPos[0] && y === ctx.playerPos[1];
-    const hit = (source: string, roll: [number, number]): EnvironmentalDamage => ({
-      baseDamage: rollRaidDamage(roll, this.setup.raidLevel, this.hazardRandom),
+    const { raidLevel, babaPathLevel } = this.setup;
+    const hit = (source: string, roll: [number, number], pathLevel = 0): EnvironmentalDamage => ({
+      baseDamage: rollRaidDamage(roll, raidLevel, pathLevel, this.hazardRandom),
       attackType: 'typeless',
       source,
       playerPosition: [...ctx.playerPos],
     });
+    if (pushedOff) damages.push(hit(FALLING_FLOOR_DAMAGE_SOURCE, FALLING_TILE_ROLL));
     const inGrace = ctx.tick - this.lastBoltHitTick <= LIGHTNING_GRACE_TICKS;
     if (!inGrace && boltsLanding.some(underPlayer)) {
       this.lastBoltHitTick = ctx.tick;
       damages.push(hit(LIGHTNING_DAMAGE_SOURCE, LIGHTNING_ROLL));
     }
-    if (rocksLanding.some(underPlayer)) damages.push(hit(BABA_ROCK_DAMAGE_SOURCE, BABA_ROCK_ROLL));
+    if (rocksLanding.some(underPlayer)) damages.push(hit(BABA_ROCK_DAMAGE_SOURCE, BABA_ROCK_ROLL, babaPathLevel));
     return damages;
   }
 
@@ -348,6 +354,8 @@ export class WardensEncounter implements Encounter {
         rowsStanding: rowsStanding(this.fallen),
         start: this.setup.start,
         raidLevel: this.setup.raidLevel,
+        zebakPathLevel: this.setup.zebakPathLevel,
+        babaPathLevel: this.setup.babaPathLevel,
         insanity: this.setup.insanity,
         dehydration: this.setup.dehydration,
         fallenTiles: [...this.fallen],
@@ -483,13 +491,13 @@ export class WardensEncounter implements Encounter {
   }
 
   /**
-   * Drops this tick's tiles out of the floor before anyone moves. The player, and their thrall, is put off
-   * one onto the nearest standing tile, unhurt (docs/encounters/wardens-policy.md).
+   * Drops this tick's tiles out of the floor before anyone moves, pushing the player, and their thrall, off
+   * one. True when the player was on one, which hurts them (docs/encounters/wardens-facts-spec.md).
    */
-  private collapseFloor(ctx: EncounterContext): void {
+  private collapseFloor(ctx: EncounterContext): boolean {
     const next = this.floorAt(this.clockAt(ctx.tick));
     const fell = newlyFallenTiles(this.fallen, next);
-    if (fell.length === 0) return;
+    if (fell.length === 0) return false;
     this.fallen = next;
     setArenaConfig(this.getArenaConfig(), getArenaAllowUnboundedFallback());
     emitEncounterVisual(ctx.tickEvents, {
@@ -509,10 +517,14 @@ export class WardensEncounter implements Encounter {
       ),
       graphics: [],
     });
-    if (!isStandingTile(next, ctx.playerPos)) ctx.forceMovePlayer(nearestStandingTile(next, ctx.playerPos));
-    for (const thrall of ctx.world.getOwnedNpcs(PLAYER_ACTOR_ID)) {
-      if (!isStandingTile(next, thrall.position)) thrall.position = nearestStandingTile(next, thrall.position);
+    const pushedOff = !isStandingTile(next, ctx.playerPos);
+    if (pushedOff) {
+      ctx.forceMovePlayer(pushedOffTile(next, ctx.playerPos), { sequenceId: FALLING_TILE_PUSH_SEQ, stumble: true });
     }
+    for (const thrall of ctx.world.getOwnedNpcs(PLAYER_ACTOR_ID)) {
+      if (!isStandingTile(next, thrall.position)) thrall.position = pushedOffTile(next, thrall.position);
+    }
+    return pushedOff;
   }
 
   private castLightning(ctx: EncounterContext, clock: number): void {

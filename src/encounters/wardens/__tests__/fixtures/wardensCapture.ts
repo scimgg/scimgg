@@ -330,6 +330,58 @@ export const WARDENS_INSANITY_SHADOW_COUNTS: readonly { start: number; counts: r
 ];
 
 /**
+ * A second Insanity kill, kept out of that work too: H is tick 2342 of the private packet capture
+ * `toa-insanity-raid-level-170-full-raid-solo-packet-data.txt` (2026-12-25, solo, raid level 170, Crondis and
+ * Apmeken path level 4). One row was left from H + 94, so its last seven waves all struck the last row.
+ */
+export const WARDENS_SECOND_INSANITY_SHADOW_COUNTS: readonly { start: number; counts: readonly number[] }[] = [
+  { start: 5, counts: [9, 8, 8] },
+  { start: 11, counts: [9, 7, 7] },
+  { start: 17, counts: [18, 15, 11] },
+  { start: 23, counts: [19, 12, 12] },
+  { start: 29, counts: [20, 15, 13] },
+  { start: 35, counts: [14, 15, 8] },
+  { start: 41, counts: [15, 12, 8] },
+  { start: 47, counts: [17, 13, 6] },
+  { start: 53, counts: [17, 13, 10] },
+  { start: 59, counts: [12, 11, 5] },
+  { start: 65, counts: [10, 10, 6] },
+  { start: 71, counts: [9, 4, 5] },
+  { start: 77, counts: [9, 6, 7] },
+  { start: 83, counts: [7, 2, 2] },
+  { start: 89, counts: [6, 4, 2] },
+  { start: 95, counts: [6, 3, 0] },
+  { start: 101, counts: [7, 1, 0] },
+  { start: 107, counts: [5, 2, 1] },
+  { start: 113, counts: [6, 3, 0] },
+  { start: 119, counts: [7, 1, 0] },
+  { start: 125, counts: [6, 2, 1] },
+  { start: 131, counts: [7, 0, 1] },
+];
+
+/**
+ * The player on a tile as it fell, in that kill: the tick after H, the tile, where they were pushed that tick
+ * and the damage. Their protection prayers were up each time.
+ */
+export const WARDENS_FALLING_TILE_PUSHES: readonly {
+  tick: number;
+  from: readonly [number, number];
+  to: readonly [number, number];
+  damage: number;
+}[] = [
+  { tick: 43, from: [31, 42], to: [30, 41], damage: 20 },
+  { tick: 54, from: [34, 41], to: [33, 40], damage: 20 },
+  { tick: 67, from: [26, 40], to: [26, 39], damage: 23 },
+  { tick: 79, from: [34, 39], to: [33, 38], damage: 25 },
+];
+
+/** The clip the player played on each of those pushes. */
+export const WARDENS_FALLING_TILE_PUSH_CLIP = 1114;
+
+/** What Zebak's phantom threw in that kill, at Crondis path level 4. */
+export const WARDENS_PATH_ZEBAK_SHOTS = { magic: 2177, ranged: 2179 } as const;
+
+/**
  * The 2026-12-24 00:57 kill (no Insanity), kept out of the work that found the
  * lightning rule and used to check it: shadows on each tick, by the tick the wave starts.
  */
@@ -714,8 +766,8 @@ export const WARDENS_ORDERED_SHADOWS: readonly {
 ];
 
 /**
- * The only shadows recorded with one row left, by x (y is 37). Both kills ended before the wave's third
- * tick. `rowGone` is the last tick a tile of the row behind fell on.
+ * The only shadows the 31 recordings have with one row left, by x (y is 37). Both kills ended before the
+ * wave's third tick. `rowGone` is the last tick a tile of the row behind fell on.
  */
 export const WARDENS_LAST_ROW_SHADOWS = [
   {
@@ -778,6 +830,15 @@ export const WARDENS_ROCK_HITS: Readonly<Record<number, readonly number[]>> = {
   300: [30, 30, 30, 30, 33, 33, 33, 35, 35, 35, 37],
   305: [33],
 };
+
+/**
+ * The two rock hits recorded above path level 0 of the Path of Apmeken: the second is from the second Insanity
+ * kill (`WARDENS_SECOND_INSANITY_SHADOW_COUNTS`).
+ */
+export const WARDENS_PATH_ROCK_HITS: readonly { raidLevel: number; pathLevel: number; damage: number }[] = [
+  { raidLevel: 320, pathLevel: 2, damage: 38 },
+  { raidLevel: 170, pathLevel: 4, damage: 33 },
+];
 
 /** Zebak's hits without the right prayer: raid level, Path of Crondis level, style, damage. */
 export const WARDENS_ZEBAK_HITS: readonly (readonly [number, number, 'magic' | 'ranged', number])[] = [
@@ -857,6 +918,8 @@ export const WARDENS_FIRST_PHANTOM_ATTACKS = {
 } as const;
 /** The same for the Insanity kill, whose phantoms attacked every 7 (Zebak) and 6 (Ba-Ba) ticks before H. */
 export const WARDENS_INSANITY_FIRST_PHANTOM_ATTACKS = { zebak: [-1, 6], baba: [-4, 2] } as const;
+/** The second Insanity kill (`WARDENS_SECOND_INSANITY_SHADOW_COUNTS`), at path level 4: the same 7 and 6. */
+export const WARDENS_SECOND_INSANITY_FIRST_PHANTOM_ATTACKS = { zebak: [-1, 6], baba: [-4, 2] } as const;
 
 /** Tiles by the tick of their row's four that they fell on, 2,819 in all; the middle column always led. */
 export const WARDENS_FALL_BEATS = { all: [830, 790, 708, 491], middleColumn: [147, 0, 0, 0] } as const;

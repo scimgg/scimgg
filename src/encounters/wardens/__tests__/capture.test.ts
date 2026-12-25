@@ -2,18 +2,21 @@ import { describe, expect, it } from 'vitest';
 import {
   BABA_ROCK_ROLL,
   WARDEN_BASE_HP,
+  WARDENS_PHANTOM_SPOTANIMS,
   ZEBAK_BASE_MAX_HIT,
   ZEBAK_STYLE_CHANGE_CHANCES,
 } from '../../../npcs/wardens/constants';
 import { scaleRaidDamage, wardenMaxHp } from '../../../npcs/wardens/raidScaling';
-import { LIGHTNING_ROLL } from '../constants';
-import { fallenTilesAt, floorTileLocs, WARDENS_FLOOR_ROWS } from '../floor';
+import { FALLING_TILE_PUSH_SEQ, FALLING_TILE_ROLL, LIGHTNING_ROLL } from '../constants';
+import { type FallenTiles, fallenTilesAt, floorTileLocs, pushedOffTile, WARDENS_FLOOR_ROWS } from '../floor';
 import { lightningTiles } from '../lightning';
 import { firstPhantomAttacks, rowFallStart } from '../timeline';
 import {
   WARDENS_BOLT_HITS,
   WARDENS_FALL_BEATS,
   WARDENS_FALLEN_TILE_OBJECTS,
+  WARDENS_FALLING_TILE_PUSH_CLIP,
+  WARDENS_FALLING_TILE_PUSHES,
   WARDENS_FIRST_PHANTOM_ATTACKS,
   WARDENS_FIRST_WAVES_SHADOWS,
   WARDENS_INSANITY_FIRST_PHANTOM_ATTACKS,
@@ -21,7 +24,10 @@ import {
   WARDENS_KILLS,
   WARDENS_LAST_ROW_SHADOWS,
   WARDENS_OPEN_VOID_OBJECTS,
+  WARDENS_PATH_ROCK_HITS,
+  WARDENS_PATH_ZEBAK_SHOTS,
   WARDENS_ROCK_HITS,
+  WARDENS_SECOND_INSANITY_SHADOW_COUNTS,
   WARDENS_SHADOW_COUNTS,
   WARDENS_ZEBAK_HITS,
   WARDENS_ZEBAK_STYLE_CHANGES,
@@ -72,10 +78,13 @@ describe("Tumeken's Warden against the recordings", () => {
     expect(Math.abs(simulated / recorded - 1)).toBeLessThan(0.02);
   });
 
-  it('casts the Insanity kill its shadows', () => {
+  it.each([
+    ['first', WARDENS_INSANITY_SHADOW_COUNTS],
+    ['second', WARDENS_SECOND_INSANITY_SHADOW_COUNTS],
+  ])('casts the %s Insanity kill its shadows', (_, kill) => {
     let recorded = 0;
     let simulated = 0;
-    for (const { start, counts } of WARDENS_INSANITY_SHADOW_COUNTS) {
+    for (const { start, counts } of kill) {
       const mean = meanShadows(start, true, 300);
       counts.forEach((count, beat) => {
         recorded += count;
@@ -85,13 +94,35 @@ describe("Tumeken's Warden against the recordings", () => {
     expect(Math.abs(simulated / recorded - 1)).toBeLessThan(0.05);
   });
 
+  it('pushes a player off a falling tile to where the game did, for damage it can deal', () => {
+    const damage = rolls(FALLING_TILE_ROLL).map((roll) => scaleRaidDamage(roll, 170));
+    for (const push of WARDENS_FALLING_TILE_PUSHES) {
+      // Only the row under the player has gone, whole, with those behind it.
+      const fallen: FallenTiles = WARDENS_FLOOR_ROWS.map(({ y, minX, maxX }) =>
+        y < push.from[1] ? 0 : 2 ** (maxX - minX + 1) - 1,
+      );
+      expect(pushedOffTile(fallen, push.from), `H+${push.tick}`).toEqual(push.to);
+      expect(damage).toContain(push.damage);
+    }
+    expect(FALLING_TILE_PUSH_SEQ).toBe(WARDENS_FALLING_TILE_PUSH_CLIP);
+  });
+
+  it("gives Zebak's phantom the projectiles recorded at path level 4", () => {
+    const { zebakMagicSecond: magic, zebakRangedSecond: ranged } = WARDENS_PHANTOM_SPOTANIMS;
+    expect({ magic, ranged }).toEqual(WARDENS_PATH_ZEBAK_SHOTS);
+  });
+
   it('can deal every recorded bolt, rock and unprayed Zebak hit', () => {
-    const can = (roll: readonly [number, number], level: number) => rolls(roll).map((n) => scaleRaidDamage(n, level));
+    const can = (roll: readonly [number, number], level: number, pathLevel = 0) =>
+      rolls(roll).map((n) => scaleRaidDamage(n, level, pathLevel));
     for (const [level, hits] of Object.entries(WARDENS_BOLT_HITS)) {
       for (const hit of hits) expect(can(LIGHTNING_ROLL, Number(level)), `bolt at ${level}`).toContain(hit);
     }
     for (const [level, hits] of Object.entries(WARDENS_ROCK_HITS)) {
       for (const hit of hits) expect(can(BABA_ROCK_ROLL, Number(level)), `rock at ${level}`).toContain(hit);
+    }
+    for (const { raidLevel, pathLevel, damage } of WARDENS_PATH_ROCK_HITS) {
+      expect(can(BABA_ROCK_ROLL, raidLevel, pathLevel), `rock at ${raidLevel}, path ${pathLevel}`).toContain(damage);
     }
     for (const [level, , , hit] of WARDENS_ZEBAK_HITS) {
       expect(hit, `Zebak at ${level}`).toBeLessThanOrEqual(scaleRaidDamage(ZEBAK_BASE_MAX_HIT, level));

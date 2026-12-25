@@ -1954,18 +1954,25 @@ describe('useReplay core playback', () => {
       expect(result.current.replayMode).toBe(true);
     });
 
-    it('plays back a Warden recording from before his practice switches, and refuses to take it over', async () => {
+    const wardenPathLevels = ['wardensZebakPathLevel', 'wardensBabaPathLevel'];
+    const wardenSwitches = ['wardensZebakAttacks', 'wardensBabaAttacks', 'wardensLightning', 'wardensFallingFloor'];
+    it.each([
+      { encounterVersion: 1, before: 'his practice switches', missing: [...wardenSwitches, ...wardenPathLevels] },
+      { encounterVersion: 2, before: 'his path levels', missing: wardenPathLevels },
+    ])('plays back a Warden recording from before $before, and refuses to take it over', async ({
+      encounterVersion,
+      missing,
+    }) => {
       const { result, engine, engineRef, onTakeOver } = recordRealRun({
         ticks: 12,
         encounter: { kind: 'wardens' },
         recordedMechanics: { infiniteHealth: true, wardensStart: 'enrage' },
       });
       const data = result.current.exportReplayData();
-      const switches = ['wardensZebakAttacks', 'wardensBabaAttacks', 'wardensLightning', 'wardensFallingFloor'];
-      const withoutSwitches = <T extends Partial<MechanicsConfig>>(config: T) =>
-        Object.fromEntries(Object.entries(config).filter(([key]) => !switches.includes(key))) as T;
+      const withoutMissing = <T extends Partial<MechanicsConfig>>(config: T) =>
+        Object.fromEntries(Object.entries(config).filter(([key]) => !missing.includes(key))) as T;
       const { bootstrap } = data.runConfig!;
-      expect(bootstrap?.encounterVersion).toBe(2);
+      expect(bootstrap?.encounterVersion).toBe(3);
       act(() =>
         result.current.loadExternalReplay({
           ...data,
@@ -1973,14 +1980,23 @@ describe('useReplay core playback', () => {
             ...data.runConfig!,
             bootstrap: {
               ...bootstrap!,
-              encounterVersion: 1,
-              mechanicsConfig: withoutSwitches(bootstrap!.mechanicsConfig),
+              encounterVersion,
+              mechanicsConfig: withoutMissing(bootstrap!.mechanicsConfig),
             },
           },
-          frames: data.frames.map((frame) => ({
-            ...frame,
-            state: { ...frame.state, mechanicsConfig: withoutSwitches(frame.state.mechanicsConfig) },
-          })),
+          frames: data.frames.map((frame) => {
+            const { encounter } = frame.state;
+            if (encounter.kind !== 'wardens') throw new Error('expected a Wardens snapshot');
+            const { zebakPathLevel: _zebak, babaPathLevel: _baba, ...state } = encounter.state;
+            return {
+              ...frame,
+              state: {
+                ...frame.state,
+                mechanicsConfig: withoutMissing(frame.state.mechanicsConfig),
+                encounter: { ...encounter, state },
+              },
+            };
+          }),
         }),
       );
       act(() => result.current.controlProps.onSeek(8));
