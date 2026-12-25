@@ -67,8 +67,9 @@ function echoBootsRecoilDamage(player: PlayerActor, attacker: NpcActor, damage: 
 /**
  * Every recoil a hit of `damage` from `attacker` sets off, one entry per hit to queue.
  *
- * Simulator policy: a recoil ring and Echo boots both reflect, as separate hits, the ring's first. No
- * source says whether they stack.
+ * A recoil ring and Echo boots both reflect, as separate hits: "The boots deal a separate recoil effect,
+ * so they "stack" with rings of recoil" (a Wiki editor's answer, /w/Talk:Echo_boots, 5 August 2024; no
+ * capture). Simulator policy: the ring's lands first, and the boots recoil every hit, with no cooldown.
  */
 export function recoilHits(player: PlayerActor, attacker: NpcActor, damage: number): number[] {
   const ring = wearsRecoilRing(player) ? recoilDamage(damage) : 0;

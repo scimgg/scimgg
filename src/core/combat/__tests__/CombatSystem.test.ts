@@ -4045,6 +4045,34 @@ describe('recoil', () => {
       expect(world.pendingHits).toHaveLength(hits);
     });
 
+    // Simulator policy: the square is checked where the player stands as the hit lands, not at its launch.
+    it.each<[string, [number, number], [number, number], number]>([
+      ['in at launch, out as it lands', [20, 20], [23, 20], 0],
+      ['out at launch, in as it lands', [23, 20], [20, 20], 1],
+    ])('checks the square as a projectile lands: %s', (_name, atLaunch, atImpact, hits) => {
+      const { world, player, npc, system, bridge } = bootsFixture([19, 20]);
+      player.position = atLaunch;
+      system.processAttackRequest(
+        world,
+        {
+          attacker: npc,
+          target: player,
+          attack: {
+            style: 'magic',
+            attackKind: 'magic_fire',
+            rolledDamage: 24,
+            accuracySucceeded: true,
+            impactDelayTicks: 2,
+          },
+        },
+        bridge,
+      );
+      player.position = atImpact;
+      world.tick += 2;
+      system.processPendingHitsForTarget(world, bridge, player);
+      expect(world.pendingHits.filter((pending) => pending.recoil === true)).toHaveLength(hits);
+    });
+
     it('reflects beside a recoil ring as a separate hit', () => {
       const { npc, npcHit, nextTick } = bootsFixture([21, 20], { ring: RING_OF_RECOIL });
       npcHit(24);
