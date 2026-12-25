@@ -1,7 +1,8 @@
 import type React from 'react';
-import { createContext, memo, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createContext, Fragment, memo, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ENCOUNTER_PLUGINS, encounterPluginSectionName, isEncounterPluginShown } from '../data/encounterPlugins';
 import { PLUGIN_DESCRIPTIONS, type PluginKey } from '../data/pluginDescriptions';
+import { PLUGIN_HUB_SOURCES, pluginHubUrl } from '../data/pluginHubSources';
 import { PLUGIN_KEYBINDS } from '../data/pluginKeybinds';
 import { REPLAY_PLUGIN_POLICY } from '../data/replayPluginPolicy';
 import { ANTI_DRAG_DEFAULTS } from '../hooks/useAntiDrag';
@@ -449,8 +450,6 @@ interface PluginToggleProps {
    * name: the tour and tests find a row by its exact label.
    */
   scope?: string;
-  /** The RuneLite plugin this one is based on, credited and linked under the description. */
-  basedOn?: { readonly name: string; readonly url: string };
 }
 
 /** What the replay on screen stands in for, which with each plugin's policy decides the locked rows. */
@@ -488,11 +487,11 @@ const PluginRow: React.FC<PluginToggleProps & { children?: React.ReactNode }> = 
   replayNote,
   absentOptions,
   scope,
-  basedOn,
   children,
 }) => {
   const scopeId = useId();
   const replayLock = useReplayLock(pluginKey);
+  const hubSources = PLUGIN_HUB_SOURCES[pluginKey];
   const lockedNote =
     replayLock === null || replayLock === 'markers'
       ? null
@@ -562,13 +561,19 @@ const PluginRow: React.FC<PluginToggleProps & { children?: React.ReactNode }> = 
         // and the note, only where there are options to change, says when they take effect.
         <div className="plugin-body">
           <p className="plugin-description">{PLUGIN_DESCRIPTIONS[pluginKey]}</p>
-          {basedOn && (
+          {hubSources && (
             <p className="plugin-credit">
-              Based on{' '}
-              <a href={basedOn.url} target="_blank" rel="noopener noreferrer" tabIndex={-1}>
-                {basedOn.name}
-              </a>{' '}
-              for RuneLite.
+              Based on the RuneLite {hubSources.length > 1 ? 'plugins' : 'plugin'}{' '}
+              {hubSources.map(({ name, author, slug }, index) => (
+                <Fragment key={slug}>
+                  {index > 0 && ', and '}
+                  <a href={pluginHubUrl(slug)} target="_blank" rel="noopener noreferrer" tabIndex={-1}>
+                    {name}
+                  </a>{' '}
+                  by {author}
+                </Fragment>
+              ))}
+              .
             </p>
           )}
           {lockedNote !== null ? (
@@ -3261,10 +3266,6 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
               onToggle={onVisualTicksToggle}
               expanded={expandedPlugins.visualTicks}
               onToggleExpand={() => toggleExpand('visualTicks')}
-              basedOn={{
-                name: "mcscoobe's Visual Ticks plugin",
-                url: 'https://runelite.net/plugin-hub/show/visual-ticks',
-              }}
             >
               <VisualTicksSettings
                 options={visualTicks}

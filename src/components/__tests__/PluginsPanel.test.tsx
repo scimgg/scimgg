@@ -725,7 +725,8 @@ describe('PluginsPanel descriptions', () => {
     fireEvent.click(metronome.querySelector('.plugin-title-btn') as HTMLButtonElement);
     const body = metronome.querySelector('.plugin-body');
     expect(body?.children[0]?.className).toBe('plugin-description');
-    expect(body?.children[1]?.className).toBe('plugin-off-note');
+    expect(body?.children[1]?.className).toBe('plugin-credit');
+    expect(body?.children[2]?.className).toBe('plugin-off-note');
   });
 });
 
@@ -733,6 +734,33 @@ it('does not present simulation restart controls as a plugin', () => {
   render(<PluginsPanel {...baseProps} />);
   expect(screen.queryByText('Replay Practice')).toBeNull();
   expect(screen.queryByRole('spinbutton', { name: 'Ticks to go back' })).toBeNull();
+});
+
+describe('PluginsPanel Plugin Hub credits', () => {
+  it('credits and links the Plugin Hub plugin a row is based on', () => {
+    const { container } = render(<PluginsPanel {...baseProps} />);
+    const row = expandPluginRow(container, 'Visual Ticks');
+    expect(within(row).getByRole('link', { name: 'Visual Ticks' })).toHaveAttribute(
+      'href',
+      'https://runelite.net/plugin-hub/show/visual-ticks',
+    );
+    expect(row.querySelector('.plugin-credit')?.textContent).toBe(
+      'Based on the RuneLite plugin Visual Ticks by Nerdpuff.',
+    );
+  });
+
+  it('credits every plugin a row combines', () => {
+    const { container } = render(<PluginsPanel {...baseProps} encounterKind="vardorvis" />);
+    const row = expandPluginRow(container, 'Vardorvis Additions');
+    expect(row.querySelector('.plugin-credit')?.textContent).toBe(
+      'Based on the RuneLite plugins DT2 Boss Utilities by DominickCobb and zom, and Vardorvis Projectiles by InfernoStats.',
+    );
+  });
+
+  it('credits nothing on a row with no Plugin Hub counterpart', () => {
+    const { container } = render(<PluginsPanel {...baseProps} />);
+    expect(expandPluginRow(container, 'Tile Markers').querySelector('.plugin-credit')).toBeNull();
+  });
 });
 
 describe('PluginsPanel Status Bars values', () => {
@@ -1890,14 +1918,6 @@ describe('PluginsPanel Zuk Set Timer', () => {
 });
 
 describe('PluginsPanel Visual Ticks', () => {
-  it('credits and links the RuneLite plugin it is based on', () => {
-    const { container } = render(<PluginsPanel {...baseProps} />);
-    const row = within(expandPluginRow(container, 'Visual Ticks'));
-    const link = row.getByRole('link', { name: "mcscoobe's Visual Ticks plugin" });
-    expect(link).toHaveAttribute('href', 'https://runelite.net/plugin-hub/show/visual-ticks');
-    expect(link.parentElement).toHaveTextContent("Based on mcscoobe's Visual Ticks plugin for RuneLite.");
-  });
-
   it('shows the shortcut but does not record one during a replay, outside Inferno too', () => {
     const { container } = render(<PluginsPanel {...baseProps} replaying />);
     const row = within(expandPluginRow(container, 'Visual Ticks'));
