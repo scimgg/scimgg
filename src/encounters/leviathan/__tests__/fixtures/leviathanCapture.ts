@@ -1722,31 +1722,123 @@ export const LEVIATHAN_AREA_RANGED_HITS: {
 };
 
 /**
- * Every orb the Leviathan launched while the player's server tile, as the launch tick began, was a bite tile (within two
- * tiles of its footprint, x 30-36, y 33-39), in both Awakened packet logs and six Awakened recordings (2026-11-25 and
- * 2026-11-26). None of them, nor any other attack in those sources, was a bite (boss sequence 10283).
+ * Every attack the Leviathan made, orb or bite (boss sequence 10283), while the player's server tile, as the tick began,
+ * was a bite tile (within two tiles of its footprint, x 30-36, y 33-39). `speed` is `fast` for volleys a tick apart and
+ * the Awakened enrage, `slow` for those two or three ticks apart (the normal enrage among them). Awakened: all three
+ * packet logs and six recordings (2026-11-25 and 2026-11-26). Normal mode: both packet logs and the recordings of
+ * 2026-11-26 to 2026-12-16. R2's one bite is left out: its other attacks beside the pool were not counted.
  */
-export const LEVIATHAN_AWAKENED_BITE_EXPOSURES: readonly { source: string; attackTicks: readonly number[] }[] = [
-  { source: 'P1', attackTicks: [6852] },
-  { source: 'P2', attackTicks: [2772, 2837, 2839] },
-  { source: '2026-11-25 12:57', attackTicks: [111] },
-  { source: '2026-11-25 13:07', attackTicks: [385, 444, 533, 628, 671] },
-  { source: '2026-11-25 15:21', attackTicks: [167, 169, 171, 173, 175, 355, 448, 539, 541, 543, 545, 581, 583, 585] },
-  { source: '2026-11-25 16:32', attackTicks: [183, 453, 455, 457, 459, 642] },
+export const LEVIATHAN_BITE_EXPOSURES: readonly {
+  source: string;
+  mode: 'awakened' | 'normal';
+  speed: 'slow' | 'fast';
+  orbTicks: readonly number[];
+  biteTicks: readonly number[];
+}[] = [
+  { source: 'P1', mode: 'awakened', speed: 'slow', orbTicks: [6852], biteTicks: [] },
+  { source: 'P2', mode: 'awakened', speed: 'slow', orbTicks: [2772, 2837, 2839], biteTicks: [] },
+  { source: '2026-11-25 12:57', mode: 'awakened', speed: 'slow', orbTicks: [111], biteTicks: [] },
+  { source: '2026-11-25 13:07', mode: 'awakened', speed: 'slow', orbTicks: [385, 444, 533, 628], biteTicks: [] },
+  {
+    source: '2026-11-25 15:21',
+    mode: 'awakened',
+    speed: 'slow',
+    orbTicks: [167, 169, 171, 173, 175, 355, 448, 539, 541, 543, 545, 581, 583, 585],
+    biteTicks: [],
+  },
+  {
+    source: '2026-11-25 16:32',
+    mode: 'awakened',
+    speed: 'slow',
+    orbTicks: [183, 453, 455, 457, 459, 642],
+    biteTicks: [],
+  },
   {
     source: '2026-11-26 15:16',
-    attackTicks: [
+    mode: 'awakened',
+    speed: 'slow',
+    orbTicks: [
       285, 376, 410, 469, 471, 509, 511, 570, 572, 574, 576, 578, 580, 582, 618, 620, 626, 628, 688, 690, 692, 694,
     ],
+    biteTicks: [],
   },
   {
     source: '2026-11-26 15:46',
-    attackTicks: [
+    mode: 'awakened',
+    speed: 'slow',
+    orbTicks: [
       61, 63, 65, 67, 220, 222, 224, 226, 228, 318, 409, 411, 413, 508, 603, 605, 607, 609, 643, 701, 703, 705, 707,
       709,
     ],
+    biteTicks: [],
   },
+  { source: '2026-11-25 13:07', mode: 'awakened', speed: 'fast', orbTicks: [671], biteTicks: [] },
+  {
+    source: 'P3',
+    mode: 'awakened',
+    speed: 'slow',
+    orbTicks: [31, 37, 39, 41, 43, 45, 47, 49, 56, 58, 60, 62, 64, 66, 68, 70],
+    biteTicks: [33],
+  },
+  {
+    source: 'P3',
+    mode: 'awakened',
+    speed: 'fast',
+    orbTicks: [77, 78, 79, 80, 85, 90, 91, 92],
+    biteTicks: [81, 86, 93],
+  },
+  {
+    source: 'P3',
+    mode: 'awakened',
+    speed: 'slow',
+    orbTicks: [213, 219, 221, 225, 229, 238, 240, 242, 244, 246, 248, 250, 252],
+    biteTicks: [215],
+  },
+  {
+    source: 'P3',
+    mode: 'awakened',
+    speed: 'fast',
+    orbTicks: [259, 260, 261, 262, 263, 264, 265, 270, 275, 280, 281, 282, 293, 294, 299],
+    biteTicks: [266, 271, 276, 289, 295, 306],
+  },
+  {
+    source: 'P3',
+    mode: 'normal',
+    speed: 'slow',
+    orbTicks: [411, 414, 417, 420, 427, 430, 438, 440, 442, 444, 446, 452, 461, 463, 465, 467, 469, 471],
+    biteTicks: [423],
+  },
+  { source: 'P3', mode: 'normal', speed: 'fast', orbTicks: [486, 490, 508, 514], biteTicks: [481, 492, 510, 518] },
+  {
+    source: 'N',
+    mode: 'normal',
+    speed: 'fast',
+    orbTicks: [1424, 1425, 1426, 1427, 1434, 1435, 1440, 1441, 1442, 1443, 1448, 1453, 1454, 1455, 1462, 1463],
+    biteTicks: [1436, 1444, 1449, 1464],
+  },
+  { source: '2026-11-26 20:53', mode: 'normal', speed: 'slow', orbTicks: [220, 226], biteTicks: [] },
+  { source: '2026-11-26 21:20', mode: 'normal', speed: 'slow', orbTicks: [170], biteTicks: [] },
+  { source: '2026-11-26 21:22', mode: 'normal', speed: 'slow', orbTicks: [154], biteTicks: [] },
+  { source: '2026-11-30 01:21', mode: 'normal', speed: 'slow', orbTicks: [192], biteTicks: [] },
+  { source: '2026-12-01 20:11', mode: 'normal', speed: 'slow', orbTicks: [207], biteTicks: [213] },
+  { source: '2026-12-01 20:32', mode: 'normal', speed: 'slow', orbTicks: [211], biteTicks: [] },
+  { source: '2026-12-16 18:49', mode: 'normal', speed: 'slow', orbTicks: [154], biteTicks: [] },
+  { source: '2026-12-16 18:54', mode: 'normal', speed: 'slow', orbTicks: [158, 166], biteTicks: [] },
+  { source: '2026-12-16 19:00', mode: 'normal', speed: 'slow', orbTicks: [189], biteTicks: [] },
+  { source: '2026-12-01 20:29', mode: 'normal', speed: 'fast', orbTicks: [226], biteTicks: [] },
 ];
+
+/**
+ * P3's one-tick steps beside the pool in 1-tick volleys: off it, on a bite tile for the one tick, then off it again as
+ * the next attack came. `biteTicks` are the ones that attack was a bite.
+ */
+export const LEVIATHAN_ONE_TICK_STEPS = { orbTicks: [486, 490, 508], biteTicks: [481, 492, 510, 518] } as const;
+
+/** Every recorded bite that landed without Protect from Melee: P3's 16, R2's, N's three and the 2026-12-01 20:11 recording's. */
+export const LEVIATHAN_BITE_HITS = {
+  awakened: [45, 61, 54, 58, 48, 47, 50, 52, 63, 76, 41, 53],
+  normal: [38, 31, 33, 47, 25, 28, 48, 45, 44],
+} as const;
 
 /**
  * Bow shots on it around the end of a special, in six Awakened recordings (2026-11-25 and 2026-11-26), one player's

@@ -38,6 +38,7 @@ import {
 import type { LeviathanAudioCue } from '../audioCues';
 import {
   LEVIATHAN_AWAKENED_OPENING_STEP,
+  LEVIATHAN_BITE_DAMAGE,
   LEVIATHAN_BITE_HIT_DELAY_TICKS,
   LEVIATHAN_BITE_RECOVERY_TICKS,
   LEVIATHAN_DEBRIS_FALL_TICKS,
@@ -559,20 +560,65 @@ describe('Awakened Leviathan', () => {
     expect(chipTicks(engine)).toContain(end + 1);
   });
 
-  it('bites rarely beside the pool, a tick before the hit lands, and pauses 4 ticks after', () => {
-    const engine = createRun();
+  it('bites beside the pool far more often in 1-tick volleys, for 40 to 86 a tick later, and pauses 4 ticks after', () => {
     const beside: Coordinate = [33, 31];
-    const { played, hits } = runRecorded(engine, 1500, beside);
-    const bites = played.get('bite') ?? [];
-    const orbs = played.get('projectileStart') ?? [];
-    // Rarely (R2 bit once; none of the 76 attacks beside the pool in LEVIATHAN_AWAKENED_BITE_EXPOSURES was a bite).
-    expect(bites.length).toBeGreaterThan(0);
-    expect(bites.length).toBeLessThan(orbs.length / 20);
-    for (const bite of bites) {
-      expect(hits).toContain(bite + LEVIATHAN_BITE_HIT_DELAY_TICKS);
-      // Nothing more until 4 ticks after it (R3: 140 → 144, 204 → 208, 217 → 221, 312 → 316).
-      expect(orbs.filter((tick) => tick > bite && tick < bite + LEVIATHAN_BITE_RECOVERY_TICKS)).toEqual([]);
+    const counts = { slow: { bites: 0, orbs: 0 }, fast: { bites: 0, orbs: 0 } };
+    const damages: number[] = [];
+    for (let seed = 1; seed <= 24; seed++) {
+      const engine = createRun('opening', seed);
+      const bites: number[] = [];
+      const orbs: number[] = [];
+      while (engine.currentTick < 150) {
+        const { volleyStep } = snapshot(engine).state;
+        const eligible = isBiteTile(engine.getState().playerPosition);
+        advance(engine, beside);
+        const played = clips(engine);
+        const bite = played.includes('bite');
+        const orb = played.includes('projectileStart') || played.includes('projectileLoop');
+        if (bite) bites.push(engine.currentTick);
+        if (orb) orbs.push(engine.currentTick);
+        if (!eligible) expect(bite).toBe(false);
+        else if (bite || orb) {
+          const count = counts[LEVIATHAN_VOLLEY_STEPS[volleyStep].intervalTicks === 1 ? 'fast' : 'slow'];
+          count[bite ? 'bites' : 'orbs']++;
+        }
+      }
+      const history = engine.getState().damageHistory;
+      // Nothing more until 4 ticks after a bite (R3: 140 → 144, 204 → 208, 217 → 221, 312 → 316).
+      for (const bite of bites) {
+        expect(orbs.filter((tick) => tick > bite && tick < bite + LEVIATHAN_BITE_RECOVERY_TICKS)).toEqual([]);
+        if (bite + LEVIATHAN_BITE_HIT_DELAY_TICKS > engine.currentTick) continue;
+        const melee = history.filter(
+          ({ tick, attackType }) => tick === bite + LEVIATHAN_BITE_HIT_DELAY_TICKS && attackType === 'melee',
+        );
+        expect(melee.length).toBeGreaterThan(0);
+        // A melee orb can land with it, so only a lone hit is surely the bite's.
+        if (melee.length === 1) damages.push(melee[0].baseDamage);
+      }
     }
+    const rate = ({ bites, orbs }: { bites: number; orbs: number }) => bites / (bites + orbs);
+    expect(rate(counts.fast)).toBeGreaterThan(0.18);
+    expect(rate(counts.fast)).toBeLessThan(0.32);
+    expect(rate(counts.slow)).toBeGreaterThan(0.01);
+    expect(rate(counts.slow)).toBeLessThan(0.1);
+    expect(Math.min(...damages)).toBeGreaterThanOrEqual(LEVIATHAN_BITE_DAMAGE[0]);
+    expect(Math.max(...damages)).toBeLessThanOrEqual(LEVIATHAN_BITE_DAMAGE[1]);
+  });
+
+  it('can bite a player on the tick they step away, never on the tick they arrive (P3)', () => {
+    let leaving = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const engine = createRun('opening', seed);
+      while (engine.currentTick < 150) {
+        const began = isBiteTile(engine.getState().playerPosition);
+        // On a bite tile every other tick.
+        advance(engine, began ? [33, 29] : [33, 31]);
+        if (!clips(engine).includes('bite')) continue;
+        expect(began).toBe(true);
+        if (!isBiteTile(engine.getState().playerPosition)) leaving++;
+      }
+    }
+    expect(leaving).toBeGreaterThan(0);
   });
 
   it('takes no action while a wound attack is in flight, past the end of the stun', () => {
@@ -3824,7 +3870,7 @@ describe('Awakened Leviathan sounds', () => {
 
   it('shows and sounds no impact for a bite (N: 3 bites)', () => {
     const engine = createRun();
-    // Beside the pool, where it bites rarely (`LEVIATHAN_BITE_CHANCE`), so long enough for a few.
+    // Beside the pool, where it bites (`leviathanBiteChance`), long enough for plenty.
     const BITE_TILE: Coordinate = [33, 31];
     const bites: number[] = [];
     const heard: Heard[] = [];

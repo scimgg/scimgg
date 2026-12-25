@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { LEVIATHAN_WOUND_RANGED_MINIMUM_PERCENT } from '../constants';
+import { LEVIATHAN_BITE_DAMAGE, LEVIATHAN_WOUND_RANGED_MINIMUM_PERCENT, leviathanBiteChance } from '../constants';
 import { PATHFINDER_RANGED_MINIMUM_PERCENT } from '../pathfinder';
 import {
   LEVIATHAN_AREA_RANGED_HITS,
-  LEVIATHAN_AWAKENED_BITE_EXPOSURES,
+  LEVIATHAN_BITE_EXPOSURES,
+  LEVIATHAN_BITE_HITS,
   LEVIATHAN_LIGHTNING,
+  LEVIATHAN_ONE_TICK_STEPS,
   LEVIATHAN_PATHFINDER,
   LEVIATHAN_PLUS,
   LEVIATHAN_SMOKE,
@@ -67,11 +69,52 @@ describe('Leviathan recorded facts', () => {
     }
   });
 
-  it('records 76 Awakened attacks with the player beside the pool, none of them a bite', () => {
-    const attacks = LEVIATHAN_AWAKENED_BITE_EXPOSURES.flatMap(({ attackTicks }) => attackTicks);
-    expect(attacks).toHaveLength(76);
-    // One in eight (the old fit) would leave none in 76 about once in 26,000 runs.
-    expect((7 / 8) ** attacks.length).toBeLessThan(1e-4);
+  it('bites more often a tick apart than slower, alike in both modes', () => {
+    const rate = (speed: 'slow' | 'fast', mode?: 'awakened' | 'normal') => {
+      const matching = LEVIATHAN_BITE_EXPOSURES.filter((e) => e.speed === speed && (!mode || e.mode === mode));
+      const bites = matching.flatMap(({ biteTicks }) => biteTicks).length;
+      return [bites, bites + matching.flatMap(({ orbTicks }) => orbTicks).length];
+    };
+    expect([rate('fast', 'awakened'), rate('fast', 'normal'), rate('fast')]).toEqual([
+      [9, 33],
+      [8, 29],
+      [17, 62],
+    ]);
+    expect([rate('slow', 'awakened'), rate('slow', 'normal'), rate('slow')]).toEqual([
+      [2, 106],
+      [2, 31],
+      [4, 137],
+    ]);
+    // Each chance leaves its recorded count within two standard deviations.
+    for (const [chance, [bites, attacks]] of [
+      [leviathanBiteChance(1), rate('fast')],
+      [leviathanBiteChance(2), rate('slow')],
+    ] as const) {
+      const deviation = Math.sqrt(attacks * chance * (1 - chance));
+      expect(Math.abs(bites - attacks * chance)).toBeLessThan(2 * deviation);
+    }
+  });
+
+  it('records bites on players beside the pool for a single tick (P3)', () => {
+    const fast = LEVIATHAN_BITE_EXPOSURES.filter(({ source, speed }) => source === 'P3' && speed === 'fast');
+    for (const key of ['orbTicks', 'biteTicks'] as const) {
+      const all = fast.flatMap((exposure) => exposure[key]);
+      for (const tick of LEVIATHAN_ONE_TICK_STEPS[key]) expect(all).toContain(tick);
+    }
+    expect(LEVIATHAN_ONE_TICK_STEPS.biteTicks).toHaveLength(4);
+  });
+
+  it('records no low bite, every Awakened one within the simulated range', () => {
+    const [minimum, maximum] = LEVIATHAN_BITE_DAMAGE;
+    for (const hit of LEVIATHAN_BITE_HITS.awakened) {
+      expect(hit).toBeGreaterThanOrEqual(minimum);
+      expect(hit).toBeLessThanOrEqual(maximum);
+    }
+    // Normal mode's max is 50: none fell under half of it either.
+    expect(Math.min(...LEVIATHAN_BITE_HITS.normal)).toBe(25);
+    // A roll from 0 would put them all at the minimum or more about once in 1,600.
+    const atLeast = (maximum - minimum + 1) / (maximum + 1);
+    expect(atLeast ** LEVIATHAN_BITE_HITS.awakened.length).toBeLessThan(1e-3);
   });
 
   it('puts almost no wound hit near 65% of the max hit, and none of the ranged hits in the area on 20%', () => {

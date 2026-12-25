@@ -148,12 +148,19 @@ export const LEVIATHAN_ROAR_CHIP_DELAY_TICKS = 1;
 /** A bite's hit lands a tick after its animation (R2: bite on tick 1724, a 53 on 1725). */
 export const LEVIATHAN_BITE_HIT_DELAY_TICKS = 1;
 /**
- * The chance that an attack it throws while the player stands beside the pool is a bite. Policy (open question 8): rare,
- * as Awakened bites are. Recorded: R2 bit once (1724); none of 76 attacks thrown with the player beside the pool in both
- * Awakened packet logs and six Awakened recordings was a bite (`LEVIATHAN_AWAKENED_BITE_EXPOSURES`), where one in eight
- * would leave about 1 run in 26,000 with none.
+ * The chance that an attack due while the player stands beside the pool is a bite, by the ticks between its attacks.
+ * Fitted (`LEVIATHAN_BITE_EXPOSURES`; open question 8): 17 of 62 recorded attacks a tick apart were bites (Awakened 9 of
+ * 33, normal mode 8 of 29), and 4 of 137 two or three ticks apart (Awakened 2 of 106, normal mode 2 of 31). The slow
+ * chance is set a little above its 3%, within what the recordings allow (maintainer decision).
  */
-export const LEVIATHAN_BITE_CHANCE = 1 / 100;
+export function leviathanBiteChance(intervalTicks: number): number {
+  return intervalTicks === 1 ? 1 / 4 : 1 / 20;
+}
+/**
+ * An unprotected Awakened bite's damage. The maximum is the infobox's; the minimum is Fitted (`LEVIATHAN_BITE_HITS`; open
+ * question 5): the 12 recorded did 41 to 76, where a roll from 0 to 86 would put all 12 at 40 or more about once in 1,600.
+ */
+export const LEVIATHAN_BITE_DAMAGE: readonly [number, number] = [40, 86];
 /**
  * Ticks from a bite to its next action. Recorded: every bite in R2 (1724) and R3 (140, 204, 217, 312) was followed by
  * the next orb 4 ticks later.

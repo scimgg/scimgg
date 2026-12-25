@@ -48,7 +48,7 @@ import { emitLeviathanAudio, type LeviathanAudioCue } from './audioCues';
 import {
   debrisFallTicks,
   LEVIATHAN_AWAKENED_OPENING_STEP,
-  LEVIATHAN_BITE_CHANCE,
+  LEVIATHAN_BITE_DAMAGE,
   LEVIATHAN_BITE_HIT_DELAY_TICKS,
   LEVIATHAN_BITE_RECOVERY_TICKS,
   LEVIATHAN_BOULDER_MAX_HIT,
@@ -76,6 +76,7 @@ import {
   LEVIATHAN_WOUND_RANGED_MINIMUM_PERCENT,
   type LeviathanOrbStyle,
   type LeviathanVolleyStep,
+  leviathanBiteChance,
 } from './constants';
 import {
   ENRAGE_HP,
@@ -187,8 +188,9 @@ const SHADOW_SPELLS = new Set(['Shadow Rush', 'Shadow Burst', 'Shadow Blitz', 'S
 
 /**
  * The orbs (and the bite, the melee plan) skip the accuracy roll: every one the recordings show landing without its
- * prayer hit, ten orbs (1 to 39) and five bites (34 to 53), where an accuracy roll against the player's armour would
- * have splashed some (Fitted, R2 and R3; open question 5).
+ * prayer hit, ten orbs (1 to 39) and 25 bites (25 to 76), where an accuracy roll against the player's armour would
+ * have splashed some (Fitted, R2, R3 and `LEVIATHAN_BITE_HITS`; open question 5). A bite rolls its own damage
+ * (`LEVIATHAN_BITE_DAMAGE`).
  */
 const ORB_PLANS: Readonly<Record<LeviathanOrbStyle, Omit<AttackPlan, 'impactDelayTicks'>>> = {
   range: {
@@ -1053,9 +1055,12 @@ export class LeviathanEncounter implements Encounter {
     this.schedule(actor, ctx.tick, step.intervalTicks);
 
     // It "can also bite players in the tiles right next to the pool"; "this is rarely used since it interrupts the
-    // volley sequence" (Strategies). A bite replaces the orb due, now and then (`LEVIATHAN_BITE_CHANCE`), and does not
-    // count toward the volley's orbs (open question 8).
-    if (isBiteTile(player.position) && this.random() < LEVIATHAN_BITE_CHANCE) return this.bite(actor, ctx);
+    // volley sequence" (Strategies). A bite replaces the orb due (`leviathanBiteChance`), and does not count toward the
+    // volley's orbs. The player's tile is the one they began the tick on, so arriving on this tick is safe and leaving on
+    // it is not (Recorded; open question 8).
+    if (isBiteTile(player.position) && this.random() < leviathanBiteChance(step.intervalTicks)) {
+      return this.bite(actor, ctx);
+    }
 
     const style = step.styles[Math.floor(this.random() * step.styles.length)] ?? 'range';
     const attack = resolveAttackRequest({
@@ -1176,7 +1181,7 @@ export class LeviathanEncounter implements Encounter {
     this.schedule(actor, ctx.tick, LEVIATHAN_BITE_RECOVERY_TICKS);
     pose(ctx, 'bite');
     flickTails(ctx, 'bite');
-    return { environmentalDamages: [], npcAttacks: [attack] };
+    return { environmentalDamages: [], npcAttacks: [{ ...attack, rolledDamage: [...LEVIATHAN_BITE_DAMAGE] }] };
   }
 
   /**

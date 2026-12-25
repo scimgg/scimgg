@@ -694,6 +694,9 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=36,leviathan=2': 'bd53e1cf',
     'engine=37,leviathan=2': 'bd53e1cf',
     'engine=38,leviathan=2': 'bd53e1cf',
+    // Version 3: bites come 1 time in 4 in 1-tick volleys and 1 in 20 in slower ones, not 1 in 100, and do 40 to 86,
+    // not 0 to 86. This run stays clear of the pool: the same run.
+    'engine=38,leviathan=3': 'bd53e1cf',
   },
   'leviathan/enrage-start': {
     // Restarted at 1 for the encounter's first release on main, where no earlier pair was ever published:
@@ -712,6 +715,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=36,leviathan=2': '30888302',
     'engine=37,leviathan=2': '30888302',
     'engine=38,leviathan=2': '30888302',
+    // Version 3 (listed under 'leviathan/volley-and-debris'): the player, walking in to attack, is now bitten on ticks 12 and 25.
+    'engine=38,leviathan=3': 'e7519226',
   },
   'leviathan/stun-wound-special': {
     // Added before the encounter's first release on main: a stun, a wound attack on the late tick, its Lightning
@@ -730,6 +735,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=36,leviathan=2': '29746ac5',
     'engine=37,leviathan=2': '29746ac5',
     'engine=38,leviathan=2': '29746ac5',
+    // Version 3 (listed under 'leviathan/volley-and-debris'): no bite in this run either way.
+    'engine=38,leviathan=3': '29746ac5',
   },
   'bandos/altar-door-lap': {
     'engine=30,bandos=1': 'f2732667',
