@@ -43,7 +43,7 @@ import {
 } from './player/specialAttacks/postHitEffects';
 import type { OnKillEffect, SpecialAttackEffect } from './player/specialAttacks/types';
 import { scalePlayerHitDamage } from './playerHitApplication';
-import { RECOIL_DELAY_TICKS, recoilDamage, wearsRecoilRing } from './recoil';
+import { RECOIL_DELAY_TICKS, recoilHits } from './recoil';
 import { notifyNpcOfPlayerAttack } from './retaliation';
 
 /** No encounter multipliers in force. See {@link PendingHitDamageMultipliers}. */
@@ -1070,9 +1070,9 @@ export class CombatSystem {
   }
 
   /**
-   * A recoil ring on the player reflects part of a damaging hit from an NPC back at it
-   * (/w/Ring_of_recoil): a typeless player hit queued for the next tick ({@link RECOIL_DELAY_TICKS}),
-   * marked {@link PendingHit.recoil}. Like every hit on an NPC it deals at most the NPC's remaining HP
+   * A recoil ring or Echo boots on the player reflect a damaging hit from an NPC back at it
+   * (/w/Ring_of_recoil, /w/Echo_boots; `recoilHits`): each a typeless player hit queued for the next
+   * tick ({@link RECOIL_DELAY_TICKS}), marked {@link PendingHit.recoil}. Like every hit on an NPC it deals at most the NPC's remaining HP
    * (`applyDamage`), so a 1-HP snakeling dies the tick after it hits. An attacker dead by then takes
    * nothing, and one removed or revived is never reached (`isStillDeliverable`). Also called by the
    * engine for environmental damage that names its recoil target (`EnvironmentalDamage.recoilTargetId`).
@@ -1098,25 +1098,24 @@ export class CombatSystem {
     if (!this.isNpcActor(attacker) || !this.isPlayerActor(victim) || !attacker.alive) return;
     if (attacker.immuneToRecoil === true) return;
     if (lifeGenerationOf(attacker) !== attackerLife) return;
-    if (!wearsRecoilRing(victim)) return;
-    const reflected = recoilDamage(damage);
-    if (reflected <= 0) return;
-    this.queuePendingHit(
-      world,
-      {
-        sourceId: victim.id,
-        targetId: attacker.id,
-        style: 'typeless',
-        attackKind: 'typeless',
-        launchTick: world.tick,
-        impactTick: world.tick + RECOIL_DELAY_TICKS,
-        rolledDamage: reflected,
-        accuracySucceeded: true,
-        sourceDeathPolicy: 'persist',
-        recoil: true,
-      },
-      { source: victim, target: attacker },
-    );
+    for (const reflected of recoilHits(victim, attacker, damage)) {
+      this.queuePendingHit(
+        world,
+        {
+          sourceId: victim.id,
+          targetId: attacker.id,
+          style: 'typeless',
+          attackKind: 'typeless',
+          launchTick: world.tick,
+          impactTick: world.tick + RECOIL_DELAY_TICKS,
+          rolledDamage: reflected,
+          accuracySucceeded: true,
+          sourceDeathPolicy: 'persist',
+          recoil: true,
+        },
+        { source: victim, target: attacker },
+      );
+    }
   }
 
   /**

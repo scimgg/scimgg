@@ -106,8 +106,9 @@ export interface PendingHit {
   /** Presentation only: a failed roll on the player shows no splat (`AttackResolution.splashesOnMiss`). */
   readonly splashesOnMiss?: true;
   /**
-   * A recoil ring's reflection of a hit the player took, queued by `CombatSystem.queueRecoil`, not
-   * an attack: it lands on a living attacker only, never as a 0 on a dead one.
+   * A recoil ring's or Echo boots' reflection of a hit the player took, queued by
+   * `CombatSystem.queueRecoil`, not an attack: it lands on a living attacker only, never as a 0 on a
+   * dead one.
    */
   readonly recoil?: true;
   /**

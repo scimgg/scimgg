@@ -4000,4 +4000,63 @@ describe('recoil', () => {
       launchTick: 10,
     });
   });
+
+  describe('from Echo boots', () => {
+    const ECHO_BOOTS = 28945;
+
+    function bootsFixture(
+      npcPosition: [number, number],
+      { ring = null, size = 1 }: { ring?: number | null; size?: number } = {},
+    ) {
+      const setup = fixture(ring);
+      setup.player.equipment = { ...setup.player.equipment, boots: ECHO_BOOTS };
+      setup.player.position = [20, 20];
+      setup.npc.position = npcPosition;
+      setup.npc.size = size;
+      return setup;
+    }
+
+    // "the boots deal 1 recoil damage to any target that damages the player" (/w/Echo_boots).
+    it.each([1, 9, 38])('reflects 1 off a hit of %i, on the next tick', (damage) => {
+      const { world, npcHit, nextTick } = bootsFixture([21, 20]);
+      npcHit(damage);
+      expect(world.pendingHits).toEqual([
+        expect.objectContaining({ sourceId: 'player', rolledDamage: 1, impactTick: 11, recoil: true }),
+      ]);
+      expect(nextTick()).toEqual([expect.objectContaining({ amount: 1 })]);
+    });
+
+    it('reflects nothing off a 0', () => {
+      const { world, npcHit } = bootsFixture([21, 20]);
+      npcHit(0);
+      expect(world.pendingHits).toEqual([]);
+    });
+
+    // "limited to a 3x3 square centred on the player" (/w/Echo_boots).
+    it.each<[string, [number, number], number, number]>([
+      ['under the player', [20, 20], 1, 1],
+      ['on a diagonal', [21, 21], 1, 1],
+      ['two tiles east', [22, 20], 1, 0],
+      ['a 5x5 whose near edge is adjacent', [15, 18], 5, 1],
+      ['a 5x5 whose near edge is two tiles away', [14, 18], 5, 0],
+    ])('reaches only the 3x3 square around the player: %s', (_name, position, size, hits) => {
+      const { world, npcHit } = bootsFixture(position, { size });
+      npcHit(24);
+      expect(world.pendingHits).toHaveLength(hits);
+    });
+
+    it('reflects beside a recoil ring as a separate hit', () => {
+      const { npc, npcHit, nextTick } = bootsFixture([21, 20], { ring: RING_OF_RECOIL });
+      npcHit(24);
+      expect(nextTick()).toEqual([expect.objectContaining({ amount: 3 }), expect.objectContaining({ amount: 1 })]);
+      expect(npc.vitals.hp).toBe(46);
+    });
+
+    it('reflects nothing onto an NPC immune to recoil', () => {
+      const { world, npc, npcHit } = bootsFixture([21, 20]);
+      Object.assign(npc, { immuneToRecoil: true });
+      npcHit(24);
+      expect(world.pendingHits).toEqual([]);
+    });
+  });
 });

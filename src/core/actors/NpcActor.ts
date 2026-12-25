@@ -155,7 +155,7 @@ export interface NpcActor<State extends object = object> extends ActorBase {
    * a far-future tick: ticks reach replay clocks, which must stay finite.
    */
   untargetable?: true;
-  /** A recoil ring reflects nothing onto this NPC (`CombatSystem.queueRecoil`). */
+  /** Neither a recoil ring nor Echo boots reflect anything onto this NPC (`CombatSystem.queueRecoil`). */
   readonly immuneToRecoil?: true;
   /**
    * The despawn timer bar completes this many ticks before `despawnTick` and holds full for the

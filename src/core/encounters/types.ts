@@ -720,8 +720,8 @@ export interface EnvironmentalDamage {
   /** The overhead the hit is checked against, for a hit decided earlier in the tick than it lands (returned from `processPostTick`), so a prayer dropped in between does not count. Omitted, the hit meets the overhead the player has as it lands. */
   checkedPrayer?: PrayerType | null;
   /**
-   * The NPC a recoil ring reflects this damage onto, as for any NPC hit (`CombatSystem.queueRecoil`):
-   * set it only where the damage recoils (Zulrah's tail slam). It controls recoil, not attribution, so
+   * The NPC a recoil ring or Echo boots reflect this damage onto, as for any NPC hit
+   * (`CombatSystem.queueRecoil`): set it only where the damage recoils (Zulrah's tail slam). It controls recoil, not attribution, so
    * damage from a recoil-immune NPC leaves it unset (Bee Swarm stings). Absent, or naming an id that
    * is not a registered, living NPC, nothing is reflected.
    */

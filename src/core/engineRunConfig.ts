@@ -114,7 +114,9 @@ export interface EngineRunBootstrap {
 // Version 38: opal, pearl, sapphire, emerald, dragonstone and onyx bolts (e) have their effects, the onyx
 // ascension bolts included, each rolling its chance off the combat stream; before, only ruby and diamond
 // bolts had one. Version 37 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 38;
+// Version 39: Echo boots (28945) recoil 1 onto an NPC beside the player that damages them; an imported
+// setup could already carry them, which reflected nothing before. Version 38 plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 39;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;
