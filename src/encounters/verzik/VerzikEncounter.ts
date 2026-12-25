@@ -83,12 +83,15 @@ import { clearVerzikMistake, emitVerzikMistake } from './mistakes';
 import { createPhaseTwoBoss, PHASE_TWO_REDS_HP, PhaseTwoCombat, phaseTwoBossDefinition } from './PhaseTwoCombat';
 import {
   createPhaseThreeBoss,
+  DEFAULT_WEBS_HP_PERCENT,
   ENRAGE_HP,
   ENRAGE_INTERVAL,
   MELEE_PLAN,
   type PhaseThreeOpening,
   phaseThreeOpeningDelay,
   projectileBasic,
+  readWebsHpPercent,
+  websHp,
 } from './phaseThree';
 import {
   advancePhaseTwoOpening,
@@ -99,6 +102,8 @@ import {
   VERZIK_THRONE_DEPARTURE,
 } from './phaseTwoOpening';
 export const VERZIK_START_KEY = 'verzikStart';
+/** Her health at the Webs start and jump, a whole percent of her maximum (`readWebsHpPercent`). */
+export const VERZIK_WEBS_HP_KEY = 'verzikWebsHp';
 /** Mechanics keys, live during a run: whether she casts purple in Phase 2, and takes her Phase 3 specials. */
 export const VERZIK_PURPLE_NYLOCAS_KEY = 'verzikPurpleNylocas';
 export const VERZIK_P3_SPECIALS_KEY = 'verzikP3Specials';
@@ -113,7 +118,8 @@ export const VERZIK_PHASE_JUMPS = {
   'phase-two-combat': { label: 'P2', hp: SOLO_HP },
   reds: { label: 'Reds', hp: PHASE_TWO_REDS_HP },
   'phase-three': { label: 'P3', hp: SOLO_HP },
-  webs: { label: 'Webs', hp: SOLO_HP },
+  // The default; the setup's percent (VERZIK_WEBS_HP_KEY) replaces it.
+  webs: { label: 'Webs', hp: websHp(DEFAULT_WEBS_HP_PERCENT) },
   enrage: { label: 'Enrage', hp: ENRAGE_HP },
 } as const satisfies Record<VerzikPracticePhase, { label: string; hp: number }>;
 
@@ -151,6 +157,7 @@ export function readVerzikStart(value: unknown): Start {
 export const VERZIK_CONTROLS: EncounterControls = {
   defaultMechanicsConfig: {
     [VERZIK_START_KEY]: DEFAULT_START,
+    [VERZIK_WEBS_HP_KEY]: String(DEFAULT_WEBS_HP_PERCENT),
     [VERZIK_PURPLE_NYLOCAS_KEY]: true,
     [VERZIK_P3_SPECIALS_KEY]: true,
   },
@@ -180,15 +187,23 @@ export const VERZIK_CONTROLS: EncounterControls = {
   ],
   debugActions: [],
   routeQuery: {
-    params: ['phase'],
+    params: ['phase', 'hp'],
     read: (search) => {
       // An unqualified Verzik link opens at the default, even after visiting a different phase.
       const phase = readVerzikStart(search.get('phase'));
+      // `?hp=` is the Webs start's health. A Webs link without one opens at the default, not at the
+      // health saved here; the other phases leave the saved one alone.
+      if (phase === 'webs')
+        return { [VERZIK_START_KEY]: phase, [VERZIK_WEBS_HP_KEY]: String(readWebsHpPercent(search.get('hp'))) };
       return { [VERZIK_START_KEY]: phase === 'phase-two-combat' ? 'phase-two-entry' : phase };
     },
     write: (mechanics) => {
       const phase = readVerzikStart(mechanics[VERZIK_START_KEY]);
-      return phase === DEFAULT_START ? '' : new URLSearchParams({ phase }).toString();
+      if (phase === DEFAULT_START) return '';
+      const query = new URLSearchParams({ phase });
+      const hp = readWebsHpPercent(mechanics[VERZIK_WEBS_HP_KEY]);
+      if (phase === 'webs' && hp !== DEFAULT_WEBS_HP_PERCENT) query.set('hp', String(hp));
+      return query.toString();
     },
   },
 };
@@ -273,9 +288,10 @@ type GroundWeb = { tile: Coordinate; expiresTick: number };
 
 export class VerzikEncounter implements Encounter {
   readonly kind = 'verzik';
-  readonly runStartMechanicsKeys = [VERZIK_START_KEY];
+  readonly runStartMechanicsKeys = [VERZIK_START_KEY, VERZIK_WEBS_HP_KEY];
   readonly refineArenaConfig = refineVerzikArena;
   private start: Start = DEFAULT_START;
+  private websHpPercent = DEFAULT_WEBS_HP_PERCENT;
   private readonly phaseTwo = new PhaseTwoCombat();
   private phaseTwoEndedAt: number | null = null;
   private enraged = false;
@@ -329,7 +345,10 @@ export class VerzikEncounter implements Encounter {
 
   configureRunStart(mechanics: Readonly<Partial<MechanicsConfig>>, ctx: EncounterRunStartContext): void {
     const start = readVerzikStart(mechanics[VERZIK_START_KEY]);
-    if (start === this.start) return;
+    const websHpPercent = readWebsHpPercent(mechanics[VERZIK_WEBS_HP_KEY]);
+    const changed = start !== this.start || (start === 'webs' && websHpPercent !== this.websHpPercent);
+    this.websHpPercent = websHpPercent;
+    if (!changed) return;
     const openingIds = [VERZIK_ACTOR_ID, VERZIK_PHASE_THREE_ID, VERZIK_TORNADO_ID, ...VERZIK_PHASE_TWO_OPENING_IDS];
     const openingExists = openingIds.some((id) => ctx.world.getNpc(id));
     const changesPlayerStart = start === 'phase-two-entry' || this.start === 'phase-two-entry';
@@ -344,7 +363,7 @@ export class VerzikEncounter implements Encounter {
   createNpcs(): NpcActor[] {
     if (this.start === 'phase-two-combat') return [createPhaseTwoBoss()];
     if (this.start === 'phase-two-entry') return createPhaseTwoOpening();
-    const boss = createPhaseThreeBoss(this.phaseThreeOpening);
+    const boss = createPhaseThreeBoss(this.phaseThreeOpening, 0, this.websHpPercent);
     if (!this.enraged) return [boss];
     return [boss, createTornadoNpc(ENRAGE_OPENING_TORNADO, 0)];
   }
@@ -432,7 +451,8 @@ export class VerzikEncounter implements Encounter {
     const boss = this.usesPhaseTwoCombat
       ? createPhaseTwoBoss(ctx.tick)
       : createPhaseThreeBoss(this.phaseThreeOpening, ctx.tick);
-    boss.vitals.hp = VERZIK_PHASE_JUMPS[command.phase].hp;
+    boss.vitals.hp =
+      command.phase === 'webs' ? websHp(readWebsHpPercent(command.hpPercent)) : VERZIK_PHASE_JUMPS[command.phase].hp;
     if (command.phase === 'reds') {
       // The regular P2 turn takes the first red summon at the next opportunity.
       boss.combat.nextActionTick = ctx.tick + 1;

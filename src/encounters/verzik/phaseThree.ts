@@ -41,7 +41,30 @@ export function phaseThreeOpeningDelay(opening: PhaseThreeOpening): number {
   return opening === 'enrage' ? ENRAGE_INTERVAL : 6;
 }
 
-export function createPhaseThreeBoss(opening: PhaseThreeOpening, spawnTick = 0): NpcActor {
+/**
+ * Where the Webs start and jump open her health unless the player picks another percent. A practice
+ * policy, not an OSRS rule: teams usually reach webs low, just above her 20% enrage.
+ */
+export const DEFAULT_WEBS_HP_PERCENT = 27;
+
+/** A whole health percent from 1 to 100; anything else is the Webs default. */
+export function readWebsHpPercent(value: unknown): number {
+  const percent = typeof value === 'string' && /^\d{1,3}$/.test(value) ? Number(value) : value;
+  return typeof percent === 'number' && Number.isInteger(percent) && percent >= 1 && percent <= 100
+    ? percent
+    : DEFAULT_WEBS_HP_PERCENT;
+}
+
+export function websHp(percent: number): number {
+  return Math.round((SOLO_HP * percent) / 100);
+}
+
+/** `websHpPercent` is read by the Webs opening only. */
+export function createPhaseThreeBoss(
+  opening: PhaseThreeOpening,
+  spawnTick = 0,
+  websHpPercent = DEFAULT_WEBS_HP_PERCENT,
+): NpcActor {
   const enraged = opening === 'enrage';
   const webs = opening === 'webs';
   const boss = createVerzikNpc({
@@ -54,7 +77,7 @@ export function createPhaseThreeBoss(opening: PhaseThreeOpening, spawnTick = 0):
     hp: SOLO_HP,
     tick: spawnTick,
   });
-  const hp = enraged ? ENRAGE_HP : SOLO_HP;
+  const hp = enraged ? ENRAGE_HP : webs ? websHp(websHpPercent) : SOLO_HP;
   return {
     ...boss,
     archetypeId: 'Verzik Vitur',

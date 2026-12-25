@@ -50,7 +50,7 @@ import {
   infernoWaveInfobox,
 } from './inferno/practiceChrome';
 import { infernoWaveChapters } from './inferno/replayChapters';
-import { VERZIK_START_KEY } from './verzik/VerzikEncounter';
+import { VERZIK_START_KEY, VERZIK_WEBS_HP_KEY } from './verzik/VerzikEncounter';
 import { VerzikSetup, verzikSetupSummary } from './verzik/VerzikSetup';
 
 /**
@@ -209,7 +209,7 @@ const SETUP_CONTROLS: Readonly<Record<string, EncounterSetupControls>> = {
     },
   },
   verzik: {
-    keys: [VERZIK_START_KEY],
+    keys: [VERZIK_START_KEY, VERZIK_WEBS_HP_KEY],
     railSection: 'Fight setup',
     practiceSection: 'Jump to phase',
     summary: verzikSetupSummary,

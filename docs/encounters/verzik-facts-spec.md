@@ -1649,16 +1649,19 @@ remain unresolved at the resolution of the public export. [Blert HP table, MIT, 
 ## Simulator checkpoints
 
 A direct `/verzik` link without a phase opens on **P2**, regardless of the previously saved start.
-Links can select `?phase=phase-three`, `?phase=webs` or `?phase=enrage` explicitly. **P3** opens on
-solo Normal Mode Phase 3 at 2,625 HP with the captured opener: her first attack six ticks after the
-active form spawns. With the fight-start countdown on, the start holds on the spawn tick until GO,
-which runs the next tick, so she first attacks five ticks after GO. **Webs** opens the same full-health Phase 3 as her walk to the web anchor ends:
-on the anchor (29,21), facing south as a walk from (29,23) would, without a combat target, and with
-the spin due on the next tick: a practice policy, not an OSRS rule, since real runs reach the first
-spin after 69 ticks of basics and the Nylocas special. She spins at +1 (GO's tick with the countdown
-on) under the first-spin rules; facing south, there is no far-side opener and the first near-player
-volley is at +5. **Enrage** opens at 525 HP with its tornado on a fixed tile, (32,23),
-three tiles north of the Phase 3 player tile, and the first basic at +5. The fixed tile keeps the
+Links can select `?phase=phase-three`, `?phase=webs` or `?phase=enrage` explicitly, and
+`?phase=webs&hp=40` sets the Webs health percent. **P3** opens on solo Normal Mode Phase 3 at 2,625
+HP with the captured opener: her first attack six ticks after the active form spawns. With the
+fight-start countdown on, the start holds on the spawn tick until GO, which runs the next tick, so
+she first attacks five ticks after GO. **Webs** opens Phase 3 five tiles north of the web anchor, at
+(29,26), facing south without a combat target. She walks in from +1, arrives on (29,21) at +5 and
+spins at +6 under the first-spin rules; facing south, there is no far-side opener and the first
+near-player volley is at +10. It opens at 27% health (709 HP) unless the player sets another
+percent, from 1 to 100. Both are practice policies, not OSRS rules: real runs reach the first spin
+after 69 ticks of basics and the Nylocas special, and teams usually reach it low, crossing the 20%
+enrage during or just after the webs. At 20% or less she enrages on the first tick and keeps the
+walk and spin on time. **Enrage** opens at 525 HP with its tornado on a fixed tile, (32,23), three
+tiles north of the Phase 3 player tile, and the first basic at +5. The fixed tile keeps the
 opening independent of collision, which the run's opening actors are built before. An in-fight jump
 to Enrage samples the tornado relative to the player's current tile. **P2** opens with the throne departure
 and pillar collapse, then starts the flying form at 2,625 HP with four-tick slots and continues into
@@ -1670,8 +1673,9 @@ registers it after Verzik, and is removed at max(+40, last step + 3) + 2, so at 
 earliest; the Blert set also shows +41 transfers ([Red absorption](#lightning-and-nylocas)). The
 model caps solo lightning at 14. [Jagex update](https://secure.runescape.com/m=news/minigame-tweaks-skilling-adjustments--more?oldschool=1) · [Solo Normal Mode example](https://www.youtube.com/watch?v=hVds9i_o46g)
 
-Practice has in-fight jumps to P2 at 2,625 HP, Reds at 918 HP, P3 and Webs at 2,625 HP, and
-Enrage at 525 HP. Each jump replaces the fight at once on the tick the command runs. The P3 jump
+Practice has in-fight jumps to P2 at 2,625 HP, Reds at 918 HP, P3 at 2,625 HP, Webs at the health
+set for the Webs start (709 HP by default), and Enrage at 525 HP. Each jump replaces the fight at
+once on the tick the command runs. The P3 jump
 skips the Phase 2 exit, the transition form and the "Behold my true nature!" taunt: the active form
 appears at once, targetable, with the same +6 opener as a P3 start, and a P3 jump during a natural
 transition replaces that transition. The Webs jump opens as the Webs start does, and the Enrage
@@ -1701,8 +1705,9 @@ recovery windows. It queues basic hits through combat and checks yellow cover an
 on the player's start-of-tick tile. Webs bind after player movement. The yellow blast, like Phase 2's
 solo lightning, caps damage through the engine's shared tick-eat cap. Web throws take their cosmetic
 launch delay outside the combat random stream, so it cannot shift combat rolls. Tornado spawns skip
-her footprint during the web spin, and tornadoes move through it. The default Scythe preset
-wears Radiant oathplate and carries a locator orb for the green ball.
+her footprint during the web spin, and tornadoes move through it. The default Scythe preset wears a
+Sanguine torva full helm, Radiant oathplate body and legs and an Amulet of rancour, and carries a
+locator orb for the green ball.
 
 The **ToB Mistake Tracker** is on by default and appears in Plugins only at Verzik Vitur.
 It shows messages above the player for bounces, cabbage hits, melee mistakes, web binds

@@ -430,7 +430,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
       loadsMapLocs: true,
       isWorkInProgress: true,
       collision: { mode: 'custom' },
-      credits: { authors: [{ name: 'Crecket', github: 'Crecket' }] },
+      credits: { authors: [{ name: 'Crecket', github: 'Crecket' }], thanks: [{ name: 'Pokisal', github: 'Pokisal' }] },
       victory: {
         eyebrow: 'Triumphant',
         title: 'VICTORY',

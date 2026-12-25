@@ -1563,7 +1563,7 @@ const SCENARIOS: readonly Scenario[] = [
       14: { walk: [30, 20] },
     },
     verify: ({ states, events }) => {
-      expect(states[0].npcs).toEqual([expect.objectContaining({ npcTypeId: 8374, hp: 2625, position: [29, 26] })]);
+      expect(states[0].npcs).toEqual([expect.objectContaining({ npcTypeId: 8374, hp: 709, position: [29, 26] })]);
       expect(states[5].npcs).toEqual([expect.objectContaining({ npcTypeId: 8374, position: [29, 21] })]);
       const cues = events.flat().filter(isEncounterVisualEvent);
       const bossClips = cues.flatMap(({ tick, animations }) =>

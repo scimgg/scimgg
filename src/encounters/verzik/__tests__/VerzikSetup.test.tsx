@@ -14,6 +14,7 @@ import {
   VERZIK_P3_SPECIALS_KEY,
   VERZIK_PHASE_JUMPS,
   VERZIK_START_KEY,
+  VERZIK_WEBS_HP_KEY,
   VerzikEncounter,
 } from '../VerzikEncounter';
 import { VerzikSetup, verzikSetupSummary } from '../VerzikSetup';
@@ -58,6 +59,30 @@ describe('Verzik mobile Practice', () => {
     fireEvent.click(within(phases!).getByRole('button', { name: /to Enrage/ }));
     expect(execute).toHaveBeenCalledExactlyOnceWith({ encounter: 'verzik', type: 'jump-to-phase', phase: 'enrage' });
   });
+
+  it('jumps to Webs at the chosen health and saves an edit without touching the fight', () => {
+    const onChange = vi.fn();
+    const execute = vi.fn();
+    const config = { ...DEFAULT_MECHANICS_CONFIG, [VERZIK_WEBS_HP_KEY]: '30' };
+    render(
+      <VerzikSetup
+        config={config}
+        onChange={onChange}
+        surface="practice"
+        run={{ stage: 3, execute, startedWith: '' }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Set Verzik Vitur to Webs (788 HP)' }));
+    expect(execute).toHaveBeenCalledExactlyOnceWith({
+      encounter: 'verzik',
+      type: 'jump-to-phase',
+      phase: 'webs',
+      hpPercent: 30,
+    });
+    fireEvent.change(screen.getByLabelText('Webs at'), { target: { value: '22' } });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...config, [VERZIK_WEBS_HP_KEY]: '22' });
+    expect(execute).toHaveBeenCalledOnce();
+  });
 });
 
 describe('Verzik setup', () => {
@@ -72,7 +97,32 @@ describe('Verzik setup', () => {
     );
     fireEvent.click(screen.getByText('Webs'));
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ [VERZIK_START_KEY]: 'webs' }));
-    expect(verzikSetupSummary({ ...DEFAULT_MECHANICS_CONFIG, [VERZIK_START_KEY]: 'webs' })).toBe('Webs');
+    expect(verzikSetupSummary({ ...DEFAULT_MECHANICS_CONFIG, [VERZIK_START_KEY]: 'webs' })).toBe('Webs · 27% HP');
+  });
+
+  it('offers her starting health only while Webs is the start', () => {
+    const onChange = vi.fn();
+    const setup = (start: string, hp?: string) => (
+      <VerzikSetup
+        config={{
+          ...DEFAULT_MECHANICS_CONFIG,
+          [VERZIK_START_KEY]: start,
+          ...(hp === undefined ? {} : { [VERZIK_WEBS_HP_KEY]: hp }),
+        }}
+        onChange={onChange}
+        surface="rail"
+      />
+    );
+    const { rerender } = render(setup('enrage'));
+    expect(screen.queryByLabelText('Start Verzik at')).toBeNull();
+    rerender(setup('webs'));
+    const field = screen.getByLabelText<HTMLInputElement>('Start Verzik at');
+    expect(field.value).toBe('27');
+    expect(screen.getByText('709 HP')).toBeTruthy();
+    fireEvent.change(field, { target: { value: '150' } });
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ [VERZIK_WEBS_HP_KEY]: '100' }));
+    rerender(setup('webs', '40'));
+    expect(screen.getByText('1050 HP')).toBeTruthy();
   });
 });
 

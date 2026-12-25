@@ -11,7 +11,7 @@ describe('Verzik loadouts', () => {
   it('opens with Scythe and carries the Phase 2 switches and raid supplies', () => {
     expect(Object.keys(EQUIPMENT_PRESETS.verzik)).toEqual(['max_scythe', 'naked']);
     const { equipment, inventory, supplies } = getDefaultLoadout('verzik');
-    expect(equipment).toMatchObject({ weapon: 22325, head: 30777, body: 30779, legs: 30781, amulet: 24780 });
+    expect(equipment).toMatchObject({ weapon: 22325, head: 28254, body: 30779, legs: 30781, amulet: 29801 });
     expect(equipment.boots).toBe(31097);
     expect(equipment.shield).toBeUndefined();
     expect(inventory).toHaveLength(28);

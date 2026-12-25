@@ -2514,15 +2514,17 @@ EQUIPMENT_PRESETS.verzik = {
   // Theatre of Blood Strategies, "Recommended equipment for Melee" and "Verzik Vitur - phase 2".
   // https://oldschool.runescape.wiki/w/Theatre_of_Blood/Strategies#Equipment
   // Phase 2–3 only: the poisoned dagger handles Athanatos.
-  // The worn Oathplate pieces use the Radiant recolor.
+  // The Melee table (oldid=15434605) lists Amulet of rancour first, and notes that a Torva helm with
+  // Oathplate chest and legs is the most accurate best-in-slot set that keeps the Scythe's max hit of 50.
+  // The helm is the Sanguine recolor; the chest and legs are the Radiant one.
   // Pack raid supplies for one attempt, with supported Anglerfish in place of the supply chest's
   // Sharks and a Book of the Dead for thralls.
   max_scythe: {
     name: 'Max (Scythe)',
     equipment: {
-      head: 30777, // Radiant oathplate helm
+      head: 28254, // Sanguine torva full helm
       cape: 24224, // Infernal cape (l)
-      amulet: 24780, // Amulet of blood fury
+      amulet: 29801, // Amulet of rancour
       weapon: 22325, // Scythe of Vitur
       body: 30779, // Radiant oathplate chest
       legs: 30781, // Radiant oathplate legs
