@@ -7,6 +7,7 @@ import { DUKE_NPC_ID } from '../../../npcs/duke/duke';
 import { LEVIATHAN_NPC_ID } from '../../../npcs/leviathan/leviathan';
 import { OLM_HEAD_ACTIVE_LOC_ID, OLM_HEAD_NPC_ID, OLM_SEQS } from '../../../npcs/olm/constants';
 import { VARDORVIS_NPC_ID } from '../../../npcs/vardorvis/vardorvis';
+import { WHISPERER_NPC_ID } from '../../../npcs/whisperer/whisperer';
 import { createProjection3D } from '../../../render/projections/Projection3D';
 import { createUnusedPlayerControlOps } from '../../../test/helpers/playerControlStubs';
 import type { Coordinate } from '../../../types/simulation';
@@ -117,14 +118,15 @@ function screenFractions(stations: readonly LobbyStageStation[]) {
 describe('lobby gallery', () => {
   const walkable = new LobbyEncounter().getArenaConfig().walkableTiles ?? new Set<string>();
 
-  it('stands all twelve statues at once, group by group from west to east', () => {
+  it('stands all thirteen statues at once, group by group from west to east', () => {
     expect(LOBBY_BOSS_NPCS.map((boss) => [boss.actorId, boss.npcTypeId, boss.position])).toEqual([
       ['lobby-npc-6', LEVIATHAN_NPC_ID, [19, 21]],
-      ['lobby-npc-4', DUKE_NPC_ID, [17, 28]],
-      ['lobby-npc-5', VARDORVIS_NPC_ID, [17, 34]],
-      ['lobby-npc-8', OLM_HEAD_NPC_ID, [17, 41]],
-      ['lobby-npc-10', 11756, [23, 39]],
-      ['lobby-npc-9', VERZIK_PHASE_THREE_NPC_ID, [27, 44]],
+      ['lobby-npc-4', DUKE_NPC_ID, [18, 27]],
+      ['lobby-npc-5', VARDORVIS_NPC_ID, [16, 34]],
+      ['lobby-npc-12', WHISPERER_NPC_ID, [16, 40]],
+      ['lobby-npc-8', OLM_HEAD_NPC_ID, [22, 34]],
+      ['lobby-npc-10', 11756, [23, 40]],
+      ['lobby-npc-9', VERZIK_PHASE_THREE_NPC_ID, [27, 45]],
       ['lobby-npc-0', 7706, [33, 44]],
       ['lobby-npc-2', 12821, [37, 39]],
       ['lobby-npc-1', 14176, [43, 41]],
@@ -144,30 +146,30 @@ describe('lobby gallery', () => {
       return encounterPresentationModuleForKind(kind)?.presentation?.section ?? 'Bosses';
     });
     expect(groups).toEqual([
-      ...Array(3).fill('Awakened'),
+      ...Array(4).fill('Awakened'),
       ...Array(3).fill('Raids'),
       ...Array(2).fill('Waves'),
       ...Array(4).fill('Bosses'),
     ]);
   });
 
-  it('mirrors its two halves about the aisle north, every statue on the floor and turned inward', () => {
+  it('mirrors its tips, every statue on the floor and turned inward', () => {
     const floor = floorBetween([]);
-    LOBBY_BOSS_NPCS.forEach((boss, i) => {
-      const center = statueCenter(boss);
-      const mirror = statueCenter(LOBBY_BOSS_NPCS[LOBBY_BOSS_NPCS.length - 1 - i]);
-      expect(center.x + mirror.x, boss.actorId).toBe(2 * LOBBY_CENTER.x);
-      expect(center.y, boss.actorId).toBe(mirror.y);
+    for (const boss of LOBBY_BOSS_NPCS) {
       const [x, y] = boss.position;
       for (let dx = 0; dx < LOBBY_STATUE_SIZE; dx++) {
         for (let dy = 0; dy < LOBBY_STATUE_SIZE; dy++) {
           expect(floor.has(tileKey(x + dx, y + dy)), boss.actorId).toBe(true);
         }
       }
-    });
+    }
+    // Even with an extra statue west of the aisle, the two tips still pair up.
+    const [west, east] = [statueCenter(LOBBY_BOSS_NPCS[0]), statueCenter(LOBBY_BOSS_NPCS[12])];
+    expect(west.x + east.x).toBe(2 * LOBBY_CENTER.x);
+    expect(west.y).toBe(east.y);
     // OSRS angles: 0 south, 512 west, 1024 north, 1536 east. The west side looks east of south, the east side west.
     expect(LOBBY_BOSS_NPCS.map((boss) => boss.facingAngle)).toEqual([
-      1644, 1650, 1735, 1843, 1929, 2002, 51, 137, 228, 387, 489, 398,
+      1604, 1579, 1661, 1740, 1720, 1880, 1905, 51, 137, 228, 387, 489, 398,
     ]);
   });
 
@@ -219,7 +221,7 @@ describe('lobby gallery', () => {
     const floor = floorBetween(LOBBY_BOSS_NPCS);
     expect(walkable).toEqual(floor);
     expect(walkable).toEqual(reachableFromStart(floor));
-    expect(walkable.size).toBe(1709);
+    expect(walkable.size).toBe(1688);
     expect(unwalkableAround(walkable, LOBBY_BOSS_NPCS)).toEqual([]);
   });
 

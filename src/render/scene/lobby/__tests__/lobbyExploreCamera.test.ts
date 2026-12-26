@@ -41,7 +41,7 @@ const STATUES = LOBBY_BOSS_NPCS.map(({ actorId, position, drawnWidth, facingAngl
 }));
 const KINDS = STATUES.map(({ kind }) => kind);
 
-const AWAKENED = ['leviathan', 'duke', 'vardorvis'];
+const AWAKENED = ['leviathan', 'duke', 'vardorvis', 'whisperer'];
 const WAVES = ['inferno', 'sol_heredit'];
 const RAIDS = ['great_olm', 'wardens', 'verzik'];
 const BOSSES = ['yama_p3', 'bandos', 'doom', 'zulrah'];
@@ -160,14 +160,14 @@ describe('lobby Explore framing', () => {
   it('sees a lone statue, and a group with width to spare, through one lens', () => {
     const zoom = (kinds: readonly string[], width: number, height: number) =>
       lobbyExplorePose(viewOf(kinds, height), width, height).zoom;
-    const usual = zoom(AWAKENED, 1440, 900);
+    const usual = zoom(RAIDS, 1440, 900);
     for (const { width, height } of SCENES) expect(zoom(['duke'], width, height)).toBe(usual);
     for (const { width, height } of [...WIDE_SCENES, ...SHORT_SCENES]) {
-      expect(zoom(AWAKENED, width, height)).toBe(usual);
+      expect(zoom(RAIDS, width, height)).toBe(usual);
     }
     // Only an upright scene widens it, and more the narrower it is.
-    expect(zoom(AWAKENED, 834, 1112)).toBeLessThan(usual);
-    expect(zoom(AWAKENED, 390, 844)).toBeLessThan(zoom(AWAKENED, 834, 1112));
+    expect(zoom(RAIDS, 834, 1112)).toBeLessThan(usual);
+    expect(zoom(RAIDS, 390, 844)).toBeLessThan(zoom(RAIDS, 834, 1112));
   });
 
   it('does not move for a selection or a hover', () => {
@@ -630,7 +630,8 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby Explore framing of the fi
       const upward = Math.max(...heights) / Math.min(0.37 * height, rows.bottom - rows.top);
       const depth = Math.max(...boxes.map(({ bottom }) => bottom)) - Math.min(...boxes.map(({ top }) => top));
       const filled = depth / (rows.bottom - rows.top);
-      if (width < height) expect(across, label).toBeGreaterThan(0.95);
+      // The Awakened row ends in two narrow figures, which leave more of their places empty.
+      if (width < height) expect(across, label).toBeGreaterThan(kinds === AWAKENED ? 0.85 : 0.95);
       else expect(Math.max(across, upward, filled), label).toBeGreaterThan(0.8);
     }
   });
@@ -666,7 +667,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby Explore framing of the fi
   it.each([
     { name: 'Fixed', scene: FIXED_VIEWPORT, launchersEnd: 386, side: 0.013 },
     { name: 'Fixed with its chat hidden', scene: FIXED_SCENE, launchersEnd: 128, side: 0.006 },
-  ])('opens $name on all twelve figures, clear of its edges and launchers at every magnification', (layout) => {
+  ])('opens $name on all thirteen figures, clear of its edges and launchers at every magnification', (layout) => {
     const { scene, launchersEnd, side } = layout;
     for (const scale of [1, 1.25, 1.5, 2, 3]) {
       const [width, height] = [scene.width * scale, scene.height * scale];
@@ -749,8 +750,11 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby Explore framing of the fi
   });
 
   it('shows the raids trio facing the camera at 300 to 350 px tall on a 1440 x 900 desktop', () => {
-    const { top, bottom } = boxOf(createLobbyExploreProjection({ kinds: RAIDS }, DESKTOP), 'verzik');
-    expect(bottom - top).toBeGreaterThan(300);
-    expect(bottom - top).toBeLessThan(350);
+    const projection = createLobbyExploreProjection({ kinds: RAIDS }, DESKTOP);
+    for (const kind of RAIDS) {
+      const { top, bottom } = boxOf(projection, kind);
+      expect(bottom - top, kind).toBeGreaterThan(300);
+      expect(bottom - top, kind).toBeLessThan(350);
+    }
   });
 });

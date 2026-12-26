@@ -115,9 +115,9 @@ describe('Lobby exploration', () => {
   it('opens on the physical group, not an automatic selection, and sends only meaningful view changes', () => {
     const { props, view, resize, unmount } = setup();
     expect(screen.getByRole('dialog', { name: 'Explore encounters' })).toHaveClass('lobby-explore');
-    expect(view()?.kinds).toEqual(['leviathan', 'duke', 'vardorvis']);
+    expect(view()?.kinds).toEqual(['leviathan', 'duke', 'vardorvis', 'whisperer']);
     expect(view()?.selectedKind).toBeUndefined();
-    expect(screen.getByText('1-3 of 13')).toBeInTheDocument();
+    expect(screen.getByText('1-4 of 14')).toBeInTheDocument();
     expect(screen.queryByText('Configure')).toBeNull();
     const duke = button('Duke Sucellus');
     expect(duke).toHaveTextContent(/Opening.*Vents.*Bile.*Orbs.*Enrage/);
@@ -276,10 +276,10 @@ describe('Lobby exploration', () => {
   it('browses whole groups by touch, with a close-up that returns to that group and never traps a swipe', () => {
     const { props, view } = setup({ mobile: true, width: 390, height: 844 });
     expect(button('Previous group')).toBeDisabled();
-    expect(view()?.kinds).toEqual(['leviathan', 'duke', 'vardorvis']);
+    expect(view()?.kinds).toEqual(['leviathan', 'duke', 'vardorvis', 'whisperer']);
     click('Next group');
     expect(view()?.kinds).toEqual(['great_olm', 'wardens', 'verzik']);
-    expect(screen.getByText('4-6 of 13')).toBeInTheDocument();
+    expect(screen.getByText('5-7 of 14')).toBeInTheDocument();
     click('Verzik Vitur');
     expect(view()?.kinds).toEqual(['verzik']);
     expect(button('Back to lobby')).toBeEnabled();
@@ -333,7 +333,7 @@ describe('Lobby exploration', () => {
     click('Next group');
     expect(view()?.kinds).toEqual(['great_olm', 'wardens', 'verzik']);
     click('Previous group');
-    expect(view()?.kinds).toEqual(['leviathan', 'duke', 'vardorvis']);
+    expect(view()?.kinds).toEqual(['leviathan', 'duke', 'vardorvis', 'whisperer']);
   });
 
   it('rearms the arrival gate for an explicit close-up and for a return to the group on resize', () => {
@@ -560,7 +560,7 @@ describe('Lobby exploration', () => {
     fireEvent.pointerDown(awakened, { ...point, clientX: 30, button: 0 });
     fireEvent.pointerUp(awakened, { ...point, clientX: 30 });
     fireEvent.click(awakened, { ...point, clientX: 30, clientY: 710 });
-    expect(view()?.kinds).toEqual(['leviathan', 'duke', 'vardorvis']);
+    expect(view()?.kinds).toEqual(['leviathan', 'duke', 'vardorvis', 'whisperer']);
     expect(view()?.selectedKind).toBeUndefined();
     expect(props.onEnter).not.toHaveBeenCalled();
     expect(props.onConfigure).not.toHaveBeenCalled();

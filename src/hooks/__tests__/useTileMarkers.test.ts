@@ -10,6 +10,7 @@ import {
   TILE_MARKER_WIDTH_MAX,
   TILE_MARKER_WIDTH_MIN,
 } from '../../types/tileMarkers';
+import { exportRuneLiteMarkers, importRuneLiteMarkers } from '../../util/tilePackIO';
 import { useTileMarkers } from '../useTileMarkers';
 
 const STORAGE_KEY = 'osrs-tile-markers';
@@ -493,5 +494,97 @@ describe('useTileMarkers fill opacity', () => {
     const { result } = renderHook(() => useTileMarkers('yama_p3'));
 
     expect(result.current.getMarker(30, 30)?.fillOpacity).toBe(1);
+  });
+});
+
+describe('useTileMarkers in an arena of two regions', () => {
+  const ARENA = 10595;
+  const SHADOW = 9571;
+  const TILE = { x: 23, y: 25, opacity: 1 };
+  const over = { ...TILE, color: '#FF0000', label: 'over', regionId: ARENA };
+  const shadow = { ...TILE, color: '#00FF00', label: 'shadow', regionId: SHADOW };
+
+  beforeEach(clearTileMarkerStorage);
+  afterEach(clearTileMarkerStorage);
+
+  const whisperer = () => renderHook(() => useTileMarkers('whisperer'));
+
+  it('keeps both Whisperer packs through an export, an import and a reload', () => {
+    const packs = ['whisperer_runelite_awakened', 'whisperer_runelite_shadow_realm'].map(
+      (id) => getPresetById(id)?.markers ?? [],
+    );
+    expect(packs.map(({ length }) => length)).toEqual([176, 16]);
+    const first = whisperer();
+    for (const pack of packs) {
+      const imported = importRuneLiteMarkers(exportRuneLiteMarkers(pack, 'whisperer') ?? '', 'whisperer') ?? [];
+      act(() => first.result.current.importMarkers(imported));
+    }
+    expect(first.result.current.markers).toEqual(packs.flat());
+    // The packs are on too; the player's own copies take their place rather than doubling them.
+    expect(first.result.current.effectiveMarkers).toEqual(packs.flat());
+    first.unmount();
+
+    expect(whisperer().result.current.markers).toEqual(packs.flat());
+  });
+
+  it('edits one region’s marker of a tile both packs mark alike, after importing them together', () => {
+    const packs = ['whisperer_runelite_awakened', 'whisperer_runelite_shadow_realm'].flatMap(
+      (id) => getPresetById(id)?.markers ?? [],
+    );
+    const { regionId: _arena, ...inArena } = packs.find((m) => m.x === 23 && m.y === 25 && m.regionId === ARENA) ?? {};
+    const { regionId: _shadow, ...inShadow } =
+      packs.find((m) => m.x === 23 && m.y === 25 && m.regionId === SHADOW) ?? {};
+    expect(inShadow).toEqual(inArena);
+
+    const { result } = whisperer();
+    const imported = importRuneLiteMarkers(exportRuneLiteMarkers(packs, 'whisperer') ?? '', 'whisperer') ?? [];
+    act(() => result.current.importMarkers(imported));
+    act(() => result.current.updateMarkerColor(23, 25, '#0000FF', 1, 0, SHADOW));
+    expect(result.current.getMarker(23, 25, SHADOW)?.color).toBe('#0000FF');
+    expect(result.current.getMarker(23, 25, ARENA)).toEqual({ ...inArena, regionId: ARENA });
+
+    act(() => result.current.removeMarker(23, 25, SHADOW));
+    expect(result.current.markers).toEqual(packs.filter((m) => !(m.x === 23 && m.y === 25 && m.regionId === SHADOW)));
+  });
+
+  it('colors, labels and removes the marker of the region named, leaving the other on its tile', () => {
+    const { result } = whisperer();
+    act(() => result.current.importMarkers([over, shadow]));
+
+    act(() => {
+      result.current.updateMarkerColor(TILE.x, TILE.y, '#0000FF', 0.5, 0, SHADOW);
+      result.current.updateMarkerLabel(TILE.x, TILE.y, 'mine', SHADOW);
+    });
+    expect(result.current.markers).toEqual([over, { ...shadow, color: '#0000FF', opacity: 0.5, label: 'mine' }]);
+
+    act(() => result.current.removeMarker(TILE.x, TILE.y, ARENA));
+    expect(result.current.markers).toEqual([expect.objectContaining({ regionId: SHADOW })]);
+  });
+
+  it('marks one region of a tile the other region marks, and lets an unscoped marker take the tile in both', () => {
+    const { result } = whisperer();
+    act(() => result.current.importMarkers([over]));
+    act(() => result.current.addMarker(TILE.x, TILE.y, SHADOW));
+    expect(result.current.markers.map(({ regionId }) => regionId)).toEqual([ARENA, SHADOW]);
+
+    act(() => result.current.importMarkers([{ ...TILE, color: '#FFFFFF' }]));
+    expect(result.current.markers).toEqual([{ ...TILE, color: '#FFFFFF' }]);
+    // Nor does a pack draw there in either region.
+    expect(result.current.effectiveMarkers.filter(({ x, y }) => x === TILE.x && y === TILE.y)).toHaveLength(1);
+  });
+
+  it('refuses a stored marker of another region, and keeps none on an arena of one square', () => {
+    const plain = { ...TILE, color: '#FFFFFF' };
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        markersByEncounter: {
+          whisperer: [over, shadow, { ...plain, x: 1, regionId: 12345 }, { ...plain, x: 2, regionId: '9571' }],
+          yama_p3: [{ ...plain, regionId: SHADOW }],
+        },
+      }),
+    );
+    expect(whisperer().result.current.markers).toEqual([over, shadow]);
+    expect(renderHook(() => useTileMarkers('yama_p3')).result.current.markers).toEqual([plain]);
   });
 });

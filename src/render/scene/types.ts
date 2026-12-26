@@ -162,6 +162,8 @@ export interface NpcHitTestData {
    * `true` uses the posed model's projected AABB; absent or false uses per-face hit testing.
    */
   useBoundingBox?: boolean;
+  /** The NPC's size in tiles when its model's sunken part is clickable over those tiles only (`EncounterNpcTypeRenderConfig.sunken`). */
+  sunkenSize?: number;
   /**
    * `true` ranks this model, where one of its faces is drawn under the cursor, above any hit that only
    * reaches the cursor by its clickbox's margin, however near. For figures picked by sight, as the lobby's

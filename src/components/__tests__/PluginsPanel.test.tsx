@@ -245,6 +245,10 @@ const baseProps: React.ComponentProps<typeof PluginsPanel> = {
   onVardorvisAdditionsToggle: noop,
   vardorvisAdditions: PERSISTED_SETTINGS_DEFAULTS.vardorvisAdditions,
   onVardorvisAdditionsChange: noop,
+  whispererAdditionsEnabled: PERSISTED_SETTINGS_DEFAULTS.whispererAdditionsEnabled,
+  onWhispererAdditionsToggle: noop,
+  whispererAdditions: PERSISTED_SETTINGS_DEFAULTS.whispererAdditions,
+  onWhispererAdditionsChange: noop,
   uiScale: PERSISTED_SETTINGS_DEFAULTS.uiScale,
   onUiScaleChange: noop,
   stretchedModePluginEnabled: PERSISTED_SETTINGS_DEFAULTS.stretchedModePluginEnabled,
@@ -1036,6 +1040,34 @@ describe('PluginsPanel Vardorvis Additions', () => {
   });
 });
 
+describe('PluginsPanel Whisperer Additions', () => {
+  it('shows only at the Whisperer, under her name, off by default, and reports a changed style', () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <PluginsPanel {...baseProps} encounterKind="whisperer" onWhispererAdditionsChange={onChange} />,
+    );
+    expect(outline(container).slice(0, 3)).toEqual(['# Whisperer', 'Whisperer Additions', '# General']);
+    expect(PERSISTED_SETTINGS_DEFAULTS.whispererAdditionsEnabled).toBe(false);
+    const row = expandPluginRow(container, 'Whisperer Additions');
+    const style = within(row).getByRole('combobox', { name: 'Projectile style' }) as HTMLSelectElement;
+    expect(style.value).toBe('cox');
+    expect(Array.from(style.options, (option) => option.textContent)).toEqual([
+      'Default',
+      'Inferno',
+      'CoX',
+      'ToB',
+      'ToA',
+    ]);
+    fireEvent.change(style, { target: { value: 'inferno' } });
+    fireEvent.click(checkboxByLabel(row, 'Pillar hitpoints'));
+    const defaults = PERSISTED_SETTINGS_DEFAULTS.whispererAdditions;
+    expect(onChange.mock.calls).toEqual([
+      [{ ...defaults, projectileStyle: 'inferno' }],
+      [{ ...defaults, pillarHitpoints: false }],
+    ]);
+  });
+});
+
 function scalePicker(row: HTMLElement): HTMLElement {
   const picker = row.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Interface scaling"]');
   if (!picker) throw new Error('Interface scaling picker not found');
@@ -1308,6 +1340,33 @@ describe('PluginsPanel Camera right-click movement', () => {
     fireEvent.click(view.getByRole('checkbox', { name: 'Right-click moves camera' }));
 
     expect(onCameraRightClickMovesCameraToggle).toHaveBeenCalledOnce();
+  });
+});
+
+describe('PluginsPanel tile marker list', () => {
+  it('lists one tile’s markers of two regions apart, and removes the one asked for', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onRemoveMarker = vi.fn();
+    const marker = { x: 23, y: 25, color: '#123456', opacity: 1 };
+    const tileMarkers = [
+      { ...marker, regionId: 10595 },
+      { ...marker, regionId: 9571 },
+      { ...marker, x: 24, label: 'both' },
+    ];
+    const { container } = render(
+      <PluginsPanel {...baseProps} tileMarkers={tileMarkers} onRemoveMarker={onRemoveMarker} />,
+    );
+    const items = expandTileMarkers(container).querySelectorAll<HTMLElement>('.tile-marker-panel-item');
+    const texts = [...items].map((item) => item.querySelector('.tile-marker-panel-item-text'));
+    const shown = ['[23, 25] region 10595', '[23, 25] region 9571', '[24, 25] "both"'];
+    expect(texts.map((text) => text?.textContent)).toEqual(shown);
+    expect(texts.map((text) => text?.getAttribute('title'))).toEqual(shown);
+    // React reports duplicate keys here.
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+
+    fireEvent.click(within(items[1]).getByRole('button', { name: 'Remove marker' }));
+    expect(onRemoveMarker).toHaveBeenCalledExactlyOnceWith(23, 25, 9571);
   });
 });
 
@@ -2130,6 +2189,7 @@ describe('PluginsPanel settings-search anchors', () => {
     collect(render(<PluginsPanel {...baseProps} encounterKind="sol_heredit" fixedLayout />).container);
     collect(render(<PluginsPanel {...baseProps} encounterKind="leviathan" />).container);
     collect(render(<PluginsPanel {...baseProps} encounterKind="vardorvis" />).container);
+    collect(render(<PluginsPanel {...baseProps} encounterKind="whisperer" />).container);
     collect(render(<PluginsPanel {...baseProps} encounterKind="verzik" />).container);
     collect(render(<PluginsPanel {...baseProps} encounterKind="xarpus" />).container);
     return anchors;

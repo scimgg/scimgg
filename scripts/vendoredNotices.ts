@@ -458,6 +458,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.`,
     applies: [
       'src/data/tilePackPresets.ts — the "Yama No Fly" pack (id 66 in its tilePacks.jsonc), recolored',
       'src/data/tilePackPresets.ts — the six "CoX Olm" packs (ids 6, 33, 87, 88, 92 and 93), in their own colors',
+      'src/data/tilePackPresets.ts — the "Awakened Whisperer" pack (id 54), in its own colors',
       'src/data/tilePackPresets.ts — the "Doom deep delve" pack (id 89), in its own colors',
     ],
     text: `BSD 2-Clause License

@@ -3,7 +3,7 @@ import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import type { Coordinate } from '../../types/simulation';
 import type { NpcActor } from '../actors/NpcActor';
 import type { PlayerActor } from '../actors/PlayerActor';
-import type { EncounterContext, EnvironmentalDamage } from '../encounters/types';
+import type { EncounterContext, EncounterEngineRules, EnvironmentalDamage } from '../encounters/types';
 import { isCoreEvent } from '../events/types';
 import { SimulationEngine } from '../SimulationEngine';
 
@@ -24,6 +24,8 @@ const KNOCKBACK_SEQ = 1114;
 class ShovingEncounter extends LobbyEncounter {
   readonly shoves = new Map<number, Coordinate>();
   readonly teleports = new Map<number, Coordinate>();
+  /** Teleports that keep the interaction, made as the tick starts. */
+  readonly crossings = new Map<number, Coordinate>();
   readonly walks = new Map<number, Coordinate>();
 
   constructor(private readonly npcs: NpcActor[] = []) {
@@ -36,6 +38,16 @@ class ShovingEncounter extends LobbyEncounter {
 
   override createNpcs(): NpcActor[] {
     return this.npcs;
+  }
+
+  getEngineRules(): EncounterEngineRules {
+    return {
+      onTickStart: (ctx) => {
+        const crossing = this.crossings.get(ctx.tick);
+        if (crossing) ctx.teleportPlayer(crossing, ctx.player.facing, { keepInteraction: true });
+        return null;
+      },
+    };
   }
 
   prepareNpcBand(ctx: EncounterContext): void {
@@ -185,6 +197,27 @@ describe('forced player move', () => {
     engine.advanceTick(START);
     expect(engine.getState().playerPosition).toEqual(LANDING);
     expect(engine.getState().playerForcedMove).toBeUndefined();
+  });
+});
+
+describe('teleport that keeps the interaction', () => {
+  it('attacks on its own tick from the new tile, and ends the walk', () => {
+    const { engine, encounter } = makeEngine([makeNpc()]);
+    engine.applyAction({ type: 'attackTarget', targetId: 'target' });
+    // Unarmed (4 ticks): attacks on 1, then due on 5, the tick it is moved.
+    encounter.crossings.set(5, BESIDE);
+    expect(attackTicks(engine, 9)).toEqual([1, 5, 9]);
+    expect(engine.getState().playerPosition).toEqual(BESIDE);
+
+    const { engine: walker, encounter: script } = makeEngine();
+    script.crossings.set(2, LANDING);
+    walker.advanceTick(FAR);
+    walker.advanceTick(FAR);
+    expect(walker.getState().playerPosition).toEqual(LANDING);
+    expect(walker.getState().playerIsMoving).toBe(false);
+    expect(walker.didLastTickDiscardWalkTarget()).toBe(true);
+    walker.advanceTick(FAR);
+    expect(walker.getState().playerPosition).not.toEqual(LANDING);
   });
 });
 

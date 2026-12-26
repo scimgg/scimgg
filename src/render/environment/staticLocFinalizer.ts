@@ -321,10 +321,10 @@ export function createStaticLocCommands(source: ImmutableMeshSource): StaticLocM
   });
   const commands: StaticLocMesh3DCommand[] = [];
   if ((source.parts[STATIC_LOC_OPAQUE_PART]?.vertexCount ?? 0) > 0) {
-    commands.push(command(STATIC_LOC_OPAQUE_PART, 'merged-static-locs-opaque', false));
+    commands.push(command(STATIC_LOC_OPAQUE_PART, `${source.id}-opaque`, false));
   }
   if ((source.parts[STATIC_LOC_TRANSPARENT_PART]?.vertexCount ?? 0) > 0) {
-    commands.push(command(STATIC_LOC_TRANSPARENT_PART, 'merged-static-locs-transparent', true));
+    commands.push(command(STATIC_LOC_TRANSPARENT_PART, `${source.id}-transparent`, true));
   }
   return commands;
 }

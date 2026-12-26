@@ -1,18 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { getEquipmentCatalog } from '../../../../data/equipmentCatalog';
 import { EQUIPMENT_COMBAT_FAMILIES } from '../../../../data/equipmentCombatFamilies';
+import { createWhisperer } from '../../../../npcs/whisperer/whisperer';
 import { createEmptyCombatSupplies } from '../../../../types/encounterLoadout';
 import { createEmptyStats } from '../../../../types/equipmentStats';
 import { createEmptyInventory } from '../../../../types/inventory';
-import { createDefaultTimers } from '../../../../types/playerState';
-import { resolveAttackResources } from '../../attackResources';
+import { createDefaultStats, createDefaultTimers } from '../../../../types/playerState';
+import type { NpcFormulaStats } from '../../../actors/types';
+import { type ResolvedAttackResources, resolveAttackResources } from '../../attackResources';
 import { CALC_GAPS } from '../../combatGaps';
 import { hitChance, type NpcFormulaActor, type PlayerFormulaActor } from '../../formulas';
 import { type PlayerAttackProfile, planPlayerAttack } from '../../playerAttackPlanning';
 import type { FormulaRatio } from '../../playerAttackProfiles';
 import type { ReadyPlayerAttackPlan } from '../../playerAttackTypes';
-import { getEffectiveCombatParams, getFormulaStyle, getRangedDefenceType } from '../../weaponCombatData';
-import { planFirstPartyPlayerAttack } from '../firstPartyPlayerAttack';
+import {
+  formulaStyleToAttackKind,
+  formulaStyleToDamageType,
+  getEffectiveCombatParams,
+  getFormulaStyle,
+  getRangedDefenceType,
+} from '../../weaponCombatData';
+import { planFirstPartyPlayerAttack, projectFirstPartyPlayerAttack } from '../firstPartyPlayerAttack';
 import { selectPlayerAttackProfile } from '../playerAttackProfileSelection';
 import { getSpecialAttackDef } from '../specialAttacks/registry';
 
@@ -62,6 +70,95 @@ describe('state-specific equipment bonuses', () => {
       maxHit: { kind: 'staged', stages: [{ numerator: damage, denominator: 200 }] },
       hit: { accuracy: { attackRollStages: [{ numerator: accuracy, denominator: 100 }] } },
     });
+  });
+});
+
+describe('a target Slayer tasks do not count against', () => {
+  // /w/The_Whisperer/Strategies § Awakened mode (rev 15441663): "The black mask and Slayer helmet do not
+  // apply their usual on-task damage and accuracy bonuses while on a Whisperer boss slayer task."
+  const whisperer = createWhisperer([0, 0], 5, null);
+  const herStats = whisperer.formulaStats;
+  if (herStats === undefined) throw new TypeError('Expected Whisperer formula stats');
+  /** An ordinary target: hers in every other way. */
+  const { ineligibleForSlayerTaskBonus: _, ...ordinaryStats } = herStats;
+
+  const NO_RESOURCES = { kind: 'none', source: 'none' } as const;
+  const bolts = { kind: 'ammo', source: 'equipped', ammoId: 21905 } as const;
+  const arrows = { kind: 'ammo', source: 'equipped', ammoId: 11212 } as const;
+  const EQUIPMENT_STATS = {
+    ...createEmptyStats(),
+    attackStab: 100,
+    attackSlash: 100,
+    attackMagic: 100,
+    attackRanged: 100,
+    meleeStrength: 100,
+  };
+  type Attack = {
+    readonly weapon: number;
+    readonly resources?: ResolvedAttackResources;
+    readonly isSpecialAttack?: boolean;
+    readonly attributes?: readonly string[];
+  };
+  const project = (
+    { weapon, resources = NO_RESOURCES, isSpecialAttack = false, attributes = [] }: Attack,
+    targetStats: NpcFormulaStats,
+    head: number | undefined,
+    equipmentStats = EQUIPMENT_STATS,
+  ) => {
+    const formulaStyle = getFormulaStyle(weapon, 0);
+    const projection = projectFirstPartyPlayerAttack({
+      player: {
+        stats: createDefaultStats(),
+        equipment: { weapon, head },
+        equipmentStats,
+        activePrayer: null,
+        boostPrayers: [],
+        selectedAttackStyleIndex: 0,
+        combatTimers: createDefaultTimers(),
+      },
+      target: { ...whisperer, formulaStats: { ...targetStats, attributes } },
+      formulaStyle,
+      resources,
+      attackSpeedTicks: 5,
+      delivery: {
+        style: formulaStyleToDamageType(formulaStyle),
+        attackKind: formulaStyleToAttackKind(formulaStyle),
+        impactDelayTicks: 1,
+      },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      manualCast: false,
+      isSpecialAttack,
+      standardAccuracyMode: 'single_roll',
+      lookupItemStats: () => ({ ...createEmptyStats(), rangedStrength: 100 }),
+    });
+    if (projection === null) throw new TypeError('Expected a projection');
+    return projection;
+  };
+
+  it.each<[string, Attack]>([
+    ['melee', { weapon: 4151 }],
+    ['a melee special', { weapon: 1215, isSpecialAttack: true }],
+    ['ranged', { weapon: 9185, resources: bolts }],
+    ['magic', { weapon: 27275 }],
+    // The two weapons whose own percentage the helmet's adds to, against the targets they are for.
+    ['the Scorching bow on a demon', { weapon: 29591, resources: arrows, attributes: ['demon'] }],
+    ['the Dragon hunter crossbow on a dragon', { weapon: 21012, resources: bolts, attributes: ['dragon'] }],
+    // The helmet follows the crystal armour bonus rather than leading.
+    ['the Bow of Faerdhinen', { weapon: 25865 }],
+  ])('takes neither damage nor accuracy from a Slayer helmet (i) with %s', (_what, attack) => {
+    const bare = project(attack, ordinaryStats, undefined);
+    const helmed = project(attack, ordinaryStats, 11865);
+    expect(helmed.maxHit).toBeGreaterThan(bare.maxHit);
+    expect(helmed.accuracy).toBeGreaterThan(bare.accuracy);
+
+    expect(project(attack, herStats, undefined)).toEqual(bare);
+    expect(project(attack, herStats, 11865)).toEqual(bare);
+  });
+
+  it("still counts the helmet's own equipment stats", () => {
+    const shadow = { weapon: 27275 };
+    const worn = { ...EQUIPMENT_STATS, attackMagic: EQUIPMENT_STATS.attackMagic + 3 };
+    expect(project(shadow, herStats, 11865, worn).accuracy).toBeGreaterThan(project(shadow, herStats, 11865).accuracy);
   });
 });
 

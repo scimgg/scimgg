@@ -84,7 +84,7 @@ real-scene check.
 `?encounter=lobby&chrome=0` shows the normal game HUD and the **Explore encounters** launcher.
 `?encounter=lobby&open=encounter-picker&chrome=0` opens Explore directly;
 `?encounter=yama_p3&open=encounter-picker&chrome=0` opens the in-fight dialog instead.
-Use `open=mobile,encounter-picker` to check Explore on a phone. All three Awakened
+Use `open=mobile,encounter-picker` to check Explore on a phone. All four Awakened
 names should be visible. Tap one for a close-up, then **All Awakened** to see the
 group again. The harness exercises the names, section jumps, search, start selection
 and action buttons. It does not draw the statues or move a 3D camera.

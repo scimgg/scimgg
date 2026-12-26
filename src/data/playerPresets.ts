@@ -1,7 +1,7 @@
 import type { CombatSupplies } from '../types/encounterLoadout';
 import { createEmptyInventory, parseInventoryFromSetup } from '../types/inventory';
 import type { EncounterPreset } from '../types/player';
-import { ARDER_MUSCA_POISON_ITEM_ID, HALIBUT_ITEM_ID } from './itemIds';
+import { ARDER_MUSCA_POISON_ITEM_ID, BLACKSTONE_FRAGMENT_ITEM_ID, HALIBUT_ITEM_ID } from './itemIds';
 import { computeSetRequirements } from './itemRequirements';
 import { COMBINATION_RUNE, RUNE } from './spellRunes';
 
@@ -2332,6 +2332,46 @@ EQUIPMENT_PRESETS.vardorvis = {
     equipment: vardorvisEquipment,
     inventory: vardorvisInventory,
     supplies: YAMA_SUPPLIES,
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
+// Awakened Whisperer, from https://oldschool.runescape.wiki/w/The_Whisperer/Strategies (read 2026-12-13). Worn: the Magic table's first choice for each slot, with the Ancestral hat over the Slayer helmet, whose bonus the Awakened fight ignores. Inventory, the maintainer's choice: at Soul Siphon only the four Sanitas souls are killed before leaving the Shadow Realm, so one Webweaver bow replaces the page's Venator bow. Ancient Magicks with Ice Barrage runes replace the thralls and their Book of the dead, and 5 Super restores leave the rest to food. Zorya's tome is left out, as the catalog has none.
+EQUIPMENT_PRESETS.whisperer = {
+  max_shadow: {
+    name: 'Max (Shadow)',
+    equipment: {
+      head: 21018, // Ancestral hat
+      cape: 21791, // Imbued saradomin cape
+      amulet: 12002, // Occult necklace
+      weapon: 27275, // Tumeken's shadow (two-handed)
+      body: 21021, // Ancestral robe top
+      legs: 21024, // Ancestral robe bottom
+      hands: 31106, // Confliction gauntlets
+      boots: 31097, // Avernic treads (max)
+      ring: 28313, // Magus ring
+    },
+    // The bow, the only switch, is top-left; the restores start columns 3-4, food fills the rest, and the utilities take the bottom row.
+    inventory: parseInventoryFromSetup([
+      { id: 27655 }, // Webweaver bow (two-handed, as is the Shadow: no off-hand drops, so no free slot)
+      ANGLERFISH,
+      ANGLERFISH,
+      { id: 3024 }, // Super restore(4)
+      ...[0, 1].flatMap(() => [ANGLERFISH, ANGLERFISH, { id: 3024 }, { id: 3024 }]), // Anglerfish x2, Super restore(4) x2
+      ...Array.from({ length: 12 }, () => ANGLERFISH),
+      { id: 27641 }, // Saturated heart
+      { id: BLACKSTONE_FRAGMENT_ITEM_ID }, // Blackstone fragment
+      { id: 28327 }, // Ring of shadows
+      { id: 27281 }, // Divine rune pouch
+    ]),
+    supplies: {
+      equippedAmmo: null, // The Webweaver bow makes its own arrows
+      quiverAmmo: null,
+      runePouch: INFERNO_DIVINE_RUNE_POUCH, // Ice Barrage, with soul runes in the fourth slot for Blood Barrage
+      blowpipe: null,
+      selectedSpell: null, // The Shadow uses its own spell; the barrages are cast by hand
+      spellbook: 'ancient',
+    },
   },
   naked: NO_EQUIPMENT_FALLBACK,
 };

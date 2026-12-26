@@ -201,8 +201,15 @@ export function planFirstPartyPlayerAttack(
   }: FirstPartyPlayerAttackOptions = {},
 ): PlayerAttackPlan | null {
   const encounterContext = input.encounterContext;
-  // The encounter's per-attack rules name the swing by its style and target; a target with no id has none.
-  const attack = input.target.id === undefined ? undefined : { style: input.delivery.style, targetId: input.target.id };
+  // The encounter's per-attack rules name the swing by its style, target and spell; a target with no id has none.
+  const attack =
+    input.target.id === undefined
+      ? undefined
+      : {
+          style: input.delivery.style,
+          targetId: input.target.id,
+          ...(input.resources.kind === 'spell' ? { spellId: input.resources.spellId } : {}),
+        };
   const damageRoll =
     attack === undefined || encounterContext === undefined
       ? null
@@ -232,6 +239,7 @@ export function planFirstPartyPlayerAttack(
     playerMissingPrayerPoints: input.player.stats.prayer.max - input.player.stats.prayer.current,
     markOfDarknessActive: input.player.combatTimers.markOfDarknessActiveTicks > 0,
     demonbaneVulnerability: input.target.formulaStats?.demonbaneVulnerability,
+    targetIneligibleForSlayerTaskBonus: input.target.formulaStats?.ineligibleForSlayerTaskBonus,
     soulreaperStacks: soulreaperStackCount(input.player.soulreaper),
     combatStyle: selectedCombatStyle(input.player),
     targetDistance: input.targetDistance,

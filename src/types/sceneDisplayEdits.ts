@@ -1,6 +1,6 @@
 /**
- * What an encounter plugin changes in how the scene is drawn, and nothing else: LOCs left undrawn
- * and projectile spotanims drawn as others. Collision, line of sight, timing and the replayed state
+ * What an encounter plugin changes in how the scene is drawn, and nothing else: LOCs left undrawn,
+ * projectile spotanims drawn as others and hitpoints written over NPCs. Collision, line of sight, timing and the replayed state
  * never read it. The plugin builds it (for example `vardorvisDisplayEdits`), so the scene needs no
  * knowledge of which encounter or plugin asked.
  */
@@ -11,14 +11,17 @@ export interface SceneDisplayEdits {
   readonly outlinedLocIds: ReadonlySet<number>;
   /** Projectile spotanim id to the spotanim drawn on its flight instead. */
   readonly projectileSpotAnims: ReadonlyMap<number, number>;
+  /** NPC types whose current hitpoints are written over them while their health bar is drawn. */
+  readonly hpTextNpcTypeIds: ReadonlySet<number>;
 }
 
-const NO_LOC_IDS: ReadonlySet<number> = new Set();
+const NO_IDS: ReadonlySet<number> = new Set();
 
 export const NO_SCENE_DISPLAY_EDITS: SceneDisplayEdits = {
-  hiddenLocIds: NO_LOC_IDS,
-  outlinedLocIds: NO_LOC_IDS,
+  hiddenLocIds: NO_IDS,
+  outlinedLocIds: NO_IDS,
   projectileSpotAnims: new Map(),
+  hpTextNpcTypeIds: NO_IDS,
 };
 
 const unions = new WeakMap<ReadonlySet<number>, WeakMap<ReadonlySet<number>, ReadonlySet<number>>>();
@@ -32,7 +35,7 @@ export function hiddenSceneLocIds(
   pillars: ReadonlySet<number>,
   edits: SceneDisplayEdits | null | undefined,
 ): ReadonlySet<number> {
-  const hidden = edits?.hiddenLocIds ?? NO_LOC_IDS;
+  const hidden = edits?.hiddenLocIds ?? NO_IDS;
   if (hidden.size === 0) return pillars;
   if (pillars.size === 0) return hidden;
   let byHidden = unions.get(pillars);

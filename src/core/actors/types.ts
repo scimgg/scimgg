@@ -95,6 +95,11 @@ export interface NpcFormulaStats {
   alwaysAccuratePlayerHit?: boolean;
   /** Multiplier on the ACCURACY AND DAMAGE INCREASE a demonbane weapon or spell grants, not on the hit itself. */
   demonbaneVulnerability?: number;
+  /**
+   * Slayer tasks do not count against this target, so a Slayer helmet adds neither its damage nor its
+   * accuracy bonus. The helmet's own equipment stats still apply. Absent means the bonus applies.
+   */
+  ineligibleForSlayerTaskBonus?: boolean;
   /** The wiki's `elemental_weakness` fields: a spell of this element gains `percent` accuracy and base damage. */
   elementalWeakness?: { readonly element: SpellElement; readonly percent: number };
   /** Whether incoming magic rolls against Defence instead of Magic. */

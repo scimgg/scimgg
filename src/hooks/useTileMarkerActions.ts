@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { getPresetsForEncounter } from '../data/tilePackPresets';
 import type { TileMarker } from '../types/tileMarkers';
-import { clampTileWidth, tileMarkerKey } from '../types/tileMarkers';
+import { clampTileWidth } from '../types/tileMarkers';
 import {
   activatePresetOverrides,
   deactivatePresetOverrides,
@@ -10,7 +10,11 @@ import {
   resolveActivePresetIds,
   togglePresetOverrides,
 } from './presetState';
-import { clampOpacity, dedupeMarkers, type TileMarkerStorageState } from './tileMarkerState';
+import { clampOpacity, dedupeMarkers, markersClearOf, type TileMarkerStorageState } from './tileMarkerState';
+
+/** Whether `marker` is the one of this tile and region: a tile may hold one per region, so an edit names both. */
+const isMarkerAt = (marker: TileMarker, x: number, y: number, regionId?: number): boolean =>
+  marker.x === x && marker.y === y && marker.regionId === regionId;
 
 interface UseTileMarkerActionsArgs {
   encounterKind: string;
@@ -45,16 +49,17 @@ export function useTileMarkerActions({ encounterKind, state, setState }: UseTile
   );
 
   const addMarker = useCallback(
-    (x: number, y: number) => {
+    (x: number, y: number, regionId?: number) => {
       setState((prev) => {
-        const next = (prev.markersByEncounter[encounterKind] ?? []).filter((m) => m.x !== x || m.y !== y);
-        next.push({
+        const added: TileMarker = {
           x,
           y,
           color: prev.lastColor,
           opacity: prev.lastOpacity,
           ...(prev.lastFillOpacity > 0 ? { fillOpacity: prev.lastFillOpacity } : {}),
-        });
+          ...(regionId === undefined ? {} : { regionId }),
+        };
+        const next = [...markersClearOf(prev.markersByEncounter[encounterKind] ?? [], [added]), added];
         return { ...prev, markersByEncounter: { ...prev.markersByEncounter, [encounterKind]: next } };
       });
     },
@@ -62,17 +67,17 @@ export function useTileMarkerActions({ encounterKind, state, setState }: UseTile
   );
 
   const removeMarker = useCallback(
-    (x: number, y: number) => {
-      updateEncounterMarkers((prev) => prev.filter((m) => m.x !== x || m.y !== y));
+    (x: number, y: number, regionId?: number) => {
+      updateEncounterMarkers((prev) => prev.filter((m) => !isMarkerAt(m, x, y, regionId)));
     },
     [updateEncounterMarkers],
   );
 
   const updateMarkerColor = useCallback(
-    (x: number, y: number, color: string, opacity: number, fillOpacity: number) => {
+    (x: number, y: number, color: string, opacity: number, fillOpacity: number, regionId?: number) => {
       setState((prev) => {
         const current = prev.markersByEncounter[encounterKind] ?? [];
-        const markerIndex = current.findIndex((m) => m.x === x && m.y === y);
+        const markerIndex = current.findIndex((m) => isMarkerAt(m, x, y, regionId));
         if (markerIndex === -1) return prev;
         const clamped = clampOpacity(opacity);
         const clampedFill = clampOpacity(fillOpacity);
@@ -99,10 +104,10 @@ export function useTileMarkerActions({ encounterKind, state, setState }: UseTile
   );
 
   const updateMarkerLabel = useCallback(
-    (x: number, y: number, label: string | undefined) => {
+    (x: number, y: number, label: string | undefined, regionId?: number) => {
       setState((prev) => {
         const current = prev.markersByEncounter[encounterKind] ?? [];
-        const markerIndex = current.findIndex((m) => m.x === x && m.y === y);
+        const markerIndex = current.findIndex((m) => isMarkerAt(m, x, y, regionId));
         if (markerIndex === -1) return prev;
         const nextMarkers = [...current];
         nextMarkers[markerIndex] = { ...nextMarkers[markerIndex], label: label || undefined };
@@ -128,21 +133,17 @@ export function useTileMarkerActions({ encounterKind, state, setState }: UseTile
 
   const importMarkers = useCallback(
     (newMarkers: TileMarker[]) => {
-      updateEncounterMarkers((current) => {
-        const importKeys = new Set(newMarkers.map((m) => tileMarkerKey(m.x, m.y)));
-        const kept = current.filter((m) => !importKeys.has(tileMarkerKey(m.x, m.y)));
-        return dedupeMarkers([...kept, ...newMarkers]);
-      });
+      updateEncounterMarkers((current) => dedupeMarkers([...markersClearOf(current, newMarkers), ...newMarkers]));
     },
     [updateEncounterMarkers],
   );
 
   const hasMarker = useCallback(
-    (x: number, y: number) => markers.some((marker) => marker.x === x && marker.y === y),
+    (x: number, y: number, regionId?: number) => markers.some((marker) => isMarkerAt(marker, x, y, regionId)),
     [markers],
   );
   const getMarker = useCallback(
-    (x: number, y: number) => markers.find((marker) => marker.x === x && marker.y === y),
+    (x: number, y: number, regionId?: number) => markers.find((marker) => isMarkerAt(marker, x, y, regionId)),
     [markers],
   );
   /** Multi-select: any number of the encounter's packs can be on together. */
@@ -177,21 +178,14 @@ export function useTileMarkerActions({ encounterKind, state, setState }: UseTile
 
   /**
    * One marker per tile: the user's own marker wins, then the active pack listed
-   * first for the encounter, so overlapping packs never draw a tile twice.
+   * first for the encounter, so overlapping packs never draw a tile twice. Packs of two regions
+   * (`TileMarker.regionId`) are never on screen together, so each keeps its own.
    */
   const effectiveMarkers = useMemo(() => {
     const activePresets = encounterPresets.filter((preset) => activePresetIds.includes(preset.id));
     if (activePresets.length === 0) return markers;
-    const seen = new Set(markers.map((m) => tileMarkerKey(m.x, m.y)));
-    const merged = [...markers];
-    for (const preset of activePresets) {
-      for (const marker of preset.markers) {
-        const key = tileMarkerKey(marker.x, marker.y);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        merged.push(marker);
-      }
-    }
+    let merged = markers;
+    for (const preset of activePresets) merged = [...merged, ...markersClearOf(preset.markers, merged)];
     return merged;
   }, [markers, activePresetIds, encounterPresets]);
 

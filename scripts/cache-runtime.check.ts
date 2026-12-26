@@ -50,6 +50,7 @@ import {
   LEVIATHAN_KIND,
   VARDORVIS_KIND,
   WARDENS_KIND,
+  WHISPERER_KIND,
 } from '../src/encounters/catalog';
 import { DUKE_BILE_POOL_LOC_ID } from '../src/encounters/duke/constants';
 import { ENRAGE_HP } from '../src/encounters/duke/controls';
@@ -89,6 +90,8 @@ import {
 } from '../src/encounters/verzik/phaseTwoOpening';
 import { VERZIK_START_KEY } from '../src/encounters/verzik/VerzikEncounter';
 import { WARDENS_START_KEY } from '../src/encounters/wardens/controls';
+import { WHISPERER_START_PHASE_KEY } from '../src/encounters/whisperer/controls';
+import { isFragment } from '../src/encounters/whisperer/fragment';
 import {
   XARPUS_CENTER,
   XARPUS_DEATH_FORM_NPC_ID,
@@ -104,6 +107,7 @@ import {
 import { COLOSSEUM_SPOTANIMS } from '../src/npcs/colosseum/constants';
 import { DUKE_NPC_ID, WARDEN_ID } from '../src/npcs/duke/duke';
 import { OLM_CRYSTAL_BOMB_LOC_ID, OLM_FIRE_WALL_NPC_ID, OLM_HEAD_ACTOR_ID } from '../src/npcs/olm/constants';
+import { ODD_FIGURE_NPC_ID, WHISPERER_ID, WHISPERER_NPC_ID } from '../src/npcs/whisperer/whisperer';
 import type { AnimationSequence } from '../src/render/core/animation';
 import type { RenderQueue } from '../src/render/core/commands';
 import { sharedModelTextureIndex } from '../src/render/core/modelTextures';
@@ -191,6 +195,7 @@ const ENCOUNTER_DYNAMIC_COVERAGE: Readonly<Record<string, readonly string[]>> = 
   great_olm: [...fightAndDeath('great_olm'), 'great_olm commands', 'great_olm douse'],
   // The respawn preset: Graardor appears after the lead-in and the sergeants attack within the fight.
   bandos: fightAndDeath('bandos'),
+  [WHISPERER_KIND]: [...fightAndDeath(WHISPERER_KIND), 'whisperer specials'],
   verzik: ['startup verzik', 'verzik phase transition and forced movement', ...fightAndDeath('verzik')],
   // From the enrage, so the run brings his heal, the collapse and every phantom.
   [WARDENS_KIND]: ['wardens enrage start', ...fightAndDeath(WARDENS_KIND)],
@@ -521,6 +526,7 @@ it('serves every archive, config entry and texture the production runtime asks t
     await runOlmDouse();
     await runDoomDeepDelve();
     await runLeviathanEnrage();
+    await runWhispererSpecials();
     await runWardensEnrage();
     await runVerzik();
     await runItemActions();
@@ -1562,6 +1568,40 @@ const DYNAMICS_START: Readonly<Record<string, Partial<MechanicsConfig>>> = {
   verzik: { [VERZIK_START_KEY]: 'phase-three' },
 };
 
+type DynamicsStep = (session: EncounterSession, scenario: ScenarioContext) => void;
+
+/** What the player does to begin an encounter's ordinary fight, where its boss waits for more than an attack. */
+const DYNAMICS_OPENING: Readonly<Record<string, DynamicsStep>> = {
+  [WHISPERER_KIND]: (session, scenario) => {
+    const { engine } = session;
+    scenario.require(livingBoss(engine)?.npcTypeId === ODD_FIGURE_NPC_ID, 'she waits as the Odd Figure');
+    scenario.require(
+      playUntil(
+        session,
+        30,
+        () => livingBoss(engine)?.npcTypeId === WHISPERER_NPC_ID,
+        () => engine.applyAction({ type: 'npcInteraction', targetId: WHISPERER_ID }),
+      ),
+      'disturbing the Odd Figure raised the Whisperer',
+    );
+  },
+};
+
+/** How a boss that survives its first 0 hitpoints comes back, checked before the kill that ends the fight. */
+const DYNAMICS_REVIVAL: Readonly<Record<string, DynamicsStep>> = {
+  [WHISPERER_KIND]: (session, scenario) => {
+    const { engine } = session;
+    const enraged = () => {
+      const { encounter } = engine.getState();
+      return encounter.kind === WHISPERER_KIND && encounter.state.enraged;
+    };
+    scenario.require(!enraged(), 'she is not yet enraged');
+    engine.setBossHp(0);
+    play(session, 20);
+    scenario.require(livingBoss(engine) && enraged(), 'she healed from 0 hitpoints into her enrage');
+  },
+};
+
 async function openArmed(kind: string, options: EncounterOptions = {}): Promise<EncounterSession> {
   const preset = Object.values(EQUIPMENT_PRESETS[kind] ?? {}).find((entry) => entry.equipment.weapon !== undefined);
   return openEncounter(
@@ -1791,6 +1831,7 @@ async function runEncounterDynamics(): Promise<void> {
     const { engine } = session;
 
     await runner.run('encounter dynamics', `${kind} fight`, (scenario) => {
+      DYNAMICS_OPENING[kind]?.(session, scenario);
       const npcAttacks = fightFor(session, 120);
       scenario.require(npcAttacks > 0, `${npcAttacks} NPC attacks or hits on the player over 120 ticks`);
     });
@@ -1818,6 +1859,7 @@ async function runEncounterDynamics(): Promise<void> {
 
     await runner.run('encounter dynamics', `${kind} boss death`, (scenario) => {
       const boss = bossOf(engine);
+      DYNAMICS_REVIVAL[kind]?.(session, scenario);
       engine.setBossHp(0);
       play(session, 20);
       scenario.require(!boss.alive, `${boss.id} died and its death played for 20 ticks`);
@@ -2040,6 +2082,26 @@ async function runLeviathanEnrage(): Promise<void> {
       scenario.require(npcAttacks > 0, `${npcAttacks} enraged attacks or hits on the player over 30 ticks`);
     } finally {
       session.scene.dispose?.();
+    }
+  });
+}
+
+/** Each of the Whisperer's specials, started at once: columns, souls, seeds and the bind after. */
+async function runWhispererSpecials(): Promise<void> {
+  await runner.run('encounter dynamics', 'whisperer specials', async (scenario) => {
+    for (const phase of ['screech', 'souls', 'seeds'] as const) {
+      const session = await openArmed(WHISPERER_KIND, {
+        mechanics: { ...fightMechanicsFor(WHISPERER_KIND), [WHISPERER_START_PHASE_KEY]: phase },
+      });
+      try {
+        play(session, 16);
+        const { encounter, inventory } = session.engine.getState();
+        scenario.require(encounter.kind === WHISPERER_KIND && encounter.state.special === phase, `${phase} is running`);
+        session.engine.queueItemAction(inventory.findIndex((item) => item !== null && isFragment(item.id)));
+        play(session, 50);
+      } finally {
+        session.scene.dispose?.();
+      }
     }
   });
 }

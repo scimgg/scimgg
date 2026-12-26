@@ -2,7 +2,7 @@ import { TENDRIL_THROW_CLIP } from '../../npcs/vardorvis/axe';
 import { HEAD_SPOTANIMS } from '../../npcs/vardorvis/head';
 import { VARDORVIS_ID, VARDORVIS_NPC_ID, VARDORVIS_SIZE } from '../../npcs/vardorvis/vardorvis';
 import type { AuthoredEncounterRenderConfig } from '../../render/scene/encounterRenderConfig';
-import { HEAD_PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS } from '../../types/vardorvisAdditions';
+import { PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS } from '../../types/projectileStyles';
 import { BOSS_SPAWN_TILE, BOUNDS } from './arena';
 import { VARDORVIS_NPC_IDS, VARDORVIS_SEQS } from './constants';
 import { VardorvisSceneObjectController } from './sceneObjects';
@@ -66,7 +66,7 @@ export const VARDORVIS_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
   spotAnimIds: [
     ...VARDORVIS_FIGHT_SPOT_ANIM_IDS,
     // Vardorvis Additions' replacement head projectiles, drawn on the head's flights while chosen.
-    ...HEAD_PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS,
+    ...PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS,
     ...TENDRIL_WALL_SPOTANIM_IDS,
   ],
   // The Strangle interface's vortex, tendrils and spores, drawn over the view by `StrangleOverlay`.

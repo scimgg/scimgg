@@ -3,7 +3,7 @@ import type { PickedNpc } from '../../render/scene/npcPick';
 import type { CacheInfo } from '../../rs/cache/CacheInfo';
 import { NpcType } from '../../rs/config/npctype/NpcType';
 import type { NpcTypeLoader } from '../../rs/config/npctype/NpcTypeLoader';
-import { hasNpcClickAction, resolveInteractiveNpcPick } from '../npcInteraction';
+import { hasNpcClickAction, ordinaryNpcClickAction, resolveInteractiveNpcPick } from '../npcInteraction';
 
 describe('hasNpcClickAction', () => {
   it('rejects an NPC with no options besides the implicit Examine entry', () => {
@@ -38,6 +38,17 @@ describe('hasNpcClickAction', () => {
   it('accepts an NPC exposing Feed or Douse encounter actions', () => {
     expect(hasNpcClickAction({ actions: ['Feed'] })).toBe(true);
     expect(hasNpcClickAction({ actions: ['Douse'] })).toBe(true);
+  });
+});
+
+describe('ordinaryNpcClickAction', () => {
+  it.each(['Douse', 'Disturb'])('binds a left click to %s when it is the only click action', (action) => {
+    expect(ordinaryNpcClickAction({ actions: sparseActions({ 0: action }) })).toBe(action);
+    expect(ordinaryNpcClickAction({ actions: sparseActions({ 0: action, 1: 'Attack' }) })).toBeUndefined();
+  });
+
+  it.each(['Feed', 'Attack'])('leaves %s to the usual resolution', (action) => {
+    expect(ordinaryNpcClickAction({ actions: sparseActions({ 0: action }) })).toBeUndefined();
   });
 });
 

@@ -24,6 +24,7 @@ import { solHereditAudioRules } from '../audio/solHereditAudioRules';
 import { vardorvisAudioRules } from '../audio/vardorvisAudioRules';
 import { verzikAudioRules } from '../audio/verzikAudioRules';
 import { wardensAudioRules } from '../audio/wardensAudioRules';
+import { whispererAudioRules } from '../audio/whispererAudioRules';
 import { xarpusAudioRules } from '../audio/xarpusAudioRules';
 import { yamaAudioRules } from '../audio/yamaAudioRules';
 import { zukAudioRules } from '../audio/zukAudioRules';
@@ -39,6 +40,7 @@ import { ZUK_NPC_ID, ZUK_SEQS } from '../npcs/inferno/constants';
 import { LEVIATHAN_NPC_ID } from '../npcs/leviathan/leviathan';
 import { OLM_HEAD_NPC_ID, OLM_LOC_FIGURE } from '../npcs/olm/constants';
 import { VARDORVIS_NPC_ID } from '../npcs/vardorvis/vardorvis';
+import { WHISPERER_NPC_ID } from '../npcs/whisperer/whisperer';
 import { ZULRAH_RANGED_NPC_ID, ZULRAH_SEQS } from '../npcs/zulrah/constants';
 import type { BossPortraitConfig } from '../render/preview/bossPortraitFraming';
 import { OSRS_DEFAULT_PITCH, OSRS_MIN_FOV_SCALE } from '../render/projections/Projection3D';
@@ -58,7 +60,15 @@ import type { NpcType } from '../rs/config/npctype/NpcType';
 import { YAMA_NPC_ID } from '../rs/model/NpcModelLoader';
 import type { SceneNpcHighlight } from '../types/npcHighlight';
 import type { Coordinate, MechanicsConfig } from '../types/simulation';
-import { BANDOS_KIND, DOOM_KIND, DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WARDENS_KIND } from './catalog';
+import {
+  BANDOS_KIND,
+  DOOM_KIND,
+  DUKE_KIND,
+  LEVIATHAN_KIND,
+  VARDORVIS_KIND,
+  WARDENS_KIND,
+  WHISPERER_KIND,
+} from './catalog';
 import { FIRST_COLOSSEUM_WAVE, LAST_COLOSSEUM_WAVE } from './colosseum/waves/waveTable';
 import { DOOM_SEQS } from './doom/constants';
 import { doomNpcHighlights } from './doom/trueTiles';
@@ -77,6 +87,8 @@ import { VARDORVIS_FIGHT_SPOT_ANIM_IDS } from './vardorvis/renderConfig';
 import { StrangleOverlay } from './vardorvis/StrangleOverlay';
 import { strangleBlocksGameView } from './vardorvis/strangleInterface';
 import { VERZIK_PHASE_THREE_NPC_ID, VERZIK_PHASE_THREE_SEQS } from './verzik/constants';
+import { whispererNpcHighlights } from './whisperer/columnOutlines';
+import { WhispererOverlay } from './whisperer/WhispererOverlay';
 import { XARPUS_NPC_ID, XARPUS_SEQS, XARPUS_SPOT_ANIM_IDS } from './xarpus/constants';
 import { ZULRAH_FIGHT_SPOT_ANIM_IDS } from './zulrah/renderConfig';
 
@@ -535,6 +547,28 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
         npcTypeId: LEVIATHAN_NPC_ID,
         idleSeqId: LEVIATHAN_SEQS.idle,
         framing: { yaw: -30, pitch: -12, focusHeight: 0.85, span: 0.35 },
+      },
+    },
+  },
+  {
+    kind: WHISPERER_KIND,
+    audioRules: whispererAudioRules,
+    interfaceOverlay: WhispererOverlay,
+    npcHighlights: whispererNpcHighlights,
+    // Looking south, toward her from the run's start.
+    defaultCamera: { yaw: 180, pitch: -40, zoom: 190 },
+    presentation: {
+      title: 'The Whisperer',
+      section: 'Awakened',
+      tagline: 'The Whisperer · Awakened',
+      librarySummary: 'Opening, specials or enrage',
+      setupContext: 'Awakened',
+      entryName: 'Awakened',
+      blurb: 'Practice her volleys, all three specials in both realms, the bind and the enrage.',
+      wikiUrl: 'https://oldschool.runescape.wiki/w/The_Whisperer/Strategies#Awakened_mode',
+      portrait: {
+        npcTypeId: WHISPERER_NPC_ID,
+        framing: { yaw: -30, pitch: -12, focusHeight: 0.85, span: 0.32 },
       },
     },
   },

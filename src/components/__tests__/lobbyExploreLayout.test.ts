@@ -6,7 +6,7 @@ import { galleryChooser, galleryFrame, galleryLayout, gallerySections } from '..
 import { lobbyStarts } from '../lobbyStarts';
 
 const order = [
-  'leviathan duke vardorvis',
+  'leviathan duke vardorvis whisperer',
   'great_olm wardens verzik',
   'inferno sol_heredit',
   'yama_p3 bandos doom zulrah',

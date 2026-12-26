@@ -371,6 +371,8 @@ export const REPLAY_PLUGIN_SETTING_KEYS = [
   'leviathanAdditions',
   'vardorvisAdditionsEnabled',
   'vardorvisAdditions',
+  'whispererAdditionsEnabled',
+  'whispererAdditions',
   'attackTimerMetronomeEnabled',
   'attackTimerMetronomeShowBar',
   'attackTimerMetronomeShowTicks',

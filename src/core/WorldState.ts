@@ -385,6 +385,7 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
       ...(npc.hudName === undefined ? {} : { hudName: npc.hudName }),
       ...(npc.hudShieldBar ? { hudShieldBar: true } : {}),
       ...(npc.alwaysShowHealthBar ? { alwaysShowHealthBar: true } : {}),
+      ...(npc.modelVariant ? { modelVariant: npc.modelVariant } : {}),
       ...(npc.healthBarVitals ? { healthBarVitals: npc.healthBarVitals } : {}),
       ...(npc.healthBarWhenUntargetable ? { healthBarWhenUntargetable: true } : {}),
       ...(npc.spawnOrigin === undefined ? {} : { spawnOrigin: npc.spawnOrigin }),

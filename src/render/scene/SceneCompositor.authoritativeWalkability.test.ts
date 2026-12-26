@@ -25,6 +25,7 @@ import type { Projection2D } from '../core/camera';
 import { createQueue, type NpcMesh3DCommand, type RenderQueue } from '../core/commands';
 import { describePlayerEffects } from '../effects/playerEffectDescriptors';
 import { getTerrainHeightInterpolated } from '../shared/renderUtils';
+import { getEncounterRenderConfig } from './encounterRenderConfig';
 import { SceneCompositor, Z_LAYERS } from './SceneCompositor';
 import type { RenderContext } from './types';
 
@@ -797,6 +798,49 @@ describe('SceneCompositor marker command reuse', () => {
     expectSame(build(0.5), first);
     expectSame(build(1), first);
     expect(first).toEqual(copy);
+    scene.dispose();
+  });
+
+  it('draws the region the drawn snapshot shows, reusing its commands while it does', () => {
+    const { scene, draw, state } = shotScene();
+    scene['prepareCenterTerrain'](flat(-128), bounds);
+    scene['encounterRenderConfig'] = getEncounterRenderConfig('whisperer');
+    const marked = [
+      { ...tiles[1], x: 5, color: '#ff0000', regionId: 10595 },
+      { ...tiles[1], x: 5, color: '#00ff00', regionId: 9571 },
+      { ...tiles[1], x: 7 },
+    ];
+    let tick = 0;
+    const build = (shadowRealm: boolean) => {
+      const encounter = { kind: 'whisperer', state: { shadowRealm } } as unknown as typeof state.encounter;
+      return draw(tick++, [], {
+        // A new snapshot every time, as each tick's is.
+        simulationState: { ...state, currentTick: tick, npcs: [], encounter },
+        tileMarkers: marked,
+        options: {
+          renderMode: '3d',
+          showCoordinates: false,
+          showNpcClickbox: false,
+          showTileMarkers: true,
+          showTileMarkerLabels: false,
+          showLineMarkers: false,
+          showLineMarkerLabels: false,
+          smoothTerrain: false,
+          brightness: 1,
+          contrast: 1,
+          saturation: 1,
+          encounterDebugFlags: {},
+        },
+      }).commands.filter(({ zIndex }) => zIndex === Z_LAYERS.TILE_MARKERS);
+    };
+    const over = build(false);
+    expect(over).toHaveLength(2);
+    expectSame(build(false), over);
+    const shadow = build(true);
+    expect(shadow).toHaveLength(2);
+    expect(shadow[0]).not.toEqual(over[0]);
+    expectSame(build(true), shadow);
+    expect(build(false)).toEqual(over);
     scene.dispose();
   });
 

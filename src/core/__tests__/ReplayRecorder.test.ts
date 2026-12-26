@@ -767,6 +767,21 @@ describe('ReplayRecorder loaded plugin settings', () => {
     }
   });
 
+  it('keeps the plugins of a recording from before Whisperer Additions, with that plugin off', () => {
+    const plugins = validPlugins();
+    const { whispererAdditionsEnabled: _enabled, whispererAdditions: _options, ...settings } = plugins.settings;
+    const recorder = new ReplayRecorder();
+
+    recorder.load(recordingWith({ ...plugins, settings: { ...settings, tileGridEnabled: true } }));
+
+    expect(recorder.getOverlays()?.plugins?.settings).toEqual({
+      ...settings,
+      tileGridEnabled: true,
+      whispererAdditionsEnabled: false,
+      whispererAdditions: { pillarHitpoints: true, projectileStyle: 'cox' },
+    });
+  });
+
   it('never clones a dropped group, whatever it holds', () => {
     const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
     try {

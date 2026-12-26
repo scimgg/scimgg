@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EncounterDescriptor } from '../../core/encounters/encounterFactory';
+import { getPresetById } from '../../data/tilePackPresets';
 import { encounterRegistry } from '../../encounters/registry';
 import { exportRuneLiteMarkers, importRuneLiteMarkers } from '../tilePackIO';
 
@@ -151,5 +152,56 @@ describe('RuneLite markers across several map squares', () => {
     ]);
 
     expect(importRuneLiteMarkers(json, 'inferno')).toEqual([{ x: 30, y: 40, color: '#5D98AB', opacity: 1 }]);
+  });
+});
+
+describe('RuneLite markers of an arena that trades its map square', () => {
+  const ARENA = 10595;
+  const SHADOW = 9571;
+  const roundTrip = (markers: Parameters<typeof exportRuneLiteMarkers>[0]) =>
+    importRuneLiteMarkers(exportRuneLiteMarkers(markers, 'whisperer') ?? '', 'whisperer');
+
+  it.each([
+    ['whisperer_runelite_awakened', ARENA, 176],
+    ['whisperer_runelite_shadow_realm', SHADOW, 16],
+  ])('brings %s back whole, in its own region', (id, region, count) => {
+    const markers = getPresetById(id)?.markers ?? [];
+    expect(markers).toHaveLength(count);
+    const back = roundTrip(markers);
+    expect(back).toEqual(markers);
+    expect(new Set(back?.map(({ regionId }) => regionId))).toEqual(new Set([region]));
+  });
+
+  it('keeps both regions’ markers of one tile, each with its own color and label', () => {
+    const tile = { x: 23, y: 25, opacity: 1 };
+    const both = [
+      { ...tile, color: '#FF0000', label: 'over', regionId: ARENA },
+      { ...tile, color: '#00FF00', label: 'shadow', regionId: SHADOW },
+    ];
+    expect(roundTrip(both)).toEqual(both);
+  });
+
+  it('keeps both packs apart when exported together, the tiles they mark alike included', () => {
+    const both = ['whisperer_runelite_awakened', 'whisperer_runelite_shadow_realm'].flatMap(
+      (id) => getPresetById(id)?.markers ?? [],
+    );
+    const back = roundTrip(both);
+    expect(back).toEqual(both);
+    expect(back?.filter(({ regionId }) => regionId === ARENA)).toHaveLength(176);
+    expect(back?.filter(({ regionId }) => regionId === SHADOW)).toHaveLength(16);
+  });
+
+  it('exports a marker drawn in both regions to both, and brings it back as one of each', () => {
+    const own = { x: 23, y: 25, color: '#FF0000', opacity: 1, label: 'mine' };
+    expect(roundTrip([own])).toEqual([
+      { ...own, regionId: ARENA },
+      { ...own, regionId: SHADOW },
+    ]);
+  });
+
+  it('drops markers of any other region', () => {
+    const point = { regionX: 23, regionY: 25, z: 0, color: '#FF5D98AB' };
+    const json = JSON.stringify([SHADOW + 1, ARENA - 1, YAMA_REGION_ID].map((regionId) => ({ regionId, ...point })));
+    expect(importRuneLiteMarkers(json, 'whisperer')).toEqual([]);
   });
 });

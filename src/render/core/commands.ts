@@ -244,7 +244,9 @@ export interface HitsplatOverlay {
     | 'heal'
     | 'doom'
     | 'burn'
-    | 'bleed';
+    | 'bleed'
+    | 'sanity_drain'
+    | 'sanity_restore';
   /** Unique key for DOM recycling */
   key: string;
   /** 0..1 progress through the hitsplat lifecycle */

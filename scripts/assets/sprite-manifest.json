@@ -106,6 +106,8 @@
     {"path":"public/assets/ui/hitsplat-heal.png","size":[24,23],"layers":[{"sprite":1629,"frame":0,"at":[0,0]}],"colourMap":{"1e1657":"28154f"}},
     {"path":"public/assets/ui/hitsplat-max.png","size":[24,24],"layers":[{"sprite":3571,"frame":0,"at":[0,0]}]},
     {"path":"public/assets/ui/hitsplat-poison.png","size":[24,23],"layers":[{"sprite":1360,"frame":0,"at":[0,0]}],"colourMap":{"0d410c":"003e00","006900":"006200"}},
+    {"path":"public/assets/ui/hitsplat-sanity-drain.png","size":[24,23],"layers":[{"sprite":4764,"frame":0,"at":[0,0]}]},
+    {"path":"public/assets/ui/hitsplat-sanity-restore.png","size":[24,23],"layers":[{"sprite":4765,"frame":0,"at":[0,0]}]},
     {"path":"public/assets/ui/hitsplat-venom.png","size":[24,23],"layers":[{"sprite":1632,"frame":0,"at":[0,0]}]},
     {"path":"public/assets/ui/lobby-teleport.png","size":[40,40],"layers":[{"sprite":1755,"frame":0,"at":[0,0]}],"colourMap":{"363572":"35346e","000001":"000000","15122e":"15122f","fcfcfd":"fdfcfd"}},
     {"path":"public/assets/ui/overhead_magic.png","size":[25,25],"layers":[{"sprite":440,"frame":2,"at":[0,0]}],"colourMap":{"c3af7b":"c4af77","c6b074":"c4af77","cdb36d":"ceb46f","d2b66d":"ceb46f","000001":"010101","c9b273":"ceb46f","c3ab6d":"c1aa6c","bfa96d":"c1aa6c","baa56d":"b6a26d","b5a16d":"b6a26d","a2936d":"9b8f6d","bdab79":"c4af77","998d6d":"9b8f6d","d0b570":"ceb46f","ac9c6d":"ad9c6d","92886d":"92876d","9e916d":"9b8f6d","842d07":"832e07"}},

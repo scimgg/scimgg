@@ -940,7 +940,13 @@ export function buildInventoryContextMenu(
 
       let onClick: (() => void) | undefined;
 
-      if (action === 'Eat' || action === 'Drink' || action === 'Invigorate' || action === 'Use') {
+      if (
+        action === 'Eat' ||
+        action === 'Drink' ||
+        action === 'Invigorate' ||
+        action === 'Activate' ||
+        action === 'Use'
+      ) {
         onClick = () => callbacks.onUseItem?.(index);
       } else if (action === 'Guzzle') {
         onClick = () => callbacks.onUseItem?.(index, 'guzzle');

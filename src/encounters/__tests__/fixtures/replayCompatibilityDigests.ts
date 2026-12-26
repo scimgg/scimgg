@@ -47,6 +47,9 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,lobby=12': '5cf5d845',
     'engine=38,lobby=12': '5cf5d845',
     'engine=39,lobby=12': '5cf5d845',
+    // Version 13: a thirteenth statue, with five more moved. No blocker is on this run's walk: the same run.
+    'engine=38,lobby=13': '5cf5d845',
+    'engine=39,lobby=13': '5cf5d845',
   },
   'inferno/wave1': {
     'engine=17,inferno=1': '9208b313',
@@ -787,6 +790,60 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=38,bandos=2': 'f2732667',
     'engine=39,bandos=2': 'f2732667',
   },
+  'whisperer/volleys-and-melee': {
+    'engine=28,whisperer=1': '15a86040',
+    'engine=28,whisperer=2': 'ff6c1f72',
+    // The Blackstone fragment in the inventory.
+    'engine=28,whisperer=3': '163cd287',
+    // Timings fitted to a recorded regular kill.
+    'engine=28,whisperer=4': '09ca4408',
+    // Her facing, emergence, clip ends and column bars fitted to the same kill, and Infinite Health keeping sanity full.
+    'engine=28,whisperer=5': '0da9b28d',
+    // Tentacles follow the last of the five shots, two ticks later than before.
+    'engine=28,whisperer=6': '3e475310',
+    // Column hitpoints and the failed seeds' hit, neither in this scenario.
+    'engine=28,whisperer=7': '3e475310',
+    // The scenario now disturbs the Odd Figure first, so the whole fight comes later.
+    'engine=28,whisperer=8': 'ead25b49',
+    // The damage reduction of her specials, none of which this scenario reaches.
+    'engine=28,whisperer=9': 'ead25b49',
+    // The Awakened recording: the opening volleys mix two and three.
+    'engine=28,whisperer=10': '754c26b2',
+    // A second pass over both recordings: the specials, the enrage's heal and her death, none of which this scenario reaches.
+    'engine=28,whisperer=11': '754c26b2',
+    'engine=32,whisperer=11': '754c26b2',
+    // Columns block attacks, in a Screech this scenario does not reach.
+    'engine=32,whisperer=12': '754c26b2',
+    // The reduction's tail after a special and freezes during her chase, neither of which this scenario reaches.
+    'engine=32,whisperer=13': '754c26b2',
+    'engine=34,whisperer=13': '754c26b2',
+    // Melee recovery, the one change this scenario reaches; also uncovered Screech, full damage after the seeds and the next special.
+    'engine=34,whisperer=14': 'fbf35ea3',
+    // The first special on, and practice presets, neither of which this scenario reaches.
+    'engine=34,whisperer=15': 'fbf35ea3',
+    'engine=37,whisperer=15': 'fbf35ea3',
+    // The practice switches, all on here.
+    'engine=37,whisperer=16': 'fbf35ea3',
+    'engine=38,whisperer=16': 'fbf35ea3',
+    // What each set left does in a failed Soul Siphon, which this scenario does not reach.
+    'engine=38,whisperer=17': 'fbf35ea3',
+    // The Mors souls' hit, and melee at her corners, neither of which this scenario reaches.
+    'engine=38,whisperer=18': 'fbf35ea3',
+    // Dark seeds' damage, which this scenario does not reach.
+    'engine=38,whisperer=19': 'fbf35ea3',
+    // The bind's hold, which this scenario does not reach, and the rules read from three more recordings, of which it reaches the direction an "X" leaves out.
+    'engine=39,whisperer=20': '30a6c3e3',
+  },
+  'whisperer/first-special-and-enrage-preset': {
+    'engine=34,whisperer=15': '5396f646',
+    'engine=37,whisperer=15': '5396f646',
+    'engine=37,whisperer=16': '5396f646',
+    'engine=38,whisperer=16': '5396f646',
+    'engine=38,whisperer=17': '5396f646',
+    'engine=38,whisperer=18': '5396f646',
+    'engine=38,whisperer=19': '5396f646',
+    'engine=39,whisperer=20': '1b2d8d8a',
+  },
   'verzik/phase-two-urn-impact': {
     'engine=32,verzik=1': '206216aa',
     'engine=32,verzik=2': '206216aa',
@@ -933,8 +990,10 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
   },
   'xarpus/base-spits': {
     'engine=38,xarpus=1': '2c2790c9',
+    'engine=39,xarpus=1': '2c2790c9',
   },
   'xarpus/enrage-retaliation': {
     'engine=38,xarpus=1': '0dfaadcb',
+    'engine=39,xarpus=1': '0dfaadcb',
   },
 };

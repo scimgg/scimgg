@@ -8,7 +8,17 @@ import type { ThrallKind } from '../thralls/thrallData';
 
 export type { AttackKind, WeaponMotion } from '../combat/attackTypes';
 
-export type HitsplatType = 'damage' | 'block' | 'poison' | 'venom' | 'doom' | 'heal' | 'burn' | 'bleed';
+export type HitsplatType =
+  | 'damage'
+  | 'block'
+  | 'poison'
+  | 'venom'
+  | 'doom'
+  | 'heal'
+  | 'burn'
+  | 'bleed'
+  | 'sanity_drain'
+  | 'sanity_restore';
 
 export type XpSkill = 'attack' | 'strength' | 'defence' | 'ranged' | 'magic' | 'hitpoints';
 

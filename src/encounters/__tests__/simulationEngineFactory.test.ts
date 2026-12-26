@@ -23,7 +23,7 @@ import { zukWaveView } from '../../test/helpers/zukWave';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
 import { createDefaultStats } from '../../types/playerState';
-import { PrayerType } from '../../types/simulation';
+import { type MechanicsConfig, PrayerType } from '../../types/simulation';
 import { readActualZukSetCountdown } from '../../types/zukSetTimer';
 import { encounterReplayVersion } from '../catalog';
 import { encounterControlsForKind } from '../modules';
@@ -35,6 +35,7 @@ import {
   reconstructReplayPrefix,
   type SimulationEngineBuildInput,
 } from '../simulationEngineFactory';
+import type { WhispererEncounterCommand } from '../whisperer/commands';
 
 let arenaConfig = getArenaConfig();
 let allowUnboundedFallback = false;
@@ -180,6 +181,72 @@ describe('unified encounter setup', () => {
       expect(diffResumableState(original.getState(), rebuilt.getState()), `tick ${tick}`).toEqual([]);
     }
     expect(original.getState().npcs.some(({ id }) => id === 'leviathan-tornado')).toBe(after);
+  });
+
+  it('rebuilds and continues a Whisperer run through its practice switches and actions', () => {
+    setArenaConfig({ bounds: null, collisionMap: null, walkableTiles: null }, true);
+    const act = (attack: WhispererEncounterCommand['attack']): EngineAction => ({
+      type: 'encounterCommand',
+      command: { encounter: 'whisperer', type: 'trigger', attack },
+    });
+    const switches: Readonly<Record<number, Partial<MechanicsConfig>>> = {
+      // Off within the triggered volley, and on within the silent one after it.
+      12: { whispererVolleys: false },
+      22: { whispererVolleys: true, whispererTentacles: false },
+      50: { whispererBind: false },
+      110: { whispererTentacles: true },
+      // The enrage's shots.
+      150: { whispererVolleys: false },
+      155: { whispererVolleys: true },
+    };
+    const actions: Readonly<Record<number, readonly EngineAction[]>> = {
+      10: [act('volley')],
+      24: [act('tentacles')],
+      40: [act('screech')],
+      120: [act('bind')],
+      140: [act('enrage')],
+    };
+    const TICKS = 165;
+    const original = newRun({ encounterConfig: { kind: 'whisperer', mechanics: { infiniteHealth: true } } });
+    const config = original.getRunConfig();
+    const start = original.getState().playerPosition;
+    const recorder = new ReplayRecorder();
+    recorder.startRun(config);
+    recorder.recordFrame(0, start, original.getState(), []);
+    const play = (engine: typeof original, tick: number, record?: ReplayRecorder) => {
+      if (switches[tick]) engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), ...switches[tick] });
+      for (const action of actions[tick] ?? []) {
+        engine.applyAction(action);
+        record?.recordAction(action);
+      }
+      engine.advanceTick(start);
+      record?.recordFrame(tick, start, engine.getState(), engine.getLastTickEvents());
+    };
+    // Copies: a run's state shares the history it goes on adding to.
+    const states = [structuredClone(original.getState())];
+    for (let tick = 1; tick <= TICKS; tick++) {
+      play(original, tick, recorder);
+      states.push(structuredClone(original.getState()));
+    }
+    const { frames } = recorder.exportData();
+    // Within each volley, the special, the time the bind would take, the triggered bind and the enrage.
+    for (const handoff of [11, 13, 21, 23, 25, 48, 70, 90, 123, 145, 152, TICKS]) {
+      const rebuilt = reconstructReplayPrefix(config, frames, handoff, null);
+      if (!rebuilt) throw new TypeError('Missing Whisperer reconstruction');
+      expect(diffResumableState(states[handoff], rebuilt.getState()), `handoff ${handoff}`).toEqual([]);
+      for (let tick = handoff + 1; tick <= TICKS; tick++) {
+        play(rebuilt, tick);
+        expect(diffResumableState(states[tick], rebuilt.getState()), `handoff ${handoff}, tick ${tick}`).toEqual([]);
+      }
+    }
+    // Not a run of nothing: the forced wave rose with its switch off, and the special and the enrage came.
+    expect(states[24].npcs.length).toBeGreaterThan(1);
+    const fight = (tick: number) => {
+      const { encounter } = states[tick];
+      return encounter.kind === 'whisperer' ? encounter.state : null;
+    };
+    expect(fight(40)?.special).toBe('screech');
+    expect(fight(TICKS)?.enraged).toBe(true);
   });
 
   it('continues event IDs past the recorded prefix so a taken-over branch never repeats one', () => {

@@ -14,6 +14,13 @@ const TZHAAR_COLO_ADDITIONS: PluginHubSource = {
   slug: 'inf-colo-additions',
 };
 
+const DT2_BOSS_UTILITIES: PluginHubSource = {
+  name: 'DT2 Boss Utilities',
+  author: 'DominickCobb and zom',
+  // It predates the name.
+  slug: 'dt2-mistake-tracker',
+};
+
 /**
  * The Plugin Hub plugins ours are based on or match, credited and linked under the row's description
  * so players know the real one exists. Only the Hub's: plugins modeled on ones built into RuneLite
@@ -27,10 +34,10 @@ export const PLUGIN_HUB_SOURCES: { readonly [K in PluginKey]?: readonly PluginHu
   tobMistakes: [{ name: 'Tob Mistake Tracker', author: 'Questing Pet', slug: 'tob-mistake-tracker' }],
   tzhaarHpTracker: [{ name: 'Tzhaar/Colo Hp Tracker', author: 'Buchus, Supalosa and Bop', slug: 'tzhaar-hp-tracker' }],
   vardorvisAdditions: [
-    // The slug predates its name.
-    { name: 'DT2 Boss Utilities', author: 'DominickCobb and zom', slug: 'dt2-mistake-tracker' },
+    DT2_BOSS_UTILITIES,
     { name: 'Vardorvis Projectiles', author: 'InfernoStats', slug: 'vardorvis-projectiles' },
   ],
+  whispererAdditions: [DT2_BOSS_UTILITIES],
   attackTimerMetronome: [{ name: 'AttackTimer', author: 'ngraves95 and Lexer747', slug: 'attacktimer' }],
   compactOrbs: [{ name: 'Compact Orbs', author: 'cue', slug: 'compact-orbs' }],
   customMenuSwaps: [{ name: 'Custom Menu Swaps', author: 'geheur', slug: 'hotkeyable-menu-swaps' }],

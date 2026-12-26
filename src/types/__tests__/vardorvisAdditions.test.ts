@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { PILLARS } from '../../encounters/vardorvis/arena';
 import { HEAD_SPOTANIMS } from '../../npcs/vardorvis/head';
+import { PROJECTILE_STYLES } from '../projectileStyles';
 import { NO_SCENE_DISPLAY_EDITS } from '../sceneDisplayEdits';
 import {
   DEFAULT_VARDORVIS_ADDITIONS_OPTIONS,
-  HEAD_PROJECTILE_STYLES,
   parseVardorvisAdditionsOptions,
   VARDORVIS_GROUND_CLUTTER_LOC_IDS,
   VARDORVIS_PILLAR_LOC_IDS,
@@ -55,7 +55,7 @@ describe('Vardorvis Additions display edits', () => {
   it("draws the head's magic and ranged projectiles as the chosen style's, keeping each style", () => {
     // Vardorvis Projectiles' `Style` (BSD-2, InfernoStats/vardorvis-projectiles c5571a5): range then magic.
     const expected = { inferno: [1378, 1380], cox: [1343, 1341], tob: [1607, 1606], toa: [2241, 2224] } as const;
-    for (const { value } of HEAD_PROJECTILE_STYLES) {
+    for (const { value } of PROJECTILE_STYLES) {
       const swaps = vardorvisDisplayEdits({ ...defaults, headProjectileStyle: value }).projectileSpotAnims;
       expect([swaps.get(HEAD_SPOTANIMS.ranged.projectile), swaps.get(HEAD_SPOTANIMS.magic.projectile)]).toEqual(
         expected[value],

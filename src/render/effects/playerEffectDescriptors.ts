@@ -299,7 +299,12 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
       const splashed = event.style === 'magic' && event.spellCast?.accurate === false;
       const visuals =
         weaponVisuals && splashed
-          ? { ...weaponVisuals, hitSpotanim: SPLASH_IMPACT.spotAnimId, hitSpotanimHeight: SPLASH_IMPACT.height }
+          ? {
+              ...weaponVisuals,
+              hitSpotanim: SPLASH_IMPACT.spotAnimId,
+              hitSpotanimHeight: SPLASH_IMPACT.height,
+              hitSpotanimHeightMode: SPLASH_IMPACT.heightMode,
+            }
           : weaponVisuals;
       if (special?.graphicId !== undefined && special.graphicId >= 0)
         graphic = {
@@ -328,7 +333,7 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
           weaponId: event.weaponId ?? 0,
           visuals,
           timing: getProjectileTiming(event.weaponId, event.usingSpecialAttack, event.weaponMotion),
-          presentation: splashed ? { impactHeightMode: SPLASH_IMPACT.heightMode } : {},
+          presentation: { impactHeightMode: visuals.hitSpotanimHeightMode },
         };
         if (special?.profile === 'snapshot') {
           for (const [arrow, timing] of SNAPSHOT_ARROW_TIMINGS.entries())

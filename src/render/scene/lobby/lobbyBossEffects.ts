@@ -24,6 +24,8 @@ const PALETTES: Readonly<Record<string, StatuePalette>> = {
   duke: [0x211d46, 0x5148ce, 0x8074f0, 0x9ab6ff, 0xaaa2fa, 0x8985c9],
   leviathan: [0x3b1c27, 0xc43c21, 0xf36b39, 0xff9a63, 0xffad81, 0xdf865f],
   vardorvis: [0x40132a, 0xcc1539, 0xeb3046, 0xff6250, 0xf87269, 0xd05b57],
+  // A pale blue core behind the dark tentacles, with the Shadow Realm blue above on selection.
+  whisperer: [0x14223d, 0x2a63a8, 0x4f93d6, 0x86bff2, 0xc3e5ff, 0x9fcdf2],
   inferno: [0x45141a, 0xd3340d, 0xff650d, 0xff9927, 0xff9d48, 0xff9133],
   yama_p3: [0x431124, 0xd41d17, 0xff4615, 0xff802c, 0xff7043, 0xe66539],
   sol_heredit: [0x43291c, 0xc47916, 0xf4ad30, 0xffcf65, 0xffda80, 0xfac263],
@@ -111,7 +113,7 @@ type Band = readonly [height: number, weight: number, stop: number];
 interface LightLayer {
   scale: number;
   power: number;
-  /** Against the pool on the glass, the brightest part. Twelve lights share the view, so none may glare. */
+  /** Against the pool on the glass, the brightest part. Thirteen lights share the view, so none may glare. */
   strength: number;
   bands: readonly Band[];
 }

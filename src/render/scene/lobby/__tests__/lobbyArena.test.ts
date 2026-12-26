@@ -384,9 +384,9 @@ function lightParts(beams: ReturnType<typeof buildStatueBeams>) {
   return parts;
 }
 
-it('stands one light behind each of the twelve statues, apart from its neighbors, none outshining another', () => {
+it('stands one light behind each of the thirteen statues, apart from its neighbors, none outshining another', () => {
   const lights = lobbyStatueLights();
-  expect(LOBBY_BOSS_NPCS).toHaveLength(12);
+  expect(LOBBY_BOSS_NPCS).toHaveLength(13);
   expect(lights.map(({ x, y }) => ({ x, y }))).toEqual(LOBBY_BOSS_NPCS.map(lobbyStationCenter));
   for (const [i, light] of lights.entries()) {
     const boss = LOBBY_BOSS_NPCS[i];
@@ -420,7 +420,7 @@ it('shares dusk across the gallery, keeping a distinct core, glint and focused b
   });
   expect(new Set(colors.map((light) => light.dusk)).size).toBe(1);
   for (const part of ['core', 'pool', 'focused'] as const)
-    expect(new Set(colors.map((light) => light[part])).size).toBe(12);
+    expect(new Set(colors.map((light) => light[part])).size).toBe(13);
   // A statue with no color of its own is lit plainly, not in another's.
   const plain = statuePalette('lobby-npc-unknown');
   for (const { actorId } of LOBBY_BOSS_NPCS) expect(statuePalette(actorId), actorId).not.toEqual(plain);

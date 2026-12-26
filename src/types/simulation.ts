@@ -19,6 +19,7 @@ import type {
   SpecialAttackState,
 } from './playerState';
 import { VARDORVIS_AXE_TRUE_TILES_KEY } from './vardorvis';
+import { WHISPERER_COLUMN_OUTLINES_KEY } from './whisperer';
 
 export interface MechanicsConfig {
   infiniteHealth: boolean;
@@ -105,6 +106,10 @@ export interface MechanicsConfig {
   vardorvisAxes?: boolean;
   vardorvisHeads?: boolean;
   vardorvisStrangle?: boolean;
+  /** Awakened Whisperer: tentacles, shots, and the bind with its chase. Off, no new one starts. */
+  whispererTentacles?: boolean;
+  whispererVolleys?: boolean;
+  whispererBind?: boolean;
   /** Verzik: Phase 3's special rotation. Off, each special's turn is a basic attack. */
   verzikP3Specials?: boolean;
   /** Verzik: Phase 2's purple Nylocas. Off, she never casts one. */
@@ -168,6 +173,7 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'yamaStartGlyphs',
   DUKE_ALWAYS_BILE_KEY,
   VARDORVIS_AXE_TRUE_TILES_KEY,
+  WHISPERER_COLUMN_OUTLINES_KEY,
   'olmAttacks',
   'olmSpecials',
   'olmMageHandDead',
@@ -186,6 +192,9 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'vardorvisAxes',
   'vardorvisHeads',
   'vardorvisStrangle',
+  'whispererTentacles',
+  'whispererVolleys',
+  'whispererBind',
   'verzikP3Specials',
   'verzikPurpleNylocas',
   'leviathanTornado',
@@ -374,8 +383,8 @@ export interface NpcSnapshot {
   hidden?: true;
   /** The despawn timer bar completes this many ticks before `despawnTick`. */
   despawnTimerLeadTicks?: number;
-  /** A bar under the health bar filling from `startTick` to `endTick` (see `NpcActor.chargeBar`). */
-  chargeBar?: { readonly startTick: TickNumber; readonly endTick: TickNumber };
+  /** A bar filling, or with `countsDown` draining, from `startTick` to `endTick` (see `NpcActor.chargeBar`). */
+  chargeBar?: { readonly startTick: TickNumber; readonly endTick: TickNumber; readonly countsDown?: true };
   /** The overhead prayer icon's frame of sprite 440 (see `NpcActor.headIcon`). */
   headIcon?: number;
   /** The boss health overlay's name for it (see `NpcActor.hudName`). */
@@ -384,6 +393,8 @@ export interface NpcSnapshot {
   hudShieldBar?: true;
   /** Health bar stays up while the NPC is targetable, not only after a hit. */
   alwaysShowHealthBar?: boolean;
+  /** The recolor its model is drawn in (see `NpcActor.modelVariant`). */
+  modelVariant?: string;
   /** Values shown by health bars when they represent encounter progress. */
   healthBarVitals?: { readonly hp: number; readonly maxHp: number };
   /** Hits show its health bar even while it is untargetable (see `NpcActor`). */

@@ -191,6 +191,8 @@ export const ReplayTileMarkerSchema = z
     /** Absent means an outline with no fill, which is the default. */
     fillOpacity: ReplayMarkerOpacitySchema.optional(),
     label: ReplayMarkerLabelSchema.optional(),
+    /** Absent means drawn whichever of the arena's regions is shown. */
+    regionId: z.number().int().min(0).max(0xffff).optional(),
   })
   .strict();
 
@@ -315,6 +317,15 @@ const ReplayPluginSettingValuesSchema = z
         hideGroundClutter: z.boolean(),
       })
       .strict(),
+    // Defaulted: recordings from before Whisperer Additions carry plugin settings without these.
+    whispererAdditionsEnabled: z.boolean().default(false),
+    whispererAdditions: z
+      .object({
+        pillarHitpoints: z.boolean(),
+        projectileStyle: z.enum(['default', 'inferno', 'cox', 'tob', 'toa']),
+      })
+      .strict()
+      .default({ pillarHitpoints: true, projectileStyle: 'cox' }),
     attackTimerMetronomeEnabled: z.boolean(),
     attackTimerMetronomeShowBar: z.boolean(),
     attackTimerMetronomeShowTicks: z.boolean(),

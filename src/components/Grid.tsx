@@ -99,7 +99,11 @@ import {
 } from '../render/projections/Projection3D';
 import { replayViewportStateOf } from '../render/projections/replayViewportMapper';
 import { resolveEncounterLocRenderOptions } from '../render/scene/encounterLocRenderOptions';
-import type { EncounterRenderConfig } from '../render/scene/encounterRenderConfig';
+import {
+  type EncounterRenderConfig,
+  markersInShownRegion,
+  shownMarkerRegion,
+} from '../render/scene/encounterRenderConfig';
 import { pickGroundItemsAtScreen } from '../render/scene/groundItemPick';
 import type { LobbyExploreView } from '../render/scene/lobby/lobbyExploreCamera';
 import { type PickedNpc, pickNpcsAtScreen } from '../render/scene/npcPick';
@@ -901,8 +905,9 @@ export interface GridProps {
   customMenuSwaps?: string;
   showTileMarkerLabels?: boolean;
   tileMarkerWidth?: number;
-  onMarkTile?: (tile: Coordinate) => void;
-  onUnmarkTile?: (tile: Coordinate) => void;
+  /** `regionId`: the marker's own region (`TileMarker.regionId`), as in the marker edits below. */
+  onMarkTile?: (tile: Coordinate, regionId?: number) => void;
+  onUnmarkTile?: (tile: Coordinate, regionId?: number) => void;
   lineMarkers?: LineMarker[];
   showLineMarkers?: boolean;
   showLineMarkerLabels?: boolean;
@@ -914,8 +919,14 @@ export interface GridProps {
   onToggleNpcHighlight?: (npcName: string, npcTypeId: number, mode: NpcHighlightMode) => void;
   onSetNpcHighlightColor?: (npcName: string, npcTypeId: number, mode: NpcHighlightMode, color: string) => void;
   onRemoveNpcHighlight?: (npcTypeId: number, mode: NpcHighlightMode) => void;
-  onUpdateTileColor?: (tile: Coordinate, color: string, opacity: number, fillOpacity: number) => void;
-  onUpdateMarkerLabel?: (tile: Coordinate, label: string | undefined) => void;
+  onUpdateTileColor?: (
+    tile: Coordinate,
+    color: string,
+    opacity: number,
+    fillOpacity: number,
+    regionId?: number,
+  ) => void;
+  onUpdateMarkerLabel?: (tile: Coordinate, label: string | undefined, regionId?: number) => void;
   tileMarkerLastColor?: string;
   tileMarkerLastOpacity?: number;
   masterVolume?: number;
@@ -1720,6 +1731,10 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     () => drawnTileMarkers(tileMarkers, teachingTileMarkers, showTileMarkers),
     [tileMarkers, teachingTileMarkers, showTileMarkers],
   );
+  // What the scene draws of the player's list, by its own memoized rule, so a hidden region's marker is not offered.
+  // The scene still gets the whole list: it filters for the snapshot it draws, and a replay scrub never commits that here.
+  const shownTileMarkers = markersInShownRegion(tileMarkers, encounterRenderConfig, worldState.encounter);
+  const shownRegion = shownMarkerRegion(encounterRenderConfig, worldState.encounter);
   const containerRef = useRef<HTMLDivElement>(null);
   /** The scene's box, holding the viewport whose wheel is the camera zoom. */
   const sceneRef = useRef<HTMLDivElement>(null);
@@ -2914,13 +2929,28 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
   const getTileMarker = useCallback(
     (tile: Coordinate): TileMarker | undefined => {
-      return tileMarkers.find((marker) => marker.x === tile[0] && marker.y === tile[1]);
+      return shownTileMarkers.find((marker) => marker.x === tile[0] && marker.y === tile[1]);
     },
-    [tileMarkers],
+    [shownTileMarkers],
+  );
+
+  const handleMarkTile = useCallback(
+    (tile: Coordinate) => {
+      // Offered on a tile showing no marker, so one here is another region's: the new one keeps to its own beside it.
+      const hidden = tileMarkers.some((marker) => marker.x === tile[0] && marker.y === tile[1]);
+      onMarkTile?.(tile, hidden ? shownRegion : undefined);
+    },
+    [tileMarkers, shownRegion, onMarkTile],
+  );
+  const handleUnmarkTile = useCallback(
+    (tile: Coordinate) => onUnmarkTile?.(tile, getTileMarker(tile)?.regionId),
+    [getTileMarker, onUnmarkTile],
   );
 
   const [colorPickerState, setColorPickerState] = useState<{
     tile: Coordinate;
+    /** The region of the marker it opened on, which stays the one edited if the arena changes under the picker. */
+    regionId?: number;
     anchor: { x: number; y: number };
     initialColor: string;
     initialOpacity: number;
@@ -2932,6 +2962,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       const marker = getTileMarker(tile);
       setColorPickerState({
         tile,
+        regionId: marker?.regionId,
         anchor: { x: clientX + 6, y: clientY + 6 },
         initialColor: marker?.color ?? tileMarkerLastColor,
         initialOpacity: marker?.opacity ?? tileMarkerLastOpacity,
@@ -2947,7 +2978,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
         setColorPickerState(null);
         return;
       }
-      onUpdateTileColor(colorPickerState.tile, color, opacity, fillOpacity);
+      onUpdateTileColor(colorPickerState.tile, color, opacity, fillOpacity, colorPickerState.regionId);
       setColorPickerState(null);
     },
     [colorPickerState, onUpdateTileColor],
@@ -3086,6 +3117,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
   const [labelEditorState, setLabelEditorState] = useState<{
     tile: Coordinate;
+    /** As the color picker's. */
+    regionId?: number;
     anchor: { x: number; y: number };
     initialLabel: string | undefined;
   } | null>(null);
@@ -3095,6 +3128,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       const marker = getTileMarker(tile);
       setLabelEditorState({
         tile,
+        regionId: marker?.regionId,
         anchor: { x: clientX + 6, y: clientY + 6 },
         initialLabel: marker?.label,
       });
@@ -3108,7 +3142,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
         setLabelEditorState(null);
         return;
       }
-      onUpdateMarkerLabel(labelEditorState.tile, label);
+      onUpdateMarkerLabel(labelEditorState.tile, label, labelEditorState.regionId);
       setLabelEditorState(null);
     },
     [labelEditorState, onUpdateMarkerLabel],
@@ -3262,10 +3296,10 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
               onTileClick={wrappedOnTileClick}
               onNpcAction={handleNpcAction}
               onNpcActionByTarget={handleNpcActionByTarget}
-              tileMarkers={tileMarkers}
+              tileMarkers={shownTileMarkers}
               showTileMarkers={showTileMarkers}
-              onMarkTile={onMarkTile}
-              onUnmarkTile={onUnmarkTile}
+              onMarkTile={onMarkTile && handleMarkTile}
+              onUnmarkTile={onUnmarkTile && handleUnmarkTile}
               onLabelTile={handleLabelTile}
               onColorTile={handleOpenTileColorPicker}
               lineMarkers={lineMarkers}

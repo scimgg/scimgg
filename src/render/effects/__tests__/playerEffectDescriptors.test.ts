@@ -490,7 +490,23 @@ describe('magic splash', () => {
     describePlayerEffects(frame).find((effect) => effect.kind === 'projectile');
 
   it("keeps Tumeken's shadow impact on a cast that lands", () => {
-    expect(projectileOf(cast(27275, true))).toMatchObject({ visuals: { hitSpotanim: 2127 }, presentation: {} });
+    expect(projectileOf(cast(27275, true))).toMatchObject({
+      visuals: { hitSpotanim: 2127, hitSpotanimHeight: 124 },
+      presentation: { impactHeightMode: 'actor' },
+    });
+  });
+
+  // Their recorded hit heights are not the projectile's end height, and nothing shows what they count from.
+  it.each([
+    ['trident of the swamp', 12899, 'magic', false],
+    ['black chinchompa', 11959, 'range', false],
+    ['Scorching bow special', 29591, 'range', true],
+  ] as const)("leaves the %s's impact on the default anchor", (_what, weaponId, style, usingSpecialAttack) => {
+    const frame = swing(weaponId, [10, 18], [10, 10], 3, { style, usingSpecialAttack });
+    const projectile = projectileOf(frame);
+    if (projectile?.kind !== 'projectile') throw new Error('expected a projectile');
+    expect(projectile.visuals.hitSpotanim).toBeGreaterThanOrEqual(0);
+    expect(projectile.presentation.impactHeightMode ?? 'sequence').toBe('sequence');
   });
 
   it.each([

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { consolidateRetiredEncounterKinds } from '../encounters/catalog';
+import { getEncounterRenderConfig, markerRegions } from '../render/scene/encounterRenderConfig';
 import { clampTileWidth } from '../types/tileMarkers';
 import { loadSetting, saveSetting } from '../util/storage';
 import { normalizePresetOverrides } from './presetState';
@@ -23,7 +24,7 @@ function loadTileMarkerStorage(): TileMarkerStorageState {
     !Array.isArray(stored.markersByEncounter)
   ) {
     for (const [kind, arr] of Object.entries(stored.markersByEncounter as Record<string, unknown>)) {
-      const normalized = normalizeMarkerArray(arr);
+      const normalized = normalizeMarkerArray(arr, markerRegions(getEncounterRenderConfig(kind)));
       if (normalized.length > 0) markersByEncounter[kind] = normalized;
     }
   }

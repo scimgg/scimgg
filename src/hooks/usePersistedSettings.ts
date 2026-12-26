@@ -62,6 +62,11 @@ import {
   type VardorvisAdditionsOptions,
 } from '../types/vardorvisAdditions';
 import { DEFAULT_VISUAL_TICKS_OPTIONS, parseVisualTicksOptions, type VisualTicksOptions } from '../types/visualTicks';
+import {
+  DEFAULT_WHISPERER_ADDITIONS_OPTIONS,
+  parseWhispererAdditionsOptions,
+  type WhispererAdditionsOptions,
+} from '../types/whispererAdditions';
 import type { GpuStatus } from '../util/gpuDetection';
 import { isAppleTouchDevice } from '../util/mobileDetection';
 import { isStorageNamespaced, loadSetting, saveSetting } from '../util/storage';
@@ -566,6 +571,9 @@ export interface PersistedSettings {
   vardorvisAdditionsEnabled: boolean;
   /** Its options: pillars, head projectiles and ground clutter. */
   vardorvisAdditions: VardorvisAdditionsOptions;
+  /** Whisperer Additions plugin: DT2 Boss Utilities' projectile swap for her volley. Presentation only. */
+  whispererAdditionsEnabled: boolean;
+  whispererAdditions: WhispererAdditionsOptions;
   /**
    * Zuk set timer overlay position. `null` = never dragged, so the overlay's own
    * default slot applies. Replay presentation frames carry it as `panels.zukSetTimer` on a strict
@@ -877,6 +885,8 @@ export const PERSISTED_SETTINGS_DEFAULTS: PersistedSettings = {
   leviathanAdditions: DEFAULT_LEVIATHAN_ADDITIONS_OPTIONS,
   vardorvisAdditionsEnabled: false,
   vardorvisAdditions: DEFAULT_VARDORVIS_ADDITIONS_OPTIONS,
+  whispererAdditionsEnabled: false,
+  whispererAdditions: DEFAULT_WHISPERER_ADDITIONS_OPTIONS,
   zukSetTimerPosition: DEFAULT_ZUK_SET_TIMER_POSITION,
   compactOrbsEnabled: false,
   compactOrbsLayout: DEFAULT_COMPACT_ORBS_LAYOUT,
@@ -1413,6 +1423,8 @@ const PersistedSettingsShape = {
   leviathanAdditions: z.unknown().transform(parseLeviathanAdditionsOptions),
   vardorvisAdditionsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.vardorvisAdditionsEnabled),
   vardorvisAdditions: z.unknown().transform(parseVardorvisAdditionsOptions),
+  whispererAdditionsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.whispererAdditionsEnabled),
+  whispererAdditions: z.unknown().transform(parseWhispererAdditionsOptions),
   zukSetTimerPosition: z.unknown().transform(parseStoredPosition),
   compactOrbsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.compactOrbsEnabled),
   compactOrbsLayout: z.unknown().transform(normalizeCompactOrbsLayout),

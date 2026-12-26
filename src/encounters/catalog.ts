@@ -80,6 +80,7 @@ export const DUKE_KIND = 'duke';
 export const LEGACY_DUKE_KIND = 'duke_practice';
 export const LEVIATHAN_KIND = 'leviathan';
 export const VARDORVIS_KIND = 'vardorvis';
+export const WHISPERER_KIND = 'whisperer';
 export const BANDOS_KIND = 'bandos';
 export const WARDENS_KIND = 'wardens';
 export const DOOM_KIND = 'doom';
@@ -102,7 +103,9 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   // 11: all ten statues now block at their permanent gallery positions. Versions 1-10 play back only.
   // 12: blockers added for Tumeken's Warden and the Doom of Mokhaiotl, every other statue's but Yama's
   // moved, and the arrival tile moved from (31, 25) to (31, 22). Versions 1-11 play back only.
-  { kind: 'lobby', variantKinds: [], slug: null, registered: true, replayVersion: 12 },
+  // 13: a blocker added for the Whisperer; Duke, Vardorvis, the Great Olm, Tumeken's Warden and Verzik moved.
+  // Versions 1-12 play back only.
+  { kind: 'lobby', variantKinds: [], slug: null, registered: true, replayVersion: 13 },
   // 2: the Fortis Colosseum waves before Sol, the Quartet warbander leaving at its death sequence + 3
   // and exploding with Volatility, molten pools, and a tick-zero start-wave edit rebuilding the opening
   // and its default modifiers; 1 plays back only.
@@ -158,6 +161,15 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     // 2: the sergeants fight on after Graardor dies, and the fight is won once all four are dead.
     // Version 1 plays back only.
     replayVersion: 2,
+  },
+  {
+    kind: WHISPERER_KIND,
+    variantKinds: [],
+    slug: 'awakened-whisperer',
+    registered: true,
+    // 20: the bind holds for 7 ticks from its landing, ends as she melees the player, and still lands after a freeze on her; and, from three RSProx captures: a crossing puts the player back on the tile before their step, a click that crosses ends their attack, she swings the turn after her last step of a chase, with a wait after it that goes by the bind's hold, a freeze from before she sets out does not hold her, the hits at no sanity rise by 10, three more column layouts, twelve light seeds have 23 ticks, a seed stepped on as the time runs out hatches, failed seeds let the player out later, her shots and a finished volley's tentacles land across her first 0 hitpoints, her death goes by the hits still on her and stops the sanity's drain, a blocked direction is the one an "X" leaves out, her melee recoils, and a Slayer helmet's bonus does not count against her. 19: a dark seed deals 60 to 75. 18: only the Mors souls left bring its large hit, and her melee reaches her corners. 17: a failed Soul Siphon goes by the sets left: she heals for Vita, prayer goes for Oratio, and Sanitas brings a second hit and takes sanity. 16: switches for her tentacles, her shots, and the bind with its chase, and her hitpoints no longer regenerate. 15: a fresh run opens on its seed's rotation, as its rebuild does; a special begun inside the last one's tail keeps its damage reduction; the hits at no sanity count from the tick it ran out; the enrage's first shot counts from her defeat; the souls' chant always runs to its end, and a full clear hits her once for 75 a tick after the result; Infinite Health is read before the tick's sanity drains; a practice preset opens its phase afresh; nothing she sent lands once the health tool has taken her to 0; a setup changed before the first tick moves the player to its start; and the debug commands are now Practice actions, each of which starts its attack from any state. 14: fitted to three more regular kills: Screech takes a player without cover's sanity with the shot and the health as it lands, her next volley comes 4 ticks after a melee, full damage returns 2 ticks after Corrupted Seeds, and a special that is due starts sooner after a chase or a melee. 13: her special's damage reduction lasts 4 ticks past its end, and a freeze cast on her as she chases always lands. 12: a Screech's columns block the player's attacks too, so one from behind a column walks out first. 11: checked against both recordings again: cover is read once, as a blast's tick ends, and a near column is hit sooner, seeds go a tick after the step, a failed chant takes prayer, her heal into the enrage comes a tick later, the Shadow Realm lasts through her death, and the entrance is blocked. 10: fitted to an Awakened recording: volleys quicken after five specials, the second tentacle formation, the columns, souls, seeds and bind. 9: her special's damage reduction goes by a hit's launch. 8: failed seeds hurt by the light seeds left, dark ones less, a blast keeps the column it left for, and she waits to be disturbed. 7: a Screech's strong columns stand side by side, and failed seeds hit as their leeches land. 6: tentacles follow a volley's last shot, a screech is settled a tick after its blast, the seeds count from the pulse, and she walks after a bind. 5: Infinite Health keeps sanity full. 4: timings fitted to a recorded regular kill. 3: the Blackstone fragment is an inventory item, used by its own click rather than a button's. 2: her
+    // specials, the Shadow Realm, sanity, the bind and the enrage. 1 to 19 play back only.
+    replayVersion: 20,
   },
   // 1: First released version.
   // 2: the Webs start and jump open on the web anchor and spin on her first turn, without the walk.

@@ -463,6 +463,8 @@ describe('projectReplayOverlays', () => {
         headProjectileStyle: 'toa',
         hideGroundClutter: true,
       },
+      whispererAdditionsEnabled: true,
+      whispererAdditions: { pillarHitpoints: false, projectileStyle: 'default' },
       attackTimerMetronomeEnabled: true,
       attackTimerMetronomeShowBar: false,
       attackTimerMetronomeShowTicks: true,
@@ -556,6 +558,14 @@ describe('projectReplayOverlays', () => {
     expect(overlays.plugins?.inventoryTags).toEqual({ tags: {}, show: false });
     expect(omitted).toEqual({ tileMarkers: 0, lineMarkers: 0 });
     expect(live).toEqual(before);
+  });
+
+  it('records the markers of both regions of an arena, whichever is shown', () => {
+    const tile = { x: 23, y: 25, color: '#2F5BFF', opacity: 1 };
+    const tileMarkers = [tile, { ...tile, regionId: 10595 }, { ...tile, regionId: 9571 }];
+    const { overlays, omitted } = projectReplayOverlays({ ...validOverlays(), tileMarkers });
+    expect(overlays.tileMarkers).toEqual(tileMarkers);
+    expect(omitted.tileMarkers).toBe(0);
   });
 
   it('leaves hidden label text out of the markers it records', () => {

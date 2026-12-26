@@ -17,6 +17,7 @@ Scim.GG runs locally in your browser. No account or backend is required.
 | Duke Sucellus | Awakened mode, from the opening or a later phase |
 | The Leviathan (Beta) | Awakened mode, from the opening or a later phase |
 | Vardorvis | Awakened mode, from the opening or a later phase |
+| The Whisperer (Beta) | Awakened mode, from the opening, any of her specials or the enrage |
 | Zulrah (Beta) | All four rotations |
 | Great Olm (Beta) | All phases of the solo fight |
 | General Graardor | Solo Graardor and his three sergeants |

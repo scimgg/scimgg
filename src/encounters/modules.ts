@@ -39,6 +39,7 @@ import {
   LEVIATHAN_KIND,
   VARDORVIS_KIND,
   WARDENS_KIND,
+  WHISPERER_KIND,
 } from './catalog';
 import { colosseumDefaultModifiers } from './colosseum/modifiers/defaults';
 import { SOL_WAVE } from './colosseum/waves/waveTable';
@@ -88,6 +89,10 @@ import {
 import { WARDENS_MAP_LEVEL, WARDENS_MAP_SQUARE, WARDENS_PLAYER_START } from './wardens/constants';
 import { WARDENS_CONTROLS, wardensOpeningLabel } from './wardens/controls';
 import { WardensEncounter } from './wardens/WardensEncounter';
+import { WHISPERER_MAP_SQUARE, START_TILE as WHISPERER_START } from './whisperer/constants';
+import { WHISPERER_CONTROLS } from './whisperer/controls';
+import { WHISPERER_SETUP_NOTES } from './whisperer/fragment';
+import { WhispererEncounter } from './whisperer/WhispererEncounter';
 import { XARPUS_KIND, XARPUS_MAP_LEVEL, XARPUS_MAP_SQUARE, XARPUS_PLAYER_START } from './xarpus/constants';
 import { readXarpusStart, XARPUS_CONTROLS, XARPUS_START_KEY, xarpusPhaseInfo } from './xarpus/controls';
 import { XarpusEncounter } from './xarpus/XarpusEncounter';
@@ -442,6 +447,29 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
       },
     },
     controls: LEVIATHAN_CONTROLS,
+  },
+  {
+    kind: WHISPERER_KIND,
+    factory: () => new WhispererEncounter(),
+    descriptor: {
+      kind: WHISPERER_KIND,
+      displayName: 'The Whisperer',
+      description: 'Face the Whisperer in Awakened mode: her volleys, all three specials, the bind and the enrage.',
+      mapSquare: WHISPERER_MAP_SQUARE,
+      playerStart: [...WHISPERER_START],
+      setupNotes: WHISPERER_SETUP_NOTES,
+      loadsMapLocs: true,
+      isWorkInProgress: true,
+      collision: { mode: 'auto', seed: [...WHISPERER_START] },
+      credits: { authors: [{ name: 'Crecket', github: 'Crecket' }] },
+      victory: {
+        eyebrow: 'Triumphant',
+        title: 'VICTORY',
+        narrative: 'THE WHISPERER DEFEATED',
+        accent: 'gold',
+      },
+    },
+    controls: WHISPERER_CONTROLS,
   },
   {
     kind: VARDORVIS_KIND,

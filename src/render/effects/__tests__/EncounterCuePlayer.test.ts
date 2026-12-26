@@ -1252,6 +1252,25 @@ describe('EncounterCuePlayer', () => {
     expect(update(12)).toEqual([]);
   });
 
+  it('ends a graphic at its `durationCycles`, live and after a seek', () => {
+    const emitted = event({
+      projectiles: [],
+      graphics: [
+        { spotAnimId: 444, target: { kind: 'tile', position: [3, 3] }, delayCycles: 0, durationCycles: 5, height: 0 },
+      ],
+    });
+    const live = fixture();
+    live.controller.consumeEvents([emitted], NO_CUE_ACTORS);
+    const { state } = realZukBall();
+    const history = { frames: [{ state: { ...state, currentTick: 0 }, events: [emitted] }], throughFrameIndex: 0 };
+    for (const cycle of [0, 4, 5, 6]) {
+      const sought = fixture();
+      sought.controller.reconstruct(history, { cycle });
+      expect(live.update(cycle), `live, cycle ${cycle}`).toHaveLength(cycle < 5 ? 1 : 0);
+      expect(sought.update(cycle), `sought, cycle ${cycle}`).toHaveLength(cycle < 5 ? 1 : 0);
+    }
+  });
+
   it('draws a tracked graphic on its recorded fallback while its actor is not rendered, unlike an attached one', () => {
     const { controller, update, move } = fixture();
     controller.consumeEvents(

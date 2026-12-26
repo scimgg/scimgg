@@ -12,7 +12,11 @@ import { LobbyEncounter } from '../../../../encounters/lobby/LobbyEncounter';
 import type { RenderQueue } from '../../../core/commands';
 import { ReplayEffectIndex } from '../../../core/replayEffectIndex';
 import { EncounterCuePlayer } from '../../EncounterCuePlayer';
-import type { PlayerProjectileDescriptor } from '../../playerEffectDescriptors';
+import {
+  describePlayerEffects,
+  type PlayerProjectileDescriptor,
+  projectileEndCycle,
+} from '../../playerEffectDescriptors';
 import { advanceProjectileMotion } from '../../projectileMotion';
 import { ReplayProjectileWork } from '../../replayProjectileWork';
 import { SpotAnimRenderer } from '../../SpotAnimRenderer';
@@ -595,6 +599,102 @@ describe('ProjectileController', () => {
     const impact = update(2).find((mesh) => mesh.id === 'effect-444');
 
     expect(impact?.matrix.slice(12, 15)).toEqual([11, 1, 7.5]);
+  });
+
+  // Ground 2 up, a model center 5 up and sequences that lift 1. The flight always ends at its own height
+  // above the ground (plus the sequence's 1); only an `actor` impact leaves out the 5 and the 1.
+  it.each([
+    { what: "Tumeken's shadow", weaponId: 27275, style: 'magic', flightEnd: 124, impactZ: 2 + 124 / 128 },
+    // Recorded at 124 on one-tile and four-tile targets alike (weaponCombatVisuals.ts).
+    {
+      what: "Tumeken's shadow on one tile",
+      weaponId: 27275,
+      style: 'magic',
+      size: 1,
+      flightEnd: 124,
+      impactZ: 2 + 124 / 128,
+    },
+    {
+      what: "Tumeken's shadow on four tiles",
+      weaponId: 27275,
+      style: 'magic',
+      size: 4,
+      flightEnd: 124,
+      impactZ: 2 + 124 / 128,
+    },
+    { what: 'the trident', weaponId: 12899, style: 'magic', flightEnd: 60, impactZ: 2 + 5 + 1 + 92 / 128 },
+    { what: 'the black chinchompa', weaponId: 11959, style: 'range', flightEnd: 146, impactZ: 2 + 5 + 1 + 92 / 128 },
+    {
+      what: 'the Scorching bow special',
+      weaponId: 29591,
+      style: 'range',
+      usingSpecialAttack: true,
+      flightEnd: 146,
+      impactZ: 2 + 5 + 1,
+    },
+    { what: 'Fire Wave', spellId: 'Fire Wave', style: 'magic', flightEnd: 124, impactZ: 2 + 5 + 1 + 124 / 128 },
+    { what: 'Ice Barrage', spellId: 'Ice Barrage', style: 'magic', flightEnd: 0, impactZ: 2 },
+    {
+      what: 'a trident splash',
+      weaponId: 12899,
+      style: 'magic',
+      accurate: false,
+      flightEnd: 60,
+      impactZ: 2 + 124 / 128,
+    },
+  ] as const)('ends the flight and stands the impact of $what each at its own height', (shot) => {
+    const { size = 3 } = shot;
+    const { controller, renderer, update, move } = flightFixture();
+    const state = new SimulationEngine({ encounter: new LobbyEncounter(), combatSeed: 1 }).getState();
+    const effects = describePlayerEffects({
+      state: { ...state, playerPosition: [0, 0], primaryNpcPosition: [10, 0], primaryNpcSize: size, npcs: [] },
+      events: [
+        {
+          type: 'attack_started',
+          eventId: 1,
+          tick: 0,
+          sourceId: 'player',
+          targetId: 'boss',
+          style: shot.style,
+          attackKind: shot.style === 'magic' ? 'magic_fire' : 'range_arrow',
+          weaponId: 'weaponId' in shot ? shot.weaponId : 0,
+          usingSpecialAttack: 'usingSpecialAttack' in shot,
+          ...('spellId' in shot ? { spellId: shot.spellId } : {}),
+          ...('accurate' in shot
+            ? {
+                spellCast: {
+                  sourcePosition: [0, 0],
+                  targetPosition: [10, 0],
+                  targetSize: size,
+                  accurate: shot.accurate,
+                },
+              }
+            : {}),
+        },
+      ],
+    });
+    const projectile = effects.find((effect) => effect.kind === 'projectile');
+    if (projectile?.kind !== 'projectile') expect.fail('Expected a projectile');
+    for (const [id, stand] of [
+      [projectile.visuals.projectileId, 1375],
+      [projectile.visuals.hitSpotanim, 444],
+    ] as const) {
+      const cache = renderer['meshCache'].get(stand);
+      if (!cache) expect.fail('Expected a stand-in mesh');
+      renderer['meshCache'].set(id, cache);
+    }
+    controller.setTerrainHeights(Array.from({ length: 65 }, () => new Int32Array(65).fill(-256)));
+    move([10, 0]);
+    controller.consumeDescriptor(projectile, 5);
+    const end = projectileEndCycle(projectile);
+
+    const flight = update((end - 0.0001) / 30).find((mesh) => mesh.id === 'effect-1375');
+    const impact = update(end / 30).find((mesh) => mesh.id === 'effect-444');
+
+    expect(flight?.matrix[14]).toBeCloseTo(2 + 1 + shot.flightEnd / 128, 3);
+    expect(impact?.matrix[12]).toBe(10 + size / 2);
+    expect(impact?.matrix[13]).toBe(size / 2);
+    expect(impact?.matrix[14]).toBeCloseTo(shot.impactZ, 5);
   });
 
   it('stands an impact on a multi-tile NPC on the ground under its centre, where its model stands', () => {

@@ -151,7 +151,7 @@ name, not the combat options of the NPC that supplies the model.
 ID, footprint and facing. The [walkable floor](../../src/encounters/lobby/LobbyEncounter.ts),
 rendered NPCs and picking all use those same positions. A selection never moves a blocker.
 The player arrives level with the tips of the horseshoe, eleven tiles from the
-Leviathan and Zulrah. Six statues stand on each side of the open aisle north.
+Leviathan and Zulrah. Seven statues stand west of the open aisle north and six east.
 From west to east the groups are Awakened, Raids, Waves and Bosses.
 Where two statues' click margins overlap, a face under the pointer wins over a margin
 alone. This preference is specific to the gallery and doesn't change combat targeting.
@@ -311,7 +311,11 @@ square as mapSquare") and the registry test checks every descriptor.
     writes every marker, in region `floor(sim / 64)` from the origin on each axis, and local
     `sim - 64 * floor(sim / 64)` (0-63, even for a marker south or west of the arena); a marker
     outside the arena is exported but does not import back. For a 1x2 arena at 35_47, sim (28, 64)
-    is region 9008, local (28, 0). Native marker packs and replay markers
+    is region 9008, local (28, 0). An arena with an `alternateArena` (the Whisperer's Shadow Realm)
+    also takes that square's region, over the same tiles, and its imported markers keep their region
+    (`TileMarker.regionId`). A marker without one, drawn in both, is exported to both and comes back
+    as two alike, one per region, each edited on its own: RuneLite's format cannot tell that pair from
+    two separate markers that look the same, so import never joins them. Native marker packs and replay markers
     already hold simulation coordinates and are not rewritten.
 
 Movement does not read the footprint: the baked walkable region and collision (`ArenaConfig`)
@@ -390,8 +394,10 @@ Engine primitives on `EncounterContext` let an encounter run a cutscene or hold 
   move clicks while delayed and lets an existing route continue, whereas this also ends a walk
   in progress.
 - `teleportPlayer(position, facing)` is a scripted placement and facing, called from an NPC-band
-  hook. Like the game's forced move, it ends the queued walk and the interaction, but it neither
-  locks the player's actions nor undoes inputs already processed that tick.
+  hook or `onTickStart`. Like the game's forced move, it ends the queued walk and the interaction, but it
+  neither locks the player's actions nor undoes inputs already processed that tick. With
+  `{ keepInteraction: true }` the attack target and an NPC interaction stay, and an attack that is ready
+  fires on the same tick from the new tile (the Awakened Whisperer's crossings).
 - `forceMovePlayer(position, { sequenceId })` is a forced move (the game's `exactmove`), called
   from a hazard or NPC-band hook: the true tile moves at once, the facing stays, and the renderer
   glides the player there over the next tick on the standing pose, playing `sequenceId`. Unlike a
@@ -408,6 +414,10 @@ Engine primitives on `EncounterContext` let an encounter run a cutscene or hold 
   discards the walk target (and a pending pickup) as a teleport does
   ([how it is drawn](movement-and-facing.md#scripted-walks)).
 - `bindPlayerMovementUntil(unbindTick)` binds the player's movement until `unbindTick`, the first tick they may step again (a freeze). Like the lock it is also offered on the `onTickStart` and `onPlayerDamageTaken` contexts and shares its deadline rules (safe integer or `RangeError`, extend never shorten, `reset()` clears it), with its own deadline, so the two stack. Each bound tick whose step is still to come takes no step and discards its walk target, so a walk in progress ends and a tile clicked while bound is not walked to afterwards (the simulator's policy). Only movement is restricted: the attack intent stays, so a target in reach is still attacked, and prayers and the inventory still apply. `releasePlayerMovementBind()` ends it early, freeing the step from the next tick whichever band calls it.
+
+An encounter item with no action of its own reaches the encounter as `EncounterInputState.usedItemIds` and leaves the
+player's attack alone. `EncounterEngineRules.itemUseEndsAttack(itemId)` ends it instead, asked in click order as the
+input is processed, so an attack clicked after the item stands (the Whisperer's blackstone fragment).
 
 A lock, a bind, a teleport, a forced move or a scripted walk makes `didLastTickDiscardWalkTarget()` true for the tick, and every caller that
 carries a walk target into the next tick drops it: the live loop, a manual step, the tutorial

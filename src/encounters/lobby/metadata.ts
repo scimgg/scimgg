@@ -5,8 +5,9 @@ import { DUKE_NPC_ID } from '../../npcs/duke/duke';
 import { LEVIATHAN_NPC_ID } from '../../npcs/leviathan/leviathan';
 import { OLM_HEAD_NPC_ID, OLM_LOC_FIGURE } from '../../npcs/olm/constants';
 import { VARDORVIS_NPC_ID } from '../../npcs/vardorvis/vardorvis';
+import { WHISPERER_NPC_ID } from '../../npcs/whisperer/whisperer';
 import { ZULRAH_RANGED_NPC_ID } from '../../npcs/zulrah/constants';
-import { BANDOS_KIND, DOOM_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WARDENS_KIND } from '../catalog';
+import { BANDOS_KIND, DOOM_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WARDENS_KIND, WHISPERER_KIND } from '../catalog';
 import { VERZIK_PHASE_THREE_NPC_ID } from '../verzik/constants';
 
 export interface PortalDefinition {
@@ -79,8 +80,9 @@ export const LOBBY_STATUE_SIZE = 3;
 
 /**
  * Explore follows this horseshoe west to east: Awakened, Raids, the north aisle, Waves, Bosses. The narrow
- * serpents turn in at its tips, with Duke and Doom one station farther back. Positions mirror across the aisle;
- * the angles split the difference between the opening view and each group's portrait, not a common vanishing point.
+ * serpents turn in at its tips, with Duke and Doom one station farther back. The Whisperer rounds the west
+ * corner just beyond Vardorvis. The angles split the difference between the opening view and each group's
+ * portrait, not a common vanishing point.
  *
  * Preserve actor ids when reordering. Moving or adding a blocker needs a new lobby `replayVersion`.
  */
@@ -88,7 +90,7 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   {
     actorId: 'lobby-npc-6',
     position: [19, 21],
-    facingAngle: 1644,
+    facingAngle: 1604,
     drawnWidth: 1.35,
     npcTypeId: LEVIATHAN_NPC_ID,
     card: {
@@ -102,35 +104,49 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-4',
-    position: [17, 28],
-    facingAngle: 1650,
-    drawnWidth: 4.62,
+    position: [18, 27],
+    facingAngle: 1579,
+    drawnWidth: 4.67,
     npcTypeId: DUKE_NPC_ID,
     card: {
       encounterKind: 'duke',
       displayName: 'Duke Sucellus',
     },
     // The lobby draws him without the ice alcove his model carries (`lobbyDukeModel.ts`). Lying low, he is
-    // set by his width: about 4.6 tiles across and 2.4 tall.
-    displaySize: 4.65,
+    // set by his width: about 4.7 tiles across and 2.4 tall.
+    displaySize: 4.7,
   },
   {
     actorId: 'lobby-npc-5',
-    position: [17, 34],
-    facingAngle: 1735,
-    drawnWidth: 2.22,
+    position: [16, 34],
+    facingAngle: 1661,
+    drawnWidth: 2.15,
     npcTypeId: VARDORVIS_NPC_ID,
-    displaySize: 3.8,
+    displaySize: 3.69,
     card: {
       encounterKind: VARDORVIS_KIND,
       displayName: 'Vardorvis',
     },
   },
   {
+    actorId: 'lobby-npc-12',
+    position: [16, 40],
+    facingAngle: 1740,
+    drawnWidth: 1.61,
+    npcTypeId: WHISPERER_NPC_ID,
+    // Four tiles tall in her idle (seq 10230, pinned cache). Her torso leans forward of the tentacles.
+    displaySize: 2.9,
+    beamFocusForward: 0.35,
+    card: {
+      encounterKind: WHISPERER_KIND,
+      displayName: 'The Whisperer',
+    },
+  },
+  {
     actorId: 'lobby-npc-8',
-    position: [17, 41],
-    facingAngle: 1843,
-    drawnWidth: 3.7,
+    position: [22, 34],
+    facingAngle: 1720,
+    drawnWidth: 3.19,
     npcTypeId: OLM_HEAD_NPC_ID,
     locFigure: OLM_LOC_FIGURE,
     card: {
@@ -139,14 +155,13 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
     },
     // The idle collapses unused geometry below the origin; measure the fitted rock base, not that point.
     hiddenBelowModelY: 0,
-    // As large as the rock base can stand within its blocker (lobbyBossModels.test.ts): shorter than Zuk,
-    // but as wide across its claws.
-    displaySize: 3.25,
+    // On the near side of the bend, leave both claws clear without dwarfing the other two in Explore.
+    displaySize: 2.82,
   },
   {
     actorId: 'lobby-npc-10',
-    position: [23, 39],
-    facingAngle: 1929,
+    position: [23, 40],
+    facingAngle: 1880,
     drawnWidth: 1.8,
     npcTypeId: WARDEN_STANDING_NPC_ID,
     // At 4.17 tiles tall his blades reach 2.32 tiles forward but only 1.8 across the whole idle.
@@ -159,8 +174,8 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-9',
-    position: [27, 44],
-    facingAngle: 2002,
+    position: [27, 45],
+    facingAngle: 1905,
     drawnWidth: 5.3,
     // Her final form, as her encounter portrait shows her. Its idle (seq 8120, pinned cache) stands about
     // 1.9 tiles tall at the default display size; this sets her about as tall as Zuk.

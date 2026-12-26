@@ -87,6 +87,7 @@ function hitTestModel(
   projMatrix: number[],
   viewportWidth: number,
   viewportHeight: number,
+  aboveGroundOnly = false,
 ): ModelHit | null {
   if (hitData.useBoundingBox === true) {
     const depth = screenNpcAabbHitDepth(screenPx, hitData, viewMatrix, projMatrix, viewportWidth, viewportHeight);
@@ -194,6 +195,14 @@ function hitTestModel(
     const ia = indices1[f];
     const ib = indices2[f];
     const ic = indices3[f];
+    if (aboveGroundOnly) {
+      // The face's world height over the model's origin, which stands on the ground.
+      const height =
+        mm[2] * (verticesX[ia] + verticesX[ib] + verticesX[ic]) +
+        mm[6] * (verticesY[ia] + verticesY[ib] + verticesY[ic]) +
+        mm[10] * (verticesZ[ia] + verticesZ[ib] + verticesZ[ic]);
+      if (height < 0) continue;
+    }
 
     const ax = screenCoords[ia * 2];
     const ay = screenCoords[ia * 2 + 1];
@@ -375,6 +384,15 @@ function insideTriangle(
   return (crossAB >= 0 && crossBC >= 0 && crossCA >= 0) || (crossAB <= 0 && crossBC <= 0 && crossCA <= 0);
 }
 
+/** Whether the cursor's ray meets the ground within the `size` tiles an NPC centered on `modelMatrix`'s origin stands on. */
+function isOverFootprint({ origin, direction }: Ray3D, modelMatrix: Float32Array, size: number): boolean {
+  const along = (modelMatrix[14] - origin.z) / direction.z;
+  return (
+    Math.abs(origin.x + direction.x * along - modelMatrix[12]) <= size / 2 &&
+    Math.abs(origin.y + direction.y * along - modelMatrix[13]) <= size / 2
+  );
+}
+
 /**
  * Unified NPC pick used by hover, left-click, and right-click.
  *
@@ -408,7 +426,16 @@ export function pickNpcsAtScreen(
   const hits: Array<{ npc: PickedNpc; onDrawnFace: boolean }> = [];
 
   for (const { actorId, hitTestData } of entries) {
-    const modelHit = hitTestModel(screenPx, hitTestData, viewMatrix, projMatrix, viewportWidth, viewportHeight);
+    const { sunkenSize, modelMatrix } = hitTestData;
+    const modelHit = hitTestModel(
+      screenPx,
+      hitTestData,
+      viewMatrix,
+      projMatrix,
+      viewportWidth,
+      viewportHeight,
+      sunkenSize !== undefined && !isOverFootprint(ray, modelMatrix, sunkenSize),
+    );
     if (modelHit === null) {
       continue;
     }

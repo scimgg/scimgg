@@ -119,6 +119,8 @@ export interface NpcTypeLoadConfig {
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.interruptClips}. */
   interruptClips?: readonly string[];
   deathSeqId?: number;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.recolors}. */
+  recolors?: Readonly<Record<string, readonly number[]>>;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.spawnSeqId}. */
   spawnSeqId?: number;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.holdFinishedClips}. */
@@ -127,9 +129,13 @@ export interface NpcTypeLoadConfig {
   loopingAttackClips?: readonly string[];
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.resentAttackClipsPlayOn}. */
   resentAttackClipsPlayOn?: readonly string[];
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.keepsBasePhase}. */
+  keepsBasePhase?: boolean;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.deathClips}. */
   deathClips?: Record<string, NpcDeathClipRenderConfig>;
   bossDeathAnimationEnabled?: boolean;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.sunken}. */
+  sunken?: true;
   deathDurationMs?: number;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.holdDeathUntilRemoved}. */
   holdDeathUntilRemoved?: boolean;
@@ -329,6 +335,8 @@ class NpcModelAdapter implements NpcAnimModelAdapter {
 
 interface NpcTypeRenderData {
   npcTypeId: number;
+  /** The same type in each of its declared recolors, by `NpcActor.modelVariant`. */
+  variants?: Map<string, NpcTypeRenderData>;
   modelData: NpcModelData | null;
   litColors: NpcModelData['litColors'];
   baseMeshCommands: NpcMesh3DCommand[];
@@ -355,6 +363,8 @@ interface NpcTypeRenderData {
   depthBias?: number;
   /** OSRS height units every instance stands above its tile's ground (`NpcTypeLoadConfig.heightOffset`). */
   heightOffset?: number;
+  /** `NpcTypeLoadConfig.sunken`. */
+  sunken?: true;
   /** `NpcTypeLoadConfig.healthBarModelHeight`. */
   healthBarModelHeight?: number;
 }
@@ -362,6 +372,7 @@ interface NpcTypeRenderData {
 interface NpcRenderInstance {
   actorId: string;
   npcTypeId: number;
+  modelVariant?: string;
   animController: NpcAnimationController | null;
   modelAdapter: NpcAnimModelAdapter | null;
   animatedModel: AnimatedModel | null;
@@ -526,10 +537,32 @@ export class NpcInstanceManager {
     config?: NpcTypeLoadConfig,
   ): Promise<void> {
     if (this.typeRegistry.has(npcTypeId)) return;
+    this.registerNpcType(npcTypeId, npcModelLoader, animSystem, config);
+    for (const variant of Object.keys(config?.recolors ?? {})) {
+      this.registerNpcType(npcTypeId, npcModelLoader, animSystem, config, variant);
+    }
+  }
+
+  /** The render data an NPC is drawn from: its type's, in its recolor when it has one. */
+  private typeDataOf(npc: Pick<NpcSnapshot, 'npcTypeId' | 'modelVariant'>): NpcTypeRenderData | undefined {
+    const typeData = this.typeRegistry.get(npc.npcTypeId);
+    return (npc.modelVariant && typeData?.variants?.get(npc.modelVariant)) || typeData;
+  }
+
+  private registerNpcType(
+    npcTypeId: number,
+    npcModelLoader: NpcModelLoader,
+    animSystem: AnimationSystem | undefined,
+    config: NpcTypeLoadConfig | undefined,
+    variant?: string,
+  ): void {
     if (animSystem) this.animSystem = animSystem;
     const effectiveAnimSystem = animSystem ?? this.animSystem;
 
-    const modelData = npcModelLoader.loadNpcModelData(npcTypeId);
+    const modelData =
+      variant === undefined
+        ? npcModelLoader.loadNpcModelData(npcTypeId)
+        : npcModelLoader.loadNpcModelData(npcTypeId, config?.recolors?.[variant]);
     if (!modelData || !modelData.mergedModel) {
       throw new Error(`Failed to load NPC model (ID: ${npcTypeId})`);
     }
@@ -556,6 +589,7 @@ export class NpcInstanceManager {
       animationSet = npcType ? this.loadAnimationSet(effectiveAnimSystem, npcType, config) : null;
       if (animationSet) {
         if (config?.holdFinishedClips) animationSet.holdFinishedClips = true;
+        if (config?.keepsBasePhase) animationSet.keepsBasePhase = true;
         for (const clipId of config?.loopingAttackClips ?? []) {
           const clip = animationSet.attackClips?.[clipId];
           if (clip) clip.loops = true;
@@ -658,10 +692,17 @@ export class NpcInstanceManager {
       deathClipDurationsMs: deathClipDurationsMs(config),
       holdDeathUntilRemoved: config?.holdDeathUntilRemoved ?? false,
       depthBias: config?.depthBias,
+      ...(config?.sunken ? { sunken: true } : {}),
       ...(config?.heightOffset ? { heightOffset: config.heightOffset } : {}),
       ...(config?.healthBarModelHeight !== undefined ? { healthBarModelHeight: config.healthBarModelHeight } : {}),
     };
 
+    const base = variant === undefined ? undefined : this.typeRegistry.get(npcTypeId);
+    if (variant !== undefined && base) {
+      base.variants ??= new Map();
+      base.variants.set(variant, typeData);
+      return;
+    }
     this.typeRegistry.set(npcTypeId, typeData);
 
     if (this.isPrimaryNpcType(npcTypeId) && !this.primaryNpcRenderConfig?.snapshotOnly) {
@@ -711,7 +752,7 @@ export class NpcInstanceManager {
       // spawn clip) when it shows again.
       if (npc.hidden) continue;
       seenIds.add(npc.id);
-      const typeData = this.typeRegistry.get(npc.npcTypeId);
+      const typeData = this.typeDataOf(npc);
       // A death animation that starts after the killing tick (a queued death) keeps the NPC standing as
       // a live instance until then, moving and attacking. Without a clock it starts at once.
       const deathPending = !npc.alive && cycle !== undefined && isNpcStandingAt(npc, cycle);
@@ -730,7 +771,9 @@ export class NpcInstanceManager {
 
       // An NPC that changed type (a transformation) gets a fresh instance of its new model.
       const current = this.instanceRegistry.get(npc.id);
-      if (current && current.npcTypeId !== npc.npcTypeId) this.removePresentation(npc.id);
+      if (current && (current.npcTypeId !== npc.npcTypeId || current.modelVariant !== npc.modelVariant)) {
+        this.removePresentation(npc.id);
+      }
       const existing = this.instanceRegistry.get(npc.id);
       const instance = existing ?? this.createInstance(npc, typeData);
       if (!existing) {
@@ -818,7 +861,7 @@ export class NpcInstanceManager {
    *   `syncInstances`, which keeps it standing.
    */
   reconstructDyingInstance(npc: NpcSnapshot, elapsedMs: number): void {
-    const typeData = this.typeRegistry.get(npc.npcTypeId);
+    const typeData = this.typeDataOf(npc);
     if (npc.alive || !typeData || (npc.role === 'boss' && !typeData.bossDeathAnimationEnabled)) {
       return;
     }
@@ -1448,6 +1491,7 @@ export class NpcInstanceManager {
       modelMatrix: instance.currentModelMatrix,
       depthBias: typeData.depthBias,
       useBoundingBox: usesBoundingBoxClickboxForNpcSize(typeData.size),
+      ...(typeData.sunken ? { sunkenSize: typeData.size } : {}),
     };
   }
 
@@ -1836,6 +1880,7 @@ export class NpcInstanceManager {
     const instance: NpcRenderInstance = {
       actorId: npc.id,
       npcTypeId: npc.npcTypeId,
+      ...(npc.modelVariant ? { modelVariant: npc.modelVariant } : {}),
       animController: null,
       modelAdapter: null,
       animatedModel: null,
@@ -2795,7 +2840,7 @@ export class NpcInstanceManager {
     if (sorted) sorted.set(mat);
     else instance.sortedModelMatrix = new Float32Array(mat);
 
-    const typeData = this.typeRegistry.get(instance.npcTypeId);
+    const typeData = this.typeDataOf(instance);
     const model = typeData?.modelData?.mergedModel;
     const litColors = typeData?.litColors;
     const faceColors3 = instance.alphaAnimated

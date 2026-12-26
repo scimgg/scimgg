@@ -6,13 +6,20 @@
  *
  * Import keeps only points in the encounter footprint's arena squares. Export writes every marker,
  * in the region that holds its tile, so a marker outside the arena (in a scenery-only square or
- * beyond the footprint) is exported but not imported back. RuneLite colors use alpha-first
- * `#AARRGGBB`; local markers use `#RRGGBB` and separate opacity.
+ * beyond the footprint) is exported but not imported back.
+ *
+ * An arena that trades its square for another (`alternateArena`) has two regions over the same tiles, so its imported
+ * markers keep theirs (`TileMarker.regionId`). A marker without one is drawn in both, so it is exported to both and
+ * comes back as two, one per region: the format cannot tell that pair from two markers that only look alike, and those
+ * must stay apart to be edited apart.
+ *
+ * RuneLite colors use alpha-first `#AARRGGBB`; local markers use `#RRGGBB` and separate opacity.
  */
 
 import { type EncounterMapFootprint, resolveEncounterMapFootprint } from '../core/encounters/mapFootprint';
 import { encounterRegistry } from '../encounters/registry';
 import { normalizeMarkerArray } from '../hooks/tileMarkerState';
+import { getEncounterRenderConfig, mapSquareRegionId, markerRegions } from '../render/scene/encounterRenderConfig';
 import { MAP_SQUARE_SIZE } from '../rs/map/MapLoader';
 import { getMapSquareOffsetOfTile } from '../rs/map/mapSquareBlock';
 import type { RuneLiteGroundMarkerPoint, TileMarker } from '../types/tileMarkers';
@@ -57,10 +64,6 @@ function getEncounterFootprint(encounterKind: string): EncounterMapFootprint | n
   return desc ? resolveEncounterMapFootprint(desc) : null;
 }
 
-function regionIdOf(mapX: number, mapY: number): number {
-  return (mapX << 8) | mapY;
-}
-
 const isRegionTile = (value: unknown): value is number =>
   Number.isInteger(value) && (value as number) >= 0 && (value as number) < MAP_SQUARE_SIZE;
 
@@ -79,13 +82,16 @@ export function importRuneLiteMarkers(jsonString: string, encounterKind: string)
   const footprint = getEncounterFootprint(encounterKind);
   if (footprint === null) return null;
   const { origin } = footprint;
+  const regions = markerRegions(getEncounterRenderConfig(encounterKind));
   // Each arena square's region id, mapped to where its tile (0, 0) sits in simulation coordinates.
   const arenaRegions = new Map(
     footprint.arenaBlock.map(({ dx, dy, tileOffsetX, tileOffsetY }) => [
-      regionIdOf(origin.x + dx, origin.y + dy),
+      mapSquareRegionId({ x: origin.x + dx, y: origin.y + dy }),
       { tileOffsetX, tileOffsetY },
     ]),
   );
+  // An alternate square lies over the origin's own tiles.
+  if (regions) arenaRegions.set(regions[1], { tileOffsetX: 0, tileOffsetY: 0 });
 
   let parsed: unknown;
   try {
@@ -98,7 +104,8 @@ export function importRuneLiteMarkers(jsonString: string, encounterKind: string)
   const markers: Partial<TileMarker>[] = [];
   for (const point of parsed) {
     if (!isPlaceablePoint(point)) continue;
-    const region = arenaRegions.get(Math.round(point.regionId));
+    const regionId = Math.round(point.regionId);
+    const region = arenaRegions.get(regionId);
     if (!region) continue;
 
     // The JSON is whatever was on the clipboard, so `color` is only trusted to be a
@@ -114,11 +121,12 @@ export function importRuneLiteMarkers(jsonString: string, encounterKind: string)
       color,
       opacity,
       ...(typeof point.label === 'string' ? { label: point.label } : {}),
+      ...(regions ? { regionId } : {}),
     });
   }
 
-  // Through the same gate as stored markers: the replay format's coordinate range, one marker per tile.
-  return normalizeMarkerArray(markers);
+  // Through the same gate as stored markers: the replay format's coordinate range, one marker per tile and region.
+  return normalizeMarkerArray(markers, regions);
 }
 
 export function exportRuneLiteMarkers(markers: TileMarker[], encounterKind: string): string | null {
@@ -126,18 +134,24 @@ export function exportRuneLiteMarkers(markers: TileMarker[], encounterKind: stri
   if (footprint === null) return null;
   const { origin } = footprint;
 
-  const points: RuneLiteGroundMarkerPoint[] = markers.map((marker) => {
+  const regions = markerRegions(getEncounterRenderConfig(encounterKind));
+
+  const points: RuneLiteGroundMarkerPoint[] = markers.flatMap((marker) => {
     // Floored, so a marker south or west of the origin square lands in the region at -1 with a
     // local coordinate in 0-63, never a negative remainder.
     const { dx, dy } = getMapSquareOffsetOfTile(marker.x, marker.y);
-    return {
-      regionId: regionIdOf(origin.x + dx, origin.y + dy),
+    const point = {
       regionX: marker.x - dx * MAP_SQUARE_SIZE,
       regionY: marker.y - dy * MAP_SQUARE_SIZE,
       z: 0,
       color: toRuneLiteColor(marker.color, marker.opacity),
       ...(marker.label ? { label: marker.label } : {}),
     };
+    if (marker.regionId !== undefined) return [{ regionId: marker.regionId, ...point }];
+    const own = mapSquareRegionId({ x: origin.x + dx, y: origin.y + dy });
+    // Only the origin square has an alternate.
+    const shownIn = regions?.[0] === own ? regions : [own];
+    return shownIn.map((regionId) => ({ regionId, ...point }));
   });
 
   return JSON.stringify(points);

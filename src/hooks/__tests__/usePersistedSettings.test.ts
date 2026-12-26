@@ -294,6 +294,8 @@ const MALFORMED_SETTINGS = {
   leviathanAdditions: { tornadoMarker: 'hull', tornadoColor: 'yellow', pathfinderArea: 1 },
   vardorvisAdditionsEnabled: 'yes',
   vardorvisAdditions: { hidePillars: 'true', headProjectileStyle: 'zuk' },
+  whispererAdditionsEnabled: 'yes',
+  whispererAdditions: { projectileStyle: 'zuk' },
   zukSetTimerPosition: { x: 'left', y: 0 },
   compactOrbsEnabled: 'false',
   compactOrbsLayout: 'diagonal',

@@ -208,6 +208,33 @@ describe('crawl overlay sampling', () => {
     expect(queue.overheadTexts?.[0]?.screenX).toBe(x);
   });
 
+  it('draws a countdown in place of the health bar, a step a tick, and a filling charge under it', () => {
+    const renderer = new UIOverlayRenderer();
+    const npc = createNpcSnapshot({
+      position: [11, 20],
+      previousPosition: [11, 20],
+      size: 3,
+      alwaysShowHealthBar: true,
+    });
+    const draw = (snapshot: typeof npc, fraction = 0) => {
+      const queue = createQueue();
+      renderer.buildNpcHealthBars(queue, createMockProjection(), [snapshot], 11 + fraction, new Set(), fraction, 11);
+      renderer.buildNpcTimerBars(queue, createMockProjection(), [snapshot], 11 + fraction, fraction, 11);
+      return queue;
+    };
+    const health = draw(npc);
+    const countdown = { ...npc, chargeBar: { startTick: -13, endTick: 19, countsDown: true as const } };
+    const charge = draw(countdown);
+    expect(health.timerBars).toBeUndefined();
+    expect(charge.healthBars).toBeUndefined();
+    const { screenX, screenY, width } = health.healthBars![0]!;
+    expect(charge.timerBars).toMatchObject([{ screenX, screenY, width, ratio: 0.25 }]);
+    expect(draw(countdown, 0.5).timerBars).toMatchObject([{ ratio: 0.25 }]);
+    const filling = draw({ ...npc, chargeBar: { startTick: 3, endTick: 19 } });
+    expect(filling.healthBars).toEqual(health.healthBars);
+    expect(filling.timerBars).toMatchObject([{ screenY: screenY + 9, ratio: 0.5 }]);
+  });
+
   it('keeps fraction-zero overlays without crawl metadata on their authoritative tile', () => {
     const renderer = new UIOverlayRenderer();
     const npc = createNpcSnapshot({

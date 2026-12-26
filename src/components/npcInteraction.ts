@@ -4,10 +4,16 @@ import type { NpcTypeLoader } from '../rs/config/npctype/NpcTypeLoader';
 import { log } from '../util/Logger';
 
 /** NPC actions supported by the viewport's actor-click path. */
-export type NpcClickAction = 'Attack' | 'Feed' | 'Douse';
+export type NpcClickAction = 'Attack' | NpcInteractionAction;
+/** The actions that walk up to an NPC and interact with it, for the encounter to answer: feeding the sleeping Duke, dousing a Great Olm Fire, disturbing the Odd Figure. */
+export type NpcInteractionAction = 'Feed' | 'Douse' | 'Disturb';
+
+export function isNpcInteractionAction(action: string | null | undefined): action is NpcInteractionAction {
+  return action === 'Feed' || action === 'Douse' || action === 'Disturb';
+}
 
 export function isNpcClickAction(action: string | null | undefined): action is NpcClickAction {
-  return action === 'Attack' || action === 'Feed' || action === 'Douse';
+  return action === 'Attack' || isNpcInteractionAction(action);
 }
 
 export function hasNpcClickAction(npcType: Pick<NpcType, 'actions'>): boolean {
@@ -16,13 +22,14 @@ export function hasNpcClickAction(npcType: Pick<NpcType, 'actions'>): boolean {
 
 /**
  * The action an ordinary left click on an NPC of this type carries: an NPC whose only click action is
- * Douse (the Great Olm's Fire) is doused, exactly as its menu entry does, so the click never falls through
- * to Attack or an armed spell. Undefined leaves the click to the usual resolution (Attack, a manual cast,
- * or an encounter's Feed).
+ * Douse (the Great Olm's Fire) or Disturb (the Odd Figure) gets it, exactly as its menu entry does, so the
+ * click never falls through to Attack or an armed spell. Undefined leaves the click to the usual
+ * resolution (Attack, a manual cast, or an encounter's Feed).
  */
 export function ordinaryNpcClickAction(npcType: Pick<NpcType, 'actions'>): NpcClickAction | undefined {
   const actions = npcType.actions.filter(isNpcClickAction);
-  return actions.length === 1 && actions[0] === 'Douse' ? 'Douse' : undefined;
+  const [action] = actions;
+  return actions.length === 1 && (action === 'Douse' || action === 'Disturb') ? action : undefined;
 }
 
 /**

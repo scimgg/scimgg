@@ -2,6 +2,7 @@ import { CUSTOMIZABLE_GEAR_SLOTS, getGearCatalog } from './customEquipmentPreset
 import { INFOBOX_ITEM_IDS } from './infoboxItemIds';
 import { getInventoryCatalog } from './inventoryItemCatalog';
 import { ITEM_ACTIONS } from './itemEffects';
+import { GLOWING_BLACKSTONE_FRAGMENT_ITEM_ID } from './itemIds';
 import { EQUIPMENT_PRESETS } from './playerPresets';
 
 /**
@@ -38,6 +39,9 @@ export function collectItemIconIds(): number[] {
   }
 
   for (const id of Object.values(INFOBOX_ITEM_IDS)) add(id);
+
+  // The Whisperer's fight turns the dull fragment into this one, which no picker offers.
+  add(GLOWING_BLACKSTONE_FRAGMENT_ITEM_ID);
 
   return [...ids].sort((a, b) => a - b);
 }

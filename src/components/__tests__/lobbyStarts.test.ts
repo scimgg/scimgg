@@ -293,7 +293,11 @@ describe('searchLobbyStarts', () => {
     ['heads', ['vardorvis: Heads', 'great_olm: Head']],
     ['phase 2', ['great_olm: P2', 'verzik: P2', 'xarpus: Base']],
     ['olm 3', ['great_olm: P3']],
-    ['awakened enrage', ['duke: Enrage', 'leviathan: Enrage', 'vardorvis: Enrage']],
+    ['awakened enrage', ['duke: Enrage', 'leviathan: Enrage', 'whisperer: Enrage', 'vardorvis: Enrage']],
+    ['souls', ['whisperer: Souls']],
+    ['soul siphon', ['whisperer: Souls']],
+    ['whisperer soul siphon', ['whisperer: Souls']],
+    ['corrupted seeds', ['whisperer: Seeds']],
     ['zulrah rotation 2', ['zulrah: Rotation 2']],
     ['shockwaves', ['doom: Shockwaves']],
     ['doom burrow', ['doom: Burrow']],
@@ -411,7 +415,7 @@ describe('searchLobbyStarts', () => {
     expect(find('blood')).toEqual(['verzik', 'xarpus', 'yama_p3: Bloodied Blows']);
     expect(find('full')).toEqual(['vardorvis: Full', 'duke', 'leviathan']);
     // One letter could still become any start.
-    expect(find('v')).toEqual(['vardorvis', 'verzik', 'doom', 'yama_p3', 'duke']);
+    expect(find('v')).toEqual(['vardorvis', 'verzik', 'doom', 'yama_p3', 'duke', 'whisperer']);
   });
 
   it('drops a description matched by how a word begins once a name has every word in full', () => {

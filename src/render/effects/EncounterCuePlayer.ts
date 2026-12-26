@@ -159,6 +159,11 @@ export class EncounterCuePlayer {
         this.graphics.delete(id);
         return;
       }
+      if (cue.durationCycles !== undefined && frame.cycle >= start + cue.durationCycles) {
+        this.renderer.despawn(id);
+        this.graphics.delete(id);
+        return;
+      }
       if (cue.target.kind === 'attached' && frame.resolveAttachment(cue.target.actorId) === null) {
         // Hidden while its actor is not drawn; it keeps its own clock and shows again with the actor.
         this.renderer.despawn(id);

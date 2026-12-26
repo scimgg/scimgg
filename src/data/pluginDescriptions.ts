@@ -24,6 +24,7 @@ export const PLUGIN_DESCRIPTIONS = {
   tzhaarHpTracker: "Writes each monster's hitpoints over it and marks it alive or dead.",
   setTimer: "Times Zuk's sets by hand.",
   vardorvisAdditions: "Hides Vardorvis' pillars and floor clutter, and restyles his head's projectiles.",
+  whispererAdditions: "Shows the hitpoints of the Whisperer's pillars, and restyles her shots.",
   // The general list, in panel order.
   animationSmoothing: 'Smooths the animations of players, NPCs and objects.',
   antiDrag: 'Delays inventory drags, so a click never becomes a drag.',

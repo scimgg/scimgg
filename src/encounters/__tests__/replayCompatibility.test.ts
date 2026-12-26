@@ -21,6 +21,7 @@ import { DUKE_NPC_ID, WARDEN_ID } from '../../npcs/duke/duke';
 import { LEVIATHAN_ID } from '../../npcs/leviathan/leviathan';
 import { OLM_LEFT_CLAW_ACTOR_ID, OLM_SPOTANIMS } from '../../npcs/olm/constants';
 import { VARDORVIS_ID } from '../../npcs/vardorvis/vardorvis';
+import { WHISPERER_ID } from '../../npcs/whisperer/whisperer';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
 import { DUKE_START_PHASE_KEY } from '../../types/duke';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
@@ -1379,6 +1380,60 @@ const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    // Two volleys with their tentacles, then a step into her reach for a melee.
+    id: 'whisperer/volleys-and-melee',
+    kind: 'whisperer',
+    mechanics: { infiniteHealth: true },
+    seeds: { whispererSeed: 0x3e51 },
+    combatSeed: 0x3e52,
+    startPosition: [32, 44],
+    equipment: { weapon: TUMEKENS_SHADOW },
+    ticks: 52,
+    script: {
+      1: { actions: [{ type: 'npcInteraction', targetId: WHISPERER_ID }, protect(PrayerType.ProtectMagic)] },
+      14: { actions: [attack(WHISPERER_ID)] },
+      40: { walk: [32, 35] },
+    },
+    verify(run) {
+      expectExchange(run, WHISPERER_ID);
+      expect(taken(run).some((hit) => hit.source === 'Shadow tentacle')).toBe(true);
+      expect(taken(run).some((hit) => hit.attackType === 'melee')).toBe(true);
+    },
+  },
+  {
+    // Down to the first mark: the seed's own rotation opens with Corrupted Seeds, crossed into and failed. Then the
+    // Enrage preset takes the bind's place, up to her third shot.
+    id: 'whisperer/first-special-and-enrage-preset',
+    kind: 'whisperer',
+    mechanics: { infiniteHealth: true },
+    seeds: { whispererSeed: 1 },
+    combatSeed: 0x3e53,
+    startPosition: [32, 44],
+    equipment: { weapon: TUMEKENS_SHADOW },
+    ticks: 88,
+    script: {
+      1: { actions: [{ type: 'npcInteraction', targetId: WHISPERER_ID }] },
+      14: { walk: [32, 45] },
+      20: { actions: [{ type: 'setBossHp', hp: 2400 }] },
+      // The fragment, given to an empty inventory in its last slot.
+      36: { actions: [use(27)] },
+      74: { actions: [{ type: 'applyBossHpPreset', hp: 250, phase: 'enrage' }] },
+    },
+    verify(run) {
+      const whisperer = (state: SimulationState) =>
+        state.encounter.kind === 'whisperer' ? state.encounter.state : null;
+      const specials = new Set(run.states.map((state) => whisperer(state)?.special));
+      expect(specials).toEqual(new Set([null, 'seeds']));
+      expect(run.states.some((state) => whisperer(state)?.shadowRealm && whisperer(state)?.special === 'seeds')).toBe(
+        true,
+      );
+      expect(taken(run).some((hit) => hit.source === 'Shadow leeches')).toBe(true);
+      expect(whisperer(run.states[74])?.enraged).toBe(true);
+      expect(last(run).npcs.find((npc) => npc.id === WHISPERER_ID)).toMatchObject({ hp: 250 });
+      expect(taken(run).some((hit) => hit.tick > 74 && hit.source === 'The Whisperer')).toBe(true);
+    },
+  },
+  {
     // He gets up, spits at a player standing, walking and under him, and splatters.
     id: 'xarpus/base-spits',
     kind: 'xarpus',
@@ -1841,6 +1896,54 @@ describe('taking over a Great Olm Crystal phase run', () => {
     }
     expect(takenOver).toEqual(recorded);
     expect(takenOverCues).toEqual(recordedCues);
+  });
+});
+
+describe('taking over a Whisperer run', () => {
+  const special = SCENARIOS.find((scenario) => scenario.id === 'whisperer/first-special-and-enrage-preset')!;
+
+  it.each([
+    { handoff: 45, during: 'her first special' },
+    { handoff: 76, during: 'the enrage a preset opened' },
+  ])('continues the recorded fight from a handoff in $during', ({ handoff }) => {
+    const { recorded, takenOver, recordedCues, takenOverCues } = runThroughTakeover(special, handoff);
+    expect(takenOver).toEqual(recorded);
+    expect(takenOverCues).toEqual(recordedCues);
+  });
+
+  it('plays back the Practice actions, on their own ticks', () => {
+    const act = (attack: 'souls' | 'tentacles' | 'bind' | 'enrage'): EngineAction => ({
+      type: 'encounterCommand',
+      command: { encounter: 'whisperer', type: 'trigger', attack },
+    });
+    const triggered: Scenario = {
+      ...special,
+      id: 'whisperer/practice-actions',
+      ticks: 60,
+      // On the Odd Figure, over the special, together, and over the bind.
+      script: {
+        5: { actions: [act('souls')] },
+        20: { actions: [act('tentacles'), act('bind')] },
+        30: { actions: [act('enrage')] },
+      },
+    };
+    const states = runScenario(triggered).states.map(({ encounter }) =>
+      encounter.kind === 'whisperer' ? encounter.state : null,
+    );
+    expect([4, 5, 19, 20, 29, 30].map((tick) => states[tick]?.special)).toEqual([
+      null,
+      'souls',
+      'souls',
+      null,
+      null,
+      null,
+    ]);
+    expect([29, 30, 60].map((tick) => states[tick]?.enraged)).toEqual([false, true, true]);
+    for (const handoff of [4, 12, 20, 33]) {
+      const { recorded, takenOver, recordedCues, takenOverCues } = runThroughTakeover(triggered, handoff);
+      expect(takenOver).toEqual(recorded);
+      expect(takenOverCues).toEqual(recordedCues);
+    }
   });
 });
 

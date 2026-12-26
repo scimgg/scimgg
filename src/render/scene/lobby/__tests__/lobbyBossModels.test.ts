@@ -12,6 +12,7 @@ import {
   OLM_RIGHT_CLAW_ACTIVE_LOC_ID,
 } from '../../../../npcs/olm/constants';
 import { VARDORVIS_NPC_ID } from '../../../../npcs/vardorvis/vardorvis';
+import { WHISPERER_NPC_ID, WHISPERER_SIZE } from '../../../../npcs/whisperer/whisperer';
 import { ZULRAH_RANGED_NPC_ID } from '../../../../npcs/zulrah/constants';
 import type { LocType } from '../../../../rs/config/loctype/LocType';
 import type { LocTypeLoader } from '../../../../rs/config/loctype/LocTypeLoader';
@@ -205,9 +206,10 @@ describe('applyLobbyBossTransforms', () => {
       'lobby-npc-3': { baseX: -22, baseZ: -40 },
       'lobby-npc-10': { baseX: 5, baseZ: 41 },
       'lobby-npc-11': { baseX: 16, baseZ: -25 },
+      'lobby-npc-12': { baseX: -3, baseZ: 12 },
     };
     expect(Object.keys(bases).sort()).toEqual(LOBBY_BOSS_NPCS.map((boss) => boss.actorId).sort());
-    // Zuk, Duke, the Leviathan and Verzik are size 7, Graardor size 4, Vardorvis size 2, the rest (the Olm head NPC
+    // Zuk, Duke, the Leviathan and Verzik are size 7, Graardor size 4, the Whisperer size 3, Vardorvis size 2, the rest (the Olm head NPC
     // too) size 5.
     const sizes: Record<number, number> = {
       [ZUK_NPC_ID]: 7,
@@ -216,6 +218,7 @@ describe('applyLobbyBossTransforms', () => {
       [VERZIK_PHASE_THREE_NPC_ID]: VERZIK_PHASE_THREE_SIZE,
       [GRAARDOR_NPC_ID]: GRAARDOR_SIZE,
       [VARDORVIS_NPC_ID]: 2,
+      [WHISPERER_NPC_ID]: WHISPERER_SIZE,
     };
     const sizeOf = (npcTypeId: number) => sizes[npcTypeId] ?? 5;
     for (const boss of LOBBY_BOSS_NPCS) {
@@ -373,7 +376,7 @@ describe('reflecting the statues', () => {
       signature: 0,
     }));
     const originals = [...own.values()].flat();
-    expect(reflections).toHaveLength(24);
+    expect(reflections).toHaveLength(26);
     for (const [i, reflection] of reflections.entries()) {
       const original = originals[i];
       expect(reflection).toMatchObject({
@@ -411,7 +414,7 @@ describe('reflecting the statues', () => {
       opacity: opacities[id] ?? 1,
       signature: 0,
     }));
-    expect(reflections).toHaveLength(18);
+    expect(reflections).toHaveLength(20);
     for (const id of [ZUK, DUKE, ZULRAH]) expect(reflections.some(({ meshId }) => meshId.includes(id))).toBe(false);
     const strengths = new Map(reflections.map((reflection) => [reflection.meshId, params(reflection)[1]]));
     const yama = strengths.get(`npc-${PRIMARY_NPC_ACTOR_ID}-opaque`)!;
@@ -420,13 +423,13 @@ describe('reflecting the statues', () => {
 });
 
 describe('LobbyStatueLooks', () => {
-  const AWAKENED = ['leviathan', 'duke', 'vardorvis'];
+  const AWAKENED = ['leviathan', 'duke', 'vardorvis', 'whisperer'];
   const WAVES = ['inferno', 'sol_heredit'];
   const RAIDS = ['great_olm', 'wardens', 'verzik'];
   const BOSSES = ['yama_p3', 'bandos', 'doom', 'zulrah'];
   /** The actor ids of each group. */
   const [AWAKENED_IDS, WAVES_IDS, RAIDS_IDS, BOSSES_IDS] = [
-    ['lobby-npc-6', 'lobby-npc-4', 'lobby-npc-5'],
+    ['lobby-npc-6', 'lobby-npc-4', 'lobby-npc-5', 'lobby-npc-12'],
     [ZUK, 'lobby-npc-2'],
     ['lobby-npc-8', 'lobby-npc-10', 'lobby-npc-9'],
     [YAMA, 'lobby-npc-7', 'lobby-npc-11', ZULRAH],
@@ -459,7 +462,7 @@ describe('LobbyStatueLooks', () => {
     const halfway = looks.at(YAMA, 1120).opacity;
     expect(halfway).toBeGreaterThan(0.2);
     expect(halfway).toBeLessThan(0.8);
-    expect(showing(looks, 1240).sort()).toEqual(['lobby-npc-4', 'lobby-npc-5', 'lobby-npc-6']);
+    expect(showing(looks, 1240).sort()).toEqual([...AWAKENED_IDS].sort());
     expect(looks.at(DUKE, 1240)).toEqual({ light: 1, opacity: 1, signature: 0 });
     looks.show(undefined, 2000);
     expect(all(looks, 2000)).toEqual(whole);
@@ -1144,7 +1147,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
     { width: 960, height: 334 },
     { width: 844, height: 390 },
     { width: 512, height: 334, logicalHeight: 334 },
-  ])('shows all twelve statues whole and apart on arrival at $width x $height', (viewport) => {
+  ])('shows all thirteen statues whole and apart on arrival at $width x $height', (viewport) => {
     const projection = arrivalProjection(viewport);
     const screenOutline = (pose: Pose, npcTypeId: number) =>
       convexHull(
@@ -1254,7 +1257,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
             }
           }
           expect(clicks.length, actorId).toBeGreaterThan(20);
-          // Its middle opens it and nothing else.
+          // Its middle opens it and nothing else, even in Fixed.
           const [midX, midY] = (['x', 'y'] as const).map(
             (k) => clicks.reduce((sum, c) => sum + c[k], 0) / clicks.length,
           );
