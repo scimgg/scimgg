@@ -933,8 +933,10 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
   },
   'xarpus/base-spits': {
     'engine=38,xarpus=1': '2c2790c9',
+    'engine=39,xarpus=1': '2c2790c9',
   },
   'xarpus/enrage-retaliation': {
     'engine=38,xarpus=1': '0dfaadcb',
+    'engine=39,xarpus=1': '0dfaadcb',
   },
 };
