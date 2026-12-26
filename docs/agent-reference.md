@@ -23,7 +23,7 @@ For encounter-owned animated LOCs, read [`scene-objects.md`](./architecture/scen
 
 WebGL debug tooling lives in `src/debug/index.ts`. Enable it with `?debug=1` or `localStorage.yamaDebug = '1'`. This turns on `webgl-lint`, the FPS overlay, and Tweakpane. Keep it opt-in. Use runtime probes or Spector.js frame captures when source inspection and tests cannot explain a visible rendering issue.
 
-Optional diagnostics: `node scripts/check-scene-colors.mts` (Node 22.18+, not `tsx`; needs Playwright Chromium, installed with `npx playwright install chromium`) checks scene shader brightness, and `npx tsx scripts/audit-skeletal-spotanims.mts` lists which spotanims use the per-frame skeletal posing path rather than baked frames.
+Optional diagnostics: `node scripts/check-scene-colors.mts` (Node 22.18+, not `tsx`; needs Playwright Chromium, installed with `npx playwright install chromium`) checks scene shader brightness, and `npx tsx scripts/audit-skeletal-spotanims.mts` lists which spotanims use the per-frame skeletal posing path rather than baked frames. `npx tsx scripts/check-offline-play.mts` checks [offline play](./architecture/offline-play.md#checking-it) against a build.
 
 ## Capture Fixtures
 

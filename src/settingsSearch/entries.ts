@@ -467,6 +467,29 @@ const SETTINGS_ENTRIES: SearchEntry[] = [
     ],
   }),
 
+  // Offline
+  setting('section', ['Offline'], {
+    description: 'Keeps the game on this device so it runs without internet.',
+    keywords: ['offline', 'no internet', 'no wifi', 'install', 'app', 'pwa', 'download'],
+  }),
+  setting('setting', ['Offline', 'Play offline'], {
+    description: 'Downloads the game to this device so you can play without internet.',
+    keywords: [
+      'offline',
+      'no internet',
+      'no connection',
+      'no wifi',
+      'airplane mode',
+      'download game',
+      'install',
+      'app',
+      'pwa',
+      'storage',
+      'update',
+      'reload to update',
+    ],
+  }),
+
   // Interface
   setting('section', ['Interface'], {
     description: 'Layout, scaling, keybinds, game window, infoboxes and chatbox.',

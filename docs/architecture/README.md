@@ -55,6 +55,9 @@ Training
 - [Training framework](training.md): what a lesson (a Tech) is, the model, how a session runs
   Watch, Guided and Drill, how training meets the app, certification, extending, and a file map
 
+Delivery
+- [Offline play](offline-play.md): the optional service worker, what it stores and how it updates
+
 Presentation
 - [Rendering](rendering.md), [runtime scene objects](scene-objects.md),
   [projectile motion](projectile-motion.md)

@@ -58,6 +58,7 @@ import {
   trainingCourseForEncounterKind,
   trainingDestinations,
 } from './components/trainingCourses';
+import { UpdateToast } from './components/UpdateToast';
 import { HoverHintButton } from './components/ui/HoverHintControl';
 import { isMobileUi, useMobileUiRoot } from './components/ui/mobileSheet';
 import { VictoryModal } from './components/VictoryModal';
@@ -136,6 +137,7 @@ import { useViewportInteraction } from './hooks/useViewportInteraction';
 import { useWorkspaceDockLayout } from './hooks/useWorkspaceDockLayout';
 import { useXpDropSettings } from './hooks/useXpDropSettings';
 import { useZukSetTimer } from './hooks/useZukSetTimer';
+import { isNarrowWindow } from './layout/chromeBreakpoints';
 import { osmChromeScale, osmSystemStoneRect } from './layout/osmClientLayout';
 import { osmCssRect, osmFrame, osmFramePlaced } from './layout/osmFrame';
 import { DEFAULT_MOBILE_TOOL_WINDOW, type MobileToolWindowState, toolWindowReducer } from './layout/osmToolWindowState';
@@ -2934,6 +2936,21 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
             gpuStatus={gpuStatus.status}
             renderer={gpuStatus.renderer}
             hidden={hideHardwareAccelWarning}
+          />
+        )}
+        {!IS_POPOUT_WINDOW && (
+          <UpdateToast
+            busy={
+              !isFullyLoaded ||
+              graphicsHeld ||
+              replay.replayMode ||
+              lobbyExploreOpen ||
+              // Wait for a drawer to close if it leaves too little room beside the minimap.
+              ((controlsVisible || pluginsVisible) &&
+                isNarrowWindow(windowSize.width - uiInsets.left - uiInsets.right)) ||
+              sceneState.kind === 'loading' ||
+              (sceneState.kind === 'encounter' && simulationState.encounterOutcome.phase === 'active')
+            }
           />
         )}
         <ViewportSizeWarning

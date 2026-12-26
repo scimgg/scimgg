@@ -5,6 +5,7 @@ import { TIPS, tipsForDevice } from '../data/tips';
 import { formatKeyName } from '../hooks/useGamePanelShortcuts';
 import { useIsTouchOnly } from '../hooks/useIsTouchOnly';
 import { useUnifiedKeybinds } from '../hooks/useUnifiedKeybinds';
+import { RECOVERY_PAGE } from '../offline/offlineFiles';
 import { detectGpuStatus } from '../util/gpuDetection';
 import { HardwareAccelWarning } from './HardwareAccelWarning';
 import './LoadingScreen.css';
@@ -295,6 +296,12 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ cacheState, isFull
               >
                 Retry
               </button>
+            )}
+            {/* This screen covers Settings, so it needs its own way to turn offline play off. */}
+            {'serviceWorker' in navigator && navigator.serviceWorker.controller && (
+              <a className="loading-offline-link" href={RECOVERY_PAGE}>
+                Turn off offline play
+              </a>
             )}
           </div>
         )}

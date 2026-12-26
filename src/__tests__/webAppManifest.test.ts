@@ -17,4 +17,13 @@ describe('web app manifest', () => {
     expect(manifest.name).toEqual(expect.any(String));
     expect(manifest.short_name).toEqual(expect.any(String));
   });
+
+  it('has the 192 and 512 px icons a browser needs to offer the install', () => {
+    const { icons } = JSON.parse(read('public/manifest.json')) as { icons: { src: string; sizes: string }[] };
+    for (const size of [192, 512]) {
+      const icon = icons.find(({ sizes }) => sizes === `${size}x${size}`);
+      // A PNG's width, from its header.
+      expect(readFileSync(path.join(process.cwd(), 'public', icon!.src)).readUInt32BE(16)).toBe(size);
+    }
+  });
 });

@@ -1,0 +1,42 @@
+/* Center between the drawers, below the panes (67) and drawers (70) in the stacking order. */
+.update-toast {
+  position: fixed;
+  left: max(var(--ui-inset-left, 0px), var(--safe-left, 0px));
+  right: max(var(--ui-inset-right, 0px), var(--safe-right, 0px));
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin: 0 auto;
+  z-index: 66;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 12px;
+  background-color: var(--color-bg-solid);
+  border: 1px solid var(--color-border);
+  border-top-color: var(--chrome-cap-edge);
+  border-radius: 2px;
+  font-family: "RuneScape Bold 12", sans-serif;
+  font-size: 16px;
+  line-height: 20px;
+  color: var(--color-heading);
+}
+
+/* The system notice strip's square, steady because the download is complete. */
+.update-toast::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  background: var(--color-success);
+}
+
+.update-toast .osrs-btn {
+  margin-left: 10px;
+  padding: 4px 12px;
+}
+
+:root[data-mobile-ui] .update-toast .osrs-btn {
+  min-height: 44px;
+}

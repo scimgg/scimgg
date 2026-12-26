@@ -1,0 +1,48 @@
+/* Two hint lines, whether the second holds the storage cost, progress or a next step. */
+.offline-settings .setting-row__hint {
+  min-height: 36px;
+}
+
+.offline-settings .osrs-checkbox:disabled {
+  opacity: 1;
+}
+
+.offline-settings .osrs-checkbox:disabled .osrs-checkbox__label {
+  color: var(--color-text-muted);
+}
+
+.offline-settings .setting-row--modified:hover .setting-row__hint {
+  color: var(--color-secondary);
+}
+
+.offline-ready {
+  color: var(--color-success);
+}
+
+.offline-failure {
+  color: var(--color-error);
+}
+
+.offline-download {
+  color: var(--color-text-body);
+}
+
+.offline-progress {
+  margin-top: 6px;
+  height: 6px;
+  background: var(--color-surface-inset);
+  border: 1px solid var(--color-border);
+}
+
+.offline-progress > div {
+  height: 100%;
+  background: var(--color-secondary);
+}
+
+:root[data-mobile-ui] .offline-settings {
+  --setting-reset-size: 44px;
+}
+
+:root[data-mobile-ui] [data-msheet] .offline-settings :is(.osrs-checkbox, .osrs-btn) {
+  min-height: 44px;
+}

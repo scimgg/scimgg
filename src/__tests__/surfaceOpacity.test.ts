@@ -57,6 +57,7 @@ const OPAQUE_SURFACES: readonly (readonly [file: string, selector: string])[] = 
   ['components/ModifiersModal.css', '.modifiers-modal-card'],
   ['components/ZoomHintToast.css', '.zoom-hint-toast'],
   ['components/MobileLayoutEditBar.css', '.layout-edit-pill'],
+  ['components/UpdateToast.css', '.update-toast'],
   ['components/HardwareAccelWarning.css', '.hw-accel-strip'],
   ['components/ui/SystemNotice.css', '.sys-notice'],
   ['components/BrowserSuggestions.css', '.browser-suggestion'],

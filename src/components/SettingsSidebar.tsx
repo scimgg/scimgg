@@ -19,6 +19,7 @@ import { type InfoboxAppearanceProps, InfoboxAppearanceSettings } from './Infobo
 import { LobbyEffectsControls } from './LobbyEffectsControls';
 import { LauncherIcon } from './launcher/launcherIcons';
 import { EDIT_LAYOUT_HELP } from './MobileLayoutEditBar';
+import { OfflineSettings } from './OfflineSettings';
 import {
   SidebarSearchBar,
   SidebarSearchResults,
@@ -245,6 +246,10 @@ function SettingsSidebarContent({
                   </CollapsibleSection>
                 </div>
               )}
+
+              <CollapsibleSection title="Offline" defaultExpanded={false} searchId={settingsSearchId('Offline')}>
+                <OfflineSettings />
+              </CollapsibleSection>
             </div>
 
             {import.meta.env.DEV && (
