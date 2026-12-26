@@ -1,4 +1,5 @@
 import { canShowNpcHealthBar } from '../../core/actors/NpcActor';
+import type { ActorId } from '../../core/actors/types';
 import {
   type GameEvent,
   type HitsplatType,
@@ -6,8 +7,9 @@ import {
   type OverheadTextAnchor,
   type OverheadTextSegment,
 } from '../../core/events/types';
+import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import type { EncounterPluginKey } from '../../data/encounterPlugins';
-import type { NpcSnapshot, SimulationState } from '../../types/simulation';
+import type { NpcSnapshot, PartnerState, SimulationState } from '../../types/simulation';
 import { PrayerType } from '../../types/simulation';
 import { type TzhaarHpTrackerOptions, tzhaarHpLocationFor, tzhaarHpTextColor } from '../../types/tzhaarHpTracker';
 import { resolveTickColor, type TickColorOverrides } from '../../util/tickColor';
@@ -416,18 +418,76 @@ export class UIOverlayRenderer {
     ceilingY: number | null = null,
     overheadTextPlugins?: readonly EncounterPluginKey[],
   ): void {
-    const entry = this.overheadTextState.get(UIOverlayRenderer.overheadAnchorKey({ kind: 'actor', actorId: 'player' }));
+    this.pushPlayerOverheadText(queue, projection, {
+      actorId: PLAYER_ACTOR_ID,
+      visualPos,
+      interpolatedTick,
+      hasIcon: UIOverlayRenderer.prayerOverheadIconPath(state) !== undefined,
+      key: 'player-overhead-text',
+      ceilingY,
+      overheadTextPlugins,
+    });
+  }
+
+  private pushPlayerOverheadText(
+    queue: RenderQueue,
+    projection: Projection2D,
+    {
+      actorId,
+      visualPos,
+      interpolatedTick,
+      hasIcon,
+      key,
+      ceilingY = null,
+      overheadTextPlugins,
+    }: {
+      readonly actorId: ActorId;
+      readonly visualPos: readonly [number, number];
+      readonly interpolatedTick: number;
+      readonly hasIcon: boolean;
+      readonly key: string;
+      readonly ceilingY?: number | null;
+      readonly overheadTextPlugins?: readonly EncounterPluginKey[];
+    },
+  ): void {
+    const entry = this.overheadTextState.get(UIOverlayRenderer.overheadAnchorKey({ kind: 'actor', actorId }));
     if (!entry || interpolatedTick >= entry.expiryTick) return;
     if (entry.plugin && !overheadTextPlugins?.includes(entry.plugin)) return;
     this.pushSpeech(queue, projection, {
       speech: entry.text,
       visualPos,
-      hasIcon: UIOverlayRenderer.prayerOverheadIconPath(state) !== undefined,
-      key: 'player-overhead-text',
+      hasIcon,
+      key,
       textColor: entry.textColor,
       ...(entry.segments ? { segments: entry.segments } : {}),
       ...(ceilingY === null ? {} : { ceilingY }),
     });
+  }
+
+  /**
+   * A simulated partner's overheads by the rules of the live player's, at its own drawn position: its prayer
+   * icon, what it says, its hitsplats and, while a hit shows it, its health bar.
+   */
+  buildPartnerOverheads(
+    queue: RenderQueue,
+    projection: Projection2D,
+    { id: actorId, hp, maxHp, activePrayer }: Pick<PartnerState, 'id' | 'hp' | 'maxHp' | 'activePrayer'>,
+    visualPos: readonly [number, number],
+    interpolatedTick: number,
+    overheadTextPlugins?: readonly EncounterPluginKey[],
+  ): void {
+    const hasIcon = this.pushPrayerOverhead(queue, projection, activePrayer, visualPos, `prayer-overhead-${actorId}`);
+    this.pushPlayerOverheadText(queue, projection, {
+      actorId,
+      visualPos,
+      interpolatedTick,
+      hasIcon,
+      key: `${actorId}-overhead-text`,
+      overheadTextPlugins,
+    });
+    this.pushPlayerHitsplats(queue, projection, actorId, visualPos, interpolatedTick, `hitsplat-${actorId}-slot-`);
+    const player = { actorId, hp, maxHp, key: `${actorId}-healthbar` };
+    this.pushPlayerHealthBar(queue, projection, player, visualPos, interpolatedTick);
   }
 
   /** One line of overhead speech over the head at `visualPos`, a gap above its prayer icon when it has one. */
@@ -522,7 +582,19 @@ export class UIOverlayRenderer {
     visualPos: [number, number],
     interpolatedTick: number,
   ): void {
-    const actorState = this.actorHitsplatState.get('player');
+    this.pushPlayerHitsplats(queue, projection, PLAYER_ACTOR_ID, visualPos, interpolatedTick, 'hitsplat-slot-');
+  }
+
+  /** The live splats of a player-sized actor drawn at `visualPos`. */
+  private pushPlayerHitsplats(
+    queue: RenderQueue,
+    projection: Projection2D,
+    actorId: ActorId,
+    visualPos: readonly [number, number],
+    interpolatedTick: number,
+    keyPrefix: string,
+  ): void {
+    const actorState = this.actorHitsplatState.get(actorId);
     if (!actorState) return;
     const hasAny = actorState.slots.some((s) => s !== null);
     if (!hasAny) return;
@@ -537,7 +609,7 @@ export class UIOverlayRenderer {
     });
     if (!screenPos) return;
 
-    UIOverlayRenderer.pushHitsplatSlots(queue, actorState, screenPos, interpolatedTick, 'hitsplat-slot-');
+    UIOverlayRenderer.pushHitsplatSlots(queue, actorState, screenPos, interpolatedTick, keyPrefix);
   }
 
   /**
@@ -580,7 +652,20 @@ export class UIOverlayRenderer {
     visualPos: [number, number],
     interpolatedTick: number,
   ): void {
-    const actorState = this.actorHitsplatState.get('player');
+    const { playerHP: hp, maxHP: maxHp } = state;
+    const player = { actorId: PLAYER_ACTOR_ID, hp, maxHp, key: 'player-healthbar' };
+    this.pushPlayerHealthBar(queue, projection, player, visualPos, interpolatedTick);
+  }
+
+  /** The health bar of a player-sized actor drawn at `visualPos`, for as long as its last hit shows one. */
+  private pushPlayerHealthBar(
+    queue: RenderQueue,
+    projection: Projection2D,
+    player: { readonly actorId: ActorId; readonly hp: number; readonly maxHp: number; readonly key: string },
+    visualPos: readonly [number, number],
+    interpolatedTick: number,
+  ): void {
+    const actorState = this.actorHitsplatState.get(player.actorId);
     if (!actorState || interpolatedTick > actorState.healthBarVisibleUntilTick) return;
 
     const terrainHeight = -getTerrainHeightInterpolated(this.terrainHeights, visualPos[0], visualPos[1]) / 128;
@@ -597,7 +682,7 @@ export class UIOverlayRenderer {
       interpolatedTick - (actorState.healthBarVisibleUntilTick - UIOverlayRenderer.HEALTHBAR_DURATION_TICKS);
     const progress = Math.min(elapsed / UIOverlayRenderer.HEALTHBAR_DURATION_TICKS, 1);
 
-    const ratio = state.maxHP > 0 ? Math.max(0, state.playerHP / state.maxHP) : 1;
+    const ratio = player.maxHp > 0 ? Math.max(0, player.hp / player.maxHp) : 1;
 
     if (!queue.healthBars) {
       queue.healthBars = [];
@@ -611,7 +696,7 @@ export class UIOverlayRenderer {
       height: UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
       frontUrl: UIOverlayRenderer.DEFAULT_HEAD_BAR.front,
       backUrl: UIOverlayRenderer.DEFAULT_HEAD_BAR.back,
-      key: 'player-healthbar',
+      key: player.key,
       progress,
     });
   }

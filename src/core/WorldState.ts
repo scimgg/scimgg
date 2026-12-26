@@ -26,6 +26,7 @@ import type { EncounterSnapshot } from './encounters/snapshot';
 import type { AttackKind } from './events/types';
 import type { PendingInputOp } from './inputOps';
 import { TileOccupancy } from './npcOccupancy';
+import { PLAYER_ACTOR_ID } from './players/playerIds';
 import type { PrayerInputOutcome } from './prayerInput';
 
 function countPendingOps(player: PlayerActor, type: PendingInputOp['type']): number {
@@ -205,16 +206,20 @@ export class WorldState {
     if (!actor) return;
     this.actors.delete(id);
     this.occupancy.remove(actor);
-    // A later NPC registered under the same id is a different NPC the player has not interacted with.
-    const player = this.getPlayer();
-    if (player?.lastInteractedNpcId === id) player.lastInteractedNpcId = undefined;
+    // A later NPC registered under the same id is a different NPC no player has interacted with.
+    for (const player of this.getPlayers()) {
+      if (player.lastInteractedNpcId === id) player.lastInteractedNpcId = undefined;
+    }
   }
 
+  /** The character the user plays, whoever else is in the world. */
   getPlayer(): PlayerActor | null {
-    for (const actor of this.actors.values()) {
-      if (actor.kind === 'player') return actor as PlayerActor;
-    }
-    return null;
+    return this.getPlayerById(PLAYER_ACTOR_ID);
+  }
+
+  getPlayerById(id: ActorId): PlayerActor | null {
+    const actor = this.actors.get(id);
+    return actor?.kind === 'player' ? (actor as PlayerActor) : null;
   }
 
   getPlayers(): PlayerActor[] {

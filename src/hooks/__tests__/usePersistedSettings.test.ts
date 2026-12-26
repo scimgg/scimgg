@@ -184,6 +184,7 @@ const MALFORMED_SETTINGS = {
   mechanicsConfigPerEncounter: [],
   startingHpPerEncounter: [],
   modifiersPerEncounter: [],
+  partnersPerEncounter: [],
   modifierSettingsVersion: 'two',
   logLevel: 'verbose',
   gamePanelPosition: { x: 'left', y: 0 },
@@ -488,6 +489,29 @@ describe('usePersistedSettings exhaustive untrusted boundary', () => {
           sol_heredit: kept,
         });
       }
+    });
+
+    it('keeps every well-formed partner choice, and only those, whatever this build offers', () => {
+      const kept = [
+        { slot: 1, roleId: 'mage', options: { clearsFlares: false } },
+        { slot: 2, roleId: 'a_role_of_another_build' },
+      ];
+      expect(
+        normalizeSettings({
+          partnersPerEncounter: {
+            yama_p3: [
+              { ...kept[0], options: { clearsFlares: false, broken: 'yes' }, extra: 1 },
+              { ...kept[1], options: 'none' },
+              { slot: 0, roleId: 'mage' },
+              { slot: 1.5, roleId: 'mage' },
+              { slot: 1, roleId: '' },
+              'mage',
+            ],
+            inferno: { slot: 1, roleId: 'mage' },
+            great_olm: [],
+          },
+        }).partnersPerEncounter,
+      ).toEqual({ yama_p3: kept });
     });
 
     it('is idempotent, and a Blasphemy III saved at the current version stays explicit', () => {

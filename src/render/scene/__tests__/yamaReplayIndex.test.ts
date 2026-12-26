@@ -39,6 +39,19 @@ const cast = (tick: number, attackKind: string): GameEvent => ({
 });
 
 describe("Yama's replay index, fed by the shared effect index's append pass", () => {
+  it('names everyone his latest cast was at, a partner dead since included, until the next cast', () => {
+    const frame = yamaFrames();
+    const yama = new YamaReplayIndex();
+    const atBoth = { ...cast(10, 'magic_fire'), alsoTargetIds: ['partner:1'] } as GameEvent;
+    const died = { type: 'actor_died', eventId: 11, tick: 11, actorId: 'partner:1' } as GameEvent;
+    new ReplayEffectIndex([frame(10, [atBoth]), frame(11, [died]), frame(17, [cast(17, 'magic_shadow')])], yama);
+    const targets = (cycle: number, throughFrameIndex: number) =>
+      yama.latestAttack({ cycle, throughFrameIndex })?.targetIds;
+    expect(targets(300, 0)).toEqual(['player', 'partner:1']);
+    expect(targets(17 * 30 - 1, 1)).toEqual(['player', 'partner:1']);
+    expect(targets(17 * 30, 2)).toEqual(['player']);
+  });
+
   it('reads every frame once, in order, as the history grows', () => {
     const frame = yamaFrames();
     const frames: ReplayDisplayFrame[] = [frame(10, [], 'magic_fire'), frame(11)];
@@ -68,6 +81,7 @@ describe("Yama's replay index, fed by the shared effect index's append pass", ()
     expect(yama.latestAttack({ cycle: 14 * 30, throughFrameIndex: 1 })).toEqual({
       npcCast: { spotAnimId: SpotAnimID.VFX_NPC_YAMA_MAGIC_SHADOW_SPOTANIM01, startCycle: 14 * 30 + 30 },
       playerImpact: { spotAnimId: SpotAnimID.VFX_PLAYER_YAMA_MAGIC_SHADOW_IMPACT01, startCycle: 14 * 30 },
+      targetIds: ['player'],
     });
   });
 

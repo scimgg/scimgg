@@ -219,7 +219,7 @@ Guided's holds and certification are all derived from it, so they cannot disagre
 - **Scenery objects.** A click on an object the encounter declares (`clickObject(key)`, the
   `locInteraction` action) is its own input, not a ground click: the engine walks the player to
   the object and uses it on arrival, and a ground click to the same tile uses nothing. Each
-  consumer applies it as the viewport's object click does (`applyTakeInput`), and refuses it
+  consumer applies it as the viewport's object click does (`applyPlayerInput`, `src/core/playerInput.ts`), and refuses it
   before anything reaches the engine when the encounter does not declare or accept it. It never
   carries Ctrl.
 - **Clickable on the tell.** A scripted click bypasses the game's click picker, so certification
@@ -841,7 +841,7 @@ what each kind of change touches.
 | `model.ts` | Every type of the Tech model |
 | `tech.ts` | `tech()` validation, the author helpers (`beforeOffset`, `decision`, `walkTo`, `protect`, `clickSpawned`, `clickObject`, checkpoint helpers), variations |
 | `catalog.ts` | Discovery by glob, `validateCatalog`, `MAX_TECH_TICKS` |
-| `driver.ts` | `TrainingDriver` (baseline and seek), `sampleOf`, `applyTakeInput`, performers, `runAttempt`, input resolution |
+| `driver.ts` | `TrainingDriver` (baseline and seek), `sampleOf`, performers, `runAttempt`, input resolution |
 | `judge.ts` | `TechJudge`, cycle reports, open-ended practice |
 | `performance.ts` | The pre-roll, `ActorFrame`, `PerformanceCache` |
 | `session.ts` | `TrainingSession`: the modes, timers, receipts |

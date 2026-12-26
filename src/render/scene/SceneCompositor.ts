@@ -1,13 +1,12 @@
 import type { ActorFrameState, EventAudioPlayer, FrameSoundTracker } from '../../audio';
 import type { LocWithType } from '../../cache/CacheManager';
-import { getSpecialAttackDef } from '../../core/combat/player/specialAttacks/registry';
 import { GRID_SIZE, getArenaBounds, getWalkableTiles, SIMULATION_START_TICK } from '../../core/constants';
 import { getArenaTileExtent } from '../../core/encounters/mapFootprint';
 import { type EncounterGraphicCue, isActorPresentationsRemovedEvent } from '../../core/events/encounterVisual';
 import { type GameEvent, isCoreEvent } from '../../core/events/types';
+import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import type { ReplayDisplayFrame } from '../../core/ReplayRecorder';
 import { TileKeySetCache } from '../../core/tileKeySet';
-import { getSpellVisuals } from '../../data/spellVisuals';
 import { PLAYER_EAT_SEQ_ID } from '../../data/weaponAnimations';
 import { getWeaponCombatVisuals } from '../../data/weaponCombatVisuals';
 import type { ArenaBounds } from '../../rs/collision/WalkabilityAnalyzer';
@@ -84,13 +83,13 @@ import { createQueue, nextContentsRevision, resetQueue } from '../core/commands'
 import { calculateVisualPlayerPosition } from '../core/interpolation';
 import { ImmutableMeshSource, type MeshUploadData } from '../core/meshSource';
 import { sharedModelTextureIndex } from '../core/modelTextures';
+import { NO_MOVEMENT_BLOCK, type PlayerMovementBlock } from '../core/playerMotion';
 import {
   type EffectDurationResolver,
   type ReplayEffectDestination,
   ReplayEffectIndex,
   type ReplayFrameReader,
 } from '../core/replayEffectIndex';
-import { type PlayerAttackIntent, playerAttackSequenceIds, playerPrimarySpec } from '../core/replayPrimaryCues';
 import { splitTriangleSoupByAlpha } from '../core/splitMeshByAlpha';
 import type { ColorRGBA, Vec2 } from '../core/types';
 import { rgba, rgbaFromHex, vec2 } from '../core/types';
@@ -107,7 +106,7 @@ import type { SpotAnimStyle, SpotAnimTransform } from '../effects/spotAnimTypes'
 import { createNpcCenterTransformSource } from '../effects/transforms/npcCenterTransform';
 import { LocRenderer, type LocRenderOptions } from '../environment/LocRenderer';
 import { resolveLocRenderFilter, resolveRenderLoc } from '../environment/locRenderFilter';
-import { GhostActor, type SorterCamera } from '../ghost/GhostActor';
+import { GhostActor } from '../ghost/GhostActor';
 import {
   GHOST_COLOR_HEX,
   GHOST_OVERLAP_FADE,
@@ -138,16 +137,19 @@ import {
 import { isNpcStandingAt } from '../npc/npcStanding';
 import { speechLineAt } from '../overlay/overheadSpeech';
 import { UIOverlayRenderer } from '../overlay/UIOverlayRenderer';
+import { PartnerActors } from '../partner/PartnerActors';
 import { applyColorOverride, type ColorOverride } from '../player/colorOverride';
+import type { SorterCamera } from '../player/OwnedPlayerBody';
 import { type PlayerAnimatedMeshPair, PlayerAnimationController } from '../player/PlayerAnimationController';
 import {
-  firstFrameBasedSequence,
   frameBasedSequence,
   PlayerModelAdapter,
   playerAnimationSet,
+  resolvePlayerPrimary,
   restPose,
   writePlayerModelMatrix,
 } from '../player/playerBody';
+import { PlayerEventClips } from '../player/playerEventClips';
 import { composeTerrainHeights, getTerrainHeight, getTerrainHeightInterpolated } from '../shared/renderUtils';
 import { resolveEncounterLocRenderOptions } from './encounterLocRenderOptions';
 import type { EncounterRenderConfig, NpcRenderConfig } from './encounterRenderConfig';
@@ -194,8 +196,6 @@ interface NpcHighlightDraw {
   readonly color: string;
   readonly margin?: number;
 }
-/** Simulation actor id of the player; projectile aims resolve it to the visual position. */
-export const PLAYER_ACTOR_ID = 'player';
 /**
  * Line and tile markers are authored on the same 0.5–10 UI scale as Tile
  * Indicators, so `× 0.02` converts to world units exactly as
@@ -259,6 +259,7 @@ export const Z_LAYERS = {
   TEXT: 100,
 };
 
+export { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 export type { NpcMesh3DCommand, TerrainMesh3DCommand } from '../core/commands';
 
 /** A tile as the 2D view draws a tile marker: its polygon, filled and stroked. */
@@ -463,14 +464,8 @@ export class SceneCompositor {
   private _introAnimComplete = false;
   private pendingIntroSeqId: number | null = null;
 
-  // Player attack animation is triggered through `playerAnimController`, which is
-  // null until the async `loadPlayer()` finishes. An `attack_started` event is
-  // consumed (and sound/projectile/spotanim fired) exactly once on the frame it
-  // arrives, but if the controller isn't ready yet the ANIMATION would silently
-  // no-op and be lost forever (sound plays, player stands still). Stash the
-  // attack intent here and flush it once the controller exists — latest-wins,
-  // matching OSRS one-shot attack-anim behavior. (See flushPendingPlayerAttack.)
-  private pendingPlayerAttack: PlayerAttackIntent | null = null;
+  /** The user's live clips. An attack seen before the player's model has loaded waits in here for it. */
+  private readonly playerEventClips = new PlayerEventClips(PLAYER_ACTOR_ID);
   private replayPlayerController: PlayerAnimationController | null = null;
 
   private playerModelMatrix = new Float32Array(16);
@@ -544,6 +539,8 @@ export class SceneCompositor {
       ? Math.max(1, sequence.skeletalEnd - sequence.skeletalStart)
       : sequence.frameLengths?.reduce((sum, length) => sum + length, 0) || 90;
   };
+  /** The simulated partners in the fight; idle while the state lists none. */
+  protected readonly partners = new PartnerActors(this.spotAnimRenderer);
   private uiOverlayRenderer = new UIOverlayRenderer();
   protected spotAnimModelLoader: SpotAnimModelLoader | null = null;
   private eventAudioPlayer: EventAudioPlayer | null = null;
@@ -575,6 +572,7 @@ export class SceneCompositor {
       this.npcAnimationCycle = null;
     });
     this.registerTransientReset('ghost-pose', () => this.ghost.reset());
+    this.registerTransientReset('partners', () => this.partners.reset());
     this.registerTransientReset('primary-npc-death-spotanim', () => {
       this.spotAnimRenderer.despawnGroup(PRIMARY_NPC_DEATH_SPOTANIM_GROUP);
       this.emittedDeathSpotAnimTick = null;
@@ -1016,30 +1014,12 @@ export class SceneCompositor {
     return this.playerAnimationSystem ? frameBasedSequence(this.playerAnimationSystem, seqId) : null;
   }
 
-  private loadFrameBasedSeqFromIds(seqIds: readonly number[]): AnimationSequence | null {
-    return this.playerAnimationSystem ? firstFrameBasedSequence(this.playerAnimationSystem, seqIds) : null;
-  }
-
-  private flushPendingPlayerAttack(): void {
-    if (!this.playerAnimController || !this.pendingPlayerAttack) return;
-
-    const pending = this.pendingPlayerAttack;
-    this.pendingPlayerAttack = null;
-
-    const seq = this.loadFrameBasedSeqFromIds(playerAttackSequenceIds(pending));
-    if (seq) {
-      this.playerAnimController.triggerAttackWithSequence(seq);
-    } else if (pending.kind === 'weapon') {
-      this.playerAnimController.triggerAttack();
-    }
-  }
-
   protected getPlayerAnimationFrameState(): { seqId: number; currentFrameIndex: number } | null {
     return this.playerAnimController?.getFrameState() ?? null;
   }
 
-  getPrimaryAnimMovementBlock(): { blocksRunning: boolean; blocksWalking: boolean } {
-    return this.playerAnimController?.getPrimaryAnimMovementBlock() ?? { blocksRunning: false, blocksWalking: false };
+  getPrimaryAnimMovementBlock(): PlayerMovementBlock {
+    return this.playerAnimController?.getPrimaryAnimMovementBlock() ?? NO_MOVEMENT_BLOCK;
   }
 
   protected loadPlayerSeqType(seqId: number): SeqType | null {
@@ -1050,8 +1030,8 @@ export class SceneCompositor {
   }
 
   /**
-   * Every animation on screen that `FrameSoundTracker` should be watching: npcs, the player,
-   * and spotanims. All three carry cache `frameSounds`, and a sound that hangs off a spotanim
+   * Every animation on screen that `FrameSoundTracker` should be watching: npcs, the player, the simulated
+   * partners' attacks, and spotanims. All of them carry cache `frameSounds`, and a sound that hangs off a spotanim
    * (Yama's per-style attack cue, for one) exists ONLY there — it is absent from the packet
    * stream and from the npc's own clips, so dropping spotanims here silences it outright.
    */
@@ -1083,7 +1063,9 @@ export class SceneCompositor {
       });
     }
 
-    actorFrameStates.push(...this.spotAnimRenderer.getFrameStates());
+    actorFrameStates.push(
+      ...this.partners.frameSoundStates(this.spotAnimRenderer.getFrameStates(), this.playerAnimationSystem),
+    );
     if (this.sceneObjectRenderer)
       actorFrameStates.push(...this.sceneObjectRenderer.getFrameStates(this.locFrameSoundSeqIds));
 
@@ -1280,8 +1262,9 @@ export class SceneCompositor {
   }
 
   /**
-   * Where an `attached` graphic rides `actorId` this frame: the player's rendered tile center on the
-   * ground, or an NPC's rendered model (position and facing) while it stands; null while it is not drawn.
+   * Where an `attached` graphic rides `actorId` this frame: the user's or a partner's rendered tile
+   * center on the ground, or an NPC's rendered model (position and facing) while it stands; null while
+   * it is not drawn.
    */
   protected resolveAttachedActor(
     actorId: string,
@@ -1299,6 +1282,7 @@ export class SceneCompositor {
         yaw2048: playerFacingAngle,
       };
     }
+    if (this.partners.position(actorId)) return this.partners.attachment(actorId);
     if (!state.npcs.some((npc) => npc.id === actorId && isNpcStandingAt(npc, this.primaryCycle))) return null;
     const matrix = this.npcInstanceManager.getModelMatrix(this.actorRenderIdOf(actorId));
     return matrix
@@ -1427,16 +1411,7 @@ export class SceneCompositor {
     const result = index.playerPrimaryTimeline.sample(
       { cycle: this.primaryCycle, throughFrameIndex: history.throughFrameIndex },
       metadata,
-      (cue) => {
-        for (const id of cue.sequenceIds) {
-          const type = system.loadSeqType(id);
-          if (!type) continue;
-          if (type.isSkeletalSeq()) continue;
-          const sequence = system.createSequenceFromSeqType(type);
-          if (sequence) return playerPrimarySpec(sequence, cue.kind);
-        }
-        return null;
-      },
+      (cue) => resolvePlayerPrimary(system, cue),
     );
     controller.restorePrimaryAt(result.primary);
     if (result.rebuilt || this.replayPlayerController !== controller) this.reconstructedVisuals = true;
@@ -1534,7 +1509,9 @@ export class SceneCompositor {
   protected createActorVisualPositionResolver(playerVisualPos: readonly [number, number]): ActorVisualPositionResolver {
     return (actorId) => {
       if (actorId === PLAYER_ACTOR_ID) return playerVisualPos;
-      return this.npcInstanceManager.getVisualPosition(this.actorRenderIdOf(actorId));
+      return (
+        this.partners.position(actorId) ?? this.npcInstanceManager.getVisualPosition(this.actorRenderIdOf(actorId))
+      );
     };
   }
 
@@ -1576,7 +1553,13 @@ export class SceneCompositor {
   /** Turns NPCs toward their targets on the NPC clock: by the displayed cycles since it last advanced. */
   private updateEncounterNpcFacing(playerVisualPosition: [number, number]): number {
     const elapsed = this.npcAnimationCycle === null ? 0 : Math.max(0, this.primaryCycle - this.npcAnimationCycle);
-    return this.npcInstanceManager.updateNpcVisualFacing(playerVisualPosition, elapsed * CLIENT_TICK_MS) ?? 0;
+    return (
+      this.npcInstanceManager.updateNpcVisualFacing(
+        playerVisualPosition,
+        elapsed * CLIENT_TICK_MS,
+        this.partners.position,
+      ) ?? 0
+    );
   }
 
   /**
@@ -1839,7 +1822,7 @@ export class SceneCompositor {
     this._introAnimStarted = false;
     this._introAnimComplete = false;
     this.pendingIntroSeqId = null;
-    this.pendingPlayerAttack = null;
+    this.playerEventClips.reset();
     this.projectileTargetId = null;
     this.uiOverlayRenderer.dispose();
     this.playerGraphicController.dispose();
@@ -1937,6 +1920,7 @@ export class SceneCompositor {
     this.playerAnimationSystem = null;
     this.playerModelLoader = null;
     this.ghost.dispose();
+    this.partners.dispose();
     this.spotAnimModelLoader = null;
     this.eventAudioPlayer = null;
     this.frameSoundTracker = null;
@@ -1947,7 +1931,7 @@ export class SceneCompositor {
     this.lastProcessedEventId = -1;
     this.lastPlayedAudioEventId = -1;
     this.pendingIntroSeqId = null;
-    this.pendingPlayerAttack = null;
+    this.playerEventClips.reset();
     this.npcAnimationCycle = null;
     this.reusableQueue = null;
 
@@ -2164,6 +2148,17 @@ export class SceneCompositor {
     this.effectTick = history
       ? (ctx.timeline?.timeMs ?? interpolatedTick * OSRS_TICK_MS) / OSRS_TICK_MS
       : interpolatedTick;
+    // First, as the viewport has already moved the user: a jump in the timeline resets clips below, and
+    // this frame's step still counts the clip playing before it. NPCs turn to partners placed here.
+    this.partners.place({
+      partners: simulationState.partners,
+      encounter: simulationState.encounter,
+      clock: ctx.motionClock,
+      tickProgress: (interpolatedTick ?? currentTick) - currentTick,
+      cycle: this.primaryCycle,
+      animationSystem: options.renderMode === '2d' ? null : this.playerAnimationSystem,
+      groundZ: (x, y) => -getTerrainHeightInterpolated(this.terrainHeights, x, y) / 128,
+    });
     const restoredHandoff =
       history === undefined &&
       ctx.restoredPresentation !== undefined &&
@@ -2212,14 +2207,8 @@ export class SceneCompositor {
     // clock freeze below so a held/scrubbed frame doesn't free-run or replay sound.
     const paused = ctx.timeline?.paused ?? ctx.replayPaused ?? false;
     const unprocessedEvents = this.getUnprocessedEvents(events);
-    // Played once the tick's events are read, so the shove's own hit (a later flinch) cannot cut it.
-    let forcedMove: { readonly sequenceId: number; readonly stumble: boolean } | undefined;
     for (const event of unprocessedEvents) {
       const eventRecord = event as Record<string, unknown>;
-      if (!history && isCoreEvent(event, 'player_forced_move') && event.sequenceId !== undefined) {
-        forcedMove = { sequenceId: event.sequenceId, stumble: event.stumble === true };
-      }
-
       const introSeqId = eventRecord.animationSeqId;
       if (event.type === 'intro_started' && typeof introSeqId === 'number') {
         this.pendingIntroSeqId = introSeqId;
@@ -2232,78 +2221,10 @@ export class SceneCompositor {
         this._introAnimPlaying = false;
         this._introAnimComplete = true;
       }
-      if (!history && event.type === 'item_consumed') {
-        this.playerAnimController?.triggerConsume();
-      }
-      // Flinch on every incoming hit, including blocked/zero-damage ones — OSRS
-      // schedules the defend animation from the attacker and never gates it on
-      // damage. Whether it actually plays is decided by the controller's
-      // forcedPriority arbitration, which keeps it from cutting off an attack.
-      if (!history && event.type === 'hit_applied' && eventRecord.targetId === 'player') {
-        this.playerAnimController?.triggerBlock();
-      }
-      if (!history && isCoreEvent(event, 'player_graphic_applied') && event.sequenceId !== undefined) {
-        const graphicSeq = this.loadFrameBasedSeqById(event.sequenceId);
-        if (graphicSeq) this.playerAnimController?.triggerGraphicSequence(graphicSeq);
-      }
-      const spellAnimId = eventRecord.animationId;
-      const spellSpotAnimId = eventRecord.spotAnimId;
-      if (
-        !history &&
-        event.type === 'spell_self_cast' &&
-        typeof spellAnimId === 'number' &&
-        typeof spellSpotAnimId === 'number'
-      ) {
-        const castSeq = this.loadFrameBasedSeqById(spellAnimId);
-        if (castSeq) {
-          this.playerAnimController?.triggerAttackWithSequence(castSeq);
-        }
-      }
-      if (isCoreEvent(event, 'attack_started') && event.sourceId === 'player') {
-        const targetId = event.targetId;
-        const spellId = event.spellId;
-        const weaponIdFromEvent = event.weaponId;
-
-        this.projectileTargetId = targetId;
-        if (history) continue;
-
-        const spellVis = spellId !== undefined ? getSpellVisuals(spellId) : undefined;
-
-        if (spellId !== undefined && !spellVis) {
-          this.pendingPlayerAttack = { kind: 'spell', castAnimationId: 1162, fallbackAnimationId: undefined };
-          continue;
-        }
-
-        if (spellVis) {
-          // Stash the attack-anim intent; flushed after the event loop once the
-          // player controller exists. Sequence resolution is deferred to flush
-          // time so a not-yet-ready animation system can't drop the seq either.
-          this.pendingPlayerAttack = {
-            kind: 'spell',
-            castAnimationId: spellVis.castAnimationId,
-            fallbackAnimationId: spellVis.fallbackAnimationId,
-          };
-        } else {
-          // Use weaponId from the event itself so that same-tick weapon swap + attack
-          // plays the new weapon's animation, not the old weapon's.
-          const currentWeaponId = weaponIdFromEvent;
-          // When this attack is a special, play the weapon's spec animation
-          // (e.g. dragon claws Slice and Dice) instead of the normal swing.
-          const specDef =
-            event.usingSpecialAttack === true && currentWeaponId !== undefined
-              ? getSpecialAttackDef(currentWeaponId)
-              : undefined;
-          const specAnimationId = specDef?.animationId;
-          this.pendingPlayerAttack = {
-            kind: 'weapon',
-            weaponId: currentWeaponId,
-            attackKind: event.attackKind,
-            ...(event.weaponMotion === undefined ? {} : { weaponMotion: event.weaponMotion }),
-            ...(specAnimationId !== undefined ? { specAnimationId } : {}),
-          };
-        }
-      }
+      if (isCoreEvent(event, 'attack_started') && event.sourceId === PLAYER_ACTOR_ID)
+        this.projectileTargetId = event.targetId;
     }
+    if (!history) this.playerEventClips.read(unprocessedEvents, this.playerAnimController, this.playerAnimationSystem);
 
     if (!history && this.pendingIntroSeqId !== null && this.playerAnimController) {
       const introSeq = this.loadFrameBasedSeqById(this.pendingIntroSeqId);
@@ -2313,14 +2234,9 @@ export class SceneCompositor {
         this._introAnimPlaying = true;
       }
     }
-    if (forcedMove) {
-      const knockback = this.loadFrameBasedSeqById(forcedMove.sequenceId);
-      if (knockback && forcedMove.stumble) this.playerAnimController?.triggerStumble(knockback);
-      else if (knockback) this.playerAnimController?.triggerAttackWithSequence(knockback);
-    }
     // Flush the pending player attack AFTER the intro flush so an attack that
     // becomes ready on the same frame wins over the intro (it's the newer action).
-    if (!history) this.flushPendingPlayerAttack();
+    if (!history) this.playerEventClips.flush(this.playerAnimController, this.playerAnimationSystem);
     this.syncEncounterCues(unprocessedEvents, ctx);
     this.onEncounterEvents(unprocessedEvents, ctx);
     this.eventAudioPlayer?.updateReplayClock(
@@ -2329,8 +2245,16 @@ export class SceneCompositor {
     );
     if (this.eventAudioPlayer && !paused) {
       const unplayedAudioEvents = this.getUnplayedAudioEvents(events);
-      if (unplayedAudioEvents.length > 0) this.eventAudioPlayer.onEvents(unplayedAudioEvents, playerPosition);
+      if (unplayedAudioEvents.length > 0)
+        this.eventAudioPlayer.onEvents(unplayedAudioEvents, playerPosition, simulationState.partners);
     }
+    const partnerAssets =
+      options.renderMode === '2d'
+        ? null
+        : { loader: this.playerModelLoader, animationSystem: this.playerAnimationSystem };
+    if (history && this.replayEffectIndex)
+      this.partners.observeReplay(this.replayEffectIndex.partners, history.throughFrameIndex, partnerAssets);
+    else this.partners.observeLive(unprocessedEvents, partnerAssets);
     const destination = { cycle: this.effectTick * 30, throughFrameIndex: history?.throughFrameIndex ?? 0 };
     const playerEffects = this.replayEffectIndex
       ? this.replayEffectIndex.playerEffects(destination, this.effectDuration)
@@ -2341,7 +2265,13 @@ export class SceneCompositor {
           if (history) {
             this.prepareReplaySpotAnim(effect.spotAnimId);
           }
-          if (this.playerGraphicController.consumeDescriptor(effect) && history && effect.tick < currentTick)
+          if (
+            (effect.actorId === undefined
+              ? this.playerGraphicController.consumeDescriptor(effect)
+              : this.partners.consumeGraphic(effect.actorId, effect)) &&
+            history &&
+            effect.tick < currentTick
+          )
             this.reconstructedVisuals = true;
           break;
         case 'projectile':
@@ -2756,6 +2686,7 @@ export class SceneCompositor {
       !hideLocalPlayer,
       this.playerColorOverride(simulationState),
     );
+    if (!this.partners.isEmpty) this.buildPartners(queue, projection, ctx, sorterCamera, paused);
     frameProfiler.endPhase('playerAnim');
 
     if (!is2D) {
@@ -2766,6 +2697,12 @@ export class SceneCompositor {
         playerVisualPosition: visualPosition,
         facingAngle: stepFacingAngle,
         playerModelLift: this.getPlayerModelLift(),
+        resolveGroundGraphicClearance: this.resolveGroundGraphicClearance,
+        spotAnimModelLoader: this.spotAnimModelLoader,
+      });
+      this.partners.updateGraphics({
+        currentTick,
+        interpolatedTick: this.effectTick,
         resolveGroundGraphicClearance: this.resolveGroundGraphicClearance,
         spotAnimModelLoader: this.spotAnimModelLoader,
       });
@@ -2790,6 +2727,7 @@ export class SceneCompositor {
         projNpcFacingAngle,
         this.createActorVisualPositionResolver(visualPosition),
         this.replayProjectileWork,
+        (actorId) => this.resolveAttachedActor(actorId, simulationState, visualPosition, stepFacingAngle)?.yaw2048,
       );
       frameProfiler.endPhase('projectiles');
     }
@@ -2823,6 +2761,16 @@ export class SceneCompositor {
       this.npcInterpFraction,
       currentTick === SIMULATION_START_TICK ? this.encounterRenderConfig?.openingNpcDialogue : undefined,
     );
+    // Before the user's: a layer paints in this order, so on a shared tile the user's own stay on top.
+    for (const { state: partner, visual } of this.partners.drawn())
+      this.uiOverlayRenderer.buildPartnerOverheads(
+        queue,
+        projection,
+        partner,
+        visual.position,
+        interpolatedTick ?? currentTick,
+        options.overheadTextPlugins,
+      );
     if (!hideLocalPlayer2D) {
       this.uiOverlayRenderer.buildPrayerOverheads(queue, projection, simulationState, visualPosition);
       this.uiOverlayRenderer.buildHitsplats(
@@ -3441,6 +3389,35 @@ export class SceneCompositor {
       };
       queue.commands.push(sphereCommand);
     }
+  }
+
+  /** The simulated partners, after the user's own body: in 3D their bodies and names, in 2D their dots and names. */
+  private buildPartners(
+    queue: RenderQueue,
+    projection: Projection2D,
+    ctx: RenderContext,
+    sorterCamera: SorterCamera | null,
+    paused: boolean,
+  ): void {
+    if (ctx.options.renderMode === '2d') {
+      this.partners.buildMarkers2D(
+        queue,
+        projection,
+        (tile) => this.getTileSize(projection, tile),
+        COLORS.text,
+        COLORS.playerBorder,
+        Z_LAYERS.PLAYER - 0.6,
+      );
+      return;
+    }
+    this.partners.buildBodies(queue, {
+      deltaMs: paused ? 0 : ctx.frameDeltaMs,
+      speedMultiplier: this.speedMultiplier,
+      animationSmoothing: ctx.options.animationSmoothing === true,
+      sorterCamera,
+      zIndex: Z_LAYERS.PLAYER + 10,
+    });
+    this.partners.buildLabels3D(queue, projection, COLORS.text);
   }
 
   /**

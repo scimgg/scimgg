@@ -355,6 +355,7 @@ function sameKeyNumber(left: number, right: number): boolean {
 function setDrawOverActor(cmd: Mesh3DCommand, style: SpotAnimStyle | undefined): void {
   if (style?.drawOverActor) cmd.drawOverActor = true;
   else if (cmd.drawOverActor !== undefined) cmd.drawOverActor = undefined;
+  if (cmd.playerBody !== style?.playerBody) cmd.playerBody = style?.playerBody;
 }
 
 export class SpotAnimRenderer {

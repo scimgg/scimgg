@@ -4,6 +4,7 @@ import { getWeaponCategory } from '../../../types/attackStyles';
 import type { NpcActor } from '../../actors/NpcActor';
 import type { PlayerActor } from '../../actors/PlayerActor';
 import type { RicochetFlight, WeaponMotion } from '../../events/types';
+import { isPartner } from '../../players/playerIds';
 import type { ResolvedAttackResources } from '../attackResources';
 import type { AttackResolution, DamageAppliedInfo } from '../CombatSystem';
 import { chebyshevDistanceToRect } from '../distance';
@@ -125,6 +126,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
   let firstHitPostHitEffects: readonly SpecialAttackEffect[] | undefined;
   const playerAttackBridge = {
     events: input.deps.tickEvents,
+    random: input.deps.random,
     infiniteHealth: input.deps.infiniteHealth,
     enablePendingHits: firstHit.impactDelayTicks > 0,
     outgoingDamageMultiplier: input.outgoingDamageMultiplier,
@@ -264,6 +266,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
         },
         {
           events: input.deps.tickEvents,
+          random: input.deps.random,
           infiniteHealth: input.deps.infiniteHealth,
           enablePendingHits: hit.impactDelayTicks > 0,
           outgoingDamageMultiplier: input.outgoingDamageMultiplier,
@@ -508,6 +511,8 @@ interface XpTargetProjection {
 }
 
 function emitPlayerAttackXp(input: PlayerAttackLaunchInput, targets: readonly XpTargetProjection[]): void {
+  // Another player's experience is never shown.
+  if (isPartner(input.player)) return;
   const xpDamage = targets.reduce((castTotal, target) => {
     let projectedHpLost = 0;
     const targetDamage = target.hits.reduce((targetTotal, hit) => {

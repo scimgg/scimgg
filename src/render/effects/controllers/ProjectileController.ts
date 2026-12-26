@@ -45,6 +45,8 @@ interface ActiveImpactEffect {
   aim: ProjectileAim;
   /** A graphic on an actor turns with it; one pinned to a tile, like a `map_anim`, never rotates. */
   readonly onActor: boolean;
+  /** Turns with the actor it is on, wherever the user's own target faces: a simulated partner's hit. */
+  facesOwnActor?: true;
 }
 
 /**
@@ -142,6 +144,10 @@ export class ProjectileController {
         const exhaustive: never = effect;
         throw exhaustive;
       }
+    }
+    if (effect.sourceActorId !== undefined) {
+      const impact = this.activeImpacts.get(`player-projectile-impact-${effect.key}`);
+      if (impact) impact.facesOwnActor = true;
     }
     return true;
   }
@@ -268,6 +274,8 @@ export class ProjectileController {
     npcFacingAngle?: number,
     resolveActorPosition?: ActorVisualPositionResolver | null,
     replayWork = new ReplayProjectileWork(),
+    /** The drawn facing of an actor, for the impacts that turn with their own (`facesOwnActor`). */
+    resolveActorFacing?: (actorId: string) => number | undefined,
   ): void {
     if (currentTick < this.lastObservedTick) {
       for (const id of this.activeProjectiles.keys()) renderer.despawn(id);
@@ -324,7 +332,7 @@ export class ProjectileController {
         this.pendingLoadIds.add(proj.spotAnimId);
       }
     }
-    this.renderImpacts(renderer, interpolatedTick, npcFacingAngle, resolveActorPosition);
+    this.renderImpacts(renderer, interpolatedTick, npcFacingAngle, resolveActorPosition, resolveActorFacing);
   }
 
   private renderImpacts(
@@ -332,10 +340,14 @@ export class ProjectileController {
     interpolatedTick: number,
     npcFacingAngle?: number,
     resolveActorPosition?: ActorVisualPositionResolver | null,
+    resolveActorFacing?: (actorId: string) => number | undefined,
   ): void {
     for (const [instanceId, impact] of this.activeImpacts) {
       // At height 0 on the target's ground it stands on the floor: the demonbane hits' discs.
       const ground = !impact.useNpcCenterHeight && impact.heightOffset === 0;
+      const { actorId } = impact.aim;
+      const facingAngle =
+        (impact.facesOwnActor && actorId !== null ? resolveActorFacing?.(actorId) : undefined) ?? npcFacingAngle;
       const status = updateOneShotSpotAnim(
         renderer,
         {
@@ -359,7 +371,7 @@ export class ProjectileController {
                     (impact.useNpcCenterHeight ? target.height : 0) +
                     impact.heightOffset,
                 ],
-                yaw2048: impact.onActor ? npcFacingAngle : 0,
+                yaw2048: impact.onActor ? facingAngle : 0,
                 ...(ground ? { groundClearance: this.groundGraphicClearanceResolver?.(x, y) ?? 0 } : {}),
               };
             },

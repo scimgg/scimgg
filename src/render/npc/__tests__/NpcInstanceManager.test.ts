@@ -3429,3 +3429,25 @@ describe('NpcInstanceManager animation smoothing', () => {
     expect([x('standing'), x('late')]).toEqual([20, 10]);
   });
 });
+
+describe('NpcInstanceManager facing a simulated partner', () => {
+  it('turns to the partner where it is drawn, and holds still when the id resolves to nobody', () => {
+    const manager = new NpcInstanceManager();
+    const intent = { kind: 'track-actor', targetId: 'partner:1' } as const;
+    seed(manager, {
+      actorId: 'mob',
+      npcTypeId: 9000,
+      position: [10, 10],
+      size: 1,
+      facing: 0,
+      rotationSpeed: 32,
+      intent,
+    });
+    // The user stands due west, the partner due east.
+    const partner = (actorId: string): [number, number] | null => (actorId === 'partner:1' ? [15.5, 10] : null);
+    for (let cycle = 0; cycle < 64; cycle++) manager.updateNpcVisualFacing([5, 10], CLIENT_CYCLE_MS, partner);
+    expect(appliedAngle(manager, 'mob')).toBe(1536);
+    for (let cycle = 0; cycle < 64; cycle++) manager.updateNpcVisualFacing([5, 10], CLIENT_CYCLE_MS, () => null);
+    expect(appliedAngle(manager, 'mob')).toBe(1536);
+  });
+});

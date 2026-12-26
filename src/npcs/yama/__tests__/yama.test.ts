@@ -4,6 +4,7 @@ import { DEFAULT_YAMA_ATTACK_PATTERN } from '../timing';
 import {
   createYamaActor,
   getYamaState,
+  planYamaSwing,
   resetYamaAttackState,
   YAMA_NPC_ID,
   type YamaAttackMechanics,
@@ -39,7 +40,7 @@ describe('Yama NPC definition', () => {
     });
     const state = getYamaState(actor);
     if (!state) throw new TypeError('Expected Yama actor state');
-    state.queuedAttack = { style: 'melee', attackKind: 'melee_crush' };
+    state.queuedAttack = { style: 'melee', attackKind: 'melee_crush', struck: ['player'] };
     state.windup = { style: 'magic', attackKind: 'magic_fire', releaseTick: 15 };
     state.latestAttackKind = 'melee_crush';
     state.latestAttackTick = 12;
@@ -55,6 +56,42 @@ describe('Yama NPC definition', () => {
       latestAttackTick: null,
       alternatingAttackCount: 0,
     });
+  });
+});
+
+describe('whom his axe strikes', () => {
+  const YAMA = [29, 28] as const;
+  const swing = (user: [number, number], partner: [number, number], facedId = 'player') =>
+    planYamaSwing(
+      [
+        { id: 'player', tile: user },
+        { id: 'partner:1', tile: partner },
+      ],
+      facedId,
+      YAMA,
+    );
+  const FAR: [number, number] = [31, 36];
+
+  it.each([
+    ['no one, with no one beside him', FAR, FAR, 'player', []],
+    ['the user, when only they are beside him', [31, 33], FAR, 'player', ['player']],
+    ['the user, whoever he was facing', [31, 33], FAR, 'partner:1', ['player']],
+    ['the partner, when only they are', FAR, [31, 33], 'player', ['partner:1']],
+    ['one at his corner', [28, 27], FAR, 'player', ['player']],
+    ['one under him', [31, 30], FAR, 'player', ['player']],
+    ['both, first the one he faces', [31, 33], [32, 33], 'player', ['player', 'partner:1']],
+    ['both, first the one he faces', [31, 33], [32, 33], 'partner:1', ['partner:1', 'player']],
+    ['both on one tile', [31, 33], [31, 33], 'player', ['player', 'partner:1']],
+    ['both three tiles apart', [31, 33], [34, 33], 'player', ['player', 'partner:1']],
+    ['only the one he faces, four tiles apart', [30, 33], [34, 33], 'player', ['player']],
+    ['only the one he faces, four tiles apart', [30, 33], [34, 33], 'partner:1', ['partner:1']],
+  ] as const)('is %s', (_who, user, partner, faced, struck) => {
+    expect(swing([...user], [...partner], faced)).toEqual(struck);
+  });
+
+  it('asks for no particular number of players', () => {
+    expect(planYamaSwing([], 'player', YAMA)).toEqual([]);
+    expect(planYamaSwing([{ id: 'player', tile: [31, 33] }], 'player', YAMA)).toEqual(['player']);
   });
 });
 

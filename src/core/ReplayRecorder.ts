@@ -8,11 +8,13 @@ import { type Coordinate, type DamageHistoryEntry, OSRS_TICK_MS, type Simulation
 import { BackgroundClock } from '../util/BackgroundClock';
 import { log } from '../util/Logger';
 import { type GameFrameRect, toReplayCursorPoint } from '../util/viewportBounds';
+import type { ActorId } from './actors/types';
 import { PLAYER_ACTOR_ID } from './combat/CombatSystem';
 import type { FirstPartyPlayerAttackProjectionSummary } from './combat/player/firstPartyPlayerAttack';
 import { type GameEvent, isCoreEvent } from './events/types';
 import { decodeLegacyReplayFrames } from './legacyReplayEvents';
 import { decodeLegacyPrayerState } from './legacyReplayState';
+import { isPartnerActorId } from './players/playerIds';
 import { ReplayCaptureBudget } from './ReplayCaptureBudget';
 import { replayCursorTailUpdate } from './replayCursorSampling';
 import {
@@ -1257,15 +1259,20 @@ export class ReplayRecorder {
 }
 
 /**
- * Whether a tick's events start the fight: the player launched an attack, or a hit damaged them. An
- * attack only asked for, a 0 hit, and anything between other actors (a thrall included) do not.
+ * Whether a tick's events start the fight: the player or a simulated partner launched an attack, or a hit
+ * damaged one of them. An attack only asked for, a 0 hit, and anything between other actors (a thrall
+ * included) do not.
  */
 function startsFight(events: readonly GameEvent[]): boolean {
   return events.some(
     (event) =>
-      (isCoreEvent(event, 'attack_started') && event.sourceId === PLAYER_ACTOR_ID) ||
-      (isCoreEvent(event, 'hit_applied') && event.targetId === PLAYER_ACTOR_ID && event.damage > 0),
+      (isCoreEvent(event, 'attack_started') && isPlayerCharacter(event.sourceId)) ||
+      (isCoreEvent(event, 'hit_applied') && isPlayerCharacter(event.targetId) && event.damage > 0),
   );
+}
+
+function isPlayerCharacter(id: ActorId): boolean {
+  return id === PLAYER_ACTOR_ID || isPartnerActorId(id);
 }
 
 /** Loaded overlays with their plugin settings parsed, or without them when they do not parse. */

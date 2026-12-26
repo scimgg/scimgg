@@ -9,7 +9,7 @@ import {
   type MinimapRaster,
   minimapCanvasPoint,
   minimapCssScale,
-  minimapNpcDotPosition,
+  minimapDotPosition,
   minimapSquarePixelOrigin,
   minimapTerrainTransform,
   resolveMinimapRaster,
@@ -318,7 +318,7 @@ describe('minimap raster across map squares', () => {
         expect(player.x).toBeCloseTo(clip / 2, 9);
         expect(player.y).toBeCloseTo(clip / 2, 9);
         for (const npc of npcs) {
-          const dot = minimapNpcDotPosition(npc, playerX, playerY, yaw, zoom, clip);
+          const dot = minimapDotPosition(npc, playerX, playerY, yaw, zoom, clip);
           if (!dot) throw new Error('NPC dot outside the aperture');
           // The NPC's center, as a tile-center point: its south-west tile plus half its size, less half a tile.
           const center = minimapCanvasPoint(
@@ -339,7 +339,7 @@ describe('minimap raster across map squares', () => {
   });
 
   it('hides a dot outside the circular aperture', () => {
-    expect(minimapNpcDotPosition({ position: [28, 120], size: 1 }, 28, 63, 0, 4, 154)).toBeNull();
+    expect(minimapDotPosition({ position: [28, 120], size: 1 }, 28, 63, 0, 4, 154)).toBeNull();
   });
 });
 

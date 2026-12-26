@@ -1,9 +1,9 @@
 import type { EncounterControls } from '../../core/encounters/types';
 import { getMonsterHp } from '../../data/monsterData';
 import { OLM_HEAD_NPC_ID } from '../../npcs/olm/constants';
-import type { MechanicsConfig } from '../../types/simulation';
+import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import { GREAT_OLM_DEBUG_ACTIONS } from './commands';
-import { OLM_ELEMENTS, type OlmElement } from './constants';
+import { OLM_ARENA_PLAYER_START, OLM_ELEMENTS, OLM_PLAYER_START, type OlmElement } from './constants';
 
 export const OLM_START_PHASE_KEY = 'olmStartPhase';
 export const OLM_SIDE_KEY = 'olmSide';
@@ -17,6 +17,11 @@ export function greatOlmOpensAtBarrier(mechanics: Readonly<Partial<MechanicsConf
   const startPhase = mechanics[OLM_START_PHASE_KEY];
   const isP1 = startPhase !== '2' && startPhase !== '3' && startPhase !== 'head';
   return isP1 && mechanics.olmMageHandDead !== true;
+}
+
+/** Where the user stands when a run with `mechanics` opens. */
+export function olmPlayerStart(mechanics: Readonly<Partial<MechanicsConfig>> = {}): Coordinate {
+  return greatOlmOpensAtBarrier(mechanics) ? [...OLM_PLAYER_START] : [...OLM_ARENA_PLAYER_START];
 }
 
 const OLM_ELEMENT_LABELS: Readonly<Record<OlmElement, string>> = { acid: 'Acid', flame: 'Flame', crystal: 'Crystal' };

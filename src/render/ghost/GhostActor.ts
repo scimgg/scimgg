@@ -1,38 +1,21 @@
-import type {
-  PlayerAppearance,
-  PlayerEquipment,
-  PlayerModelData,
-  PlayerModelLoader,
-} from '../../rs/model/PlayerModelLoader';
-import { log } from '../../util/Logger';
-import { type AnimationSystem, CLIENT_CYCLES_PER_TICK } from '../core/animation';
+import type { PlayerAppearance, PlayerEquipment } from '../../rs/model/PlayerModelLoader';
+import { CLIENT_CYCLES_PER_TICK } from '../core/animation';
 import type { NpcMesh3DCommand } from '../core/commands';
-import type { SorterProjection } from '../core/FacePrioritySorter';
-import { sharedModelTextureIndex } from '../core/modelTextures';
-import { type PlayerPrimaryClip, type PlayerPrimaryCue, playerPrimarySpec } from '../core/replayPrimaryCues';
+import type { PlayerPrimaryClip, PlayerPrimaryCue } from '../core/replayPrimaryCues';
 import { ReplayPrimaryIndex } from '../core/replayPrimaryIndex';
 import {
-  type PlayerAnimatedMeshData,
-  type PlayerAnimatedMeshPair,
-  PlayerAnimationController,
-} from '../player/PlayerAnimationController';
-import {
-  frameBasedSequence,
-  PlayerModelAdapter,
-  playerAnimationSet,
-  restPose,
-  writePlayerModelMatrix,
-} from '../player/playerBody';
+  OwnedPlayerBody,
+  type PlayerBodyAssets,
+  type PlayerBodyMesh,
+  type SorterCamera,
+} from '../player/OwnedPlayerBody';
+import type { PlayerAnimatedMeshData, PlayerAnimatedMeshPair } from '../player/PlayerAnimationController';
+import { resolvePlayerPrimary } from '../player/playerBody';
 import type { GhostActorInput, GhostFrame } from './ghostActorInput';
 import { type GhostPose, ghostPrimaryCues } from './ghostSampling';
 
-/** The camera half of a face-sort projection; each body adds its own orientation and position. */
-export type SorterCamera = Omit<SorterProjection, 'orientation' | 'modelX' | 'modelY' | 'modelZ'>;
-
 /** What the ghost shares with the live player: immutable source assets only. */
-export interface GhostAssets {
-  readonly loader: PlayerModelLoader | null;
-  readonly animationSystem: AnimationSystem | null;
+export interface GhostAssets extends PlayerBodyAssets {
   /** The live player's appearance, used unless the source names its own. */
   readonly appearance: PlayerAppearance;
 }
@@ -59,7 +42,7 @@ export interface GhostBodyUpdate {
  * sorter's painter order (opaque list, then translucent list, each back to front, as the live
  * player draws them), which only orders faces at exactly the same depth.
  */
-export class GhostMesh {
+export class GhostMesh implements PlayerBodyMesh {
   readonly positions: Float32Array;
   readonly normals: Float32Array;
   readonly hslColors: Float32Array;
@@ -118,40 +101,19 @@ export class GhostMesh {
   }
 }
 
-interface GhostBody {
-  readonly gearKey: string;
-  readonly modelData: PlayerModelData;
-  readonly controller: PlayerAnimationController;
-  readonly animationSystem: AnimationSystem;
-  readonly bottomY: number;
-  readonly meshId: string;
-  readonly mesh: GhostMesh;
-}
-
-function gearKey(appearance: PlayerAppearance, equipment: PlayerEquipment): string {
-  return JSON.stringify([appearance, equipment]);
-}
-
 /**
- * The scene's one secondary player body. It owns its model, rest pose, animation controller,
- * matrix and draw identity; it shares only the loaders and the animation system's immutable
- * sequences and frames with the live player. Replacing or clearing the source drops the body and
- * cancels its pending load; the body's GPU buffers are keyed by its own mesh id, which is never
- * drawn again and so is evicted by the renderer.
+ * The scene's one presentation-only player: a translucent body of its own (`OwnedPlayerBody`) posed from
+ * recorded frames. Replacing or clearing the source drops the body and cancels its pending load.
  */
 export class GhostActor {
   private identity: string | null = null;
   private frames: readonly GhostFrame[] | null = null;
   private appearance: PlayerAppearance | undefined;
   private primaries: ReplayPrimaryIndex<PlayerPrimaryCue, PlayerPrimaryClip> | null = null;
-  private body: GhostBody | null = null;
-  private loading: string | null = null;
-  private failedGearKey: string | null = null;
-  /** Bumped by every load request and every drop; a load applies only under its own token. */
-  private loadToken = 0;
-  private bodyCount = 0;
-  private lastTime: number | undefined;
-  private readonly modelMatrix = new Float32Array(16);
+  private readonly body = new OwnedPlayerBody({
+    meshIdPrefix: 'ghost-player',
+    createMesh: (faceCount) => new GhostMesh(faceCount),
+  });
 
   /** Adopts `input` as the source. A new identity, or none, drops everything the old one built. */
   setSource(input: GhostActorInput | undefined): void {
@@ -171,152 +133,49 @@ export class GhostActor {
   }
 
   isBodyReady(): boolean {
-    return this.body !== null;
+    return this.body.isReady();
   }
 
   isLoading(): boolean {
-    return this.loading !== null;
+    return this.body.isLoading();
   }
 
-  /**
-   * Starts loading a body wearing `equipment` unless one is loaded, loading or has failed. The load
-   * runs after the current frame and applies only if nothing has replaced it by then; the current
-   * body keeps drawing until it does.
-   */
+  /** Loads a body wearing `equipment` after the current frame; see {@link OwnedPlayerBody.requestGear}. */
   requestGear(assets: GhostAssets, equipment: PlayerEquipment): void {
-    if (this.identity === null || !assets.loader || !assets.animationSystem) return;
-    const appearance = this.appearance ?? assets.appearance;
-    const key = gearKey(appearance, equipment);
-    if (this.body?.gearKey === key || this.loading === key || this.failedGearKey === key) return;
-    const token = ++this.loadToken;
-    this.loading = key;
-    const { loader, animationSystem } = assets;
-    void Promise.resolve().then(() => {
-      if (token !== this.loadToken) return;
-      this.loading = null;
-      this.load(key, loader, animationSystem, appearance, equipment);
-    });
-  }
-
-  private load(
-    key: string,
-    loader: PlayerModelLoader,
-    animationSystem: AnimationSystem,
-    appearance: PlayerAppearance,
-    equipment: PlayerEquipment,
-  ): void {
-    let modelData: PlayerModelData | undefined;
-    try {
-      modelData = loader.loadPlayerModel(appearance, equipment);
-    } catch (error) {
-      log.warn('SceneBuilder', 'Failed to load the ghost body', error);
-    }
-    if (!modelData) {
-      this.failedGearKey = key;
-      return;
-    }
-    const model = modelData.mergedModel;
-    model.calculateBounds();
-    const rest = restPose(model);
-    const mesh = new GhostMesh(model.faceCount);
-    let controller: PlayerAnimationController | null = null;
-    const adapter = new PlayerModelAdapter(
-      model,
-      rest.x,
-      rest.y,
-      rest.z,
-      rest.faceAlphas,
-      animationSystem,
-      () => controller?.buildPlayerAnimatedMesh() ?? null,
-      (pair) => mesh.write(pair),
-    );
-    controller = new PlayerAnimationController({
-      playerModelData: modelData,
-      animationSet: playerAnimationSet(animationSystem, equipment),
-      modelAdapter: adapter,
-      resolveTextureLayer: sharedModelTextureIndex.resolve,
-    });
-    controller.applyInitialAnimationFrame();
-    this.failedGearKey = null;
-    this.lastTime = undefined;
-    this.body = {
-      gearKey: key,
-      modelData,
-      controller,
-      animationSystem,
-      bottomY: model.minHeight,
-      meshId: `ghost-player-${++this.bodyCount}`,
-      mesh,
-    };
+    if (this.identity === null) return;
+    this.body.requestGear(assets, this.appearance ?? assets.appearance, equipment);
   }
 
   /** Poses the body at `update.pose` and returns its draw, or null while no body is loaded. */
   update(update: GhostBodyUpdate): NpcMesh3DCommand | null {
-    const body = this.body;
     const primaries = this.primaries;
-    if (!body || !primaries) return null;
-    const { pose, sorterCamera } = update;
-    const { controller, animationSystem } = body;
+    if (!primaries) return null;
+    const { pose } = update;
     // The primary clip's clock: frame `tick`'s cues have played `tickProgress` of a tick, and the
     // next frame's cues stay out (`throughFrameIndex`) until the scene displays its tick.
     const time = pose.tick + pose.tickProgress;
-    if (this.lastTime !== undefined && time < this.lastTime) controller.reset();
-    this.lastTime = time;
-
-    const primary = primaries.sample(
-      { cycle: time * CLIENT_CYCLES_PER_TICK, throughFrameIndex: pose.frameIndex },
-      animationSystem,
-      (cue) => {
-        for (const id of cue.sequenceIds) {
-          const sequence = frameBasedSequence(animationSystem, id);
-          if (sequence) return playerPrimarySpec(sequence, cue.kind);
-        }
-        return null;
-      },
-    ).primary;
-    controller.restorePrimaryAt(primary);
-
-    const { visual } = pose;
-    const worldX = visual.position[0] + 0.5;
-    const worldY = visual.position[1] + 0.5;
-    const ground = update.groundZ(worldX, worldY);
-    const lift = () => (body.bottomY + controller.getAnimationHeightOffset()) / 128;
-    controller.setSorterProjection(
-      sorterCamera
-        ? {
-            ...sorterCamera,
-            orientation: visual.facingAngle,
-            modelX: worldX * 128,
-            modelY: -(ground + lift()) * 128,
-            modelZ: worldY * 128,
-          }
-        : null,
-    );
-    controller.updatePlayerAnimation({
+    const posed = this.body.pose({
+      time,
+      visual: pose.visual,
+      primary: (system) =>
+        primaries.sample({ cycle: time * CLIENT_CYCLES_PER_TICK, throughFrameIndex: pose.frameIndex }, system, (cue) =>
+          resolvePlayerPrimary(system, cue),
+        ).primary,
       deltaMs: update.deltaMs,
-      isMoving: visual.isVisuallyMoving,
-      simIsMoving: visual.simIsMoving,
-      isRunning: visual.isRunning,
-      locomotionState: visual.locomotionState,
-      visualAngle: visual.facingAngle,
-      targetAngle: visual.targetAngle,
       speedMultiplier: update.speedMultiplier,
-      isTurning: visual.isTurning,
       animationSmoothing: update.animationSmoothing,
+      groundZ: update.groundZ,
+      sorterCamera: update.sorterCamera,
     });
-    const worldZ = ground + lift();
-    controller.refreshSorterModelY(-worldZ * 128);
-    writePlayerModelMatrix(this.modelMatrix, 1 / 128, worldX, worldY, worldZ, visual.facingAngle);
-
-    const { mesh } = body;
-    if (mesh.vertexCount === 0) return null;
+    if (!posed || posed.mesh.vertexCount === 0) return null;
+    const { mesh } = posed;
     mesh.applyOpacity(update.opacity);
     const vertices = mesh.vertexCount;
     return {
       kind: 'mesh3d',
-      meshId: body.meshId,
+      meshId: posed.meshId,
       materialId: 'osrs-npc',
-      modelMatrix: this.modelMatrix,
+      modelMatrix: posed.modelMatrix,
       positions: mesh.positions.subarray(0, vertices * 3),
       normals: mesh.normals.subarray(0, vertices * 3),
       perVertexHslColors: mesh.hslColors.subarray(0, vertices),
@@ -338,8 +197,7 @@ export class GhostActor {
 
   /** Drops pose and cue progress after a jump in the source or the scene; keeps the body. */
   reset(): void {
-    this.body?.controller.reset();
-    this.lastTime = undefined;
+    this.body.reset();
   }
 
   dispose(): void {
@@ -347,14 +205,10 @@ export class GhostActor {
   }
 
   private drop(): void {
-    this.loadToken++;
     this.identity = null;
     this.frames = null;
     this.appearance = undefined;
     this.primaries = null;
-    this.body = null;
-    this.loading = null;
-    this.failedGearKey = null;
-    this.lastTime = undefined;
+    this.body.drop();
   }
 }

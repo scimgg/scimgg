@@ -18,7 +18,7 @@ const SELF_PROJECTILE_CATEGORIES: ReadonlySet<string> = new Set(['thrown', 'chin
 /**
  * Does a swing of this weapon look like the weapon?
  *
- * Mirrors the precedence in SceneCompositor's `flushPendingPlayerAttack`: the packet or
+ * Mirrors the precedence in the renderer's `playerAttackSequenceIds`: the packet or
  * generated combat visuals win, then the generated / override / category animation chain.
  * That chain always ends in {@link DEFAULT_ANIMATION_SET}, so landing on its attack means
  * every earlier link missed and the player would throw a bare-fist punch.

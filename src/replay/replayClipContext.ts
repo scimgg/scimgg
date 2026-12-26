@@ -81,6 +81,7 @@ export function createReplayEffectContext(
           ...(npc.deathCause === undefined ? {} : { deathCause: npc.deathCause }),
           outline: npc.outline,
         })),
+        ...(state.partners === undefined ? {} : { partners: state.partners }),
       },
       events: frame.events.filter((event) => EFFECT_EVENTS.has(event.type)),
       npcPrimaries: describeYamaPrimaries(state),
@@ -112,6 +113,13 @@ function stationaryStateKey(state: ContextFrame['state']): string | undefined {
     state.playerForcedMove === undefined &&
     state.playerPosition[0] === state.playerPreviousPosition[0] &&
     state.playerPosition[1] === state.playerPreviousPosition[1] &&
+    (state.partners ?? []).every(
+      (partner) =>
+        partner.movementPath.length === 0 &&
+        partner.forcedMove === undefined &&
+        partner.position[0] === partner.previousPosition[0] &&
+        partner.position[1] === partner.previousPosition[1],
+    ) &&
     state.npcs.every(
       (npc) =>
         npc.position[0] === npc.previousPosition[0] &&

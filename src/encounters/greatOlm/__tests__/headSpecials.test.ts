@@ -526,8 +526,8 @@ function encounterHeadAttack(
   const world = Reflect.get(engine, 'worldState') as WorldState;
   internals.performHeadAttack(
     world.getNpc(OLM_HEAD_ACTOR_ID),
-    world.getPlayer(),
-    { playerPos },
+    [{ id: 'player', actor: world.getPlayer(), position: playerPos }],
+    {},
     { olmSpecials: specials },
     {},
   );

@@ -10,12 +10,14 @@ import type { EncounterVariant, MechanicsToggleInfo } from '../core/encounters/t
 import { resolveEncounterPresetsKey } from '../core/encounters/variantTypes';
 import { exportInventorySetup } from '../data/inventorySetupIO';
 import { EQUIPMENT_PRESETS } from '../data/playerPresets';
+import { partnersForKind } from '../encounters/modules';
 import {
   encounterModifierPresentation,
   encounterSetupControlsForKind,
   ownedModifierSelection,
 } from '../encounters/practiceChrome';
 import { encounterPresentationModuleForKind } from '../encounters/presentationModules';
+import type { PartnerChoice } from '../hooks/partnerChoices';
 import { setupDefaultPreset } from '../hooks/useEncounterEquipment';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -25,7 +27,7 @@ import type { LocTypeLoader } from '../rs/config/loctype/LocTypeLoader';
 import type { ObjTypeLoader } from '../rs/config/objtype/ObjTypeLoader';
 import type { ModelLoader } from '../rs/model/ModelLoader';
 import type { NpcModelLoader } from '../rs/model/NpcModelLoader';
-import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
+import type { PlayerEquipment, PlayerModelLoader } from '../rs/model/PlayerModelLoader';
 import { THEME } from '../theme';
 import type { CombatSupplies, EncounterLoadout } from '../types/encounterLoadout';
 import { createEmptyCombatSupplies } from '../types/encounterLoadout';
@@ -38,6 +40,7 @@ import { ReportIssues } from './CommunityLinks';
 import { EncounterCredits } from './EncounterCredits';
 import { EncounterLoadoutSection } from './EncounterLoadoutSection';
 import { selectPlayerToggles, selectSetupToggles } from './EncounterPanel.helpers';
+import { EncounterPartnerSetup } from './EncounterPartnerSetup';
 import { EncounterSetupNotes } from './EncounterSetupNotes';
 import { EncounterSetupSelection } from './EncounterSetupSelection';
 import {
@@ -63,6 +66,7 @@ import './EncounterConfigurer.css';
 interface EncounterPanelProps {
   mobile?: boolean;
   npcModelLoader?: NpcModelLoader | null;
+  playerModelLoader?: PlayerModelLoader | null;
   locTypeLoader?: LocTypeLoader | null;
   modelLoader?: ModelLoader | null;
   animationSystem?: AnimationSystem | null;
@@ -125,6 +129,11 @@ interface EncounterPanelProps {
    */
   startingHitpoints?: number;
   onStartingHitpointsChange?: (hitpoints: number) => void;
+  /** The simulated partners the next run starts with. The group is drawn only for a kind that has any to offer. */
+  partners?: readonly PartnerChoice[];
+  /** Who fights in the current run, where a restart would change them or how they behave. Empty for a solo run. */
+  replacedPartnerLabels?: readonly string[];
+  onPartnersChange?: (partners: readonly PartnerChoice[]) => void;
   /** Persist edited base combat stats. When omitted, the Combat Stats editor is hidden. */
   onStatsChange?: (stats: PlayerStats) => void;
   /** Tells the setup export which items are stacks. Null until the cache loads. */
@@ -140,6 +149,7 @@ interface EncounterPanelProps {
 export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   mobile = false,
   npcModelLoader = null,
+  playerModelLoader,
   locTypeLoader,
   modelLoader,
   animationSystem = null,
@@ -174,6 +184,9 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   setupNotes,
   startingHitpoints,
   onStartingHitpointsChange,
+  partners = [],
+  replacedPartnerLabels,
+  onPartnersChange,
   onStatsChange,
   objTypeLoader,
   setupContext,
@@ -214,6 +227,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   // The encounter's own setup control, drawn as a rail section of its own before Preparation. The
   // keys it owns leave every generic list here, so no choice is offered twice on the card.
   const setupControls = encounterSetupControlsForKind(encounterKind);
+  const offeredPartners = partnersForKind(encounterKind);
   // The set as this setup presents it: named for the setup where its default follows it (a Colosseum
   // start wave), and, where the setup owns none (a wave-1 start), why, in place of the saved set; the
   // notes and the summary read what the run will own.
@@ -475,6 +489,18 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               </section>
             )}
             {modifiersFollowSetup && setupSelection}
+            {offeredPartners && onPartnersChange && (
+              <EncounterPartnerSetup
+                key={`partners:${encounterKind}`}
+                support={offeredPartners.support}
+                playerModelLoader={playerModelLoader}
+                animationSystem={animationSystem}
+                partners={partners}
+                onPartnersChange={onPartnersChange}
+                // Unlike a mechanic, which a running fight picks up on Close, who is in it is settled.
+                replacedLabels={restartsRunningFight ? replacedPartnerLabels : undefined}
+              />
+            )}
             <section className="rail-section">
               <h3 className="section-label">Preparation</h3>
               <MechanicsSettings
@@ -527,7 +553,13 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               })}
               {assists.length > 0 && (
                 <fieldset className="encounter-assists">
-                  <legend className="section-label">Practice aids</legend>
+                  <legend className="section-label">
+                    Practice aids
+                    {offeredPartners &&
+                      (partners.length > 0 || (restartsRunningFight && !!replacedPartnerLabels?.length)) && (
+                        <span className="partner-aids-note">Only apply to you</span>
+                      )}
+                  </legend>
                   <MechanicsSettings
                     config={mechanicsConfig}
                     onConfigChange={onMechanicsConfigChange}

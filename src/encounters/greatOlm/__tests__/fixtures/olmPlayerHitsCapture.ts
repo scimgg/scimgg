@@ -39,3 +39,25 @@ export const OLM_GHOST_THRALL_AUTO_HEAL = {
     { projectileTick: 4585, healTick: 4586, amount: 1 },
   ],
 } as const;
+
+/**
+ * Thrall attacks on the Melee Hand on the two ticks where attacking and landing fall either side of an Auto-Heal
+ * window: on the cast tick, landing a tick later as damage, and 16 ticks after it, landing on the 17th as a heal.
+ * All three raids are one recorder's. The ghost's hits are off-style, the zombie's (NPC 10886, seq 13681) on-style.
+ */
+export const OLM_THRALL_AUTO_HEAL_EDGES = [
+  // Beside a player's swing on the same tick, which lands with it as a heal of 14.
+  { fight: 'ByLHHnoS', castTick: 4573, attackTick: 4573, thrall: 'ghost', splatTick: 4574, splat: 'damage', amount: 1 },
+  {
+    fight: 'gUS5-fHs',
+    castTick: 4853,
+    attackTick: 4853,
+    thrall: 'zombie',
+    splatTick: 4854,
+    splat: 'damage',
+    amount: 2,
+  },
+  // Beside a player's swing on the same tick, which lands with it as damage of 11.
+  { fight: 'ByLHHnoS', castTick: 4573, attackTick: 4589, thrall: 'ghost', splatTick: 4590, splat: 'heal', amount: 1 },
+  { fight: 'kyaBh0bd', castTick: 8564, attackTick: 8580, thrall: 'zombie', splatTick: 8581, splat: 'heal', amount: 1 },
+] as const;

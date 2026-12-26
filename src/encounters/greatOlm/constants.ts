@@ -120,6 +120,21 @@ export const OLM_CYCLE_STEP = {
   SPECIAL: 3,
 } as const;
 export type OlmCycleStep = (typeof OLM_CYCLE_STEP)[keyof typeof OLM_CYCLE_STEP];
+/** Ticks between head actions; after a P2/P3 rise the first action follows the 6t unattackable window by 4t (+10t total). */
+export const OLM_ACTION_INTERVAL_TICKS = 4;
+/**
+ * P1's first head action comes this many ticks after its parts appear, one tick after the unattackable
+ * window (5/5 RSProx openings, 7/9 outside.wiki recordings, d3mGPAE2M9C0wqIw0EclVA); a risen P1 start
+ * (a phase chip, Start 4:1) keeps it from tick 0.
+ */
+export const OLM_P1_FIRST_ACTION_TICKS = 7;
+/** A regained claw, and every part after a rise, cannot be attacked for this many ticks. */
+export const OLM_PART_UNATTACKABLE_TICKS = 6;
+/**
+ * The rise seqs start this many ticks after the parts appear (a phase rise or a P3 claw's regain), in
+ * the later delayed-action timing the simulator keeps (great-olm-policy.md).
+ */
+export const OLM_RISE_SEQ_DELAY_TICKS = 2;
 
 export const OLM_CLAW_SPECIAL = {
   CRYSTAL_BURST: 0,
@@ -184,7 +199,7 @@ export const OLM_PLAYER_START: Coordinate = [32, 31];
 /** In-room start for direct P2/P3/Head starts and `Start 4:1 (Mage Dead)`. */
 export const OLM_ARENA_PLAYER_START: Coordinate = [32, 38];
 
-/** Walkable 1-tile wall alcoves used in Tumeken's shadow 12:0 East and 8:1 West cycles. */
+/** One-tile wall alcoves, each walkable only with Olm on the opposite wall; no recorded solo Shadow raid visits one. */
 export const OLM_WEST_ALCOVE: Coordinate = [27, 40];
 export const OLM_EAST_ALCOVE: Coordinate = [38, 48];
 
@@ -322,7 +337,11 @@ export function isInOlmFov(direction: OlmHeadDirection, side: OlmSide, playerPos
   if (x < OLM_WEST_ALCOVE[0] || x > OLM_EAST_ALCOVE[0] || y < OLM_ENTRANCE_Y || y > OLM_ARENA_RECT.maxY) {
     return false;
   }
-  const s = lateralOffset(side, y);
+  return isOlmRowInView(direction, lateralOffset(side, y));
+}
+
+/** {@link isInOlmFov} by row alone, whatever the tile: `s` is its {@link lateralOffset}. */
+export function isOlmRowInView(direction: OlmHeadDirection, s: number): boolean {
   switch (direction) {
     case 'LEFT':
       return s <= 0;

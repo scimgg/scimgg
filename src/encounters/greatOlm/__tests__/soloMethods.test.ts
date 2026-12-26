@@ -596,64 +596,55 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
     expect(result.engine.getState().damageHistory.filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
   });
 
-  it('validates 12:0 East Shadow cycle reaching the walkable West alcove [27, 40]', () => {
+  // Not one of the marker pack's cycles (a cast every 5 ticks; 8:1 with Olm East, 12:0 with Olm West): its tiles do
+  // not fix the route between them, so both are unverified. This runs two casts across one 16-tick cycle.
+  it('turns RIGHT -> LEFT on a Shadow cast made before an AUTO turn, and reaches the walkable West alcove [27, 40] (East)', () => {
     const engine = setupSoloEngine([31, 38], { olmSide: 'east', olmStartPhase: '1' }, SHADOW_GEAR, 202);
-    // Ticks 1..6 stand at [31, 38] (s = +6); tick 7 Band 3 turns MIDDLE -> RIGHT before Band 4 starts running north to [34, 50].
-    for (let i = 0; i < 6; i++) engine.advanceTick([31, 38]);
-    engine.advanceTick([34, 50]);
-    expect(olmState(engine).headDirection).toBe('RIGHT');
+    const mageHandHp = () => engine.getState().npcs.find((n) => n.id === OLM_RIGHT_CLAW_ACTOR_ID)?.hp ?? 0;
+    const run = (ticks: number, target: Coordinate, castOn?: number) => {
+      for (let t = 1; t <= ticks; t++) {
+        engine.setAttackTarget(t === castOn ? OLM_RIGHT_CLAW_ACTOR_ID : null);
+        engine.advanceTick([...target]);
+      }
+      return olmState(engine).headDirection;
+    };
+    const startHp = mageHandHp();
 
-    // Ticks 8..11 finish running north across y = 44 (arriving [34, 46] at end of tick 10) -> tick 11 turns RIGHT -> MIDDLE.
-    for (let i = 0; i < 4; i++) engine.advanceTick([34, 50]);
-    expect(olmState(engine).headDirection).toBe('MIDDLE');
+    // Tick 7 (AUTO_1) sees [31, 38] (s = +6); tick 11 (NULL) sees [34, 46] (s = -2) and no hit yet.
+    run(6, [31, 38]);
+    expect(run(1, [34, 50])).toBe('RIGHT');
+    expect(run(4, [34, 50])).toBe('MIDDLE');
+    // Cast on 14 at [34, 50] (s = -6); tick 15 (AUTO_2) turns LEFT, tick 19 (SPECIAL) sees [31, 42] (s = +2).
+    run(3, [34, 50], 3);
+    expect(run(1, [31, 38])).toBe('LEFT');
+    expect(run(4, [31, 38])).toBe('MIDDLE');
+    // Cast on 20; tick 23 (AUTO_1) sees [31, 38] (s = +6).
+    run(3, [31, 38], 1);
+    expect(run(1, [34, 50])).toBe('RIGHT');
+    // Tick 27 (NULL) sees [34, 46]: the turn on 23 kept the hit cast on 20 (`b23xFqmF@2608`).
+    expect(run(4, [34, 50])).toBe('LEFT');
 
-    // Run Shadow north/south cycles crossing y = 44 by the tick before each turn -> damages Mage Hand with 0 Olm hits.
-    const startHp = engine.getState().npcs.find((n) => n.id === OLM_RIGHT_CLAW_ACTOR_ID)?.hp ?? 0;
-    for (let loop = 0; loop < 2; loop++) {
-      // Ticks +1..+3: finish reaching [34, 50] (s = -6) and cast Shadow on +3; +4 Band 3 turns MIDDLE -> LEFT before running south!
-      for (let t = 1; t <= 4; t++) {
-        engine.setAttackTarget(t === 3 ? OLM_RIGHT_CLAW_ACTOR_ID : null);
-        engine.advanceTick(t <= 3 ? [34, 50] : [31, 38]);
-      }
-      // Ticks +5..+7 reach [31, 42] (s = +2, outside LEFT LOS); +8 Band 3 turns LEFT -> MIDDLE before continuing south.
-      for (let t = 5; t <= 8; t++) {
-        engine.setAttackTarget(null);
-        engine.advanceTick([31, 38]);
-      }
-      // Ticks +9..+11: cast on +9 at [31, 40], reach [31, 38] (s = +6) at end of +11; +12 Band 3 turns MIDDLE -> RIGHT before running north.
-      for (let t = 9; t <= 12; t++) {
-        engine.setAttackTarget(t === 9 ? OLM_RIGHT_CLAW_ACTOR_ID : null);
-        engine.advanceTick(t <= 11 ? [31, 38] : [34, 50]);
-      }
-      // Ticks +13..+15 reach [34, 46] (s = -2, outside RIGHT LOS); +16 Band 3 turns RIGHT -> MIDDLE before reaching [34, 48].
-      for (let t = 13; t <= 16; t++) {
-        engine.setAttackTarget(null);
-        engine.advanceTick([34, 50]);
-      }
-    }
-    const endHp = engine.getState().npcs.find((n) => n.id === OLM_RIGHT_CLAW_ACTOR_ID)?.hp ?? 0;
-    expect(endHp).toBeLessThan(startHp);
+    expect(mageHandHp()).toBeLessThan(startHp);
     expect(engine.getState().damageHistory.filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
 
-    // Also verify the East-wall West alcove [27, 40] is reachable during a Shadow cycle.
-    for (let i = 0; i < 6; i++) engine.advanceTick(OLM_WEST_ALCOVE);
+    run(6, OLM_WEST_ALCOVE);
     expect(engine.getState().playerPosition).toEqual(OLM_WEST_ALCOVE);
   });
 
-  it('validates 8:1 West Shadow cycle reaching the walkable East alcove [38, 48]', () => {
+  it('casts Shadow twice per 16-tick cycle, and reaches the walkable East alcove [38, 48] (West)', () => {
     const engine = setupSoloEngine([33, 50], { olmSide: 'west', olmStartPhase: '1' }, SHADOW_GEAR, 203);
     for (let i = 0; i < 6; i++) engine.advanceTick([33, 50]);
     // Tick 7 Band 3 sees [33, 50] -> turns MIDDLE -> RIGHT before running to East alcove [38, 48].
     engine.advanceTick(OLM_EAST_ALCOVE);
     expect(olmState(engine).headDirection).toBe('RIGHT');
 
-    // Step into the East alcove [38, 48] (s = +4, inside West RIGHT LOS -> tick 8 tanks the single 8:1 shifted auto before running south).
+    // Step into the East alcove [38, 48] (s = +4, inside West RIGHT LOS -> tick 11 takes the one shifted auto before running south).
     for (let i = 0; i < 3; i++) engine.advanceTick(OLM_EAST_ALCOVE);
     expect(engine.getState().playerPosition).toEqual(OLM_EAST_ALCOVE);
     engine.advanceTick([31, 38]);
     expect(olmState(engine).headDirection).toBe('RIGHT');
 
-    // Ticks 9..12 reach [31, 40] (West s = -4, outside West RIGHT LOS) by end of tick 11 -> tick 12 turns RIGHT -> MIDDLE.
+    // Ticks 11..14 reach [34, 41] (West s = -3, outside West RIGHT LOS) -> tick 15 turns RIGHT -> MIDDLE.
     for (let i = 0; i < 4; i++) engine.advanceTick([31, 38]);
     expect(olmState(engine).headDirection).toBe('MIDDLE');
 

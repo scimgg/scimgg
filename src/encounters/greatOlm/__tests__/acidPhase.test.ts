@@ -2,14 +2,15 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { NpcProjectileCue } from '../../../core/events/encounterVisual';
 import type { SimulationEngine } from '../../../core/SimulationEngine';
 import type { WorldState } from '../../../core/WorldState';
-import { OLM_LEFT_CLAW_ACTOR_ID, OLM_SPOTANIMS } from '../../../npcs/olm/constants';
+import { OLM_LEFT_CLAW_ACTOR_ID, OLM_SEQS, OLM_SPOTANIMS } from '../../../npcs/olm/constants';
 import type { Coordinate, MechanicsConfig } from '../../../types/simulation';
-import { OLM_ACID_SPLASH_EVENT, OLM_PHASE_ANIM_EVENT } from '../constants';
+import { OLM_ACID_SPLASH_EVENT, OLM_CLAW_SPECIAL, OLM_CLAW_SPECIAL_EVENT, OLM_PHASE_ANIM_EVENT } from '../constants';
 import { FACED_FLOOR_INDEX_RANGES } from './fixtures/olmSpecialsCapture';
 import {
   type ChatLine,
   chatLinesOf,
   createOlmTestEngine,
+  graphicsOf,
   isInFloorIndexStrata,
   LANCE_GEAR,
   olmState,
@@ -203,6 +204,60 @@ describe('Great Olm Acid phase', () => {
       return;
     }
     throw new Error('No Acid Drip cast');
+  });
+
+  // The first pool comes a tick after the trigger, and the hands act before the tick's pools are added.
+  it.each([
+    { drip: 17, pooled: 18, bursts: false },
+    { drip: 18, pooled: 19, bursts: true },
+  ])('casts a Crystal Burst on 19 at a tile pooled on $pooled: a crystal comes up is $bursts', ({
+    drip,
+    pooled,
+    bursts,
+  }) => {
+    const stand: Coordinate = [33, 44];
+    const engine = acidEngine(stand, 5, { olmAttacks: true, olmSide: 'east' });
+    let firstPool = -1;
+    let shatters = 0;
+    let shunted = 0;
+    while (engine.currentTick < 25) {
+      if (engine.currentTick === drip) {
+        engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-acid-drip' });
+      }
+      const tick = step(engine, stand);
+      const events = engine.getLastTickEvents();
+      if (firstPool < 0 && poolTiles(engine).includes('33,44')) firstPool = tick;
+      shatters += graphicsOf(events, OLM_SPOTANIMS.crystalBurstShatter).length;
+      shunted += chatLinesOf(events).filter((line) => line.text.includes('shunts you to the side')).length;
+      if (tick === 19) {
+        // The claw casts, sounds and moves its rotation on either way.
+        expect(olmState(engine).leftClaw).toMatchObject({
+          seqId: OLM_SEQS.leftClaw.crystalBurstSpec,
+          seqStartTick: 19,
+        });
+        expect(events).toContainEqual(
+          expect.objectContaining({ type: OLM_CLAW_SPECIAL_EVENT, special: OLM_CLAW_SPECIAL.CRYSTAL_BURST }),
+        );
+        expect(olmState(engine).specialIndex).toBe(1);
+        expect(olmState(engine).crystalBursts).toHaveLength(bursts ? 1 : 0);
+      }
+      if (tick === 23) expect(engine.getState().playerPosition.join() === stand.join()).toBe(!bursts);
+    }
+    expect(firstPool).toBe(pooled);
+    const hits = engine.getDamageHistory().filter((hit) => hit.source === 'OlmCrystalBurst');
+    expect(hits.map((hit) => hit.tick)).toEqual(bursts ? [23] : []);
+    expect(shunted).toBe(bursts ? 1 : 0);
+    expect(shatters).toBe(bursts ? 1 : 0);
+  });
+
+  it('still raises a practice-triggered Crystal Burst on an acid pool', () => {
+    const engine = acidEngine([32, 44]);
+    engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-acid-drip' });
+    step(engine, [32, 44]);
+    expect(poolTiles(engine)).toContain('32,44');
+    engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-crystal-burst' });
+    step(engine, [32, 44]);
+    expect(olmState(engine).crystalBursts).toHaveLength(1);
   });
 
   describe('Acid Spray, over one sample of sprays', () => {

@@ -8,7 +8,8 @@ contract pages. Captures are private gameplay captures cited by file name (see
 
 P3 alone is simulated. The optional countdown glyphs ("Show Glyphs at Start") depict the chosen
 opener; its 50/50 choice substitutes for P2 (§1). Not modeled: P1/P2 gameplay, thresholds and
-landing speed, the Judge, duo play, XP bonuses, and separate demonbane vulnerability.
+landing speed, the Judge, XP bonuses, and separate demonbane vulnerability. The base fight can be
+played beside one simulated partner (§6).
 
 ### Capture index
 
@@ -497,13 +498,43 @@ fitting if any HP in it fits (glyphic `47` only at 69–71 of `68-71`; glyphic `
 Divine Severance and Sensory Clouding are `'lethal'` and never roll the band; their captures contain
 zero `hit id=6` heal splats (bloodied blows: 14), and their six detonations heal nothing.
 
-**Base Yama keeps a flat `[10, 27]`.** Its full-health P3 flares deal 23, 26 and 27 where contracts
-deal 39–48 at the same HP, so the contract curve does not transfer. This is **not** the wiki's
-Wretched-Strength-on-flares bugfix: that hotfix is 23 May 2025 and the 3000 pool these captures read
-is 29 May 2025, so they post-date it; the cause is unknown and the split is base-vs-contract. Base
-stays flat only because its four samples sit at two HP values (23/26/27 at 71, and 10 at the
-`fill=1` detonation on tick 3049, HP 1–3), too few for a slope; the 10 also fits the contract band at
-1–3 HP. The wiki states scaling for every flare, so flat is a data gap, not a claim.
+**Base Yama follows the same rule on a lower band: `floor(31/128 × hp) + [6, 10]`**, 23–27 at 71 and 6–10 at
+the last hitpoint, solo and duo. Like the contracts' band it is fitted, not a known formula. The recordings
+of §6, solo fights among them, show 38 base flares that exploded in phase 3, with 62 readable rolls:
+
+| flare hitpoints left | rolls | lowest to highest | band |
+|---:|---:|---|---|
+| 71 (untouched) | 46 | 23–27 | 23–27 |
+| 68 | 1 | 23 | 22–26 |
+| 32 | 4 | 13–17 | 13–17 |
+| 30 | 4 | 14–17 | 13–17 |
+| 14–15 | 3 | 10–12 | 9–13 |
+| 2 | 4 | 6–10 | 6–10 |
+
+- **It replaces a flat `[10, 27]`**, the span of the four samples of the older captures (23, 26 and 27 at 71, and
+  10 at the 1–3 hitpoints of the detonation on tick 3049). An even roll over that would put an untouched flare
+  below 23 more than two times in three, and none of the 46 was.
+- **Five is the least width** that holds the 62 and the four older samples, and `[6, 10]` the only one that wide.
+  Every slope from `17/71` to just under `1/4` then fits; at `1/4` the 13 at 32 hitpoints falls outside. `31/128`
+  is the simplest dyadic value between them. The choice moves the band by one point at some hitpoints, none of
+  them recorded. An even roll is assumed; the untouched rolls (9, 9, 9, 6, 13 from 23 to 27) do not speak
+  against it.
+- **It is the hitpoints left at the explosion that count**, not those it spawned with. No recorded flare was hit on
+  the tick it exploded, so whether that tick's damage counts first is not known. Here it does not: the fuse runs
+  before the tick's hits land.
+- **Solo and duo do not differ where both were seen**: 23–27 at 71 in either. Six of those 46 rolls had one player
+  there, four of them in solo fights. Below 71 a player alone gave three: 23 at 68, 10 at 15, and a 20 at 44 known
+  only from its heal of 53, as the splat stopped at the hitpoints its player had left. All fit.
+- **It is a phase 3 band.** Flares of phases 1 and 2 spawn on 140 and hit a little harder than it gives: 41–45
+  untouched, where it gives 39–43. With them included no single slope holds all 96 rolls at this width. A
+  quarter of the flare's hitpoints taken in whole percents of 140 does, which may be nearer the real rule. The
+  simulator has no flares on 140 in the base fight, so nothing rests on it.
+- **Why contracts deal more** (39–48 at 71) is not known. It is not the wiki's Wretched-Strength-on-flares bugfix:
+  that hotfix is 23 May 2025 and the 3000 pool the older captures read is 29 May 2025, so they post-date it.
+
+The rolls are in [`yamaDuoCapture.ts`](../../src/encounters/yamaP3/__tests__/fixtures/yamaDuoCapture.ts), and
+[`captureConformance.test.ts`](../../src/encounters/yamaP3/__tests__/captureConformance.test.ts) ("of the base
+fight") holds the band to them.
 
 **The heal** ("flares ... will damage players and heal Yama if not destroyed", Yama § Fight
 overview) arrives as `hit id=6` on Yama on the detonation tick and is not its own roll:
@@ -551,9 +582,9 @@ time Yama attacks" (Yama/Strategies § Melee Yama P3 Methods).
 The simulator decides the attack on each beat tick, after that tick's movement: a player within one
 tile of Yama's 5×5 footprint gets a swing, which starts on the next tick, whatever the beat would
 otherwise have been (a Shadow Crash beat included); any other position gets the beat's cast or crash
-([`yama.ts`](../../src/npcs/yama/yama.ts) `postTick`, `isPlayerInMeleeRange`). Which tick the game
-samples adjacency on is not established here: the beat tick is how the simulator implements it, and
-this document records no capture evidence for it.
+([`yama.ts`](../../src/npcs/yama/yama.ts) `postTick`, `planYamaSwing`). That tick is measured in duos (§6):
+where the players stand on the tick before he swings or casts decides it, in 3,211 attacks of 3,211. The 28
+solo recordings agree, but only one of their 741 attacks was a swing.
 
 **Simulator practice option, not game behavior: a standard attack on Shadow Crash beats.** With
 `yamaAttackOnShadowCrashBeats` set and Shadow Crash off (`fireballs`), a beat Yama would spend on a
@@ -567,3 +598,95 @@ once per cast and a special leaves it alone (§1, ranged-style alternation). It 
 is not a Practice control, and is set only by the melee training lesson
 (`src/training/content/yama/melee-step-out.tech.ts`), by the maintainer's ruling for that practice
 scenario; no source is claimed for it.
+
+## 6. Two characters
+
+The base fight takes one simulated partner beside the user (`YamaEncounter.maxPartners`). Contracts stay solo and
+refuse one. A solo fight runs the same rules with one player in them, and nothing below changes it.
+
+The evidence is a set of private recordings of the base fight: 319 with a phase 3, 291 of them duos, which are
+**259 separate fights** because 32 were recorded by both players. A recording shows both players' tiles, splats
+and graphics (the 32 pairs agree on every tile and on whom he faces), but only its own player's Shadow Crash.
+Five players made them all, so a habit of theirs could pass for a rule. All open below 870 hitpoints, so none is
+a contract fight. A fight is cited by its recording id. Ticks count from his attack's start, T; the simulator
+decides on its beat, T-1.
+
+Selected cases of each rule, the awkward ones included, are committed in
+[`yamaDuoCapture.ts`](../../src/encounters/yamaP3/__tests__/fixtures/yamaDuoCapture.ts), and
+[`twoCharacters.test.ts`](../../src/encounters/yamaP3/__tests__/twoCharacters.test.ts) ("against recorded duos")
+runs the simulator through them. The counts below are of the whole set, which is not in the repository. Rows
+marked † rest on those counts alone, and so do the lists after the table where they do not name a case.
+
+### Observed
+
+| Rule | Evidence | Shipped |
+|---|---|---|
+| **An ordinary cast is one attack at every player**: same style, landing on each on T+3, each with their own splat | 2,189 of 2,189 casts showed on both. Both had a splat on T+3 in 2,093 of 2,095; in the other two, one player was about to leave the fight. The two splats differed in 1,509 | `yamaDefinition` in [`yama.ts`](../../src/npcs/yama/yama.ts): one `attack_started` naming everyone, then a hit each |
+| **Anyone beside him on T-1 draws the axe**, diagonal tiles included, in place of the cast or crash the beat would bring | 68 swings and 3,143 other attacks, no exception. Tiles on T or T-2 do not fit (661 and 618 false swings) | `planYamaSwing`, read as the beat ends |
+| **With one beside him he swings at them**, whoever he faced, and faces them from T. The other takes nothing | 67 swings, 34 of them turning him; in 34 the other stood within three tiles of the one struck | `planYamaSwing` |
+| **A swing brings one flare** on T, besides a pair due on the same beat | 61 swings brought one, and the 7 on a pair's beat brought three | One pending spawn a swing |
+| **He keeps facing the same player** until a swing or their death turns him | 3,210 of 3,211 attacks. Alternating, nearest, last to hit him and most damage do not fit | `combat.targetId`, `settleYamaFacing` |
+| **Each player has their own Shadow Crash**, on the same ticks, aimed at their tile, and hurting them alone | Sets seen from both sides: 350 of 350 on the same tick. In 106 whole bursts, players were hurt all 22 times their own set caught them, and none of the 211 times only the other's did | One schedule, one set of latches a player (`YamaPlayerCrashes`) |
+| **A player sees only their own Shadow Crash** † | All 3,054 recorded sets were on the recording player | The renderer draws the user's sets alone (`visibleCrashSets`), and only theirs sound. The partner's still fall, hurt the partner and are recorded |
+| **Their lines never match**: one opens vertical and the other horizontal, one has the NW-SE diagonal and the other the NE-SW one | 111 of 111 bursts seen from both sides, all by one pair of players. In 222 of the other 227 fights the unseen lines show in whom they hurt: on tiles only a crossing line covers, 80 of 81 sets hurt the other player; on tiles only the same line covers, 0 of 1,837 | `yamaBurstLinesOf` |
+| **A player keeps one diagonal for the whole fight** † | 259 of 259 fights. Alone it is always NW-SE (28 of 28) | The user's is "Practice As" |
+| **A swing cancels both players' crash** | All 9 swings on a crash beat seen from both sides. In 21 of 21 seen from one side at least, the recording player got none; 946 of 946 other crash beats brought one | As it is alone |
+| **The style changes once a cast**; swings and crash-only beats leave it | 2,048 of 2,048 pairs of casts, 47 of them across a swing | `alternatingAttackCount` |
+| **Flares come as many, as often and in the same order as alone** | All 262 pair beats brought their two; 361 of 361 steps follow the corner order. Never more than four were up, but no spawn was seen held back at four | Shared `YamaVoidFlareCoordinator` |
+| **An explosion rolls for each player and heals by one roll: `floor(4/3 x the NE-SW player's)`** | 18 of 18 explosions of one flare with unequal rolls, whichever was higher; 3 more had equal rolls, and the 3 ticks with two flares fit too. In 15 of the 18 that player's diagonal was seen, and in 3 it follows from the other's | `voidFlareExplosionHeal`, `healsBy` |
+| **With one player there it heals `floor(8/3 x)` their roll**, after a death too | All 8 with a splat to compare: 3 after the other died (2 fights), 1 after they left, 4 solo. One more killed the survivor, whose splat of 6 was all they had left; its heal is that of a 20 | `voidFlareExplosionHeal` |
+| **After a death** he faces the other player by the next tick and goes on, same beats and same styles, at them alone | 19 deaths, 8 turning him on the tick and 11 on the next; all 85 later casts | `settleYamaFacing` |
+
+### Inferred
+
+- **With both beside him, the other is struck too when within three tiles of the one he swings at.** This rests
+  on phases 1 and 2. There it is 47 of 47 within three tiles and 0 of 102 at four, leaving out 21 within three
+  tiles who had landed five ticks before or less and took nothing. From further away there were 7 splats in 920,
+  which look like other damage. Phase 3 has one such swing (`K5FlqjmT`, T=26), with both players on one tile: one
+  swing, one flare, both struck.
+  [Yama/Strategies](https://oldschool.runescape.wiki/w/Yama/Strategies?oldid=15438195) gives the three tiles,
+  but not that the other has to be beside him: 45 players within them and not beside him were never struck.
+- **Each player's hit is on their own prayer and gear.** Their splats differ, but a recording does not give the
+  other player's bonuses, so this was not measured.
+- **Only your own set can be perfect-dodged.** Standing on the dodge tile of the other's set alone never brought
+  a faster attack (0 of 13), but only two of those players attacked soon enough to show one. The same is
+  taken for the wave immunity.
+
+### Policy
+
+| Choice | What would settle it |
+|---|---|
+| **With both beside him he swings at the one he faces.** In phases 1 and 2 he always did (1,090 swings), but there he also walks after them. The one phase 3 case above went against it: he turned to the other | More phase 3 swings with both beside him |
+| **He faces the user as the fight opens.** In the recordings he first faces whoever lands first (134 of 134), and shows no clear rule when both land on one tick (125), as they do here | A rule for landings on one tick |
+| **The partner takes the side "Practice As" leaves.** What gives a player their side is not known | The two sides against who made the instance, or any other fixed order |
+| **A swing on a later-cycle beat with both a cast and a crash (§1) replaces both**, as alone | Such a swing: none of the 68 fell on one |
+| **Someone who dies between T-1 and T drops out of the swing.** It still strikes the other if it was at both, and is lost if it was at them alone. Its flare comes either way | A death on that tick |
+| **A cast in the air when one player dies** lands on the other alone | A death between T and T+3: all those seen were on T+3 or outside it |
+| **The dead player's set in the air** finishes falling and hurts no one, and no more are aimed at them. The second half was seen once: a player died on the tick their third set was due, and it did not come | More deaths during a burst, in the dead player's own recording |
+| **After Break Shackles** (§1, Bind and release) he walks after whomever he faces | The release in a duo: he never moved |
+| **The partner starts** on (32, 38), always. All 518 landings were on x 30-32, y 37-39. The user can start there too, since players share tiles (28 of 259 pairs landed on one) | |
+
+### Open questions
+
+- **His stats** are taken not to change with two players. No source is recorded for it here, and the recordings
+  were not used to check it.
+- **Waves** are taken to be one schedule checked on each player's own tile, and the wave immunity to be each
+  player's own. Not measured.
+- **A flare corner a player stands on** (§3) is still not seen: 0 of 609 spawns.
+- **Solo, landing square.** Duos land on the 3x3 square above, while the user's own start is drawn from
+  5x5 (`PLAYER_LANDING_MIN`, `PLAYER_LANDING_MAX`). Solo landings were not measured, and nothing is changed.
+- **Solo, hits just after landing.** The axe showed no splat on a player who had landed five ticks before or
+  less (25 of 25), and always did at six (86 of 86). So a swing on the first beat may do nothing. This was seen
+  in duos, for the axe only, and nothing is changed.
+
+### What is published
+
+- `attack_started` carries `alsoTargetIds` when one attack is at more than one character.
+- Each Shadow Crash set in the snapshot (`visuals.fireballStates`) carries `targetId` when it is aimed at
+  the partner. A partner's sets have numbers of their own (`phaseIndex`, `fireballIndex`), still three to
+  a burst with the first on a multiple of three. The user is never shown them.
+- `fireball_spawned`, `fireball_impact`, `yama_perfect_dodge` and the flare's `player_graphic_applied`
+  carry `actorId` when they are the partner's. The damage in `voidflare_exploded` is the user's.
+- Whom he faces is his `combatTargetId`.
+
+Unit tests of the swing rule are in [`yama.test.ts`](../../src/npcs/yama/__tests__/yama.test.ts).

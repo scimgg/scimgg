@@ -25,7 +25,7 @@ import type { ArenaBounds } from '../../../rs/collision/WalkabilityAnalyzer';
 import { createEncounterActorOps } from '../../../test/helpers/encounterActorOps';
 import { runEncounterNpcActions } from '../../../test/helpers/encounterNpcBand';
 import { enqueueEnginePendingHit } from '../../../test/helpers/pendingHits';
-import { createUnusedPlayerControlOps } from '../../../test/helpers/playerControlStubs';
+import { createSoloParty, createUnusedPlayerControlOps } from '../../../test/helpers/playerControlStubs';
 import { withYamaOpening } from '../../../test/helpers/yamaOpening';
 import { createEmptyStats } from '../../../types/equipmentStats';
 import { createDefaultStats } from '../../../types/playerState';
@@ -649,6 +649,7 @@ function makeEncounterContext(world: WorldState, tick: number, playerPos: Coordi
     grantNextAttackSpeedup: () => {},
     ...createEncounterActorOps(world),
     ...createUnusedPlayerControlOps(),
+    party: createSoloParty(world, playerPos),
   };
 }
 
@@ -1561,7 +1562,7 @@ describe('YamaEncounter victory lifecycle', () => {
         event.type === 'voidflare_exploded' && typeof event.damage === 'number' ? [event.damage] : [],
       );
     if (typeof rolled !== 'number') throw new TypeError('Expected the flare to detonate on tick 1');
-    expect(yama.vitals.hp).toBe(1 + voidFlareExplosionHeal(rolled) - 5);
+    expect(yama.vitals.hp).toBe(1 + voidFlareExplosionHeal(rolled, 1) - 5);
     expect(yama.alive).toBe(true);
     expect(engine.getEncounterOutcome().phase).toBe('active');
   });

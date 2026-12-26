@@ -1,6 +1,6 @@
-import { PLAYER_ACTOR_ID } from '../core/combat/CombatSystem';
 import { ENCOUNTER_VISUAL_EVENT, isEncounterVisualEvent } from '../core/events/encounterVisual';
 import { isCoreEvent } from '../core/events/types';
+import { PLAYER_ACTOR_ID } from '../core/players/playerIds';
 import {
   VERZIK_ACTOR_ID,
   VERZIK_BOUNCE_PLAYER_SEQ_ID,

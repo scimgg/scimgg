@@ -10,6 +10,7 @@ import type { AnimationSystem } from '../core/animation';
 import type { Projection2D, Viewport } from '../core/camera';
 import type { RenderQueue } from '../core/commands';
 import type { ImmutableMeshSource } from '../core/meshSource';
+import type { PlayerMovementBlock } from '../core/playerMotion';
 import { LobbySceneCompositor } from './lobby/LobbySceneCompositor';
 import { loadLobbyBossNpcTypes } from './lobby/lobbyAnimations';
 import { LOBBY_LEVEL, LOBBY_MAP_X, LOBBY_MAP_Y } from './lobby/lobbyShared';
@@ -139,7 +140,7 @@ export class LobbySceneBuilder implements CoreSceneBuilder {
     this.compositor.resetIntroState();
   }
 
-  getPrimaryAnimMovementBlock(): { blocksRunning: boolean; blocksWalking: boolean } {
+  getPrimaryAnimMovementBlock(): PlayerMovementBlock {
     return this.compositor.getPrimaryAnimMovementBlock();
   }
 

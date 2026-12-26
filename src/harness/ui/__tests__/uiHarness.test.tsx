@@ -373,6 +373,25 @@ describe('UiHarnessApp', () => {
   }, 20000);
 
   it.each([
+    'death',
+    'victory',
+  ] as const)('keeps the saved partner in the %s fixture and its recording', async (outcome) => {
+    installHarnessEnvironment();
+    saveSetting('osrs-yama-settings', { partnersPerEncounter: { yama_p3: [{ slot: 1, roleId: 'yama-mage' }] } });
+    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, chrome: false, outcome }} />);
+    await waitForHarnessBoot();
+    expect(window.uiHarness?.getState().partners?.map(({ label }) => label)).toEqual(['Mage']);
+    expect(window.uiHarness?.getEngine().getRunConfig().bootstrap?.partners?.[0].roleId).toBe('yama-mage');
+    const dialog = within(screen.getByRole('dialog'));
+    if (outcome === 'victory') {
+      expect(dialog.getByText('Your damage')).toBeInTheDocument();
+      expect(dialog.getByText('Damage dealt by Mage')).toBeInTheDocument();
+    } else {
+      expect(dialog.getByText('Damage taken')).toBeInTheDocument();
+    }
+  }, 20_000);
+
+  it.each([
     ['death', false],
     ['death', true],
     ['victory', false],

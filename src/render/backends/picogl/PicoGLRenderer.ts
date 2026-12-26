@@ -33,7 +33,7 @@ import {
   type RenderStatus,
 } from '../../core/renderer';
 import { indexTriangleSoup, SoupIndexingScratch, WINDOW_CORNERS } from '../../core/soupIndexing';
-import { classifyMesh3DCommands, isTranslucentMesh3D } from './commandClassifier';
+import { classifyMesh3DCommands, groupSortedBodies, isTranslucentMesh3D } from './commandClassifier';
 import {
   ATLAS_TEXTURE_UNIT,
   type AtlasRun,
@@ -2121,79 +2121,82 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     // Matches RuneLite RENDERMODE_SORTED_NO_DEPTH: faces are priority-sorted
     // and drawn without depth write so later faces always overwrite earlier ones.
     // This eliminates z-fighting between coplanar faces (cape symbols, boots vs cape).
-    if (sortedCommands.length > 0) {
-      // 2a: Color pass — depth test ON (reads scene depth for occlusion),
-      //     depth write OFF (faces don't compete with each other)
-      this.setDepthMask(gl, false);
-      const sortedVaos = this.sortedVaos;
-      sortedVaos.length = 0;
-      this.sortedMvpPoolSize = 0;
-      for (const cmd of sortedCommands) {
-        const cached = drawMeshCommand(cmd, cmd.modelMatrix);
-        if (cached) {
-          const mvpCopy = this.getSortedMvp();
-          mvpCopy.set(mvpMatrix);
-          sortedVaos.push({
-            vao: cached.vao,
-            indexCount: cached.indexCount,
-            indexType: cached.indexType,
-            vertexCount: cached.vertexCount,
-            first: cached.first ?? 0,
-            textured: cached.textured,
-            mvp: mvpCopy,
-          });
+    // One player's body at a time, so a partner's is occluded by (and occludes) the user's by depth.
+    for (const body of groupSortedBodies(sortedCommands, overActorCommands)) {
+      if (body.sorted.length > 0) {
+        // 2a: Color pass — depth test ON (reads scene depth for occlusion),
+        //     depth write OFF (faces don't compete with each other)
+        this.setDepthMask(gl, false);
+        const sortedVaos = this.sortedVaos;
+        sortedVaos.length = 0;
+        this.sortedMvpPoolSize = 0;
+        for (const cmd of body.sorted) {
+          const cached = drawMeshCommand(cmd, cmd.modelMatrix);
+          if (cached) {
+            const mvpCopy = this.getSortedMvp();
+            mvpCopy.set(mvpMatrix);
+            sortedVaos.push({
+              vao: cached.vao,
+              indexCount: cached.indexCount,
+              indexType: cached.indexType,
+              vertexCount: cached.vertexCount,
+              first: cached.first ?? 0,
+              textured: cached.textured,
+              mvp: mvpCopy,
+            });
+          }
         }
       }
-    }
-    // 2a': Effects drawn over the sorted actors: the player's color is down but not yet its depth,
-    // so only the rest of the scene occludes them. Their opaque parts write depth, which their
-    // translucent parts then sort against.
-    if (overActorCommands.length > 0) {
-      this.setDepthMask(gl, true);
-      for (const cmd of overActorCommands) {
-        if (!isTranslucentMesh3D(cmd)) drawMeshCommand(cmd, cmd.modelMatrix);
-      }
-      gl.enable(gl.BLEND);
-      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
-      currentDiscardAlpha = 1.0;
-      if (currentProgramEntry) applyPassUniforms(currentProgramEntry);
-      for (const cmd of overActorCommands) {
-        if (!isTranslucentMesh3D(cmd)) continue;
-        this.setDepthMask(gl, cmd.depth === 'readwrite');
-        drawMeshCommand(cmd, cmd.modelMatrix);
-      }
-      gl.disable(gl.BLEND);
-      currentDiscardAlpha = 0.0;
-      if (currentProgramEntry) applyPassUniforms(currentProgramEntry);
-    }
-    if (sortedCommands.length > 0) {
-      const sortedVaos = this.sortedVaos;
-      // 2b: Depth-only pass — write player depth for subsequent scene occlusion.
-      // Reuses VAOs from pass 2a (buffers already uploaded, same geometry). An effect drawn over
-      // the player in 2a' is not redrawn here: the player's depth replaces the effect's only where
-      // the player is nearer, which affects later draws alone.
-      // Draws with the default backface-cull state (BACK/CCW) rather than re-applying each
-      // command's cullFace. Correct for occlusion today: the only sorted command is the
-      // back-culled player, and its front-face depth is the right occluder. If a 'none'/'front'
-      // sorted command is ever added, thread its cullFace through sortedVaos and apply it here.
-      this.setDepthMask(gl, true);
-      gl.colorMask(false, false, false, false);
-      for (const entry of sortedVaos) {
-        // Each by its own layout's build: a textured build's discard of non-opaque texels shapes depth too.
-        const sortedProgram = bindProgram('scene-base', entry.textured);
-        if (sortedProgram?.uniformLocations.viewProjMatrix) {
-          gl.uniformMatrix4fv(sortedProgram.uniformLocations.viewProjMatrix, false, entry.mvp);
+      // 2a': Effects drawn over the sorted actors: the player's color is down but not yet its depth,
+      // so only the rest of the scene occludes them. Their opaque parts write depth, which their
+      // translucent parts then sort against.
+      if (body.overActor.length > 0) {
+        this.setDepthMask(gl, true);
+        for (const cmd of body.overActor) {
+          if (!isTranslucentMesh3D(cmd)) drawMeshCommand(cmd, cmd.modelMatrix);
         }
-        this.bindVertexArray(gl, entry.vao);
-        if (entry.indexCount !== undefined && entry.indexType !== undefined) {
-          gl.drawElements(gl.TRIANGLES, entry.indexCount, entry.indexType, entry.first);
-          renderStats.recordDrawCall(entry.indexCount / 3);
-        } else {
-          gl.drawArrays(gl.TRIANGLES, entry.first, entry.vertexCount);
-          renderStats.recordDrawCall(entry.vertexCount / 3);
+        gl.enable(gl.BLEND);
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
+        currentDiscardAlpha = 1.0;
+        if (currentProgramEntry) applyPassUniforms(currentProgramEntry);
+        for (const cmd of body.overActor) {
+          if (!isTranslucentMesh3D(cmd)) continue;
+          this.setDepthMask(gl, cmd.depth === 'readwrite');
+          drawMeshCommand(cmd, cmd.modelMatrix);
         }
+        gl.disable(gl.BLEND);
+        currentDiscardAlpha = 0.0;
+        if (currentProgramEntry) applyPassUniforms(currentProgramEntry);
       }
-      gl.colorMask(true, true, true, true);
+      if (body.sorted.length > 0) {
+        const sortedVaos = this.sortedVaos;
+        // 2b: Depth-only pass — write player depth for subsequent scene occlusion.
+        // Reuses VAOs from pass 2a (buffers already uploaded, same geometry). An effect drawn over
+        // the player in 2a' is not redrawn here: the player's depth replaces the effect's only where
+        // the player is nearer, which affects later draws alone.
+        // Draws with the default backface-cull state (BACK/CCW) rather than re-applying each
+        // command's cullFace. Correct for occlusion today: the only sorted commands are
+        // back-culled players, and their front-face depth is the right occluder. If a 'none'/'front'
+        // sorted command is ever added, thread its cullFace through sortedVaos and apply it here.
+        this.setDepthMask(gl, true);
+        gl.colorMask(false, false, false, false);
+        for (const entry of sortedVaos) {
+          // Each by its own layout's build: a textured build's discard of non-opaque texels shapes depth too.
+          const sortedProgram = bindProgram('scene-base', entry.textured);
+          if (sortedProgram?.uniformLocations.viewProjMatrix) {
+            gl.uniformMatrix4fv(sortedProgram.uniformLocations.viewProjMatrix, false, entry.mvp);
+          }
+          this.bindVertexArray(gl, entry.vao);
+          if (entry.indexCount !== undefined && entry.indexType !== undefined) {
+            gl.drawElements(gl.TRIANGLES, entry.indexCount, entry.indexType, entry.first);
+            renderStats.recordDrawCall(entry.indexCount / 3);
+          } else {
+            gl.drawArrays(gl.TRIANGLES, entry.first, entry.vertexCount);
+            renderStats.recordDrawCall(entry.vertexCount / 3);
+          }
+        }
+        gl.colorMask(true, true, true, true);
+      }
     }
     frameProfiler.endPhase('passSorted');
     frameProfiler.beginPhase('passTransparent');

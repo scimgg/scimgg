@@ -32,3 +32,21 @@ Design and UX policy for the Great Olm (`great_olm`) encounter:
   A revived claw is newly registered and starts a fresh clock. The head retains its P3 clock
   when the final phase begins because the same actor stays registered.
 - **Capture-Verified Audio**: `olmAudioRules` only maps synth/area sound IDs verified 1:1 against RSProx packet captures and the outside.wiki encounter recordings (the list and evidence are in the [facts spec](./great-olm-facts-spec.md); sounds with no graphic of their own, such as a Left Claw special's `1551`, come from Olm's own events) and OpenRS2 cache 2772 rather than guessing unverified IDs into `ALL_SOUND_IDS`.
+
+## Teams
+
+Choices for simulated partners where the [recordings](./great-olm-facts-spec.md#teams) do not settle it. The user fights
+with up to three.
+
+- **Raid scale** is the number of players at the start, and a death does not lower it. In the game a party can set it
+  higher.
+- **Damage by scale** uses the community's formulas ([facts](./great-olm-facts-spec.md#olms-stats-by-raid-scale)) and an
+  even roll up to the maximum. Defence and the hands' Magic use them too, unconfirmed by our recordings.
+- **Both hands hit for the same damage**, with left and right tied: the head does what it does solo, turning to the other
+  side, or left from the middle.
+- **Prayer Spheres** with two or more players in view: one in 20% of casts, else two, never three.
+- **A partner who dies** stays dead for the rest of the run. In the game they can come back.
+- **What a partner does** is its role's own choice: see
+  [the Head Runner](../architecture/simulated-partners.md#a-role-whose-job-is-where-it-stands) and
+  [the Melee Hand](../architecture/simulated-partners.md#olms-melee-hand). Two of the Melee Hand's are not what most
+  recorded players do: it crosses the room when nobody else does, and always in the Head Phase.

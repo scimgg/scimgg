@@ -186,6 +186,34 @@ export const SOLO_CRYSTAL_BURSTS: readonly CapturedCrystalBurst[] = [
 ];
 
 /**
+ * Crystal Bursts picking a tile the player's own Acid Drip had pooled (solo, all from East). Offsets count from the
+ * claw's cast. With the pool there before the cast nothing came of it: no `30033`, `30034` or shatter `1338` on the
+ * tile, though the claw played its seq and sound. With the pool added on the cast tick the shatter came as ever.
+ * `joiuPy0l` and `QTtwQcqI` are one recorder's; five group raids show the first case too, one cast each. Every player
+ * had left the tile before an eruption would have come.
+ */
+export interface CapturedBurstOnPool {
+  readonly source: string;
+  readonly mageHandDown: boolean;
+  /** The player's start-of-tick tile on the cast. */
+  readonly tile: Coordinate;
+  readonly clawSeq: number;
+  /** When the tile's pool (`30032`) was added. */
+  readonly poolOffset: number;
+  readonly shatterOffset: number | null;
+  /** The player's tile at the end of each tick, from `pathFrom` on; the drip is running by the first. */
+  readonly pathFrom: number;
+  readonly path: readonly Coordinate[];
+}
+
+// biome-ignore format: one extracted record per line keeps the fixture reviewable
+export const SOLO_BURSTS_ON_POOLS: readonly CapturedBurstOnPool[] = [
+  {"source":"joiuPy0l@4479","mageHandDown":false,"tile":[34,43],"clawSeq":7356,"poolOffset":-2,"shatterOffset":null,"pathFrom":-4,"path":[[34,45],[34,43],[34,43],[34,43],[34,41],[34,40],[34,39],[33,39],[32,39],[32,40],[32,41]]},
+  {"source":"QTtwQcqI@5966","mageHandDown":true,"tile":[36,41],"clawSeq":7366,"poolOffset":-12,"shatterOffset":null,"pathFrom":-14,"path":[[36,42],[36,41],[36,40],[37,40],[37,38],[36,38],[36,37],[37,37],[37,38],[36,39],[36,40],[35,41],[37,41],[36,41],[37,42],[37,44],[37,45],[37,45],[35,45],[35,43],[35,41]]},
+  {"source":"cEhyuva1@3025","mageHandDown":true,"tile":[35,46],"clawSeq":7366,"poolOffset":0,"shatterOffset":5,"pathFrom":-4,"path":[[36,45],[36,45],[36,46],[35,46],[35,47],[36,47],[37,47],[37,48],[36,48],[35,48],[35,48]]},
+];
+
+/**
  * Offset from the cast at which the Left Claw LOC went back to its idle seq (`7355`, or `7365`
  * solo): all 7 portal casts, 9 lightning waves and 3 bursts.
  */

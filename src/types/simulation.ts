@@ -422,6 +422,36 @@ export interface PlayerForcedMove {
   readonly stumble?: true;
 }
 
+/**
+ * A simulated partner after a committed tick: what others can see of it, and nothing of how it decides. Its
+ * inventory, timers and plans stay out, so recording every frame stays cheap. The flat `player*` fields
+ * of {@link SimulationState} always mean the character the user controls.
+ */
+export interface PartnerState {
+  /** `partner:1` and up: the slot's actor id for the whole run, whatever role plays it. */
+  readonly id: ActorId;
+  readonly roleId: string;
+  /** The role's name, as the setup shows it. */
+  readonly label: string;
+  readonly alive: boolean;
+  /** The tick it died on; absent while alive. */
+  readonly diedTick?: TickNumber;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly position: Coordinate;
+  readonly previousPosition: Coordinate;
+  readonly movementPath: readonly Coordinate[];
+  /** Present only on the tick it was force-moved; see {@link PlayerForcedMove}. */
+  readonly forcedMove?: PlayerForcedMove;
+  readonly facingAngle: number;
+  readonly isMoving: boolean;
+  readonly isRunning: boolean;
+  readonly equipment: PlayerEquipment;
+  /** The protection prayer drawn over its head, or null. */
+  readonly activePrayer: PrayerType | null;
+  readonly attackTarget: ActorId | null;
+}
+
 export interface SimulationState {
   currentTick: TickNumber;
   playerPosition: Coordinate;
@@ -438,6 +468,8 @@ export interface SimulationState {
   primaryNpcSize: number;
   playerOutline?: ActorOutline;
   npcs: NpcState[];
+  /** The simulated partners, in slot order. Absent in a solo run, so solo recordings keep their shape. */
+  partners?: readonly PartnerState[];
   encounter: EncounterSnapshot;
   encounterOutcome: EncounterOutcome;
   isAlive: boolean;
@@ -524,6 +556,8 @@ export interface DamageHistoryEntry {
   tick: TickNumber;
   source: FailCondition;
   readonly sourceNpcTypeId?: number;
+  /** The simulated partner that dealt the hit (`source: 'PartnerAttack'`); absent on every other hit. */
+  readonly sourceId?: ActorId;
   targetId: string;
   baseDamage: number;
   attackType: DamageType;

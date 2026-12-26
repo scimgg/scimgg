@@ -124,6 +124,11 @@ export interface Mesh3DCommand {
    */
   drawOverActor?: true;
   /**
+   * The simulated partner whose body a `'sorted'` command is part of, or a `drawOverActor` effect rides; absent is
+   * the user's. Each body's color, effects and depth draw before the next body's, so bodies occlude each other.
+   */
+  playerBody?: string;
+  /**
    * The command's own geometry again, as part `instanceAtlasPart` of an instancing atlas: a source
    * whose parts share a few index layouts. The renderer may draw a run of consecutive commands of
    * one atlas as a single instanced draw, in the same order and with the same per-vertex values;

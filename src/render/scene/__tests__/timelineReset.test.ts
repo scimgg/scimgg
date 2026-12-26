@@ -58,7 +58,7 @@ describe('SceneCompositor timeline-discontinuity reset registry', () => {
     (compositor as any)._introAnimStarted = true;
     (compositor as any)._introAnimComplete = true;
     (compositor as any).pendingIntroSeqId = 99;
-    (compositor as any).pendingPlayerAttack = { kind: 'weapon', weaponId: 1 };
+    (compositor as any).playerEventClips.attack = { kind: 'weapon', weaponId: 1 };
     (compositor as any).projectileTargetId = 'yama';
     const npcReset = vi.spyOn((compositor as any).npcInstanceManager, 'resetTransientState');
 
@@ -72,7 +72,7 @@ describe('SceneCompositor timeline-discontinuity reset registry', () => {
     expect((compositor as any)._introAnimStarted).toBe(false);
     expect((compositor as any)._introAnimComplete).toBe(false);
     expect((compositor as any).pendingIntroSeqId).toBeNull();
-    expect((compositor as any).pendingPlayerAttack).toBeNull();
+    expect((compositor as any).playerEventClips.attack).toBeNull();
     expect((compositor as any).projectileTargetId).toBeNull();
     expect(npcReset).toHaveBeenCalledTimes(1);
   });
@@ -132,13 +132,13 @@ describe('SceneCompositor timeline-discontinuity reset registry', () => {
     const compositor = new SceneCompositor();
     (compositor as any).lastProcessedEventId = 7;
     (compositor as any).lastPlayedAudioEventId = 7;
-    (compositor as any).pendingPlayerAttack = { kind: 'weapon', weaponId: 1 };
+    (compositor as any).playerEventClips.attack = { kind: 'weapon', weaponId: 1 };
 
     compositor.resetIntroState();
 
     expect((compositor as any).lastProcessedEventId).toBe(-1);
     expect((compositor as any).lastPlayedAudioEventId).toBe(-1);
-    expect((compositor as any).pendingPlayerAttack).toBeNull();
+    expect((compositor as any).playerEventClips.attack).toBeNull();
   });
 });
 
@@ -1098,7 +1098,7 @@ describe('SceneCompositor replay delayed cues', () => {
     // fractional position, not that checkpoint, when its sampler hands off to live motion.
     expect(projectilePosition()).toEqual(renderedPosition);
     expect(scene['playerGraphicController']['activeGraphic']).toBe(graphic);
-    expect(audio).toHaveBeenCalledExactlyOnceWith(newEvents, state.playerPosition);
+    expect(audio).toHaveBeenCalledExactlyOnceWith(newEvents, state.playerPosition, undefined);
     expect(engine.play).toHaveBeenCalledExactlyOnceWith(
       10313,
       { channel: 'sfx', volume: 1, delayMs: 420 },
@@ -1819,7 +1819,7 @@ describe('SceneCompositor replay delayed cues', () => {
       { width: 800, height: 600, dpr: 1 },
     );
 
-    expect(yama['attackController']['activePlayerImpactEffect']).toMatchObject({ startCycle: 300 });
+    expect(yama['attackController']['impacts'].get('player')).toMatchObject({ startCycle: 300 });
     // The charging flare is drawn straight from the destination snapshot: its bar background and fill.
     expect(queue.commands.filter((command) => command.kind === 'poly2d' && command.zIndex === 36)).toHaveLength(2);
   });

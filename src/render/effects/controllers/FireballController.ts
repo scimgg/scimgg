@@ -6,6 +6,7 @@ import {
   getFireballImpactTiles,
   getThreeFireballPositions,
 } from '../../../encounters/yamaP3/fireball';
+import type { YamaCrashSet } from '../../../encounters/yamaP3/snapshot';
 import { SpotAnimID } from '../../../rs/config/spotanimtype/SpotAnimID';
 import type { Coordinate, SimulationState } from '../../../types/simulation';
 import type { Projection2D } from '../../core/camera';
@@ -23,6 +24,16 @@ const COLORS_EXPLOSION: ColorRGBA = rgba(1, 0.2, 0, 0.4);
 
 function isFireballAngle(angle: string | null): angle is FireballAngle {
   return angle === 'vertical' || angle === 'horizontal' || angle === 'diagonal' || angle === 'diagonal-alt';
+}
+
+/**
+ * The Shadow Crash sets on screen: the user's own. The game shows a player no one else's
+ * (docs/encounters/yama-facts-spec.md, section 6), so everything drawn of a crash starts from this list.
+ */
+export function visibleCrashSets({ encounter }: Pick<SimulationState, 'encounter'>): readonly YamaCrashSet[] {
+  return isYamaSnapshot(encounter)
+    ? encounter.visuals.fireballStates.filter(({ targetId }) => targetId === undefined)
+    : [];
 }
 
 export class FireballController {
@@ -43,10 +54,9 @@ export class FireballController {
     renderMode: '2d' | '3d',
   ): void {
     const { currentTick } = state;
-    const fireballStates = isYamaSnapshot(state.encounter) ? state.encounter.visuals.fireballStates : [];
     const next3dIds = new Set<string>();
 
-    for (const fb of fireballStates) {
+    for (const fb of visibleCrashSets(state)) {
       const centerPosition = fb.centerPosition ?? null;
       if (!fb.active || !centerPosition || !isFireballAngle(fb.angle)) continue;
 

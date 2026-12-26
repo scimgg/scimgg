@@ -55,6 +55,13 @@ export interface EncounterCatalogEntry {
    */
   readonly replayVersion: number;
   /**
+   * Replay epoch of the base fight's simulated partners, a positive integer; absent, it has none. A takeover
+   * re-decides everything a partner did, so bump it when a change to a role, to what partners see or to
+   * the controller they share can alter a decision. Only recordings with partners in them are refused:
+   * the solo ones never ran that code.
+   */
+  readonly partnerReplayVersion?: number;
+  /**
    * Former public slugs of this live kind (`/sol-heredit` before the Colosseum became `/colosseum`),
    * still accepted on entry but never generated. Unlike a retired kind, no saved data or recording
    * names one. Where each enters is the owning module's business (`EncounterCoreModule.legacySlugEntries`).
@@ -89,7 +96,16 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   // 3: phase-3 Yama spawns under an open-ended bind that Break Shackles releases into pursuit, and a
   // bound Yama no longer draws from `pursuitRng` (a sensory-clouding Yama held by a timed bind with
   // the player underneath used to). 2 plays back only.
-  { kind: 'yama_p3', variantKinds: YAMA_VARIANT_KINDS, slug: 'yama', registered: true, replayVersion: 3 },
+  // 4: the base fight's void flares explode, and heal Yama, by the hitpoints they have left instead of
+  // for 10-27 whatever they were. 3 plays back only.
+  {
+    kind: 'yama_p3',
+    variantKinds: YAMA_VARIANT_KINDS,
+    slug: 'yama',
+    registered: true,
+    replayVersion: 4,
+    partnerReplayVersion: 1,
+  },
   // 3: six statues (Vardorvis added), respaced, so the blocked tiles around them moved. 1 and 2 play
   // back only.
   // 4: adding the Leviathan moved the statue blockers. The old brazier tiles are walkable again.
@@ -149,7 +165,18 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   { kind: LEVIATHAN_KIND, variantKinds: [], slug: 'awakened-leviathan', registered: true, replayVersion: 3 },
   // 3: a phase chip rebuilds the fight at its health rather than only setting it. Version 2 plays back only.
   { kind: VARDORVIS_KIND, variantKinds: [], slug: 'awakened-vardorvis', registered: true, replayVersion: 3 },
-  { kind: 'great_olm', variantKinds: [], slug: 'olm', registered: true, replayVersion: 9 },
+  // 10: Olm's head returns to the middle from up to 5 rows out, not 2, and a claw hit is forgotten only on a
+  // NULL or SPECIAL step, not on every turn. A swing launched on the Auto-Heal cast tick no longer turns it, thrall
+  // hits heal by the tick the thrall attacks, and no Crystal Burst comes up on an acid pool. P1 and P2 autos hit for up
+  // to 26, and 27 only while the Melee Hand is clenched. Version 9 plays back only.
+  {
+    kind: 'great_olm',
+    variantKinds: [],
+    slug: 'olm',
+    registered: true,
+    replayVersion: 10,
+    partnerReplayVersion: 1,
+  },
   {
     kind: BANDOS_KIND,
     variantKinds: [],
@@ -242,6 +269,15 @@ export function baseEncounterKind(kind: string): string {
  */
 export function encounterReplayVersion(kind: string): number | null {
   return ENTRY_BY_KIND.get(kind)?.replayVersion ?? null;
+}
+
+/**
+ * The replay epoch simulated partners in a `kind` fight record under, or null where it has none. Partners are
+ * for the exact kind that declares them, so unlike {@link encounterReplayVersion} no variant inherits it.
+ */
+export function encounterPartnerVersion(kind: string): number | null {
+  const entry = ENTRY_BY_KIND.get(kind);
+  return entry?.kind === kind ? (entry.partnerReplayVersion ?? null) : null;
 }
 
 /**

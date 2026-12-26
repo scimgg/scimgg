@@ -491,6 +491,7 @@ describe('ReplayRecorder pre-fight overlay refresh', () => {
   it.each<[string, GameEvent[], Partial<SimulationState>]>([
     ['an attack asked for but not launched', [], { lastAttackTarget: 'npc-1' as ActorId }],
     ['a 0 hit on the player', [hit('player', 0)], {}],
+    ['a 0 hit on a simulated partner', [hit('partner:1', 0)], {}],
     ['damage to an NPC, whoever dealt it', [hit('npc-1', 30)], {}],
     ['an attack launched at the player', [launch('npc-1', 'player')], {}],
     [
@@ -509,6 +510,8 @@ describe('ReplayRecorder pre-fight overlay refresh', () => {
     // Nothing has landed yet, and nothing need ever land.
     ['the player launches an attack, a miss included', [LAUNCHED]],
     ['a hit damages the player', [hit('player', 0), hit('player', 1)]],
+    ['a simulated partner launches an attack', [launch('partner:1', 'npc-1')]],
+    ['a hit damages a simulated partner', [hit('partner:1', 1)]],
   ])("keeps the fight's opening setup once %s", (_label, events) => {
     const recorder = recorderAfter(events);
 

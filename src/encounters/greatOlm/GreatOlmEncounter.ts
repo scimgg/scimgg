@@ -26,6 +26,7 @@ import type {
   EncounterLocInteractionTarget,
   EncounterNpcDefeat,
   EncounterNpcInteraction,
+  EncounterPartyMember,
   EncounterPlayerAttackContext,
   EncounterPlayerAttackHitRoll,
   EncounterPlayerAttackInfo,
@@ -47,12 +48,14 @@ import {
 } from '../../core/events/encounterVisual';
 import { CHAT_HIGHLIGHT_COLORS } from '../../core/events/gameMessages';
 import type { TickEvents } from '../../core/events/TickEvents';
-import { type AttackKind, PLAYER_OVERHEAD_TEXT_CYCLES } from '../../core/events/types';
+import { type AttackKind, type GameMessageKind, PLAYER_OVERHEAD_TEXT_CYCLES } from '../../core/events/types';
 import { canNpcActThisTurn } from '../../core/npcDeath';
 import { NpcDefinitionCollection } from '../../core/npcs';
+import { eventOwner, isPartner, PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import { mulberry32 } from '../../core/rng';
 import { drainStat, withStatCurrent } from '../../core/statLevels';
 import {
+  type CreateOlmPartOptions,
   createOlmClawRegenActor,
   createOlmFireWallActor,
   createOlmHeadActor,
@@ -74,6 +77,7 @@ import {
   OLM_SEQS,
   OLM_SPOTANIMS,
 } from '../../npcs/olm/constants';
+import { olmAutoMaxHit, olmScaledHp } from '../../npcs/olm/scaling';
 import { actorVisualTarget, npcProjectileSource } from '../../npcs/projectileCue';
 import { LOCAL_PLAYER_NAME } from '../../types/player';
 import { COMBAT_SKILLS } from '../../types/playerState';
@@ -87,8 +91,8 @@ import {
   isInOlmFov,
   isOlmElement,
   isOlmMainFloorTile,
-  lateralOffset,
   OLM_ACID_SPLASH_EVENT,
+  OLM_ACTION_INTERVAL_TICKS,
   OLM_ARENA_PLAYER_START,
   OLM_ARENA_RECT,
   OLM_AUTO_HEAL_END_EVENT,
@@ -113,9 +117,12 @@ import {
   OLM_LOC_INTERACTIONS,
   OLM_MAGIC_SPLASH_EVENT,
   OLM_NPC_SPAWNS,
+  OLM_P1_FIRST_ACTION_TICKS,
+  OLM_PART_UNATTACKABLE_TICKS,
   OLM_PHASE_ANIM_EVENT,
   OLM_PLAYER_START,
   OLM_PORTAL_WARP_EVENT,
+  OLM_RISE_SEQ_DELAY_TICKS,
   OLM_SOUND_ORIGINS,
   OLM_TARGETED_CRYSTALS_CAST_EVENT,
   OLM_TRANSITION_WAVE_EVENT,
@@ -134,22 +141,56 @@ import {
   olmMouthTile,
   type PrayerSphereType,
 } from './constants';
-import {
-  buildGreatOlmControls,
-  greatOlmOpensAtBarrier,
-  OLM_ELEMENT_KEY,
-  OLM_SIDE_KEY,
-  OLM_START_PHASE_KEY,
-} from './controls';
+import { buildGreatOlmControls, OLM_ELEMENT_KEY, OLM_SIDE_KEY, OLM_START_PHASE_KEY, olmPlayerStart } from './controls';
 import { DOUSE_ITEM_ANIMATION_ID, type DouseMethod, douseReach, findDouseMethod } from './douse';
 import { OLM_FLOOR_INDEX_MAX, olmFacedFloorIndexRange, pickStratifiedFloorTiles } from './floorTargeting';
 import {
+  DEEP_BURN_DAMAGE,
+  DEEP_BURN_PULSE_INTERVAL_TICKS,
+  DEEP_BURN_PULSES,
+  FLAME_WALL_BLOCK_TICKS,
+  FLAME_WALL_EXPIRY_TICKS,
+  FLAME_WALL_LEAP_DAMAGE,
+  FLAME_WALL_SCORCH_DAMAGE,
+  OLM_ACID_DRIP_POOL_TICKS,
+  OLM_ACID_POOL_DAMAGE,
+  OLM_ACID_SPRAY_POOL_TICKS,
+  OLM_CRYSTAL_BOMB_DAMAGE_PER_RING,
+  OLM_CRYSTAL_BOMB_RADIUS,
+  OLM_CRYSTAL_BURST_DAMAGE,
+  OLM_FALLING_CRYSTAL_DAMAGE,
+  OLM_FALLING_CRYSTAL_LAND_TICKS,
+  OLM_FALLING_CRYSTAL_SPLASH_DAMAGE,
+  OLM_LIGHTNING_MAX_DAMAGE_P1_P2,
+  OLM_LIGHTNING_MAX_DAMAGE_P3,
+  OLM_LIGHTNING_MIN_DAMAGE,
+  OLM_LIGHTNING_PRAYER_LOCKOUT_TICKS,
+  OLM_TARGETED_CRYSTAL_DAMAGE,
+  OLM_TARGETED_CRYSTAL_DROPS,
+  OLM_TARGETED_CRYSTAL_FIRST_DROP_TICKS,
+  OLM_TARGETED_CRYSTAL_INTERVAL_TICKS,
+  OLM_TARGETED_CRYSTAL_LAND_TICKS,
+  olmLifeSiphonDamage,
+  olmPortalDamage,
+} from './hazards';
+import {
   chooseHeadAttack,
+  choosePrayerSpheres,
   type ElementalAttackId,
   type HeadAttackReadyAt,
   initialHeadAttackReadyAt,
   startHeadAttackCooldowns,
 } from './headAttacks';
+import { decideOlmHead } from './headTurning';
+import {
+  clearOlmPlayerHazards,
+  createOlmPlayerState,
+  inOlmRoom,
+  OLM_BODY_TICKS,
+  OLM_MAX_PARTNERS,
+  type OlmPlayer,
+  type OlmPlayerState,
+} from './players';
 import type { GreatOlmPublicState, OlmCueCut, OlmPartLoc } from './snapshot';
 
 const seedsSchema = z.object({ encounterSeed: z.number().int().min(0).max(0xffffffff) }).strict();
@@ -199,10 +240,11 @@ const P3_SPECIALS: readonly OlmClawSpecial[] = [
   OLM_CLAW_SPECIAL.LEFT_HAND_HEAL,
 ];
 
-/** Solo Normal standard auto max hits by phase (OSRS Wiki infobox & 101 unscaled solo Normal RuneLogs kills). */
-const OLM_AUTO_MAX_HIT_P1_P2 = 27;
-const OLM_AUTO_MAX_HIT_P3 = 28;
-const OLM_AUTO_MAX_HIT_HEAD = 29;
+/**
+ * The part of an auto's full hit each stage of the fight allows (`olmAutoMaxHit`): 26, 28 and 29 alone, and 27 in P1 and
+ * P2 only while the Melee Hand is clenched (great-olm-open-questions.md 2).
+ */
+const OLM_AUTO_STAGE_PERCENT = { p1p2: 100, clenched: 105, p3: 108, head: 112 } as const;
 /** Share of a standard auto that gets through the matching protection prayer: floor(raw / 4), a 75% reduction. */
 const OLM_AUTO_PROTECTED_SHARE = 0.25;
 /** Auto flight: `endDelayCycles = 46 + 5 * chebyshev(mouth tile, player tile)` (great-olm-facts-spec.md). */
@@ -216,8 +258,11 @@ const OLM_SLOW_HEAD_PROJECTILE_BASE_END_CYCLES = 46;
 const OLM_SLOW_HEAD_PROJECTILE_CYCLES_PER_TILE = 10;
 /** Each head attack (standard auto, Prayer Sphere, or phase attack) keeps the current style with a 4/5 chance. */
 const OLM_AUTO_STYLE_KEEP_CHANCE = 0.8;
-/** Left Claw clenches after taking >= 30 melee damage (floor(600 / 20)) within a fixed 8-tick NULL/SPECIAL bucket while Right Claw lives. */
-const OLM_CLENCH_DAMAGE_THRESHOLD = 30;
+/**
+ * Left Claw clenches after taking this much melee damage from everyone together, a twentieth of its full HP at any
+ * raid scale, within a fixed 8-tick NULL/SPECIAL bucket while Right Claw lives.
+ */
+const OLM_SOLO_CLENCH_DAMAGE_THRESHOLD = 600 / 20;
 /** Left Claw clench duration (44 ticks / 26.4 s; RSProx 7360 -> 7362, Wiki, Synq guide). */
 const OLM_CLENCH_DURATION_TICKS = 44;
 /**
@@ -227,11 +272,6 @@ const OLM_CLENCH_DURATION_TICKS = 44;
 const OLM_CRIPPLE_FALL_TO_REGAIN_TICKS = 33;
 /** A down hand's regeneration bar stands from 3 ticks after its fall seq to the regain. */
 const OLM_REGEN_BAR_TICKS = OLM_CRIPPLE_FALL_TO_REGAIN_TICKS - 3;
-/**
- * The rise seqs start this many ticks after the parts appear (a phase rise or a P3 claw's regain), in
- * the later delayed-action timing the simulator keeps (great-olm-policy.md).
- */
-const OLM_RISE_SEQ_DELAY_TICKS = 2;
 /** Clench and unclench seqs return to idle this many ticks after they start (later timing: 8/8, 5/5; the other 2). */
 const OLM_CLENCH_SEQ_TICKS = 3;
 /** A missed magic auto's splash on the player (recordings: height 320). */
@@ -250,10 +290,8 @@ const OLM_FALL_TO_EMPTY_LOC_TICKS = 2;
 const OLM_CLAW_FALL_TO_REMOVAL_TICKS = 3;
 const OLM_HEAD_FALL_TO_REMOVAL_TICKS = 2;
 const OLM_DEAD_HEAD_FALL_TO_REMOVAL_TICKS = 3;
-/** Phase 3 Left Claw Auto-Heal absorption window (16 ticks; https://oldschool.runescape.wiki/w/Great_Olm#Claw_mechanics). */
+/** Phase 3 Left Claw Auto-Heal window (16 ticks; https://oldschool.runescape.wiki/w/Great_Olm#Claw_mechanics). */
 const OLM_AUTO_HEAL_DURATION_TICKS = 16;
-/** A regained claw, and every part after a rise, cannot be attacked for this many ticks. */
-const OLM_PART_UNATTACKABLE_TICKS = 6;
 /** Minimum delay from a claw's fall to Olm's next 2-tick heartbeat (`3` or `4` ticks: head fall or Left Claw solo grip). */
 const OLM_MIN_FALL_DELAY_TICKS = 3;
 /**
@@ -286,16 +324,10 @@ const OLM_RISE_TO_ACTIVE_LOC_TICKS = OLM_RISE_SEQ_DELAY_TICKS + OLM_RISE_ANIM_TI
 /** The head's top-ups before the Head Phase: from its phase's parts appearing + 6, every 10 ticks ({@link GreatOlmEncounter.topUpHead}). */
 const OLM_HEAD_TOP_UP_FIRST_TICKS = 6;
 const OLM_HEAD_TOP_UP_INTERVAL_TICKS = 10;
-/** Ticks between head actions; after a P2/P3 rise the first action follows the 6t unattackable window by 4t (+10t total). */
-const OLM_ACTION_INTERVAL_TICKS = 4;
-/**
- * P1's first head action comes this many ticks after its parts appear, one tick after the unattackable
- * window (5/5 RSProx openings, 7/9 outside.wiki recordings, d3mGPAE2M9C0wqIw0EclVA); a risen P1 start
- * (a phase chip, Start 4:1) keeps it from tick 0.
- */
-const OLM_P1_FIRST_ACTION_TICKS = 7;
 /** Prayer Sphere flight time in solo (6 ticks / 180 cycles; RSProx captures + https://oldschool.runescape.wiki/w/Great_Olm#Standard_Attacks). */
 const OLM_PRAYER_SPHERE_DELAY_TICKS = 6;
+/** A second sphere of the same cast flies faster (every one recorded). */
+const OLM_EXTRA_PRAYER_SPHERE_DELAY_TICKS = 4;
 /** Minimum spacing between Prayer Spheres: blocks +4/+8/+12/+16 ticks (16t CD), earliest next at +20t via catch-up (RuneLogs 1,385 saps). */
 const OLM_PRAYER_SPHERE_COOLDOWN_TICKS = 20;
 /**
@@ -305,12 +337,7 @@ const OLM_PRAYER_SPHERE_COOLDOWN_TICKS = 20;
  */
 const OLM_ACID_DRIP_TICKS_P1_P2 = 20;
 const OLM_ACID_DRIP_TICKS_EMPOWERED = 24;
-/** An acid pool stands this many ticks from its LOC add to its delete: 15 for a drip pool, 14 for a spray pool (RSProx). */
-const OLM_ACID_DRIP_POOL_TICKS = 15;
-const OLM_ACID_SPRAY_POOL_TICKS = 14;
-/** An acid pool hits for 3–6 on the poison splat and poisons at severity 10 (RSProx; Wiki). */
-const OLM_ACID_POOL_MIN_DAMAGE = 3;
-const OLM_ACID_POOL_MAX_DAMAGE = 6;
+/** The severity an acid pool poisons at (RSProx; Wiki). */
 const OLM_ACID_POOL_POISON_SEVERITY = 10;
 /** Spits per Acid Spray at raid scale 1, weighted as seen in solo kills; larger raids throw more (open question 30). */
 const OLM_ACID_SPRAY_COUNT_WEIGHTS: readonly (readonly [count: number, weight: number])[] = [
@@ -322,48 +349,32 @@ const OLM_ACID_SPRAY_COUNT_WEIGHTS: readonly (readonly [count: number, weight: n
 const OLM_ACID_DRIP_MESSAGE = 'The Great Olm has smothered you in acid. It starts to drip off slowly.';
 /**
  * Lines Olm sends as `<col=ff0000>` (RSProx): Acid Drip's, the Targeted Falling Crystals target line
- * (2/2) and the lightning hit's "You've been electrocuted to the spot!" (19/19).
+ * (2/2), the lightning hit's "You've been electrocuted to the spot!" (19/19) and, in the portals' pairing line,
+ * the other player's name (76/76).
  */
 const OLM_RED_LINE_COLOR = '#ff0000';
-/** Lightning bolt damage, typeless: 5–15 in P1/P2, 5–16 (floor(15 * 1.08)) in P3 (90 solo/group Normal RuneLogs single hits). */
-const OLM_LIGHTNING_MIN_DAMAGE = 5;
-const OLM_LIGHTNING_MAX_DAMAGE_P1_P2 = 15;
-const OLM_LIGHTNING_MAX_DAMAGE_P3 = 16;
-/** A lightning hit refuses protection prayers while `tick < hitTick + 8` (solo RuneLogs: 0 at +7, 16 at +8; RSProx `sub-820@5484`). */
-const OLM_LIGHTNING_PRAYER_LOCKOUT_TICKS = 8;
 /** Lightning movement bind: 4 ticks in P1/P2, 6 ticks in P3 (100 Normal RuneLogs hits: 42 P1/P2, 58 P3). */
 const OLM_LIGHTNING_BIND_TICKS_P1_P2 = 4;
 const OLM_LIGHTNING_BIND_TICKS_P3 = 6;
 /** Bolts per Lightning cast, each in its own column: 4 in P1/P2, 5 in P3 (live kills: 118/118, 109/109, 140/140). */
 const OLM_LIGHTNING_BOLTS_P1_P2 = 4;
 const OLM_LIGHTNING_BOLTS_P3 = 5;
-/** Crystal Burst damage, typeless: 20–40 (RSProx 17–34 under 15% DR; main-game solo Normal RuneLogs up to 40). */
-const OLM_CRYSTAL_BURST_MIN_DAMAGE = 20;
-const OLM_CRYSTAL_BURST_MAX_DAMAGE = 40;
 /** Crystal Burst erupts at cast + 4 (solo 3/3; group raids also show + 3; great-olm-policy.md). */
 const OLM_CRYSTAL_BURST_ERUPT_TICKS = 4;
 /** The shatter `1338` on a Crystal Burst tile as its large crystal goes: delay 0, floor height (439/439 recorded). */
 const OLM_CRYSTAL_BURST_SHATTER_AFTER_ERUPT_TICKS = 1;
 /** The portal teleports at cast + 8; its damage lands a tick later. */
 const OLM_PORTAL_TELEPORT_TICKS = 8;
+/** A pair's portals show as long as a lone one but swap them later, in the later delayed-action timing (the other: cast + 9). */
+const OLM_PAIR_SWAP_TICKS = 10;
 /** The portal's first floor graphic, so the first sign of its tile, comes at cast + 2. */
 const OLM_PORTAL_TILE_SHOWN_TICKS = 2;
-/**
- * A falling crystal lands (shatter 1358 and damage) 4 ticks after its wave, the timing the simulator
- * keeps throughout (great-olm-policy.md); recorded group stretches also land at + 3.
- */
-const OLM_FALLING_CRYSTAL_LAND_TICKS = 4;
+const OLM_PORTAL_NO_EFFECT_LINE = 'The teleport attack has no effect!';
 /**
  * The shatter (`1358`) stands 20 units above the floor graphics: recorded `z = -820` on all 4,374,
  * against `-800` for every shadow `1447`, bolt `1356`, portal `1359` and pool `1363`.
  */
 const OLM_FALLING_CRYSTAL_SHATTER_HEIGHT = 20;
-/**
- * A falling crystal hits 15–25 typeless on its own tile (live kills: 62 isolated on-tile hits span
- * 15–25, at raid scales 1 to 23 with no trend) and 10–16 on the 8 around it.
- */
-const OLM_FALLING_CRYSTAL_DAMAGE = { min: 15, max: 25 } as const;
-const OLM_FALLING_CRYSTAL_SPLASH_DAMAGE = { min: 10, max: 16 } as const;
 /** Falling crystal waves come every 2 ticks, alternating 1 crystal on the player and 3 on random tiles. */
 const OLM_CRYSTAL_WAVE_INTERVAL_TICKS = 2;
 /** A falling crystal triple: 3 stratified picks over the whole floor (`pickStratifiedFloorTiles`). */
@@ -380,20 +391,8 @@ const OLM_CRYSTAL_BOMB_DETONATE_TICKS = 11;
 /** Bombs per cast at raid scale 1, the scale the simulator implements (open question 34). */
 const OLM_CRYSTAL_BOMB_COUNT = 1;
 const OLM_CRYSTAL_BOMB_COUNT_EMPOWERED = 2;
-/** `15 * (4 - d)` typeless within 3 tiles of a bomb; the 60 on its own tile is extrapolated (open question 34). */
-const OLM_CRYSTAL_BOMB_DAMAGE_PER_RING = 15;
-const OLM_CRYSTAL_BOMB_RADIUS = 3;
 /** The detonation graphic `40` stands 40 above the floor (RSProx). */
 const OLM_CRYSTAL_BOMB_EXPLODE_HEIGHT = 40;
-/** Targeted Falling Crystals: 11 drops, from cast + 2 every 2 ticks, in the later delayed-action timing. */
-const OLM_TARGETED_CRYSTAL_DROPS = 11;
-const OLM_TARGETED_CRYSTAL_FIRST_DROP_TICKS = 2;
-const OLM_TARGETED_CRYSTAL_INTERVAL_TICKS = 2;
-/** A targeted crystal (`1352`, 60 cycles) shatters 2 ticks after its launch. */
-const OLM_TARGETED_CRYSTAL_LAND_TICKS = 2;
-/** A targeted crystal hits its own tile only, for 10–20 typeless (open question 34). */
-const OLM_TARGETED_CRYSTAL_MIN_DAMAGE = 10;
-const OLM_TARGETED_CRYSTAL_MAX_DAMAGE = 20;
 /** The targeted crystal's shatter `1353` stands 10 above the floor (RSProx). */
 const OLM_TARGETED_CRYSTAL_SHATTER_HEIGHT = 10;
 /** The head heals five times a Life Siphon's damage (Wiki Great_Olm; recordings). */
@@ -412,23 +411,12 @@ const OLM_HEAD_ACTION_SEQ_TICKS = 3;
 
 /** Per-tile `fireWallTravel2` (1348) wave slopes from far wall toward Olm (RSProx `MAP_PROJANIM` captures). */
 const FLAME_WALL_WAVE_SLOPES = [50, 44, 38, 33, 27, 22, 16, 11, 5] as const;
-/**
- * Flame Wall timing in the later delayed-action timing (great-olm-policy.md): the blocking and any leap
- * at cast + 2, the Fire NPCs at + 4, expiry (and the scorch) at + 11. The other timing is + 1, + 3, + 10.
- */
-const FLAME_WALL_BLOCK_TICKS = 2;
+/** The Fire NPCs come at cast + 4, in the same timing as {@link FLAME_WALL_BLOCK_TICKS}. */
 const FLAME_WALL_FIRE_SPAWN_TICKS = 4;
-const FLAME_WALL_EXPIRY_TICKS = 11;
-/** Typeless damage of a leap off a wall tile and of the scorch at expiry: group-raid ranges, kept for scale 1 (open question 32). */
-const FLAME_WALL_LEAP_DAMAGE = { min: 5, max: 10 } as const;
-const FLAME_WALL_SCORCH_DAMAGE = { min: 41, max: 65 } as const;
 /** A doused Fire's tile opens a tick after the douse and the Fire goes a tick later (RSProx `sub-3285`). */
 const FIRE_DOUSE_UNBLOCK_TICKS = 1;
 const FIRE_DOUSE_DESPAWN_TICKS = 2;
-/** Deep Burn's pulses ({@link GreatOlmEncounter.stepDeepBurn}). */
-const DEEP_BURN_PULSES = 6;
-const DEEP_BURN_PULSE_INTERVAL_TICKS = 8;
-const DEEP_BURN_DAMAGE = 5;
+/** What a Deep Burn pulse drains, and where its graphic stands. */
 const DEEP_BURN_STAT_DRAIN = 2;
 const DEEP_BURN_SPOT_HEIGHT = 110;
 /**
@@ -436,6 +424,8 @@ const DEEP_BURN_SPOT_HEIGHT = 110;
  * the client also prints as the player's public chat (live kills: 398 of 398).
  */
 const DEEP_BURN_SAY = 'Burn with me!';
+/** Said instead by a player who catches it, on that tick. */
+const DEEP_BURN_CATCH_SAY = 'I will burn with you.';
 
 const NEIGHBOUR_OFFSETS: readonly Coordinate[] = [
   [-1, 1],
@@ -461,12 +451,6 @@ function fallingCrystalSourceTile(target: Coordinate, hazardSeq: number): Coordi
   return options[(Math.imul(hazardSeq, 0x9e3779b1) >>> 16) % options.length] ?? target;
 }
 
-function olmAutoMaxHit(phase: OlmPhase): number {
-  if (phase === 'head') return OLM_AUTO_MAX_HIT_HEAD;
-  if (phase === 3) return OLM_AUTO_MAX_HIT_P3;
-  return OLM_AUTO_MAX_HIT_P1_P2;
-}
-
 function slowHeadProjectileEndCycles(mouth: Coordinate, target: Coordinate): number {
   return (
     OLM_SLOW_HEAD_PROJECTILE_BASE_END_CYCLES +
@@ -482,11 +466,6 @@ function olmLightningBindTicks(phase: OlmPhase): number {
   return phase === 3 || phase === 'head' ? OLM_LIGHTNING_BIND_TICKS_P3 : OLM_LIGHTNING_BIND_TICKS_P1_P2;
 }
 
-/** Deterministic solo/group portal warp damage: `5 * d` in P1/P2, `floor(5.4 * d)` in empowered P3 (207/207 RuneLogs warps). */
-function olmPortalDamage(phase: OlmPhase, distance: number): number {
-  return phase === 3 || phase === 'head' ? Math.floor((27 * distance) / 5) : 5 * distance;
-}
-
 const PROTECTION_PRAYERS: ReadonlySet<PrayerType> = new Set([
   PrayerType.ProtectMagic,
   PrayerType.ProtectRange,
@@ -494,6 +473,7 @@ const PROTECTION_PRAYERS: ReadonlySet<PrayerType> = new Set([
 ]);
 
 interface PendingPrayerSphere {
+  readonly targetId: ActorId;
   readonly sphere: PrayerSphereType;
   readonly impactTick: number;
 }
@@ -503,6 +483,7 @@ interface PendingPrayerSphere {
  * portal's (the tick after its teleport).
  */
 interface PendingHazardDamage {
+  readonly targetId: ActorId;
   readonly tick: number;
   readonly damage: number;
   readonly source: 'OlmPrayerSphere' | 'OlmPortal' | 'OlmDeepBurn';
@@ -548,10 +529,19 @@ interface LightningBoltState {
   readonly spawnTick: number;
 }
 
+/** The portal of a player with no one to pair with. */
 interface PortalState {
   readonly id: string;
+  readonly playerId: ActorId;
   readonly x: number;
   readonly y: number;
+  readonly castTick: number;
+}
+
+/** Two players who swap tiles. Their portals are drawn on them, never on the floor. */
+interface PortalPairState {
+  readonly playerIds: readonly [ActorId, ActorId];
+  readonly spotAnimId: number;
   readonly castTick: number;
 }
 
@@ -639,13 +629,28 @@ const DOUSE_IMPACT_CYCLES = 60;
  * A Douse as the player is seen to do it: the method's seq (and a spell's cast graphic at height 92),
  * then a spell's projectile and its impact on the Fire's tile.
  */
-function emitDouseVisuals(tickEvents: TickEvents, player: PlayerActor, fire: Coordinate, method: DouseMethod): void {
+function emitDouseVisuals(
+  tickEvents: TickEvents,
+  player: Readonly<PlayerActor>,
+  fire: Coordinate,
+  method: DouseMethod,
+): void {
   if (method.kind === 'item') {
-    tickEvents.emit({ type: 'spell_self_cast', animationId: DOUSE_ITEM_ANIMATION_ID, spotAnimId: -1 });
+    tickEvents.emit({
+      type: 'spell_self_cast',
+      animationId: DOUSE_ITEM_ANIMATION_ID,
+      spotAnimId: -1,
+      ...eventOwner(player.id),
+    });
     return;
   }
   const { spell } = method;
-  tickEvents.emit({ type: 'spell_self_cast', animationId: spell.castAnimationId, spotAnimId: -1 });
+  tickEvents.emit({
+    type: 'spell_self_cast',
+    animationId: spell.castAnimationId,
+    spotAnimId: -1,
+    ...eventOwner(player.id),
+  });
   const fireCenter: Coordinate = [fire[0] + 0.5, fire[1] + 0.5];
   const projectiles: NpcProjectileCue[] =
     spell.projectileId < 0
@@ -667,12 +672,7 @@ function emitDouseVisuals(tickEvents: TickEvents, player: PlayerActor, fire: Coo
     tileGraphic(spell.impactSpotAnimId, fire[0], fire[1], DOUSE_IMPACT_CYCLES, spell.impactHeight),
   ];
   if (spell.castSpotAnimId >= 0) {
-    graphics.unshift({
-      spotAnimId: spell.castSpotAnimId,
-      target: { kind: 'attached', actorId: player.id },
-      delayCycles: 0,
-      height: 92,
-    });
+    graphics.unshift(playerGraphic(spell.castSpotAnimId, player.id, 92));
   }
   emitEncounterVisual(tickEvents, { animations: [], projectiles, graphics });
 }
@@ -681,25 +681,35 @@ function tileGraphic(spotAnimId: number, x: number, y: number, delayCycles = 0, 
   return { spotAnimId, target: { kind: 'tile', position: [x, y] }, delayCycles, height };
 }
 
+function playerGraphic(spotAnimId: number, actorId: ActorId, height = 0, delayCycles = 0): EncounterGraphicCue {
+  return { spotAnimId, target: { kind: 'attached', actorId }, delayCycles, height };
+}
+
 /**
  * Targeted Falling Crystals' red aura `246` on the target (RSProx), at each of its nominal pulses. In the game
  * other player graphics can displace a pulse; the simulator sends every pulse (great-olm-policy.md).
  */
-function targetedCrystalAura(actorId: string): EncounterGraphicCue {
-  return {
-    spotAnimId: OLM_SPOTANIMS.targetedCrystalAura,
-    target: { kind: 'attached', actorId },
-    delayCycles: 0,
-    height: 0,
-  };
+function targetedCrystalAura(actorId: ActorId): EncounterGraphicCue {
+  return playerGraphic(OLM_SPOTANIMS.targetedCrystalAura, actorId);
 }
 
-function emitGameMessage(tickEvents: TickEvents, text: string, color?: string): void {
+function emitGameMessage(tickEvents: TickEvents, text: string, color?: string, kind: GameMessageKind = 'game'): void {
   tickEvents.emit({
     type: 'game_message',
-    kind: 'game',
+    kind,
     segments: [color ? { text, color } : { text }],
   });
+}
+
+/** A line only `playerId` reads, so a partner's is not sent: the chat is the user's. */
+function tellPlayer(
+  tickEvents: TickEvents,
+  playerId: ActorId,
+  text: string,
+  color?: string,
+  kind: GameMessageKind = 'game',
+): void {
+  if (playerId === PLAYER_ACTOR_ID) emitGameMessage(tickEvents, text, color, kind);
 }
 
 type OlmPart = 'head' | 'leftClaw' | 'rightClaw';
@@ -760,6 +770,7 @@ function isSameTile(a: Readonly<Coordinate>, b: Readonly<Coordinate>): boolean {
 
 export class GreatOlmEncounter implements Encounter {
   readonly kind = GREAT_OLM_KIND;
+  readonly maxPartners = OLM_MAX_PARTNERS;
   readonly runStartMechanicsKeys = [OLM_START_PHASE_KEY, OLM_SIDE_KEY, OLM_ELEMENT_KEY, 'olmMageHandDead'] as const;
 
   private encounterSeed: number;
@@ -777,6 +788,8 @@ export class GreatOlmEncounter implements Encounter {
   private sidePreference: OlmSidePreference = 'east';
   private elementPreference: OlmElement | 'random' = 'random';
   private startWithMageHandDead = false;
+  /** How many players the run started with, which sizes Olm for the whole of it (`scaling.ts`). */
+  private raidScale = 1;
   /** The setup choices `configureRunStart` last opened the run on, until a reset. */
   private configuredSetup: string | null = null;
   /**
@@ -784,6 +797,9 @@ export class GreatOlmEncounter implements Encounter {
    * setup change then rebuilds the opening in it (`configureRunStart`). A P1 start opens it empty.
    */
   private npcsOpened = false;
+
+  /** By actor id, from the first time something is kept about one ({@link playerState}). */
+  private readonly playerStates = new Map<ActorId, OlmPlayerState>();
 
   // Encounter state
   private phase: OlmPhase = 1;
@@ -801,22 +817,19 @@ export class GreatOlmEncounter implements Encounter {
   private leftClawRiseEndTick = Number.NEGATIVE_INFINITY;
   private shiftedAuto = false;
   private headActionTimer = OLM_P1_FIRST_ACTION_TICKS;
-  /** Non-splash hit registered on Olm's LEFT side (Right Claw / Mage hand) since the last 4-tick check. */
-  private leftSideHit = false;
-  /** Non-splash hit registered on Olm's RIGHT side (Left Claw / Melee hand) since the last 4-tick check. */
-  private rightSideHit = false;
+  /**
+   * What the hits launched since the last NULL or SPECIAL step will deal to the claw on each of Olm's sides: the
+   * Right Claw (Mage hand) on his left, the Left Claw (Melee hand) on his right (`headTurning.ts`).
+   */
+  private handDamage = { left: 0, right: 0 };
   private lastAutoStyle: 'magic' | 'range' = 'magic';
 
   private transitionTicks = 0;
-  /** True while a P1 start waits outside the Mystical Barrier (`y <= 32`) before the player enters. */
+  /** True while a P1 start waits outside the Mystical Barrier (`y <= 32`) before the first player enters. */
   private awaitingBarrierEntry = false;
-  /** Deferred crossing after arriving on `[31..34, 32]` while moving (`p_arrivedelay`, 1-tick pause). */
-  private pendingBarrierPass: { readonly tick: number; readonly x: number } | null = null;
-  /** The tick after a crossing (`b + 1`), when an idle player turns back to the Mystical Barrier. */
-  private barrierTurnTick: number | null = null;
   /** Seeded phase (0..3) of Olm's 4-tick room clock that detects barrier crossings. */
   private roomClockOffset = 0;
-  /** Scheduled P1 rise tick once the player crosses the Mystical Barrier (`b + 7..10`). */
+  /** Scheduled P1 rise tick once the first player crosses the Mystical Barrier (`b + 7..10`). */
   private openingRiseTick: number | null = null;
   /** An in-room P1 start (explicit `startPos` with `y >= 34`) opens on empty pockets and rises on tick 1. */
   private openingRiseDue = false;
@@ -836,11 +849,16 @@ export class GreatOlmEncounter implements Encounter {
 
   private leftClawState: 'active' | 'clenched' | 'crippled' | 'defeated' | 'hidden' = 'active';
   private leftClawClenchTicks = 0;
+  /** The tick a clench last ran its full length and the hand opened; a grip clears it ({@link isClenchBoosting}). */
+  private leftClawReopenTick = Number.NEGATIVE_INFINITY;
   private leftClawCrippleTicks = 0;
-  /** Auto-Heal turns hits into healing on ticks `[start, end]` (cast + 1 through cast + 16). */
+  /**
+   * Auto-Heal turns hits into healing on ticks `[start, end]` (cast + 1 through cast + 16): a player's by the
+   * tick it lands, a thrall's by the tick it attacks.
+   */
   private leftClawAutoHealStartTick = Number.NEGATIVE_INFINITY;
   private leftClawAutoHealEndTick = Number.NEGATIVE_INFINITY;
-  /** Melee damage taken by the Left Claw since the last NULL/SPECIAL step. */
+  /** Melee damage taken by the Left Claw, from everyone, since the last NULL/SPECIAL step. */
   private leftClawWindowDamage = 0;
   /** True once Left Claw has retracted into its gripping stance (`7363`/`7364` -> `7365`) after Mage Hand falls. */
   private leftClawGripping = false;
@@ -854,8 +872,8 @@ export class GreatOlmEncounter implements Encounter {
   private partRemovalTicks = new Map<NpcActor, number>();
   /** The tick this phase's head appeared: its top-ups before the Head Phase count from it ({@link topUpHead}). */
   private headTopUpAnchorTick = 0;
-  /** The head's heal from each Life Siphon hit landed this tick, applied with its cues in `processPostTick`. */
-  private landedLifeSiphonHeals: number[] = [];
+  /** Each Life Siphon hit landed this tick and the head's heal from it, applied with its cues in `processPostTick`. */
+  private landedLifeSiphonHits: { readonly playerId: ActorId; readonly heal: number }[] = [];
   /** The head's death: its fall seq tick, the exit's and the win's (`completeVictory`). */
   private victory: { readonly fallTick: number; readonly exitTick: number; readonly completionTick: number } | null =
     null;
@@ -868,13 +886,6 @@ export class GreatOlmEncounter implements Encounter {
   private headAttackReadyAt: HeadAttackReadyAt = initialHeadAttackReadyAt();
   private prayerSphereCooldown = 0;
 
-  private burnTicksRemaining = 0;
-  /** The tick a Deep Burn in flight lands and starts the burn ({@link stepDeepBurn}). */
-  private deepBurnLandTick: number | null = null;
-  /** Targeted Falling Crystals still to drop, the next on `nextTargetedCrystalTick`. */
-  private targetedCrystalsRemaining = 0;
-  private nextTargetedCrystalTick = Number.POSITIVE_INFINITY;
-
   // Active hazards
   /** Restarts with every run: ids, and the falling crystals' drop tiles hashed from them, must replay. */
   private nextHazardId = 1;
@@ -882,8 +893,6 @@ export class GreatOlmEncounter implements Encounter {
   private pendingHazardDamage: PendingHazardDamage[] = [];
   /** Spheres requested by the practice trigger, launched in the next NPC band. */
   private queuedDebugSpheres: PrayerSphereType[] = [];
-  /** The Acid Drip on the player: pools are added after `castTick` through `endTick`. */
-  private acidDrip: { readonly castTick: number; readonly endTick: number } | null = null;
   private pendingAcidSplashes: PendingAcidSplash[] = [];
   private acidPools: AcidPoolState[] = [];
   /** The rise's element line is due in the next NPC band (a run start or phase jump has no tick events). */
@@ -892,13 +901,12 @@ export class GreatOlmEncounter implements Encounter {
   private crystalBombs: CrystalBombState[] = [];
   private lightningBolts: LightningBoltState[] = [];
   private portals: PortalState[] = [];
+  private portalPairs: PortalPairState[] = [];
   private fallingCrystals: FallingCrystalState[] = [];
   private crystalWaves: CrystalWaveSchedule | null = null;
   private lifeSiphons: LifeSiphonState[] = [];
   private flameWalls: FlameWallState[] = [];
   private pendingDouses: PendingDouse[] = [];
-  /** A Flame Wall hit the player this tick; the leap waits for their own turn ({@link finishFlameWallLeap}). */
-  private flameWallLeapDue = false;
   /** The tiles every blocking Flame Wall closes, less its open ones ({@link rebuildBlockedFireTiles}). */
   private readonly blockedFireTiles = new Set<string>();
 
@@ -910,7 +918,7 @@ export class GreatOlmEncounter implements Encounter {
   }
 
   getDefaultPlayerStart(mechanics: Readonly<Partial<MechanicsConfig>> = {}): Coordinate {
-    return greatOlmOpensAtBarrier(mechanics) ? [...OLM_PLAYER_START] : [...OLM_ARENA_PLAYER_START];
+    return olmPlayerStart(mechanics);
   }
 
   getIntroConfig(): null {
@@ -975,7 +983,9 @@ export class GreatOlmEncounter implements Encounter {
     const side = parseSidePreference(mechanics[OLM_SIDE_KEY]);
     const element = parseElementPreference(mechanics[OLM_ELEMENT_KEY]);
     const mageHandDead = mechanics.olmMageHandDead === true;
-    const setup = `${startPhase}|${side}|${element}|${mageHandDead}`;
+    // The run's partners are in the world before it is set up.
+    const raidScale = ctx?.world.getPlayers().length ?? 1;
+    const setup = `${startPhase}|${side}|${element}|${mageHandDead}|${raidScale}`;
     if (setup === this.configuredSetup) return;
     const prevOpensAtBarrier = this.startPhaseOption === 1 && !this.startWithMageHandDead;
     const nextOpensAtBarrier = startPhase === 1 && !mageHandDead;
@@ -984,6 +994,7 @@ export class GreatOlmEncounter implements Encounter {
     this.sidePreference = side;
     this.elementPreference = element;
     this.startWithMageHandDead = mageHandDead;
+    this.raidScale = raidScale;
 
     // Relocate between the outside-barrier start and the in-room start on a tick-zero setup switch,
     // leaving explicit custom test/replay start tiles untouched.
@@ -994,8 +1005,10 @@ export class GreatOlmEncounter implements Encounter {
       }
     }
 
-    const playerY =
-      ctx?.world.getPlayer()?.position[1] ?? (nextOpensAtBarrier ? OLM_PLAYER_START[1] : OLM_ARENA_PLAYER_START[1]);
+    // The northernmost player's: one already past the barrier is enough to wake him.
+    const playerY = ctx
+      ? Math.max(...ctx.world.getPlayers().map(({ position }) => position[1]))
+      : (nextOpensAtBarrier ? OLM_PLAYER_START : OLM_ARENA_PLAYER_START)[1];
 
     this.random = mulberry32(this.encounterSeed);
     this.roomClockOffset = drawRoomClockOffset(this.encounterSeed);
@@ -1015,16 +1028,32 @@ export class GreatOlmEncounter implements Encounter {
     return this.buildWallNpcs(this.phase !== 'head', this.phase !== 'head' && !this.startWithMageHandDead, 0);
   }
 
-  private buildWallNpcs(includeLeftClaw: boolean, includeRightClaw: boolean, addedTick: number): NpcActor[] {
-    const spawns = OLM_NPC_SPAWNS[this.side];
-    const actors = [createOlmHeadActor({ position: spawns.head, facingAngle: spawns.facingAngle, addedTick })];
+  private buildWallNpcs(
+    includeLeftClaw: boolean,
+    includeRightClaw: boolean,
+    addedTick: number,
+    targetableFromTick?: number,
+  ): NpcActor[] {
+    const actors = [createOlmHeadActor(this.partSpawn('head', addedTick, targetableFromTick))];
     if (includeLeftClaw) {
-      actors.push(createOlmLeftClawActor({ position: spawns.leftClaw, facingAngle: spawns.facingAngle, addedTick }));
+      actors.push(createOlmLeftClawActor(this.partSpawn('leftClaw', addedTick, targetableFromTick)));
     }
     if (includeRightClaw) {
-      actors.push(createOlmRightClawActor({ position: spawns.rightClaw, facingAngle: spawns.facingAngle, addedTick }));
+      actors.push(createOlmRightClawActor(this.partSpawn('rightClaw', addedTick, targetableFromTick)));
     }
     return actors;
+  }
+
+  /** `part` on the current wall, at this raid's size. */
+  private partSpawn(part: OlmPart, addedTick: number, targetableFromTick?: number): CreateOlmPartOptions {
+    const spawns = OLM_NPC_SPAWNS[this.side];
+    return {
+      position: spawns[part],
+      facingAngle: spawns.facingAngle,
+      addedTick,
+      raidScale: this.raidScale,
+      targetableFromTick,
+    };
   }
 
   private resetCycleState(): void {
@@ -1034,13 +1063,13 @@ export class GreatOlmEncounter implements Encounter {
     this.leftClawRiseEndTick = Number.NEGATIVE_INFINITY;
     this.shiftedAuto = false;
     this.headActionTimer = this.phase === 1 ? OLM_P1_FIRST_ACTION_TICKS : OLM_ACTION_INTERVAL_TICKS;
-    this.leftSideHit = false;
-    this.rightSideHit = false;
+    this.handDamage = { left: 0, right: 0 };
   }
 
   private resetClawTimers(): void {
     this.clawFallTicks = { left: Number.NEGATIVE_INFINITY, right: Number.NEGATIVE_INFINITY };
     this.leftClawClenchTicks = 0;
+    this.leftClawReopenTick = Number.NEGATIVE_INFINITY;
     this.leftClawCrippleTicks = 0;
     this.endLeftClawAutoHeal();
     this.leftClawWindowDamage = 0;
@@ -1084,6 +1113,7 @@ export class GreatOlmEncounter implements Encounter {
       this.liftLeftClawAttackBlock(ctx);
       this.leftClawClenchTicks = 0;
     }
+    this.leftClawReopenTick = Number.NEGATIVE_INFINITY;
     this.leftClawWindowDamage = 0;
     this.leftClawGripping = true;
     const seqId = wasClenched ? OLM_SEQS.leftClaw.crippleFromClench : OLM_SEQS.leftClaw.crippleFromOpen;
@@ -1134,8 +1164,7 @@ export class GreatOlmEncounter implements Encounter {
     this.headTopUpAnchorTick = tick;
 
     this.transitionTicks = 0;
-    this.pendingBarrierPass = null;
-    this.barrierTurnTick = null;
+    this.playerStates.clear();
     this.openingRiseTick = null;
     this.risingTicks = 0;
     this.headPhaseStartTick = null;
@@ -1186,24 +1215,20 @@ export class GreatOlmEncounter implements Encounter {
     this.pendingSpheres = [];
     this.pendingHazardDamage = [];
     this.queuedDebugSpheres = [];
-    this.landedLifeSiphonHeals = [];
-    this.acidDrip = null;
+    this.landedLifeSiphonHits = [];
     this.pendingAcidSplashes = [];
     this.acidPools = [];
-    this.burnTicksRemaining = 0;
-    this.deepBurnLandTick = null;
-    this.targetedCrystalsRemaining = 0;
-    this.nextTargetedCrystalTick = Number.POSITIVE_INFINITY;
+    for (const state of this.playerStates.values()) clearOlmPlayerHazards(state);
     this.crystalBursts = [];
     this.crystalBombs = [];
     this.lightningBolts = [];
     this.portals = [];
+    this.portalPairs = [];
     this.fallingCrystals = [];
     this.crystalWaves = null;
     this.lifeSiphons = [];
     this.flameWalls = [];
     this.pendingDouses = [];
-    this.flameWallLeapDue = false;
     this.blockedFireTiles.clear();
   }
 
@@ -1303,27 +1328,33 @@ export class GreatOlmEncounter implements Encounter {
       resolveTargetHitDamage: (params, ctx) => this.resolvePlayerHitOnOlm(params, ctx.tick),
       // Thrall hits take the same part rules (ghost thralls, `outside-wiki-cox` recordings: see `resolvePlayerHitOnOlm`).
       resolveCreditedTargetHits: true,
-      onPlayerDamageTaken: (info) => (info.source === 'OlmLifeSiphon' ? this.onLifeSiphonHit(info) : null),
+      onPlayerDamageTaken: (info, { player }) => this.onPlayerDamageTaken(info, player.id),
     };
+  }
+
+  private onPlayerDamageTaken(info: EncounterPlayerDamageInfo, playerId: ActorId): HookResult {
+    // Only a partner's is ever read: the fight ends with the user's life.
+    if (info.hpAfter <= 0) this.playerState(playerId).bodyLastTick ??= info.tick + OLM_BODY_TICKS;
+    return info.source === 'OlmLifeSiphon' ? this.onLifeSiphonHit(info, playerId) : null;
   }
 
   /**
    * A Life Siphon hit that landed: "Your health is sapped!" with it, and the head heals five times the
    * damage on the same tick (recordings 10/10), in `processPostTick`, which can emit its heal splat.
    */
-  private onLifeSiphonHit(info: EncounterPlayerDamageInfo): HookResult {
+  private onLifeSiphonHit(info: EncounterPlayerDamageInfo, playerId: ActorId): HookResult {
     // Five times the HP it took: no more than the player had.
-    this.landedLifeSiphonHeals.push(OLM_LIFE_SIPHON_HEAL_MULTIPLIER * Math.min(info.hpBefore, info.effectiveDamage));
+    const heal = OLM_LIFE_SIPHON_HEAL_MULTIPLIER * Math.min(info.hpBefore, info.effectiveDamage);
+    this.landedLifeSiphonHits.push({ playerId, heal });
     return { gameMessage: [{ text: 'Your health is sapped!' }] };
   }
 
-  acceptsInput(input: EncounterInput, ctx: EncounterEngineContext): boolean {
+  acceptsInput(input: EncounterInput, { player, world }: EncounterEngineContext): boolean {
     if (input.kind === 'locInteraction') {
       if (input.key !== OLM_BARRIER_KEY) return false;
-      const player = ctx.world.getPlayer();
-      return player?.alive === true && player.position[1] < OLM_BARRIER_Y && this.pendingBarrierPass === null;
+      return player.alive && player.position[1] < OLM_BARRIER_Y && this.playerState(player.id).barrierPass === null;
     }
-    return input.kind === 'npcInteraction' && this.isDousableFire(input.targetId, ctx.world);
+    return input.kind === 'npcInteraction' && this.isDousableFire(input.targetId, world);
   }
 
   getLocInteractionTargets(): readonly EncounterLocInteractionTarget[] {
@@ -1336,39 +1367,34 @@ export class GreatOlmEncounter implements Encounter {
    * `sub-3285`, `sub-3389`, `sub-843`, 4/4); clicking while already standing on `[31..34, 32]` crosses
    * on the click-processing tick itself (outside.wiki 4/4).
    */
-  onLocInteraction(input: EncounterLocInteraction, ctx: EncounterContext): void {
+  onLocInteraction(input: EncounterLocInteraction, ctx: EncounterContext, playerId: ActorId): void {
     if (input.key !== OLM_BARRIER_KEY) return;
-    const player = ctx.world.getPlayer();
-    if (!player?.alive || player.position[1] !== OLM_BARRIER_APPROACH_Y || this.pendingBarrierPass !== null) return;
-    const movedThisTick =
-      player.previousPosition[0] !== player.position[0] || player.previousPosition[1] !== player.position[1];
-    if (movedThisTick) {
-      player.facing = OLM_NORTH_FACING_ANGLE;
-      this.pendingBarrierPass = { tick: ctx.tick + 1, x: player.position[0] };
-      ctx.bindPlayerMovementUntil(ctx.tick + 2);
+    const player = ctx.party.find(({ id }) => id === playerId);
+    const state = this.playerState(playerId);
+    if (!player?.actor.alive || player.actor.position[1] !== OLM_BARRIER_APPROACH_Y || state.barrierPass !== null)
+      return;
+    const { position, previousPosition } = player.actor;
+    if (!isSameTile(previousPosition, position)) {
+      this.playerActor(ctx, playerId).facing = OLM_NORTH_FACING_ANGLE;
+      state.barrierPass = { tick: ctx.tick + 1, x: position[0] };
+      player.bindMovementUntil(ctx.tick + 2);
       return;
     }
-    this.crossMysticalBarrier(ctx, player.position[0]);
+    this.crossMysticalBarrier(ctx, player, position[0]);
   }
 
   /**
    * Walks the player across the Mystical Barrier (`(x, 32) -> (x, 34)`), binds movement through the
-   * following tick (`b + 1`, free on `b + 2`, keeping prayers/gear/potions usable), and schedules the
-   * P1 opening rise on Olm's 4-tick room clock (`b + 7..10`). The crossing is one ordinary two-tile
+   * following tick (`b + 1`, free on `b + 2`, keeping prayers/gear/potions usable), and, the first time
+   * anyone crosses, schedules the P1 opening rise on Olm's 4-tick room clock (`b + 7..10`). The crossing is one ordinary two-tile
    * movement at walk speed, with no exact-move, sequence or graphic (RSProx 5/5: `sub-820@4884`,
    * `sub-843@1388`, `sub-3282@7073`, `sub-3285@16293`, `sub-3389@4802`).
    */
-  private crossMysticalBarrier(ctx: EncounterContext, x: number): void {
-    const player = ctx.world.getPlayer();
-    if (!player?.alive) return;
-    ctx.walkPlayerTo([x, OLM_ENTRANCE_Y]);
-    this.barrierTurnTick = ctx.tick + 1;
-    ctx.bindPlayerMovementUntil(ctx.tick + OLM_BARRIER_POST_CROSS_BIND_TICKS);
-    ctx.tickEvents.emit({
-      type: 'game_message',
-      kind: 'spam',
-      segments: [{ text: OLM_BARRIER_CROSS_LINE }],
-    });
+  private crossMysticalBarrier(ctx: EncounterContext, player: EncounterPartyMember, x: number): void {
+    player.walkTo([x, OLM_ENTRANCE_Y]);
+    this.playerState(player.id).barrierTurnTick = ctx.tick + 1;
+    player.bindMovementUntil(ctx.tick + OLM_BARRIER_POST_CROSS_BIND_TICKS);
+    tellPlayer(ctx.tickEvents, player.id, OLM_BARRIER_CROSS_LINE, undefined, 'spam');
     if (this.awaitingBarrierEntry) {
       this.awaitingBarrierEntry = false;
       const waitToClock =
@@ -1393,9 +1419,11 @@ export class GreatOlmEncounter implements Encounter {
   }
 
   /** A Douse resolves from a spell's range when the player can cast one, else from beside the Fire. */
-  getNpcInteractionReach(targetId: ActorId, ctx: EncounterEngineContext): NpcInteractionReach | undefined {
-    const player = ctx.world.getPlayer();
-    return player && this.isDousableFire(targetId, ctx.world) ? douseReach(player) : undefined;
+  getNpcInteractionReach(
+    targetId: ActorId,
+    { player, world }: EncounterEngineContext,
+  ): NpcInteractionReach | undefined {
+    return this.isDousableFire(targetId, world) ? douseReach(player) : undefined;
   }
 
   /**
@@ -1406,18 +1434,17 @@ export class GreatOlmEncounter implements Encounter {
    * `sub-3285`). With neither, the game line that nothing carried will do and no douse. Runes are
    * checked, not spent, and nothing gives XP (policy).
    */
-  onNpcInteraction({ targetId }: EncounterNpcInteraction, ctx: EncounterContext): void {
-    const player = ctx.world.getPlayer();
+  onNpcInteraction({ targetId }: EncounterNpcInteraction, ctx: EncounterContext, playerId: ActorId): void {
+    const player = ctx.party.find(({ id }) => id === playerId);
     const fireNpc = ctx.world.getNpc(targetId);
-    if (!player?.alive || !fireNpc || !this.isDousableFire(targetId, ctx.world)) return;
+    if (!player?.actor.alive || !fireNpc || !this.isDousableFire(targetId, ctx.world)) return;
 
-    const method = findDouseMethod(player);
+    const method = findDouseMethod(player.actor);
     if (!method) {
-      emitGameMessage(ctx.tickEvents, DOUSE_FAILED_LINE);
+      tellPlayer(ctx.tickEvents, playerId, DOUSE_FAILED_LINE);
       return;
     }
-    if (method.kind === 'item' && method.leaves !== null)
-      ctx.replacePlayerInventoryItem(method.slotIndex, method.leaves);
+    if (method.kind === 'item' && method.leaves !== null) player.replaceInventoryItem(method.slotIndex, method.leaves);
 
     const tile: Coordinate = [...fireNpc.position];
     this.pendingDouses.push({
@@ -1426,13 +1453,14 @@ export class GreatOlmEncounter implements Encounter {
       unblockTick: ctx.tick + FIRE_DOUSE_UNBLOCK_TICKS,
       despawnTick: ctx.tick + FIRE_DOUSE_DESPAWN_TICKS,
     });
-    emitDouseVisuals(ctx.tickEvents, player, tile, method);
+    emitDouseVisuals(ctx.tickEvents, player.actor, tile, method);
     ctx.tickEvents.emit({
       type: OLM_FIRE_DOUSED_EVENT,
       position: [...tile],
       method: method.kind === 'spell' ? method.spell.name : OLM_DOUSE_ITEM_METHOD,
+      ...eventOwner(playerId),
     });
-    ctx.tickEvents.emit({ type: 'game_message', kind: 'spam', segments: [{ text: 'You douse the flame.' }] });
+    tellPlayer(ctx.tickEvents, playerId, 'You douse the flame.', undefined, 'spam');
   }
 
   /** A living Fire not already being doused. */
@@ -1465,7 +1493,9 @@ export class GreatOlmEncounter implements Encounter {
         return { kind: 'damage', damage: 0, blockStatDrains: true };
       }
       const adjusted = style === 'melee' ? damage : Math.floor(damage / 3);
-      if (this.isLeftClawAutoHealing(tick)) {
+      // A thrall attacks before the hands act, so its attack on the cast tick still damages and one 16 ticks later
+      // still heals, each landing a tick later or more (one recorder's raids; great-olm-open-questions.md 10).
+      if (this.isLeftClawAutoHealing(params.via === 'thrall' ? params.launchTick : tick)) {
         // A ghost thrall's hit heals what it would have dealt off-style, never more than 1 (`ByLHHnoS@4573`).
         // The player's own off-style hits keep healing their full roll, which no recording has checked.
         return { kind: 'heal', amount: Math.abs(params.via === 'thrall' ? adjusted : damage) };
@@ -1504,43 +1534,90 @@ export class GreatOlmEncounter implements Encounter {
   onPlayerAttackStarted(info: EncounterPlayerAttackStartedInfo, _ctx: EncounterPlayerAttackContext): void {
     if (this.transitionTicks > 0 || this.isComplete) return;
 
+    // A hit that will heal the Left Claw does not turn the head. The player attacks after the hands act, so a swing
+    // on the Auto-Heal cast tick already lands in the window (group raids 3/3, `gUS5-fHs@4917`, turn at 4925) and
+    // one 16 ticks later lands past it: the player's launches are judged a tick on, a thrall's on their own tick.
+    // A slower shot is judged by its launch all the same (policy; great-olm-open-questions.md 17).
+    const autoHealTick = info.via === 'thrall' ? info.tick : info.tick + 1;
     // Any hit of the attack counts, not just its first: a Scythe swing of [0, 14, 0] on the Left Claw
     // turns the head (solo `OeNrkmq8@3811`, turn at 3815).
-    const hits = [info, ...(info.additionalHits ?? [])];
+    const damageOn = (onStyle: DamageType): number =>
+      [info, ...(info.additionalHits ?? [])].reduce((sum, hit) => sum + this.launchedClawDamage(hit, onStyle), 0);
     if (info.targetId === OLM_RIGHT_CLAW_ACTOR_ID && this.rightClawState === 'active') {
-      if (hits.some((hit) => this.hitTurnsHead(hit, 'magic'))) this.leftSideHit = true;
+      this.handDamage.left += damageOn('magic');
     } else if (
       info.targetId === OLM_LEFT_CLAW_ACTOR_ID &&
       this.leftClawState === 'active' &&
-      !this.isLeftClawAutoHealing(info.tick)
+      !this.isLeftClawAutoHealing(autoHealTick)
     ) {
-      if (hits.some((hit) => this.hitTurnsHead(hit, 'melee'))) this.rightSideHit = true;
+      this.handDamage.right += damageOn('melee');
     }
   }
 
   /**
-   * Whether a launched hit on a claw would deal damage: Project Rebalance boosts an accurate player
+   * What a launched hit on a claw will deal, before the claw's defences change on the way: Project Rebalance boosts an accurate player
    * roll of 0 to 1 (CombatSystem.ts), an opal or pearl bolt's bonus lands even on a miss, and an
    * off-style hit deals floor(damage / 3). A thrall's 0 is
    * read the same way, though it lands as 0 (great-olm-open-questions.md 10).
    */
-  private hitTurnsHead(hit: EncounterPlayerAttackHitRoll, onStyle: DamageType): boolean {
-    if (!hit.accurate && hit.dealsDamageOnMiss !== true) return false;
+  private launchedClawDamage(hit: EncounterPlayerAttackHitRoll, onStyle: DamageType): number {
+    if (!hit.accurate && hit.dealsDamageOnMiss !== true) return 0;
     const baseHit = Math.max(1, hit.rolledDamage);
-    return (hit.attackType === onStyle ? baseHit : Math.floor(baseHit / 3)) > 0;
+    return hit.attackType === onStyle ? baseHit : Math.floor(baseHit / 3);
   }
 
   resolveHazards(): EnvironmentalDamage[] {
     return [];
   }
 
-  private livePlayerPos(ctx: EncounterContext): Coordinate {
-    return ctx.world.getPlayer()?.position ?? ctx.playerPos;
+  private playerState(id: ActorId): OlmPlayerState {
+    let state = this.playerStates.get(id);
+    if (state === undefined) {
+      state = createOlmPlayerState();
+      this.playerStates.set(id, state);
+    }
+    return state;
+  }
+
+  /** A party member's own actor, for what the engine has no operation for (its stats, its facing). */
+  private playerActor(ctx: Pick<EncounterContext, 'world'>, id: ActorId): PlayerActor {
+    const actor = ctx.world.getPlayerById(id);
+    if (actor === null) throw new Error(`Player actor '${id}' missing from world state`);
+    return actor;
+  }
+
+  /** Whoever a mechanic can still act on: the user's character, whatever its state, and each living partner. */
+  private livingPlayers(ctx: Pick<EncounterContext, 'party'>): readonly EncounterPartyMember[] {
+    return ctx.party.filter(({ id, actor }) => id === PLAYER_ACTOR_ID || actor.alive);
+  }
+
+  /** Whoever Olm sees and aims at in the room: {@link livingPlayers} and the bodies still on the floor. */
+  private playersInRoom(ctx: EncounterContext): readonly OlmPlayer[] {
+    const bodies = ctx.world
+      .getPlayers()
+      .filter(({ id, alive }) => !alive && id !== PLAYER_ACTOR_ID && this.hasBodyOnFloor(id, ctx.tick))
+      .map((actor) => ({ id: actor.id, actor, position: actor.position }));
+    return inOlmRoom([...this.livingPlayers(ctx), ...bodies]);
+  }
+
+  private hasBodyOnFloor(id: ActorId, tick: number): boolean {
+    const lastTick = this.playerState(id).bodyLastTick;
+    return lastTick !== null && tick <= lastTick;
+  }
+
+  /** Up to `count` different players at random. A lone one is not rolled for, which keeps solo's rolls as they are. */
+  private pickPlayers<P extends OlmPlayer>(players: readonly P[], count: number): readonly P[] {
+    return players.length <= 1 ? players : this.shuffleInPlace([...players]).slice(0, count);
+  }
+
+  /** Rolls about one character alone: the user's come from the fight's stream, a partner's from its own. */
+  private rollsOf({ id, rollCombat }: EncounterPartyMember): () => number {
+    return id === PLAYER_ACTOR_ID ? this.random : rollCombat;
   }
 
   /**
    * Run Olm's boss cycle in Band 3 (NPC band, before Band 4 player movement/drag and attacks),
-   * matching live OSRS turn order: head turning and attacks on tick T evaluate the player's
+   * matching live OSRS turn order: head turning and attacks on tick T evaluate each player's
    * start-of-tick position and prior-tick claw hits before any same-tick drag or step executes.
    * Prayer Spheres resolve here too, so an impact reads the player's HP before the tick's queued hits.
    * Lightning, falling crystals and Life Siphon also judge the start-of-tick tile (recordings: a step
@@ -1549,15 +1626,12 @@ export class GreatOlmEncounter implements Encounter {
   completeNpcBand(ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): EnvironmentalDamage[] {
     if (this.isComplete) return [];
 
-    const player = ctx.world.getPlayer();
-    if (!player) return [];
-
     const damages: EnvironmentalDamage[] = [];
     const visuals = createVisualBatch();
-    // Every hazard below judges the tile the player started the tick on: taken before a rise's alcove
+    // Every hazard below judges the tile a player started the tick on (`position`): taken before a rise's alcove
     // eviction and this tick's shoves and teleports, and before Band 4 movement (so a teleport also
-    // discards the stale walk target).
-    const startPos: Coordinate = [...this.livePlayerPos(ctx)];
+    // discards the stale walk target). None of them kills before the band is over, so who is alive holds.
+    const players = this.livingPlayers(ctx);
 
     if (this.elementLinePending) {
       this.elementLinePending = false;
@@ -1573,7 +1647,7 @@ export class GreatOlmEncounter implements Encounter {
 
     // Step claw clench / auto-heal / cripple timers.
     this.stepClawTimers(ctx);
-    this.stepPendingSpheres(ctx, player, visuals);
+    this.stepPendingSpheres(ctx, players, visuals);
     this.stepPendingHazardDamage(ctx, damages);
 
     // Only the sphere's cooldown counts ticks; the elemental ones count head attacks (`headAttacks.ts`).
@@ -1591,7 +1665,7 @@ export class GreatOlmEncounter implements Encounter {
 
     // Step barrier entry wait, a P1 start's rise, phase transitions, the rise, or the 4-tick action cycle.
     if (this.awaitingBarrierEntry) {
-      // Player is still south of the Mystical Barrier; Olm stays dormant until they cross into the chamber.
+      // Everyone is still south of the Mystical Barrier; Olm stays dormant until someone crosses into the chamber.
     } else if (this.openingRiseTick !== null) {
       if (ctx.tick >= this.openingRiseTick) {
         this.openingRiseTick = null;
@@ -1623,19 +1697,20 @@ export class GreatOlmEncounter implements Encounter {
       this.stepActionCycle(ctx, mechanics, visuals);
     }
 
-    this.launchQueuedDebugSpheres(ctx, mechanics, player, visuals);
+    this.launchQueuedDebugSpheres(ctx, visuals);
 
-    this.stepTargetedCrystals(ctx, mechanics, player, startPos, visuals);
-    this.stepCrystalWaves(ctx, mechanics, startPos, visuals);
-    this.stepFallingCrystals(ctx, startPos, damages, visuals);
-    this.stepCrystalBombs(ctx, startPos, damages, visuals);
-    this.stepLightningBolts(ctx, player, startPos, damages, visuals);
-    this.stepLifeSiphons(ctx, startPos, damages, visuals);
-    this.stepCrystalBursts(ctx, startPos, damages, visuals);
-    this.stepPortals(ctx, startPos, damages, visuals);
-    this.stepFlameWalls(ctx, damages);
+    this.stepTargetedCrystals(ctx, mechanics, players, visuals);
+    this.stepCrystalWaves(ctx, mechanics, visuals);
+    this.stepFallingCrystals(ctx, players, damages, visuals);
+    this.stepCrystalBombs(ctx, players, damages, visuals);
+    this.stepLightningBolts(ctx, players, damages, visuals);
+    this.stepLifeSiphons(ctx, players, damages, visuals);
+    this.stepCrystalBursts(ctx, players, damages, visuals);
+    this.stepPortals(ctx, players, damages, visuals);
+    this.stepPortalPairs(ctx, players, damages, visuals);
+    this.stepFlameWalls(ctx, players, damages);
     // After this band's shoves and teleports: a drip pools the tile they put the player on.
-    this.stepAcidPools(ctx, player, startPos, damages);
+    this.stepAcidPools(ctx, players, damages);
 
     emitEncounterVisual(ctx.tickEvents, visuals);
     return damages;
@@ -1680,43 +1755,51 @@ export class GreatOlmEncounter implements Encounter {
 
   processPostTick(ctx: EncounterContext): EnvironmentalDamage[] {
     this.stepVictory(ctx);
-    const landed = this.landedLifeSiphonHeals;
-    this.landedLifeSiphonHeals = [];
-    const heal = landed.reduce((sum, amount) => sum + amount, 0);
-    if (heal > 0) {
-      const head = ctx.world.getNpc(OLM_HEAD_ACTOR_ID);
-      if (head?.alive) applyNpcHealing(head, heal, ctx.tickEvents);
-    }
-    // A landed siphon hit's cues (recordings): graphic `147` on the player (9/10 saps, 0/13 unsapped)
-    // and a sound from the head's NPC tile (14/14, `LkQFdwRQ@4017+8`).
-    const player = ctx.world.getPlayer();
-    if (landed.length > 0 && player) {
-      const graphic: EncounterGraphicCue = {
-        spotAnimId: OLM_SPOTANIMS.lifeSiphonHit,
-        target: { kind: 'attached', actorId: player.id },
-        delayCycles: 0,
-        height: OLM_LIFE_SIPHON_HIT_GRAPHIC_HEIGHT,
-      };
-      emitEncounterVisual(ctx.tickEvents, { animations: [], projectiles: [], graphics: [graphic] });
-      for (let i = 0; i < landed.length; i++) {
-        ctx.tickEvents.emit({ type: OLM_LIFE_SIPHON_HIT_EVENT, position: [...OLM_NPC_SPAWNS[this.side].head] });
-      }
-    }
-    const flameWallLeapDue = this.flameWallLeapDue;
-    this.flameWallLeapDue = false;
-    // A player killed earlier this tick is burned no more, nor leaps or crosses the barrier.
-    if (this.isComplete || !player?.alive) return [];
-    if (this.pendingBarrierPass !== null && ctx.tick >= this.pendingBarrierPass.tick) {
-      const { x } = this.pendingBarrierPass;
-      this.pendingBarrierPass = null;
-      this.crossMysticalBarrier(ctx, x);
-    }
-    if (ctx.tick === this.barrierTurnTick) this.turnToCrossedBarrier(player);
-    if (flameWallLeapDue) this.finishFlameWallLeap(ctx);
+    this.applyLifeSiphonHits(ctx);
+    const leapers = ctx.party.filter(({ id }) => this.playerState(id).flameWallLeapDue);
+    for (const { id } of leapers) this.playerState(id).flameWallLeapDue = false;
+    // A player killed earlier this tick is burned no more, nor leaps or crosses the barrier; the user's
+    // death ends the fight.
+    if (this.isComplete || !ctx.world.getPlayer()?.alive) return [];
+    const players = this.livingPlayers(ctx);
+    for (const player of players) this.stepBarrierPass(ctx, player);
+    for (const player of players) if (leapers.includes(player)) this.finishFlameWallLeap(ctx, player);
     const visuals = createVisualBatch();
-    this.stepDeepBurn(ctx, player, visuals);
+    this.stepDeepBurns(ctx, players, visuals);
     emitEncounterVisual(ctx.tickEvents, visuals);
     return [];
+  }
+
+  /** The head's heal for every siphon hit that landed this tick, then the hits' cues (recordings). */
+  private applyLifeSiphonHits(ctx: EncounterContext): void {
+    const landed = this.landedLifeSiphonHits;
+    this.landedLifeSiphonHits = [];
+    if (landed.length === 0) return;
+    const heal = landed.reduce((sum, hit) => sum + hit.heal, 0);
+    const head = ctx.world.getNpc(OLM_HEAD_ACTOR_ID);
+    if (heal > 0 && head?.alive) applyNpcHealing(head, heal, ctx.tickEvents);
+    // Graphic `147` on each player struck (9/10 saps, 0/13 unsapped) and a sound from the head's NPC tile for
+    // the siphon, however many it struck (14/14, `LkQFdwRQ@4017+8`).
+    const struck = [...new Set(landed.map(({ playerId }) => playerId))];
+    emitEncounterVisual(ctx.tickEvents, {
+      animations: [],
+      projectiles: [],
+      graphics: struck.map((id) => playerGraphic(OLM_SPOTANIMS.lifeSiphonHit, id, OLM_LIFE_SIPHON_HIT_GRAPHIC_HEIGHT)),
+    });
+    const siphons = Math.max(...struck.map((id) => landed.filter(({ playerId }) => playerId === id).length));
+    for (let i = 0; i < siphons; i++) {
+      ctx.tickEvents.emit({ type: OLM_LIFE_SIPHON_HIT_EVENT, position: [...OLM_NPC_SPAWNS[this.side].head] });
+    }
+  }
+
+  private stepBarrierPass(ctx: EncounterContext, player: EncounterPartyMember): void {
+    const state = this.playerState(player.id);
+    if (state.barrierPass !== null && ctx.tick >= state.barrierPass.tick) {
+      const { x } = state.barrierPass;
+      state.barrierPass = null;
+      this.crossMysticalBarrier(ctx, player, x);
+    }
+    if (ctx.tick === state.barrierTurnTick) this.turnToCrossedBarrier(this.playerActor(ctx, player.id));
   }
 
   /** A fallen part goes in its own turn, before that turn's hits land (none do in the recordings). */
@@ -1770,10 +1853,11 @@ export class GreatOlmEncounter implements Encounter {
     const head = ctx.world.getNpc(OLM_HEAD_ACTOR_ID);
 
     switch (cmd.type) {
+      // What a real cast aims at one random player, a trigger aims at the user. The rest reaches everyone.
       // The hazards alone: the claw animation belongs to a real cast (`executeClawSpecial`), so a
       // trigger while the claw is down or hidden does not animate it.
       case 'trigger-crystal-burst': {
-        this.spawnCrystalBurst(ctx.playerPos, ctx.tick);
+        this.spawnCrystalBursts(this.playersAtCommand(ctx), ctx.tick);
         return { gameEvents: [] };
       }
       case 'trigger-lightning': {
@@ -1781,7 +1865,7 @@ export class GreatOlmEncounter implements Encounter {
         return { gameEvents: this.buildVisualEvents(visuals) };
       }
       case 'trigger-portal': {
-        this.spawnTeleportPortal(ctx.playerPos, ctx.tick);
+        this.openPortals(this.playersAtCommand(ctx), ctx.tick);
         return { gameEvents: [] };
       }
       case 'trigger-prayer-sphere': {
@@ -1792,7 +1876,7 @@ export class GreatOlmEncounter implements Encounter {
       }
       case 'trigger-acid-drip': {
         if (head) {
-          this.startAcidDrip(ctx.tick);
+          this.startAcidDrip(PLAYER_ACTOR_ID, ctx.tick);
         }
         return { gameEvents: [] };
       }
@@ -1826,6 +1910,16 @@ export class GreatOlmEncounter implements Encounter {
     }
   }
 
+  /** {@link livingPlayers} in the room for a command, which runs before its tick's band and has no party. */
+  private playersAtCommand({ world }: EncounterCommandContext): readonly OlmPlayer[] {
+    return inOlmRoom(
+      world
+        .getPlayers()
+        .filter(({ id, alive }) => alive || id === PLAYER_ACTOR_ID)
+        .map((actor) => ({ id: actor.id, actor, position: actor.position })),
+    );
+  }
+
   private buildVisualEvents(visuals: VisualBatch): NonNullable<EncounterCommandResult['gameEvents']> {
     if (visuals.graphics.length === 0 && visuals.projectiles.length === 0 && visuals.animations.length === 0) {
       return [];
@@ -1848,8 +1942,8 @@ export class GreatOlmEncounter implements Encounter {
     // Applied between ticks: the current tick's cues are the old fight's.
     this.jumpToPhase(target, ctx, ctx.tick + 1);
     const head = ctx.world.getNpc(OLM_HEAD_ACTOR_ID);
-    // `hp` is already the applied value (1..max) of the head this replaced.
-    if (head) head.vitals.hp = Math.min(head.vitals.maxHp, hp);
+    // `hp` is already the applied value (1..max) of the head this replaced. The chips give a solo raid's.
+    if (head) head.vitals.hp = Math.min(head.vitals.maxHp, olmScaledHp(hp, this.raidScale));
   }
 
   /**
@@ -1881,8 +1975,10 @@ export class GreatOlmEncounter implements Encounter {
     this.transitionTicks = 0;
     // A jump's parts are already risen, a P1 start's included.
     this.awaitingBarrierEntry = false;
-    this.pendingBarrierPass = null;
-    this.barrierTurnTick = null;
+    for (const state of this.playerStates.values()) {
+      state.barrierPass = null;
+      state.barrierTurnTick = null;
+    }
     this.openingRiseTick = null;
     this.openingRiseDue = false;
     this.risingTicks = 0;
@@ -1922,14 +2018,27 @@ export class GreatOlmEncounter implements Encounter {
     suppressClawSpecial: boolean,
   ): void {
     const head = ctx.world.getNpc(OLM_HEAD_ACTOR_ID);
-    const player = ctx.world.getPlayer();
-    if (!head || !head.alive || !player || !player.alive) return;
+    if (!head?.alive || !ctx.world.getPlayer()?.alive) return;
 
-    const visible = isInOlmFov(this.headDirection, this.side, ctx.playerPos);
-    const s = lateralOffset(this.side, ctx.playerPos[1]);
+    const freeStep = step === OLM_CYCLE_STEP.NULL || step === OLM_CYCLE_STEP.SPECIAL;
+    const players = this.playersInRoom(ctx);
+    const inView = players.filter(({ position }) => isInOlmFov(this.headDirection, this.side, position));
     const empowered = this.isEmpowered();
-    const leftHit = this.leftSideHit;
-    const rightHit = this.rightSideHit;
+    const action = decideOlmHead(
+      {
+        side: this.side,
+        direction: this.headDirection,
+        players: players.map(({ position }) => position),
+        attackDue: !freeStep || this.shiftedAuto,
+        handDamage: this.handDamage,
+        solo: this.raidScale === 1,
+      },
+      this.random,
+    );
+    // Claw hits are forgotten on every NULL or SPECIAL step, whatever the head does on it (a shifted auto
+    // included), and only there: a turn or an auto on AUTO_1 or AUTO_2 keeps them for the next step
+    // (great-olm-open-questions.md 17).
+    if (freeStep) this.handDamage = { left: 0, right: 0 };
 
     const specialList = this.isEmpowered() ? P3_SPECIALS : P1_P2_SPECIALS;
     let specToFire: OlmClawSpecial | null = null;
@@ -1945,52 +2054,7 @@ export class GreatOlmEncounter implements Encounter {
       }
     }
 
-    // Case A: Player outside current LOS -> turn toward player (no attack / no special).
-    // Turning on AUTO_1 or AUTO_2 sets shiftedAuto = true for catchup on the following NULL / SPECIAL slot.
-    if (!visible) {
-      const oldDir = this.headDirection;
-      let newDir: OlmHeadDirection;
-      if (oldDir === 'MIDDLE' || !isInOlmFov('MIDDLE', this.side, ctx.playerPos)) {
-        newDir = s < 0 ? 'LEFT' : 'RIGHT';
-      } else if (oldDir === 'RIGHT' && leftHit) {
-        newDir = 'LEFT';
-      } else if (oldDir === 'LEFT' && rightHit) {
-        newDir = 'RIGHT';
-      } else {
-        newDir = 'MIDDLE';
-      }
-      this.headDirection = newDir;
-      this.setPartOneShotAnim(
-        this.headAnim,
-        olmHeadTurnSeq(oldDir, newDir, empowered),
-        ctx.tick,
-        OLM_HEAD_ACTION_SEQ_TICKS,
-        olmHeadIdleSeq(newDir, empowered),
-      );
-      this.shiftedAuto = step === OLM_CYCLE_STEP.AUTO_1 || step === OLM_CYCLE_STEP.AUTO_2;
-      this.leftSideHit = false;
-      this.rightSideHit = false;
-      return;
-    }
-
-    // Case B: Player inside current LOS.
-    const isShiftedSpecial = step === OLM_CYCLE_STEP.SPECIAL && this.shiftedAuto;
-    const isAuto =
-      step === OLM_CYCLE_STEP.AUTO_1 ||
-      step === OLM_CYCLE_STEP.AUTO_2 ||
-      (step === OLM_CYCLE_STEP.NULL && this.shiftedAuto) ||
-      isShiftedSpecial;
-    this.shiftedAuto = false;
-
-    if (isAuto) {
-      // Pending claw hits survive an ordinary auto, for the next NULL/SPECIAL turn check, but not a
-      // shifted auto, which uses up that free slot (solo `cEhyuva1@3222`: a hit before the 3225 shifted
-      // auto does not turn the head on the 3233 SPECIAL). An 8-tick expiry fits the recordings as well
-      // (great-olm-open-questions.md 17).
-      if (step === OLM_CYCLE_STEP.NULL || step === OLM_CYCLE_STEP.SPECIAL) {
-        this.leftSideHit = false;
-        this.rightSideHit = false;
-      }
+    if (action.kind === 'attack') {
       this.setPartOneShotAnim(
         this.headAnim,
         olmHeadAttackSeq(this.headDirection, empowered),
@@ -1998,66 +2062,34 @@ export class GreatOlmEncounter implements Encounter {
         OLM_HEAD_ACTION_SEQ_TICKS,
         olmHeadIdleSeq(this.headDirection, empowered),
       );
-      this.performHeadAttack(head, player, ctx, mechanics, visuals);
-      if (
-        isShiftedSpecial &&
-        specToFire !== null &&
-        mechanics.olmSpecials !== false &&
-        this.phase !== 'head' &&
-        this.canLeftClawPerformSpecials(ctx)
-      ) {
-        this.executeClawSpecial(specToFire, ctx, visuals);
-      }
-      return;
+      this.performHeadAttack(head, inView, ctx, mechanics, visuals);
     }
-
-    // Non-auto visible slot (unshifted NULL or SPECIAL): fire Left Claw special first if scheduled,
-    // then apply free-slot claw-hit turning (from MIDDLE or center s = 0) and the return to MIDDLE
-    // from a side when standing near the centre without a fresh hit on that side's claw (every phase).
-    this.leftSideHit = false;
-    this.rightSideHit = false;
-
+    // After an auto made up on its step, and before a turn. Nobody in view: no special.
     if (
-      step === OLM_CYCLE_STEP.SPECIAL &&
       specToFire !== null &&
+      inView.length > 0 &&
       mechanics.olmSpecials !== false &&
       this.phase !== 'head' &&
       this.canLeftClawPerformSpecials(ctx)
     ) {
       this.executeClawSpecial(specToFire, ctx, visuals);
     }
+    if (action.kind === 'turn') this.turnHead(action.to, ctx.tick);
+    // A turn in place of an auto leaves it due on the free step after.
+    this.shiftedAuto = inView.length === 0 && !freeStep;
+  }
 
-    const oldDir = this.headDirection;
-    let newDir: OlmHeadDirection = oldDir;
-    if (oldDir === 'MIDDLE') {
-      if (leftHit && s <= 0) {
-        newDir = 'LEFT';
-      } else if (rightHit && s >= 0) {
-        newDir = 'RIGHT';
-      }
-    } else if (oldDir === 'RIGHT') {
-      if (leftHit && s === 0) {
-        newDir = 'LEFT';
-      } else if (!rightHit && Math.abs(s) <= 2) {
-        newDir = 'MIDDLE';
-      }
-    } else if (oldDir === 'LEFT') {
-      if (rightHit && s === 0) {
-        newDir = 'RIGHT';
-      } else if (!leftHit && Math.abs(s) <= 2) {
-        newDir = 'MIDDLE';
-      }
-    }
-    if (newDir !== oldDir) {
-      this.headDirection = newDir;
-      this.setPartOneShotAnim(
-        this.headAnim,
-        olmHeadTurnSeq(oldDir, newDir, empowered),
-        ctx.tick,
-        OLM_HEAD_ACTION_SEQ_TICKS,
-        olmHeadIdleSeq(newDir, empowered),
-      );
-    }
+  private turnHead(to: OlmHeadDirection, tick: number): void {
+    const from = this.headDirection;
+    const empowered = this.isEmpowered();
+    this.headDirection = to;
+    this.setPartOneShotAnim(
+      this.headAnim,
+      olmHeadTurnSeq(from, to, empowered),
+      tick,
+      OLM_HEAD_ACTION_SEQ_TICKS,
+      olmHeadIdleSeq(to, empowered),
+    );
   }
 
   /**
@@ -2120,9 +2152,10 @@ export class GreatOlmEncounter implements Encounter {
   }
 
   /**
-   * Every head attack (standard auto, Prayer Sphere, or phase-specific attack — not turns) rolls a
+   * Every head attack that fires (standard auto, Prayer Sphere, Life Siphon or phase-specific attack) rolls a
    * 1/5 chance to switch Olm's active auto style (Mod Ash 1287733801398009857, verified across 502
-   * RSProx auto pairs).
+   * RSProx auto pairs). Claw-special steps do not. Whether an AUTO step he turns on rolls too is unresolved;
+   * it does not here, by policy (great-olm-open-questions.md 3).
    */
   private rollHeadAttackStyle(): 'magic' | 'range' {
     const style: 'magic' | 'range' =
@@ -2141,11 +2174,12 @@ export class GreatOlmEncounter implements Encounter {
    * fires in its place, so every roll and the Prayer Sphere rate stay as with it on (great-olm-policy.md,
    * Practice Controls). A Flame Wall chosen where it cannot be cast (a Flame Skip: no room for both
    * walls, or a wall row outside the head's FOV) still counts as the attack but starts no cooldown and
-   * fires nothing, or the auto with specials off.
+   * fires nothing, or the auto with specials off. An elemental attack at a player takes one at random from
+   * those in view; an auto goes to all of them.
    */
   private performHeadAttack(
     head: NpcActor,
-    player: PlayerActor,
+    inView: readonly OlmPlayer[],
     ctx: EncounterContext,
     mechanics: Partial<MechanicsConfig>,
     visuals: VisualBatch,
@@ -2164,50 +2198,57 @@ export class GreatOlmEncounter implements Encounter {
     );
     switch (choice.kind) {
       case 'elemental':
-      case 'lifeSiphon':
+      case 'lifeSiphon': {
+        const [target] = this.pickPlayers(inView, 1);
         if (
           choice.kind === 'elemental' &&
           choice.id === 'flameWall' &&
-          !canSpawnOlmFlameWallAt(ctx.playerPos, this.headDirection, this.side)
+          !canSpawnOlmFlameWallAt(target.position, this.headDirection, this.side)
         ) {
-          if (mechanics.olmSpecials === false) this.fireStandardAutoAttack(head, player, ctx, visuals, autoStyle);
+          if (mechanics.olmSpecials === false) this.fireStandardAutoAttack(head, inView, ctx, visuals, autoStyle);
           return;
         }
         startHeadAttackCooldowns(this.headAttackReadyAt, choice, attackIndex);
-        if (mechanics.olmSpecials === false) this.fireStandardAutoAttack(head, player, ctx, visuals, autoStyle);
+        if (mechanics.olmSpecials === false) this.fireStandardAutoAttack(head, inView, ctx, visuals, autoStyle);
         else if (choice.kind === 'lifeSiphon') this.fireLifeSiphon(ctx, visuals);
-        else this.fireElementalAttack(choice.id, player, ctx, visuals);
+        else this.fireElementalAttack(choice.id, target, ctx, visuals);
         return;
-      case 'prayerSphere':
-        this.firePrayerSphere(player, choice.sphere, ctx, mechanics, visuals);
+      }
+      case 'prayerSphere': {
+        const spheres = choosePrayerSpheres(choice.sphere, inView.length, this.random);
+        for (const [index, target] of this.pickPlayers(inView, spheres.length).entries()) {
+          const flightTicks = index === 0 ? OLM_PRAYER_SPHERE_DELAY_TICKS : OLM_EXTRA_PRAYER_SPHERE_DELAY_TICKS;
+          this.firePrayerSphere(target, spheres[index], flightTicks, ctx, visuals);
+        }
         return;
+      }
       case 'auto':
-        this.fireStandardAutoAttack(head, player, ctx, visuals, autoStyle);
+        this.fireStandardAutoAttack(head, inView, ctx, visuals, autoStyle);
         return;
     }
   }
 
   private fireElementalAttack(
     id: ElementalAttackId,
-    player: PlayerActor,
+    target: OlmPlayer,
     ctx: EncounterContext,
     visuals: VisualBatch,
   ): void {
     switch (id) {
       case 'acidDrip':
-        this.fireAcidDrip(player, ctx, visuals);
+        this.fireAcidDrip(target, ctx, visuals);
         return;
       case 'acidSpray':
         this.fireAcidSpray(ctx, visuals);
         return;
       case 'flameWall':
-        this.startFlameWall(ctx.playerPos, ctx.tick, visuals);
+        this.startFlameWall(target.position, ctx.tick, visuals);
         return;
       case 'deepBurn':
-        this.fireDeepBurn(player, ctx, visuals);
+        this.fireDeepBurn(target, ctx, visuals);
         return;
       case 'targetedCrystals':
-        this.fireTargetedFallingCrystals(player, ctx, visuals);
+        this.fireTargetedFallingCrystals(target, ctx, visuals);
         return;
       case 'crystalBomb':
         this.startCrystalBombs(ctx.tick, visuals);
@@ -2215,79 +2256,85 @@ export class GreatOlmEncounter implements Encounter {
     }
   }
 
+  private autoMaxHit(tick: number): number {
+    const { p1p2, clenched, p3, head } = OLM_AUTO_STAGE_PERCENT;
+    if (this.phase === 'head') return olmAutoMaxHit(head, this.raidScale);
+    if (this.phase === 3) return olmAutoMaxHit(p3, this.raidScale);
+    return olmAutoMaxHit(this.isClenchBoosting(tick) ? clenched : p1p2, this.raidScale);
+  }
+
+  /** One projectile of the one style at each player in view, each hit on its target's own prayer, gear and rolls. */
   private fireStandardAutoAttack(
     head: NpcActor,
-    player: PlayerActor,
+    inView: readonly OlmPlayer[],
     ctx: EncounterContext,
     visuals: VisualBatch,
     style: 'magic' | 'range',
   ): void {
     const formulaAttacker = npcFormulaActor(head);
-    const roll = formulaAttacker
-      ? resolveNpcAttack({
-          attacker: formulaAttacker,
-          target: playerFormulaActor(player),
-          targetEquipmentStats: player.equipmentStats,
-          targetPrayerMultipliers: lookupPrayerMultipliersFromState(player.activePrayer, player.boostPrayers),
-          style: style === 'magic' ? 'magic' : 'ranged',
-          random: this.random,
-          maxHitOverride: olmAutoMaxHit(this.phase),
-        })
-      : { accuracySucceeded: false, rolledDamage: 0 };
+    for (const { id, actor, position } of inView) {
+      const dist = chebyshevDistance(olmMouthTile(this.side, this.headDirection), position);
+      const endDelayCycles = OLM_AUTO_BASE_END_CYCLES + OLM_AUTO_CYCLES_PER_TILE * dist;
+      // A body is only shot at.
+      const target = ctx.party.find((player) => player.id === id);
+      const roll =
+        formulaAttacker && target
+          ? resolveNpcAttack({
+              attacker: formulaAttacker,
+              target: playerFormulaActor(actor),
+              targetEquipmentStats: actor.equipmentStats,
+              targetPrayerMultipliers: lookupPrayerMultipliersFromState(actor.activePrayer, actor.boostPrayers),
+              style: style === 'magic' ? 'magic' : 'ranged',
+              random: this.rollsOf(target),
+              maxHitOverride: this.autoMaxHit(ctx.tick),
+            })
+          : { accuracySucceeded: false, rolledDamage: 0 };
+      if (target) {
+        ctx.queueNpcHit?.({
+          attackerId: head.id,
+          targetId: id,
+          style,
+          attackKind: style === 'magic' ? 'magic_shadow' : 'range_arrow',
+          rolledDamage: roll.rolledDamage,
+          accuracySucceeded: roll.accuracySucceeded,
+          impactDelayTicks: this.impactTicksFromEndDelayCycles(endDelayCycles),
+          prayerReduction: { type: 'reduce', value: OLM_AUTO_PROTECTED_SHARE },
+          prayerCheckAt: 'launch',
+          sourceDeathPolicy: 'persist',
+          ...(style === 'magic' ? { splashesOnMiss: true as const } : {}),
+        });
+      }
 
-    const dist = chebyshevDistance(olmMouthTile(this.side, this.headDirection), ctx.playerPos);
-    const endDelayCycles = OLM_AUTO_BASE_END_CYCLES + OLM_AUTO_CYCLES_PER_TILE * dist;
-    const impactDelayTicks = this.impactTicksFromEndDelayCycles(endDelayCycles);
-
-    ctx.queueNpcHit?.({
-      attackerId: head.id,
-      targetId: player.id,
-      style,
-      attackKind: style === 'magic' ? 'magic_shadow' : 'range_arrow',
-      rolledDamage: roll.rolledDamage,
-      accuracySucceeded: roll.accuracySucceeded,
-      impactDelayTicks,
-      prayerReduction: { type: 'reduce', value: OLM_AUTO_PROTECTED_SHARE },
-      prayerCheckAt: 'launch',
-      sourceDeathPolicy: 'persist',
-      ...(style === 'magic' ? { splashesOnMiss: true as const } : {}),
-    });
-
-    this.pushHeadProjectile(
-      visuals,
-      style === 'magic' ? OLM_SPOTANIMS.magicAuto : OLM_SPOTANIMS.rangeAuto,
-      actorVisualTarget(player),
-      endDelayCycles,
-      160,
-    );
-    // A magic auto whose roll failed splashes as it arrives, with no splat (recordings: graphic `85`
-    // at height 320 on 101/658 magic autos, its sound `227` from the player's tile on 90/90 with area
-    // sounds, `NnQw7JNV@3357`).
-    if (style === 'magic' && !roll.accuracySucceeded) {
-      visuals.graphics.push({
-        spotAnimId: OLM_SPOTANIMS.magicSplash,
-        target: { kind: 'attached', actorId: player.id },
-        delayCycles: endDelayCycles,
-        height: OLM_MAGIC_SPLASH_HEIGHT,
-      });
-      ctx.tickEvents.emit({
-        type: OLM_MAGIC_SPLASH_EVENT,
-        position: [...ctx.playerPos],
-        delayCycles: endDelayCycles,
-      });
+      this.pushHeadProjectile(
+        visuals,
+        style === 'magic' ? OLM_SPOTANIMS.magicAuto : OLM_SPOTANIMS.rangeAuto,
+        actorVisualTarget(actor),
+        endDelayCycles,
+        160,
+      );
+      // A magic auto whose roll failed splashes as it arrives, with no splat (recordings: graphic `85`
+      // at height 320 on 101/658 magic autos, its sound `227` from the player's tile on 90/90 with area
+      // sounds, `NnQw7JNV@3357`).
+      if (style === 'magic' && !roll.accuracySucceeded && target) {
+        visuals.graphics.push(playerGraphic(OLM_SPOTANIMS.magicSplash, id, OLM_MAGIC_SPLASH_HEIGHT, endDelayCycles));
+        ctx.tickEvents.emit({
+          type: OLM_MAGIC_SPLASH_EVENT,
+          position: [...position],
+          delayCycles: endDelayCycles,
+          ...eventOwner(id),
+        });
+      }
     }
   }
 
-  private launchQueuedDebugSpheres(
-    ctx: EncounterContext,
-    mechanics: Partial<MechanicsConfig>,
-    player: PlayerActor,
-    visuals: VisualBatch,
-  ): void {
+  private launchQueuedDebugSpheres(ctx: EncounterContext, visuals: VisualBatch): void {
     const queued = this.queuedDebugSpheres;
     this.queuedDebugSpheres = [];
     if (!ctx.world.getNpc(OLM_HEAD_ACTOR_ID)?.alive) return;
-    for (const sphere of queued) this.firePrayerSphere(player, sphere, ctx, mechanics, visuals);
+    const [user] = ctx.party;
+    for (const sphere of queued) {
+      this.firePrayerSphere(user, sphere, OLM_PRAYER_SPHERE_DELAY_TICKS, ctx, visuals);
+    }
   }
 
   private executeClawSpecial(special: OlmClawSpecial, ctx: EncounterContext, visuals: VisualBatch): void {
@@ -2314,22 +2361,42 @@ export class GreatOlmEncounter implements Encounter {
     switch (special) {
       case OLM_CLAW_SPECIAL.CRYSTAL_BURST:
         playSpecial(seqs.crystalBurstSpec, seqs.crystalBurstSoloSpec, 3);
-        this.spawnCrystalBurst(ctx.playerPos, ctx.tick);
+        // No crystal comes up through an acid pool already on the tile (7/7, solo `joiuPy0l@4479`). This tick's
+        // pools are added later in the band (`stepAcidPools`), so they do not stop it (`cEhyuva1@3025`).
+        this.spawnCrystalBursts(
+          inOlmRoom(this.livingPlayers(ctx)).filter(({ position }) => !this.hasAcidPool(...position)),
+          ctx.tick,
+        );
         break;
       case OLM_CLAW_SPECIAL.LIGHTNING:
         playSpecial(seqs.lightningSpec, seqs.lightningSoloSpec, 3);
         this.spawnLightningWave(ctx.tick, visuals);
         break;
-      case OLM_CLAW_SPECIAL.TELEPORT_PORTALS:
+      case OLM_CLAW_SPECIAL.TELEPORT_PORTALS: {
         playSpecial(seqs.portalsSpec, seqs.portalsSoloSpec, 3);
-        this.spawnTeleportPortal(ctx.playerPos, ctx.tick);
-        emitGameMessage(
-          ctx.tickEvents,
-          'The Great Olm had no one to pair you with! The magical power will enact soon...',
-        );
+        const players = inOlmRoom(this.livingPlayers(ctx));
+        const pairs = this.openPortals(players, ctx.tick);
+        if (players.length === 1) {
+          const line = 'The Great Olm had no one to pair you with! The magical power will enact soon...';
+          tellPlayer(ctx.tickEvents, players[0].id, line);
+        }
+        const usersPair = pairs.find(({ playerIds }) => playerIds.includes(PLAYER_ACTOR_ID));
+        const other = players.find(({ id }) => id !== PLAYER_ACTOR_ID && usersPair?.playerIds.includes(id));
+        if (other) {
+          ctx.tickEvents.emit({
+            type: 'game_message',
+            kind: 'game',
+            segments: [
+              { text: 'You have been paired with ' },
+              { text: other.name, color: OLM_RED_LINE_COLOR },
+              { text: '! The magical power will enact soon...' },
+            ],
+          });
+        }
         break;
+      }
       case OLM_CLAW_SPECIAL.LEFT_HAND_HEAL:
-        // A hit landing on the cast tick still damages (recordings: 43 casts).
+        // A player's hit landing on the cast tick still damages (recordings: 43 casts).
         playSpecial(seqs.autoHealSpec, seqs.autoHealSoloSpec, OLM_AUTO_HEAL_DURATION_TICKS);
         this.leftClawAutoHealStartTick = ctx.tick + 1;
         this.leftClawAutoHealEndTick = ctx.tick + OLM_AUTO_HEAL_DURATION_TICKS;
@@ -2344,8 +2411,12 @@ export class GreatOlmEncounter implements Encounter {
     });
   }
 
-  private spawnCrystalBurst(playerPos: Coordinate, tick: number): void {
-    this.crystalBursts.push({ x: playerPos[0], y: playerPos[1], eruptTick: tick + OLM_CRYSTAL_BURST_ERUPT_TICKS });
+  /** One crystal under each player, in view or not, and only one on a tile they share. */
+  private spawnCrystalBursts(players: readonly OlmPlayer[], tick: number): void {
+    const tiles = new Map(players.map(({ position }) => [tileKey(...position), position]));
+    for (const [x, y] of tiles.values()) {
+      this.crystalBursts.push({ x, y, eruptTick: tick + OLM_CRYSTAL_BURST_ERUPT_TICKS });
+    }
   }
 
   /**
@@ -2372,12 +2443,34 @@ export class GreatOlmEncounter implements Encounter {
     }
   }
 
-  /** Solo: one portal on any floor tile but the player's. */
-  private spawnTeleportPortal(playerPos: Coordinate, tick: number): void {
-    const tile = this.pickPortalTile(playerPos);
-    if (tile) {
-      this.portals.push({ id: `portal-${this.nextHazardId++}`, x: tile[0], y: tile[1], castTick: tick });
+  /**
+   * Teleport Portals, returning the pairs. A lone player's is on any floor tile but their own. Otherwise
+   * everyone is paired off at random, in view or not, and one player over is left out.
+   */
+  private openPortals(players: readonly OlmPlayer[], tick: number): readonly PortalPairState[] {
+    if (players.length === 1) {
+      const [{ id: playerId, position }] = players;
+      const tile = this.pickPortalTile(position);
+      if (tile) {
+        this.portals.push({
+          id: `portal-${this.nextHazardId++}`,
+          playerId,
+          x: tile[0],
+          y: tile[1],
+          castTick: tick,
+        });
+      }
+      return [];
     }
+    const order = this.pickPlayers(players, players.length).map(({ id }) => id);
+    const pairs: PortalPairState[] = [];
+    for (const [index, spotAnimId] of [OLM_SPOTANIMS.portalWhite, OLM_SPOTANIMS.portalSecondPair].entries()) {
+      const [first, second] = order.slice(2 * index, 2 * index + 2);
+      if (second === undefined) break;
+      pairs.push({ playerIds: [first, second], spotAnimId, castTick: tick });
+    }
+    this.portalPairs.push(...pairs);
+    return pairs;
   }
 
   /**
@@ -2386,48 +2479,41 @@ export class GreatOlmEncounter implements Encounter {
    * nothing changes. The impact then only checks the prayer (`stepPendingSpheres`).
    */
   private firePrayerSphere(
-    player: PlayerActor,
+    { id, actor }: OlmPlayer,
     sphere: PrayerSphereType,
+    flightTicks: number,
     ctx: EncounterContext,
-    mechanics: Partial<MechanicsConfig>,
     visuals: VisualBatch,
   ): void {
     this.prayerSphereCooldown = OLM_PRAYER_SPHERE_COOLDOWN_TICKS;
-    const sapped = player.activePrayer !== null && PROTECTION_PRAYERS.has(player.activePrayer);
-    if (sapped) this.sapPrayers(player, ctx, mechanics);
+    const sapped = actor.alive && actor.activePrayer !== null && PROTECTION_PRAYERS.has(actor.activePrayer);
+    if (sapped) this.sapPrayers(id, ctx);
 
     const { chatMessage, chatColor, projectileSpotAnim } = PRAYER_SPHERE_CONFIG[sphere];
-    emitGameMessage(ctx.tickEvents, sapped ? `${chatMessage} Your prayers have been sapped.` : chatMessage, chatColor);
+    tellPlayer(ctx.tickEvents, id, sapped ? `${chatMessage} Your prayers have been sapped.` : chatMessage, chatColor);
 
-    this.pendingSpheres.push({ sphere, impactTick: ctx.tick + OLM_PRAYER_SPHERE_DELAY_TICKS });
-    this.pushHeadProjectile(
-      visuals,
-      projectileSpotAnim,
-      actorVisualTarget(player),
-      OLM_PRAYER_SPHERE_DELAY_TICKS * CYCLES_PER_TICK,
-      160,
-    );
+    this.pendingSpheres.push({ targetId: id, sphere, impactTick: ctx.tick + flightTicks });
+    this.pushHeadProjectile(visuals, projectileSpotAnim, actorVisualTarget(actor), flightTicks * CYCLES_PER_TICK, 160);
   }
 
-  private sapPrayers(player: PlayerActor, ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): void {
-    ctx.setProtectionPrayer?.(null);
-    if (mechanics.infinitePrayer) return;
+  private sapPrayers(playerId: ActorId, ctx: EncounterContext): void {
+    const player = ctx.party.find(({ id }) => id === playerId);
+    if (!player) return;
+    player.setProtectionPrayer(null);
     // The sap takes the smaller half, so it never empties prayer (recordings: `cEhyuva1@3029` 39 -> 20,
     // `LkQFdwRQ@3761` 87 -> 44, `NnQw7JNV@3437` 1 -> 1; great-olm-facts-spec.md).
-    const nextPoints = player.prayerState.points - Math.floor(player.prayerState.points / 2);
-    player.prayerState = { ...player.prayerState, points: nextPoints };
-    player.stats = withStatCurrent(player.stats, 'prayer', nextPoints);
+    player.drainPrayer(Math.floor(player.actor.prayerState.points / 2));
   }
 
   /** Acid Drip: a spit at the player on an auto's flight, the red chat line, then pools ({@link stepAcidPools}). */
-  private fireAcidDrip(player: PlayerActor, ctx: EncounterContext, visuals: VisualBatch): void {
-    this.startAcidDrip(ctx.tick);
-    emitGameMessage(ctx.tickEvents, OLM_ACID_DRIP_MESSAGE, OLM_RED_LINE_COLOR);
-    const dist = chebyshevDistance(olmMouthTile(this.side, this.headDirection), ctx.playerPos);
+  private fireAcidDrip({ id, actor, position }: OlmPlayer, ctx: EncounterContext, visuals: VisualBatch): void {
+    this.startAcidDrip(id, ctx.tick);
+    tellPlayer(ctx.tickEvents, id, OLM_ACID_DRIP_MESSAGE, OLM_RED_LINE_COLOR);
+    const dist = chebyshevDistance(olmMouthTile(this.side, this.headDirection), position);
     this.pushHeadProjectile(
       visuals,
       OLM_SPOTANIMS.acidSpit,
-      actorVisualTarget(player),
+      actorVisualTarget(actor),
       OLM_AUTO_BASE_END_CYCLES + OLM_AUTO_CYCLES_PER_TILE * dist,
       160,
       0,
@@ -2435,9 +2521,9 @@ export class GreatOlmEncounter implements Encounter {
   }
 
   /** The drip adds its first pool on the next tick, whatever the projectile's flight. */
-  private startAcidDrip(castTick: number): void {
+  private startAcidDrip(playerId: ActorId, castTick: number): void {
     const ticks = this.isEmpowered() ? OLM_ACID_DRIP_TICKS_EMPOWERED : OLM_ACID_DRIP_TICKS_P1_P2;
-    this.acidDrip = { castTick, endTick: castTick + ticks };
+    this.playerState(playerId).acidDrip = { castTick, endTick: castTick + ticks };
   }
 
   /**
@@ -2517,29 +2603,31 @@ export class GreatOlmEncounter implements Encounter {
 
   /**
    * Deep Burn: a `1349` projectile that burns the player from the tick it lands; the burn's pulses are
-   * {@link stepDeepBurn}. No cast line; the landing sends the infection line (RSProx `sub-843`).
+   * {@link stepDeepBurns}. No cast line; the landing sends the infection line (RSProx `sub-843`).
    */
-  private fireDeepBurn(player: PlayerActor, ctx: EncounterContext, visuals: VisualBatch): void {
-    const endDelayCycles = slowHeadProjectileEndCycles(olmMouthTile(this.side, this.headDirection), ctx.playerPos);
+  private fireDeepBurn({ id, actor, position }: OlmPlayer, ctx: EncounterContext, visuals: VisualBatch): void {
+    const endDelayCycles = slowHeadProjectileEndCycles(olmMouthTile(this.side, this.headDirection), position);
     const impactDelayTicks = this.impactTicksFromEndDelayCycles(endDelayCycles);
-    this.pushHeadProjectile(visuals, OLM_SPOTANIMS.burnProjectile, actorVisualTarget(player), endDelayCycles, 160, 0);
-    this.deepBurnLandTick = ctx.tick + impactDelayTicks;
+    this.pushHeadProjectile(visuals, OLM_SPOTANIMS.burnProjectile, actorVisualTarget(actor), endDelayCycles, 160, 0);
+    this.playerState(id).deepBurnLandTick = ctx.tick + impactDelayTicks;
   }
 
   /**
-   * Targeted Falling Crystals: the cry and the red target line, the launch sound's event from the mouth
+   * Targeted Falling Crystals: the cry everyone hears and the target's red line, the launch sound's event from the mouth
    * tile and the red aura on the target, then the drops ({@link stepTargetedCrystals}).
    */
-  private fireTargetedFallingCrystals(player: PlayerActor, ctx: EncounterContext, visuals: VisualBatch): void {
-    this.targetedCrystalsRemaining = OLM_TARGETED_CRYSTAL_DROPS;
-    this.nextTargetedCrystalTick = ctx.tick + OLM_TARGETED_CRYSTAL_FIRST_DROP_TICKS;
+  private fireTargetedFallingCrystals({ id }: OlmPlayer, ctx: EncounterContext, visuals: VisualBatch): void {
+    this.playerState(id).targetedCrystals = {
+      remaining: OLM_TARGETED_CRYSTAL_DROPS,
+      nextTick: ctx.tick + OLM_TARGETED_CRYSTAL_FIRST_DROP_TICKS,
+    };
     emitGameMessage(ctx.tickEvents, 'The Great Olm sounds a cry...');
-    emitGameMessage(ctx.tickEvents, 'The Great Olm has chosen you as its target - watch out!', OLM_RED_LINE_COLOR);
+    tellPlayer(ctx.tickEvents, id, 'The Great Olm has chosen you as its target - watch out!', OLM_RED_LINE_COLOR);
     ctx.tickEvents.emit({
       type: OLM_TARGETED_CRYSTALS_CAST_EVENT,
       position: [...olmMouthTile(this.side, this.headDirection)],
     });
-    visuals.graphics.push(targetedCrystalAura(player.id));
+    visuals.graphics.push(targetedCrystalAura(id));
   }
 
   /**
@@ -2634,7 +2722,7 @@ export class GreatOlmEncounter implements Encounter {
   }
 
   /**
-   * Run on Olm's fixed 8-tick non-auto steps (`NULL` / `SPECIAL`): clenches if melee damage taken
+   * Run on Olm's fixed 8-tick non-auto steps (`NULL` / `SPECIAL`): clenches if everyone's melee damage
    * since the last check reached the threshold, then resets the counter to 0. Because Band 3
    * resolves queued hitsplats on the claw before `completeNpcBand` runs, a threshold-crossing
    * hitsplat landing on the check tick itself triggers the clench on that same tick (RSProx
@@ -2645,7 +2733,7 @@ export class GreatOlmEncounter implements Encounter {
     const windowDamage = this.leftClawWindowDamage;
     this.leftClawWindowDamage = 0;
 
-    if (windowDamage < OLM_CLENCH_DAMAGE_THRESHOLD) return;
+    if (windowDamage < olmScaledHp(OLM_SOLO_CLENCH_DAMAGE_THRESHOLD, this.raidScale)) return;
     if (this.phase !== 1 && this.phase !== 2) return;
     if (this.rightClawState !== 'active' || this.leftClawState !== 'active') return;
     // The Mage Hand must be alive: one killed earlier this tick is defeated only at the tick's end.
@@ -2665,6 +2753,16 @@ export class GreatOlmEncounter implements Encounter {
       OLM_SEQS.leftClaw.clenchedIdle,
     );
     emitGameMessage(ctx.tickEvents, "The Great Olm's left claw clenches to protect itself temporarily.");
+  }
+
+  /**
+   * Whether an auto launched on `tick` gets the clench's higher maximum: from the clench tick (judged just before the
+   * head acts) through the tick the hand opens 44 later, both included, though the timers have already opened it by
+   * the head's action there. A grip after the Mage Hand's death ends it at once. RuneLogs: a 27 launched on the clench
+   * tick (`e220ffb7@2768`) and one on the reopening tick (`f1466818@10942`), one hit each.
+   */
+  private isClenchBoosting(tick: number): boolean {
+    return this.leftClawState === 'clenched' || tick === this.leftClawReopenTick;
   }
 
   private liftLeftClawAttackBlock(ctx: EncounterContext): void {
@@ -2706,6 +2804,7 @@ export class GreatOlmEncounter implements Encounter {
       if (this.leftClawClenchTicks <= 0) {
         this.leftClawState = 'active';
         this.leftClawClenchTicks = 0;
+        this.leftClawReopenTick = ctx.tick;
         this.liftLeftClawAttackBlock(ctx);
         this.leftClawWindowDamage = 0;
         this.setPartOneShotAnim(
@@ -2778,7 +2877,6 @@ export class GreatOlmEncounter implements Encounter {
   /** P3: a claw left down for the whole window comes back at full HP, unattackable for its first ticks. */
   private reviveClaw(hand: 'left' | 'right', ctx: EncounterContext): void {
     this.despawnRegenBars(ctx, [hand]);
-    const spawns = OLM_NPC_SPAWNS[this.side];
     const targetableFromTick = ctx.tick + OLM_PART_UNATTACKABLE_TICKS;
     const riseEndTick = ctx.tick + OLM_RISE_TO_ACTIVE_LOC_TICKS;
     this.setPartLoc(hand === 'left' ? 'leftClaw' : 'rightClaw', ctx.tick, 'hidden', {
@@ -2803,14 +2901,7 @@ export class GreatOlmEncounter implements Encounter {
         OLM_SEQS.leftClaw.idle,
       );
       if (ctx.world.getNpc(OLM_LEFT_CLAW_ACTOR_ID)) ctx.despawnNpc(OLM_LEFT_CLAW_ACTOR_ID);
-      ctx.spawnNpc(
-        createOlmLeftClawActor({
-          position: spawns.leftClaw,
-          facingAngle: spawns.facingAngle,
-          addedTick: ctx.tick,
-          targetableFromTick,
-        }),
-      );
+      ctx.spawnNpc(createOlmLeftClawActor(this.partSpawn('leftClaw', ctx.tick, targetableFromTick)));
     } else {
       this.rightClawState = 'active';
       this.rightClawCrippleTicks = 0;
@@ -2831,14 +2922,7 @@ export class GreatOlmEncounter implements Encounter {
         }
       }
       if (ctx.world.getNpc(OLM_RIGHT_CLAW_ACTOR_ID)) ctx.despawnNpc(OLM_RIGHT_CLAW_ACTOR_ID);
-      ctx.spawnNpc(
-        createOlmRightClawActor({
-          position: spawns.rightClaw,
-          facingAngle: spawns.facingAngle,
-          addedTick: ctx.tick,
-          targetableFromTick,
-        }),
-      );
+      ctx.spawnNpc(createOlmRightClawActor(this.partSpawn('rightClaw', ctx.tick, targetableFromTick)));
     }
     emitGameMessage(ctx.tickEvents, `The Great Olm regains control of its ${hand} claw!`);
   }
@@ -2984,12 +3068,12 @@ export class GreatOlmEncounter implements Encounter {
     this.resetCycleState();
     this.resetCooldowns();
 
-    // Evict player from the newly occupied wall alcove if they stood in it during transition.
-    const playerPos = this.livePlayerPos(ctx);
+    // Evict whoever stood in the newly occupied wall alcove during the transition.
     const blockedAlcove: Coordinate = this.side === 'east' ? [38, 48] : [27, 40];
-    if (playerPos[0] === blockedAlcove[0] && playerPos[1] === blockedAlcove[1]) {
+    for (const { actor, teleport } of this.livingPlayers(ctx)) {
+      if (!isSameTile(actor.position, blockedAlcove)) continue;
       const safeX = this.side === 'east' ? OLM_ARENA_RECT.maxX : OLM_ARENA_RECT.minX;
-      ctx.teleportPlayer([safeX, blockedAlcove[1]], ctx.world.getPlayer()?.facing ?? 0);
+      teleport([safeX, blockedAlcove[1]], actor.facing);
     }
 
     this.headState = 'active';
@@ -3005,32 +3089,8 @@ export class GreatOlmEncounter implements Encounter {
     this.setPartIdleAnim(this.leftClawAnim, OLM_SEQS.leftClaw.hidden, ctx.tick);
     this.setPartIdleAnim(this.rightClawAnim, OLM_SEQS.rightClaw.hidden, ctx.tick);
 
-    const spawns = OLM_NPC_SPAWNS[this.side];
-    const targetableFromTick = ctx.tick + OLM_PART_UNATTACKABLE_TICKS;
-    ctx.spawnNpc(
-      createOlmHeadActor({
-        position: spawns.head,
-        facingAngle: spawns.facingAngle,
-        addedTick: ctx.tick,
-        targetableFromTick,
-      }),
-    );
-    ctx.spawnNpc(
-      createOlmLeftClawActor({
-        position: spawns.leftClaw,
-        facingAngle: spawns.facingAngle,
-        addedTick: ctx.tick,
-        targetableFromTick,
-      }),
-    );
-    ctx.spawnNpc(
-      createOlmRightClawActor({
-        position: spawns.rightClaw,
-        facingAngle: spawns.facingAngle,
-        addedTick: ctx.tick,
-        targetableFromTick,
-      }),
-    );
+    const parts = this.buildWallNpcs(true, true, ctx.tick, ctx.tick + OLM_PART_UNATTACKABLE_TICKS);
+    for (const part of parts) ctx.spawnNpc(part);
 
     this.risingTicks = OLM_PART_UNATTACKABLE_TICKS;
     this.reinstallArenaConfig();
@@ -3176,7 +3236,7 @@ export class GreatOlmEncounter implements Encounter {
    * At a P1/P2 head fall. Launched Prayer Spheres finish, with the damage they leave for the next tick
    * (recordings: impacts on the fall tick, `DmNE3_ZY@2471`, and after it, `OeNrkmq8@3675`); a portal's
    * damage is always due before a fall could clear it. Flame Walls, their Fires and a running Deep Burn
-   * run on to their normal end (great-olm-facts-spec.md): `stepFlameWalls` and `stepDeepBurn` keep
+   * run on to their normal end (great-olm-facts-spec.md): `stepFlameWalls` and `stepDeepBurns` keep
    * running through the transition, and the arena keeps the walls' tiles while the side is null.
    */
   private clearTemporaryEffects(): void {
@@ -3184,7 +3244,7 @@ export class GreatOlmEncounter implements Encounter {
     // fall kept adding pools for their full length).
     this.pendingAcidSplashes = [];
     // A Deep Burn still in flight is dropped as the spits are (policy: no recording has one).
-    this.deepBurnLandTick = null;
+    for (const state of this.playerStates.values()) state.deepBurnLandTick = null;
     // A Targeted Falling Crystals stream runs on to its 11th drop (live kills: every cast running at a
     // fall), so it is not cleared here.
     this.queuedDebugSpheres = [];
@@ -3196,30 +3256,26 @@ export class GreatOlmEncounter implements Encounter {
    * deals floor(HP / 2) typeless, judged on the HP the player has at impact before that tick's queued
    * hits, with the hitsplat one tick after the impact graphic.
    */
-  private stepPendingSpheres(ctx: EncounterContext, player: PlayerActor, visuals: VisualBatch): void {
-    const remaining: PendingPrayerSphere[] = [];
-    for (const entry of this.pendingSpheres) {
-      if (ctx.tick < entry.impactTick) {
-        remaining.push(entry);
-        continue;
-      }
-      const { hitSpotAnim, requiredPrayer } = PRAYER_SPHERE_CONFIG[entry.sphere];
-      visuals.graphics.push({
-        spotAnimId: hitSpotAnim,
-        target: { kind: 'attached', actorId: player.id },
-        delayCycles: 0,
-        height: 64,
+  private stepPendingSpheres(
+    ctx: EncounterContext,
+    players: readonly EncounterPartyMember[],
+    visuals: VisualBatch,
+  ): void {
+    const landing = this.pendingSpheres.filter(({ impactTick }) => ctx.tick >= impactTick);
+    this.pendingSpheres = this.pendingSpheres.filter(({ impactTick }) => ctx.tick < impactTick);
+    for (const { targetId, sphere } of landing) {
+      const target = players.find(({ id }) => id === targetId);
+      if (!target) continue;
+      const { hitSpotAnim, requiredPrayer } = PRAYER_SPHERE_CONFIG[sphere];
+      visuals.graphics.push(playerGraphic(hitSpotAnim, targetId, 64));
+      if (target.actor.activePrayer === requiredPrayer) continue;
+      this.pendingHazardDamage.push({
+        targetId,
+        tick: ctx.tick + 1,
+        damage: Math.floor(target.actor.vitals.hp / 2),
+        source: 'OlmPrayerSphere',
       });
-
-      if (player.activePrayer !== requiredPrayer) {
-        this.pendingHazardDamage.push({
-          tick: ctx.tick + 1,
-          damage: Math.floor(player.vitals.hp / 2),
-          source: 'OlmPrayerSphere',
-        });
-      }
     }
-    this.pendingSpheres = remaining;
   }
 
   private stepPendingHazardDamage(ctx: EncounterContext, damages: EnvironmentalDamage[]): void {
@@ -3230,6 +3286,7 @@ export class GreatOlmEncounter implements Encounter {
         continue;
       }
       damages.push({
+        targetId: entry.targetId,
         baseDamage: entry.damage,
         attackType: 'typeless',
         source: entry.source,
@@ -3245,60 +3302,98 @@ export class GreatOlmEncounter implements Encounter {
    * "Burn with me!" over their head and in public chat, 2 drained from each combat stat (to no less
    * than 1, the shared `drainStat` floor) and from Prayer at once, and 5 typeless the next tick
    * (RSProx `sub-843`). The last pulse sends the dissipate line.
+   *
+   * On any pulse, the first and last included, everyone beside the burner (diagonals too) who is not burning
+   * catches it: they say so, and their own five pulses start 8 ticks later. Burners never renew each other. It
+   * passes on as the burner's turn starts, so from their tile before this tick's step, to the others as they then
+   * are. One whose turn came first has stepped already, and if this was their last pulse their own burn is over:
+   * they catch the other's, saying that alone. One still to come burns on, and does not (both follow from the
+   * recorded turns; whose comes first is the engine's order, `players`).
    */
-  private stepDeepBurn(ctx: EncounterContext, player: PlayerActor, visuals: VisualBatch): void {
-    if (this.deepBurnLandTick !== null && ctx.tick >= this.deepBurnLandTick) {
-      this.deepBurnLandTick = null;
-      // A fresh hit restarts the burn; the first pulse is this tick.
-      this.burnTicksRemaining = (DEEP_BURN_PULSES - 1) * DEEP_BURN_PULSE_INTERVAL_TICKS + 1;
-      emitGameMessage(ctx.tickEvents, 'The Great Olm infects you with a burning overwhelming power.');
+  private stepDeepBurns(ctx: EncounterContext, players: readonly EncounterPartyMember[], visuals: VisualBatch): void {
+    const pulsing: EncounterPartyMember[] = [];
+    for (const player of players) {
+      const state = this.playerState(player.id);
+      if (state.deepBurnLandTick !== null && ctx.tick >= state.deepBurnLandTick) {
+        state.deepBurnLandTick = null;
+        // A fresh hit restarts the burn; the first pulse is this tick.
+        state.burnTicksRemaining = (DEEP_BURN_PULSES - 1) * DEEP_BURN_PULSE_INTERVAL_TICKS + 1;
+        tellPlayer(ctx.tickEvents, player.id, 'The Great Olm infects you with a burning overwhelming power.');
+      }
+      if (state.burnTicksRemaining > 0 && (state.burnTicksRemaining - 1) % DEEP_BURN_PULSE_INTERVAL_TICKS === 0)
+        pulsing.push(player);
     }
-    if (this.burnTicksRemaining <= 0) return;
-    this.burnTicksRemaining--;
-    if (this.burnTicksRemaining % DEEP_BURN_PULSE_INTERVAL_TICKS !== 0) return;
-    visuals.graphics.push({
-      spotAnimId: OLM_SPOTANIMS.burnSpot,
-      target: { kind: 'attached', actorId: player.id },
-      delayCycles: 0,
-      height: DEEP_BURN_SPOT_HEIGHT,
+    // Before any pulse is counted off: 1 tick left is the last pulse, over once that player's turn is.
+    const catching = players.filter((player, turn) => {
+      const { burnTicksRemaining } = this.playerState(player.id);
+      return pulsing.some((burner) => {
+        const wentFirst = turn < players.indexOf(burner);
+        if (burnTicksRemaining > (wentFirst ? 1 : 0)) return false;
+        const tile = wentFirst ? player.actor.position : player.actor.previousPosition;
+        return chebyshevDistance(burner.actor.previousPosition, tile) <= 1;
+      });
     });
-    ctx.tickEvents.emit({
-      type: 'overhead_text',
-      anchor: { kind: 'actor', actorId: player.id },
-      overheadText: DEEP_BURN_SAY,
-      durationCycles: PLAYER_OVERHEAD_TEXT_CYCLES,
-    });
-    let nextStats = player.stats;
+    for (const { id } of players) {
+      const state = this.playerState(id);
+      if (state.burnTicksRemaining > 0) state.burnTicksRemaining--;
+    }
+    for (const player of pulsing) this.pulseDeepBurn(ctx, player, visuals, !catching.includes(player));
+    for (const { id } of catching) {
+      this.playerState(id).burnTicksRemaining = (DEEP_BURN_PULSES - 1) * DEEP_BURN_PULSE_INTERVAL_TICKS;
+      this.emitDeepBurnOverhead(ctx, id, DEEP_BURN_CATCH_SAY);
+      this.emitDeepBurnChat(ctx, id, DEEP_BURN_CATCH_SAY);
+    }
+  }
+
+  /** One pulse on `player`, who `says` so unless they say something else this tick: a player shows one say a tick. */
+  private pulseDeepBurn(
+    ctx: EncounterContext,
+    player: EncounterPartyMember,
+    visuals: VisualBatch,
+    says: boolean,
+  ): void {
+    visuals.graphics.push(playerGraphic(OLM_SPOTANIMS.burnSpot, player.id, DEEP_BURN_SPOT_HEIGHT));
+    if (says) this.emitDeepBurnOverhead(ctx, player.id, DEEP_BURN_SAY);
+    let nextStats = player.actor.stats;
     for (const skill of COMBAT_SKILLS) {
       nextStats = withStatCurrent(nextStats, skill, drainStat(nextStats[skill].current, DEEP_BURN_STAT_DRAIN));
     }
-    player.stats = nextStats;
-    ctx.drainPlayerPrayer(DEEP_BURN_STAT_DRAIN);
-    this.pendingHazardDamage.push({ tick: ctx.tick + 1, damage: DEEP_BURN_DAMAGE, source: 'OlmDeepBurn' });
-    if (this.burnTicksRemaining === 0) {
-      emitGameMessage(ctx.tickEvents, 'You feel the deep burning inside dissipate.');
+    this.playerActor(ctx, player.id).stats = nextStats;
+    player.drainPrayer(DEEP_BURN_STAT_DRAIN);
+    this.pendingHazardDamage.push({
+      targetId: player.id,
+      tick: ctx.tick + 1,
+      damage: DEEP_BURN_DAMAGE,
+      source: 'OlmDeepBurn',
+    });
+    if (this.playerState(player.id).burnTicksRemaining === 0) {
+      tellPlayer(ctx.tickEvents, player.id, 'You feel the deep burning inside dissipate.');
     }
-    // The client also prints the say as the player's public chat, after the tick's game lines.
-    ctx.tickEvents.emit({
-      type: 'game_message',
-      kind: 'public',
-      speaker: LOCAL_PLAYER_NAME,
-      segments: [{ text: DEEP_BURN_SAY }],
+    if (says) this.emitDeepBurnChat(ctx, player.id, DEEP_BURN_SAY);
+  }
+
+  private emitDeepBurnOverhead({ tickEvents }: EncounterContext, playerId: ActorId, overheadText: string): void {
+    tickEvents.emit({
+      type: 'overhead_text',
+      anchor: { kind: 'actor', actorId: playerId },
+      overheadText,
+      durationCycles: PLAYER_OVERHEAD_TEXT_CYCLES,
     });
   }
 
+  /** The client also prints the user's own say as their public chat, after the tick's game lines. */
+  private emitDeepBurnChat({ tickEvents }: EncounterContext, playerId: ActorId, text: string): void {
+    if (playerId !== PLAYER_ACTOR_ID) return;
+    tickEvents.emit({ type: 'game_message', kind: 'public', speaker: LOCAL_PLAYER_NAME, segments: [{ text }] });
+  }
+
   /**
-   * Falling crystal waves every 2 ticks while a window is open, alternating 1 crystal on the player's
-   * start-of-tick tile (`0 mod 4` action beats) and 3 over the floor (`pickStratifiedFloorTiles`) (`2 mod 4`
+   * Falling crystal waves every 2 ticks while a window is open, alternating 1 crystal on a random living player's
+   * start-of-tick tile, in view or not (`0 mod 4` action beats) and 3 over the floor (`pickStratifiedFloorTiles`) (`2 mod 4`
    * half-beats; 24/24 across RSProx + outside.wiki, 41/41 single crystals on the solo player's tile).
    * The schedule keeps running while the toggles are off, so turning them back on keeps the cadence.
    */
-  private stepCrystalWaves(
-    ctx: EncounterContext,
-    mechanics: Partial<MechanicsConfig>,
-    startPos: Coordinate,
-    visuals: VisualBatch,
-  ): void {
+  private stepCrystalWaves(ctx: EncounterContext, mechanics: Partial<MechanicsConfig>, visuals: VisualBatch): void {
     const waves = this.crystalWaves;
     if (!waves || ctx.tick < waves.nextTick) return;
     if (ctx.tick > waves.endTick) {
@@ -3310,7 +3405,7 @@ export class GreatOlmEncounter implements Encounter {
     waves.single = !single;
     if (mechanics.olmAttacks === false || mechanics.olmSpecials === false) return;
     const tiles = single
-      ? [[...startPos] as Coordinate]
+      ? this.pickPlayers(inOlmRoom(this.livingPlayers(ctx)), 1).map(({ position }) => position)
       : pickStratifiedFloorTiles(0, OLM_FLOOR_INDEX_MAX, OLM_TRIPLE_CRYSTAL_COUNT, this.random);
     for (const tile of tiles) this.spawnFallingCrystal('ambient', tile, ctx.tick, visuals);
     // A transition wave's launch sound, once a wave (recordings: 600/600 P1/P2 transition waves, none
@@ -3327,34 +3422,39 @@ export class GreatOlmEncounter implements Encounter {
   private stepTargetedCrystals(
     ctx: EncounterContext,
     mechanics: Partial<MechanicsConfig>,
-    player: PlayerActor,
-    startPos: Coordinate,
+    players: readonly EncounterPartyMember[],
     visuals: VisualBatch,
   ): void {
-    if (this.targetedCrystalsRemaining <= 0 || ctx.tick < this.nextTargetedCrystalTick) return;
-    this.targetedCrystalsRemaining--;
-    this.nextTargetedCrystalTick = ctx.tick + OLM_TARGETED_CRYSTAL_INTERVAL_TICKS;
-    if (mechanics.olmAttacks === false || mechanics.olmSpecials === false) return;
-    visuals.graphics.push(targetedCrystalAura(player.id));
-    this.spawnFallingCrystal('targeted', startPos, ctx.tick, visuals);
+    for (const { id, position } of players) {
+      const state = this.playerState(id);
+      const stream = state.targetedCrystals;
+      if (stream === null || ctx.tick < stream.nextTick) continue;
+      const remaining = stream.remaining - 1;
+      state.targetedCrystals =
+        remaining > 0 ? { remaining, nextTick: ctx.tick + OLM_TARGETED_CRYSTAL_INTERVAL_TICKS } : null;
+      if (mechanics.olmAttacks === false || mechanics.olmSpecials === false) continue;
+      visuals.graphics.push(targetedCrystalAura(id));
+      this.spawnFallingCrystal('targeted', position, ctx.tick, visuals);
+    }
   }
 
   /**
    * Acid pools, after this band's other hazards. A pool hits a player who started the tick on it, from
    * the tick after it appears through the tick it goes: the hit is judged before this tick's pools are
-   * added. Then expired pools go, spray pools land, and a drip pools the tile the player is on and the
+   * added. Then expired pools go, spray pools land, and a drip pools the tile its player is on and the
    * tiles last tick's steps passed. A tile that already has a pool keeps it, and its end (RSProx).
    */
   private stepAcidPools(
     ctx: EncounterContext,
-    player: PlayerActor,
-    startPos: Coordinate,
+    players: readonly EncounterPartyMember[],
     damages: EnvironmentalDamage[],
   ): void {
     const tick = ctx.tick;
-    if (this.acidPools.some((pool) => pool.x === startPos[0] && pool.y === startPos[1])) {
+    for (const player of players) {
+      if (!this.hasAcidPool(...player.position)) continue;
       damages.push({
-        baseDamage: this.randomInt(OLM_ACID_POOL_MIN_DAMAGE, OLM_ACID_POOL_MAX_DAMAGE),
+        targetId: player.id,
+        baseDamage: this.rollDamage(player, OLM_ACID_POOL_DAMAGE),
         attackType: 'typeless',
         source: 'OlmAcidPool',
         applyPoison: OLM_ACID_POOL_POISON_SEVERITY,
@@ -3374,23 +3474,29 @@ export class GreatOlmEncounter implements Encounter {
     }
     this.pendingAcidSplashes = inFlight;
 
-    const drip = this.acidDrip;
-    if (drip && tick > drip.castTick) {
-      for (const [x, y] of [...player.movementPath, this.livePlayerPos(ctx)]) {
+    for (const { id, actor } of players) {
+      const state = this.playerState(id);
+      const drip = state.acidDrip;
+      if (drip === null || tick <= drip.castTick) continue;
+      for (const [x, y] of [...actor.movementPath, actor.position]) {
         this.addAcidPool(x, y, tick, OLM_ACID_DRIP_POOL_TICKS);
       }
-      if (tick >= drip.endTick) this.acidDrip = null;
+      if (tick >= drip.endTick) state.acidDrip = null;
     }
   }
 
+  private hasAcidPool(x: number, y: number): boolean {
+    return this.acidPools.some((pool) => pool.x === x && pool.y === y);
+  }
+
   private addAcidPool(x: number, y: number, tick: number, lifeTicks: number): void {
-    if (this.acidPools.some((pool) => pool.x === x && pool.y === y)) return;
+    if (this.hasAcidPool(x, y)) return;
     this.acidPools.push({ x, y, expireTick: tick + lifeTicks });
   }
 
   private stepCrystalBursts(
     ctx: EncounterContext,
-    startPos: Coordinate,
+    players: readonly EncounterPartyMember[],
     damages: EnvironmentalDamage[],
     visuals: VisualBatch,
   ): void {
@@ -3406,27 +3512,34 @@ export class GreatOlmEncounter implements Encounter {
       if (ctx.tick !== burst.eruptTick) continue;
       // The eruption has no graphic of its own.
       ctx.tickEvents.emit({ type: OLM_CRYSTAL_BURST_EVENT, position: [burst.x, burst.y] });
-      if (startPos[0] !== burst.x || startPos[1] !== burst.y) continue;
-      damages.push({
-        baseDamage: this.randomInt(OLM_CRYSTAL_BURST_MIN_DAMAGE, OLM_CRYSTAL_BURST_MAX_DAMAGE),
-        attackType: 'typeless',
-        source: 'OlmCrystalBurst',
-      });
-      this.shovePlayerOffTile(ctx);
-      emitGameMessage(ctx.tickEvents, 'The crystal beneath your feet grows rapidly and shunts you to the side.');
+      for (const player of players) {
+        if (!isSameTile(player.position, [burst.x, burst.y])) continue;
+        damages.push({
+          targetId: player.id,
+          baseDamage: this.rollDamage(player, OLM_CRYSTAL_BURST_DAMAGE),
+          attackType: 'typeless',
+          source: 'OlmCrystalBurst',
+        });
+        this.shovePlayerOffTile(ctx, player);
+        tellPlayer(
+          ctx.tickEvents,
+          player.id,
+          'The crystal beneath your feet grows rapidly and shunts you to the side.',
+        );
+      }
     }
     this.crystalBursts = remaining;
   }
 
   /**
-   * A bomb's detonation: its LOC goes, `40` plays on its tile, and each bomb in range of the start-of-tick
-   * tile hits separately. The hit is judged and dealt here, with no earlier calculation point (no
+   * A bomb's detonation: its LOC goes, `40` plays on its tile, and each bomb in range of a player's
+   * start-of-tick tile hits separately. The hit is judged and dealt here, with no earlier calculation point (no
    * `hpAtCalculation`): who is in range can change up to the detonation tick, and the graphic and the hit
    * come together (live kills).
    */
   private stepCrystalBombs(
     ctx: EncounterContext,
-    startPos: Coordinate,
+    players: readonly EncounterPartyMember[],
     damages: EnvironmentalDamage[],
     visuals: VisualBatch,
   ): void {
@@ -3439,9 +3552,11 @@ export class GreatOlmEncounter implements Encounter {
       visuals.graphics.push(
         tileGraphic(OLM_SPOTANIMS.crystalBombExplode, bomb.x, bomb.y, 0, OLM_CRYSTAL_BOMB_EXPLODE_HEIGHT),
       );
-      const d = chebyshevDistance(startPos, [bomb.x, bomb.y]);
-      if (d <= OLM_CRYSTAL_BOMB_RADIUS) {
+      for (const { id, position } of players) {
+        const d = chebyshevDistance(position, [bomb.x, bomb.y]);
+        if (d > OLM_CRYSTAL_BOMB_RADIUS) continue;
         damages.push({
+          targetId: id,
           baseDamage: OLM_CRYSTAL_BOMB_DAMAGE_PER_RING * (OLM_CRYSTAL_BOMB_RADIUS + 1 - d),
           attackType: 'typeless',
           source: 'OlmCrystalBomb',
@@ -3458,8 +3573,7 @@ export class GreatOlmEncounter implements Encounter {
    */
   private stepLightningBolts(
     ctx: EncounterContext,
-    player: PlayerActor,
-    startPos: Coordinate,
+    players: readonly EncounterPartyMember[],
     damages: EnvironmentalDamage[],
     visuals: VisualBatch,
   ): void {
@@ -3473,31 +3587,39 @@ export class GreatOlmEncounter implements Encounter {
       }
       remaining.push(bolt);
 
-      if (startPos[0] !== bolt.x || startPos[1] !== bolt.y) continue;
-      damages.push({
-        baseDamage: this.randomInt(OLM_LIGHTNING_MIN_DAMAGE, olmLightningMaxHit(this.phase)),
-        attackType: 'typeless',
-        source: 'OlmLightning',
-        disablesProtectionPrayersForTicks: OLM_LIGHTNING_PRAYER_LOCKOUT_TICKS,
-      });
-      ctx.bindPlayerMovementUntil(ctx.tick + olmLightningBindTicks(this.phase));
-      // `<col=ff0000>` (RSProx 19/19), then the injury line in `@mes_hl_red@` (live kills 41/41), in that
-      // order in all 12 recorded hits. Every recorded hit dropped a protection prayer, so the injury line
-      // is sent only when there is one to drop (great-olm-open-questions.md 14).
-      emitGameMessage(ctx.tickEvents, "You've been electrocuted to the spot!", OLM_RED_LINE_COLOR);
-      if (player.activePrayer !== null && PROTECTION_PRAYERS.has(player.activePrayer)) {
-        emitGameMessage(
-          ctx.tickEvents,
-          "You've been injured and can't use protection prayers!",
-          CHAT_HIGHLIGHT_COLORS.red,
-        );
+      for (const player of players) {
+        if (isSameTile(player.position, [bolt.x, bolt.y])) this.strikeByLightning(ctx, player, damages);
       }
     }
     this.lightningBolts = remaining;
   }
 
+  private strikeByLightning(ctx: EncounterContext, player: EncounterPartyMember, damages: EnvironmentalDamage[]): void {
+    damages.push({
+      targetId: player.id,
+      baseDamage: this.rollDamage(player, { min: OLM_LIGHTNING_MIN_DAMAGE, max: olmLightningMaxHit(this.phase) }),
+      attackType: 'typeless',
+      source: 'OlmLightning',
+      disablesProtectionPrayersForTicks: OLM_LIGHTNING_PRAYER_LOCKOUT_TICKS,
+    });
+    player.bindMovementUntil(ctx.tick + olmLightningBindTicks(this.phase));
+    // `<col=ff0000>` (RSProx 19/19), then the injury line in `@mes_hl_red@` (live kills 41/41), in that
+    // order in all 12 recorded hits. Every recorded hit dropped a protection prayer, so the injury line
+    // is sent only when there is one to drop (great-olm-open-questions.md 14).
+    tellPlayer(ctx.tickEvents, player.id, "You've been electrocuted to the spot!", OLM_RED_LINE_COLOR);
+    const { activePrayer } = player.actor;
+    if (activePrayer !== null && PROTECTION_PRAYERS.has(activePrayer)) {
+      tellPlayer(
+        ctx.tickEvents,
+        player.id,
+        "You've been injured and can't use protection prayers!",
+        CHAT_HIGHLIGHT_COLORS.red,
+      );
+    }
+  }
+
   /**
-   * Solo portal: the portal graphic (1359, 67 cycles) plays on the player every 2 ticks from the cast
+   * The portal of a player with no one to pair with: the portal graphic (1359, 67 cycles) plays on the player every 2 ticks from the cast
    * through the teleport, and on the portal's tile every 2 ticks from cast + 2 (recordings: 18/19
    * casts, e.g. `cEhyuva1@2905`; the other ended early); the tile has no lasting effect. At cast + 8 a
    * player not already on the portal is moved onto it, and deterministic damage (`5 * d` in P1/P2,
@@ -3510,23 +3632,17 @@ export class GreatOlmEncounter implements Encounter {
    */
   private stepPortals(
     ctx: EncounterContext,
-    startPos: Coordinate,
+    players: readonly EncounterPartyMember[],
     damages: EnvironmentalDamage[],
     visuals: VisualBatch,
   ): void {
-    const player = ctx.world.getPlayer();
     const remaining: PortalState[] = [];
     for (const portal of this.portals) {
       const elapsed = ctx.tick - portal.castTick;
+      const tile: Coordinate = [portal.x, portal.y];
+      const player = players.find(({ id }) => id === portal.playerId);
       if (elapsed >= 0 && elapsed <= OLM_PORTAL_TELEPORT_TICKS && elapsed % 2 === 0) {
-        if (player) {
-          visuals.graphics.push({
-            spotAnimId: OLM_SPOTANIMS.portalWhite,
-            target: { kind: 'attached', actorId: player.id },
-            delayCycles: 0,
-            height: 0,
-          });
-        }
+        if (player) visuals.graphics.push(playerGraphic(OLM_SPOTANIMS.portalWhite, player.id));
         if (elapsed >= OLM_PORTAL_TILE_SHOWN_TICKS) {
           visuals.graphics.push(tileGraphic(OLM_SPOTANIMS.portalWhite, portal.x, portal.y));
         }
@@ -3535,26 +3651,77 @@ export class GreatOlmEncounter implements Encounter {
         remaining.push(portal);
         continue;
       }
-      const d = chebyshevDistance(startPos, [portal.x, portal.y]);
-      if (d === 0) {
-        emitGameMessage(ctx.tickEvents, 'The teleport attack has no effect!');
-        continue;
-      }
-      // The warp sound plays on the tile the player leaves (recordings 6/6, `kyaBh0bd@3834`).
-      ctx.tickEvents.emit({ type: OLM_PORTAL_WARP_EVENT, position: [...this.livePlayerPos(ctx)] });
-      ctx.teleportPlayer([portal.x, portal.y], player?.facing ?? 0);
-      emitGameMessage(ctx.tickEvents, 'As you had no pairing... you are taken to a random spot.');
-      // Committed at the warp, before this tick's other hazards and queued hits land, as an NPC attack
-      // is calculated on its turn.
-      this.pendingHazardDamage.push({
-        tick: ctx.tick + 1,
-        damage: olmPortalDamage(this.phase, d),
-        source: 'OlmPortal',
-        ...(player ? { hpAtCalculation: player.vitals.hp } : {}),
-      });
-      this.leapOffBlockingWallTile(ctx, damages);
+      if (!player) continue;
+      const line = 'As you had no pairing... you are taken to a random spot.';
+      if (isSameTile(player.position, tile)) tellPlayer(ctx.tickEvents, player.id, OLM_PORTAL_NO_EFFECT_LINE);
+      else this.warpPlayer(ctx, player, tile, chebyshevDistance(player.position, tile), line, damages);
     }
     this.portals = remaining;
+  }
+
+  /**
+   * Paired portals: a pair's graphic plays on both every 2 ticks from the cast through cast + 8, and at
+   * cast + 10 ({@link OLM_PAIR_SWAP_TICKS}) they change places, each taking the damage of a lone player's warp for
+   * the distance between their start-of-tick tiles. On one tile together nothing happens, nor, by policy, when
+   * either has died.
+   */
+  private stepPortalPairs(
+    ctx: EncounterContext,
+    players: readonly EncounterPartyMember[],
+    damages: EnvironmentalDamage[],
+    visuals: VisualBatch,
+  ): void {
+    const remaining: PortalPairState[] = [];
+    for (const pair of this.portalPairs) {
+      const elapsed = ctx.tick - pair.castTick;
+      const present = players.filter(({ id }) => pair.playerIds.includes(id));
+      if (elapsed <= OLM_PORTAL_TELEPORT_TICKS && elapsed % 2 === 0) {
+        for (const { id } of present) visuals.graphics.push(playerGraphic(pair.spotAnimId, id));
+      }
+      if (elapsed < OLM_PAIR_SWAP_TICKS) {
+        remaining.push(pair);
+        continue;
+      }
+      const [first, second] = present;
+      const distance = second === undefined ? 0 : chebyshevDistance(first.position, second.position);
+      if (distance === 0) {
+        for (const { id } of present) tellPlayer(ctx.tickEvents, id, OLM_PORTAL_NO_EFFECT_LINE);
+        continue;
+      }
+      for (const [player, other] of [
+        [first, second],
+        [second, first],
+      ]) {
+        const line = `Yourself and ${other.name} have swapped places!`;
+        this.warpPlayer(ctx, player, other.position, distance, line, damages);
+      }
+    }
+    this.portalPairs = remaining;
+  }
+
+  private warpPlayer(
+    ctx: EncounterContext,
+    player: EncounterPartyMember,
+    tile: Coordinate,
+    distance: number,
+    line: string,
+    damages: EnvironmentalDamage[],
+  ): void {
+    const { id, actor } = player;
+    // The warp sound plays on the tile the player leaves (recordings 6/6, `kyaBh0bd@3834`).
+    ctx.tickEvents.emit({ type: OLM_PORTAL_WARP_EVENT, position: [...actor.position], ...eventOwner(id) });
+    player.teleport(tile, actor.facing);
+    tellPlayer(ctx.tickEvents, id, line);
+    // Committed at the warp, before this tick's other hazards and queued hits land, as an NPC attack
+    // is calculated on its turn.
+    this.pendingHazardDamage.push({
+      targetId: id,
+      tick: ctx.tick + 1,
+      damage: olmPortalDamage(this.phase, distance),
+      source: 'OlmPortal',
+      hpAtCalculation: actor.vitals.hp,
+    });
+    this.leapOffBlockingWallTile(ctx, player, damages);
   }
 
   /**
@@ -3564,7 +3731,7 @@ export class GreatOlmEncounter implements Encounter {
    */
   private stepFallingCrystals(
     ctx: EncounterContext,
-    startPos: Coordinate,
+    players: readonly EncounterPartyMember[],
     damages: EnvironmentalDamage[],
     visuals: VisualBatch,
   ): void {
@@ -3574,8 +3741,8 @@ export class GreatOlmEncounter implements Encounter {
         remaining.push(crystal);
         continue;
       }
-      const dx = Math.abs(startPos[0] - crystal.x);
-      const dy = Math.abs(startPos[1] - crystal.y);
+      const distanceTo = ({ position }: EncounterPartyMember): number =>
+        chebyshevDistance(position, [crystal.x, crystal.y]);
       if (crystal.targeted) {
         visuals.graphics.push(
           tileGraphic(
@@ -3586,41 +3753,47 @@ export class GreatOlmEncounter implements Encounter {
             OLM_TARGETED_CRYSTAL_SHATTER_HEIGHT,
           ),
         );
-        if (dx !== 0 || dy !== 0) continue;
-        damages.push({
-          baseDamage: this.randomInt(OLM_TARGETED_CRYSTAL_MIN_DAMAGE, OLM_TARGETED_CRYSTAL_MAX_DAMAGE),
-          attackType: 'typeless',
-          source: 'OlmTargetedCrystal',
-        });
-        // RSProx `sub-820`, `sub-3282`, `sub-3285`: with every hit, and never with an ambient crystal's.
-        emitGameMessage(ctx.tickEvents, 'The falling crystal shatters into you.');
+        for (const player of players) {
+          if (distanceTo(player) !== 0) continue;
+          damages.push({
+            targetId: player.id,
+            baseDamage: this.rollDamage(player, OLM_TARGETED_CRYSTAL_DAMAGE),
+            attackType: 'typeless',
+            source: 'OlmTargetedCrystal',
+          });
+          // RSProx `sub-820`, `sub-3282`, `sub-3285`: with every hit, and never with an ambient crystal's.
+          tellPlayer(ctx.tickEvents, player.id, 'The falling crystal shatters into you.');
+        }
         continue;
       }
       visuals.graphics.push(
         tileGraphic(OLM_SPOTANIMS.fallingCrystalShatter, crystal.x, crystal.y, 0, OLM_FALLING_CRYSTAL_SHATTER_HEIGHT),
       );
-      if (dx === 0 && dy === 0) {
-        const { min, max } = OLM_FALLING_CRYSTAL_DAMAGE;
-        damages.push({ baseDamage: this.randomInt(min, max), attackType: 'typeless', source: 'OlmFallingCrystal' });
-      } else if (dx <= 1 && dy <= 1) {
-        const { min, max } = OLM_FALLING_CRYSTAL_SPLASH_DAMAGE;
-        damages.push({ baseDamage: this.randomInt(min, max), attackType: 'typeless', source: 'OlmFallingCrystal' });
+      for (const player of players) {
+        const distance = distanceTo(player);
+        if (distance > 1) continue;
+        const damage = distance === 0 ? OLM_FALLING_CRYSTAL_DAMAGE : OLM_FALLING_CRYSTAL_SPLASH_DAMAGE;
+        damages.push({
+          targetId: player.id,
+          baseDamage: this.rollDamage(player, damage),
+          attackType: 'typeless',
+          source: 'OlmFallingCrystal',
+        });
       }
     }
     this.fallingCrystals = remaining;
   }
 
   /**
-   * A player off both pools at the start of cast + 8 takes `floor(HP / 5) + 1` (provisional fit) and the
-   * head heals five times that.
+   * Everyone in the room off both pools at the start of cast + 8, in view or not, takes `floor(HP / 5) + 1`
+   * (provisional fit) and the head heals five times that.
    */
   private stepLifeSiphons(
     ctx: EncounterContext,
-    startPos: Coordinate,
+    players: readonly EncounterPartyMember[],
     damages: EnvironmentalDamage[],
     visuals: VisualBatch,
   ): void {
-    const player = ctx.world.getPlayer();
     const remaining: LifeSiphonState[] = [];
     for (const siphon of this.lifeSiphons) {
       if (ctx.tick < siphon.resolveTick) {
@@ -3633,11 +3806,13 @@ export class GreatOlmEncounter implements Encounter {
         remaining.push(siphon);
         continue;
       }
-      if (!player || siphon.pools.some((pool) => pool.x === startPos[0] && pool.y === startPos[1])) continue;
-      // The chat line and the head's heal follow the hit once it lands (`onLifeSiphonHit`): a hazard
-      // that kills the player first this tick leaves the siphon nothing to take.
-      const damage = Math.floor(player.vitals.hp / 5) + 1;
-      damages.push({ baseDamage: damage, attackType: 'typeless', source: 'OlmLifeSiphon' });
+      for (const { id, actor, position } of inOlmRoom(players)) {
+        if (siphon.pools.some((pool) => isSameTile([pool.x, pool.y], position))) continue;
+        // The chat line and the head's heal follow the hit once it lands (`onLifeSiphonHit`): a hazard
+        // that kills the player first this tick leaves the siphon nothing to take.
+        const damage = olmLifeSiphonDamage(actor.vitals.hp);
+        damages.push({ targetId: id, baseDamage: damage, attackType: 'typeless', source: 'OlmLifeSiphon' });
+      }
     }
     this.lifeSiphons = remaining;
   }
@@ -3648,7 +3823,11 @@ export class GreatOlmEncounter implements Encounter {
    * go, scorching a player still on the corridor row (great-olm-facts-spec.md). Douses open their tiles
    * here, as does a Fire gone or dead for any other reason (defensive: Fires cannot be attacked).
    */
-  private stepFlameWalls(ctx: EncounterContext, damages: EnvironmentalDamage[]): void {
+  private stepFlameWalls(
+    ctx: EncounterContext,
+    players: readonly EncounterPartyMember[],
+    damages: EnvironmentalDamage[],
+  ): void {
     let collisionChanged = this.stepPendingDouses(ctx);
     const remaining: FlameWallState[] = [];
 
@@ -3658,7 +3837,7 @@ export class GreatOlmEncounter implements Encounter {
         fw.blocked = true;
         collisionChanged = true;
         this.rebuildBlockedFireTiles();
-        this.startFlameWallLeap(ctx, fw, damages);
+        for (const player of players) this.startFlameWallLeap(ctx, player, fw, damages);
       }
 
       if (!fw.spawned && age >= FLAME_WALL_FIRE_SPAWN_TICKS) {
@@ -3680,13 +3859,15 @@ export class GreatOlmEncounter implements Encounter {
       }
 
       if (age >= FLAME_WALL_EXPIRY_TICKS) {
-        if (this.livePlayerPos(ctx)[1] === fw.corridorY) {
+        for (const player of players) {
+          if (player.actor.position[1] !== fw.corridorY) continue;
           damages.push({
-            baseDamage: this.randomInt(FLAME_WALL_SCORCH_DAMAGE.min, FLAME_WALL_SCORCH_DAMAGE.max),
+            targetId: player.id,
+            baseDamage: this.rollDamage(player, FLAME_WALL_SCORCH_DAMAGE),
             attackType: 'typeless',
             source: 'OlmFlameWall',
           });
-          emitGameMessage(ctx.tickEvents, 'You are scorched by the imbued flames.');
+          tellPlayer(ctx.tickEvents, player.id, 'You are scorched by the imbued flames.');
         }
         this.despawnFires(ctx, fw);
         collisionChanged = true;
@@ -3710,16 +3891,22 @@ export class GreatOlmEncounter implements Encounter {
    * wall tile leaps the same way ({@link leapOffBlockingWallTile}). One leap a tick, so overlapping
    * walls hit once.
    */
-  private startFlameWallLeap(ctx: EncounterContext, fw: FlameWallState, damages: EnvironmentalDamage[]): void {
-    const [px, py] = this.livePlayerPos(ctx);
-    if (this.flameWallLeapDue || !wallBlocksTile(fw, px, py)) return;
+  private startFlameWallLeap(
+    ctx: EncounterContext,
+    player: EncounterPartyMember,
+    fw: FlameWallState,
+    damages: EnvironmentalDamage[],
+  ): void {
+    const state = this.playerState(player.id);
+    if (state.flameWallLeapDue || !wallBlocksTile(fw, ...player.actor.position)) return;
     damages.push({
-      baseDamage: this.randomInt(FLAME_WALL_LEAP_DAMAGE.min, FLAME_WALL_LEAP_DAMAGE.max),
+      targetId: player.id,
+      baseDamage: this.rollDamage(player, FLAME_WALL_LEAP_DAMAGE),
       attackType: 'typeless',
       source: 'OlmFlameWall',
     });
-    emitGameMessage(ctx.tickEvents, 'You leap away from the flame, getting slightly scorched in the process.');
-    this.flameWallLeapDue = true;
+    tellPlayer(ctx.tickEvents, player.id, 'You leap away from the flame, getting slightly scorched in the process.');
+    state.flameWallLeapDue = true;
   }
 
   /**
@@ -3729,12 +3916,11 @@ export class GreatOlmEncounter implements Encounter {
    * game sends the forced move the tick after the hit (RSProx `sub-820`); the simulator moves the
    * player at the end of the hit's tick. A player who stepped off keeps their walk.
    */
-  private finishFlameWallLeap(ctx: EncounterContext): void {
-    const [px, py] = this.livePlayerPos(ctx);
+  private finishFlameWallLeap(ctx: EncounterContext, { actor, forceMove }: EncounterPartyMember): void {
     // Walls can overlap (debug triggers), so the one that blocks the tile, not one that opened it.
-    const wall = this.flameWalls.find((fw) => wallBlocksTile(fw, px, py));
+    const wall = this.flameWalls.find((fw) => wallBlocksTile(fw, ...actor.position));
     if (!wall) return;
-    ctx.forceMovePlayer(this.flameWallLeapTile(ctx, wall, [px, py]), { sequenceId: OLM_KNOCKBACK_SEQ });
+    forceMove(this.flameWallLeapTile(ctx, wall, actor.position), { sequenceId: OLM_KNOCKBACK_SEQ });
   }
 
   /**
@@ -3770,10 +3956,13 @@ export class GreatOlmEncounter implements Encounter {
    * only starts to block this tick is left to its own leap ({@link stepFlameWalls}, later in the band),
    * so the player is moved once, and never ends the tick inside a wall.
    */
-  private leapOffBlockingWallTile(ctx: EncounterContext, damages: EnvironmentalDamage[]): void {
-    const [px, py] = this.livePlayerPos(ctx);
-    const wall = this.flameWalls.find((fw) => wallBlocksTile(fw, px, py));
-    if (wall) this.startFlameWallLeap(ctx, wall, damages);
+  private leapOffBlockingWallTile(
+    ctx: EncounterContext,
+    player: EncounterPartyMember,
+    damages: EnvironmentalDamage[],
+  ): void {
+    const wall = this.flameWalls.find((fw) => wallBlocksTile(fw, ...player.actor.position));
+    if (wall) this.startFlameWallLeap(ctx, player, wall, damages);
   }
 
   /** Opens a doused Fire's tile a tick after the douse and despawns the Fire a tick later. */
@@ -3830,8 +4019,8 @@ export class GreatOlmEncounter implements Encounter {
    * the knockback sequence: the target survives and the player's turn waits a tick (open questions
    * item 15).
    */
-  private shovePlayerOffTile(ctx: EncounterContext): void {
-    const [px, py] = this.livePlayerPos(ctx);
+  private shovePlayerOffTile(ctx: EncounterContext, player: EncounterPartyMember): void {
+    const [px, py] = player.actor.position;
     const walkable = this.getArenaConfig().walkableTiles;
     // A Flame Wall that starts to block later this band ({@link stepFlameWalls}) is closed to the shove
     // too, so one tick never moves the player twice, shoved onto a wall tile and leaped off it (policy).
@@ -3840,12 +4029,13 @@ export class GreatOlmEncounter implements Encounter {
       ([x, y]) => walkable?.has(tileKey(x, y)) && !closing.has(tileKey(x, y)),
     );
     if (targets.length === 0) return;
-    const target = targets[Math.floor(this.random() * targets.length)];
-    ctx.forceMovePlayer(target, { sequenceId: OLM_KNOCKBACK_SEQ });
+    const target = targets[Math.floor(this.rollsOf(player)() * targets.length)];
+    player.forceMove(target, { sequenceId: OLM_KNOCKBACK_SEQ });
   }
 
-  private randomInt(min: number, max: number): number {
-    return min + Math.floor(this.random() * (max - min + 1));
+  /** A hazard's damage to `player`, evenly from `min` to `max`. */
+  private rollDamage(player: EncounterPartyMember, { min, max }: { readonly min: number; readonly max: number }) {
+    return min + Math.floor(this.rollsOf(player)() * (max - min + 1));
   }
 
   /** The whole floor but the player's tile, shuffled in full (the replayed draws), and its first tile. */
@@ -3867,6 +4057,11 @@ export class GreatOlmEncounter implements Encounter {
       items[j] = tmp;
     }
     return items;
+  }
+
+  private playerSnapshot(id: ActorId, tick: number) {
+    const { burnTicksRemaining, acidDrip } = this.playerState(id);
+    return { burnTicksRemaining, acidDripTicks: acidDrip ? Math.max(0, acidDrip.endTick - tick) : 0 };
   }
 
   getSnapshot(ctx: EncounterSnapshotContext): GreatOlmSnapshot {
@@ -3939,8 +4134,26 @@ export class GreatOlmEncounter implements Encounter {
         ),
       ),
       flameWalls: this.flameWalls.map(({ corridorY }) => ({ corridorY })),
-      burnTicksRemaining: this.burnTicksRemaining,
-      acidDripTicks: this.acidDrip ? Math.max(0, this.acidDrip.endTick - ctx.tick) : 0,
+      ...this.playerSnapshot(PLAYER_ACTOR_ID, ctx.tick),
+      ...(this.raidScale === 1
+        ? {}
+        : {
+            partners: ctx.world
+              .getPlayers()
+              .filter(isPartner)
+              .map(({ id }) => {
+                const { bodyLastTick } = this.playerState(id);
+                return {
+                  id,
+                  ...this.playerSnapshot(id, ctx.tick),
+                  ...(bodyLastTick === null ? {} : { bodyLastTick }),
+                };
+              }),
+            portalPairs: this.portalPairs.map(({ playerIds, castTick }) => ({
+              playerIds,
+              ticksRemaining: castTick + OLM_PAIR_SWAP_TICKS - ctx.tick,
+            })),
+          }),
     };
 
     return {

@@ -54,6 +54,37 @@ Shape rules from the captures:
   with one tile forgiven, out to the sound's own `range`. A Euclidean stand-in keeps diagonal sources
   audible past the cutoff. The curve is our approximation, not sourced.
 
+## Simulated partners
+
+The user never hears a partner's action as their own. What a partner does in the arena sounds from where
+it happens, by the same distance rules as any `sound_area`; its interface is silent.
+
+- **Event sounds.** A rule is the user's alone unless it sets `heardFromPartners`. The event's `actorId`,
+  or else its `sourceId`, says whose it is. A sound the rule does not place comes from the partner's tile
+  (range 15), and one whose place is unknown is dropped rather than played flat.
+- **What only its player sees, only they hear.** Yama's Shadow Crash is each player's own, and shown to no
+  one else. A partner's `fireball_spawned` carries an `actorId`, so the default drops it, and its graphics
+  are not drawn, so they have no frame sounds.
+- **An attack at several players** is one event and one cast, so it sounds once. Yama's impacts are frame
+  sounds with a range of their own (10), so each is heard from the player it lands on.
+- **Frame sounds.** `PartnerActors.frameSoundStates` adds a partner's attack and cast clips and marks the
+  graphic it wears. Such a state is `otherPlayer`: a sound without a range, flat for the user, gets a place
+  and range 15.
+
+| Partner's | Heard | From |
+|---|---|---|
+| Weapon and spell sounds, specials included | Yes | Its tile; an arrival or impact, the target (range 10) |
+| Splash | Yes | The target (range 10) |
+| Self-cast spell (Mark of Darkness, Death Charge) | Yes | Its tile |
+| Kill with Scatter ashes | Yes | Its tile: the event has no place of its own |
+| Attack, cast and worn-graphic frame sounds | Yes | Its drawn center |
+| Death | Yes | The tile it fell on |
+| Damage and block sounds on it | No | Recorded only for the local player's own splats |
+| Prayers, food, potions, equipping, pickups, heart, Redemption, Death Charge payout, effects fading | No | |
+| Walk, eat, flinch, shove and graphic clips | No | |
+
+Boss sounds do not depend on whom the attack is aimed at.
+
 ## Replay cue timing
 
 During replay `EventAudioPlayer` uses `ReplayTimeline.timeMs` (game-relative replay time, not the

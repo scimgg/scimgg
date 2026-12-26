@@ -44,8 +44,9 @@ so a reference-keyed fade set would wrongly suppress an overlay that must reappe
 
 - Viewport interpolation reads `ReplayFrameStore.playheadMs`; never reconstruct sub-tick progress
   from wall time or reset it on pause. The 3D player still uses `PlayerVisualTracker` (turning,
-  animation-blocked movement, route backlog) advanced by elapsed replay time; discontinuous seeks
-  seed a snapshot pose, not the live tracker's private backlog.
+  animation-blocked movement, route backlog) advanced by elapsed replay time; seeks seed a snapshot
+  pose, not the live tracker's private backlog. A step of one tick looks like playback by its ticks, so
+  every step, jump and scrub also changes `ReplayFrameStore.getSeekRevision` (`markSeek`).
 - History holds lean snapshots without cumulative damage history; presentation uses the matching
   committed frame's restored damage log, including during scrub previews.
 - Registered viewports acknowledge consumed ticks via the frame store. Transport waits before

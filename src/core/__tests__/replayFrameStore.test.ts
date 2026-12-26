@@ -255,6 +255,26 @@ describe('ReplayFrameStore', () => {
     detach();
   });
 
+  it('marks a seek for a step, a preview and a new recording, but not for playback or a resume', () => {
+    const store = new ReplayFrameStore();
+    const state = new SimulationEngine({ encounter: encounterRegistry.create('yama_p3') }).getState();
+    const preview = { frameIndex: 0, state, events: [] };
+    let revision = store.getSeekRevision();
+    for (const seek of [
+      () => store.markSeek(),
+      () => store.setHistory([{ state, events: [] }]),
+      () => store.setPreview(preview),
+      () => store.setPreview(undefined),
+    ]) {
+      seek();
+      expect(store.getSeekRevision()).toBeGreaterThan(revision);
+      revision = store.getSeekRevision();
+    }
+    store.set(600, undefined);
+    store.resetRenderProgress();
+    expect(store.getSeekRevision()).toBe(revision);
+  });
+
   it.each([false, true])('clears preview atomically when history is removed: %s', (removeHistory) => {
     const store = new ReplayFrameStore();
     const engine = new SimulationEngine({ encounter: encounterRegistry.create('yama_p3') });

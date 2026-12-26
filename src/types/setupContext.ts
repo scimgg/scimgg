@@ -12,15 +12,15 @@ export type SetupMode = 'saved' | 'tutorial';
 export interface SetupContextControls {
   readonly mode: SetupMode;
   /**
-   * Mechanics, modifiers and starting hitpoints all equal the encounter/variant defaults. Account
+   * Mechanics, modifiers, starting hitpoints and simulated partners all equal the encounter/variant defaults. Account
    * unlocks (`__player__`) and gear are not compared. Lets a reset be disabled or hidden.
    */
   readonly isDefault: boolean;
   /**
-   * `saved` only: put the shown encounter/variant's mechanics, modifiers and starting hitpoints back
-   * to their defaults, saved at once. Gear, named presets, account unlocks and sibling variants are
+   * `saved` only: put the shown encounter/variant's mechanics, modifiers, starting hitpoints and simulated partners
+   * back to their defaults, saved at once. Gear, named presets, account unlocks and sibling variants are
    * left alone. Returns an undo that restores exactly what the reset replaced (for an Undo toast);
-   * calling it after later edits restores those three things only, for this encounter/variant.
+   * calling it after later edits restores those four things only, for this encounter/variant.
    */
   readonly onReset?: () => () => void;
 }

@@ -52,6 +52,8 @@ Simulation
 - [Yama contract mechanics](../encounters/yama-facts-spec.md)
 
 Training
+- [Simulated partners](simulated-partners.md): characters the computer plays beside the user, what they may know, and
+  what an encounter writes to have one
 - [Training framework](training.md): what a lesson (a Tech) is, the model, how a session runs
   Watch, Guided and Drill, how training meets the app, certification, extending, and a file map
 

@@ -376,6 +376,7 @@ describe('useSimulationWiring run resumed from a replay', () => {
         mechanicsConfigPerEncounter: NOTHING_SAVED,
         modifiersPerEncounter: NOTHING_SAVED,
         startingHpPerEncounter: startingHp,
+        partnersPerEncounter: NOTHING_SAVED,
         objTypeLoader: null,
         playerStats: saved.stats,
         setEncounterEquipment: vi.fn(),
@@ -384,6 +385,7 @@ describe('useSimulationWiring run resumed from a replay', () => {
         updateMechanicsConfigPerEncounter: vi.fn(),
         updateModifiersPerEncounter: vi.fn(),
         updateStartingHpPerEncounter: vi.fn(),
+        updatePartnersPerEncounter: vi.fn(),
       });
       const wiring = useSimulationWiring({
         ...params,
@@ -6939,6 +6941,7 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
         mechanicsConfigPerEncounter,
         modifiersPerEncounter,
         startingHpPerEncounter: {},
+        partnersPerEncounter: {},
         objTypeLoader: null,
         playerStats: DEFAULT_PLAYER_CONFIG.stats,
         setEncounterEquipment: vi.fn(),
@@ -6947,6 +6950,7 @@ describe('Practice Restart across the Colosseum default modifier tiers', () => {
         updateMechanicsConfigPerEncounter: setMechanics,
         updateModifiersPerEncounter: setModifiers,
         updateStartingHpPerEncounter: vi.fn(),
+        updatePartnersPerEncounter: vi.fn(),
       });
       const wiring = useSimulationWiring({
         ...params,

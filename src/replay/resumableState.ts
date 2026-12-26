@@ -22,6 +22,9 @@ const IGNORED_STATE_KEYS: ReadonlySet<string> = new Set([
   'alwaysShowHealthBar',
 ]);
 
+/** A partner's display name comes from its role as this build has it, and renaming a role changes no fight. */
+const PARTNER_LABEL_PATH = /^partners\.\d+\.label$/;
+
 function normalize(value: unknown): unknown {
   if (value instanceof Map) return null;
   if (Array.isArray(value)) return value.map(normalize);
@@ -38,7 +41,7 @@ function normalize(value: unknown): unknown {
 
 function collectDiffs(expected: unknown, actual: unknown, path: string, out: string[]): void {
   if (out.length >= MAX_RESUMABLE_STATE_DIFFS) return;
-  if (Object.is(expected, actual)) return;
+  if (Object.is(expected, actual) || PARTNER_LABEL_PATH.test(path)) return;
 
   const bothObjects =
     expected !== null && actual !== null && typeof expected === 'object' && typeof actual === 'object';

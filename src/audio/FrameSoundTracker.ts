@@ -4,6 +4,7 @@ import type { Coordinate } from '../types/simulation';
 import { log } from '../util/Logger';
 import type { AudioEngine } from './AudioEngine';
 import { osrsSoundVolume } from './attenuation';
+import { MAX_ATTENUATION_RANGE } from './constants';
 
 export interface ActorFrameState {
   actorId: ActorId;
@@ -20,6 +21,11 @@ export interface ActorFrameState {
    * on frame 0 and 1, so dropping them would lose most of them.
    */
   position: Readonly<Coordinate> | null;
+  /**
+   * Another player's animation: a simulated partner's. A sound without a range, which plays flat for the
+   * user's own, then comes from `position` out to the default range, so it is never taken for theirs.
+   */
+  otherPlayer?: true;
 }
 
 interface TrackedState {
@@ -120,11 +126,13 @@ export class FrameSoundTracker {
       );
       // `location` 0 means the sequence carries no range at all, which plays as a plain synth
       // at full volume rather than a positioned one.
-      if (sound.location <= 0 || actor.position === null) {
+      const range = sound.location <= 0 && actor.otherPlayer ? MAX_ATTENUATION_RANGE : sound.location;
+      if (range <= 0 || actor.position === null) {
+        if (actor.otherPlayer) continue;
         this.audioEngine.play(sound.id, { channel: 'sfx' }, `frame:seq=${actor.seqId},f=${frame}`);
         continue;
       }
-      const volume = osrsSoundVolume(actor.position, listenerPosition, sound.location, sound.retain);
+      const volume = osrsSoundVolume(actor.position, listenerPosition, range, sound.retain);
       if (volume <= 0) continue;
       this.audioEngine.play(sound.id, { channel: 'area', volume }, `frame:seq=${actor.seqId},f=${frame}`);
     }

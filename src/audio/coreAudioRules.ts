@@ -3,6 +3,7 @@ import { calculateProjectileEndTime, PROJ_ANIM_TIMINGS, type ProjAnimTiming } fr
 import { isTwinflameDoubleCast } from '../core/combat/player/twinflame';
 import { getProjectileTiming } from '../core/combat/weaponCombatData';
 import { type AttackKind, type GameEvent, isCoreEvent, type SpellCastSnapshot } from '../core/events/types';
+import { isPartnerActorId, PLAYER_ACTOR_ID } from '../core/players/playerIds';
 import { THRALL_KIND_VISUALS, THRALL_SHARED_CAST_SOUND_ID, type ThrallKind } from '../core/thralls/thrallData';
 import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS, forEachId } from '../data/daggers';
 import { BOLT_EFFECT_CUES } from '../data/enchantedBolts';
@@ -108,7 +109,11 @@ const PLAYER_DAMAGE_SOUNDS = [518, 519, 520, 521]; // human_hit_1..4
 const PLAYER_BLOCK_SOUND = 511; // human_block_1
 /** rsmod plays the defend sound at exactly this delay, and every capture agrees. */
 const HITSPLAT_DELAY_CYCLES = 20;
-const PLAYER_ACTOR_ID = 'player';
+
+/** The user's character or a simulated partner's. */
+function isPlayerCharacter(id: unknown): boolean {
+  return typeof id === 'string' && (id === PLAYER_ACTOR_ID || isPartnerActorId(id));
+}
 
 function pickVariant(sounds: readonly number[]): number {
   return sounds[Math.floor(Math.random() * sounds.length)];
@@ -603,6 +608,8 @@ function resolveStyleAttackSound(weaponId: number, attackKind: AttackKind): numb
 }
 
 const CLIENT_CYCLES_PER_TICK = 30;
+/** Every recorded impact `sound_area` at a target has this range. */
+const TARGET_IMPACT_RANGE = 10;
 
 const ATTACK_KIND_SOUNDS: Partial<Record<AttackKind, number>> = {
   melee_slash: MELEE_SLASH,
@@ -645,23 +652,30 @@ const WEAPON_EQUIP_SOUNDS: Readonly<Record<number, number>> = {
   28988: EQUIP_STAFF,
 };
 
-function resolveProjectileLayeredAttack(event: GameEvent, castSoundId: number, impactSoundId: number): SoundRuleValue {
-  const ticks = (event as Record<string, unknown>).impactDelayTicks;
-  const impactDelayTicks = typeof ticks === 'number' && ticks > 0 ? ticks : 0;
-  if (impactDelayTicks <= 0) {
-    return [castSoundId, impactSoundId];
-  }
-  return [
-    castSoundId,
-    {
-      id: impactSoundId,
-      delayCycles: impactDelayTicks * CLIENT_CYCLES_PER_TICK,
-    },
-  ];
+type PlayerAttack = Extract<GameEvent, { type: 'attack_started' }>;
+
+/**
+ * An arrival the user's own attack plays flat. A simulated partner's is placed on the target, where it lands,
+ * instead of with the rest of the attack on the partner.
+ */
+function arrivalSound(event: PlayerAttack, id: number, delayCycles: number): TimedSound {
+  const cast = event.spellCast;
+  return cast && isPartnerActorId(event.sourceId)
+    ? { id, delayCycles, position: cast.targetPosition, range: TARGET_IMPACT_RANGE }
+    : { id, delayCycles };
+}
+
+function resolveProjectileLayeredAttack(
+  event: PlayerAttack,
+  castSoundId: number,
+  impactSoundId: number,
+): SoundRuleValue {
+  const impactDelayTicks = Math.max(0, event.impactDelayTicks ?? 0);
+  return [castSoundId, arrivalSound(event, impactSoundId, impactDelayTicks * CLIENT_CYCLES_PER_TICK)];
 }
 
 /** Without a launch snapshot the arrival cannot be timed, so only the launch sounds play. */
-function scorchingBowSpecSounds(event: Extract<GameEvent, { type: 'attack_started' }>): SoundRuleValue {
+function scorchingBowSpecSounds(event: PlayerAttack): SoundRuleValue {
   const cast = event.spellCast;
   const timing = getProjectileTiming(SCORCHING_BOW_ID, true);
   if (!cast || !timing) return SCORCHING_BOW_LAUNCH;
@@ -675,14 +689,11 @@ function scorchingBowSpecSounds(event: Extract<GameEvent, { type: 'attack_starte
       cast.targetSize,
     ),
   );
-  return [...SCORCHING_BOW_LAUNCH, ...SCORCHING_BOW_IMPACT.map((id) => ({ id, delayCycles }))];
+  return [...SCORCHING_BOW_LAUNCH, ...SCORCHING_BOW_IMPACT.map((id) => arrivalSound(event, id, delayCycles))];
 }
 
 /** A charged glaive's throw and landing; without a launch snapshot the landing waits for the hit. */
-function tonalzticsChargedSounds(
-  event: Extract<GameEvent, { type: 'attack_started' }>,
-  usingSpecialAttack: boolean,
-): SoundRuleValue {
+function tonalzticsChargedSounds(event: PlayerAttack, usingSpecialAttack: boolean): SoundRuleValue {
   const cast = event.spellCast;
   const timing = getProjectileTiming(TONALZTICS_CHARGED_ID, usingSpecialAttack);
   if (!cast || !timing)
@@ -696,12 +707,12 @@ function tonalzticsChargedSounds(
   );
   return [
     TONALZTICS_CHARGED_PROJECTILE,
-    { id: TONALZTICS_CHARGED_IMPACT, delayCycles: calculateProjectileEndTime(timing, distance) },
+    arrivalSound(event, TONALZTICS_CHARGED_IMPACT, calculateProjectileEndTime(timing, distance)),
   ];
 }
 
 /** Condemn's arrival sound plays on a splash too, so unlike a spell's impact it ignores accuracy. */
-function condemnSounds(event: Extract<GameEvent, { type: 'attack_started' }>): SoundRuleValue {
+function condemnSounds(event: PlayerAttack): SoundRuleValue {
   const cast = event.spellCast;
   const timing = event.weaponId === undefined ? undefined : getProjectileTiming(event.weaponId, true);
   if (!cast || !timing)
@@ -715,7 +726,7 @@ function condemnSounds(event: Extract<GameEvent, { type: 'attack_started' }>): S
   );
   return [
     ACCURSED_SCEPTRE_SPEC[0],
-    { id: ACCURSED_SCEPTRE_SPEC[1], delayCycles: calculateProjectileEndTime(timing, distance) },
+    arrivalSound(event, ACCURSED_SCEPTRE_SPEC[1], calculateProjectileEndTime(timing, distance)),
   ];
 }
 
@@ -743,14 +754,14 @@ function castWithTargetImpact(
     {
       id: impactSound,
       position: cast.targetPosition,
-      range: 10,
+      range: TARGET_IMPACT_RANGE,
       delayCycles: calculateProjectileEndTime(timing, distance),
     },
   ];
 }
 
 function resolvePlayerAttackSound(event: GameEvent): SoundRuleValue | null {
-  if (!isCoreEvent(event, 'attack_started') || event.sourceId !== PLAYER_ACTOR_ID) return null;
+  if (!isCoreEvent(event, 'attack_started') || !isPlayerCharacter(event.sourceId)) return null;
 
   const spellId = event.spellId;
   const ancientSounds = spellId === undefined ? undefined : ANCIENT_SPELL_SOUNDS[spellId];
@@ -944,6 +955,7 @@ export const coreAudioRules: Record<string, SoundRule> = {
       return sound !== null ? play(sound) : silent;
     },
     preloadIds: PLAYER_ATTACK_PRELOAD_IDS,
+    heardFromPartners: true,
   },
 
   hit_applied: {
@@ -951,7 +963,7 @@ export const coreAudioRules: Record<string, SoundRule> = {
     // The defend sound keys off the hitsplat's type instead, on `hitsplat_spawned` below.
     resolve: (event: GameEvent) => {
       const e = event as Record<string, unknown>;
-      if (e.targetId === PLAYER_ACTOR_ID) return silent;
+      if (isPlayerCharacter(e.targetId)) return silent;
       // A spell that misses splashes on the target instead of producing a hitsplat sound: 227
       // is on 94/94 `failedspell_impact` spotanims across the captures, and they send it as a
       // `sound_area` at the TARGET's tile — 31% are far enough away to be silent, so playing it
@@ -961,6 +973,7 @@ export const coreAudioRules: Record<string, SoundRule> = {
       return play(MAGIC_SPLASH, { position: coordinateFrom(e.targetPosition), range: MAGIC_SPLASH_RANGE });
     },
     preloadIds: [MAGIC_SPLASH],
+    heardFromPartners: true,
   },
 
   hitsplat_spawned: {
@@ -1045,6 +1058,7 @@ export const coreAudioRules: Record<string, SoundRule> = {
       return silent;
     },
     preloadIds: [...MARK_OF_DARKNESS_CAST, DEATH_CHARGE_CAST, ...[...THRALL_CAST_SOUNDS.values()].flat()],
+    heardFromPartners: true,
   },
 
   thrall_attack: {
@@ -1088,9 +1102,11 @@ export const coreAudioRules: Record<string, SoundRule> = {
   },
 
   npc_graphic_applied: {
+    // Names its killer only when that is a partner. It carries no place, so a partner's kill sounds from the partner.
     resolve: (event: GameEvent) =>
       SCATTER_ASHES_SPOTANIMS.has((event as Record<string, unknown>).spotAnimId) ? play(SCATTER_ASHES_KILL) : silent,
     preloadIds: [SCATTER_ASHES_KILL.id],
+    heardFromPartners: true,
   },
 
   status_effect_expired: {
@@ -1110,7 +1126,8 @@ export const coreAudioRules: Record<string, SoundRule> = {
     // boss kill ends on the player's own death cry. An NPC's death sounds live in its
     // death animation's frame sounds (Yama: seq 12161) and play through FrameSoundTracker.
     resolve: (event: GameEvent) =>
-      (event as Record<string, unknown>).actorId === PLAYER_ACTOR_ID ? play(PLAYER_DEATH) : silent,
+      isPlayerCharacter((event as Record<string, unknown>).actorId) ? play(PLAYER_DEATH) : silent,
     preloadIds: [PLAYER_DEATH],
+    heardFromPartners: true,
   },
 };

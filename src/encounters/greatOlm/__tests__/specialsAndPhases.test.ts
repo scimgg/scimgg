@@ -1405,8 +1405,8 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(seenSpotAnims.has(OLM_SPOTANIMS.acidSpit)).toBe(true);
   });
 
-  it('caps solo standard auto max hits by phase (27/28/29) and reduces protected hits by 75% (floor(raw / 4))', () => {
-    const samplePhaseMax = (phase: '1' | '3' | 'head', protectStyle: 'magic' | null) => {
+  it('caps solo standard auto max hits by phase (26/28/29, no clench) and reduces protected hits by 75% (floor(raw / 4))', () => {
+    const samplePhaseMax = (phase: '1' | '2' | '3' | 'head', protectStyle: 'magic' | null) => {
       let maxObserved = 0;
       for (const seed of [101, 202, 303, 404, 505]) {
         const engine = makeEngine(
@@ -1430,15 +1430,229 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       return maxObserved;
     };
 
-    // Unprayed solo Normal max hits match phase-scaled Wiki/RuneLogs caps: P1=27, P3=28, Head=29.
-    expect(samplePhaseMax('1', null)).toBe(27);
+    // Unprayed solo Normal max hits: P1/P2 26 with the Melee Hand open (27 is the clenched one), P3 28, Head 29.
+    expect(samplePhaseMax('1', null)).toBe(26);
+    expect(samplePhaseMax('2', null)).toBe(26);
     expect(samplePhaseMax('3', null)).toBe(28);
     expect(samplePhaseMax('head', null)).toBe(29);
 
-    // 75% protection reduction (floor(raw / 4)): P1 max floor(27/4)=6, P3 max floor(28/4)=7, Head max floor(29/4)=7.
+    // 75% protection reduction (floor(raw / 4)): P1 max floor(26/4)=6, P3 max floor(28/4)=7, Head max floor(29/4)=7.
     expect(samplePhaseMax('1', 'magic')).toBe(6);
     expect(samplePhaseMax('3', 'magic')).toBe(7);
     expect(samplePhaseMax('head', 'magic')).toBe(7);
+  });
+
+  describe('P1/P2 auto max hit around a clench', () => {
+    /**
+     * Fixes the encounter's draws: every auto passes its accuracy roll and hits for its maximum. Elsewhere the top
+     * of the stream casts no Prayer Sphere and switches style on every attack, so both styles come up.
+     */
+    function rollMaxAutos(encounter: RisenOlmEncounter) {
+      const top = () => 0.999_999;
+      const fire = Reflect.get(encounter, 'fireStandardAutoAttack') as (...args: unknown[]) => void;
+      Reflect.set(encounter, 'random', top);
+      Reflect.set(encounter, 'fireStandardAutoAttack', (...args: unknown[]) => {
+        const draws = [0];
+        Reflect.set(encounter, 'random', () => draws.shift() ?? top());
+        fire.apply(encounter, args);
+        Reflect.set(encounter, 'random', top);
+      });
+    }
+
+    interface AutoRun {
+      readonly phase?: '1' | '2' | '3';
+      readonly stand?: Coordinate;
+      readonly mageHandDead?: boolean;
+      /** 30 melee damage lands on this NULL or SPECIAL step, so the hand clenches on it. */
+      readonly clenchAt?: number;
+      /** The Mage Hand dies on this tick, the player standing on [37, 48]. */
+      readonly mageHandDiesAt?: number;
+      readonly protect?: boolean;
+      readonly ticks: number;
+    }
+
+    /** Every auto's roll by launch tick, each at its maximum ({@link rollMaxAutos}). */
+    function maxRolls({ phase = '1', stand = [37, 41], ticks, ...run }: AutoRun) {
+      const encounter = new RisenOlmEncounter(5);
+      const engine = new SimulationEngine({
+        encounter,
+        startPos: stand,
+        objTypeLoader: createOlmTestObjTypeLoader(),
+        mechanics: {
+          infiniteHealth: true,
+          infinitePrayer: true,
+          olmAttacks: true,
+          olmSpecials: false,
+          olmSide: 'east',
+          olmStartPhase: phase,
+          olmMageHandDead: run.mageHandDead ?? false,
+        },
+        combatSeed: 5,
+        combatRandom: () => 0.1,
+      });
+      // Tumeken's shadow, whose hits land 4 ticks after the cast from [37, 48], for the Mage Hand's death.
+      engine.setEquipment({ weapon: 27275, head: 21018, body: 21021, legs: 21024, amulet: 12002 });
+      engine.setSelectedAttackStyleIndex(0);
+      rollMaxAutos(encounter);
+      const world = Reflect.get(engine, 'worldState') as WorldState;
+      if (run.protect) engine.queueProtectionPrayer(PrayerType.ProtectMagic);
+      const rolls: Record<number, number> = {};
+      const styles = new Set<string>();
+      let gripTick: number | null = null;
+      while (engine.currentTick < ticks) {
+        const next = engine.currentTick + 1;
+        if (next === run.clenchAt) {
+          encounter.onPlayerAttackResolved(
+            {
+              tick: next,
+              sourceId: 'player',
+              targetId: OLM_LEFT_CLAW_ACTOR_ID,
+              attackType: 'melee',
+              baseDamage: 30,
+              effectiveDamage: 30,
+              hpBefore: 600,
+              hpAfter: 570,
+            },
+            {} as never,
+          );
+        }
+        if (run.mageHandDiesAt !== undefined && next === run.mageHandDiesAt - 4) {
+          world.getNpc(OLM_RIGHT_CLAW_ACTOR_ID)!.vitals.hp = 1;
+          engine.setAttackTarget(OLM_RIGHT_CLAW_ACTOR_ID);
+        }
+        stepTick(engine, stand);
+        if (run.mageHandDiesAt !== undefined && next === run.mageHandDiesAt - 4) engine.setAttackTarget(null);
+        if (next === run.mageHandDiesAt) expect(olmState(engine).rightClaw.state).toBe('defeated');
+        for (const hit of world.pendingHits) {
+          if (hit.sourceId !== OLM_HEAD_ACTOR_ID || hit.launchTick !== next) continue;
+          rolls[next] = hit.rolledDamage as number;
+          styles.add(hit.style);
+        }
+        const { leftClaw } = olmState(engine);
+        if (next === run.clenchAt) expect(leftClaw.state === 'clenched').toBe(!run.mageHandDead);
+        if (
+          leftClaw.seqId === OLM_SEQS.leftClaw.crippleFromClench ||
+          leftClaw.seqId === OLM_SEQS.leftClaw.crippleFromOpen
+        )
+          gripTick ??= next;
+      }
+      expect(styles).toEqual(new Set(['magic', 'range']));
+      const landed = engine
+        .getDamageHistory()
+        .filter((hit) => hit.source === 'GreatOlm')
+        .map((hit) => ({ style: hit.attackType, damage: hit.effectiveDamage }));
+      return { rolls, landed, gripTick, clawState: olmState(engine).leftClaw.state };
+    }
+
+    it.each([
+      { name: 'P1', phase: '1' },
+      { name: 'P2', phase: '2' },
+      {
+        name: 'P1 with the Mage Hand dead, which the same damage does not clench',
+        phase: '1',
+        mageHandDead: true,
+        clenchAt: 11,
+      },
+    ] as const)('is 26 with no clench ($name)', ({ name: _, ...run }) => {
+      const { rolls, landed } = maxRolls({ ...run, ticks: 90 });
+      expect(Object.keys(rolls).length).toBeGreaterThan(8);
+      expect(new Set(Object.values(rolls))).toEqual(new Set([26]));
+      expect(new Set(landed.map(({ damage }) => damage))).toEqual(new Set([26]));
+    });
+
+    // The last clenched launch, on C + 44, lands after the hand has opened: the roll is the launch's.
+    it.each([
+      // From Pinky the turn on 7 puts the auto off to the NULL on 11, the clench tick itself.
+      {
+        name: 'P1, an auto on the clench tick',
+        phase: '1',
+        stand: [37, 38],
+        clenchAt: 11,
+        boosted: [11, 15, 23, 31, 39, 47, 55],
+        open: [63, 71],
+      },
+      { name: 'P1', phase: '1', stand: [37, 41], clenchAt: 11, boosted: [15, 23, 31, 39, 47, 55], open: [7, 63, 71] },
+      { name: 'P2', phase: '2', stand: [37, 41], clenchAt: 8, boosted: [12, 20, 28, 36, 44, 52], open: [4, 60, 68] },
+    ] as const)('is 27 for launches from the clench through the reopening tick, both included ($name)', (run) => {
+      const { rolls, landed, clawState } = maxRolls({
+        ...run,
+        stand: [...run.stand],
+        ticks: 74,
+      });
+      const expected = Object.fromEntries([
+        ...run.boosted.map((tick) => [tick, 27]),
+        ...run.open.map((tick) => [tick, 26]),
+      ]);
+      expect(rolls).toEqual(expected);
+      expect(landed.map(({ damage }) => damage)).toEqual(Object.values(expected));
+      expect(clawState).toBe('active');
+    });
+
+    it.each([
+      { name: 'on a NULL', mageHandDiesAt: 23, grip: 27, boosted: [15, 23], open: [7, 31, 39] },
+      { name: 'on the tick of an auto', mageHandDiesAt: 19, grip: 23, boosted: [15], open: [7, 23, 31, 39] },
+      {
+        name: 'on the reopening tick itself',
+        mageHandDiesAt: 51,
+        grip: 55,
+        boosted: [15, 23, 31, 39, 47],
+        open: [7, 55, 63],
+      },
+    ])('goes back to 26 at once when the hand grips $name', ({ mageHandDiesAt, grip, boosted, open }) => {
+      const { rolls, gripTick } = maxRolls({
+        clenchAt: 11,
+        mageHandDiesAt,
+        stand: [37, 48],
+        ticks: Math.max(...open) + 3,
+      });
+      expect(gripTick).toBe(grip);
+      expect(rolls).toEqual(
+        Object.fromEntries([...boosted.map((tick) => [tick, 27]), ...open.map((tick) => [tick, 26])]),
+      );
+    });
+
+    it('leaves P3 at 28 whatever the Melee Hand takes', () => {
+      const { rolls } = maxRolls({ phase: '3', mageHandDead: true, clenchAt: 8, ticks: 60 });
+      expect(new Set(Object.values(rolls))).toEqual(new Set([28]));
+    });
+
+    it('still lets 6 through the matching prayer, clenched or not', () => {
+      const { landed } = maxRolls({ clenchAt: 11, protect: true, ticks: 74 });
+      expect(new Set(landed.filter(({ style }) => style === 'magic').map(({ damage }) => damage))).toEqual(
+        new Set([6]),
+      );
+      expect(new Set(landed.filter(({ style }) => style === 'range').map(({ damage }) => damage))).toEqual(
+        new Set([26, 27]),
+      );
+    });
+
+    it('is 27 inside a clench the player’s own swings bring on', () => {
+      const encounter = new RisenOlmEncounter(7);
+      const engine = new SimulationEngine({
+        encounter,
+        startPos: [37, 41],
+        objTypeLoader: createOlmTestObjTypeLoader(),
+        mechanics: { infiniteHealth: true, olmAttacks: true, olmSpecials: false, olmSide: 'east', olmStartPhase: '1' },
+        combatSeed: 7,
+      });
+      rollMaxAutos(encounter);
+      engine.setEquipment(LANCE_GEAR);
+      engine.setAttackTarget(OLM_LEFT_CLAW_ACTOR_ID);
+      const world = Reflect.get(engine, 'worldState') as WorldState;
+      let clench = -1;
+      const rolls: [tick: number, roll: number][] = [];
+      while (engine.currentTick < 100) {
+        const tick = stepTick(engine, [37, 41]);
+        if (clench < 0 && olmState(engine).leftClaw.state === 'clenched') clench = tick;
+        for (const hit of world.pendingHits) {
+          if (hit.sourceId === OLM_HEAD_ACTOR_ID && hit.launchTick === tick)
+            rolls.push([tick, hit.rolledDamage as number]);
+        }
+      }
+      expect(clench).toBeGreaterThan(0);
+      expect(rolls.some(([tick]) => tick === clench + 44)).toBe(true);
+      expect(rolls).toEqual(rolls.map(([tick]) => [tick, tick >= clench && tick <= clench + 44 ? 27 : 26]));
+    });
   });
 
   it('rolls Prayer Spheres at ~6% with a 20-tick minimum spacing and rolls 1/5 style switches on Prayer Spheres too', () => {

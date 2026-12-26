@@ -31,7 +31,7 @@ export interface DiscoveryReport extends CacheUsage {
 }
 
 const SCAN_ROOT = 'src';
-const SKIP_DIRS = new Set(['__tests__', '__mocks__', 'node_modules', 'generated']);
+const SKIP_DIRS = new Set(['test', '__tests__', '__mocks__', 'node_modules', 'generated']);
 const SKIP_FILE_SUFFIXES = ['.test.ts', '.test.tsx', '.spec.ts', '.spec.tsx', '.d.ts'];
 
 const PATTERNS = {
