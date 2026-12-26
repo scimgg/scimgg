@@ -23,6 +23,7 @@ describe('LoadingScreen', () => {
   afterEach(() => {
     presetGpuStatus(null);
     touchOnly.current = false;
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -66,6 +67,19 @@ describe('LoadingScreen', () => {
     rerender(<LoadingScreen cacheState={{ status: 'error', message: 'Network down' }} isFullyLoaded={false} />);
     expect(screen.getByText('Error')).toBeTruthy();
     expect(screen.getByText('Network down')).toBeTruthy();
+  });
+
+  it('offers to turn offline play off after an error, when a worker answers for the page', () => {
+    const failed = <LoadingScreen cacheState={{ status: 'error', message: 'Damaged' }} isFullyLoaded={false} />;
+    vi.stubGlobal('navigator', { ...navigator, serviceWorker: { controller: null } });
+    const { rerender } = render(failed);
+    expect(screen.queryByRole('link')).toBeNull();
+
+    vi.stubGlobal('navigator', { ...navigator, serviceWorker: { controller: {} } });
+    rerender(<LoadingScreen cacheState={progress(10)} isFullyLoaded={false} />);
+    expect(screen.queryByRole('link')).toBeNull();
+    rerender(failed);
+    expect(screen.getByRole('link', { name: 'Turn off offline play' })).toHaveAttribute('href', '/offline-reset.html');
   });
 
   /** Every tip text the screen shows across one full rotation of this device's list. */

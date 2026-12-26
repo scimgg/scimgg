@@ -19,28 +19,34 @@ export interface OfflineIndex {
   readonly files: Readonly<Record<string, OfflineFile>>;
   /** Many small files downloaded as one, by the group {@link packGroupOf} names. */
   readonly packs: Readonly<Record<string, OfflineFile>>;
+  /** Paths starting with one of these are the server's alone: never stored, and never answered by the worker. */
+  readonly networkOnly: readonly string[];
 }
 
 /** The index as `sw.js` carries it, which browsers download again to look for updates: only what cannot be worked out. */
 export interface CompactIndex {
   readonly files: Readonly<Record<string, readonly [hash: string, size: number]>>;
   readonly packs: Readonly<Record<string, readonly [hash: string, size: number]>>;
+  readonly networkOnly: readonly string[];
 }
 
 export const PACK_DIR = '/assets/offline';
 export const GAME_CACHE_PATH = '/osrs-cache/cache.pack';
+/** The page that turns offline play off when the game does not open. Hosts may drop its `.html`. */
+export const RECOVERY_PAGE = '/offline-reset.html';
+export const RECOVERY_PREFIX = '/offline-reset';
 
 /** Built files have their hash in their name. The others take it as `?v=`, as the game itself requests its cache. */
 const fileUrl = (path: string, hash: string) =>
   /^\/(?:osrs-cache\/|licenses\.txt$)/.test(path) ? `${path}?v=${hash}` : path;
 const packUrl = (group: string, hash: string) => `${PACK_DIR}/${group}-${hash.slice(0, 10)}.bin`;
 
-export function expandIndex({ files, packs }: CompactIndex): OfflineIndex {
+export function expandIndex({ files, packs, networkOnly }: CompactIndex): OfflineIndex {
   const expand = (entries: CompactIndex['files'], urlOf: (name: string, hash: string) => string) =>
     Object.fromEntries(
       Object.entries(entries).map(([name, [hash, size]]) => [name, { url: urlOf(name, hash), hash, size }]),
     );
-  return { files: expand(files, fileUrl), packs: expand(packs, packUrl) };
+  return { files: expand(files, fileUrl), packs: expand(packs, packUrl), networkOnly };
 }
 
 /** The one cache every version shares, which is what lets a new version reuse an old one's files. */
@@ -75,6 +81,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   json: 'application/json',
   txt: 'text/plain; charset=utf-8',
   png: 'image/png',
+  gif: 'image/gif',
   svg: 'image/svg+xml',
   webp: 'image/webp',
   ttf: 'font/ttf',

@@ -3,9 +3,10 @@
  * service worker that keeps the game on a player's device once they turn on offline play. Runs last,
  * so what it lists is what ships.
  *
- *   npx tsx scripts/build-offline.ts [dist-directory]
+ *   npx tsx scripts/build-offline.ts [dist-directory] [--network-only <prefix>]...
  *
- * With `--withdraw` it writes a `sw.js` that removes offline play from every device that has it instead;
+ * `--network-only` leaves every path starting with `<prefix>` to the server: it is not stored, and the
+ * worker never answers for it. With `--withdraw` it writes a `sw.js` that removes offline play from every device that has it instead;
  * docs/architecture/offline-play.md has the steps.
  */
 import { createHash } from 'node:crypto';
@@ -16,6 +17,7 @@ import { parseArgs } from 'node:util';
 import { build } from 'vite';
 import {
   type CompactIndex,
+  contentTypeOf,
   encodePack,
   expandIndex,
   GAME_CACHE_PATH,
@@ -23,13 +25,20 @@ import {
   type OfflineIndex,
   PACK_DIR,
   packGroupOf,
+  RECOVERY_PREFIX,
 } from '../src/offline/offlineFiles';
 
 /**
- * The only shipped files left out: the decoder only Node runs, and the worker itself. Everything else is
- * listed, so every encounter works offline (they share one script and one game cache).
+ * Shipped files left out besides the network-only ones: the decoder only Node runs, and the worker itself.
+ * Everything else is listed, so every encounter works offline (they share one script and one game cache).
  */
 const NOT_OFFLINE = new Set(['/bzip2.wasm', '/bzip2-module.js', '/sw.js']);
+
+/**
+ * Whether the worker would serve `file` without saying what it is by mistake. Browsers are told not to guess,
+ * and refuse a script or stylesheet like that. The game cache is plain bytes on purpose.
+ */
+const lacksType = (file: string) => contentTypeOf(file) === 'application/octet-stream' && !/\.(?:pack|bin)$/.test(file);
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
@@ -42,10 +51,20 @@ function builtPaths(dist: string): string[] {
 }
 
 /** Writes the packs into `dist` and returns the index of everything an offline copy needs. */
-export function writeOfflineFiles(dist: string): CompactIndex {
+export function writeOfflineFiles(dist: string, hostNetworkOnly: readonly string[] = []): CompactIndex {
+  const misspelled = hostNetworkOnly.find((prefix) => !prefix.startsWith('/'));
+  if (misspelled !== undefined) throw new Error(`--network-only ${misspelled}: a prefix starts with /`);
+  // The recovery page has to work when the stored copy does not.
+  const networkOnly = [RECOVERY_PREFIX, ...hostNetworkOnly];
   const files: Record<string, [string, number]> = {};
   const grouped = new Map<string, [string, Uint8Array][]>();
   for (const file of builtPaths(dist)) {
+    if (networkOnly.some((prefix) => file.startsWith(prefix))) continue;
+    if (lacksType(file)) {
+      throw new Error(
+        `${file} has no content type: add its extension to CONTENT_TYPES in src/offline/offlineFiles.ts, or leave it to the server with --network-only ${file}`,
+      );
+    }
     const bytes = readFileSync(path.join(dist, file));
     const group = packGroupOf(file);
     if (group !== null) {
@@ -66,15 +85,15 @@ export function writeOfflineFiles(dist: string): CompactIndex {
     contents.set(group, bytes);
     packs[group] = [sha256(bytes), bytes.length];
   }
-  const index = { files, packs };
+  const index = { files, packs, networkOnly };
   for (const [group, { url }] of Object.entries(expandIndex(index).packs)) {
     writeFileSync(path.join(dist, url), contents.get(group)!);
   }
   return index;
 }
 
-export async function buildOffline(dist: string): Promise<OfflineIndex> {
-  const index = writeOfflineFiles(dist);
+export async function buildOffline(dist: string, networkOnly?: readonly string[]): Promise<OfflineIndex> {
+  const index = writeOfflineFiles(dist, networkOnly);
   await build({
     configFile: false,
     logLevel: 'warn',
@@ -93,9 +112,11 @@ export async function buildOffline(dist: string): Promise<OfflineIndex> {
   return expandIndex(index);
 }
 
-/** No fetch handler, so every request goes to the network as soon as it takes over. */
-const WITHDRAWN_WORKER = `// Offline play was withdrawn: this removes it from the devices that have it.
-addEventListener('install', () => skipWaiting());
+/**
+ * No fetch handler, so every request goes to the network as soon as it takes over. No comment in it either,
+ * since a host's release checks may refuse them in what ships.
+ */
+const WITHDRAWN_WORKER = `addEventListener('install', () => skipWaiting());
 addEventListener('activate', (event) => {
   event.waitUntil(caches.delete('${OFFLINE_CACHE}').finally(() => registration.unregister()));
 });
@@ -106,13 +127,16 @@ export function withdrawOffline(dist: string): void {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { withdraw: { type: 'boolean' } } });
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: { withdraw: { type: 'boolean' }, 'network-only': { type: 'string', multiple: true } },
+  });
   const dist = path.resolve(positionals[0] ?? 'dist');
   if (values.withdraw) {
     withdrawOffline(dist);
     console.log(`[build-offline] ${dist}: sw.js now removes offline play`);
   } else {
-    const { files, packs } = await buildOffline(dist);
+    const { files, packs } = await buildOffline(dist, values['network-only']);
     const all = [...Object.values(files), ...Object.values(packs)];
     const workerBytes = statSync(path.join(dist, 'sw.js')).size;
     const megabytes = all.reduce((sum, file) => sum + file.size, 0) / 1e6;

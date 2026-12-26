@@ -7,7 +7,14 @@
 
 import type { ActivateRefusal, DownloadAnswer, FromWorker, ToWorker } from './messages';
 import { type CompactIndex, expandIndex, GAME_CACHE_PATH } from './offlineFiles';
-import { createOfflineReader, downloadMissing, offlinePathOf, pruneStored, replaceStored } from './offlineStore';
+import {
+  answerRequest,
+  createOfflineReader,
+  downloadMissing,
+  offlinePathOf,
+  pruneStored,
+  replaceStored,
+} from './offlineStore';
 
 /** The build's own index. Part of the worker's bytes, so a release that changes any file is a new worker. */
 declare const __OFFLINE_INDEX__: CompactIndex;
@@ -94,9 +101,5 @@ scope.addEventListener('fetch', (event) => {
     event.waitUntil(fresh.then((response) => replaceStored(index.files[path], response)));
     return;
   }
-  event.respondWith(
-    readOffline(path)
-      .catch(() => null)
-      .then((stored) => stored ?? fetch(request)),
-  );
+  event.respondWith(answerRequest(readOffline, path, request, isNavigation));
 });

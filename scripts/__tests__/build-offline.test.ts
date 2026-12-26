@@ -22,6 +22,7 @@ beforeEach(() => {
   write('osrs-cache/.unpacked/disk.zip', 'left by setup');
   write('licenses.txt', 'notices');
   write('bzip2.wasm', 'node only');
+  write('offline-reset.html', 'recovery page');
 });
 afterEach(() => rmSync(dist, { recursive: true, force: true }));
 
@@ -48,7 +49,7 @@ it('keeps every other hash when one item icon changes, and the same index when n
 });
 
 it('leaves out nothing but what the browser never loads', async () => {
-  write('assets/a-new-kind-of-file.glb', 'model');
+  write('assets/a-new-folder/a.gif', 'image');
   const { files, packs } = expandIndex(writeOfflineFiles(dist));
   const listed = new Set(Object.keys(files));
   for (const { url } of Object.values(packs)) {
@@ -57,7 +58,7 @@ it('leaves out nothing but what the browser never loads', async () => {
     for (const file of Object.keys(entries)) listed.add(file);
   }
   expect([...listed].sort()).toEqual([
-    '/assets/a-new-kind-of-file.glb',
+    '/assets/a-new-folder/a.gif',
     '/assets/index-abc.js',
     '/assets/items/28338.png',
     '/assets/items/4151.png',
@@ -69,6 +70,25 @@ it('leaves out nothing but what the browser never loads', async () => {
   ]);
 });
 
+it('leaves out network-only paths, and tells the worker about them', async () => {
+  write('legal-notes.txt', 'notes');
+  write('assets/tool-abc.js', 'a tool of the host');
+  const { files, packs, networkOnly } = expandIndex(writeOfflineFiles(dist, ['/legal', '/assets/tool']));
+  expect(networkOnly).toEqual(['/offline-reset', '/legal', '/assets/tool']);
+  expect(Object.keys(files)).toEqual(['/assets/index-abc.js', '/licenses.txt', '/osrs-cache/cache.pack']);
+  const shell = await openPack(new Blob([readFileSync(path.join(dist, packs.shell.url))]));
+  expect(shell('/legal/index.html')).toBeNull();
+  expect(shell('/offline-reset.html')).toBeNull();
+  expect(() => writeOfflineFiles(dist, ['api'])).toThrow('starts with /');
+});
+
+it('refuses a file it has no content type for, unless the server keeps it', () => {
+  write('assets/data.bin', 'plain bytes on purpose');
+  write('assets/model.glb', 'model');
+  expect(() => writeOfflineFiles(dist)).toThrow('/assets/model.glb has no content type');
+  expect(Object.keys(writeOfflineFiles(dist, ['/assets/model.glb']).files)).toContain('/assets/data.bin');
+});
+
 it('refuses a build without the game cache', () => {
   rmSync(path.join(dist, 'osrs-cache'), { recursive: true });
   expect(() => writeOfflineFiles(dist)).toThrow('npm run setup');
@@ -76,6 +96,7 @@ it('refuses a build without the game cache', () => {
 
 it('withdraws with a worker that deletes the copy and itself, and serves nothing', async () => {
   withdrawOffline(dist);
+  expect(readFileSync(path.join(dist, 'sw.js'), 'utf-8')).not.toMatch(/\/[/*]/);
   const listeners = new Map<string, (event: { waitUntil(work: Promise<unknown>): void }) => void>();
   const done: string[] = [];
   const run = new Function(

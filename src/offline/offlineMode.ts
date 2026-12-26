@@ -42,11 +42,36 @@ export interface OfflineMode {
   applyUpdate(): void;
 }
 
+let lastSwitch: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs one switch at a time, across windows. Turning on has files before it has a registration, so what
+ * deletes files waits for it: turning off then also removes what a canceled one still wrote, never what a
+ * later one did, and a window starting meanwhile does not take them for leftovers.
+ */
+function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  if (navigator.locks) return navigator.locks.request(OFFLINE_CACHE, work);
+  // Safari before 15.4 and Firefox before 96: this window only.
+  const result = lastSwitch.then(work);
+  lastSwitch = result.catch(() => {});
+  return result;
+}
+
+/** Deletes what a failed first download left: with no registration, no later worker would. */
+async function deleteLeftovers(): Promise<void> {
+  if (!navigator.locks) return;
+  await oneAtATime(async () => {
+    if (!(await navigator.serviceWorker.getRegistration('/'))) await caches.delete(OFFLINE_CACHE);
+  });
+}
+
 /** Copies the game cache the page already holds, so turning offline play on does not download it again. */
-async function seedGameCache(): Promise<void> {
+async function seedGameCache(isCanceled: () => boolean): Promise<void> {
   const storage = new CacheStorage();
   try {
     const { id, packSha256 } = await new OpenRS2Client().getManifest();
+    // Opening the cache creates it.
+    if (isCanceled()) return;
     const cache = await caches.open(OFFLINE_CACHE);
     const key = storedKey(packSha256);
     if (await cache.match(key)) return;
@@ -54,7 +79,8 @@ async function seedGameCache(): Promise<void> {
     const pack = await storage.getCacheFile('cache.pack', id);
     // It was checked when it was saved, but the worker trusts what is stored under this key, so a copy
     // damaged since must not get there.
-    if (pack && (await matchesSha256(pack, packSha256)) === true) await cache.put(key, new Response(pack));
+    if (pack && (await matchesSha256(pack, packSha256)) === true && !isCanceled())
+      await cache.put(key, new Response(pack));
   } catch (error) {
     log.warn('Cache', 'Could not reuse the stored game cache for offline play; downloading it instead:', error);
   } finally {
@@ -171,7 +197,8 @@ export function createOfflineMode(available: boolean, reload = () => window.loca
   const followExisting = async () => {
     const thisTurn = turn;
     const existing = await navigator.serviceWorker.getRegistration('/');
-    if (existing && turn === thisTurn) await follow(existing, thisTurn);
+    if (!existing) await deleteLeftovers();
+    else if (turn === thisTurn) await follow(existing, thisTurn);
   };
 
   /** Another window may have turned offline play off. */
@@ -194,8 +221,9 @@ export function createOfflineMode(available: boolean, reload = () => window.loca
       checkStillOn().catch((error) => log.warn('Cache', 'Could not read the offline play state:', error));
     });
     setInterval(() => {
-      // Rejects without internet, which is no fault here.
-      if (state.status === 'ready' && !state.updateReady) registration?.update().catch(() => {});
+      // Also while a version waits, which a corrected one can then replace. Rejects without internet, which is
+      // no fault here.
+      if (state.status === 'ready') registration?.update().catch(() => {});
     }, UPDATE_CHECK_MS);
     await followExisting();
   };
@@ -217,15 +245,13 @@ export function createOfflineMode(available: boolean, reload = () => window.loca
       const thisTurn = ++turn;
       setState({ status: 'downloading', percent: null });
       try {
-        await seedGameCache();
-        if (turn !== thisTurn) return;
-        const target = await navigator.serviceWorker.register(WORKER_URL, { updateViaCache: 'none' });
-        if (turn !== thisTurn) {
-          // Turned off while the browser was registering it, before there was anything to turn off.
-          if (state.status === 'off') await target.unregister();
-          return;
-        }
-        await follow(target, thisTurn);
+        const isCanceled = () => turn !== thisTurn;
+        const target = await oneAtATime(async () => {
+          if (!isCanceled()) await seedGameCache(isCanceled);
+          return isCanceled() ? null : navigator.serviceWorker.register(WORKER_URL, { updateViaCache: 'none' });
+        });
+        // Turned off while the browser was registering it: `disable` has waited, and removes it.
+        if (target && !isCanceled()) await follow(target, thisTurn);
       } catch (error) {
         log.warn('Cache', 'Could not turn on offline play:', error);
         if (turn === thisTurn) setFailed();
@@ -233,17 +259,18 @@ export function createOfflineMode(available: boolean, reload = () => window.loca
     },
     async disable() {
       if (!available) return;
-      turn++;
+      const thisTurn = ++turn;
+      registration = null;
       setState({ status: 'off' });
       try {
-        const target = registration ?? (await navigator.serviceWorker.getRegistration('/'));
-        registration = null;
-        await target?.unregister();
-        await caches.delete(OFFLINE_CACHE);
+        await oneAtATime(async () => {
+          await (await navigator.serviceWorker.getRegistration('/'))?.unregister();
+          await caches.delete(OFFLINE_CACHE);
+        });
       } catch (error) {
         log.warn('Cache', 'Could not turn off offline play:', error);
         // Still registered means still on, and the switch has to say so.
-        await followExisting().catch(() => {});
+        if (turn === thisTurn) await followExisting().catch(() => {});
       }
     },
     applyUpdate() {

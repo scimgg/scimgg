@@ -23,6 +23,26 @@
   <body>
     <noscript>This simulator needs JavaScript.</noscript>
     <div id="root"></div>
+    <script>
+      (() => {
+        const failed = (event) => {
+          const { tagName } = event.target;
+          if (tagName && tagName !== 'SCRIPT') return;
+          if (!('serviceWorker' in navigator && navigator.serviceWorker.controller)) return;
+          setTimeout(() => {
+            const root = document.getElementById('root');
+            if (root.firstChild) return;
+            root.innerHTML =
+              '<div role="alert" style="box-sizing:border-box;min-height:100%;padding:48px 16px;background:#221c14;color:#d3c2a3;font:16px/1.5 sans-serif;text-align:center">' +
+              '<p>Scim.GG could not start from its offline copy.</p>' +
+              '<a href="/offline-reset.html" style="display:inline-block;padding:10px 24px;color:#e2cea3">Turn off offline play</a>' +
+              '<p>Your settings are kept. This needs internet.</p></div>';
+          }, 1000);
+        };
+        addEventListener('error', failed, true);
+        addEventListener('unhandledrejection', failed);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
