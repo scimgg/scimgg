@@ -13,7 +13,7 @@ import {
 } from '../../core/ReplayRecorder';
 import type { ReplayMenuState } from '../../core/replayMenu';
 import type { ReplayOverlays, ReplayPresentationState } from '../../core/replayPresentation';
-import { ReplayTakeoverWork } from '../../core/replayTakeover';
+import { REPLAY_TAKEOVER_LIMITS, ReplayTakeoverWork } from '../../core/replayTakeover';
 import type { EngineAction } from '../../core/SimulationEngine';
 import { type EngineRunConfig, SimulationEngine } from '../../core/SimulationEngine';
 import { EQUIPMENT_PRESETS } from '../../data/playerPresets';
@@ -52,6 +52,7 @@ import {
   type Coordinate,
   createDefaultPrayerState,
   type MechanicsConfig,
+  type PartnerState,
   type SimulationState,
 } from '../../types/simulation';
 import { animationFrames } from '../../util/animationFrames';
@@ -1886,6 +1887,33 @@ describe('useReplay core playback', () => {
       expect(onTakeOver).toHaveBeenCalledOnce();
     });
 
+    it('says plainly when a partner makes the recording too long to rebuild, and changes nothing', async () => {
+      const { result, engine, engineRef, onTakeOver } = recordRealRun({ ticks: 1, encounter: { kind: 'zuk' } });
+      const { runConfig, ...recording } = result.current.exportReplayData();
+      const last = REPLAY_TAKEOVER_LIMITS.maxPartnerTicks + 2;
+      const [baseline] = recording.frames;
+      const state = { ...baseline.state, partners: [{ alive: true }] as unknown as PartnerState[] };
+      act(() =>
+        result.current.loadExternalReplay({
+          ...recording,
+          runConfig: { ...runConfig!, bootstrap: { ...runConfig!.bootstrap!, partners: [] } },
+          frames: Array.from({ length: last + 1 }, (_, currentTick) => ({
+            ...baseline,
+            startMs: currentTick * 600,
+            state: { ...state, currentTick },
+          })),
+        }),
+      );
+      act(() => result.current.controlProps.onSeek(last));
+      await act(async () => await result.current.controlProps.onTakeOver());
+
+      expect(result.current.controlProps.takeOverError).toBe(
+        'This is too far into the fight to take over with a simulated partner. Choose an earlier tick.',
+      );
+      expect(onTakeOver).not.toHaveBeenCalled();
+      expect(engineRef.current).toBe(engine);
+    });
+
     it('refuses a bounded mid-prefix registration failure without forking or replacing the live engine', async () => {
       const { result, engine, engineRef, onTakeOver } = recordRealRun({
         ticks: 0,
@@ -2753,6 +2781,45 @@ describe('useReplay core playback', () => {
 
       expect(result.current.controlProps.isPlaying).toBe(false);
       expect(result.current.displayEvents).toEqual(frame1Events);
+    });
+
+    it('marks each step, jump and scrub as a seek on the frame store, and playing and pausing as none', () => {
+      const { result } = createHook();
+      seedRecording(
+        result,
+        [1, 2, 3, 4].map((tick) => ({ tick, input: [32, 37], state: makeState(tick), events: [] })),
+      );
+      act(() => result.current.controlProps.onEnterReplay());
+      const store = result.current.replayFrameStore;
+      const { controlProps } = result.current;
+      let revision = store.getSeekRevision();
+      for (const [seek, playheadMs] of [
+        [controlProps.onJumpToStart, 0],
+        [controlProps.onStepForward, 600],
+        [controlProps.onStepForward, 1200],
+        [controlProps.onStepBack, 600],
+        [() => controlProps.onPreviewSeek(2), 1200],
+        [() => controlProps.onSeek(2), 1200],
+      ] as const) {
+        act(() => seek());
+        expect(store.getSnapshot().playheadMs).toBe(playheadMs);
+        expect(store.getSeekRevision()).toBeGreaterThan(revision);
+        revision = store.getSeekRevision();
+      }
+
+      let nowMs = 1000;
+      vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+      const callbacks: FrameRequestCallback[] = [];
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => callbacks.push(callback));
+      act(() => result.current.controlProps.onPlayPause());
+      for (let frame = 0; frame < 5; frame++) {
+        nowMs += 100;
+        act(() => callbacks.at(-1)?.(nowMs));
+      }
+      expect(store.getSnapshot().playheadMs).toBeGreaterThan(1200);
+      act(() => result.current.controlProps.onPlayPause());
+      act(() => result.current.controlProps.onPlayPause());
+      expect(store.getSeekRevision()).toBe(revision);
     });
 
     it('exposes the active replay frame viewport state while entering and seeking', () => {

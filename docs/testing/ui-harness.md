@@ -194,6 +194,10 @@ These routes mount the real App and its normal terminal-dialog arbitration, not 
 - `/ui-harness.html?encounter=yama_p3&outcome=victory&chrome=0`
 - `/ui-harness.html?encounter=yama_p3&outcome=victory&practice=1&chrome=0`
 
+The fixtures keep Yama's saved simulated partner and its options. To check a duo, choose a partner in
+`/ui-harness.html?encounter=yama_p3&open=encounter-panel&chrome=0`, then load a fixture on the same origin.
+Remove the partner in the configurer to check a solo run.
+
 Wait for `data-harness-ready="true"` as usual. All four stop at tick **12**, overriding `ticks` and leaving auto-advance off even if requested. A small deterministic, cacheless Yama prefix uses real engine ticks and a real replay bootstrap; choosing tick **10** adopts the state just before it (tick 9) through the exact-state-validated replay takeover, so tick 10 is the first tick played. Ticks 10–12 are then recorded normally, with an explicitly authored terminal ending at tick 12 (a lethal fixture HP change/completed outcome, not simulated or researched Yama kill/death behavior).
 
 The authored ending belongs to App's committed simulation state and its recording; no private engine state or modal-visible flag is changed. `getState()` reports that committed state; `getEngine()` is the real playable engine behind the fixture. Restart fight resets to 0, practice restart reconstructs the state just before tick 10 (so tick 10 is played again), Watch replay enters the real transport, and Return to Lobby follows the real scene transition. Leaving replay also leaves the authored ending. Reset/navigation/user input cancels pending initial setup so an old asynchronous fixture cannot repaint over a user action; setup is not automatically reapplied.

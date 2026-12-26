@@ -2142,4 +2142,93 @@ describe('coreAudioRules', () => {
     expect(unarmed).toEqual([[160, undefined]]);
     expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(unarmed);
   });
+
+  describe('a simulated partner', () => {
+    const ID = 'partner:1';
+    const LISTENER: [number, number] = [10, 10];
+    const NEAR = [{ id: ID, position: [13, 10] as [number, number] }];
+    /** Two tiles past the one forgiven, of the default 15. */
+    const NEAR_VOLUME = 13 / 15;
+    const event = (type: string, fields: Record<string, unknown> = {}): GameEvent => ({
+      type,
+      eventId: 1,
+      tick: 0,
+      ...fields,
+    });
+    const heard = (events: GameEvent[], partners?: typeof NEAR) => {
+      createPlayer().onEvents(events, LISTENER, partners);
+      return mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.channel, options.volume]);
+    };
+
+    it('swings, casts and dies out loud from its own tile, fading with distance', () => {
+      const swing = event('attack_started', { sourceId: ID, targetId: 'boss', attackKind: 'melee_slash' });
+      const cast = event('spell_self_cast', { actorId: ID, animationId: 8970, spotAnimId: 1854 });
+      const death = event('actor_died', { actorId: ID });
+      expect(heard([swing, cast, death], NEAR)).toEqual(
+        [2500, 5034, 512].map((id) => [id, 'area', expect.closeTo(NEAR_VOLUME)]),
+      );
+      mockAudioEngine.play.mockClear();
+      expect(heard([swing, cast, death], [{ id: ID, position: [40, 10] }])).toEqual([]);
+      // Never flat, as the user's own, when its place is unknown.
+      expect(heard([swing, cast, death])).toEqual([]);
+    });
+
+    it('casts from its own tile and lands on the target, where the user plays both flat', () => {
+      const demonbane = (sourceId: string) =>
+        event('attack_started', {
+          sourceId,
+          targetId: 'boss',
+          attackKind: 'magic_fire',
+          spellId: 'Dark Demonbane',
+          impactDelayTicks: 2,
+          spellCast: { sourcePosition: [13, 10], targetPosition: [10, 16], targetSize: 1, accurate: true },
+        });
+      expect(heard([demonbane(ID)], NEAR)).toEqual([
+        [5053, 'area', expect.closeTo(NEAR_VOLUME)],
+        [5035, 'area', expect.closeTo(5 / 10)],
+      ]);
+      mockAudioEngine.play.mockClear();
+      expect(heard([demonbane('player')], NEAR)).toEqual([
+        [5053, 'sfx', 1],
+        [5035, 'sfx', 1],
+      ]);
+    });
+
+    it('splashes on its target, and a hit on it is as quiet as a splash on the user', () => {
+      const miss = { accurate: false, attackKind: 'magic_fire', targetPosition: [10, 16] };
+      expect(heard([event('hit_applied', { ...miss, sourceId: ID, targetId: 'boss' })], NEAR)).toEqual([
+        [227, 'area', expect.closeTo(5 / 10)],
+      ]);
+      mockAudioEngine.play.mockClear();
+      expect(heard([event('hit_applied', { ...miss, targetId: ID })], NEAR)).toEqual([]);
+      expect(heard([event('hitsplat_spawned', { targetId: ID, amount: 9, hitsplatType: 'damage' })], NEAR)).toEqual([]);
+    });
+
+    it.each([
+      ['prayer_changed', { from: null, to: PrayerType.Piety }],
+      ['prayer_changed', { from: PrayerType.Piety, to: null }],
+      ['prayer_depleted', {}],
+      ['prayer_activation_failed', { attemptedPrayer: PrayerType.Piety }],
+      ['item_consumed', { track: 'food', itemId: 385 }],
+      ['item_consumed', { track: 'potion', itemId: 3024 }],
+      ['item_equipped', { slot: 'weapon', itemId: 4151, equipSound: 'fun' }],
+      ['ground_item_taken', { itemId: 385, quantity: 1, position: [13, 10] }],
+      ['player_graphic_applied', { spotAnimId: 2287 }],
+      ['death_charge_proc', {}],
+      ['status_effect_expired', { effect: 'mark_of_darkness' }],
+    ])('keeps its %s %o silent, and the user’s audible', (type, fields) => {
+      expect(heard([event(type, { ...fields, actorId: ID })], NEAR)).toEqual([]);
+      const [own] = heard([event(type, type.startsWith('prayer') ? { ...fields, actorId: 'player' } : fields)], NEAR);
+      expect(own.slice(1)).toEqual(['sfx', 1]);
+    });
+
+    it('scatters ashes from its tile, and flat for a kill that names no one', () => {
+      const kill = { targetId: 'flare', spotAnimId: 2812, height: 0 };
+      expect(heard([event('npc_graphic_applied', { ...kill, sourceId: ID })], NEAR)).toEqual([
+        [9315, 'area', expect.closeTo(NEAR_VOLUME)],
+      ]);
+      mockAudioEngine.play.mockClear();
+      expect(heard([event('npc_graphic_applied', kill)], NEAR)).toEqual([[9315, 'sfx', 1]]);
+    });
+  });
 });

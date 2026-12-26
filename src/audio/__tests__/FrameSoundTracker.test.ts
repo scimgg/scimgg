@@ -372,4 +372,40 @@ describe('FrameSoundTracker', () => {
       expect(mockAudioEngine.play).toHaveBeenCalledWith(200, { channel: 'sfx' }, 'frame:seq=10,f=1');
     });
   });
+
+  describe("another player's animation", () => {
+    const swing = (position: Readonly<Coordinate> | null, location: number, otherPlayer?: true): ActorFrameState => ({
+      actorId: 'partner:1',
+      seqId: 12394,
+      currentFrame: 0,
+      seqType: {
+        frameSounds: new Map([[0, [{ id: 10329, loops: 0, location, retain: 0 }]]]),
+      } as unknown as SeqType,
+      position,
+      ...(otherPlayer ? { otherPlayer } : {}),
+    });
+
+    it('gives a sound without a range a place, where the user’s own plays flat', () => {
+      update([swing([33, 30], 0, true)]);
+      expect(mockAudioEngine.play).toHaveBeenLastCalledWith(
+        10329,
+        { channel: 'area', volume: 13 / 15 },
+        expect.anything(),
+      );
+      tracker.reset();
+      update([swing([33, 30], 0)]);
+      expect(mockAudioEngine.play).toHaveBeenLastCalledWith(10329, { channel: 'sfx' }, expect.anything());
+    });
+
+    it('keeps the range of a sound that has one, and is silent out of it or without a place', () => {
+      update([swing([33, 30], 4, true)]);
+      expect(mockAudioEngine.play.mock.calls[0][1]).toEqual({ channel: 'area', volume: 2 / 4 });
+      mockAudioEngine.play.mockClear();
+      for (const quiet of [swing([50, 30], 0, true), swing(null, 0, true), swing(null, 4, true)]) {
+        tracker.reset();
+        update([quiet]);
+      }
+      expect(mockAudioEngine.play).not.toHaveBeenCalled();
+    });
+  });
 });

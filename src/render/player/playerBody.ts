@@ -9,11 +9,13 @@ import type { ModelData } from '../../rs/model/ModelData';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
 import type { FrameTween } from '../../rs/model/seq/tweenSeqFrame';
 import type { AnimationSequence, AnimationSystem } from '../core/animation';
+import { type PlayerPrimaryClip, type PlayerPrimaryCue, playerPrimarySpec } from '../core/replayPrimaryCues';
+import type { PrimarySpec } from '../core/replayPrimaryIndex';
 import type { PlayerAnimatedMeshPair } from './PlayerAnimationController';
 import type { PlayerAnimationSet, PlayerAnimModelAdapter, PlayerPoseSet } from './playerAnimationTypes';
 
 /**
- * Poses one player body's own mutable model. Each body (the player, the training ghost) owns its
+ * Poses one player body's own mutable model. Each body (the player, the training ghost, a simulated partner) owns its
  * model and rest-pose copies; nothing here is shared between bodies.
  */
 export class PlayerModelAdapter implements PlayerAnimModelAdapter {
@@ -133,6 +135,15 @@ export function firstFrameBasedSequence(system: AnimationSystem, seqIds: readonl
     if (sequence) return sequence;
   }
   return null;
+}
+
+/** The clip a primary cue plays: its first frame-based candidate, or null when it has none. */
+export function resolvePlayerPrimary(
+  system: AnimationSystem,
+  cue: PlayerPrimaryCue,
+): PrimarySpec<PlayerPrimaryClip> | null {
+  const sequence = firstFrameBasedSequence(system, cue.sequenceIds);
+  return sequence ? playerPrimarySpec(sequence, cue.kind) : null;
 }
 
 function slotSequence(

@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { encounterReplayVersion } from '../encounters/catalog';
+import { encounterPartnerVersion, encounterReplayVersion } from '../encounters/catalog';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
-import type { CombatSupplies } from '../types/encounterLoadout';
+import type { CombatSupplies, EncounterLoadout } from '../types/encounterLoadout';
 import type { Inventory } from '../types/inventory';
 import { INVENTORY_SIZE } from '../types/inventory';
-import type { PlayerStats } from '../types/playerState';
+import { PLAYER_STAT_KEYS, type PlayerStats } from '../types/playerState';
 import type { Coordinate, MechanicsConfig } from '../types/simulation';
 import type { EncounterCompletionOwnership } from './encounters/types';
 import { MAX_REPLAY_BOOTSTRAP_ATTACK_STYLES, ReplaySafetyError } from './replaySafety';
@@ -54,6 +54,27 @@ export interface EngineRunBootstrap {
   readonly prepotApplied: boolean;
   /** Seeds every combat roll for the run. See `SimulationEngine.rollCombat`. */
   readonly combatSeed: number;
+  /**
+   * The simulated partners in the fight, in slot order; absent in a solo run, never empty. Only who they are is
+   * recorded. What they did is not an input: a reconstruction has them decide it all again.
+   */
+  readonly partners?: readonly PartnerBootstrap[];
+  /** The encounter's `partnerReplayVersion` (`encounters/catalog.ts`). Present exactly when `partners` is. */
+  readonly partnerVersion?: number;
+}
+
+/** One simulated partner as its run started. */
+export interface PartnerBootstrap {
+  /** 1 and up, and its own: it names the actor (`partnerActorId`), the turn order and the roll stream. */
+  readonly slot: number;
+  readonly roleId: string;
+  /** Every parameter the role has, defaults included, so a changed default cannot change a recording. */
+  readonly params: Readonly<Record<string, number>>;
+  /** Every choice the role offers, as this run had it. */
+  readonly options: Readonly<Record<string, boolean>>;
+  readonly loadout: EncounterLoadout;
+  readonly stats: PlayerStats;
+  readonly startPosition: Readonly<Coordinate>;
 }
 
 // Version 11 is the bootstrap of a recording under the retired `zuk` kind (`encounterSeed`), where
@@ -116,6 +137,8 @@ export interface EngineRunBootstrap {
 // bolts had one. Version 37 plays back only.
 // Version 39: Echo boots (28945) recoil 1 onto an NPC beside the player that damages them; an imported
 // setup could already carry them, which reflected nothing before. Version 38 plays back only.
+// Simulated partners (`partners`, `partnerVersion`) came without a bump: a solo run has neither field and
+// re-simulates as before, and no recording had partners to be misread.
 export const ENGINE_RUN_BOOTSTRAP_VERSION = 39;
 
 export interface EngineRunConfig {
@@ -136,10 +159,29 @@ export interface EngineRunConfig {
  * reconstruction feeds it straight into a live engine, so it is parsed here instead of being
  * asserted: a malformed `combatSeed` would otherwise poison every roll of the resumed fight.
  *
- * Leaf shapes (stats, inventory, equipment, supplies) are passed through rather than
- * re-declared: they are the engine's own types, and a second declaration here would be a
- * second place to update every time one of them gains a field.
+ * The user's own leaf shapes (stats, inventory, equipment, supplies) are passed through rather than
+ * re-declared: they are the engine's own types, and a second declaration here would be a second place
+ * to update every time one of them gains a field. A simulated partner's are checked, all but its supplies
+ * and what an item carries beside its id, which `recordedPartners` and the engine read.
  */
+const itemIdSchema = z.number().int().positive();
+/** Its base is a level the game has: the work of projecting an attack grows with it. */
+const statSchema = z.strictObject({ current: z.number().int().nonnegative(), max: z.number().int().min(1).max(99) });
+/** Checked closely, unlike the user's own: a bad number here would only show as a partner that never dies. */
+const partnerBootstrapSchema = z.strictObject({
+  slot: z.number().int().positive(),
+  roleId: z.string().min(1),
+  params: z.record(z.string(), z.number().int()),
+  options: z.record(z.string(), z.boolean()),
+  loadout: z.strictObject({
+    equipment: z.record(z.string(), itemIdSchema.optional()),
+    inventory: z.array(z.looseObject({ id: itemIdSchema }).nullable()).length(INVENTORY_SIZE),
+    supplies: z.looseObject({}),
+  }),
+  stats: z.record(z.enum(PLAYER_STAT_KEYS), statSchema),
+  startPosition: z.tuple([z.number().int(), z.number().int()]),
+});
+
 const engineRunBootstrapSchema = z.object({
   version: z.number().int(),
   encounterVersion: z.number().int().positive().optional(),
@@ -155,6 +197,8 @@ const engineRunBootstrapSchema = z.object({
   attackStylePerCategory: z.record(z.string(), z.number()),
   prepotApplied: z.boolean(),
   combatSeed: z.number().int().nonnegative(),
+  partners: z.array(partnerBootstrapSchema).min(1).optional(),
+  partnerVersion: z.number().int().positive().optional(),
 });
 
 /**
@@ -204,7 +248,9 @@ export function assertReplayTakeoverBootstrap(raw: unknown): void {
 
 /**
  * Null when the recording has no bootstrap or carries one this engine cannot use: written under
- * another engine epoch, or under another epoch of its encounter, or for a retired or unknown kind.
+ * another engine epoch, or under another epoch of its encounter or of its partners, or for a retired
+ * or unknown kind. Whether the encounter still has the recorded partners' roles is the factory's to
+ * check (`encounters/partnerRoster.ts`), since core knows no encounter.
  */
 export function resolveRunBootstrap(runConfig: EngineRunConfig | null): EngineRunBootstrap | null {
   if (!runConfig) return null;
@@ -213,5 +259,9 @@ export function resolveRunBootstrap(runConfig: EngineRunConfig | null): EngineRu
   // Untrusted input: a hand-edited recording can drop the encounter the type promises.
   const kind: unknown = runConfig.encounter?.kind;
   if (typeof kind !== 'string' || parsed.encounterVersion !== encounterReplayVersion(kind)) return null;
+  const { partners, partnerVersion } = parsed.bootstrap;
+  // An epoch without partners has lost them, and must not come back as a solo fight.
+  const expected = partners === undefined ? undefined : encounterPartnerVersion(kind);
+  if (partnerVersion !== expected) return null;
   return parsed.bootstrap;
 }

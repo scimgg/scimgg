@@ -10,6 +10,7 @@ import {
   OLM_EXIT_CRYSTAL_EVENT,
   OLM_FIRE_DOUSED_EVENT,
   OLM_LIFE_SIPHON_HIT_EVENT,
+  OLM_MAGIC_SPLASH_EVENT,
   OLM_PHASE_ANIM_EVENT,
   OLM_PORTAL_WARP_EVENT,
   OLM_TARGETED_CRYSTALS_CAST_EVENT,
@@ -336,6 +337,32 @@ describe('olmAudioRules', () => {
       [740, 'sfx', undefined],
       [3821, 'area', undefined],
     ]);
+  });
+
+  it("plays a simulated partner's splash, warp and douse from where they happen, and never its burn", () => {
+    const { player, playSpy } = createPlayer();
+    const partners = [{ id: 'partner:1', position: [35, 44] as [number, number] }];
+    const heard = (event: Partial<GameEvent> & { type: string }, partner = true): (number | undefined)[] => {
+      playSpy.mockClear();
+      const owned = { eventId: 1, tick: 1, ...(partner ? { actorId: 'partner:1' } : {}), ...event } as GameEvent;
+      player.onEvents([owned], [34, 44], partners);
+      return playSpy.mock.calls.map(([id]) => id);
+    };
+    const position = [35, 44];
+    expect(heard({ type: OLM_MAGIC_SPLASH_EVENT, position } as never)).toEqual([227]);
+    expect(heard({ type: OLM_PORTAL_WARP_EVENT, position } as never)).toEqual([200]);
+    expect(heard({ type: OLM_FIRE_DOUSED_EVENT, position, method: 'Water Strike' } as never)).toEqual([1876, 211, 212]);
+    const burnOn = (actorId: string) => {
+      const graphic = {
+        spotAnimId: OLM_SPOTANIMS.burnSpot,
+        target: { kind: 'attached', actorId },
+        delayCycles: 0,
+        height: 110,
+      };
+      return heard({ type: 'encounter_visual', animations: [], projectiles: [], graphics: [graphic] } as never, false);
+    };
+    expect(burnOn('player')).toEqual([740]);
+    expect(burnOn('partner:1')).toEqual([]);
   });
 
   it("plays a Crystal Burst's 3821 with its shatter, heard within 2 tiles, and nothing at its eruption", () => {

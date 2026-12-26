@@ -61,6 +61,7 @@ function useSavedSetup(bindings: EncounterManagerBindings | null = null) {
     mechanicsConfigPerEncounter: settings.mechanicsConfigPerEncounter,
     modifiersPerEncounter: settings.modifiersPerEncounter,
     startingHpPerEncounter: {},
+    partnersPerEncounter: {},
     objTypeLoader: null,
     playerStats: createDefaultStats(),
     setEncounterEquipment: vi.fn(),
@@ -69,6 +70,7 @@ function useSavedSetup(bindings: EncounterManagerBindings | null = null) {
     updateMechanicsConfigPerEncounter: (next) => updateSetting('mechanicsConfigPerEncounter', next),
     updateModifiersPerEncounter: (next) => updateSetting('modifiersPerEncounter', next),
     updateStartingHpPerEncounter: vi.fn(),
+    updatePartnersPerEncounter: vi.fn(),
   });
   return { manager, modifiersPerEncounter: settings.modifiersPerEncounter };
 }

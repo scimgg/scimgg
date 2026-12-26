@@ -309,14 +309,26 @@ describe('Great Olm tile packs', () => {
     ]);
   });
 
-  it('combines the 12:0 (Olm East) and 8:1 (Olm West) shadow cycles in one pack with distinct tiles', () => {
+  it('names the Shadow cycle on the first numbered tile and keeps the step orders in the alcoves', () => {
     const shadow = packs.find((pack) => pack.id === 'great_olm_shadow');
+    expect(shadow?.description).toBe(
+      '12:0 with Olm west, 8:1 with Olm east. The grey alcove labels show the order of the steps, not where to stand.',
+    );
     const markers = shadow?.markers ?? [];
     expect(new Set(markers.map(({ x, y }) => tileMarkerKey(x, y))).size).toBe(markers.length);
-    const cycleOf = (label: string | undefined) => label?.split(' ')[0];
-    expect(markers.filter((marker) => cycleOf(marker.label) === '12:0')).toHaveLength(5);
-    expect(markers.filter((marker) => cycleOf(marker.label) === '8:1')).toHaveLength(7);
-    expect(markers.find(({ x, y }) => x === 27 && y === 40)?.label).toBe('12:0 LR-PULL');
-    expect(markers.find(({ x, y }) => x === 38 && y === 48)?.label).toBe('8:1 LR-TANK');
+    expect(markers.map(({ x, y, label }) => [x, y, label])).toEqual([
+      [37, 50, '8:1 Far'],
+      [37, 45, '8:1 Mid'],
+      [27, 40, 'LR-2-PULL-3-1'],
+      [30, 39, '8:1 1'],
+      [31, 38, '8:1 LR'],
+      [28, 38, '12:0 Far'],
+      [28, 43, '12:0 Mid'],
+      [38, 48, '1-LR-TANK'],
+      [33, 50, '12:0 Turn'],
+      [35, 49, '12:0 1'],
+      [35, 47, '2'],
+      [35, 45, '3'],
+    ]);
   });
 });

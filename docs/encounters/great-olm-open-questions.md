@@ -37,34 +37,52 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
      - Matches the outside.wiki recordings (protected `7` alongside unprotected `~29`) and OSRS Wiki
        ([`Great_Olm#Standard_Attacks`](https://oldschool.runescape.wiki/w/Great_Olm#Standard_Attacks): "roughly 75-80%").
 
-2. **Solo Normal max hit (implemented: phase-scaled `27` / `28` / `29`)**:
-   - *Implemented*: P1/P2 **`27`**, P3 **`28`**, Head Phase **`29`** (replacing flat `33`, which was
-     a ~4–5 man scaled Normal value).
-   - *Evidence*: Matches the OSRS Wiki [`Great_Olm`](https://oldschool.runescape.wiki/w/Great_Olm)
-     Normal infobox (`27 / 28 / 29`) and `101` verified unscaled solo Normal RuneLogs kills (`99` HP,
-     filtering overload/burn/sphere-miss/shoves):
+2. **Solo Normal max hit (implemented: `26`, `27` while the Melee Hand is clenched, / `28` / `29`)**:
+   - *Implemented*: P1/P2 **`26`**, or **`27`** for a Magic or Ranged auto launched from the clench tick
+     `C` through the reopening tick `C + 44`; P3 **`28`**, Head Phase **`29`**. The launch decides, not
+     the landing. A grip after the Mage Hand's death ends the boost at once, on `C + 44` too (policy).
+   - *Evidence*: The OSRS Wiki [`Great_Olm`](https://oldschool.runescape.wiki/w/Great_Olm) Normal
+     infobox lists `27 / 28 / 29` without saying 27 is the ordinary maximum. `101` verified unscaled
+     solo Normal RuneLogs kills (`99` HP, filtering overload/burn/sphere-miss/shoves):
      - **Head Phase**: `24:12, 25:13, 26:7, 27:6, 28:5, 29:9 | 30:0, 31:0, 33:0` (lone `32` in
        `728cd24c@83325` was a sphere miss at `64 HP -> floor(64/2) = 32`). Protected cliff **`7`**
        (`floor(29 / 4) = 7`).
      - **P3**: `24:8, 25:12, 26:12, 27:9, 28:6 | 29:0`. Protected cliff **`7`** (`floor(28 / 4) = 7`).
      - **P1 & P2**: `24:21, 25:24, 26:17, 27:3`, protected cliff **`6`** (`floor(27 / 4) = 6`).
-       *(Minor open nuance: protected `6` bucket counts and the standard NPC formula
-       `floor(((250 + 9) * 64 + 320) / 640) = 26` slightly favour `26` vs Wiki's `27` for P1/P2;
-       `27` is used per the Wiki infobox and gives the same `floor(27 / 4) = 6` protected max.)*
+       The standard NPC formula `floor(((250 + 9) * 64 + 320) / 640)` gives `26`, with the same
+       protected `6` (`floor(26 / 4)`).
+     - **27 while clenched**: six distinct solo RuneLogs autos of 27 by three recorders, all with the
+       Mage Hand alive, as clench, launch -> hit: `70804564` 4123, 4127 -> 4128; `39d79db0` 64106,
+       64110 -> 64111; `2e848cbc` 16694, 16698 -> 16700; `30e8d9cb` 67214, 67226 -> 67227; `e220ffb7`
+       2768, 2768 -> 2770; `f1466818` 10898, 10942 -> 10943. The clench is worked out from the damage to
+       the hand in its check window, and RuneLogs has no projectile ids.
+     - **26 otherwise**: 47 unprotected autos outside a clench in outside.wiki recordings at raid scale
+       1, 25 of them with the Mage Hand dead, reach 26 at most.
+     - **Observed directly at raid scale 2**: `gUS5-fHs`, clench 4141, Ranged auto 4177 -> 4178 for 29,
+       reopening 4185, against at most 28 in 383 unclenched hits at scales 2 to 4.
+     - **By raid scale**: more RuneLogs raids, solo and in teams, and the formula they fit are in the
+       [facts](./great-olm-facts-spec.md#olms-stats-by-raid-scale).
+     - *Corroboration only (community research)*: a
+       [damage sheet](https://docs.google.com/spreadsheets/d/1ERBd9qAciV4FGddae2maT8focB6ytCm9y1hiu4Cm6jU)
+       ("crippled" 105% of 26) and a
+       [guide](https://runescapeguides.com/ultimate-olm-guide-cox-chambers-of-xeric-osrs/) (Challenge
+       Mode 38, 39 when crippled).
+   - *Inferred*: the edges, each from one hit: a launch on `C` (`e220ffb7`) and one on `C + 44`
+     (`f1466818`).
 
-3. **Style switch (implemented: `1/5` on every head attack — autos, Prayer Spheres, Life Siphon, and phase attacks; not turns)**:
+3. **Style switch (implemented: `1/5` on every head attack fired — autos, Prayer Spheres, Life Siphon, and phase attacks; open for a turn on an `AUTO` step)**:
    - *Implemented*: `rollHeadAttackStyle()` runs at the start of every head attack (`AUTO_1`, `AUTO_2`,
      and deferred `shiftedAuto` catch-ups), including Prayer Spheres and Life Siphon, and never on turns
-     or free `NULL`/`SPECIAL` steps. The roll works within one head's lifetime: a new head (each
-     P1/P2 rise, the run start, every phase jump) draws its style 50/50, and the P3 head keeps its
-     style into the Head Phase (item 36).
+     (policy for one on an `AUTO` step, below) or free `NULL`/`SPECIAL` steps. The roll works within one
+     head's lifetime: a new head (each P1/P2 rise, the run start, every phase jump) draws its style
+     50/50, and the P3 head keeps its style into the Head Phase (item 36).
    - *Evidence*: Mod Ash ([`1287733801398009857`](https://twitter.com/JagexAsh/status/1287733801398009857)):
      *"the head has a 1/5 chance of switching, each time it performs an attack from the head."*
      Model comparison across `N = 502` consecutive same-phase auto pairs in RSProx (`121/502 = 24.10%`
      overall):
      - `k = 0` intervening spheres/phase attacks: **`75/355 = 21.13% ± 2.17%`** (theory `20.00%`;
-       `dt == 8`: `73/347 = 21.04%`; with `>= 1` turn and `k = 0`: `9/65 = 13.85%`, ruling out turns
-       rolling).
+       `dt == 8`: `73/347 = 21.04%`; with `>= 1` turn and `k = 0`: `9/65 = 13.85%`, which pools turns
+       on every step: see the unresolved case below).
      - `k = 1` intervening sphere or phase attack: **`44/136 = 32.35% ± 4.01%`** (theory
        `2 * 0.2 * 0.8 = 32.00%`; `1` sphere only `7/26 = 26.92%`, `1` phase attack only
        `37/110 = 33.64%`; `dt == 16`: `42/129 = 32.56%`).
@@ -72,7 +90,15 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
      - AIC comparison (0-param `p = 0.20` theoretical models): all head attacks (`m = 1 + spheres +
        phaseAtks`) `AIC = 550.31` (expected `118.8` vs `121` observed) beats constant `p_MLE` (`556.48`,
        `ΔAIC = +6.17`), autos+spheres only (`559.51`), autos only (`559.52`), and all head attacks +
-       turns (`561.86`, `ΔAIC = +11.55`).
+       turns (`561.86`, `ΔAIC = +11.55`; turns on every step pooled).
+     - Claw-special steps do not roll: between two autos the style changed in `83/440` (`18.9%`) with a
+       cast and `128/681` (`18.8%`) with none, where one roll predicts `20%` and two `32%`.
+   - *Unresolved*: whether an `AUTO` step on which the head turns rolls as well. With exactly one such
+     turn between two autos the style changed in `47/161` (`29.2%`, 95% interval `22.7–36.6%`) over 23
+     outside.wiki raids: `31/125` (`24.8%`) when he made the attack up on the next free step, `16/36`
+     (`44.4%`) when he turned again. RSProx has only five such pairs, 1 changed, so its pooled turn
+     comparison cannot rule it out. Two community sheets say it rolls.
+   - *Policy*: one roll per attack fired, none for the turn.
 
 4. **Head attack roll, Prayer Sphere frequency & cooldown (implemented: `1/3` / `1/2` special roll + `1/12` Sphere fallback on `20t` CD)**:
    - *Implemented*: Every head attack first rolls `1/3` (P1/P2) or `1/2` (P3/Head) for the special
@@ -223,19 +249,38 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
    and `229628`, the colors already used for `@mes_hl_red@` and `@mes_hl_gre@`. It replaces the
    `#0000ff` of RuneLite's `macroExpand` example. A transparent-chatbox variant is not captured.
 
-9. **Group scaling**: only solo values are implemented: `800` head / `600` claw HP, solo 1-portal
-   behavior (`8t` duration vs `9–10t` paired group portals in RSProx `sub-820`), `6t` sphere flight
-   (group raids also show `4t` for a second sphere launched the same tick), solo clench threshold
-   (`30` = `floor(600 / 20)`), and solo auto max hits (`27`/`28`/`29`).
+9. **Teams and raid scale (mostly resolved)**: how Olm treats two to four players, and what grows with the
+   raid's scale, are in the [facts](./great-olm-facts-spec.md#teams), from 38 group raids. That covers
+   turning, who each attack goes to, paired portals, spheres' flight, Deep Burn passing on, Life Siphon's
+   heal, a dead player, HP and the clench threshold. Still open:
+    - *Damage by scale (resolved)*: the community's formulas, confirmed by our recordings, are in the
+      [facts](./great-olm-facts-spec.md#olms-stats-by-raid-scale). The rare 29 at scales 2 to 4, and solo's 27
+      (item 2), come only while the Melee Hand is clenched. Nothing recorded shows what a clench does in P3.
+    - *Defence and the hands' Magic by scale*: from the community's sheets alone. Hit rates cannot show a
+      change that small.
+    - *Deep Burn caught on one's own last pulse*: one case, `LN8ExE-X@5039`, which the simulator matches. The
+      other order of turns, where it should not be caught, has not been recorded.
+    - *How many Prayer Spheres*: two players in view get one in 16 casts of 81, but three get one, two or
+      three in 10, 32 and 4, and all four casts of three were at scale 7. A roll for each player does not
+      fit. The simulator never sends three ([policy](./great-olm-policy.md#teams)).
+    - *Styles of a pair of spheres*: ranged with melee is rare (10, against 45 and 48); nothing explains it.
+    - *Left and right tied, both hands hit for the same damage*: never recorded. One of the 46 such ties
+      with different, known amounts goes to the hand hit for less.
+    - *24 of 9,669 turns* do not follow the rule (`KTDPcgC9@4210`, `9dFJU_M2@5149`, `LkQFdwRQ@3371` are in the
+      fixture).
+    - *HP above scale 7*: one raid each at 9, 15 and 23, and the formula that fits them does not give
+      `sub-820`'s. No party of four or fewer needs it unless the raid's scale can be set.
+    - *A single Crystal Burst crystal missing*: about 3 in 100 player tiles got none with no acid pool there.
 
 10. **Thralls and burns**: OSRS Wiki
     [`Chambers_of_Xeric/Strategies#Great_Olm`](https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm)
     says the head-turn rule "factors in all damage, such as thralls and burns".
     - *Implemented*: thrall launches count as claw hits for head turning (the engine reports them to
       `onPlayerAttackStarted`); burn damage does not, since turn flags come from attack launches only.
-      A thrall's rolled 0 still counts as 1 for the turn, as a player's does, though it lands as 0; no
-      recording shows it either way. Any hit of a multi-hit attack (a Scythe, claws) can turn the
-      head under the same rule (solo `OeNrkmq8`: a swing at 3811 hitting `[0, 14, 0]` on the Melee
+      A thrall's rolled 0 still counts as 1 for the turn, as a player's does, though it lands as 0. The
+      group recordings show otherwise: a thrall that dealt damage turned the head (2 of 2) and one that
+      dealt 0 did not (4 of 4; [facts](./great-olm-facts-spec.md#teams)), whose thrall it was unknown.
+      Any hit of a multi-hit attack (a Scythe, claws) can turn the head under the same rule (solo `OeNrkmq8`: a swing at 3811 hitting `[0, 14, 0]` on the Melee
       Hand at 3812, turn `7377` at 3815; `3641` `[0, 5, 11]`, turn at 3647; `3721` and `3726`
       `[0, 21, 3]` and `[0, 9, 6]`, turn at 3727).
     - *Part rules on thrall hits (resolved)*: thrall hits go through Olm's part rules (off-style
@@ -246,10 +291,15 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
       Hand. Melee and ranged thralls are taken to follow by their attack style (inference). Still
       unverified: whether thrall or burn damage counts toward the clench threshold (melee thrall
       damage currently does).
-    - *Auto-Heal and thralls (resolved)*: the 15 ghost thrall arrivals in an Auto-Heal window gave 13
-      zeros and 2 heals of 1 and no damage (`ByLHHnoS@4573` cast, projectiles at 4581 and 4585, heals
-      of 1 at 4582 and 4586). A thrall's hit there heals its off-style third; the player's own hits
-      still heal their full roll (item 16).
+    - *Auto-Heal and thralls (one recorder)*: a thrall's hit heals by the tick the thrall attacks, from
+      cast + 1 through cast + 16, not by the tick it lands: thralls act before the hands. Observed at
+      both edges, in three raids by one recorder: attacks on the cast tick land a tick later as damage
+      (`gUS5-fHs@4853`, 2; `ByLHHnoS@4573`, 1, beside a player's heal of 14), and attacks on cast + 16
+      as heals (`ByLHHnoS@4589`, 1, beside a player's damage of 11; `kyaBh0bd@8580`, 1). In between,
+      15 isolated ghost thrall arrivals gave 13 zeros and 2 heals of 1 (`ByLHHnoS`, projectiles at 4581
+      and 4585, heals at 4582 and 4586). A thrall's hit there heals its off-style third; the
+      player's own hits still heal their full roll (item 16). Inferred: a thrall attack that heals does
+      not mark the hand for turning.
     - *Clench immunity*: a clenched claw is immune to direct attacks only; burns still land
       (`NnQw7JNV@3345`, ten splats of 1 during a clench).
 
@@ -386,7 +436,8 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
         higher, 2 five to six higher; item 24) and corroborated by RSProx head heals
         (`sub-3282@7504` `preHp = 47 -> heal 50 = 5 × 10`; `sub-3389@5044` `preHp = 56 -> heal 60 = 5 × 12`; `outside-fight@5645`
         `16 -> heal 80`), though `sub-820@9230` (`preHp = 124 -> hit 24, team heal 350`) leaves
-        overhealed/group rounding unverified.
+        overhealed rounding unverified. The group heal is five times everyone's damage together
+        ([facts](./great-olm-facts-spec.md#teams)).
       - *Delayed-action timing (Crystal Burst detonation, falling crystal landing, Life Siphon
         re-sends, part seq returns)*: cast (`7356`/`7366`) to `30033` is always `0t` (`291/291`
         RSProx, `10/10` `outside-fight`), while `30033 -> 30034` is `3t` (`110/289` RSProx, `5/10`
@@ -484,7 +535,7 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
       it.
 
 16. **Off-style hits during P3 Auto-Heal**: from cast + 1 through cast + 16, hits on the Left Claw
-    heal it instead of damaging it (OSRS Wiki
+    heal it instead of damaging it, a player's by landing and a thrall's by attack (item 10) (OSRS Wiki
     [`Great_Olm#Claw_mechanics`](https://oldschool.runescape.wiki/w/Great_Olm#Claw_mechanics)).
     - *Implemented*: the heal is the hit's full, undivided damage whatever its style
       (`Math.abs(damage)` in `resolvePlayerHitOnOlm`), so a Magic or Ranged hit heals what it would
@@ -492,21 +543,41 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
     - *Unverified*: whether an off-style hit heals that full amount or only `floor(dmg / 3)`; the
       evidence does not say which.
     - *Thralls*: the window covers thrall hits too, each healing the off-style third it would have
-      dealt (`ByLHHnoS@4573`: 13 zeros and 2 heals of 1 from 15 arrivals; item 10).
+      dealt (item 10).
 
-17. **How long a claw hit keeps the head ready to turn**: a claw hit (a launched, accurate player
-    attack) marks its side until the head's next free slot (`NULL` or `SPECIAL`) reads it.
-    - *Implemented*: an ordinary auto keeps the mark; a shifted auto (fired on a `NULL` or
-      `SPECIAL` slot after a turn on an auto slot) clears it. Solo `cEhyuva1`: the head turns
-      RIGHT→MIDDLE on the 3221 auto slot, a Left Claw swing hits 17 at 3222, the head attacks
-      MIDDLE at 3225 (shifted) and 3229, does not turn on the 3233 SPECIAL (Lightning) and attacks
-      MIDDLE at 3237 (`olmSpecialsCapture.test.ts` replays the trace).
-    - *Alternative that fits as well*: an 8-tick expiry of the mark. Replaying the head's decisions
-      over the whole solo raid with the recorder's hits, both rules match all 155 beats after the
-      first (whose prior state the recording does not show); keeping the mark through every auto
-      misses 2 (`@2993`, `@3233`) and clearing it on every auto misses 5 turns (`@2905`, `@2961`,
-      `@3169`, `@3185`, `@3329`). Group raids are left out: the turns there
-      also answer other players' positions and hits.
+17. **How long a claw hit keeps the head ready to turn (resolved but for the Melee Hand)**: a claw hit
+    (a launched, accurate player attack) marks its side until the head's next free slot (`NULL` or
+    `SPECIAL`), whatever the head does on it; a turn or an auto on `AUTO_1` or `AUTO_2` keeps the mark.
+    - *Evidence*: the five solo raids' 1,833 head decisions, replayed with the recorder's tiles and
+      hits. The rule matches 1,828; the other five are a phase's first turn missing from the
+      recording and the beat after it (`OeNrkmq8@3229`, `@3233`; `cEhyuva1@2813`, `@2817`) and a
+      head that had stopped acting (`b23xFqmF@3528`). Clearing the mark on an auto-slot turn as well
+      misses 8 turns, in three raids by three recorders: `b23xFqmF@2608`, `@3158`, `@3620`, `@3644`;
+      `QTtwQcqI@6190`, `@6238`; `OeNrkmq8@3257`, `@3567`. Keeping it through a shifted auto (one
+      fired on a free slot after a turn on an auto slot) misses 7: `cEhyuva1@2993`, `@3233`;
+      `OeNrkmq8@3775`, `@4031`; `QTtwQcqI@5742`, `@6476`; `joiuPy0l@4911`. Group raids are left out:
+      the turns there also answer other players' positions and hits.
+    - *Ruled out*: an 8-tick expiry of the mark, which fitted `cEhyuva1`'s P1. It turns the head to
+      LEFT where it returned to MIDDLE at `b23xFqmF@2596`, `@2692`, `@3656` and `QTtwQcqI@6250`:
+      each time the hit was launched 6 ticks earlier, before a free slot. No other age works either:
+      at `b23xFqmF@2596` and `@2608` the hits are the same ages (6, 9 and 12 ticks) and the player
+      is on the same tile, and only the second turns to LEFT.
+    - *Auto-Heal*: a swing launched from the cast tick to cast + 15 lands as a heal and does not mark the
+      Melee Hand. For the cast tick itself, observed in 3 of 3 deciding turns, in three group raids by
+      three recorders: `DmNE3_ZY@3107 -> 3115`, `YphWaZ9K@3675 -> 3683`, `gUS5-fHs@4917 -> 4925`, each
+      swing healing and the head then returning to MIDDLE; no solo recording decides it. A swing on
+      cast + 16 lands as damage (`KTDPcgC9@4928`, `JBc7ZjSx@2266`); that it marks again is inferred. A
+      slower shot crossing either edge was never recorded: by policy it damages or heals by its landing
+      and marks by its launch.
+    - *Unverified*: all 8 turns are `RIGHT -> LEFT` on Mage Hand hits; the Melee Hand is taken to
+      mirror it. Both hands hit with the player on the centre row was never recorded either: the
+      simulator turns a side-facing head to the other side, and a MIDDLE one to LEFT.
+    - *Tests*: `cycleAndTurning.test.ts` replays `fixtures/olmHeadTurnCapture.ts`, and
+      `olmSpecialsCapture.test.ts` the `cEhyuva1` shifted auto.
+    - *With a team*: the group raids, replayed since with everyone's tiles and hits, follow the same
+      marks, for both hands ([facts](./great-olm-facts-spec.md#teams)). They also show that a hit Auto-Heal
+      turns into healing leaves no mark, even one launched on the cast tick (`YphWaZ9K@3683`,
+      `DmNE3_ZY@3115`, `gUS5-fHs@4925`).
 
 18. **Missed magic autos splash (resolved)**: a missed magic auto now shows the splash `85` on the
     player and its sound `227`, both at the projectile's arrival, and no splat ([facts
@@ -605,8 +676,8 @@ small recurring gains, separate from the pre-final head damage restoration in it
       `2841`–`2845` in 151 of 151 samples and an Ancestral robe top gave `511` in 35 of 35. The
       shared player-block rule in `coreAudioRules.ts` plays `511` for every loadout. Only these two
       families are evidenced; no shield-versus-body precedence rule is.
-    - **Paired teleport (group only)**: seqs `7369`/`7359`, the pairing chat lines and the
-      attached `1360` appear only in group raids; out of scope for a solo simulator.
+    - **Paired teleport (group only)**: the pairing chat lines and the attached `1360` appear only with a
+      team; what they do is in the [facts](./great-olm-facts-spec.md#teams).
     - **Alternate claw fall seq**: one Left Claw fall used `7469` instead of `7370`
       (`gUS5-fHs@4947`); nothing recorded shows what selects it.
     - **Death screen after the kill (shared, not changed)**: if the player dies during the victory
@@ -634,6 +705,11 @@ small recurring gains, separate from the pre-final head damage restoration in it
       Nothing recorded shows what decides between + 23 and + 24, or why the one P1/P2 drip ran to
       + 22; the simulator ends P1/P2 drips at + 20 and the others at + 24
       ([policy](./great-olm-policy.md)).
+    - **Crystal Burst on a pool**: the claw's burst raises no crystal on a tile already pooled (7/7), and
+      does on one pooled on the cast tick (`cEhyuva1@3025`; [facts](./great-olm-facts-spec.md)). Everyone
+      had left the tile, so that a player staying there takes no damage or shove is inferred. A pool going
+      on the cast tick was not recorded; the simulator still counts it, as it still hits that tick. The
+      practice trigger raises its crystal anyway (policy).
     - **Pool lifetimes**: drip pools stand 15 ticks and spray pools 14 in every capture; whether that
       is one server lifetime seen through different packet timing is not known.
     - **Repeats within a phase**: Mod Ash
@@ -690,10 +766,10 @@ small recurring gains, separate from the pre-final head damage restoration in it
       (`src/encounters/greatOlm/douse.ts`; [policy](./great-olm-policy.md), Flame Wall).
 
 32. **Flame phase (partly provisional)**: Flame Wall damage, the Flame Skip bounds and the cache:
-    - *Leap and scorch samples*: every leap and scorch sample comes from a group raid: live kills at
-      raid scales 2 to 15, and RSProx `sub-820` (raid scale 54, four players in the Olm room). No solo
-      raid shows either, and neither range shows a trend with scale (one scale-2 raid alone scorched
-      45 to 65), so the simulator keeps the observed ranges for scale 1.
+    - *Leap and scorch samples*: live kills at raid scales 1 to 15, and RSProx `sub-820` (raid scale 54, four
+      players in the Olm room). Solo raids show one of each, a leap of 6 (`QTtwQcqI@6578`) and a scorch of 47
+      (`joiuPy0l@4085`), inside the ranges. Neither range shows a trend with scale (one scale-2 raid alone
+      scorched 45 to 65), so the simulator keeps the observed ranges for scale 1.
     - *Scorch*: the Wiki gives 50–65. In live kills the recording player took 41, 42, 45, 61 and 65
       with the scorch line, with a protection prayer on and no shield that reduces them; other players
       on the corridor row took 52, 53, 56, 60, 62, 63 and 64 at expiry. `sub-820` has 49. The

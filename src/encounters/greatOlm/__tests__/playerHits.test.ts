@@ -22,6 +22,7 @@ import {
   OLM_GHOST_THRALL_AUTO_HEAL,
   OLM_GHOST_THRALL_SPLATS,
   OLM_SCYTHE_SPLIT_SWINGS,
+  OLM_THRALL_AUTO_HEAL_EDGES,
 } from './fixtures/olmPlayerHitsCapture';
 import {
   createOlmTestObjTypeLoader,
@@ -35,7 +36,8 @@ restoreArenaGlobalsAfterEach();
 const SCYTHE_OF_VITUR = 22325;
 /** Beside the Melee Hand on the East wall, inside the head's MIDDLE and RIGHT sight. */
 const MELEE_HAND_TILE: Coordinate = [37, 41];
-const GREATER_GHOST = THRALL_VARIANTS.find(({ kind, tier }) => kind === 'ghost' && tier === 'greater')!;
+const greaterThrall = (thrallKind: 'ghost' | 'zombie') =>
+  THRALL_VARIANTS.find(({ kind, tier }) => kind === thrallKind && tier === 'greater')!;
 
 /** The Olm test items plus a Scythe of vitur; its rolls are scripted, so only its speed and reach matter. */
 function scytheObjTypeLoader(): ObjTypeLoader {
@@ -188,11 +190,16 @@ describe('Great Olm head turning on a multi-hit attack', () => {
   });
 });
 
-/** A greater ghost thrall beside the Melee Hand, kept on `targetId` as if the player attacked it every tick. */
-function ghostThrallOn(engine: SimulationEngine, targetId: string) {
+/** A greater thrall beside the Melee Hand, kept on `targetId` as if the player attacked it every tick. */
+function thrallOn(
+  engine: SimulationEngine,
+  targetId: string,
+  kind: 'ghost' | 'zombie' = 'ghost',
+  position: Coordinate = [35, 44],
+) {
   const thrall = createThrallActor({
-    variant: GREATER_GHOST,
-    position: [35, 44],
+    variant: greaterThrall(kind),
+    position,
     tick: engine.currentTick,
     durationTicks: 2000,
     ownerId: 'player',
@@ -224,7 +231,7 @@ function ghostThrallDamage(targetId: string, mechanics: Partial<MechanicsConfig>
     },
     combatSeed: 77,
   });
-  const thrall = ghostThrallOn(engine, targetId);
+  const thrall = thrallOn(engine, targetId);
   for (let t = 0; t < 240; t++) thrall.advance([37, 45]);
   return thrall.hits().map((hit) => hit.effectiveDamage);
 }
@@ -296,7 +303,7 @@ describe('Great Olm Auto-Heal on thrall hits', () => {
       },
       combatSeed: 14,
     });
-    const thrall = withThrall ? ghostThrallOn(engine, OLM_LEFT_CLAW_ACTOR_ID) : null;
+    const thrall = withThrall ? thrallOn(engine, OLM_LEFT_CLAW_ACTOR_ID) : null;
     const step = (): void => (thrall ? thrall.advance([37, 45]) : engine.advanceTick([37, 41]));
     for (let t = 1; t <= 300; t++) {
       step();
@@ -312,8 +319,7 @@ describe('Great Olm Auto-Heal on thrall hits', () => {
     const { encounter, castTick } = toAutoHealCast();
     const rules = encounter.getEngineRules();
     const meleeHand = encounter.createNpcs().find((npc) => npc.id === OLM_LEFT_CLAW_ACTOR_ID)!;
-    const at = { tick: castTick + 1 } as EncounterEngineContext;
-    const thrallHit = (damage: number) =>
+    const thrallHit = (damage: number, launched: number, landed: number) =>
       rules.resolveTargetHitDamage?.(
         {
           target: meleeHand,
@@ -321,13 +327,23 @@ describe('Great Olm Auto-Heal on thrall hits', () => {
           attackKind: 'magic_fire',
           damage,
           accurate: true,
-          launchTick: castTick,
+          launchTick: castTick + launched,
           via: 'thrall',
         },
-        at,
+        { tick: castTick + landed } as EncounterEngineContext,
       );
-    expect([0, 1, 2, 3].map(thrallHit)).toEqual([0, 0, 0, 1].map((amount) => ({ kind: 'heal', amount })));
-    expect(
+    expect([0, 1, 2, 3].map((roll) => thrallHit(roll, 1, 2))).toEqual(
+      [0, 0, 0, 1].map((amount) => ({ kind: 'heal', amount })),
+    );
+    // Judged on the tick the thrall attacks, whatever tick the hit lands on.
+    expect(thrallHit(3, -1, 1)).toEqual({ kind: 'damage', damage: 1 });
+    expect(thrallHit(3, 0, 1)).toEqual({ kind: 'damage', damage: 1 });
+    expect(thrallHit(3, 16, 17)).toEqual({ kind: 'heal', amount: 1 });
+    expect(thrallHit(3, 16, 18)).toEqual({ kind: 'heal', amount: 1 });
+    expect(thrallHit(3, 17, 18)).toEqual({ kind: 'damage', damage: 1 });
+
+    // A player's hit is judged on the tick it lands.
+    const playerHit = (launched: number, landed: number) =>
       rules.resolveTargetHitDamage?.(
         {
           target: meleeHand,
@@ -335,11 +351,72 @@ describe('Great Olm Auto-Heal on thrall hits', () => {
           attackKind: 'melee_slash',
           damage: 40,
           accurate: true,
-          launchTick: castTick,
+          launchTick: castTick + launched,
         },
-        at,
-      ),
-    ).toEqual({ kind: 'heal', amount: 40 });
+        { tick: castTick + landed } as EncounterEngineContext,
+      );
+    expect(playerHit(0, 1)).toEqual({ kind: 'heal', amount: 40 });
+    expect(playerHit(16, 17)).toEqual({ kind: 'damage', damage: 40 });
+  });
+
+  it('damages with a thrall attack on the cast tick and heals with one 16 ticks later, as recorded', () => {
+    // A zombie on-style, so most hits show a splat; it attacks every 4 ticks, on the head's beat.
+    const mechanics: Partial<MechanicsConfig> = {
+      infiniteHealth: true,
+      infiniteStamina: true,
+      olmAttacks: true,
+      olmSpecials: false,
+      olmSide: 'east',
+      olmStartPhase: '3',
+    };
+    const byOffset = new Map<number, Set<string>>();
+    for (let seed = 1; seed <= 6; seed++) {
+      const engine = new SimulationEngine({
+        encounter: new RisenOlmEncounter(seed),
+        startPos: MELEE_HAND_TILE,
+        objTypeLoader: createOlmTestObjTypeLoader(),
+        mechanics,
+        combatSeed: seed,
+      });
+      const step = (thrall?: ReturnType<typeof thrallOn>) => {
+        engine.setMechanicsConfig({ ...mechanics, olmSpecials: engine.currentTick + 1 === 64 });
+        const before = engine.currentTick;
+        if (thrall) thrall.advance(MELEE_HAND_TILE);
+        else engine.advanceTick(MELEE_HAND_TILE);
+        expect(engine.currentTick).toBe(before + 1);
+      };
+      while (engine.currentTick < 40) step();
+      const thrall = thrallOn(engine, OLM_LEFT_CLAW_ACTOR_ID, 'zombie', [37, 40]);
+      // Hold its first attack to a beat of the head's.
+      while (engine.currentTick < 47) step();
+      while (engine.currentTick < 64 + 24) {
+        step(thrall);
+        const offset = engine.currentTick - 64;
+        if (offset === 0) expect(olmState(engine).leftClaw.autoHealTicks).toBe(16);
+        if (offset > 0) {
+          for (const { amount, type } of hitsplatsOn(engine.getLastTickEvents(), OLM_LEFT_CLAW_ACTOR_ID)) {
+            if (amount === 0) continue;
+            byOffset.set(offset, (byOffset.get(offset) ?? new Set()).add(type === 'heal' ? 'heal' : 'damage'));
+          }
+        }
+        // Its healing attacks, the one on cast + 16 included, do not turn the head; the next one, on + 20, does.
+        if (offset >= 8) expect(olmState(engine).headDirection).toBe(offset < 24 ? 'MIDDLE' : 'RIGHT');
+      }
+    }
+    for (const { castTick, attackTick, splatTick, splat } of OLM_THRALL_AUTO_HEAL_EDGES) {
+      expect(splatTick).toBe(attackTick + 1);
+      expect(byOffset.get(splatTick - castTick), `an attack on cast + ${attackTick - castTick}`).toEqual(
+        new Set([splat]),
+      );
+    }
+    expect(Object.fromEntries([...byOffset].map(([offset, kinds]) => [offset, [...kinds]]))).toEqual({
+      1: ['damage'],
+      5: ['heal'],
+      9: ['heal'],
+      13: ['heal'],
+      17: ['heal'],
+      21: ['damage'],
+    });
   });
 
   it('lets no ghost thrall hit damage the Melee Hand through the window, healing 1 at most', () => {
@@ -358,7 +435,8 @@ describe('Great Olm Auto-Heal on thrall hits', () => {
           .map(({ amount }) => amount),
       );
     }
-    const inWindow = thrall.hits().filter(({ tick }) => tick > castTick && tick <= castTick + 16);
+    // From cast + 3: a ghost's hit lands within 2 ticks here, so these were all launched after the cast tick.
+    const inWindow = thrall.hits().filter(({ tick }) => tick > castTick + 2 && tick <= castTick + 16);
     expect(inWindow.length).toBeGreaterThanOrEqual(3);
     expect(inWindow.every(({ effectiveDamage }) => effectiveDamage === 0)).toBe(true);
     expect(healSplats.every((amount) => amount <= 1)).toBe(true);

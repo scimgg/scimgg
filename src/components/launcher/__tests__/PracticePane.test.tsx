@@ -8,6 +8,7 @@ import { SOL_SECTION } from '../../../encounters/solHeredit/controls';
 import { SolHereditEncounter } from '../../../encounters/solHeredit/SolHereditEncounter';
 import { WardensEncounter } from '../../../encounters/wardens/WardensEncounter';
 import type { SetupContextControls } from '../../../types/setupContext';
+import type { DamageHistoryEntry } from '../../../types/simulation';
 import { deleteSetting, loadSetting } from '../../../util/storage';
 import { useHudReadouts, usePracticeControls } from '../../hudModel';
 import { MobilePracticeControls } from '../../MobilePracticeControls';
@@ -63,6 +64,38 @@ it.each([
   const { result } = renderHook(() => useHudReadouts({ simulationState, dpsProjection: null }));
 
   expect(result.current.targetNpc?.id).toBe(shown);
+});
+
+it("counts only the user's hits in the damage readouts, not a simulated partner's", () => {
+  const state = new SimulationEngine({ encounter: new SolHereditEncounter() }).getState();
+  const boss = state.npcs.find((npc) => npc.role === 'boss');
+  if (!boss) throw new Error('Expected Sol');
+  const hit = { targetId: boss.id, attackType: 'melee', activePrayer: null, prayedCorrectly: null } as const;
+  const own = {
+    ...hit,
+    tick: 10,
+    source: 'PlayerAttack',
+    baseDamage: 30,
+    effectiveDamage: 30,
+    expectedHit: 24,
+  } as const;
+  const theirs = { ...own, tick: 5, source: 'PartnerAttack', sourceId: 'partner:1', effectiveDamage: 99 } as const;
+  const hp = { hpBefore: 100, hpAfter: 70 };
+  const readouts = (damageHistory: DamageHistoryEntry[]) => {
+    const simulationState = { ...state, currentTick: 20, attackTarget: boss.id, damageHistory };
+    const { actualText, expectedText } = renderHook(() => useHudReadouts({ simulationState, dpsProjection: null }))
+      .result.current;
+    return [actualText, expectedText];
+  };
+
+  expect(readouts([{ ...own, ...hp }])).toEqual(['5.00', '4.00']);
+  expect(
+    readouts([
+      { ...theirs, ...hp },
+      { ...own, ...hp },
+    ]),
+  ).toEqual(['5.00', '4.00']);
+  expect(readouts([{ ...theirs, ...hp }])).toEqual(['—', '—']);
 });
 
 it('routes pinned whole-fight restart separately and removes it during playback', () => {

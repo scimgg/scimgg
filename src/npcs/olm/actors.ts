@@ -16,6 +16,7 @@ import {
   OLM_RIGHT_CLAW_REGEN_NPC_ID,
   OLM_SIZE,
 } from './constants';
+import { olmScaledHp, olmScaledLevels } from './scaling';
 
 const OLM_HEAD_FALLBACK_HP = 800;
 const OLM_CLAW_FALLBACK_HP = 600;
@@ -59,6 +60,8 @@ export interface CreateOlmPartOptions {
   readonly addedTick: number;
   readonly hp?: number;
   readonly untargetable?: true;
+  /** How many players the raid started with (`scaling.ts`); 1 when absent. */
+  readonly raidScale?: number;
   /** First tick the player may target the part (a rising or regained part is not attackable at once). */
   readonly targetableFromTick?: number;
 }
@@ -76,7 +79,9 @@ function makeOlmActor(params: {
   readonly options: CreateOlmPartOptions;
 }): NpcActor {
   const { id, npcTypeId, wikiVersion, archetypeId, role, size, defaultHp, attackRange, attackStyle, options } = params;
-  const maxHp = getMonsterHp(npcTypeId) ?? defaultHp;
+  const raidScale = options.raidScale ?? 1;
+  const maxHp = olmScaledHp(getMonsterHp(npcTypeId) ?? defaultHp, raidScale);
+  const formulaStats = getMonsterFormulaStats(npcTypeId, wikiVersion);
   const hp = options.hp === undefined ? maxHp : Math.max(0, Math.min(maxHp, options.hp));
   return {
     id,
@@ -102,7 +107,10 @@ function makeOlmActor(params: {
       targetId: null,
       animations: { ...NO_NPC_ANIMATIONS },
     },
-    formulaStats: getMonsterFormulaStats(npcTypeId, wikiVersion),
+    formulaStats: formulaStats && {
+      ...formulaStats,
+      levels: olmScaledLevels(formulaStats.levels, raidScale),
+    },
     history: new Map([[options.addedTick, [...options.position] as Coordinate]]),
     spawnTick: options.addedTick,
   };

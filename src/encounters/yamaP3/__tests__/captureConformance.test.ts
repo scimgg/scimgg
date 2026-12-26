@@ -6,7 +6,7 @@ import { SimulationEngine } from '../../../core/SimulationEngine';
 import type { WorldState } from '../../../core/WorldState';
 import { EQUIPMENT_PRESETS } from '../../../data/playerPresets';
 import { VOID_FLARE_FUSE_BAR_LEAD_TICKS, VOID_FLARE_UNTARGETABLE_TICKS } from '../../../npcs/yama/timing';
-import { voidFlareExplosionBand } from '../../../npcs/yama/voidFlare';
+import { voidFlareExplosionBand, voidFlareExplosionHeal } from '../../../npcs/yama/voidFlare';
 import { wretchedDamageBonusPercent, wretchedMinimumHit } from '../../../npcs/yama/wretchedStrength';
 import {
   DEATH_CHARGE_COOLDOWN_TICKS,
@@ -18,6 +18,7 @@ import {
   SPEC_REGEN_TICKS_LIGHTBEARER,
 } from '../../../types/playerState';
 import { type Coordinate, PrayerType } from '../../../types/simulation';
+import { YAMA_SPAWN_VOID_FLARE_COMMAND } from '../commands';
 import { getYamaBeatInfo, VOID_FLARE_NPC_ID, VOID_FLARE_SPAWN_POSITIONS, YAMA_SIZE } from '../constants';
 import {
   BASE_YAMA_CONFIG,
@@ -40,6 +41,12 @@ import {
 } from '../contractConfig';
 import { getWaveTiles, isWaveTile } from '../waves';
 import { YamaEncounter } from '../YamaEncounter';
+import {
+  CAPPED_LONE_EXPLOSION,
+  EARLIER_PHASE_FLARE_ROLLS,
+  PHASE_3_FLARE_ROLLS,
+  type RecordedFlareRolls,
+} from './fixtures/yamaDuoCapture';
 import { YAMA_FLARE_LIFECYCLES, YAMA_P3_CAPTURES, YAMA_SCORCHING_CASTS } from './fixtures/yamaP3Captures';
 
 /**
@@ -57,6 +64,9 @@ import { YAMA_FLARE_LIFECYCLES, YAMA_P3_CAPTURES, YAMA_SCORCHING_CASTS } from '.
  */
 
 const CYCLES_PER_CLIENT_TICK = 30;
+/** A flare's hitpoints as it spawns in phase 3. */
+const YAMA_FLARE_P3_HP = 71;
+const range = (min: number, max: number) => Array.from({ length: max - min + 1 }, (_, offset) => min + offset);
 /** Ticks from Yama's cast animation to the hitsplat, constant across all four captures. */
 const AUTO_ATTACK_FLIGHT_TICKS = 3;
 
@@ -1415,6 +1425,72 @@ describe('capture conformance: void flares', () => {
     const [fullMin] = voidFlareExplosionBand(spec, 71);
     const [, spentMax] = voidFlareExplosionBand(spec, 1);
     expect(fullMin).toBeGreaterThan(spentMax);
+  });
+
+  describe('of the base fight', () => {
+    const spec = resolveEncounterConfig(BASE_YAMA_CONFIG.encounter).voidFlares.explosionDamage;
+    if (spec === 'lethal') throw new Error('Expected base flares to roll');
+    const outside = (rows: readonly RecordedFlareRolls[]) =>
+      rows.flatMap(({ flareHp, rolls }) => {
+        const [min, max] = voidFlareExplosionBand(spec, flareHp);
+        return rolls.filter((roll) => roll < min || roll > max).map((roll) => [flareHp, roll]);
+      });
+
+    it('hold every recorded roll, solo and duo, and no more than an untouched flare showed', () => {
+      expect(PHASE_3_FLARE_ROLLS.reduce((sum, { rolls }) => sum + rolls.length, 0)).toBe(62);
+      expect(outside(PHASE_3_FLARE_ROLLS)).toEqual([]);
+      const untouched = PHASE_3_FLARE_ROLLS.filter(({ flareHp }) => flareHp === YAMA_FLARE_P3_HP);
+      const [min, max] = voidFlareExplosionBand(spec, YAMA_FLARE_P3_HP);
+      expect([...new Set(untouched.flatMap(({ rolls }) => rolls))].sort()).toEqual(range(min, max));
+      // The heal of a roll whose splat stopped at the hitpoints its player had: 53 is a 20.
+      expect(voidFlareExplosionHeal(20, 1)).toBe(CAPPED_LONE_EXPLOSION.heal);
+      expect(outside([{ flareHp: CAPPED_LONE_EXPLOSION.flareHp, players: 1, rolls: [20] }])).toEqual([]);
+    });
+
+    it('hold the four of the older captures', () => {
+      expect(outside([{ flareHp: 71, players: 1, rolls: [23, 26, 27] }])).toEqual([]);
+      // Its health bar gave 1 to 3 hitpoints.
+      for (const flareHp of [1, 2, 3]) expect(outside([{ flareHp, players: 1, rolls: [10] }])).toEqual([]);
+    });
+
+    it('is a phase 3 band: the flares of phases 1 and 2 climb a little steeper', () => {
+      expect(outside(EARLIER_PHASE_FLARE_ROLLS)).toEqual([
+        [56, 24],
+        ...[44, 44, 44, 45, 45].map((roll) => [140, roll]),
+      ]);
+    });
+
+    it.each([
+      2, 14, 32, 71,
+    ])('are rolled in a fight: every value of the band and nothing else, at %i hitpoints', (flareHp) => {
+      const rolled = new Set<number>();
+      for (let fireballSeed = 1; fireballSeed <= 120; fireballSeed++) {
+        const encounter = new YamaEncounter();
+        encounter.reset({ encounterSeed: 1, fireballSeed, voidFlareSeed: 0, firstRangeMageType: 'magic' });
+        const engine = new SimulationEngine({
+          encounter,
+          mechanics: {
+            yamaMageRange: false,
+            yamaMelee: false,
+            waves: false,
+            fireballs: false,
+            voidFlares: false,
+            infiniteHealth: true,
+          },
+        });
+        engine.executeEncounterCommand(YAMA_SPAWN_VOID_FLARE_COMMAND);
+        const flare = (engine['worldState'] as WorldState)
+          .getNpcs()
+          .find(({ npcTypeId }) => npcTypeId === VOID_FLARE_NPC_ID);
+        if (!flare) throw new Error('Expected a flare');
+        flare.vitals.hp = flareHp;
+        while (engine.currentTick < VOID_FLARE_CHARGE_TICKS + 2) engine.advanceTick(engine.getState().playerPosition);
+        const hits = engine.getDamageHistory().filter(({ source }) => source === 'VoidFlare');
+        expect(hits).toHaveLength(1);
+        rolled.add(hits[0].baseDamage);
+      }
+      expect([...rolled].sort((left, right) => left - right)).toEqual(range(...voidFlareExplosionBand(spec, flareHp)));
+    });
   });
 });
 

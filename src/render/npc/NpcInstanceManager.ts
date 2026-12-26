@@ -1,5 +1,6 @@
 import type { ActorId } from '../../core/actors/types';
 import { exactBearing } from '../../core/coordinates';
+import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import type { NpcType } from '../../rs/config/npctype/NpcType';
 import {
   modelDataToMesh,
@@ -37,6 +38,7 @@ import {
   splitTriangleSoupByAlpha,
   type TransparentFaceMap,
 } from '../core/splitMeshByAlpha';
+import type { ActorVisualPositionResolver } from '../effects/projectileAim';
 import type { NpcDeathClipRenderConfig, NpcRenderConfig } from '../scene/encounterRenderConfig';
 import type { ModelBounds, NpcHitTestData } from '../scene/types';
 import { npcGroundZ } from '../shared/renderUtils';
@@ -71,7 +73,6 @@ function deathClipDurationsMs(config: NpcTypeLoadConfig | undefined): Record<str
   );
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
-const PLAYER_ACTOR_ID = 'player';
 const DEFAULT_NPC_Z_INDEX = 45;
 const NO_INSTANCES: ReadonlySet<string> = new Set();
 const TRIG_EPSILON = 1e-6;
@@ -107,6 +108,8 @@ interface NpcFacingFrame {
   readonly playerVisualPosition: [number, number];
   readonly scaledNpcDeltaMs: number;
   readonly snap: boolean;
+  /** The rendered south-west position of a simulated partner, or null for any other actor. */
+  readonly resolvePartner?: ActorVisualPositionResolver;
 }
 
 export interface NpcTypeLoadConfig {
@@ -920,8 +923,17 @@ export class NpcInstanceManager {
    * {@link getPrimaryNpcSmoothedFacingAngle}, clearing it when no primary
    * instance is live this frame.
    */
-  updateNpcVisualFacing(playerVisualPosition: [number, number], scaledNpcDeltaMs: number): number | undefined {
-    const frame: NpcFacingFrame = { playerVisualPosition, scaledNpcDeltaMs, snap: this.facingSnapPending };
+  updateNpcVisualFacing(
+    playerVisualPosition: [number, number],
+    scaledNpcDeltaMs: number,
+    resolvePartner?: ActorVisualPositionResolver,
+  ): number | undefined {
+    const frame: NpcFacingFrame = {
+      playerVisualPosition,
+      scaledNpcDeltaMs,
+      snap: this.facingSnapPending,
+      resolvePartner,
+    };
     let primaryAngle: number | undefined;
     let sawPrimary = false;
     for (const [actorId, instance] of this.instanceRegistry) {
@@ -939,7 +951,7 @@ export class NpcInstanceManager {
   private advanceInstanceFacing(instance: NpcRenderInstance, frame: NpcFacingFrame): number {
     const typeData = this.typeRegistry.get(instance.npcTypeId);
     const placement = this.resolveInstanceRenderPlacement(instance, typeData);
-    const target = this.resolveFacingTarget(instance, placement, frame.playerVisualPosition);
+    const target = this.resolveFacingTarget(instance, placement, frame);
     const step: NpcFacingStep = {
       actorId: instance.actorId,
       seedAngle: instance.lastRenderFacingAngle ?? 0,
@@ -969,7 +981,7 @@ export class NpcInstanceManager {
   private resolveFacingTarget(
     instance: NpcRenderInstance,
     placement: NpcRenderPlacement,
-    playerVisualPosition: [number, number],
+    frame: NpcFacingFrame,
   ): { mode: 'fixed' | 'smooth'; angle: number } {
     const sourceX = placement.position[0] + placement.size / 2;
     const sourceY = placement.position[1] + placement.size / 2;
@@ -978,8 +990,8 @@ export class NpcInstanceManager {
 
     if (intent === undefined) {
       if (instance.actorId === PRIMARY_NPC_ACTOR_ID) {
-        const px = playerVisualPosition[0] + 0.5;
-        const py = playerVisualPosition[1] + 0.5;
+        const px = frame.playerVisualPosition[0] + 0.5;
+        const py = frame.playerVisualPosition[1] + 0.5;
         return { mode: 'smooth', angle: computeFacingBearing(sourceX, sourceY, px, py) };
       }
       return { mode: 'smooth', angle: fallbackAngle };
@@ -990,7 +1002,7 @@ export class NpcInstanceManager {
       case 'turn-to-angle':
         return { mode: 'smooth', angle: intent.angle };
       case 'track-actor': {
-        const center = this.resolveActorCenter(intent.targetId, playerVisualPosition);
+        const center = this.resolveActorCenter(intent.targetId, frame);
         if (!center) return { mode: 'smooth', angle: fallbackAngle };
         return { mode: 'smooth', angle: computeFacingBearing(sourceX, sourceY, center[0], center[1]) };
       }
@@ -1001,11 +1013,10 @@ export class NpcInstanceManager {
     }
   }
 
-  /** Player center is `playerVisualPosition + 0.5`; any NPC is its render position + size/2. */
-  private resolveActorCenter(targetId: ActorId, playerVisualPosition: [number, number]): [number, number] | null {
-    if (targetId === PLAYER_ACTOR_ID) {
-      return [playerVisualPosition[0] + 0.5, playerVisualPosition[1] + 0.5];
-    }
+  /** A player's center (the user's or a partner's) is its rendered tile + 0.5; an NPC's its render position + size/2. */
+  private resolveActorCenter(targetId: ActorId, frame: NpcFacingFrame): [number, number] | null {
+    const player = targetId === PLAYER_ACTOR_ID ? frame.playerVisualPosition : frame.resolvePartner?.(targetId);
+    if (player) return [player[0] + 0.5, player[1] + 0.5];
     const target = this.instanceRegistry.get(targetId);
     return target ? this.resolveInstanceCenter(target) : null;
   }

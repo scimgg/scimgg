@@ -17,6 +17,7 @@ import { createDefaultStats } from '../../types/playerState';
 import { DEFAULT_MECHANICS_CONFIG, type MechanicsConfig, PLAYER_MECHANICS_KEY } from '../../types/simulation';
 import { log } from '../../util/Logger';
 import { cloneInventory } from '../../util/loadoutUtils';
+import type { PartnerChoice } from '../partnerChoices';
 import { type EncounterManagerBindings, tutorialSetup, useEncounterManager } from '../useEncounterManager';
 
 type UseEncounterManagerParams = Parameters<typeof useEncounterManager>[0];
@@ -51,6 +52,7 @@ function createProps(overrides: Partial<UseEncounterManagerParams> = {}): UseEnc
     mechanicsConfigPerEncounter: {},
     modifiersPerEncounter: {},
     startingHpPerEncounter: {},
+    partnersPerEncounter: {},
     objTypeLoader: null,
     playerStats: createDefaultStats(),
     setEncounterEquipment: vi.fn(),
@@ -59,6 +61,7 @@ function createProps(overrides: Partial<UseEncounterManagerParams> = {}): UseEnc
     updateMechanicsConfigPerEncounter: vi.fn(),
     updateModifiersPerEncounter: vi.fn(),
     updateStartingHpPerEncounter: vi.fn(),
+    updatePartnersPerEncounter: vi.fn(),
     ...overrides,
   };
 }
@@ -377,6 +380,105 @@ describe('useEncounterManager', () => {
       const updateModifiersPerEncounter = vi.fn();
       enterAndCaptureEngine('sol_heredit', { updateModifiersPerEncounter }, { doom: 1 });
       expect(updateModifiersPerEncounter).toHaveBeenCalledExactlyOnceWith({ sol_heredit: { doom: 1 } });
+    });
+  });
+
+  describe('simulated partners', () => {
+    const MAGE: PartnerChoice = { slot: 1, roleId: 'yama-mage' };
+    const savedPartners = (choices: readonly PartnerChoice[], kind = 'yama_p3') =>
+      renderHook(useEncounterManager, {
+        initialProps: createProps({ partnersPerEncounter: { yama_p3: choices } }),
+      }).result.current.getSavedSetup(kind).partners;
+    const roster = (engine: SimulationEngine) =>
+      engine.getRunConfig().bootstrap?.partners?.map(({ slot, roleId, options }) => ({ slot, roleId, options }));
+
+    it('reads a role or slot that is gone as Off, and an option that is gone as its default', () => {
+      expect(savedPartners([{ ...MAGE, options: { clearsFlares: false } }])).toEqual([
+        { ...MAGE, options: { clearsFlares: false } },
+      ]);
+      expect(savedPartners([{ ...MAGE, options: { clearsFlares: true, retired: true } }])).toEqual([MAGE]);
+      expect(savedPartners([{ slot: 1, roleId: 'retired' }])).toEqual([]);
+      expect(savedPartners([MAGE, { slot: 1, roleId: 'yama-melee' }, { slot: 2, roleId: 'yama-melee' }])).toEqual([
+        MAGE,
+      ]);
+      // A contract has none of its parent's.
+      expect(savedPartners([MAGE], 'yama_p3_bloodied')).toEqual([]);
+    });
+
+    it('starts the fight beside the saved partner, and alone where none is offered or a tutorial runs', () => {
+      const partnersPerEncounter = {
+        yama_p3: [{ ...MAGE, options: { clearsFlares: false } }],
+        yama_p3_bloodied: [MAGE],
+        inferno: [MAGE],
+      };
+      expect(roster(enterAndCaptureEngine('yama_p3', { partnersPerEncounter }))).toMatchObject([
+        { slot: 1, roleId: 'yama-mage', options: { clearsFlares: false } },
+      ]);
+      expect(roster(enterAndCaptureEngine('yama_p3_bloodied', { partnersPerEncounter }))).toBeUndefined();
+      expect(roster(enterAndCaptureEngine('inferno', { partnersPerEncounter }))).toBeUndefined();
+      expect(roster(enterAndCaptureEngine('yama_p3', { partnersPerEncounter: { yama_p3: [] } }))).toBeUndefined();
+
+      const tutorial = renderHook(useEncounterManager, { initialProps: createProps({ partnersPerEncounter }) }).result;
+      act(() => tutorial.current.setSceneState({ kind: 'encounter', encounterKind: 'yama_p3' }));
+      act(() => {
+        tutorial.current.beginTutorialSetup('yama_p3');
+      });
+      expect(tutorial.current.activeSetup.partners).toEqual([]);
+      act(() => tutorial.current.endTutorialSetup());
+      expect(tutorial.current.activeSetup.partners).toHaveLength(1);
+    });
+
+    it('restarts on a new engine only where the saved partner is not the one in the run', () => {
+      const running = enterAndCaptureEngine('yama_p3', { partnersPerEncounter: { yama_p3: [MAGE] } });
+      const restartWith = (choices: readonly PartnerChoice[], tutorial = false) => {
+        const { result } = renderHook(useEncounterManager, {
+          initialProps: createProps({ partnersPerEncounter: { yama_p3: choices } }),
+        });
+        act(() => result.current.setSceneState({ kind: 'encounter', encounterKind: 'yama_p3' }));
+        if (tutorial) {
+          act(() => {
+            result.current.beginTutorialSetup('yama_p3');
+          });
+        }
+        return result.current.createRestartEngine(running);
+      };
+      expect(restartWith([MAGE])).toBeNull();
+      for (const change of [{ roleId: 'yama-melee' }, { options: { clearsFlares: false } }]) {
+        expect(roster(restartWith([{ ...MAGE, ...change }])!)).toMatchObject([{ ...MAGE, ...change }]);
+      }
+      const off = restartWith([]);
+      expect(off).not.toBeNull();
+      expect(roster(off!)).toBeUndefined();
+      expect(roster(restartWith([MAGE], true)!)).toBeUndefined();
+    });
+
+    it('saves a choice for its own kind and drops the entry when it is Off', () => {
+      const updatePartnersPerEncounter = vi.fn();
+      const { result } = renderHook(useEncounterManager, {
+        initialProps: createProps({ partnersPerEncounter: { yama_p3: [MAGE] }, updatePartnersPerEncounter }),
+      });
+      act(() => result.current.saveEncounterPartners('yama_p3', [{ slot: 1, roleId: 'yama-melee' }]));
+      expect(updatePartnersPerEncounter).toHaveBeenLastCalledWith({ yama_p3: [{ slot: 1, roleId: 'yama-melee' }] });
+      act(() => result.current.saveEncounterPartners('yama_p3', []));
+      expect(updatePartnersPerEncounter).toHaveBeenLastCalledWith({});
+    });
+
+    it('resets to no partner, and undoes it', () => {
+      const updatePartnersPerEncounter = vi.fn();
+      const partnersPerEncounter = { yama_p3: [MAGE] };
+      const { result, rerender } = renderHook(useEncounterManager, {
+        initialProps: createProps({ partnersPerEncounter, updatePartnersPerEncounter }),
+      });
+      expect(result.current.getSavedSetup('yama_p3').isDefault).toBe(false);
+      let undo: () => void = () => {};
+      act(() => {
+        undo = result.current.resetSavedSetup('yama_p3');
+      });
+      expect(updatePartnersPerEncounter).toHaveBeenLastCalledWith({});
+      rerender(createProps({ updatePartnersPerEncounter }));
+      expect(result.current.getSavedSetup('yama_p3').isDefault).toBe(true);
+      act(() => undo());
+      expect(updatePartnersPerEncounter).toHaveBeenLastCalledWith(partnersPerEncounter);
     });
   });
 

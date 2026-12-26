@@ -1,6 +1,7 @@
 import type { LocWithType } from '../../cache/CacheManager';
 import { isGreatOlmSnapshot } from '../../core/encounters/snapshot';
 import type { EncounterGraphicCue } from '../../core/events/encounterVisual';
+import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import { olmCameraShake } from '../../encounters/greatOlm/cameraShake';
 import {
   buildOlmArenaConfig,
@@ -235,7 +236,9 @@ export class OlmSceneCompositor extends SceneCompositor {
   protected override encounterGraphicStyle(cue: EncounterGraphicCue): SpotAnimStyle | undefined {
     if (cue.target.kind === 'tile')
       return SUNKEN_DOUSE_SPLASH_IDS.has(cue.spotAnimId) ? SUNKEN_DOUSE_SPLASH_STYLE : undefined;
-    return cue.target.kind === 'attached' && cue.spotAnimId === OLM_SPOTANIMS.burnSpot ? OVER_WEARER_STYLE : undefined;
+    if (cue.target.kind !== 'attached' || cue.spotAnimId !== OLM_SPOTANIMS.burnSpot) return undefined;
+    const { actorId } = cue.target;
+    return actorId === PLAYER_ACTOR_ID ? OVER_WEARER_STYLE : { ...OVER_WEARER_STYLE, playerBody: actorId };
   }
 
   protected override getNpcHitTestEntries(): Array<{ actorId: string; hitTestData: NpcHitTestData }> {

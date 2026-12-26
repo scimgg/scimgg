@@ -819,7 +819,7 @@ const COLOSSEUM: TilePackPreset = {
 const COLOSSEUM_PRESETS: TilePackPreset[] = [COLOSSEUM];
 
 // The Great Olm packs use region-local coordinates (12889, map square 50_89, the Olm room), which
-// are the simulator's tiles. Its floor is x 28-37, y 35-52; each wall's long-range alcove, (27, 40)
+// are the simulator's tiles. Its floor is x 28-37, y 35-52; each wall's alcove, (27, 40)
 // west and (38, 48) east, is walkable only while Olm is on the opposite wall.
 
 // The RuneLite Tile Packs plugin's Chambers of Xeric Olm packs (BSD-2-Clause, attributed in
@@ -1004,29 +1004,32 @@ const OLM_STANDARD_WEST: TilePackPreset = {
 
 /**
  * Both Tumeken's shadow cycles in one pack, so it stays useful whichever wall Olm takes: 12:0 with Olm
- * East (using the West alcove) and 8:1 with Olm West (using the East alcove). The two sets share no
- * tile; labels carry the cycle so the off-wall set is recognisable.
+ * West and 8:1 with Olm East, as the Wiki has it (videos: https://www.youtube.com/watch?v=klhBxOH8reQ at
+ * 3:33:33 and 3:35:28, https://www.youtube.com/watch?v=BtwX_TKeMwY from 0:33). The two sets share no tile;
+ * the numbered row sits closer to the 8:1 markers than to 12:0 Turn, so name its cycle on the first step.
+ * The two grey alcove markers are the 5 Tick Mage pack's reminders of the order of the steps, not
+ * steps themselves: 207 solo RuneLogs raids with 8,128 Shadow attacks on the Mage Hand never visit either.
  */
 const OLM_SHADOW: TilePackPreset = {
   id: 'great_olm_shadow',
   name: 'Shadow',
   description:
-    "Tumeken's shadow Mage-hand cycles for both walls: 12:0 with Olm East (West alcove 27, 40) and 8:1 with Olm West (East alcove 38, 48)",
+    '12:0 with Olm west, 8:1 with Olm east. The grey alcove labels show the order of the steps, not where to stand.',
   encounterKind: 'great_olm',
   link: 'https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm',
   markers: [
-    rl(37, 50, C.WAVE, '12:0 Mage Far'),
-    rl(37, 45, C.WAVE, '12:0 Mage Mid'),
-    rl(27, 40, C.SAFE, '12:0 LR-PULL'),
-    rl(30, 39, C.WAVE, '12:0 1'),
-    rl(31, 38, C.SAFE, '12:0 LR'),
-    rl(28, 38, C.WAVE, '8:1 Mage Far'),
-    rl(28, 43, C.WAVE, '8:1 Mage Mid'),
-    rl(38, 48, C.SAFE, '8:1 LR-TANK'),
-    rl(33, 50, C.CYCLE, '8:1 Turn'),
-    rl(35, 49, C.WAVE, '8:1 1'),
-    rl(35, 47, C.WAVE, '8:1 2'),
-    rl(35, 45, C.WAVE, '8:1 3'),
+    rl(37, 50, C.WAVE, '8:1 Far'),
+    rl(37, 45, C.WAVE, '8:1 Mid'),
+    rl(27, 40, C.REFERENCE, 'LR-2-PULL-3-1'),
+    rl(30, 39, C.WAVE, '8:1 1'),
+    rl(31, 38, C.SAFE, '8:1 LR'),
+    rl(28, 38, C.WAVE, '12:0 Far'),
+    rl(28, 43, C.WAVE, '12:0 Mid'),
+    rl(38, 48, C.REFERENCE, '1-LR-TANK'),
+    rl(33, 50, C.CYCLE, '12:0 Turn'),
+    rl(35, 49, C.WAVE, '12:0 1'),
+    rl(35, 47, C.WAVE, '2'),
+    rl(35, 45, C.WAVE, '3'),
   ],
 };
 

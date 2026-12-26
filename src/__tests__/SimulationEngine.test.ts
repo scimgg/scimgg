@@ -2213,7 +2213,7 @@ describe('SimulationEngine', () => {
         const testEngine = new SimulationEngine({ encounter, startPos: PLAYER_START_POS });
         testEngine.queueQuickPrayerToggle([PrayerType.ProtectMagic]);
         testEngine.advanceTick(PLAYER_START_POS);
-        expect(testEngine['protectionPrayerActivatedTick']).not.toBeNull();
+        expect(testEngine['user'].protectionPrayerActivatedTick).not.toBeNull();
         encounter.armed = true;
         testEngine.advanceTick(PLAYER_START_POS);
         const state = testEngine.getState();
@@ -2222,7 +2222,7 @@ describe('SimulationEngine', () => {
           activePrayer: state.activePrayer,
           quickPrayersActive: state.quickPrayersActive,
           drainingPrayers: testEngine['player']().prayerState.activePrayers,
-          activationClock: testEngine['protectionPrayerActivatedTick'],
+          activationClock: testEngine['user'].protectionPrayerActivatedTick,
           logged: testEngine
             .getEventLog()
             .filter((event) => event.type === EventType.PRAYER_CHANGE && event.tick === state.currentTick),

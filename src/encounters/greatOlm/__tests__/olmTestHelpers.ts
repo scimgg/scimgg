@@ -49,6 +49,15 @@ const ITEM_PARAMS: Record<number, ReadonlyArray<readonly [number, number]>> = {
     [PARAM_ATTACK_SPEED, 6],
     [PARAM_ATTACK_RANGE, 1],
   ],
+  // Scythe of vitur
+  22325: [
+    [PARAM_ATTACK_STAB, 70],
+    [PARAM_ATTACK_SLASH, 125],
+    [PARAM_ATTACK_CRUSH, 30],
+    [PARAM_MELEE_STRENGTH, 75],
+    [PARAM_ATTACK_SPEED, 5],
+    [PARAM_ATTACK_RANGE, 1],
+  ],
   // Tumeken's shadow
   27275: [
     [PARAM_ATTACK_MAGIC, 35],

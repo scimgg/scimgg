@@ -258,6 +258,291 @@
   color: var(--color-secondary);
   font-family: "RuneScape Plain 12", sans-serif;
 }
+.encounter-panel-card .configurer-partner {
+  /* Half the portrait canvas's width, so its art is drawn 1:1 at 2x. */
+  --partner-column: 96px;
+  overflow-wrap: anywhere;
+  padding-bottom: 4px;
+}
+.configurer-partner .configurer-section-head {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.partner-count {
+  margin-left: 8px;
+  white-space: nowrap;
+}
+.configurer-partner .osrs-btn {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-family: "RuneScape Plain 12", sans-serif;
+}
+.configurer-partner fieldset {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.partner-edit .configurer-section-head {
+  margin-bottom: 8px;
+}
+.partner-solo,
+.configurer-partner .partner-slot,
+.partner-picker button {
+  align-items: center;
+  column-gap: 12px;
+  border: 1px solid var(--color-primary-structure);
+  border-radius: 2px;
+  color: var(--color-secondary);
+  text-align: left;
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+}
+.configurer-partner .partner-slot {
+  display: grid;
+  grid-template-columns: var(--partner-column) minmax(0, 1fr);
+  grid-template-rows: auto min-content;
+  background: color-mix(in srgb, var(--color-secondary) 8%, var(--color-bg-elevated));
+}
+/* The portrait shares the row's edges. Expanded duties go below both columns. */
+.partner-slot .partner-portrait,
+.partner-picker .partner-portrait,
+.partner-preview {
+  box-sizing: border-box;
+  flex: 0 0 var(--partner-column);
+  align-self: stretch;
+  overflow: hidden;
+}
+.partner-preview {
+  display: flex;
+  justify-content: center;
+  min-height: 56px;
+}
+.partner-portrait {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  contain: paint;
+}
+.partner-portrait > canvas {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.partner-preview .partner-portrait {
+  flex: 0 0 56px;
+}
+.partner-preview .partner-portrait + .partner-portrait {
+  margin-left: -16px;
+}
+.partner-solo .partner-name {
+  margin-right: auto;
+}
+.partner-kit {
+  display: grid;
+  grid-template-columns: repeat(2, 36px);
+  background: var(--color-border);
+  border: 1px solid var(--color-border);
+  gap: 1px;
+}
+.partner-preview .partner-kit {
+  grid-template-columns: 36px;
+}
+.partner-kit > span {
+  display: grid;
+  place-items: center;
+  height: 32px;
+  background: var(--color-surface-inset);
+}
+.partner-current {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+.partner-actions {
+  display: flex;
+  flex: none;
+  white-space: nowrap;
+  gap: 4px;
+}
+.partner-actions .osrs-btn {
+  padding-inline: 8px;
+  text-shadow: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.partner-identity,
+.partner-restart {
+  min-width: 0;
+  margin: 0;
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+}
+.partner-identity {
+  flex: 1;
+  color: var(--color-text-body);
+}
+.partner-name {
+  display: block;
+  color: var(--color-heading);
+  font-family: "RuneScape Bold 12", sans-serif;
+}
+.partner-slot .partner-name {
+  color: var(--color-accent-text);
+  padding-block: 6px;
+}
+.partner-slot .partner-identity {
+  padding: 6px 6px 6px 0;
+}
+.partner-slot .partner-portrait {
+  grid-row: 1 / 3;
+  min-height: 96px;
+}
+.partner-restart {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  flex: 0 1 auto;
+  color: var(--color-accent-text);
+}
+.partner-hint,
+.partner-aids-note {
+  color: var(--color-text-muted);
+  font:
+    16px / 18px "RuneScape Plain 11",
+    sans-serif;
+}
+.partner-hint {
+  margin: 0 0 4px 26px;
+}
+.partner-aids-note {
+  margin: 0 0 0 12px;
+}
+.partner-options .partner-hint {
+  color: var(--color-secondary);
+}
+.partner-picker {
+  display: grid;
+  gap: 4px;
+}
+.partner-solo,
+.partner-picker button {
+  display: flex;
+  padding: 0 12px 0 0;
+  background: var(--color-surface);
+  cursor: pointer;
+}
+.partner-picker button {
+  border-color: var(--color-border);
+}
+.partner-picker .partner-portrait {
+  min-height: 84px;
+}
+.partner-picker .partner-identity {
+  padding-block: 8px;
+}
+.partner-picker .partner-name {
+  margin-bottom: 4px;
+}
+.partner-picker button > svg {
+  width: 12px;
+  flex: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .partner-solo:hover,
+  .partner-picker button:hover {
+    background: var(--color-bg-elevated);
+    border-color: var(--color-secondary);
+  }
+  .partner-options > button:hover {
+    color: var(--color-heading);
+  }
+}
+.partner-picker button[aria-pressed="true"] {
+  background: var(--primary-dim);
+  border-color: var(--color-primary);
+  color: var(--color-accent-text);
+}
+.partner-picker button[aria-pressed="true"] .partner-name {
+  color: var(--color-accent-text);
+}
+.partner-solo:active,
+.partner-picker button:active {
+  background: var(--color-surface-inset);
+}
+.partner-options {
+  padding: 0 8px 4px 0;
+}
+.partner-duties {
+  grid-column: 1 / -1;
+  background: var(--color-bg-elevated);
+  border-top: 1px solid var(--color-primary-structure);
+  padding: 6px 12px;
+}
+.partner-slot .osrs-checkbox {
+  min-height: 32px;
+  width: 100%;
+}
+.partner-options > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-secondary);
+  font:
+    16px / 20px "RuneScape Bold 12",
+    sans-serif;
+  cursor: pointer;
+}
+.partner-options > button[aria-expanded="true"],
+.partner-options > button[aria-expanded="true"]:hover {
+  color: var(--color-text-body);
+}
+.partner-options > button:active {
+  color: var(--color-accent-text);
+}
+.partner-options > button > span {
+  color: var(--color-secondary);
+  font-family: "RuneScape Plain 12", sans-serif;
+}
+@media (pointer: coarse), (max-width: 720px) {
+  .encounter-panel-card .configurer-partner button {
+    min-height: 44px;
+  }
+  .partner-slot .partner-name {
+    padding-top: 12px;
+  }
+  .partner-hint {
+    margin-top: -6px;
+    pointer-events: none;
+  }
+}
+@media (max-width: 720px) {
+  .partner-picker button {
+    column-gap: 8px;
+    padding-right: 8px;
+  }
+  .partner-picker .partner-identity {
+    padding-left: 4px;
+  }
+  .partner-actions .osrs-btn {
+    padding-inline: 6px;
+  }
+}
 /*
  * One idiom for every single-choice group in this card: contracts, Practice As, Fireball
  * Orientation, Attack Style, Starting Shield Direction. Each option is a chip that carries its
@@ -342,7 +627,13 @@
 /* The contracts and modifiers blocks are the rail's first section, so they need the same seam
    every later section draws. Without it the rail's only break was a gap, and the gap had to be
    large enough to do a rule's job. */
-.encounter-panel-card :is(.configurer-contracts, .configurer-modifiers, .configurer-encounter-setup) + .rail-section,
+.encounter-panel-card :is(
+    .configurer-contracts,
+    .configurer-modifiers,
+    .configurer-encounter-setup,
+    .configurer-partner
+  )
+  + .rail-section,
 .encounter-panel-card .configurer-encounter-setup + .configurer-modifiers {
   padding-top: 16px;
   margin-top: 0;

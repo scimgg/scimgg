@@ -1,4 +1,5 @@
 import { isEncounterVisualEvent, type NpcProjectileCue } from '../core/events/encounterVisual';
+import { PLAYER_ACTOR_ID } from '../core/players/playerIds';
 import {
   OLM_ACID_SPLASH_EVENT,
   OLM_AUTO_HEAL_END_EVENT,
@@ -198,6 +199,8 @@ export const olmAudioRules: Record<string, SoundRule> = {
           // Every fresh bolt tile sounds on it (13,327/13,327 recorded, `LkQFdwRQ@3452`).
           sounds.push({ id: 3887, ...(position ? { position, range: 3, channel: 'area' as const } : {}) });
         } else if (graphic.spotAnimId === OLM_SPOTANIMS.burnSpot) {
+          // Only the burning player hears it.
+          if (graphic.target.kind !== 'attached' || graphic.target.actorId !== PLAYER_ACTOR_ID) continue;
           sounds.push({
             id: 740,
             ...(graphic.delayCycles > 0 ? { delayCycles: graphic.delayCycles } : {}),
@@ -223,6 +226,7 @@ export const olmAudioRules: Record<string, SoundRule> = {
       });
     },
     preloadIds: [227],
+    heardFromPartners: true,
   },
   [OLM_TRANSITION_WAVE_EVENT]: areaSoundRule(OLM_TRANSITION_WAVE_EVENT, 3834, 15),
   // RSProx `sub-820`, `sub-3282`, `sub-3285`: every cast, from the mouth tile.
@@ -234,7 +238,7 @@ export const olmAudioRules: Record<string, SoundRule> = {
     },
     preloadIds: [324],
   },
-  [OLM_PORTAL_WARP_EVENT]: areaSoundRule(OLM_PORTAL_WARP_EVENT, 200, 3),
+  [OLM_PORTAL_WARP_EVENT]: { ...areaSoundRule(OLM_PORTAL_WARP_EVENT, 200, 3), heardFromPartners: true },
   // Every Acid Spray pool as it lands; a drip's pools are silent (RSProx).
   [OLM_ACID_SPLASH_EVENT]: areaSoundRule(OLM_ACID_SPLASH_EVENT, 3308, 3),
   [OLM_LIFE_SIPHON_HIT_EVENT]: areaSoundRule(OLM_LIFE_SIPHON_HIT_EVENT, 124, 10),
@@ -284,5 +288,6 @@ export const olmAudioRules: Record<string, SoundRule> = {
       1876,
       ...Object.values(DOUSE_SOUNDS).flatMap((sounds) => [sounds.cast, sounds.impact].filter((id) => id !== undefined)),
     ],
+    heardFromPartners: true,
   },
 };

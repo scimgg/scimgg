@@ -71,7 +71,7 @@ function* sourceFiles(dir: string): Generator<string> {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name !== '__tests__' && entry.name !== '__mocks__') yield* sourceFiles(full);
+      if (!['test', '__tests__', '__mocks__'].includes(entry.name)) yield* sourceFiles(full);
     } else if (/\.tsx?$/.test(entry.name) && !/\.(?:test|spec)\.tsx?$|\.d\.ts$/.test(entry.name)) {
       yield full;
     }

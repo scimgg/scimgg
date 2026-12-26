@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { partnerState } from '../../render/partner/__tests__/partnerFixtures';
 import { VictoryModal } from '../VictoryModal';
 import { makeReplayPractice } from './ReplayPractice.fixtures';
 import { makeProps, makeSimulationState, YAMA_VICTORY_DESCRIPTOR } from './VictoryModal.fixtures';
@@ -179,5 +180,28 @@ describe('VictoryModal', () => {
 
     expect(screen.getByRole('button', { name: 'Restart fight' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Watch replay' })).not.toBeInTheDocument();
+  });
+
+  it("adds one row for a simulated partner's damage, under the user's own", () => {
+    const base = makeSimulationState();
+    const partner = partnerState({ label: 'Mage' });
+    const byPartner = {
+      ...base.damageHistory[0],
+      source: 'PartnerAttack',
+      sourceId: partner.id,
+      hpBefore: 40,
+    } as const;
+    const simulationState = { ...base, partners: [partner], damageHistory: [...base.damageHistory, byPartner] };
+    render(<VictoryModal {...makeProps({ simulationState })} />);
+
+    const rows = [...document.querySelectorAll('.victory-modal-record-row')].map(({ children }) =>
+      Array.from(children, ({ textContent }) => textContent),
+    );
+    expect(rows).toHaveLength(6);
+    expect(rows.slice(1, 4)).toEqual([
+      ['Your damage', '100'],
+      ['Damage dealt by Mage', '40'],
+      ['Damage taken', '18'],
+    ]);
   });
 });

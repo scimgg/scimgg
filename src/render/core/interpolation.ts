@@ -192,7 +192,7 @@ export class PlayerVisualTracker {
     this._primaryAnimBlocksWalking = blocksWalking;
   }
 
-  enqueueTickMovement(tick: number, stepTiles: readonly Coordinate[] = [], isRunning: boolean): void {
+  enqueueTickMovement(tick: number, stepTiles: readonly Readonly<Coordinate>[] = [], isRunning: boolean): void {
     if (tick === this.lastProcessedTick) {
       return;
     }
@@ -205,7 +205,7 @@ export class PlayerVisualTracker {
    * The caller feeds each step once; `lastProcessedTick` is left alone, so the tick that follows
    * still enqueues its own movement and never replays these.
    */
-  enqueueSteps(stepTiles: readonly Coordinate[], isRunning: boolean): void {
+  enqueueSteps(stepTiles: readonly Readonly<Coordinate>[], isRunning: boolean): void {
     if (stepTiles.length > 0) {
       // A walk starts where a forced move ends.
       this.finishForcedGlide();
@@ -224,7 +224,7 @@ export class PlayerVisualTracker {
    * for one would leave them drawn on the old tile. Call after the tick's movement is queued.
    * Returns whether it snapped.
    */
-  snapToUnwalkedPlacement([tileX, tileY]: Coordinate, facingAngle: number): boolean {
+  snapToUnwalkedPlacement([tileX, tileY]: Readonly<Coordinate>, facingAngle: number): boolean {
     if (this.routeEndsOn([tileX, tileY])) return false;
     const processedTick = this.lastProcessedTick;
     this.reset(tileX, tileY);
@@ -310,7 +310,7 @@ export class PlayerVisualTracker {
    * Whether the queued route (or forced move) ends on `tile`, or, with neither in flight, the actor
    * stands on it.
    */
-  routeEndsOn([tileX, tileY]: Coordinate): boolean {
+  routeEndsOn([tileX, tileY]: Readonly<Coordinate>): boolean {
     const end = this.pathLength > 0 ? this.pathQueue[this.pathQueue.length - 1] : null;
     const endSubX = end ? end.x * TILE_UNITS : (this.forcedGlide?.toX ?? this.worldXFloat);
     const endSubY = end ? end.y * TILE_UNITS : (this.forcedGlide?.toY ?? this.worldYFloat);

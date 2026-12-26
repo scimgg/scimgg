@@ -75,7 +75,10 @@ import {
   type RenderStatus,
   type TextureCapableRenderer,
 } from '../../core/renderer';
+import { SpotAnimRenderer } from '../../effects/SpotAnimRenderer';
 import type { FightStartCountdownPhase } from '../../graphics/sceneObjectTypes';
+import { partnerState } from '../../partner/__tests__/partnerFixtures';
+import { PartnerActors } from '../../partner/PartnerActors';
 import { createProjection3D, getOsrsCameraDistance, type Projection3D } from '../../projections/Projection3D';
 import { orbitCameraStateToReplayViewportState } from '../../projections/replayViewportMapper';
 import { InfernoSceneCompositor } from '../../scene/InfernoSceneCompositor';
@@ -3972,6 +3975,46 @@ describe('RenderViewport3D replay history', () => {
     expect(context?.replayHistory?.throughFrameIndex).toBe(1);
   });
 
+  it('draws a tick where it was recorded whether sought directly, stepped to either way or scrubbed to', () => {
+    const still: SimulationState = { ...makeSimulationState(), currentTick: 26, playerPosition: [22, 22] };
+    still.playerPreviousPosition = still.playerPosition;
+    const run: SimulationState = {
+      ...makeSimulationState(),
+      currentTick: 27,
+      playerPreviousPosition: [22, 22],
+      playerPosition: [24, 22],
+      playerMovementPath: [
+        [23, 22],
+        [24, 22],
+      ],
+      playerFacingAngle: 1536,
+      playerIsRunning: true,
+    };
+    const after: SimulationState = { ...still, currentTick: 28, playerPosition: [24, 22] };
+    after.playerPreviousPosition = after.playerPosition;
+    const frames = [still, run, after].map((state) => ({ state, events: [] }));
+    for (const from of [[], [0], [2], [0, 1, 2]]) {
+      const store = new ReplayFrameStore();
+      store.setHistory(frames);
+      const view = mountWithStore(store, { replayIsReplaying: true, replayFrameIndex: 0, replayPaused: true });
+      const step = (frameIndex: number) => {
+        act(() => {
+          store.markSeek();
+          store.set(frameIndex * 600, undefined);
+        });
+        return view.renderFrame()?.playerVisual;
+      };
+      for (const frameIndex of from) step(frameIndex);
+      expect(step(1), `from ${from}`).toMatchObject({ position: [22, 22], facingAngle: 1536 });
+      // Scrubbed on, and back.
+      act(() => store.setPreview({ frameIndex: 2, state: after, events: [] }));
+      expect(view.renderFrame()?.playerVisual?.position).toEqual([24, 22]);
+      act(() => store.setPreview({ frameIndex: 1, state: run, events: [] }));
+      expect(view.renderFrame()?.playerVisual).toMatchObject({ position: [22, 22], facingAngle: 1536 });
+      cleanup();
+    }
+  });
+
   it('draws a teleport during normal-speed playback on its tick, not at the next step', () => {
     const store = new ReplayFrameStore();
     const before: SimulationState = { ...makeSimulationState(), currentTick: 26, playerPosition: [22, 22] };
@@ -4089,6 +4132,86 @@ describe('RenderViewport3D replay history', () => {
     rerender({ replayIsReplaying: false, replayFrameIndex: 2 });
 
     expect(renderFrame()?.replayHistory).toBeUndefined();
+  });
+});
+
+describe('RenderViewport3D simulated partners', () => {
+  it('hands the scene the clock it moved the user by, so a partner given the same moves the same', () => {
+    let frame: FrameRequestCallback | undefined;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frame = callback;
+      return 1;
+    });
+    let nowMs = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+    const contexts: RenderContext[] = [];
+    const build = vi.fn((context: RenderContext) => {
+      contexts.push(context);
+      return createQueue();
+    });
+    const partners = new PartnerActors(new SpotAnimRenderer());
+    const props = {
+      onTileClick: vi.fn(),
+      showCoordinates: false,
+      renderer: makeRenderer(),
+      sceneBuilder: { ...makeSceneBuilder(), build },
+      projection3D: makeProjection3D(),
+    };
+    const at = (tick: number, y: number): SimulationState => {
+      const start = makeSimulationState();
+      const [x] = start.playerPosition;
+      const facts = {
+        position: [x, y] as Coordinate,
+        previousPosition: [x, tick === 1 ? y : y - 2] as Coordinate,
+        movementPath:
+          tick === 1
+            ? []
+            : ([
+                [x, y - 1],
+                [x, y],
+              ] as Coordinate[]),
+        facingAngle: tick === 1 ? 512 : 1024,
+        isRunning: tick > 1,
+      };
+      return {
+        ...start,
+        currentTick: tick,
+        playerPosition: facts.position,
+        playerPreviousPosition: facts.previousPosition,
+        playerMovementPath: facts.movementPath,
+        playerFacingAngle: facts.facingAngle,
+        playerIsRunning: facts.isRunning,
+        attackTarget: null,
+        partners: [partnerState({ ...facts, isMoving: facts.isRunning })],
+      };
+    };
+    const view = render(<RenderViewport3D {...props} simulationState={at(1, 20)} />);
+    const run = (frames: number) => {
+      for (let index = 0; index < frames; index++) {
+        nowMs += 20;
+        act(() => frame?.(nowMs));
+        const context = contexts.at(-1);
+        if (!context) throw new Error('No frame was built');
+        partners.place({
+          partners: context.simulationState.partners,
+          clock: context.motionClock,
+          tickProgress: 0,
+          cycle: 0,
+          animationSystem: null,
+          groundZ: () => 0,
+        });
+        expect([...partners.drawn()].map(({ visual }) => visual)).toEqual([context.playerVisual]);
+      }
+    };
+    run(30);
+    view.rerender(<RenderViewport3D {...props} simulationState={at(2, 22)} />);
+    run(30);
+    // The turn into the run slows it, so it is still behind its tile when the tick ends.
+    expect(contexts.at(-1)?.playerVisual?.position[1]).toBeLessThan(22);
+    view.rerender(<RenderViewport3D {...props} simulationState={at(3, 24)} />);
+    run(15);
+    view.rerender(<RenderViewport3D {...props} simulationState={at(3, 24)} replayPaused />);
+    run(3);
   });
 });
 

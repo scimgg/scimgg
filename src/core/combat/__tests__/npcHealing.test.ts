@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createInfernoActor } from '../../../npcs/inferno/actors';
 import { createVoidFlareActor, voidFlareDefinition } from '../../../npcs/yama/voidFlare';
+import { createEmptyInventory } from '../../../types/inventory';
+import { createDefaultStats } from '../../../types/playerState';
 import { TickEvents } from '../../events/TickEvents';
+import { createPlayerActor } from '../../players/createPlayerActor';
 import { WorldState } from '../../WorldState';
 import { applyNpcHealing } from '../npcHealing';
 
@@ -57,14 +60,17 @@ describe('applyNpcHealing', () => {
     const events = new TickEvents();
     const registration = voidFlareDefinition.register({
       damageSeed: 0,
-      explosionDamage: [9, 9],
+      explosionDamage: { atZeroHp: [9, 9], perRemainingHp: 0 },
       getBoss: () => target,
+      healsBy: ([only]) => only,
       scheduleImpact: () => undefined,
     });
 
+    const world = new WorldState();
+    world.actors.set('player', createPlayerActor('player', [31, 37], createDefaultStats(), createEmptyInventory()));
     registration.resolveLocalEffects(flare, {
       tick: 1,
-      world: new WorldState(),
+      world,
       tickEvents: events,
       random: () => 0,
       spawnNpc: () => undefined,

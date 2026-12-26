@@ -1,8 +1,11 @@
-import type { GameEvent } from '../../../core/events/types';
+import type { ActorId } from '../../../core/actors/types';
+import { attackTargetIds, type GameEvent, isCoreEvent } from '../../../core/events/types';
+import { PLAYER_ACTOR_ID } from '../../../core/players/playerIds';
 import { SpotAnimID } from '../../../rs/config/spotanimtype/SpotAnimID';
 import { getTerrainHeightInterpolated } from '../../shared/renderUtils';
 import type { SpotAnimRenderer } from '../SpotAnimRenderer';
 import { updateOneShotSpotAnim } from '../spotAnimPlayback';
+import type { SpotAnimTransform } from '../spotAnimTypes';
 
 const Z_ATTACK_YAMA = 46;
 const Z_ATTACK_PLAYER = 71;
@@ -21,11 +24,14 @@ interface ActiveEffect {
 
 export type YamaAttackDescriptor = {
   readonly npcCast: ActiveEffect;
+  /** Played on each of `targetIds`. */
   readonly playerImpact: ActiveEffect;
+  /** Everyone the cast is at: the user, simulated partners, or both. */
+  readonly targetIds: readonly ActorId[];
 };
 
 export function describeYamaAttack(event: GameEvent): YamaAttackDescriptor | undefined {
-  if (event.type !== 'attack_started' || event.sourceId !== 'yama' || event.targetId !== 'player') return undefined;
+  if (!isCoreEvent(event, 'attack_started') || event.sourceId !== 'yama') return undefined;
   let cast: number;
   let impact: number;
   switch (event.attackKind) {
@@ -45,12 +51,17 @@ export function describeYamaAttack(event: GameEvent): YamaAttackDescriptor | und
   return {
     npcCast: { spotAnimId: cast, startCycle: cycle + YAMA_CAST_DELAY_CLIENT_TICKS },
     playerImpact: { spotAnimId: impact, startCycle: cycle },
+    targetIds: attackTargetIds(event),
   };
 }
 
+const impactInstanceId = (actorId: ActorId) =>
+  actorId === PLAYER_ACTOR_ID ? 'attack-player-impact' : `attack-player-impact-${actorId}`;
+
 export class YamaAttackController {
   private activeNpcCastEffect: ActiveEffect | null = null;
-  private activePlayerImpactEffect: ActiveEffect | null = null;
+  /** The impact on each player attacked; null, until the next update takes it down, for one already over. */
+  private readonly impacts = new Map<ActorId, ActiveEffect | null>();
   private terrainHeights: Int32Array[] | null = null;
 
   setTerrainHeights(heights: Int32Array[] | null): void {
@@ -67,9 +78,10 @@ export class YamaAttackController {
   consumeDescriptor(effect: {
     readonly npcCast: ActiveEffect | null;
     readonly playerImpact: ActiveEffect | null;
+    readonly targetIds: readonly ActorId[];
   }): void {
     this.activeNpcCastEffect = effect.npcCast;
-    this.activePlayerImpactEffect = effect.playerImpact;
+    for (const actorId of effect.targetIds) this.impacts.set(actorId, effect.playerImpact);
   }
 
   update(
@@ -80,13 +92,20 @@ export class YamaAttackController {
     npcCenter: readonly [number, number, number],
     npcFacingAngle: number,
     playerFacingAngle: number,
+    /** Where a simulated partner's own graphics ride it, or null while it is not drawn. */
+    resolvePartner: (actorId: ActorId) => SpotAnimTransform | null = () => null,
   ): void {
     const [npcCenterX, npcCenterY, npcHeight] = npcCenter;
 
-    const playerWorldX = playerVisualPosition[0] + 0.5;
-    const playerWorldY = playerVisualPosition[1] + 0.5;
-    const playerWorldZ =
-      -getTerrainHeightInterpolated(this.terrainHeights, playerVisualPosition[0], playerVisualPosition[1]) / 128;
+    const [playerX, playerY] = playerVisualPosition;
+    const user: SpotAnimTransform = {
+      position: [
+        playerX + 0.5,
+        playerY + 0.5,
+        -getTerrainHeightInterpolated(this.terrainHeights, playerX, playerY) / 128,
+      ],
+      yaw2048: playerFacingAngle,
+    };
 
     if (
       !this.renderEffect(
@@ -103,27 +122,24 @@ export class YamaAttackController {
       renderer.despawn('attack-npc-cast');
     }
 
-    if (
-      !this.renderEffect(
-        renderer,
-        this.activePlayerImpactEffect,
-        interpolatedTick,
-        'attack-player-impact',
-        [playerWorldX, playerWorldY, playerWorldZ],
-        Z_ATTACK_PLAYER,
-        playerFacingAngle,
+    for (const [actorId, effect] of this.impacts) {
+      const instanceId = impactInstanceId(actorId);
+      const at = actorId === PLAYER_ACTOR_ID ? user : resolvePartner(actorId);
+      if (
+        at &&
+        this.renderEffect(renderer, effect, interpolatedTick, instanceId, at.position, Z_ATTACK_PLAYER, at.yaw2048)
       )
-    ) {
-      this.activePlayerImpactEffect = null;
-      renderer.despawn('attack-player-impact');
+        continue;
+      this.impacts.delete(actorId);
+      renderer.despawn(instanceId);
     }
   }
 
   clearActive(renderer: SpotAnimRenderer): void {
     this.activeNpcCastEffect = null;
-    this.activePlayerImpactEffect = null;
     renderer.despawn('attack-npc-cast');
-    renderer.despawn('attack-player-impact');
+    for (const actorId of this.impacts.keys()) renderer.despawn(impactInstanceId(actorId));
+    this.impacts.clear();
   }
 
   private renderEffect(

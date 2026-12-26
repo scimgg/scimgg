@@ -56,6 +56,8 @@ export interface SpotAnimStyle {
    * this way; an NPC's depth is already written, so this does not lift an effect over an NPC.
    */
   drawOverActor?: true;
+  /** With `drawOverActor`, the simulated partner it rides; absent is the user (`Mesh3DCommand.playerBody`). */
+  playerBody?: string;
 }
 
 export type SpotAnimFrameProgressResolver = (currentTick: number, interpolatedTick: number) => number;

@@ -492,14 +492,14 @@ describe('createSimulationEngineFromRunConfig', () => {
 
     if (!rebuilt) throw new Error('Expected reconstructed prefix');
     expect(diffResumableState(original.getState(), rebuilt.getState())).toEqual([]);
-    expect(work.getStats()).toEqual({ actions: 1, ticks: 1, npcTicks: 2, spawns: 2 });
+    expect(work.getStats()).toEqual({ actions: 1, ticks: 1, npcTicks: 2, partnerTicks: 0, spawns: 2 });
     rebuilt.releaseReplayTakeoverLimits();
     for (const engine of [original, rebuilt]) {
       engine.applyAction({ type: 'encounterCommand', command: { encounter: 'zuk', type: 'spawn-healers' } });
       engine.advanceTick(position);
     }
     expect(diffResumableState(original.getState(), rebuilt.getState())).toEqual([]);
-    expect(work.getStats()).toEqual({ actions: 1, ticks: 1, npcTicks: 2, spawns: 2 });
+    expect(work.getStats()).toEqual({ actions: 1, ticks: 1, npcTicks: 2, partnerTicks: 0, spawns: 2 });
   });
 
   it('keeps a version-15 recording (before the one poison counter) playable but refuses its takeover', () => {

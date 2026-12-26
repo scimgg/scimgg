@@ -41,6 +41,14 @@ export interface BaseGameEvent {
 }
 
 /**
+ * Whose event it is, for one that otherwise means the user's own character. Present only when it is a
+ * simulated partner's: a reader that shows or judges the user's play skips those.
+ */
+export interface PlayerEventOwner {
+  readonly actorId?: ActorId;
+}
+
+/**
  * Where an attack that flies was launched from and at, and whether its roll landed: every spell,
  * and a player's powered-staff or ranged attack. Named for the spells it was first built for.
  */
@@ -71,6 +79,8 @@ export type CoreGameEvent =
       type: 'attack_started';
       sourceId: ActorId;
       targetId: ActorId;
+      /** Everyone else this one attack is at, in the same style and landing on the same tick. */
+      readonly alsoTargetIds?: readonly ActorId[];
       style: DamageType;
       attackKind: AttackKind;
       spellId?: string;
@@ -103,6 +113,8 @@ export type CoreGameEvent =
        * it plays a splash across the arena at the volume of one at your feet.
        */
       targetPosition: Coordinate;
+      /** The simulated partner that dealt the hit; absent on every other hit. */
+      sourceId?: ActorId;
       damage: number;
       blocked: boolean;
       attackKind: AttackKind;
@@ -171,8 +183,9 @@ export type CoreGameEvent =
        * A splat on an NPC from a hit neither the player nor anything credited to them (a thrall) dealt:
        * a nibbler on a pillar, a collapse on a nibbler, Zuk on his shield. Its `damage` and
        * `block` splats draw as another source's (hitsplats 17 and 13, RuneLite `HitsplatID.DAMAGE_OTHER`
-       * and `BLOCK_OTHER`); every other splat type has one look whoever dealt it. Absent on the
-       * player's own splats, every splat on the player, and recordings made before it existed.
+       * and `BLOCK_OTHER`); every other splat type has one look whoever dealt it. Set too on every
+       * splat a simulated partner deals or takes. Absent on the player's own splats, every splat on the
+       * player, and recordings made before it existed.
        */
       otherSource?: true;
     } & BaseGameEvent)
@@ -210,19 +223,22 @@ export type CoreGameEvent =
       to: Coordinate;
       sequenceId?: number;
       stumble?: true;
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       type: 'item_consumed';
       track: 'food' | 'potion' | 'combo_food';
       /** The item as it was before this use consumed it. */
       itemId: number;
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       type: 'item_equipped';
       slot: 'head' | 'cape' | 'amulet' | 'weapon' | 'body' | 'shield' | 'legs' | 'hands' | 'boots' | 'ring';
       itemId: number;
       equipSound: EquipSoundKind;
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       type: 'overhead_text';
       anchor: OverheadTextAnchor;
@@ -256,7 +272,8 @@ export type CoreGameEvent =
        * keeps it. Absent for a graphic alone, and in recordings made before it existed.
        */
       sequenceId?: number;
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       /** A one-shot graphic on an NPC, anchored at `height` like a packet `spotanim` line. */
       type: 'npc_graphic_applied';
@@ -265,6 +282,8 @@ export type CoreGameEvent =
       height: number;
       /** The packet's start delay in client cycles (30 per tick); absent plays it on the event's tick. */
       delayCycles?: number;
+      /** The simulated partner whose special's killing blow this is (`OnKillEffect`); absent on every other graphic. */
+      sourceId?: ActorId;
     } & BaseGameEvent)
   | ({
       /**
@@ -274,7 +293,8 @@ export type CoreGameEvent =
       type: 'spell_self_cast';
       animationId: number;
       spotAnimId: number;
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       /**
        * A thrall's committed attack, for its sounds. Its clip, projectile and impact graphic are the same tick's `encounter_visual` batch.
@@ -296,23 +316,27 @@ export type CoreGameEvent =
        * `death_charge` only when the window ran out with a proc unspent, not when the last proc paid out. `thrall` the tick after a thrall timed out, with its "returns to the grave" message.
        */
       effect: 'mark_of_darkness' | 'saturated_heart' | 'death_charge' | 'thrall';
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       /** A killing blow spent a Death Charge proc, whether or not the bar had room for the energy. */
       readonly type: 'death_charge_proc';
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       type: 'ground_item_dropped';
       itemId: number;
       quantity: number;
       position: Coordinate;
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       type: 'ground_item_taken';
       itemId: number;
       quantity: number;
       position: Coordinate;
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       type: 'intro_started';
       animationSeqId: number;
@@ -336,4 +360,12 @@ export function isCoreEvent<K extends CoreGameEvent['type']>(
   type: K,
 ): event is Extract<CoreGameEvent, { type: K }> {
   return event.type === type;
+}
+
+/** Everyone one attack is at, its `targetId` first: what a reader that cares who is attacked goes by. */
+export function attackTargetIds({
+  targetId,
+  alsoTargetIds = [],
+}: Pick<Extract<CoreGameEvent, { type: 'attack_started' }>, 'targetId' | 'alsoTargetIds'>): readonly ActorId[] {
+  return [targetId, ...alsoTargetIds];
 }

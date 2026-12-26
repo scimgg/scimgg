@@ -88,8 +88,8 @@ leave either. Opened there from the picker it keeps Start Encounter. Replays dis
 
 - **Remembered everywhere.** Configure, Enter (picker, lobby NPC, URL route, group continuation),
   Start and Restart all use the player's saved setup for the exact encounter/variant: mechanics
-  (`mechanicsConfigPerEncounter`), modifiers (`modifiersPerEncounter`) and starting hitpoints
-  (`startingHpPerEncounter`), resolved as defaults -> variant's saved entry -> account toggles
+  (`mechanicsConfigPerEncounter`), modifiers (`modifiersPerEncounter`), starting hitpoints
+  (`startingHpPerEncounter`) and simulated partners (`partnersPerEncounter`, see [Simulated partners](#simulated-partners)), resolved as defaults -> variant's saved entry -> account toggles
   (`__player__`). Opening or closing a surface never resets anything. Practice aids (Infinite
   Health, Infinite Prayer, Infinite Special Attack, Infinite Run Energy, Auto-Prepot) are remembered
   like any other choice.
@@ -112,18 +112,19 @@ leave either. Opened there from the picker it keeps Start Encounter. Replays dis
   (`bootstrap.encounterConfig`): a saved set as the selection, a default as `modifiersFollowSetup`
   alone, which the encounter resolves from its own setup at every opening, so a tick-zero setup
   edit, a restart and a reconstruction agree. Where the source differs from what the running engine
-  was built with (a set saved, edited or reset since), the run restarts on a fresh engine
+  was built with (a set saved, edited or reset since), or the saved simulated partners are not the ones in its
+  run, the run restarts on a fresh engine
   (`useEncounterManager.createRestartEngine`), with the restart's loadout, countdown and one
   recording; otherwise, a changed start wave included, the running engine is reset.
 - **Reset to defaults** (`SetupContextControls.onReset`) clears the shown variant's mechanics,
-  modifiers and starting hitpoints entries, and nothing else: not gear, named presets, account
+  modifiers, starting hitpoints and simulated partners, and nothing else: not gear, named presets, account
   unlocks or sibling variants. A worn set follows only a deliberate setup change
   ([Loadout presets](../design/loadout-presets.md)), never a reset or its undo. With no loadout
   saved, the worn set is the setup's default; where the reset would move that default (a Colosseum
   start wave across Sol), it is saved first (`useEncounterEquipment.keepLoadoutThroughReset`), and
   the undo leaves it saved. `isDefault` says
   whether there is anything to reset (account unlocks are not compared). It returns an undo that
-  writes those three entries back over whatever else has been saved since. Replays and tutorials
+  writes those four entries back over whatever else has been saved since. Replays and tutorials
   offer no reset.
 - **Where the reset is drawn** (`ResetToDefaults.tsx`, one hook and control for every surface): at
   the far end of the configurer's setup-column heading row ("Fight setup", or the encounter's
@@ -469,6 +470,49 @@ run is doing reads `encounterSnapshot`, the run's published state (Inferno's Ran
 Layout actions, which therefore always offer the same restart as its session bar).
 Stage changes also refresh the desktop section-navigation stops. This stage-dependent Zuk group
 placement applies to Practice only; the preparation rail keeps all deferred Zuk controls.
+
+## Simulated partners
+
+The simulator controls each partner, a player character that fights beside the user.
+`EncounterPartnerSetup` sits between the encounter's own selections and Preparation. `partnersForKind`
+(`src/encounters/modules.ts`) answers for the exact kind, so a contract shows no group and starts solo,
+while the base fight's choice stays saved for the way back. The registry supplies the capacity, roles and
+behaviors. No encounter-specific UI is needed.
+
+- **Solo** is the default. **Add simulated partner** opens a list of roles with their starting gear and
+  `about` lines. Opening or cancelling the list changes nothing. Choosing a role fills the first empty
+  slot. The row keeps that role's portrait, name and description; **Change** reopens the list.
+- **Portraits** use the same appearance as the in-world partners. At idle, one temporary widget
+  renderer draws the first standing frame for each starting kit, lighting the posed model and fitting
+  its full width and upper body. The portrait column keeps the top of the kit in view and reveals more
+  of the torso in taller rows. The stills are cached by equipment and the renderer is released. Reopening
+  setup uses those copies immediately. Until then, or without cache loaders or WebGL, the same space shows
+  the kit's equipment slots. The Solo invitation previews up to two of the offered roles.
+- **Remove** returns a single-partner fight to Solo. With several slots, the header shows the count,
+  **Add partner** remains available until full and **Remove** belongs to just that slot. Removing a
+  partner doesn't renumber the others.
+- **Duties** belong to each partner, even when two have the same role. Each option has a checkbox and
+  an optional `about` line. One or two are visible directly. Longer lists start folded behind a count of
+  enabled actions and open below both columns so the portrait stays beside the role. Practice aids say
+  they only apply to the user beside the aids themselves.
+- **Saved** as a list of slots per kind, `{ slot, roleId, options? }`, with only the options changed from
+  their defaults.
+  Loading keeps every well-formed entry. `offeredPartners` (`src/hooks/partnerChoices.ts`) then reads it
+  against the registry, so a slot or role that is gone is skipped and an option that is gone is ignored.
+  Another role keeps the options it shares with the last one.
+- **Who is in a run** is settled when its engine is built (`buildEngineForScene`), and resets keep them.
+  A restart compares the saved partners with the run's (`runsWithPartners`), which covers Restart fight,
+  Ctrl+R, the death and victory restarts and practice restarts alike. Over a running fight that differs
+  from the saved partners by the same comparison, the group names both where the roles differ
+  ("Now: Mage" and "On restart: Melee") or says "Changes apply on restart." where the names match.
+  Repeated roles carry their slot numbers, using the same `partnerLabel` as the run.
+- **Solo runs:** Tutorial Mode's setup has no partners, and a lesson resets the engine to a solo run and
+  back. Neither writes the choice, so the next run of the player's own has it again.
+- **Takeover** rebuilds the recording's partners and never reads or writes the saved choice, which the next
+  restart uses. A tick too far in to re-decide with a partner (`maxPartnerTicks`) is refused in the replay
+  bar, which asks for an earlier one.
+
+Settings search does not index it, as it indexes no control of this panel.
 
 ## Stepped choices
 

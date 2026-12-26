@@ -1,4 +1,6 @@
-import type { EncounterContext } from '../../core/encounters/types';
+import type { EncounterContext, EncounterPartyMember } from '../../core/encounters/types';
+import type { WorldState } from '../../core/WorldState';
+import type { Coordinate } from '../../types/simulation';
 
 type PlayerControlOps = Pick<
   EncounterContext,
@@ -10,6 +12,7 @@ type PlayerControlOps = Pick<
   | 'bindPlayerMovementUntil'
   | 'releasePlayerMovementBind'
   | 'replacePlayerInventoryItem'
+  | 'party'
 >;
 
 function unexpected(name: keyof PlayerControlOps): never {
@@ -32,5 +35,34 @@ export function createUnusedPlayerControlOps(): PlayerControlOps {
     bindPlayerMovementUntil: () => unexpected('bindPlayerMovementUntil'),
     releasePlayerMovementBind: () => unexpected('releasePlayerMovementBind'),
     replacePlayerInventoryItem: () => unexpected('replacePlayerInventoryItem'),
+    party: [],
   };
+}
+
+/** The party of a hand-built context: `world`'s user alone, standing on `position`, with the same throwing stubs. */
+export function createSoloParty(world: WorldState, position: Coordinate): readonly EncounterPartyMember[] {
+  const actor = world.getPlayer();
+  if (actor === null) return [];
+  return [
+    {
+      id: actor.id,
+      name: 'Player',
+      actor,
+      position,
+      inputs: { equipmentSlotClicks: [], interfaceClicks: [] },
+      rollCombat: () => {
+        throw new Error('rollCombat was called on a hand-built party member; drive a real SimulationEngine instead');
+      },
+      setProtectionPrayer: () => {},
+      disableProtectionPrayersUntil: () => {},
+      teleport: () => unexpected('teleportPlayer'),
+      forceMove: () => unexpected('forceMovePlayer'),
+      walkTo: () => unexpected('walkPlayerTo'),
+      drainPrayer: () => unexpected('drainPlayerPrayer'),
+      lockActionsUntil: () => unexpected('lockPlayerActionsUntil'),
+      bindMovementUntil: () => unexpected('bindPlayerMovementUntil'),
+      releaseMovementBind: () => unexpected('releasePlayerMovementBind'),
+      replaceInventoryItem: () => unexpected('replacePlayerInventoryItem'),
+    },
+  ];
 }

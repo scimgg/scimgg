@@ -618,6 +618,204 @@ describe('App tutorial setup isolation', () => {
   );
 });
 
+describe('App simulated partner', () => {
+  const MAGE = { slot: 1, roleId: 'yama-mage' };
+  const MELEE = { slot: 1, roleId: 'yama-melee' };
+  afterEach(() => {
+    cacheBootstrapTestState.isFullyLoaded = false;
+    localStorage.removeItem('osrs-yama-settings');
+    window.history.replaceState(null, '', '/');
+    setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
+  });
+
+  /** Yama by its address, with a mage saved for it unless `settings` say otherwise. */
+  async function enterWithMage(settings: object = {}) {
+    cacheBootstrapTestState.isFullyLoaded = true;
+    window.history.replaceState(null, '', '/yama');
+    localStorage.setItem(
+      'osrs-yama-settings',
+      JSON.stringify({ partnersPerEncounter: { yama_p3: [MAGE] }, ...settings }),
+    );
+    const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
+    render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
+    const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
+    await waitFor(() => expect(harness().sceneKind).toBe('encounter'));
+    act(() => harness().setAutoAdvance(false));
+    return {
+      harness,
+      /** Who is in the fight on screen. */
+      fighting: () => (harness().engine.getState().partners ?? []).map(({ roleId }) => roleId),
+      saved: () => JSON.parse(localStorage.getItem('osrs-yama-settings') ?? '{}').partnersPerEncounter,
+      restart: () => act(() => arenaProps.current?.onRestart?.()),
+    };
+  }
+  const partnerGroup = () => within(screen.getByRole('region', { name: 'Simulated partner' }));
+  const choose = (name: string) => fireEvent.click(partnerGroup().getByRole('button', { name }));
+  const configure = () => act(() => arenaProps.current?.loadout?.onOpen());
+  const closeSetup = () => fireEvent.click(screen.getByRole('button', { name: 'Close encounter panel' }));
+
+  it('holds the partner turned off, but no mechanic, from a fight still at tick 0', async () => {
+    const { harness, fighting, restart } = await enterWithMage();
+    configure();
+    choose('Remove');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Waves' }));
+    expect([harness().engine.currentTick, fighting()]).toEqual([0, ['yama-mage']]);
+    expect(harness().engine.getMechanicsConfig().waves).toBe(false);
+    closeSetup();
+    restart();
+    expect(fighting()).toEqual([]);
+    expect(harness().engine.getMechanicsConfig().waves).toBe(false);
+  }, 30000);
+
+  it('holds a partner chosen over a solo fight until its restart', async () => {
+    const { fighting, restart } = await enterWithMage({ partnersPerEncounter: {} });
+    configure();
+    choose('Add simulated partner');
+    choose('Mage');
+    closeSetup();
+    expect(fighting()).toEqual([]);
+    restart();
+    expect(fighting()).toEqual(['yama-mage']);
+  }, 30000);
+
+  it('starts a contract alone, and the base fight beside the saved partner again', async () => {
+    const { harness, fighting, restart } = await enterWithMage();
+    const enter = async (kind: string) => {
+      const loadId = harness().sceneLoadId;
+      act(() => harness().enterEncounter(kind));
+      await waitFor(() => expect(harness().sceneLoadId).not.toBe(loadId));
+      await waitFor(() => expect(harness().sceneKind).toBe('encounter'));
+    };
+    await enter('yama_p3_bloodied');
+    expect(fighting()).toEqual([]);
+    restart();
+    expect(fighting()).toEqual([]);
+    await enter('yama_p3');
+    expect(fighting()).toEqual(['yama-mage']);
+  }, 30000);
+
+  it.each([
+    ['a duo', [MAGE], []],
+    ['a solo fight', [], [MAGE]],
+  ] as const)(
+    "takes over %s on the recording's partners, from its first tick",
+    async (_run, recorded, next) => {
+      const { harness, fighting, restart } = await enterWithMage({ partnersPerEncounter: { yama_p3: recorded } });
+      act(() => harness().fastForwardTo(3));
+      act(() => harness().ui.updateSetting('partnersPerEncounter', { yama_p3: next }));
+      act(() => arenaProps.current?.enterReplay?.());
+      // Tick 1 is played from the state before it: tick 0, which a setup edit can still reconfigure.
+      act(() => arenaProps.current?.simulation?.replayControls?.onSeek(1));
+      await act(async () => arenaProps.current?.takeOver?.());
+      expect(harness().engine.currentTick).toBe(0);
+      act(() => harness().ui.updateSetting('mechanicsConfigPerEncounter', { yama_p3: { waves: false } }));
+      expect(harness().engine.getMechanicsConfig().waves).toBe(false);
+      expect(fighting()).toEqual(recorded.map(({ roleId }) => roleId));
+      restart();
+      expect(fighting()).toEqual(next.map(({ roleId }) => roleId));
+    },
+    30000,
+  );
+
+  it.each(['death', 'victory', 'Ctrl+R'] as const)('keeps the partner through %s', async (route) => {
+    const { harness, fighting } = await enterWithMage({
+      // Fights roll fresh seeds, so nothing may kill the idle user before the partner has won.
+      mechanicsConfigPerEncounter: { yama_p3: { infiniteHealth: route === 'victory' } },
+    });
+    if (route === 'Ctrl+R') {
+      act(() => harness().fastForwardTo(5));
+      fireEvent.keyDown(window, { key: 'r', ctrlKey: true });
+    } else {
+      // The fight itself ends: Yama kills a user who only stands there, or the partner finishes him.
+      if (route === 'victory') act(() => harness().setBossHp(1));
+      act(() => harness().fastForwardTo(400));
+      const { isAlive, encounterOutcome } = harness().engine.getState();
+      expect(isAlive).toBe(route === 'victory');
+      expect(encounterOutcome.phase === 'victory').toBe(route === 'victory');
+      fireEvent.click(await screen.findByRole('button', { name: 'Restart fight' }));
+    }
+    await waitFor(() => expect(harness().engine.currentTick).toBe(0));
+    expect(fighting()).toEqual(['yama-mage']);
+  }, 30000);
+
+  it('starts and restarts with the saved partner, and a change made mid-fight waits for the restart', async () => {
+    const { harness, fighting, saved, restart } = await enterWithMage();
+    expect(fighting()).toEqual(['yama-mage']);
+    act(() => harness().fastForwardTo(3));
+    const engine = harness().engine;
+    restart();
+    expect(harness().engine).toBe(engine);
+    expect(harness().engine.currentTick).toBe(0);
+    expect(fighting()).toEqual(['yama-mage']);
+
+    act(() => harness().fastForwardTo(3));
+    act(() => arenaProps.current?.loadout?.onOpen());
+    const group = screen.getByRole('region', { name: 'Simulated partner' });
+    expect(group).not.toHaveTextContent(/on restart/i);
+    // A behavior waits for the restart as the role does.
+    const flares = within(group).getByRole('checkbox', { name: 'Clears Void Flares' });
+    fireEvent.click(flares);
+    expect(group).toHaveTextContent('Changes apply on restart.');
+    fireEvent.click(flares);
+    expect(group).not.toHaveTextContent(/on restart/i);
+    choose('Change');
+    choose('Melee');
+    expect(group).toHaveTextContent('Now: Mage On restart: Melee');
+    expect(saved().yama_p3).toMatchObject([MELEE]);
+    fireEvent.click(screen.getByRole('button', { name: 'Close encounter panel' }));
+    act(() => harness().fastForwardTo(5));
+    expect(fighting()).toEqual(['yama-mage']);
+    restart();
+    expect(fighting()).toEqual(['yama-melee']);
+
+    act(() => harness().ui.updateSetting('partnersPerEncounter', {}));
+    expect(fighting()).toEqual(['yama-melee']);
+    restart();
+    expect(fighting()).toEqual([]);
+  }, 30000);
+
+  it('fights alone through lesson setup and a lesson, and beside the saved partner after them', async () => {
+    const { harness, fighting, saved, restart } = await enterWithMage();
+    act(() => harness().ui.openEncounterPicker());
+    fireEvent.click(pickerButton('Learn'));
+    await waitFor(() => expect(harness().engine.getState().mechanicsConfig.infiniteHealth).toBe(true));
+    expect(fighting()).toEqual([]);
+    fireEvent.click(lessonsButton('Close lessons'));
+    restart();
+    expect(fighting()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Exit lesson setup' }));
+    // The fight on screen gains nobody.
+    expect(fighting()).toEqual([]);
+    restart();
+    expect(fighting()).toEqual(['yama-mage']);
+
+    // A lesson over the player's own fight, which it hands back.
+    act(() => arenaProps.current?.topChrome?.training?.onToggle());
+    await startDrillFromPicker('yama-crash-read');
+    await waitFor(() => expect(document.querySelector('.training-strip')).toHaveAttribute('data-mode', 'solo'));
+    expect(fighting()).toEqual([]);
+    fireEvent.click(menuButton('Exit lesson') ?? expect.fail("Missing the menu's Exit lesson"));
+    await waitFor(() => expect(document.querySelector('.training-strip')).toBeNull());
+    expect(fighting()).toEqual(['yama-mage']);
+    expect(saved()).toEqual({ yama_p3: [MAGE] });
+  }, 30000);
+
+  it("takes over beside the recording's partner, leaving the saved choice for the restart", async () => {
+    const { harness, fighting, saved, restart } = await enterWithMage();
+    act(() => harness().fastForwardTo(4));
+    act(() => harness().ui.updateSetting('partnersPerEncounter', { yama_p3: [MELEE] }));
+    act(() => arenaProps.current?.enterReplay?.());
+    const watched = harness().engine;
+    await act(async () => arenaProps.current?.takeOver?.());
+    expect(harness().engine).not.toBe(watched);
+    expect(fighting()).toEqual(['yama-mage']);
+    expect(saved()).toEqual({ yama_p3: [MELEE] });
+    restart();
+    expect(fighting()).toEqual(['yama-melee']);
+    expect(saved()).toEqual({ yama_p3: [MELEE] });
+  }, 30000);
+});
+
 // Train's free practice belongs to the scene it was started in: any way out of that scene ends it,
 // not only its own Exit.
 describe('App free practice ends with the scene it was started in', () => {

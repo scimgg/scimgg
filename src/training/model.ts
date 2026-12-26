@@ -2,7 +2,7 @@ import type { ActorId } from '../core/actors/types';
 import type { DamageType } from '../core/combat/attackTypes';
 import type { EncounterCommand } from '../core/encounters/commands';
 import type { GameEvent } from '../core/events/types';
-import type { EngineAction } from '../core/SimulationEngine';
+import type { NPC_CLICK_ACTION_TYPES, PlayableAction, PlayerInput } from '../core/playerInput';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
 import type { CombatSupplies } from '../types/encounterLoadout';
 import type { Inventory } from '../types/inventory';
@@ -67,61 +67,18 @@ export interface Sample {
 }
 
 /**
- * The player's own controls a take may use. Debug (boss HP), reset and encounter commands are
- * deliberately absent: a take must be something the player could do.
+ * A take is made of the player's own inputs (`core/playerInput.ts`), under training's names: the
+ * controls it may use, the ones that click an NPC, and one input. `tech()` refuses anything else.
  */
-export const TAKE_ACTION_TYPES = [
-  'protectionPrayer',
-  'offensivePrayer',
-  'independentPrayer',
-  'quickPrayerToggle',
-  'equipFromInventory',
-  'equipAmmoFromInventory',
-  'unequip',
-  'unequipAmmo',
-  'unequipQuiverAmmo',
-  'itemAction',
-  'specialAttackToggle',
-  'runToggle',
-  'castMarkOfDarkness',
-  'castDeathCharge',
-  'castThrall',
-  'swapInventory',
-  'attackTarget',
-  'manualCast',
-  'npcInteraction',
-  'equipmentSlotClick',
-  'attackStyleChange',
-  'selectedSpellChange',
-  'dropItem',
-  'pickupGroundItem',
-  /** A click on a scenery object the encounter declares, by its key: walk there and use it. Never with Ctrl. */
-  'locInteraction',
-] as const satisfies readonly EngineAction['type'][];
-
-export type TakeAction = Extract<EngineAction, { type: (typeof TAKE_ACTION_TYPES)[number] }>;
-
-/** The actions made by clicking an NPC in the world: the only actions a click modifier applies to. */
-export const WORLD_CLICK_ACTION_TYPES = [
-  'attackTarget',
-  'npcInteraction',
-  'manualCast',
-] as const satisfies readonly (typeof TAKE_ACTION_TYPES)[number][];
-
-/**
- * A ground click (walk there, dropping any attack target) or one of the player's own actions, a click
- * on a scenery object (`locInteraction`) among them: the engine walks the player to it and uses it,
- * which a ground click to the same tile does not.
- * `ctrl`: the world click was made with Ctrl held (the run override: walk when running, run when
- * walking). Only a walk or a world-click action (`WORLD_CLICK_ACTION_TYPES`) may carry it; `tech()`
- * refuses it anywhere else.
- */
-export type TakeInput =
-  | { readonly kind: 'walk'; readonly to: Tile; readonly ctrl?: true }
-  | { readonly kind: 'action'; readonly action: TakeAction; readonly ctrl?: true };
+export {
+  NPC_CLICK_ACTION_TYPES as WORLD_CLICK_ACTION_TYPES,
+  PLAYABLE_ACTION_TYPES as TAKE_ACTION_TYPES,
+} from '../core/playerInput';
+export type TakeAction = PlayableAction;
+export type TakeInput = PlayerInput;
 
 /** A world click on an NPC: the actions a {@link SpawnedInput} can make, by type. */
-type WorldClickAction = Extract<TakeAction, { type: (typeof WORLD_CLICK_ACTION_TYPES)[number] }>;
+type WorldClickAction = Extract<TakeAction, { type: (typeof NPC_CLICK_ACTION_TYPES)[number] }>;
 
 /** A world click without its target, which a {@link SpawnedTarget} names instead. */
 export type SpawnedAction = WorldClickAction extends infer Action

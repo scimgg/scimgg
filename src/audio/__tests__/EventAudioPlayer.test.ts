@@ -437,6 +437,50 @@ describe('EventAudioPlayer', () => {
       expect(mockAudioEngine.play).toHaveBeenCalledWith(157, { channel: 'sfx', volume: 1 }, 'event:actor_died');
     });
   });
+
+  describe("a simulated partner's events", () => {
+    const partners = [{ id: 'partner:1', position: [12, 10] as [number, number] }];
+    const at = (fields: Record<string, unknown>): GameEvent => ({ type: 'thing', eventId: 1, tick: 2, ...fields });
+
+    it('plays an arena sound once when each character has an event for it', () => {
+      const player = createPlayer({ thing: { resolve: 9335 } });
+      player.onEvents([at({ sourceId: 'yama' }), at({ sourceId: 'yama', actorId: 'partner:1' })], [10, 10], partners);
+      expect(mockAudioEngine.play).toHaveBeenCalledExactlyOnceWith(9335, { volume: 1, channel: 'sfx' }, 'event:thing');
+    });
+
+    it('passes over a rule that is the user’s alone to one that hears partners', () => {
+      const player = createPlayer({ thing: { resolve: 1 } }, { thing: { resolve: 2, heardFromPartners: true } });
+      player.onEvents([at({ actorId: 'partner:1' })], [10, 10], partners);
+      expect(mockAudioEngine.play).toHaveBeenCalledExactlyOnceWith(
+        2,
+        { volume: (MAX_ATTENUATION_RANGE - 1) / MAX_ATTENUATION_RANGE, channel: 'area' },
+        'event:thing',
+      );
+    });
+
+    it('is as loud in a replay, due on the same cycle, as live', () => {
+      const engine = {
+        ...mockAudioEngine,
+        getMasterVolume: () => 1,
+        getAreaVolume: () => 1,
+        getSfxVolume: () => 1,
+        isFocusSuspended: () => false,
+      };
+      const rules: SoundRules = { thing: { resolve: { id: 5, delayCycles: 30 }, heardFromPartners: true } };
+      const player = new EventAudioPlayer(engine as unknown as AudioEngine, rules);
+      player.onEvents([at({ actorId: 'partner:1' })], [10, 10], partners);
+      const { delayMs, ...live } = mockAudioEngine.play.mock.calls[0][1];
+      expect(delayMs).toBe(600);
+
+      mockAudioEngine.play.mockClear();
+      player.updateReplayClock(1200);
+      player.onEvents([at({ actorId: 'partner:1' })], [10, 10], partners);
+      player.updateReplayClock(1799);
+      expect(mockAudioEngine.play).not.toHaveBeenCalled();
+      player.updateReplayClock(1800);
+      expect(mockAudioEngine.play).toHaveBeenCalledExactlyOnceWith(5, live, 'event:thing');
+    });
+  });
 });
 
 describe('EventAudioPlayer replay cue clock', () => {

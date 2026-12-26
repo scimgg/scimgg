@@ -13,6 +13,7 @@ export interface ReplayEffectSourceState
     | 'playerForcedMove'
     | 'primaryNpcPosition'
     | 'primaryNpcSize'
+    | 'partners'
   > {
   readonly playerEquipment: Pick<SimulationState['playerEquipment'], 'weapon' | 'shield'>;
   readonly npcs: readonly NpcSnapshot[];

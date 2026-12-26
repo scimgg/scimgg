@@ -38,7 +38,7 @@ import type { SceneNpcHighlight } from '../../types/npcHighlight';
 import type { PillarAdditionsPlugins } from '../../types/pillarAdditions';
 import type { PlayerConfig } from '../../types/player';
 import type { SceneDisplayEdits } from '../../types/sceneDisplayEdits';
-import { type Coordinate, OSRS_TICK_MS, type SimulationState } from '../../types/simulation';
+import type { Coordinate, SimulationState } from '../../types/simulation';
 import type { StartPositionPreparation } from '../../types/startPositionPreparation';
 import type { TileGridStyle } from '../../types/tileGrid';
 import type { TileIndicatorConfig } from '../../types/tileIndicators';
@@ -64,8 +64,9 @@ import type {
 } from '../core/commands';
 import { healthBarFillWidthPx, OVERLAY_LAYER_Z_INDEX } from '../core/commands';
 import { fpsReporter } from '../core/fpsReporter';
-import { PlayerVisualTracker } from '../core/interpolation';
 import { sharedModelTextureIndex } from '../core/modelTextures';
+import { NO_MOVEMENT_BLOCK, PlayerMotion, type PlayerMotionClock } from '../core/playerMotion';
+import { userMotionFacts } from '../core/playerMotionFacts';
 import {
   isContextStatusRenderer,
   isSameRenderStatus,
@@ -152,20 +153,13 @@ const RENDER_STATUS_LOOP_FAILED: RenderStatus = { kind: 'failed', reason: 'rende
  * (render status, settings, input devices) live outside it and outlast scenes.
  */
 interface SceneRuntime {
-  tracker: PlayerVisualTracker;
+  /** The user's own movement and turning. */
+  playerMotion: PlayerMotion;
   cameraTarget: { x: number; y: number; z: number };
   lastKnownTick: number;
   lastTickTimeMs: number;
-  lastObservedTick: number;
-  /** Last timeline key the render loop observed; drives the tracker snap on a same-tick timeline swap. */
-  lastObservedTimelineKey: string | undefined;
   lastFrameTimeMs: number;
-  lastReplayFrame: { timeMs: number; history: RenderContext['replayHistory'] } | null;
   restoredClock: RestoredPresentationClock;
-  /** The countdown positioning step last fed to the tracker, so each is walked exactly once. */
-  lastStartPositionPreparation: Pick<StartPositionPreparation, 'boundary' | 'sequence'> | null;
-  /** The simulation tile the render loop last observed, to see the player placed without a tick. */
-  lastObservedPlayerTile: Coordinate;
   replayCameraApplyKey: string | null;
   /**
    * Written by the mouse handlers and the render loop, read by the render loop. Not React
@@ -184,20 +178,13 @@ interface SceneRuntime {
 
 function createSceneRuntime(state: SimulationState, nowMs: number): SceneRuntime {
   const [x, y] = state.playerPosition;
-  const tracker = new PlayerVisualTracker(x, y);
-  tracker.facingAngle = state.playerFacingAngle;
   return {
-    tracker,
+    playerMotion: new PlayerMotion(userMotionFacts(state), state.currentTick),
     cameraTarget: { x: x + 0.5, y: y + 0.5, z: 0.9 },
     lastKnownTick: state.currentTick,
     lastTickTimeMs: nowMs,
-    lastObservedTick: state.currentTick,
-    lastObservedTimelineKey: undefined,
     lastFrameTimeMs: nowMs,
-    lastReplayFrame: null,
     restoredClock: new RestoredPresentationClock(),
-    lastStartPositionPreparation: null,
-    lastObservedPlayerTile: [x, y],
     replayCameraApplyKey: null,
     hoveredTile: null,
     sceneReadyFired: false,
@@ -1919,147 +1906,33 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       // the whole second, so this notification is a no-op on the frames where the
       // displayed value has not changed.
       tickProgressStore?.set(interpolatedTick);
-      const tracker = sceneRuntimeRef.current.tracker;
 
-      const previousObservedTick = sceneRuntimeRef.current.lastObservedTick;
-      const tickDelta = currentState.currentTick - previousObservedTick;
-      // A timeline swap (live ↔ replay, Take Over, scene load) can land on the
-      // SAME tick number, so tickDelta alone misses it and the tracker would
-      // keep sliding along the previous timeline's queued path. Treat it like a
-      // rewind: snap to the new timeline's position/facing.
-      const observedTimelineKey = replayTimelineKeyRef.current ?? 'live';
-      const previousTimelineKey = sceneRuntimeRef.current.lastObservedTimelineKey;
-      const timelineChanged = previousTimelineKey !== undefined && previousTimelineKey !== observedTimelineKey;
-      sceneRuntimeRef.current.lastObservedTimelineKey = observedTimelineKey;
-      let replayDeltaMs = 0;
-      let movementPath = currentState.playerMovementPath;
-      let trackerSnapped = false;
-      if (replayPresentation) {
-        const timeMs = (replayPresentation.frameIndex + replayPresentation.tickProgress) * OSRS_TICK_MS;
-        const previous = sceneRuntimeRef.current.lastReplayFrame;
-        if (
-          !previous ||
-          timeMs < previous.timeMs ||
-          timelineChanged ||
-          tickDelta > 1 ||
-          previous.history?.frames !== replayPresentation.replayHistory?.frames
-        ) {
-          tracker.reset(...replayPresentation.playerVisual.position);
-          tracker.facingAngle =
-            replayPresentation.tickProgress === 0
-              ? currentState.playerFacingAngle
-              : replayPresentation.playerVisual.facingAngle;
-          movementPath = movementPath.slice(Math.floor(replayPresentation.tickProgress * movementPath.length));
-        } else {
-          replayDeltaMs = timeMs - previous.timeMs;
-        }
-        sceneRuntimeRef.current.lastReplayFrame = { timeMs, history: replayPresentation.replayHistory };
-      } else if (restoredSample?.firstFrame) {
-        const position = restoredSample.held ? currentState.playerPosition : currentState.playerPreviousPosition;
-        tracker.reset(position[0], position[1]);
-        tracker.facingAngle = currentState.playerFacingAngle;
-        tracker.lastProcessedTick = restoredSample.held ? currentState.currentTick : currentState.currentTick - 1;
-      } else if (
-        timelineChanged ||
-        paused ||
-        // A rewind onto the tile the in-flight step is already heading for (a restart where the player
-        // stands) lets that step finish rather than jumping the model there.
-        (tickDelta < 0 && !tracker.routeEndsOn(currentState.playerPosition))
-      ) {
-        tracker.reset(currentState.playerPosition[0], currentState.playerPosition[1]);
-        tracker.facingAngle = currentState.playerFacingAngle;
-        trackerSnapped = true;
-        if (paused) {
-          tracker.lastProcessedTick = currentState.currentTick;
-        }
-      } else if (tickDelta > 1) {
-        if (tickDelta > 8) {
-          tracker.reset(currentState.playerPosition[0], currentState.playerPosition[1]);
-          tracker.facingAngle = currentState.playerFacingAngle;
-          trackerSnapped = true;
-        }
-        tracker.lastProcessedTick = currentState.currentTick - 1;
-      }
-      if (currentState.currentTick !== previousObservedTick) {
-        sceneRuntimeRef.current.lastObservedTick = currentState.currentTick;
-      }
-      if (!replayPresentation) sceneRuntimeRef.current.lastReplayFrame = null;
-
-      // Countdown positioning moves the player while the tick stays 0, which the tick test below
-      // never sees. A step seen on a frame that snapped the tracker is already in that snap.
-      const preparation =
+      const motionClock: PlayerMotionClock = {
+        currentTick: currentState.currentTick,
+        timelineKey: replayTimelineKeyRef.current ?? 'live',
+        paused,
+        tickProgress,
+        tickIntervalMs,
+        deltaMs: actorDeltaMs,
+        speedMultiplier: speedMultiplierRef.current,
+        replay: replayPresentation && {
+          frameIndex: replayPresentation.frameIndex,
+          seekRevision: renderStore?.getSeekRevision() ?? 0,
+        },
+        restored: restoredSample,
+      };
+      const {
+        visual: playerVisual,
+        teleported,
+        replayDeltaMs,
+      } = sceneRuntimeRef.current.playerMotion.advance(
+        motionClock,
+        userMotionFacts(currentState),
+        sceneBuilderRef.current.getPrimaryAnimMovementBlock?.() ?? NO_MOVEMENT_BLOCK,
         replayPresentation || replayIsReplayingRef.current
           ? null
-          : (getStartPositionPreparationRef.current?.() ?? null);
-      const seenPreparation = sceneRuntimeRef.current.lastStartPositionPreparation;
-      if (
-        preparation &&
-        (preparation.boundary !== seenPreparation?.boundary || preparation.sequence > seenPreparation.sequence)
-      ) {
-        sceneRuntimeRef.current.lastStartPositionPreparation = {
-          boundary: preparation.boundary,
-          sequence: preparation.sequence,
-        };
-        if (!trackerSnapped) tracker.enqueueSteps(preparation.step.stepTiles, preparation.step.isRunning);
-      }
-
-      // The sim can also place the player without a tick: a restart from a run still on tick 0 (its
-      // countdown or landing), or a tick-zero setup edit that moves the start. The tick test below
-      // never sees those, so the same unwalked-placement rule runs on the tile changing. A countdown
-      // step is not one: its route is queued above (its descriptor arrives no later than its state).
-      const observedTile = currentState.playerPosition;
-      const lastTile = sceneRuntimeRef.current.lastObservedPlayerTile;
-      const placedWithoutTick =
-        !replayPresentation &&
-        !trackerSnapped &&
-        currentState.currentTick === tracker.lastProcessedTick &&
-        (observedTile[0] !== lastTile[0] || observedTile[1] !== lastTile[1]);
-      sceneRuntimeRef.current.lastObservedPlayerTile = [observedTile[0], observedTile[1]];
-
-      let teleported = false;
-      if (currentState.currentTick !== tracker.lastProcessedTick) {
-        tracker.enqueueTickMovement(currentState.currentTick, movementPath, currentState.playerIsRunning);
-        // A forced move glides through the rest of its tick instead of snapping.
-        if (currentState.playerForcedMove)
-          tracker.startForcedMove(
-            currentState.playerForcedMove.to,
-            (1 - tickProgress) * OSRS_TICK_MS,
-            currentState.playerForcedMove.stumble,
-          );
-        teleported = tracker.snapToUnwalkedPlacement(currentState.playerPosition, currentState.playerFacingAngle);
-        if (movementPath.length === 0) {
-          tracker.setTargetAngle(currentState.playerFacingAngle);
-        }
-        tracker.setInteracting(!!currentState.attackTarget);
-        tracker.setForcedFacingAngle(currentState.attackTarget ? currentState.playerFacingAngle : null);
-      } else if (placedWithoutTick) {
-        teleported = tracker.snapToUnwalkedPlacement(currentState.playerPosition, currentState.playerFacingAngle);
-      }
-
-      const primaryAnimMovementBlock = sceneBuilderRef.current.getPrimaryAnimMovementBlock?.() ?? {
-        blocksRunning: false,
-        blocksWalking: false,
-      };
-      tracker.setPrimaryAnimBlocking(primaryAnimMovementBlock.blocksRunning, primaryAnimMovementBlock.blocksWalking);
-
-      const forcedMove = currentState.playerForcedMove;
-      // A replay step can start before the forced move does, so its pose comes from the playhead.
-      // Turning still runs on the step's time.
-      if (replayPresentation && forcedMove) {
-        tracker.advance(replayDeltaMs, 1);
-        tracker.syncForcedMove(
-          replayPresentation.playerVisual.position,
-          forcedMove.to,
-          (1 - replayPresentation.tickProgress) * OSRS_TICK_MS,
-          forcedMove.stumble,
-        );
-      }
-      const playerVisual = replayPresentation
-        ? tracker.advance(forcedMove ? 0 : replayDeltaMs, 1)
-        : tracker.advance(
-            restoredSample?.firstFrame && !restoredSample.held ? tickProgress * tickIntervalMs : actorDeltaMs,
-            speedMultiplierRef.current,
-          );
+          : (getStartPositionPreparationRef.current?.() ?? null),
+      );
 
       // Before any camera input: a cutscene's view freezes the player's angles and zoom until it ends.
       const cutscene = sceneBuilderRef.current.getCutsceneFrame?.(currentState, interpolatedTick) ?? null;
@@ -2240,6 +2113,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         restoredPresentation: restoration,
         speedMultiplier: speedMultiplierRef.current,
         playerVisual,
+        motionClock,
         tileMarkers: tileMarkersRef.current,
         lineMarkers: lineMarkersRef.current,
         npcHighlights: replayNpcHighlights ?? npcHighlightsRef.current,
@@ -2269,12 +2143,6 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         (renderEpoch !== renderStore.getRenderEpoch() || renderStore.getRenderFailure())
       )
         return false;
-
-      const updatedBlock = sceneBuilderRef.current.getPrimaryAnimMovementBlock?.() ?? {
-        blocksRunning: false,
-        blocksWalking: false,
-      };
-      tracker.setPrimaryAnimBlocking(updatedBlock.blocksRunning, updatedBlock.blocksWalking);
 
       const camera = createCamera3D(drawnProjection);
 

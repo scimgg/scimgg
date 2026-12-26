@@ -1,5 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useReplayFrameStore, useReplayPreviewFrame } from '../contexts/ReplayFrameContext';
 import { useReplayPresentation, useReportMinimapZoom } from '../contexts/ReplayPresentationContext';
+import type { ActorId } from '../core/actors/types';
 import { getArenaTileExtent } from '../core/encounters/mapFootprint';
 import type { ReplayClickType } from '../core/ReplayRecorder';
 import { DEFAULT_COMPACT_ORBS_POSITION, type UIPosition } from '../hooks/usePersistedSettings';
@@ -28,7 +30,11 @@ import {
   type Rect,
   scaleRect,
 } from '../layout/osrsClientLayout';
-import { PlayerVisualTracker } from '../render/core/interpolation';
+import { CLIENT_CYCLES_PER_TICK, CLIENT_TICK_MS } from '../render/core/animation';
+import { isPartnerPresentAt } from '../render/core/partnerTimeline';
+import { NO_MOVEMENT_BLOCK, PlayerMotion, type PlayerMotionClock } from '../render/core/playerMotion';
+import { type PlayerMotionFacts, partnerMotionFacts, userMotionFacts } from '../render/core/playerMotionFacts';
+import { getReplayPresentation } from '../render/core/replayPresentation';
 import { isNpcStandingAt } from '../render/npc/npcStanding';
 import { MINIMAP, MOBILE } from '../resourcePack';
 import type { ArenaBounds } from '../rs/collision/WalkabilityAnalyzer';
@@ -260,20 +266,20 @@ export function minimapTerrainTransform(
 }
 
 /**
- * Where an NPC's dot sits in the aperture, in CSS px from its top-left, for the player drawn at
+ * Where an actor's dot sits in the aperture, in CSS px from its top-left, for the player drawn at
  * (playerX, playerY): the same tile spacing and rotation as {@link minimapTerrainTransform}, so the
- * dot stays over the NPC's terrain. Null outside the circular aperture.
+ * dot stays over the actor's terrain. Null outside the circular aperture.
  */
-export function minimapNpcDotPosition(
-  npc: { readonly position: readonly [number, number]; readonly size: number },
+export function minimapDotPosition(
+  actor: { readonly position: readonly [number, number]; readonly size: number },
   playerX: number,
   playerY: number,
   yaw: number,
   osrsZoom: number,
   clipSize: number,
 ): { x: number; y: number } | null {
-  const dtx = npc.position[0] + npc.size / 2 - playerX - 0.5;
-  const dty = npc.position[1] + npc.size / 2 - playerY - 0.5;
+  const dtx = actor.position[0] + actor.size / 2 - playerX - 0.5;
+  const dty = actor.position[1] + actor.size / 2 - playerY - 0.5;
   // Screen delta (Y flipped: +Y tile = up = -Y screen)
   const screenDx = dtx * osrsZoom;
   const screenDy = -dty * osrsZoom;
@@ -345,6 +351,120 @@ export function createMinimapWheelHandler(
   };
 }
 
+/** The game's NPC dot (sprite 511) in white: its player dot (512) is the same shape. */
+const PLAYER_DOT_FILTER = 'grayscale(1) brightness(1.08)';
+
+/** An NPC's yellow dot, or another player's white one under it, hidden until the frame loop places it. */
+function MinimapDot({
+  kind,
+  spriteUrl,
+  dotRef,
+}: {
+  kind: 'npc' | 'player';
+  spriteUrl: string | undefined;
+  dotRef: (element: HTMLElement | null) => void;
+}) {
+  const isPlayer = kind === 'player';
+  const style = { position: 'absolute', pointerEvents: 'none', zIndex: isPlayer ? 1 : 2, display: 'none' } as const;
+  return spriteUrl ? (
+    <img
+      crossOrigin="anonymous"
+      ref={dotRef}
+      src={spriteUrl}
+      alt=""
+      data-minimap-dot={kind}
+      style={{
+        ...style,
+        imageRendering: 'pixelated',
+        transform: 'translate(-50%, -50%)',
+        filter: isPlayer ? PLAYER_DOT_FILTER : undefined,
+      }}
+    />
+  ) : (
+    <div
+      ref={dotRef}
+      data-minimap-dot={kind}
+      style={{
+        ...style,
+        width: 5,
+        height: 5,
+        marginLeft: -2.5,
+        marginTop: -2.5,
+        backgroundColor: isPlayer ? '#ffffff' : '#ffff00',
+        transform: 'rotate(45deg)',
+      }}
+    />
+  );
+}
+
+/**
+ * A dot for every NPC the game maps and every partner in the tick shown, `elements` holding each by actor
+ * for the frame loop to place. A component of its own, so a dragged seek bar re-renders the dots alone.
+ */
+function MinimapDots({
+  simulationState,
+  npcTypeLoader,
+  spriteUrl,
+  elements,
+}: {
+  simulationState: SimulationState;
+  npcTypeLoader: NpcTypeLoader | undefined;
+  spriteUrl: string | undefined;
+  elements: Map<ActorId, HTMLElement>;
+}) {
+  const npcTypeEligibilityRef = useRef(new Map<number, boolean>());
+  const npcTypeEligibilityLoaderRef = useRef(npcTypeLoader);
+  const state = useReplayPreviewFrame()?.state ?? simulationState;
+
+  if (npcTypeEligibilityLoaderRef.current !== npcTypeLoader) {
+    npcTypeEligibilityLoaderRef.current = npcTypeLoader;
+    npcTypeEligibilityRef.current.clear();
+  }
+
+  // A queued death keeps its dot while it stands at 0 HP; every dead NPC loses it as its death animation starts.
+  const npcs = state.npcs.filter((npc) => {
+    if (!isNpcStandingAt(npc, state.currentTick * CLIENT_CYCLES_PER_TICK)) return false;
+    if (!npcTypeLoader) return true;
+
+    const cachedEligibility = npcTypeEligibilityRef.current.get(npc.npcTypeId);
+    if (cachedEligibility !== undefined) return cachedEligibility;
+
+    try {
+      const npcType = npcTypeLoader.load(npc.npcTypeId);
+      const isEligible = npcType.drawMapDot && npcType.isInteractable;
+      npcTypeEligibilityRef.current.set(npc.npcTypeId, isEligible);
+      return isEligible;
+    } catch (error) {
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+      log.debug('UI', `Failed to load minimap NPC type ${npc.npcTypeId}`, error);
+      npcTypeEligibilityRef.current.set(npc.npcTypeId, false);
+      return false;
+    }
+  });
+
+  const partners = (state.partners ?? []).filter((partner) =>
+    isPartnerPresentAt(partner, state.currentTick * CLIENT_CYCLES_PER_TICK, state.encounter),
+  );
+
+  const dotRef = (actorId: ActorId) => (element: HTMLElement | null) => {
+    if (element) elements.set(actorId, element);
+    else elements.delete(actorId);
+  };
+
+  return (
+    <>
+      {partners.map(({ id }) => (
+        <MinimapDot key={id} kind="player" spriteUrl={spriteUrl} dotRef={dotRef(id)} />
+      ))}
+      {npcs.map(({ id }) => (
+        <MinimapDot key={id} kind="npc" spriteUrl={spriteUrl} dotRef={dotRef(id)} />
+      ))}
+    </>
+  );
+}
+
 export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
   {
     simulationState,
@@ -395,18 +515,15 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const compassRef = useRef<HTMLCanvasElement>(null);
-  const npcDotRefs = useRef(new Map<string, HTMLElement>());
-  const npcTypeEligibilityRef = useRef(new Map<number, boolean>());
-  const npcTypeEligibilityLoaderRef = useRef(npcTypeLoader);
+  const dotRefs = useRef(new Map<ActorId, HTMLElement>());
   const cameraYawRef = useRef(initialCameraYaw);
   const minimapZoomRef = useRef(DEFAULT_MINIMAP_ZOOM);
   const mapClipSizeRef = useRef(MINIMAP_CLIP_SIZE);
-  const playerVisualTrackerRef = useRef<PlayerVisualTracker>(null!);
-  if (playerVisualTrackerRef.current === null) {
-    const tracker = new PlayerVisualTracker(simulationState.playerPosition[0], simulationState.playerPosition[1]);
-    tracker.facingAngle = simulationState.playerFacingAngle;
-    playerVisualTrackerRef.current = tracker;
-  }
+  const playerMotionRef = useRef<PlayerMotion>(null!);
+  playerMotionRef.current ??= new PlayerMotion(userMotionFacts(simulationState), simulationState.currentTick);
+  const partnerMotionsRef = useRef(new Map<ActorId, PlayerMotion>());
+  /** Where the last frame drew the user, for a camera turn between frames. */
+  const drawnPlayerRef = useRef<readonly [number, number]>(simulationState.playerPosition);
   const lastObservedTickRef = useRef<number>(simulationState.currentTick);
   const speedMultiplierRef = useRef<number>(speedMultiplier);
   const animationFrameRef = useRef<number>(0);
@@ -418,6 +535,7 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
   const [xpOrbHovered, setXpOrbHovered] = useState(false);
   const { setScale: setUiScale } = useTooltip();
   const uiScale = useTooltipScale();
+  const replayFrameStore = useReplayFrameStore();
   const replayPresentation = useReplayPresentation();
   const reportMinimapZoom = useReportMinimapZoom();
   // Reports what the VIEWER owns, never the override, for the same reason `GamePanel`
@@ -446,34 +564,6 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
   speedMultiplierRef.current = speedMultiplier;
   simulationStateRef.current = simulationState;
   arenaBoundsRef.current = arenaBounds;
-
-  if (npcTypeEligibilityLoaderRef.current !== npcTypeLoader) {
-    npcTypeEligibilityLoaderRef.current = npcTypeLoader;
-    npcTypeEligibilityRef.current.clear();
-  }
-
-  // A queued death keeps its dot while it stands at 0 HP; every dead NPC loses it as its death animation starts.
-  const minimapNpcs = simulationState.npcs.filter((npc) => {
-    if (!isNpcStandingAt(npc, simulationState.currentTick * 30)) return false;
-    if (!npcTypeLoader) return true;
-
-    const cachedEligibility = npcTypeEligibilityRef.current.get(npc.npcTypeId);
-    if (cachedEligibility !== undefined) return cachedEligibility;
-
-    try {
-      const npcType = npcTypeLoader.load(npc.npcTypeId);
-      const isEligible = npcType.drawMapDot && npcType.isInteractable;
-      npcTypeEligibilityRef.current.set(npc.npcTypeId, isEligible);
-      return isEligible;
-    } catch (error) {
-      if (!(error instanceof Error)) {
-        throw error;
-      }
-      log.debug('UI', `Failed to load minimap NPC type ${npc.npcTypeId}`, error);
-      npcTypeEligibilityRef.current.set(npc.npcTypeId, false);
-      return false;
-    }
-  });
 
   const clampPlayerToArena = useCallback((x: number, y: number) => {
     const bounds = arenaBoundsRef.current;
@@ -516,8 +606,7 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
           compassRef.current.style.transform = `rotate(${yaw}deg)`;
         }
         const zoom = minimapZoomRef.current;
-        const playerVisual = playerVisualTrackerRef.current.advance(0, speedMultiplierRef.current);
-        const [visualX, visualY] = clampPlayerToArena(playerVisual.position[0], playerVisual.position[1]);
+        const [visualX, visualY] = clampPlayerToArena(...drawnPlayerRef.current);
         applyMinimapTransforms(visualX, visualY, yaw, zoom, mapClipSizeRef.current);
       },
     }),
@@ -651,77 +740,71 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
       const deltaTime = Math.min(now - lastFrameTimeRef.current, 50);
       lastFrameTimeRef.current = now;
 
-      const currentState = simulationStateRef.current;
-      const tracker = playerVisualTrackerRef.current;
+      // In a replay, the frame and playhead the 3D view shows, so a held replay holds the map. The store
+      // drops its history as the replay ends; until React follows, the map shows the last tick it was given.
+      const recorded = replayFrameStore?.getSnapshot();
+      const replay = recorded?.history?.length
+        ? getReplayPresentation(recorded, { frameIndex: -1, state: simulationStateRef.current, events: [] })
+        : undefined;
+      const state = replay?.state ?? simulationStateRef.current;
+      const tickDelta = state.currentTick - lastObservedTickRef.current;
+      // Live play after a replay does not walk on from it.
+      lastObservedTickRef.current = replay ? Number.NEGATIVE_INFINITY : state.currentTick;
+      // Live, the minimap reads only the state: a displayed tick's steps start when it arrives.
+      const clock: PlayerMotionClock = {
+        currentTick: state.currentTick,
+        timelineKey: 'minimap',
+        // Across skipped ticks there is no route to draw, so players are placed as on a paused frame.
+        paused: tickDelta < 0 || tickDelta > 1,
+        tickProgress: replay?.tickProgress ?? 0,
+        tickIntervalMs: OSRS_TICK_MS / speedMultiplierRef.current,
+        deltaMs: deltaTime,
+        speedMultiplier: speedMultiplierRef.current,
+        replay: replay && {
+          frameIndex: replay.frameIndex,
+          seekRevision: replayFrameStore?.getSeekRevision() ?? 0,
+        },
+      };
+      // Clips draw no body here, so none holds a player's steps back.
+      const move = (motion: PlayerMotion, facts: PlayerMotionFacts) =>
+        motion.advance(clock, facts, NO_MOVEMENT_BLOCK).visual.position;
 
-      const previousObservedTick = lastObservedTickRef.current;
-      const tickDelta = currentState.currentTick - previousObservedTick;
-      if (tickDelta < 0 || tickDelta > 1) {
-        // We can't reconstruct intermediate paths, so just reset.
-        tracker.reset(currentState.playerPosition[0], currentState.playerPosition[1]);
-        tracker.facingAngle = currentState.playerFacingAngle;
-        tracker.lastProcessedTick = currentState.currentTick;
-      }
-
-      if (currentState.currentTick !== previousObservedTick) {
-        lastObservedTickRef.current = currentState.currentTick;
-      }
-
-      if (currentState.currentTick !== tracker.lastProcessedTick) {
-        tracker.enqueueTickMovement(
-          currentState.currentTick,
-          currentState.playerMovementPath,
-          currentState.playerIsRunning,
-        );
-        if (currentState.playerForcedMove) tracker.startForcedMove(currentState.playerForcedMove.to, OSRS_TICK_MS);
-        tracker.snapToUnwalkedPlacement(currentState.playerPosition, currentState.playerFacingAngle);
-        if (currentState.playerMovementPath.length === 0) {
-          tracker.setTargetAngle(currentState.playerFacingAngle);
-        }
-        tracker.setInteracting(!!currentState.attackTarget);
-        tracker.setForcedFacingAngle(currentState.attackTarget ? currentState.playerFacingAngle : null);
-      } else {
-        // Placed without a tick (a restart from a run still on tick 0, a countdown step, a tick-zero
-        // setup edit): the dot follows the state, which is all the minimap reads.
-        tracker.snapToUnwalkedPlacement(currentState.playerPosition, currentState.playerFacingAngle);
-      }
-
-      const playerVisual = tracker.advance(deltaTime, speedMultiplierRef.current);
-      const [visualX, visualY] = clampPlayerToArena(playerVisual.position[0], playerVisual.position[1]);
+      drawnPlayerRef.current = move(playerMotionRef.current, userMotionFacts(state));
+      const [visualX, visualY] = clampPlayerToArena(...drawnPlayerRef.current);
       const clipSize = mapClipSizeRef.current;
       applyMinimapTransforms(visualX, visualY, cameraYawRef.current, minimapZoomRef.current, clipSize);
 
-      const state = simulationStateRef.current;
-      for (const npc of state.npcs) {
-        const npcDot = npcDotRefs.current.get(npc.id);
-        if (npcDot) {
-          if (!isNpcStandingAt(npc, state.currentTick * 30)) {
-            npcDot.style.display = 'none';
-            continue;
-          }
-          const dot = minimapNpcDotPosition(
-            npc,
-            visualX,
-            visualY,
-            cameraYawRef.current,
-            minimapZoomRef.current,
-            clipSize,
-          );
-          if (dot) {
-            npcDot.style.display = '';
-            npcDot.style.left = `${dot.x}px`;
-            npcDot.style.top = `${dot.y}px`;
-          } else {
-            npcDot.style.display = 'none';
-          }
-        }
+      // In a replay, the scene's own clock, so a dot goes with its body.
+      const cycle = replay ? replay.timeMs / CLIENT_TICK_MS : state.currentTick * CLIENT_CYCLES_PER_TICK;
+      const placeDot = (actorId: ActorId, actor: { position: readonly [number, number]; size: number } | null) => {
+        const element = dotRefs.current.get(actorId);
+        if (!element) return;
+        const dot =
+          actor && minimapDotPosition(actor, visualX, visualY, cameraYawRef.current, minimapZoomRef.current, clipSize);
+        element.style.display = dot ? '' : 'none';
+        if (!dot) return;
+        element.style.left = `${dot.x}px`;
+        element.style.top = `${dot.y}px`;
+      };
+      for (const npc of state.npcs) placeDot(npc.id, isNpcStandingAt(npc, cycle) ? npc : null);
+
+      const partners = state.partners ?? [];
+      const partnerMotions = partnerMotionsRef.current;
+      for (const id of partnerMotions.keys())
+        if (!partners.some((partner) => partner.id === id)) partnerMotions.delete(id);
+      for (const partner of partners) {
+        const facts = partnerMotionFacts(partner);
+        const motion = partnerMotions.get(partner.id) ?? new PlayerMotion(facts, state.currentTick);
+        partnerMotions.set(partner.id, motion);
+        const position = clampPlayerToArena(...move(motion, facts));
+        placeDot(partner.id, isPartnerPresentAt(partner, cycle, state.encounter) ? { position, size: 1 } : null);
       }
       animationFrameRef.current = animationFrames.request(render);
     };
 
     animationFrameRef.current = animationFrames.request(render);
     return () => animationFrames.cancel(animationFrameRef.current);
-  }, [applyMinimapTransforms, clampPlayerToArena]);
+  }, [applyMinimapTransforms, clampPlayerToArena, replayFrameStore]);
 
   const [initialPlayerX, initialPlayerY] = clampPlayerToArena(
     simulationState.playerPosition[0],
@@ -1125,55 +1208,12 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
               zIndex: 2,
             }}
           />
-          {minimapNpcDotUrl &&
-            minimapNpcs.map((npc) => (
-              <img
-                crossOrigin="anonymous"
-                key={npc.id}
-                ref={(element) => {
-                  if (element) {
-                    npcDotRefs.current.set(npc.id, element);
-                  } else {
-                    npcDotRefs.current.delete(npc.id);
-                  }
-                }}
-                src={minimapNpcDotUrl}
-                alt=""
-                style={{
-                  position: 'absolute',
-                  imageRendering: 'pixelated',
-                  transform: 'translate(-50%, -50%)',
-                  pointerEvents: 'none',
-                  zIndex: 2,
-                  display: 'none',
-                }}
-              />
-            ))}
-          {!minimapNpcDotUrl &&
-            minimapNpcs.map((npc) => (
-              <div
-                key={npc.id}
-                ref={(element) => {
-                  if (element) {
-                    npcDotRefs.current.set(npc.id, element);
-                  } else {
-                    npcDotRefs.current.delete(npc.id);
-                  }
-                }}
-                style={{
-                  position: 'absolute',
-                  width: 5,
-                  height: 5,
-                  marginLeft: -2.5,
-                  marginTop: -2.5,
-                  backgroundColor: '#ffff00',
-                  transform: 'rotate(45deg)',
-                  pointerEvents: 'none',
-                  zIndex: 2,
-                  display: 'none',
-                }}
-              />
-            ))}
+          <MinimapDots
+            simulationState={simulationState}
+            npcTypeLoader={npcTypeLoader}
+            spriteUrl={minimapNpcDotUrl}
+            elements={dotRefs.current}
+          />
         </div>
         <PixelSprite
           src={frameSrc}

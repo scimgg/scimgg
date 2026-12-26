@@ -405,8 +405,8 @@ it('has no rules or per-hit state when no simulated modifiers are selected', () 
 });
 
 it('counts combat and environment events alike without coupling rules to an encounter', () => {
-  const { lockPlayerActionsUntil, bindPlayerMovementUntil } = createUnusedPlayerControlOps();
-  const ctx = { ...setup().ctx, lockPlayerActionsUntil, bindPlayerMovementUntil };
+  const { lockPlayerActionsUntil, bindPlayerMovementUntil, party } = createUnusedPlayerControlOps();
+  const ctx = { ...setup().ctx, lockPlayerActionsUntil, bindPlayerMovementUntil, party };
   const modifiers = new ColosseumModifierState({ doom: 1, blasphemy: 3 });
   const hook = modifiers.getEngineRules().onPlayerDamageTaken!;
   expect(hook(damage(15), ctx)).toMatchObject({ prayerPointsDelta: -9, playerHitsplats: [{ amount: 1 }] });

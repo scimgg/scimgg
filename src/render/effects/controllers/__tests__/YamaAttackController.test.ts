@@ -4,6 +4,7 @@ import { YAMA_ATTACK_PRELOAD_IDS } from '../../../../encounters/yamaP3/spotAnims
 import { SpotAnimID } from '../../../../rs/config/spotanimtype/SpotAnimID';
 import type { RenderQueue } from '../../../core/commands';
 import { SpotAnimRenderer } from '../../SpotAnimRenderer';
+import type { SpotAnimTransform } from '../../spotAnimTypes';
 import { YamaAttackController } from '../YamaAttackController';
 
 function fixture() {
@@ -81,6 +82,53 @@ describe('YamaAttackController', () => {
     expect(impact?.matrix.slice(12, 14)).toEqual([42.5, 45.5]);
     expect(impact?.matrix[14]).toBeCloseTo(0);
     expect(impact?.matrix[0]).toBeCloseTo(-1 / 128);
+  });
+
+  it.each([
+    { targetId: 'player', alsoTargetIds: ['partner:1'] },
+    { targetId: 'partner:1', alsoTargetIds: ['player'] },
+  ])('lands one cast on everyone it is at, facing $targetId, and casts it once', (targets) => {
+    const { controller, renderer } = fixture();
+    controller.consumeEvents([{ ...castEvent(10), ...targets } as GameEvent]);
+    const draw = (tick: number, partner: SpotAnimTransform | null) => {
+      controller.update(renderer, tick, tick, [40, 44], [31.5, 30.5, -2], 512, 1024, () => partner);
+      renderer.tick(tick, tick);
+      const queue: RenderQueue = { replayPresentationReady: true, commands: [] };
+      renderer.render(queue);
+      return queue.commands
+        .filter((command) => command.kind === 'mesh3d')
+        .filter(({ zIndex }) => zIndex === 71)
+        .map(({ modelMatrix }) => [...modelMatrix].slice(12, 14));
+    };
+    draw(10, { position: [20.5, 21.5, 0], yaw2048: 0 });
+    const shown = draw(11, { position: [22.5, 21.5, 0], yaw2048: 0 });
+    expect(shown).toHaveLength(2);
+    expect(shown).toEqual(
+      expect.arrayContaining([
+        [40.5, 44.5],
+        [22.5, 21.5],
+      ]),
+    );
+    expect([...renderer['activeInstances'].keys()].sort()).toEqual([
+      'attack-npc-cast',
+      'attack-player-impact',
+      'attack-player-impact-partner:1',
+    ]);
+    // Once the partner is gone only the player's is left.
+    expect(draw(12, null)).toEqual([[40.5, 44.5]]);
+  });
+
+  it('leaves the user alone when only a partner is attacked, and takes down an impact already over', () => {
+    const { controller, renderer } = fixture();
+    const at = { position: [20.5, 21.5, 0], yaw2048: 0 } satisfies SpotAnimTransform;
+    const update = (tick: number) =>
+      controller.update(renderer, tick, tick, [40, 44], [31.5, 30.5, -2], 512, 1024, () => at);
+    controller.consumeEvents([{ ...castEvent(10), targetId: 'partner:1' } as GameEvent]);
+    update(10);
+    expect([...renderer['activeInstances'].keys()]).toEqual(['attack-player-impact-partner:1']);
+    controller.consumeDescriptor({ npcCast: null, playerImpact: null, targetIds: ['partner:1'] });
+    update(11);
+    expect(renderer['activeInstances'].size).toBe(0);
   });
 
   it('maps each attack kind to its own cast and impact spotanims, on Yama and on the player', () => {

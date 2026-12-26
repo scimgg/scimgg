@@ -65,8 +65,8 @@ export class PlayerAnimationController {
   private primaryAnimFrameTick = 0;
   private primaryAnimTickAccumulatorMs = 0;
   private primaryAnimCompleted = true;
-  private primaryIsConsume = false;
-  private primaryIsIntro = false;
+  /** What the playing primary is, or null while there is none. */
+  private primaryKind: PlayerPrimaryClip['kind'] | null = null;
   private primaryRestored = false;
   private introAnimStarted = false;
   private introAnimCompleted = false;
@@ -123,6 +123,14 @@ export class PlayerAnimationController {
       return this.animationSet.unarmed;
     }
     return this.animationSet;
+  }
+
+  private get primaryIsConsume(): boolean {
+    return this.primaryKind === 'consume';
+  }
+
+  private get primaryIsIntro(): boolean {
+    return this.primaryKind === 'intro';
   }
 
   private poseSeqFor(state: PlayerAnimState): AnimationSequence | null {
@@ -235,8 +243,7 @@ export class PlayerAnimationController {
     this.primaryAnimFrameTick = 0;
     this.primaryAnimTickAccumulatorMs = 0;
     this.primaryAnimCompleted = true;
-    this.primaryIsConsume = false;
-    this.primaryIsIntro = false;
+    this.primaryKind = null;
     this.introAnimStarted = false;
     this.introAnimCompleted = false;
     this.idleTurnCounter = 0;
@@ -271,8 +278,7 @@ export class PlayerAnimationController {
     this.primaryAnimFrameTick = primary?.elapsedTicks ?? 0;
     this.primaryAnimTickAccumulatorMs = primary?.remainderMs ?? 0;
     this.primaryAnimCompleted = primary === null;
-    this.primaryIsConsume = primary?.clip.kind === 'consume';
-    this.primaryIsIntro = primary?.clip.kind === 'intro';
+    this.primaryKind = primary?.clip.kind ?? null;
     if (this.primaryIsIntro) {
       this.introAnimStarted = true;
       this.introAnimCompleted = false;
@@ -297,6 +303,11 @@ export class PlayerAnimationController {
 
   triggerAttackWithSequence(sequence: AnimationSequence): void {
     this.enqueueSignal({ type: 'attack', overrideSequence: sequence });
+  }
+
+  /** A shove that is no stumble; it takes the slot as an attack does. */
+  triggerKnockback(sequence: AnimationSequence): void {
+    this.enqueueSignal({ type: 'attack', overrideSequence: sequence, knockback: true });
   }
 
   triggerConsume(): void {
@@ -417,6 +428,11 @@ export class PlayerAnimationController {
     return { seqId: seq.id, currentFrameIndex: this.playerAnimFrame };
   }
 
+  /** Whether an attack or cast clip is what {@link getFrameState} shows. */
+  isPlayingAttack(): boolean {
+    return !this.primaryAnimCompleted && this.primaryKind === 'attack';
+  }
+
   getAnimationHeightOffset(): number {
     const primary = !this.primaryAnimCompleted ? this.primarySequence : null;
     const movement = this.currentPlayerSequence ?? this.poseSeqFor('idle');
@@ -457,8 +473,7 @@ export class PlayerAnimationController {
     this.primaryAnimFrameTick = snapshot.primaryAnimFrameTick;
     this.primaryAnimTickAccumulatorMs = snapshot.primaryAnimTickAccumulatorMs;
     this.primaryAnimCompleted = false;
-    this.primaryIsConsume = true;
-    this.primaryIsIntro = false;
+    this.primaryKind = 'consume';
     this.refreshCurrentPoseSequence();
   }
 
@@ -501,8 +516,7 @@ export class PlayerAnimationController {
           this.primaryAnimFrameTick = 0;
           this.primaryAnimTickAccumulatorMs = 0;
           this.primaryAnimCompleted = false;
-          this.primaryIsConsume = true;
-          this.primaryIsIntro = false;
+          this.primaryKind = 'consume';
           this.refreshCurrentPoseSequence();
         }
       } else if (signal.type === 'attack') {
@@ -513,8 +527,7 @@ export class PlayerAnimationController {
           this.primaryAnimFrameTick = 0;
           this.primaryAnimTickAccumulatorMs = 0;
           this.primaryAnimCompleted = false;
-          this.primaryIsConsume = false;
-          this.primaryIsIntro = false;
+          this.primaryKind = signal.knockback ? 'forced_move' : 'attack';
           this.refreshCurrentPoseSequence();
         }
       } else if (signal.type === 'intro') {
@@ -523,8 +536,7 @@ export class PlayerAnimationController {
         this.primaryAnimFrameTick = 0;
         this.primaryAnimTickAccumulatorMs = 0;
         this.primaryAnimCompleted = false;
-        this.primaryIsConsume = false;
-        this.primaryIsIntro = true;
+        this.primaryKind = 'intro';
         this.introAnimStarted = true;
         this.introAnimCompleted = false;
         this.refreshCurrentPoseSequence();
@@ -536,8 +548,7 @@ export class PlayerAnimationController {
           this.primaryAnimFrameTick = 0;
           this.primaryAnimTickAccumulatorMs = 0;
           this.primaryAnimCompleted = false;
-          this.primaryIsConsume = false;
-          this.primaryIsIntro = false;
+          this.primaryKind = 'block';
           this.refreshCurrentPoseSequence();
         }
       }
@@ -601,8 +612,7 @@ export class PlayerAnimationController {
         this.primaryAnimFrameTick = 0;
         this.primaryAnimTickAccumulatorMs = 0;
         this.primaryAnimCompleted = true;
-        this.primaryIsConsume = false;
-        this.primaryIsIntro = false;
+        this.primaryKind = null;
         this.refreshCurrentPoseSequence();
       }
     }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Coordinate, NpcSnapshot } from '../../../types/simulation';
+import type { Coordinate, NpcSnapshot, PartnerState } from '../../../types/simulation';
+import { moved, partnerState } from '../../partner/__tests__/partnerFixtures';
 import { ReplayActorHistory } from '../replayActorHistory';
 import type { ReplayEffectSourceFrame } from '../replayEffectContext';
 
@@ -56,5 +57,34 @@ describe('ReplayActorHistory crawl sampling', () => {
     const sample = history.sampler({ cycle: 315, throughFrameIndex: 0 });
     expect(sample(300, 300)('orb')).toEqual([0, 1]);
     expect(sample(315, 300)('orb')).toEqual([0, 0.5]);
+  });
+});
+
+describe('ReplayActorHistory partner sampling', () => {
+  it('resolves a partner along its own path, and to nothing before it joined', () => {
+    const partner = partnerState();
+    const at = (tick: number, partners?: PartnerState[]): ReplayEffectSourceFrame => {
+      const base = frame(tick);
+      return { ...base, state: { ...base.state, ...(partners ? { partners } : {}) } };
+    };
+    const history = new ReplayActorHistory();
+    history.append(at(10), 0);
+    history.append(
+      at(11, [
+        moved(
+          partner,
+          [
+            [21, 20],
+            [22, 20],
+          ],
+          1536,
+        ),
+      ]),
+      1,
+    );
+    const sample = history.sampler({ cycle: 345, throughFrameIndex: 1 });
+    expect(sample(345, 300)('partner:1')).toEqual([21, 20]);
+    expect(sample(315, 300)('partner:1')).toBeNull();
+    expect(sample(345, 300)('player')).toEqual([5, 5]);
   });
 });

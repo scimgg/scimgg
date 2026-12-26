@@ -1,11 +1,11 @@
-import { CacheManager } from '../../../../cache/CacheManager';
-import { OpenRS2Client } from '../../../../cache/OpenRS2Client';
-import type { ArenaConfig } from '../../../../core/arena/ArenaConfig';
-import { setResolvedArenaConfig } from '../../../../core/constants';
-import { ENCOUNTER_CORE_MODULES } from '../../../../encounters/modules';
-import { ArchiveLocTypeLoader } from '../../../../rs/config/loctype/LocTypeLoader';
-import { MapLoader } from '../../../../rs/map/MapLoader';
-import { openRealCache, skipWithoutRealCache } from '../../../../test/helpers/real-cache';
+import { CacheManager } from '../../cache/CacheManager';
+import { OpenRS2Client } from '../../cache/OpenRS2Client';
+import type { ArenaConfig } from '../../core/arena/ArenaConfig';
+import { setResolvedArenaConfig } from '../../core/constants';
+import { ENCOUNTER_CORE_MODULES } from '../../encounters/modules';
+import { ArchiveLocTypeLoader } from '../../rs/config/loctype/LocTypeLoader';
+import { MapLoader } from '../../rs/map/MapLoader';
+import { openRealCache, skipWithoutRealCache } from './real-cache';
 
 const CONFIG_INDEX = 2;
 const LOC_ARCHIVE = 6;

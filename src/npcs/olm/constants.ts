@@ -188,6 +188,8 @@ export const OLM_SPOTANIMS = {
   fallingCrystal: 1357,
   fallingCrystalShatter: 1358,
   portalWhite: 1359,
+  /** On both players of a second pair, the first pair's being the white one (recordings: 43 of 43). */
+  portalSecondPair: 1360,
   lifeSiphonPool: 1363,
   crystalShadow: 1447,
   /** On a player struck by Life Siphon (recordings: height 124). */

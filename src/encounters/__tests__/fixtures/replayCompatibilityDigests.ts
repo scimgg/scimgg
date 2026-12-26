@@ -197,6 +197,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,yama_p3=3': '51f528fe',
     'engine=38,yama_p3=3': '51f528fe',
     'engine=39,yama_p3=3': '51f528fe',
+    'engine=39,yama_p3=4': '51f528fe',
   },
   'yama_p3/divine-severance': {
     'engine=17,yama_p3=1': '34ad0f2f',
@@ -226,6 +227,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,yama_p3=3': '34ad0f2f',
     'engine=38,yama_p3=3': '34ad0f2f',
     'engine=39,yama_p3=3': '34ad0f2f',
+    'engine=39,yama_p3=4': '34ad0f2f',
   },
   'yama_p3/forfeit-breath': {
     'engine=17,yama_p3=1': '704eb408',
@@ -255,6 +257,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,yama_p3=3': '704eb408',
     'engine=38,yama_p3=3': '704eb408',
     'engine=39,yama_p3=3': '704eb408',
+    'engine=39,yama_p3=4': '704eb408',
   },
   'yama_p3/sensory-clouding': {
     'engine=17,yama_p3=1': 'ab83b27c',
@@ -284,6 +287,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,yama_p3=3': 'ab83b27c',
     'engine=38,yama_p3=3': 'ab83b27c',
     'engine=39,yama_p3=3': 'ab83b27c',
+    'engine=39,yama_p3=4': 'ab83b27c',
   },
   'yama_p3/bloodied-blows': {
     'engine=17,yama_p3=1': 'd3aa8b58',
@@ -313,6 +317,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,yama_p3=3': 'd3aa8b58',
     'engine=38,yama_p3=3': 'd3aa8b58',
     'engine=39,yama_p3=3': 'd3aa8b58',
+    'engine=39,yama_p3=4': 'd3aa8b58',
   },
   'yama_p3/glyphic-attenuation': {
     'engine=17,yama_p3=1': '2072ed75',
@@ -342,6 +347,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,yama_p3=3': '2072ed75',
     'engine=38,yama_p3=3': '2072ed75',
     'engine=39,yama_p3=3': '2072ed75',
+    'engine=39,yama_p3=4': '2072ed75',
   },
   'sol_heredit/no-modifiers': {
     'engine=17,sol_heredit=1': 'b891d3f8',
@@ -581,6 +587,10 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,great_olm=9': '23e60738',
     'engine=38,great_olm=9': '23e60738',
     'engine=39,great_olm=9': '23e60738',
+    // Version 10 (listed under 'great_olm/opening-and-turn'): the head returns RIGHT to MIDDLE on 38, the
+    // player 5 rows out, instead of staying RIGHT. Three autos (landing 24, 36 and 44) roll 1 lower under the
+    // maximum of 26, so the player keeps 1 more hitpoint from 24. Only that and the head's facing and seqs differ.
+    'engine=39,great_olm=10': 'df0965f6',
   },
   'great_olm/opening-and-turn': {
     'engine=22,great_olm=1': '2018a653',
@@ -635,6 +645,11 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,great_olm=9': '4800299e',
     'engine=38,great_olm=9': '4800299e',
     'engine=39,great_olm=9': '4800299e',
+    // Version 10: the head returns to MIDDLE on a free step from up to 5 rows out, not 2, and a claw hit is
+    // forgotten only on a NULL or SPECIAL step, not on every turn. A swing on the Auto-Heal cast tick marks no hand,
+    // thrall hits heal by the tick the thrall attacks, and no Crystal Burst comes up on an acid pool. P1 and P2
+    // autos roll up to 26, and 27 only while the Melee Hand is clenched. None of it changes this opening: the same run.
+    'engine=39,great_olm=10': '4800299e',
   },
   'great_olm/crystal-phase': {
     // Crystal phase added: a Crystal Bomb and a Targeted Falling Crystals cast against the Left Claw.
@@ -655,6 +670,11 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,great_olm=9': '5ea60d5e',
     'engine=38,great_olm=9': '5ea60d5e',
     'engine=39,great_olm=9': '5ea60d5e',
+    // Version 10 (listed under 'great_olm/opening-and-turn'): the head returns RIGHT to MIDDLE on 68 and 84,
+    // the player 4 and 3 rows out, instead of staying RIGHT to 76 and 112. Seven autos (landing
+    // 34, 42, 57, 66, 74, 122 and 146) roll 1 lower under the maximum of 26. Only those hits and the head's facing
+    // and seqs differ.
+    'engine=39,great_olm=10': 'f6c99564',
   },
   'great_olm/acid-spray-and-drip': {
     // Acid Spray (31) and Acid Drip (55) with their pools, judged on the start-of-tick tile.
@@ -684,6 +704,11 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,great_olm=9': '38ab6be3',
     'engine=38,great_olm=9': '38ab6be3',
     'engine=39,great_olm=9': '38ab6be3',
+    // Version 10 (listed under 'great_olm/opening-and-turn'): the Crystal Burst cast on 68 picks the drip's pool
+    // under the player, so no crystal comes up: no hit of 36 and no shove on 72. The rest (the later pools'
+    // tiles, their rolls and the head staying MIDDLE on 76) follows from the player staying on [30, 49].
+    // One auto (landing 42) also rolls 1 lower, 11, under the maximum of 26.
+    'engine=39,great_olm=10': 'f1618338',
   },
   'great_olm/flame-wall-and-douse': {
     // A Flame Wall (cast 31) with a Fire doused (36) by a watering can to walk out through its tile, then a
@@ -708,6 +733,9 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,great_olm=9': 'f7742874',
     'engine=38,great_olm=9': 'f7742874',
     'engine=39,great_olm=9': 'f7742874',
+    // Version 10 (listed under 'great_olm/opening-and-turn'): two autos (landing 10 and 18) roll 1 lower, 9 and 17,
+    // under the maximum of 26: the whole change.
+    'engine=39,great_olm=10': 'aa8e1664',
   },
   'leviathan/volley-and-debris': {
     // Restarted at 1 for the encounter's first release on main, where no earlier pair was ever published:

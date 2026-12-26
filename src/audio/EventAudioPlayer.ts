@@ -1,5 +1,7 @@
+import type { ActorId } from '../core/actors/types';
 import type { GameEvent } from '../core/events/types';
-import { type Coordinate, OSRS_TICK_MS } from '../types/simulation';
+import { eventPlayerActorId, isPartnerActorId } from '../core/players/playerIds';
+import { type Coordinate, OSRS_TICK_MS, type PartnerState } from '../types/simulation';
 import type { AudioChannel, AudioEngine } from './AudioEngine';
 import { osrsSoundVolume } from './attenuation';
 import { MAX_ATTENUATION_RANGE } from './constants';
@@ -67,6 +69,13 @@ export function coordinateFrom(value: unknown): Coordinate | undefined {
 export interface SoundRule {
   resolve: SoundRuleValue | ((event: GameEvent) => SoundResolution);
   preloadIds?: number[];
+  /**
+   * Whether a simulated partner's event is heard too: from the partner's tile, unless the sound names a place
+   * of its own. Without it the rule is the user's alone, which keeps a partner's clicks and items silent.
+   * It also plays an arena sound once when each character gets an event for it (Yama's Shadow Crash):
+   * the user's own event sounds, and the partners' copies do not.
+   */
+  heardFromPartners?: true;
 }
 
 /** One source's sound rules (an encounter's, or the engine's own core rules), by event type. */
@@ -130,12 +139,20 @@ export class EventAudioPlayer {
     }
   }
 
-  onEvents(events: GameEvent[], playerPosition: Coordinate): void {
+  /** `partners` are the displayed tick's, for where their sounds come from. */
+  onEvents(
+    events: GameEvent[],
+    playerPosition: Coordinate,
+    partners?: readonly Pick<PartnerState, 'id' | 'position'>[],
+  ): void {
     for (const event of events) {
       const chain = this.ruleChains[event.type];
       if (!chain) continue;
+      const partnerId = eventPartnerId(event);
+      const partnerPosition = partners?.find(({ id }) => id === partnerId)?.position;
 
       for (const handler of chain) {
+        if (partnerId !== null && !handler.heardFromPartners) continue;
         const resolved = typeof handler.resolve === 'function' ? handler.resolve(event) : play(handler.resolve);
 
         if (resolved.kind === 'pass') continue;
@@ -147,7 +164,9 @@ export class EventAudioPlayer {
         const baseVolume = resolved.volume ?? 1;
 
         for (const sound of sounds) {
-          const soundPosition = sound.position === undefined ? resolved.position : sound.position;
+          const soundPosition = (sound.position === undefined ? resolved.position : sound.position) ?? partnerPosition;
+          // Without a place it would sound as the user's own.
+          if (partnerId !== null && !soundPosition) continue;
           const range = sound.range ?? resolved.range ?? MAX_ATTENUATION_RANGE;
           const soundVolume = soundPosition
             ? baseVolume * osrsSoundVolume(soundPosition, playerPosition, range)
@@ -201,6 +220,14 @@ export class EventAudioPlayer {
 }
 
 const CLIENT_CYCLE_MS = 20;
+
+/** The simulated partner whose own event, attack or hit `event` is, or null. */
+function eventPartnerId(event: GameEvent): ActorId | null {
+  const owner = eventPlayerActorId(event);
+  if (isPartnerActorId(owner)) return owner;
+  const { sourceId } = event as { readonly sourceId?: unknown };
+  return typeof sourceId === 'string' && isPartnerActorId(sourceId) ? sourceId : null;
+}
 
 /** Every sound `ruleSets` can play, in rule-set order: each rule's fixed sounds and its `preloadIds`. */
 export function ruleSoundIds(ruleSets: readonly SoundRules[]): number[] {

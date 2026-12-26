@@ -556,7 +556,7 @@ Use it **only** when collapsing genuinely improves scanability or reduces repeti
 
 ### Victory overlay
 
-`src/components/VictoryModal.tsx` is the one terminal screen shared by every boss. It is driven by encounter descriptor data, so new bosses supply metadata, not components. It shows a fixed five-row fight record. The accent tints only the heading and emblem, using the palette tokens. The overlay is not dismissible: it clears when the outcome changes.
+`src/components/VictoryModal.tsx` is the one terminal screen shared by every boss. It is driven by encounter descriptor data, so new bosses supply metadata, not components. Its fight record has five rows, and one more for each simulated partner. The accent tints only the heading and emblem, using the palette tokens. The overlay is not dismissible: it clears when the outcome changes.
 
 ### Status bars (client-faithful)
 

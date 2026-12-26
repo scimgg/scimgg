@@ -91,11 +91,12 @@ import { canonicalEncounterKind } from './encounters/catalog';
 import { INFERNO_KIND } from './encounters/inferno/constants';
 import { infernoSetupQuery } from './encounters/inferno/setupLink';
 import { leviathanMarkers } from './encounters/leviathan/markers';
-import { encounterControlsForKind } from './encounters/modules';
+import { encounterControlsForKind, partnersForKind } from './encounters/modules';
 import { EncounterRunPrompt, encounterModifierPresentation } from './encounters/practiceChrome';
 import { encounterRegistry } from './encounters/registry';
 import { composeRouteQuery, encounterRouteMechanics, hasEncounterRouteQuery } from './encounters/routeQuery';
 import type { DevHarnessBoot, DevHarnessSource } from './harness/devHarnessTypes';
+import { runsWithPartners } from './hooks/partnerChoices';
 import { GUIDED_PAUSE_SPEECH } from './hooks/trainingSpeech';
 import { useAntiDrag } from './hooks/useAntiDrag';
 import { useAudioManager, useEventAudioScope } from './hooks/useAudioManager';
@@ -119,6 +120,7 @@ import { useLiveSetting } from './hooks/useLiveSetting';
 import { useMobileEntry } from './hooks/useMobileEntry';
 import { useNpcHighlights } from './hooks/useNpcHighlights';
 import {
+  type PersistedSettings,
   resolveAntialias,
   resolveRequestedFrameSize,
   type UIPosition,
@@ -361,6 +363,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     mechanicsConfigPerEncounter,
     modifiersPerEncounter,
     startingHpPerEncounter,
+    partnersPerEncounter,
     logLevel,
     gamePanelPosition,
     minimapPosition,
@@ -556,6 +559,10 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     (next: Record<string, number>) => updateSetting('startingHpPerEncounter', next),
     [updateSetting],
   );
+  const updatePartnersPerEncounter = useCallback(
+    (next: PersistedSettings['partnersPerEncounter']) => updateSetting('partnersPerEncounter', next),
+    [updateSetting],
+  );
 
   const {
     activeEncounterKind,
@@ -578,6 +585,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     resetEncounterModifiers,
     createRestartEngine,
     saveEncounterStartingHp,
+    saveEncounterPartners,
     resetSavedSetup,
     persistEquipmentEncounterKind,
     getActiveSetupLoadout,
@@ -602,6 +610,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     mechanicsConfigPerEncounter,
     modifiersPerEncounter,
     startingHpPerEncounter,
+    partnersPerEncounter,
     objTypeLoader,
     playerStats,
     setEncounterEquipment,
@@ -610,6 +619,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     updateMechanicsConfigPerEncounter,
     updateModifiersPerEncounter,
     updateStartingHpPerEncounter,
+    updatePartnersPerEncounter,
     devHarness: harnessMode,
   });
   // Tutorial Mode (Train): a persistent training space for one encounter. While active the sim is
@@ -2725,6 +2735,14 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     );
   }, [runningEncounterKind, replay.replayMode, handleConfigureEncounter]);
   const configurerOpen = selectedLobbyEncounter !== null;
+  const restartsRunningFight = runningSetupIsPlayers && !replay.replayMode && runningEncounterKind === configuringKind;
+  // Resolving the roster constructs controllers. Only compare while editing this run, and not
+  // on each tick. Changing the roster replaces the engine on restart.
+  const runningEngine = engineRef.current;
+  const partnersChanged = useMemo(() => {
+    if (!restartsRunningFight || !configuringKind || !partnersForKind(configuringKind)) return false;
+    return !runsWithPartners(runningEngine.getRunConfig().bootstrap, configuringKind, activeSetup.partners);
+  }, [restartsRunningFight, configuringKind, runningEngine, activeSetup.partners]);
   const runningLoadout = useMemo(
     () =>
       runningEncounterKind && runningSetupIsPlayers ? { open: configurerOpen, onOpen: openRunningConfigurer } : null,
@@ -2955,11 +2973,12 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
             // Yama fight's set and stored one contract's overrides on every Yama kind. The card
             // always shows the saved setup, and every edit saves at once.
             const setupKind = selectedLobbyEncounter.encounterKind;
-            const saved = getSavedSetup(setupKind);
+            const saved = restartsRunningFight ? activeSetup : getSavedSetup(setupKind);
             return (
               <EncounterPanel
                 mobile={effectiveClientLayoutMode === 'mobile'}
                 npcModelLoader={loaders.npcModelLoader}
+                playerModelLoader={loaders.playerModelLoader}
                 locTypeLoader={cacheManagerRef.current.getLocTypeLoader()}
                 modelLoader={modelLoader}
                 animationSystem={animationSystem}
@@ -2986,6 +3005,11 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                 setupNotes={desc?.setupNotes}
                 startingHitpoints={saved.startingHp}
                 onStartingHitpointsChange={(hitpoints) => saveEncounterStartingHp(setupKind, hitpoints)}
+                partners={saved.partners}
+                replacedPartnerLabels={
+                  partnersChanged ? (simulationState.partners ?? []).map(({ label }) => label) : undefined
+                }
+                onPartnersChange={(partners) => saveEncounterPartners(setupKind, partners)}
                 setupContext={{
                   mode: saved.mode,
                   isDefault: saved.isDefault,
@@ -3002,7 +3026,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                 }}
                 // Opened over this very fight (the Loadout launcher, or the picker's Configure on it).
                 // Not in Tutorial Mode or a lesson: Start leaves it for the saved setup, a new fight.
-                restartsRunningFight={runningSetupIsPlayers && !replay.replayMode && runningEncounterKind === setupKind}
+                restartsRunningFight={restartsRunningFight}
                 onTutorialMode={(kind) => {
                   startTutorialMode(kind);
                   setSelectedLobbyEncounter(null);

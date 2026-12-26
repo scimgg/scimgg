@@ -58,6 +58,7 @@ import {
   PART_REMOVAL_AFTER_FALL,
   PART_REMOVAL_EXAMPLES,
   PORTAL_CAST_MESSAGE,
+  SOLO_BURSTS_ON_POOLS,
   SOLO_CRYSTAL_BURSTS,
   SOLO_HEAD_TRACE,
   SOLO_HEAD_TRACE_START,
@@ -718,6 +719,49 @@ describe('Great Olm specials against the recordings', () => {
       expect(shown.map((s, k) => (s ? k : -1)).filter((k) => k >= 0)).toEqual(
         Array.from({ length: burst.shatterOffset }, (_, k) => k),
       );
+    });
+  });
+
+  describe('Crystal Burst on an acid pool (solo)', () => {
+    // P1's first SPECIAL, a Crystal Burst, is on 19, before any elemental attack can pool a tile of its own.
+    const CAST_TICK = 19;
+
+    it.each(
+      SOLO_BURSTS_ON_POOLS,
+    )('shatters on cast + $shatterOffset with the pool added on cast + $poolOffset ($source)', (burst) => {
+      const { tile, pathFrom, path } = burst;
+      const engine = createOlmTestEngine(
+        path[0],
+        { olmAttacks: true, olmSpecials: true, olmElement: 'acid', olmMageHandDead: burst.mageHandDown },
+        3,
+      );
+      while (tick(engine) < CAST_TICK + pathFrom) engine.advanceTick([...path[0]]);
+      engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-acid-drip' });
+
+      let poolOffset: number | null = null;
+      const shatters: { offset: number; position: Coordinate }[] = [];
+      const bursts: number[] = [];
+      for (const end of path.slice(1)) {
+        const start = position(engine);
+        engine.advanceTick([...end]);
+        const offset = tick(engine) - CAST_TICK;
+        const events = engine.getLastTickEvents();
+        const { acidPools = [], crystalBursts, leftClaw } = olmState(engine);
+        expect(position(engine), `tile on cast + ${offset}`).toEqual(end);
+        if (poolOffset === null && acidPools.some((pool) => sameTile([pool.x, pool.y], tile))) poolOffset = offset;
+        if (offset === 0) {
+          expect(start).toEqual(tile);
+          expect(castsSpecial(events, OLM_CLAW_SPECIAL.CRYSTAL_BURST)).toBe(true);
+          expect(leftClaw).toMatchObject({ seqId: burst.clawSeq, seqStartTick: CAST_TICK });
+        }
+        if (crystalBursts.length > 0) bursts.push(offset);
+        for (const graphic of graphicsOf(events, CRYSTAL_BURST_SHATTER_GRAPHIC.spotAnimId)) {
+          shatters.push({ offset, position: tileOf(graphic.target) });
+        }
+      }
+      expect(poolOffset).toBe(burst.poolOffset);
+      expect(shatters).toEqual(burst.shatterOffset === null ? [] : [{ offset: burst.shatterOffset, position: tile }]);
+      expect(bursts).toEqual(burst.shatterOffset === null ? [] : [0, 1, 2, 3, 4]);
     });
   });
 

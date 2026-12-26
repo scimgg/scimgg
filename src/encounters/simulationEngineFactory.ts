@@ -5,6 +5,7 @@ import {
   type EngineRunConfig,
   resolveRunBootstrap,
 } from '../core/engineRunConfig';
+import type { PartnerSetup } from '../core/players/partnerSetup';
 import type { ReplayFrame } from '../core/ReplayRecorder';
 import { ReplaySafetyError } from '../core/replaySafety';
 import { ReplayTakeoverWork } from '../core/replayTakeover';
@@ -16,6 +17,7 @@ import type { Inventory } from '../types/inventory';
 import type { PlayerStats } from '../types/playerState';
 import type { MechanicsConfig } from '../types/simulation';
 import { log } from '../util/Logger';
+import { type PartnerRequest, recordedPartners, requestedPartners } from './partnerRoster';
 import { encounterRegistry } from './registry';
 
 export type EncounterSetupConfig<Options extends Record<string, unknown> = Record<string, unknown>> = {
@@ -35,7 +37,7 @@ export type EncounterSetupConfig<Options extends Record<string, unknown> = Recor
  * must not import the concrete encounters that populate it — the engine module is itself
  * imported by those encounters.
  */
-export interface SimulationEngineBuildInput {
+interface EngineBuild {
   readonly encounterConfig: EncounterSetupConfig;
   readonly objTypeLoader?: ObjTypeLoader | null;
   readonly enableIntro: boolean;
@@ -49,8 +51,17 @@ export interface SimulationEngineBuildInput {
   readonly combatSeed?: number;
 }
 
+export interface SimulationEngineBuildInput extends EngineBuild {
+  /**
+   * The simulated partners to fight beside. Throws for one the encounter does not offer (`partnersForKind`).
+   * They stay with the engine: every reset of it starts them over.
+   */
+  readonly partners?: readonly PartnerRequest[];
+}
+
 function instantiate(
-  input: SimulationEngineBuildInput,
+  input: EngineBuild,
+  partners: readonly PartnerSetup[],
   seeds?: Record<string, unknown>,
   replayTakeoverWork?: ReplayTakeoverWork,
 ): SimulationEngine {
@@ -69,6 +80,7 @@ function instantiate(
     ...(options === undefined ? {} : { encounterConfig: options }),
     ...(input.startPosition === undefined ? {} : { startPos: [...input.startPosition] as [number, number] }),
     ...(input.combatSeed === undefined ? {} : { combatSeed: input.combatSeed }),
+    ...(partners.length === 0 ? {} : { partners }),
   });
   // Before the loadout: `setEquipment` resolves the attack style for the weapon it installs,
   // and reads the per-category map to do it.
@@ -81,7 +93,7 @@ function instantiate(
 }
 
 export function createSimulationEngineForNewRun(input: SimulationEngineBuildInput): SimulationEngine {
-  return instantiate(input);
+  return instantiate(input, requestedPartners(input.encounterConfig.kind, input.partners ?? []));
 }
 
 /**
@@ -145,6 +157,7 @@ function rebuild(
       startPosition: bootstrap.startPosition,
       combatSeed: bootstrap.combatSeed,
     },
+    recordedPartners(runConfig.encounter.kind, bootstrap.partners ?? [], bootstrap.mechanicsConfig),
     runConfig.encounter.seeds,
     replayTakeoverWork,
   );
@@ -162,6 +175,8 @@ export function reconstructReplayPrefix(
 ): SimulationEngine | null {
   work.checkPrefix(frames, throughFrameIndex);
   assertReplayTakeoverBootstrap(runConfig.bootstrap);
+  // A recording that shows partners its bootstrap does not have was not a solo fight.
+  if ((frames[0]?.state?.partners?.length ?? 0) !== (runConfig.bootstrap?.partners?.length ?? 0)) return null;
   const arena = getArenaConfig();
   const allowUnbounded = getArenaAllowUnboundedFallback();
   try {

@@ -73,6 +73,7 @@ import {
   TICK_OFFSET_LIMIT,
   type TickColorOverrides,
 } from '../util/tickColor';
+import { type PartnerChoice, parsePartnersPerEncounter } from './partnerChoices';
 import { useIsMobileDevice } from './useIsMobileDevice';
 
 const STORAGE_KEY = 'osrs-yama-settings';
@@ -304,6 +305,11 @@ export interface PersistedSettings {
    * for the run's setup. Only a reset removes an entry.
    */
   modifiersPerEncounter: Record<string, EncounterModifierSelection>;
+  /**
+   * The simulated partners chosen per encounter kind, one entry per filled slot; a kind with none is played solo.
+   * Read through `offeredPartners`, which drops what the encounter no longer offers.
+   */
+  partnersPerEncounter: Record<string, readonly PartnerChoice[]>;
   /** The {@link MODIFIER_SETTINGS_VERSION} {@link modifiersPerEncounter} was last migrated to. */
   modifierSettingsVersion: number;
   logLevel: 'none' | 'error' | 'warn' | 'info' | 'debug' | 'trace';
@@ -771,6 +777,7 @@ export const PERSISTED_SETTINGS_DEFAULTS: PersistedSettings = {
   mechanicsConfigPerEncounter: {},
   startingHpPerEncounter: {},
   modifiersPerEncounter: {},
+  partnersPerEncounter: {},
   // Nothing saved yet has nothing to migrate.
   modifierSettingsVersion: MODIFIER_SETTINGS_VERSION,
   gamePanelPosition: DEFAULT_GAME_PANEL_POSITION,
@@ -1239,6 +1246,7 @@ const PersistedSettingsShape = {
   mechanicsConfigPerEncounter: z.unknown().transform(parseMechanicsConfigPerEncounter),
   startingHpPerEncounter: z.unknown().transform(normalizeStartingHpPerEncounter),
   modifiersPerEncounter: z.unknown().transform(parseModifiersPerEncounter),
+  partnersPerEncounter: z.unknown().transform(parsePartnersPerEncounter),
   modifierSettingsVersion: z.number().int().nonnegative().catch(0),
   logLevel: z.enum(['none', 'error', 'warn', 'info', 'debug', 'trace']).catch(PERSISTED_SETTINGS_DEFAULTS.logLevel),
   gamePanelPosition: z

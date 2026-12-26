@@ -48,14 +48,13 @@ export const MELEE_VOID_FLARE_CHARGE_TICKS = 17;
 export const DIVINE_CONTINUOUS_FLARE_INTERVAL = 20;
 
 /**
- * `'lethal'` is the instant kill Divine Severance and Sensory Clouding carry. A bare pair is a
- * flat roll. The object form rolls `atZeroHp` and adds `floor(perRemainingHp * hp)`, where `hp`
- * is the flare's hitpoints AT DETONATION: "the amount of damage dealt, along with health
- * restored to Yama, scales on their remaining health at the time of explosion"
- * (https://oldschool.runescape.wiki/w/Yama/Strategies, § Void Flares). Do not collapse a scaled
- * entry back to a flat pair — two flares detonating on the SAME tick in the bloodied blows
- * capture dealt 45 and 10, which no flat band produces. Derivation: `docs/encounters/yama-facts-spec.md`,
- * "Void flare explosions".
+ * `'lethal'` is the instant kill Divine Severance and Sensory Clouding carry. Every other explosion
+ * rolls `atZeroHp` and adds `floor(perRemainingHp * hp)`, where `hp` is the flare's hitpoints AT
+ * DETONATION: "the amount of damage dealt, along with health restored to Yama, scales on their
+ * remaining health at the time of explosion"
+ * (https://oldschool.runescape.wiki/w/Yama/Strategies, § Void Flares). The base fight and the
+ * contracts share the rule and differ only in its numbers, both fitted bands and not known
+ * formulas. Derivation: `docs/encounters/yama-facts-spec.md`, "Void flare explosions".
  *
  * Keep `perRemainingHp` dyadic. On a repeating binary fraction `Math.floor` lands a point low at
  * some hitpoint values, and the fitted band has no slack to absorb that.
@@ -300,13 +299,11 @@ export function resolveEncounterConfig(partial?: YamaEncounterConfig): ResolvedY
       spawnCount: partial?.voidFlares?.spawnCount ?? 2,
       maxActive: partial?.voidFlares?.maxActive ?? 4,
       chargeTicks: partial?.voidFlares?.chargeTicks ?? VOID_FLARE_CHARGE_TICKS,
-      // Span of the four phase-3 explosions the non-contract captures contain, not a measured
-      // support: both ends are open. Do NOT "correct" this back to the wiki's flat 23-25, which
-      // those four samples falsify. It stays FLAT rather than taking the sigil contracts' scaled
-      // form because four samples at two hitpoint values cannot fit a slope, not because the
-      // scaling is absent here — the wiki states it for every flare. Derivation:
-      // `docs/encounters/yama-facts-spec.md`, "Void flare explosions".
-      explosionDamage: partial?.voidFlares?.explosionDamage ?? [10, 27],
+      // The least width that holds all 62 recorded rolls: 23-27 untouched, 6-10 at the last hitpoint. Any
+      // slope from 17/71 to just under 1/4 fits them; 31/128 is the simplest dyadic one. Phase 3
+      // only: the flares of phases 1 and 2, which spawn on 140, hit harder than this gives. Do NOT
+      // "correct" it to the wiki's flat 23-25. `docs/encounters/yama-facts-spec.md`, "Void flare explosions".
+      explosionDamage: partial?.voidFlares?.explosionDamage ?? { atZeroHp: [6, 10], perRemainingHp: 31 / 128 },
       continuous: partial?.voidFlares?.continuous ?? false,
       // Clamped: a 0 would make `tick % interval` NaN and silently stop all spawning.
       continuousIntervalTicks: Math.max(

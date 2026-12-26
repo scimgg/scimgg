@@ -34,6 +34,7 @@ import {
   type YamaContractConfig,
 } from '../contractConfig';
 import { buildYamaControls } from '../controls';
+import type { YamaPlayer } from '../players';
 import type { VoidFlareEncounterState } from '../state';
 import { YamaVoidFlareCoordinator } from '../voidFlareCoordinator';
 import { YamaEncounter } from '../YamaEncounter';
@@ -464,7 +465,7 @@ describe('Forfeit Breath Contract', () => {
         voidFlares: {
           ...FORFEIT_BREATH_CONFIG.encounter.voidFlares,
           chargeTicks: 1,
-          explosionDamage: [10, 10],
+          explosionDamage: { atZeroHp: [10, 10], perRemainingHp: 0 },
         },
       },
     };
@@ -492,7 +493,11 @@ describe('Forfeit Breath Contract', () => {
       ...FORFEIT_BREATH_CONFIG,
       encounter: {
         ...FORFEIT_BREATH_CONFIG.encounter,
-        voidFlares: { ...FORFEIT_BREATH_CONFIG.encounter.voidFlares, chargeTicks: 1, explosionDamage: [10, 10] },
+        voidFlares: {
+          ...FORFEIT_BREATH_CONFIG.encounter.voidFlares,
+          chargeTicks: 1,
+          explosionDamage: { atZeroHp: [10, 10], perRemainingHp: 0 },
+        },
       },
     };
     const engine = createForfeitEngine(damageConfig, { voidFlares: true, infiniteHealth: true });
@@ -516,10 +521,12 @@ describe('Forfeit Breath Contract', () => {
       resolveEncounterConfig(FORFEIT_BREATH_CONFIG.encounter).voidFlares,
     );
     const emit = vi.fn();
-    const state = { pendingImpacts: [{ impactTick: 5, damage: 10 }] } as unknown as VoidFlareEncounterState;
-    const world = { getPlayer: () => ({ alive: false }) } as unknown as WorldState;
+    const state = {
+      pendingImpacts: [{ impactTick: 5, targetId: 'player', damage: 10 }],
+    } as unknown as VoidFlareEncounterState;
+    const dead = { id: 'player', actor: { alive: false }, position: [31, 37] } as unknown as YamaPlayer;
 
-    coordinator.drainPendingImpacts(state, { tick: 5, world, tickEvents: { emit } as never }, []);
+    coordinator.drainPendingImpacts(state, { tick: 5, tickEvents: { emit } as never }, [dead], []);
 
     expect(emit).not.toHaveBeenCalled();
   });
@@ -532,7 +539,7 @@ describe('Forfeit Breath Contract', () => {
         voidFlares: {
           ...FORFEIT_BREATH_CONFIG.encounter.voidFlares,
           chargeTicks: 3,
-          explosionDamage: [10, 10],
+          explosionDamage: { atZeroHp: [10, 10], perRemainingHp: 0 },
         },
       },
     };
@@ -564,7 +571,7 @@ describe('Forfeit Breath Contract', () => {
         voidFlares: {
           ...FORFEIT_BREATH_CONFIG.encounter.voidFlares,
           chargeTicks: 1,
-          explosionDamage: [10, 10],
+          explosionDamage: { atZeroHp: [10, 10], perRemainingHp: 0 },
         },
       },
     };

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getArenaConfig, setArenaConfig } from '../../../../core/constants';
 import type { FireballAngle } from '../../../../encounters/yamaP3/constants';
+import { bakeYamaArena, installYamaArena, yamaArenaAvailable } from '../../../../test/helpers/yamaArena';
 import { open } from '../../../__tests__/sessionFixtures';
 import { saveArena } from '../../../__tests__/testEngine';
 import { projectGroundClick, STILL } from '../../../groundClick';
@@ -8,7 +9,6 @@ import type { Tile } from '../../../model';
 import { walkTo } from '../../../tech';
 import { type CrashTell, crashAim, crashAnswer, lastRead } from '../crashAnswers';
 import perfectDodge from '../perfect-dodge.tech';
-import { bakeYamaArena, installYamaArena, yamaArenaAvailable } from './yamaArena';
 
 /**
  * On the arena the app bakes from the cache, walls and all, Guided never holds a crash step that no

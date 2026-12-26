@@ -20,6 +20,7 @@ import {
   promoteHitQueueDeath,
   recordNpcLethalTransition,
 } from '../npcDeath';
+import { isPartner, PLAYER_ACTOR_ID } from '../players/playerIds';
 import type { PendingHit, PendingHitDamageMultipliers, PendingHitDraft, WorldState } from '../WorldState';
 import type { AttackResourceSource } from './attackResources';
 import { advanceBurnStacks } from './burnStacks';
@@ -174,6 +175,8 @@ export interface AttackResolution {
   damageBonusPercent?: number;
   /** `impact-hp` samples at landing, before any self-damage stall that triggered Redemption that tick. */
   damageCap?: 'target-hp' | 'none' | 'impact-hp';
+  /** See {@link NpcAttackRequest.alsoTargetIds}. */
+  alsoTargetIds?: readonly ActorId[];
   /** Presentation only: the hops a ricocheting shot flies. Their hits are separate requests. */
   ricochets?: readonly RicochetFlight[];
   /** Presentation only: which of the weapon's swings this is (`WeaponMotion`). */
@@ -196,9 +199,9 @@ export interface AttackResolution {
   splashesOnMiss?: true;
 }
 
-export const PLAYER_ACTOR_ID: ActorId = 'player';
+export { PLAYER_ACTOR_ID };
 
-/** Whether a hit counts as the player's: their own, or one credited to them (/w/Thrall). */
+/** Whether a hit counts as the user's: their character's own, or one credited to it (/w/Thrall). Never a partner's. */
 export function isPlayerCredited(info: { readonly sourceId: ActorId; readonly creditedToId?: ActorId }): boolean {
   return info.sourceId === PLAYER_ACTOR_ID || info.creditedToId === PLAYER_ACTOR_ID;
 }
@@ -208,10 +211,12 @@ export function isPlayerCredited(info: { readonly sourceId: ActorId; readonly cr
  * the player did not deal and was not credited with. Outside Yama's Judge, which we do not simulate,
  * the solo captures show 17 and 13 only there: nibblers on the pillars (inferno-waves-1-68-packet-data.txt
  * P:592), a collapse on its nibblers (Q:52488), hits on Zuk's shield (inferno-waves-69-zuk-packet-data.txt);
- * and never on the player, nor from a thrall (Duke's thrall hits are all 16).
+ * and never on the player, nor from a thrall (Duke's thrall hits are all 16). A partner's splats, dealt
+ * or taken, are another player's.
  */
 function isOtherSourceSplat(source: ActorBase, target: ActorBase, attack: AttackResolution): boolean {
-  return target.kind !== 'player' && !isPlayerCredited({ sourceId: source.id, creditedToId: attack.creditedToId });
+  if (target.kind === 'player') return isPartner(target);
+  return !isPlayerCredited({ sourceId: source.id, creditedToId: attack.creditedToId });
 }
 
 export interface DamageAppliedInfo {
@@ -272,8 +277,24 @@ export type TargetHitResolution =
     }
   | { readonly kind: 'heal'; readonly amount: number };
 
+/** Who a hit is between: the actor it comes from, the one it lands on and, if another, the one credited with it. */
+export interface HitParties {
+  readonly source: ActorBase;
+  readonly target: ActorBase;
+  readonly creditedToId?: ActorId;
+}
+
+/** The bridge of a queue pass: one for every hit, or the one that answers for each hit's own characters. */
+export type HitBridges = CombatBridge | ((parties: HitParties) => CombatBridge);
+
+function bridgeOf(bridges: HitBridges, parties: HitParties): CombatBridge {
+  return typeof bridges === 'function' ? bridges(parties) : bridges;
+}
+
 export interface CombatBridge {
   events: TickEvents;
+  /** The stream this hit rolls on, when it is not the shared one: a partner's own. */
+  random?: () => number;
   infiniteHealth?: boolean;
   enablePendingHits?: boolean;
   incomingDamageMultiplier?: number;
@@ -380,6 +401,10 @@ export class CombatSystem {
     // Wrapped rather than aliased: capturing `Math.random` itself freezes the reference at
     // construction, so a later reassignment of it (a test spy) would never be seen.
     this.random = options.random ?? ((): number => Math.random());
+  }
+
+  private randomFor(bridge: CombatBridge): () => number {
+    return bridge.random ?? this.random;
   }
 
   reset(): void {
@@ -635,7 +660,7 @@ export class CombatSystem {
     const capAtImpact = npcPlayerHit && request.attack.damageCap === 'impact-hp';
     let attack = request.attack;
     if (npcPlayerHit) {
-      const roll = this.normalizeNonNegativeInt(resolveDamage(attack.rolledDamage, this.random));
+      const roll = this.normalizeNonNegativeInt(resolveDamage(attack.rolledDamage, this.randomFor(bridge)));
       const baseDamage = attack.accuracySucceeded ? roll : 0;
       const boostedDamage = baseDamage + Math.floor((baseDamage * (attack.damageBonusPercent ?? 0)) / 100);
       const scaledDamage = Math.max(0, Math.floor(boostedDamage * (bridge.incomingDamageMultiplier ?? 1)));
@@ -653,6 +678,7 @@ export class CombatSystem {
         type: 'attack_started',
         sourceId: attacker.id,
         targetId: target.id,
+        ...(attack.alsoTargetIds === undefined ? {} : { alsoTargetIds: attack.alsoTargetIds }),
         style: attack.style,
         attackKind: attack.attackKind,
         spellId: attack.spellId,
@@ -719,7 +745,7 @@ export class CombatSystem {
       // roll in the fight — the coupling `YamaSimulationState.run.accuracyRng` exists to
       // avoid, reintroduced one layer down. The undelayed path in `applyResolvedHit`
       // already draws unconditionally; these two must stay on the same sequence.
-      const damageRoll = resolveDamage(attack.rolledDamage, this.random);
+      const damageRoll = resolveDamage(attack.rolledDamage, this.randomFor(bridge));
       const sourceDeathPolicy =
         attack.sourceDeathPolicy ?? (attacker.kind === 'player' ? 'persist' : 'cancel-before-impact');
       // A `cancel-before-impact` hit from such a swing is dropped at impact instead, as it always was.
@@ -860,7 +886,7 @@ export class CombatSystem {
    * Ordering is only guaranteed within a victim. See {@link WorldState.pendingHits} for why there
    * are two bands.
    */
-  processPendingHits(world: WorldState, bridge: CombatBridge, targetKind?: ActorBase['kind']): void {
+  processPendingHits(world: WorldState, bridges: HitBridges, targetKind?: ActorBase['kind']): void {
     if (world.pendingHits.length === 0) {
       return;
     }
@@ -875,7 +901,7 @@ export class CombatSystem {
       const target = this.nextTargetToDrain(world, targetKind, drained);
       if (target === null) return;
       drained.add(target);
-      this.processPendingHitsForTarget(world, bridge, target);
+      this.processPendingHitsForTarget(world, bridges, target);
     }
   }
 
@@ -895,7 +921,7 @@ export class CombatSystem {
    * is serviced after the lethal one, or is still queued for it when the pass ends — work that
    * existed before or arose during this pass, never later (`promoteHitQueueDeath`).
    */
-  processPendingHitsForTarget(world: WorldState, bridge: CombatBridge, target: ActorBase): void {
+  processPendingHitsForTarget(world: WorldState, bridges: HitBridges, target: ActorBase): void {
     const npc = this.isNpcActor(target) ? target : null;
     const deathBeforePass = npc?.death;
     let killedThisPass = false;
@@ -914,6 +940,7 @@ export class CombatSystem {
         this.removeQueuedHit(world, pendingHit);
         continue;
       }
+      const bridge = bridgeOf(bridges, { source: runtime.source, target, creditedToId: pendingHit.creditedToId });
       // Sample the overhead on this hit's OWN check tick, wherever that falls. The engine
       // applied this tick's queued prayer switch before combat ran, so a swap the player
       // made on the previous tick is live here — the same relationship the reference gets
@@ -1129,12 +1156,13 @@ export class CombatSystem {
    * `ranged` here would instead reach `calculateDamage`'s prayer path, and "the Protect from
    * Missiles prayer will not reduce burn damage".
    */
-  processBurnStacks(world: WorldState, bridge: CombatBridge, target: NpcActor): void {
-    bridge.events.setTick(world.tick);
+  processBurnStacks(world: WorldState, bridges: HitBridges, target: NpcActor): void {
     const pulse = advanceBurnStacks(target, world.tick);
     if (pulse === null) return;
     const source = world.actors.get(pulse.sourceId);
     if (source === undefined) return;
+    const bridge = bridgeOf(bridges, { source, target });
+    bridge.events.setTick(world.tick);
     this.applyResolvedHit(
       world,
       source,
@@ -1162,12 +1190,13 @@ export class CombatSystem {
    * `typeless` and `'fixed'` for the same reasons burn is — the pulse is a flat, already-decided
    * number that must not be re-rolled, and must not reach `calculateDamage`'s prayer path.
    */
-  processNpcPoison(world: WorldState, bridge: CombatBridge, target: NpcActor): void {
-    bridge.events.setTick(world.tick);
+  processNpcPoison(world: WorldState, bridges: HitBridges, target: NpcActor): void {
     const pulse = advanceNpcPoison(target, world.tick);
     if (pulse === null) return;
     const source = world.actors.get(pulse.sourceId);
     if (source === undefined) return;
+    const bridge = bridgeOf(bridges, { source, target });
+    bridge.events.setTick(world.tick);
     this.applyResolvedHit(
       world,
       source,
@@ -1303,7 +1332,7 @@ export class CombatSystem {
     // block) can produce a true 0-damage (fully blocked) hit. Forcing NPC 0→1
     // made prayed-against attacks (e.g. Yama P3 range/mage) always deal ≥1, so
     // they could never land a 0 and would leave the player stuck at 1 HP.
-    const resolved = this.normalizeNonNegativeInt(resolveDamage(attack.rolledDamage, this.random));
+    const resolved = this.normalizeNonNegativeInt(resolveDamage(attack.rolledDamage, this.randomFor(bridge)));
     const minDamageOnHit = source.kind === 'player' && attack.accuracySucceeded ? 1 : 0;
     // The roll and the hit's maximum take the same steps, so a maximum roll stays the maximum.
     const scaleRoll = (roll: number): number => {
@@ -1388,6 +1417,7 @@ export class CombatSystem {
       type: 'hit_applied',
       targetId: target.id,
       targetPosition: [...target.position] as Coordinate,
+      ...(isPartner(source) ? { sourceId: source.id } : {}),
       damage: damageApplied.effectiveDamage,
       blocked: damageApplied.effectiveDamage === 0,
       attackKind: attack.attackKind,
@@ -1399,7 +1429,8 @@ export class CombatSystem {
     const hitsplatType = attack.hitsplatType ?? (damageApplied.effectiveDamage > 0 ? 'damage' : 'block');
     // A maximum roll that lands in full: one prayer, a cap or the target's remaining hitpoints lowered
     // is not shown as a maximum.
-    const maxHit = hitsplatType === 'damage' && rolledMax && damageApplied.effectiveDamage === rolledDamage;
+    const maxHit =
+      hitsplatType === 'damage' && rolledMax && !isPartner(source) && damageApplied.effectiveDamage === rolledDamage;
     const hitsplatEvent: TickEventPayload<'hitsplat_spawned'> = {
       type: 'hitsplat_spawned',
       targetId: target.id,
@@ -1411,6 +1442,8 @@ export class CombatSystem {
     const splashed = attack.splashesOnMiss === true && !attack.accuracySucceeded && target.kind === 'player';
     if (!splashed) bridge.events.emit(hitsplatEvent);
 
+    // Read before the report: an encounter rule can end a partner there, and the engine then announces it.
+    const announcesDeath = !target.alive || !isPartner(target);
     bridge.onDamageApplied?.(damageApplied);
 
     this.queueRecoil(world, source, target, damageApplied.effectiveDamage, sourceLife);
@@ -1428,7 +1461,7 @@ export class CombatSystem {
             : [];
       const eligible = blockStatDrains ? landed.filter((effect) => !isStatDrainEffect(effect)) : landed;
       // Only a reduction the hit would really have made: one that landed, not a blocked target's every special.
-      if (defenceDrainBlockedMessage !== undefined && landed.some(lowersDefence)) {
+      if (defenceDrainBlockedMessage !== undefined && !isPartner(source) && landed.some(lowersDefence)) {
         bridge.events.emit({ type: 'game_message', kind: 'game', segments: [{ text: defenceDrainBlockedMessage }] });
       }
       if (eligible.length > 0) {
@@ -1442,7 +1475,7 @@ export class CombatSystem {
         target,
         sourceId: source.id,
         impactTick: world.tick,
-        roll: this.random,
+        roll: this.randomFor(bridge),
       });
     }
 
@@ -1461,6 +1494,7 @@ export class CombatSystem {
           targetId: source.id,
           amount: selfDamage,
           hitsplatType: 'damage',
+          ...(isPartner(source) ? { otherSource: true } : {}),
         });
         // After the splat, so a Redemption heal splat renders second. The 1-HP floor above means
         // this can never kill, so there is no death check to run first.
@@ -1469,7 +1503,7 @@ export class CombatSystem {
     }
 
     // Only the hit that took the target to 0 reports its death; every later one is a zero impact.
-    if (!target.alive) {
+    if (!target.alive && announcesDeath) {
       const actorDiedEvent: TickEventPayload<'actor_died'> = {
         type: 'actor_died',
         actorId: target.id,
@@ -1498,6 +1532,7 @@ export class CombatSystem {
       type: 'hit_applied',
       targetId: target.id,
       targetPosition: [...target.position] as Coordinate,
+      ...(isPartner(source) ? { sourceId: source.id } : {}),
       damage: 0,
       blocked: true,
       attackKind: attack.attackKind,
@@ -1547,6 +1582,7 @@ export class CombatSystem {
       type: 'hit_applied',
       targetId: target.id,
       targetPosition: [...target.position] as Coordinate,
+      ...(isPartner(source) ? { sourceId: source.id } : {}),
       damage: 0,
       blocked: true,
       attackKind: attack.attackKind,
@@ -1559,6 +1595,7 @@ export class CombatSystem {
         targetId: target.id,
         amount: 0,
         hitsplatType: 'block',
+        ...(isPartner(source) ? { otherSource: true } : {}),
       } satisfies TickEventPayload<'hitsplat_spawned'>);
     }
     bridge.onDamageApplied?.({
@@ -1673,12 +1710,12 @@ export class CombatSystem {
       this.isNpcActor(source) &&
       this.isPlayerActor(target) &&
       target.equipment.shield === ELYSIAN_SPIRIT_SHIELD_ID
-        ? applyElysianDamageMitigation(cappedDamage, this.random())
+        ? applyElysianDamageMitigation(cappedDamage, this.randomFor(bridge)())
         : cappedDamage;
     const hitCap = this.isNpcActor(target) ? target.incomingHitCap : undefined;
     const capReplacedDamage =
       hitCap !== undefined && mitigatedDamage > hitCap.above
-        ? hitCap.min + Math.floor(this.random() * (hitCap.max - hitCap.min + 1))
+        ? hitCap.min + Math.floor(this.randomFor(bridge)() * (hitCap.max - hitCap.min + 1))
         : mitigatedDamage;
     // A hit on an NPC deals and shows at most its remaining HP: Colosseum captures, every player
     // hit on a 1-HP Bee swarm splats 1 (17/17), and no Fremennik warbander's splats exceed its HP (30/30).

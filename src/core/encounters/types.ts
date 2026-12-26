@@ -43,10 +43,13 @@ export interface EncounterEngineContext {
 /**
  * The context of the per-tick hooks that may lock the player's actions or bind their movement
  * ({@link EncounterEngineRules.onTickStart}, {@link EncounterEngineRules.onPlayerDamageTaken}).
- * Rule queries and damage calculations get the plain {@link EncounterEngineContext}.
+ * Rule queries and damage calculations get the plain {@link EncounterEngineContext}. Its `player`, and
+ * whoever these operations and a returned {@link HookResult} act on, is the character the hook is about:
+ * the one hit, or the user's for the tick start, which runs once whoever is in the fight and before
+ * anyone's clicks for the tick are taken, so every party member's `inputs` are empty there.
  */
 export type EncounterPlayerLockContext = EncounterEngineContext &
-  Pick<EncounterContext, 'lockPlayerActionsUntil' | 'bindPlayerMovementUntil'>;
+  Pick<EncounterContext, 'lockPlayerActionsUntil' | 'bindPlayerMovementUntil' | 'party'>;
 
 export interface EncounterPrayerDrainParams {
   totalDrainEffect: number;
@@ -521,6 +524,51 @@ export interface EncounterContext {
    * dose down, an emptied vial), as a consumable's `replace` policy does. An empty slot is left as it is.
    */
   replacePlayerInventoryItem: (slotIndex: number, withId: number) => void;
+  /**
+   * Every player character in the fight: the user's first, whatever its state, then each simulated partner alive
+   * when the context was made, in slot order. `playerPos`, `inputs` and the player operations above are
+   * the first one's. An encounter that declares {@link Encounter.maxPartners} reads this for anything
+   * that can happen to any of them.
+   */
+  party: readonly EncounterPartyMember[];
+}
+
+/** One player character as an encounter's hooks see and move it. Each operation is the {@link EncounterContext} one named beside it. */
+export interface EncounterPartyMember {
+  readonly id: ActorId;
+  /** What another player's chat calls it: the name over its head. */
+  readonly name: string;
+  /** Live, so a death or a hit earlier in the band already shows. */
+  readonly actor: Readonly<PlayerActor>;
+  /** Where the band's checks see it, as {@link EncounterContext.playerPos} is for the user. */
+  readonly position: Coordinate;
+  /** The clicks it made this tick (`inputs`). */
+  readonly inputs: EncounterInputState;
+  /**
+   * The stream for rolls about this character alone, such as whether an attack on it lands
+   * (`rollCombat`). A partner has its own, so nothing rolled for it moves the user's fight.
+   */
+  readonly rollCombat: () => number;
+  /** `setProtectionPrayer` */
+  readonly setProtectionPrayer: (prayer: PrayerType | null) => void;
+  /** `disableProtectionPrayersUntil` */
+  readonly disableProtectionPrayersUntil: (untilTick: number) => void;
+  /** `teleportPlayer` */
+  readonly teleport: EncounterContext['teleportPlayer'];
+  /** `forceMovePlayer` */
+  readonly forceMove: EncounterContext['forceMovePlayer'];
+  /** `walkPlayerTo` */
+  readonly walkTo: EncounterContext['walkPlayerTo'];
+  /** `drainPlayerPrayer` */
+  readonly drainPrayer: EncounterContext['drainPlayerPrayer'];
+  /** `lockPlayerActionsUntil` */
+  readonly lockActionsUntil: EncounterContext['lockPlayerActionsUntil'];
+  /** `bindPlayerMovementUntil` */
+  readonly bindMovementUntil: EncounterContext['bindPlayerMovementUntil'];
+  /** `releasePlayerMovementBind` */
+  readonly releaseMovementBind: EncounterContext['releasePlayerMovementBind'];
+  /** `replacePlayerInventoryItem` */
+  readonly replaceInventoryItem: EncounterContext['replacePlayerInventoryItem'];
 }
 
 /**
@@ -658,6 +706,8 @@ export interface EncounterPlayerAttackHitRoll {
 export interface NpcAttackRequest {
   readonly attackerId: ActorId;
   readonly targetId: ActorId;
+  /** Everyone else the attack is at, for its `attack_started`; their hits are requests of their own (`asOneNpcAttack`). */
+  readonly alsoTargetIds?: readonly ActorId[];
   readonly style: DamageType;
   readonly attackKind: AttackKind;
   readonly rolledDamage: DamageValue;
@@ -697,6 +747,11 @@ export interface EnvironmentalDamage {
   baseDamage: DamageValue;
   attackType: DamageType;
   source: FailCondition;
+  /**
+   * The player character it is for. Absent, the user's, which only a fight without simulated partners allows:
+   * with one in it the engine throws, so no hazard can fall on the wrong character unnoticed.
+   */
+  targetId?: ActorId;
   /** Chance for a hit on an eligible tile. Omit for damage that bypasses defence. */
   accuracy?: number;
   prayerReduction?: PrayerReduction;
@@ -956,6 +1011,13 @@ export interface EncounterIntroConfig {
 
 export interface Encounter {
   readonly kind: string;
+  /**
+   * The most simulated partners the fight can hold beside the user's character. Declaring it promises that its
+   * hooks and rules work for every member of {@link EncounterContext.party}: hazards name their target
+   * ({@link EnvironmentalDamage.targetId}), attacks choose one, and a rule reads `ctx.player` as the
+   * character it is asked about. Absent, the encounter is solo and the engine refuses a partner.
+   */
+  readonly maxPartners?: number;
 
   /** Where a fresh run opens, for the run setup in `mechanics` (an encounter may start stages apart). */
   getDefaultPlayerStart(mechanics: Readonly<Partial<MechanicsConfig>>): Coordinate;
@@ -1104,18 +1166,18 @@ export interface Encounter {
    * interaction is pending: the player stands still while in reach and otherwise walks toward the
    * NPC. Absent, or `undefined` for a target, is cardinal contact ({@link DEFAULT_NPC_INTERACTION_REACH}).
    * Whatever the reach, the player faces the NPC while the interaction is pending and on the tick it
-   * resolves, as while attacking it (`SimulationEngine`).
+   * resolves, as while attacking it (`SimulationEngine`). `ctx.player` is the character asking.
    */
   getNpcInteractionReach?(targetId: ActorId, ctx: EncounterEngineContext): NpcInteractionReach | undefined;
-  /** Resolve a claimed non-combat interaction once the player is in its reach ({@link getNpcInteractionReach}). */
-  onNpcInteraction?(input: EncounterNpcInteraction, ctx: EncounterContext): void;
+  /** Resolve a claimed non-combat interaction once `playerId` is in its reach ({@link getNpcInteractionReach}). */
+  onNpcInteraction?(input: EncounterNpcInteraction, ctx: EncounterContext, playerId: ActorId): void;
   /**
    * The scenery objects the player can use in this encounter. Static for the encounter's life: the
    * viewport reads it for click targets and menu entries, the engine for routing.
    */
   getLocInteractionTargets?(): readonly EncounterLocInteractionTarget[];
-  /** Resolve an object interaction on the tick the player stands on one of its approach tiles. */
-  onLocInteraction?(input: EncounterLocInteraction, ctx: EncounterContext): void;
+  /** Resolve an object interaction on the tick `playerId` stands on one of its approach tiles. */
+  onLocInteraction?(input: EncounterLocInteraction, ctx: EncounterContext, playerId: ActorId): void;
 
   getSnapshot(ctx: EncounterSnapshotContext): EncounterSnapshot;
   getOutcome(): EncounterOutcome;

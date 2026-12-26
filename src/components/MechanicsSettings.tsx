@@ -285,6 +285,46 @@ function ChoiceSlider({
   );
 }
 
+function MechanicsChoiceSegments({
+  label,
+  choices,
+  selected,
+  disabled,
+  onSelect,
+}: Pick<MechanicsChoiceRowProps, 'label' | 'choices' | 'onSelect'> &
+  Partial<Pick<MechanicsChoiceRowProps, 'selected' | 'disabled'>>) {
+  return (
+    <div
+      className={`mechanics-choice-segmented${choices.some((choice) => choice.icon) ? ' has-icons' : ''}`}
+      role="radiogroup"
+      aria-label={label}
+      aria-disabled={disabled || undefined}
+      style={{
+        // A long list (Inferno's 68 start waves) wraps into rows rather than shrinking past use.
+        gridTemplateColumns: `repeat(${Math.min(choices.length, MAX_CHOICE_COLUMNS)}, minmax(0, 1fr))`,
+      }}
+    >
+      {choices.map((choice) => (
+        /* biome-ignore lint/a11y/useSemanticElements: a native radio cannot carry the segmented styling. */
+        <button
+          key={choice.value}
+          type="button"
+          role="radio"
+          aria-checked={choice === selected}
+          disabled={disabled}
+          className={`mechanics-choice-segment${choice === selected ? ' is-active' : ''}`}
+          data-choice-icon={choice.icon}
+          onClick={() => onSelect(choice.value)}
+          aria-label={choice.icon ? choice.label : undefined}
+        >
+          {choice.icon && <MechanicsChoiceGlyph icon={choice.icon} />}
+          <span>{choice.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const MechanicsChoiceRow: React.FC<MechanicsChoiceRowProps> = ({
   label,
   info,
@@ -318,34 +358,13 @@ const MechanicsChoiceRow: React.FC<MechanicsChoiceRowProps> = ({
         {slider ? (
           <ChoiceSlider label={label} choices={choices} selected={selected} disabled={disabled} onSelect={onSelect} />
         ) : (
-          <div
-            className={`mechanics-choice-segmented${choices.some((choice) => choice.icon) ? ' has-icons' : ''}`}
-            role="radiogroup"
-            aria-label={label}
-            aria-disabled={disabled || undefined}
-            style={{
-              // A long list (Inferno's 68 start waves) wraps into rows rather than shrinking past use.
-              gridTemplateColumns: `repeat(${Math.min(choices.length, MAX_CHOICE_COLUMNS)}, minmax(0, 1fr))`,
-            }}
-          >
-            {choices.map((choice) => (
-              /* biome-ignore lint/a11y/useSemanticElements: matches the Compact Orbs / UI-scale pickers; a native radio cannot carry the segmented styling. */
-              <button
-                key={choice.value}
-                type="button"
-                role="radio"
-                aria-checked={choice === selected}
-                disabled={disabled}
-                className={`mechanics-choice-segment${choice === selected ? ' is-active' : ''}`}
-                data-choice-icon={choice.icon}
-                onClick={() => onSelect(choice.value)}
-                aria-label={choice.icon ? choice.label : undefined}
-              >
-                {choice.icon && <MechanicsChoiceGlyph icon={choice.icon} />}
-                <span>{choice.label}</span>
-              </button>
-            ))}
-          </div>
+          <MechanicsChoiceSegments
+            label={label}
+            choices={choices}
+            selected={selected}
+            disabled={disabled}
+            onSelect={onSelect}
+          />
         )}
       </div>
     </SettingRow>

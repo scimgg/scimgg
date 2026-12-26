@@ -1,8 +1,10 @@
+import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import type { Coordinate, NpcSnapshot } from '../../types/simulation';
 import type { ActorVisualPositionResolver } from '../effects/projectileAim';
 import { interpolateNpcPosition, npcCrawlProgress } from '../npc/npcRenderPosition';
 import { isNpcStandingAt } from '../npc/npcStanding';
 import { calculateVisualPlayerPosition } from './interpolation';
+import { partnerIn } from './partnerTimeline';
 import type { ReplayEffectSourceFrame } from './replayEffectContext';
 import type { ReplayEffectDestination } from './replayEffectIndex';
 
@@ -51,8 +53,18 @@ export class ReplayActorHistory {
         frameIndex <= destination.throughFrameIndex && tick * 30 <= cycle;
       const stateEntry = this.latest(this.states, (entry) => eligible(entry.frameIndex, entry.state.currentTick));
       return (actorId): Coordinate | null => {
-        if (actorId === 'player') {
-          const state = stateEntry?.state;
+        const state = stateEntry?.state;
+        const partner = partnerIn(state?.partners, actorId);
+        if (state && partner)
+          return calculateVisualPlayerPosition(
+            partner.previousPosition,
+            partner.movementPath,
+            partner.position,
+            Math.max(0, Math.min(1, cycle / 30 - state.currentTick)),
+            undefined,
+            partner.forcedMove,
+          ).position;
+        if (actorId === PLAYER_ACTOR_ID) {
           if (!state) return null;
           return calculateVisualPlayerPosition(
             state.playerPreviousPosition,

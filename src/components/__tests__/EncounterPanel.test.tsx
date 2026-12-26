@@ -5,20 +5,24 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EncounterModifierSelection } from '../../core/encounters/encounterFactory';
 import type { EncounterSetupNoteRule } from '../../core/encounters/setupNotes';
+import type { PartnerRole } from '../../core/partners/partner';
 import { exportInventorySetup } from '../../data/inventorySetupIO';
 import { EQUIPMENT_PRESETS } from '../../data/playerPresets';
 import { buildInfernoControls } from '../../encounters/inferno/controls';
+import { partnersForKind } from '../../encounters/modules';
 import { COLOSSEUM_START_WAVE_KEY } from '../../encounters/solHeredit/controls';
 import { SOL_HEREDIT_MODIFIERS } from '../../encounters/solHeredit/modifiers';
 import { VERZIK_CONTROLS, VERZIK_START_KEY } from '../../encounters/verzik/VerzikEncounter';
 import { YAMA_CONTRACTS } from '../../encounters/yamaP3/contracts';
 import { buildYamaControls } from '../../encounters/yamaP3/controls';
 import { loadUnifiedKeybindStore } from '../../hooks/keybindStore';
+import type { PartnerChoice } from '../../hooks/partnerChoices';
 import { createEmptyCombatSupplies, type EncounterLoadout } from '../../types/encounterLoadout';
 import { DEFAULT_PLAYER_CONFIG } from '../../types/player';
 import { createStatsFromBaseLevels, type PlayerStats } from '../../types/playerState';
 import { deleteSetting } from '../../util/storage';
 import { EncounterPanel } from '../EncounterPanel';
+import { EncounterPartnerSetup } from '../EncounterPartnerSetup';
 
 function statsAt(level: number): PlayerStats {
   return createStatsFromBaseLevels({
@@ -893,6 +897,272 @@ describe('EncounterPanel', () => {
     expect(screen.getAllByLabelText('Start wave')).toHaveLength(1);
     expect(screen.queryByRole('radiogroup', { name: 'Start Wave' })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: 'West Pillar Destroyed' })).toBeNull();
+  });
+
+  describe('the simulated partner group', () => {
+    /** The panel over a saved setup, as App holds one: every edit is what it shows next. */
+    function renderPartner(overrides: Partial<PanelProps> = {}, initial: readonly PartnerChoice[] = []) {
+      const saved = { partners: initial };
+      function Host(props: Partial<PanelProps>) {
+        const [partners, setPartners] = useState(saved.partners);
+        saved.partners = partners;
+        return (
+          <EncounterPanel
+            {...panelProps({
+              partners,
+              onPartnersChange: setPartners,
+              ...props,
+            })}
+          />
+        );
+      }
+      const view = render(<Host {...overrides} />);
+      return { saved, show: (props: Partial<PanelProps>) => view.rerender(<Host {...props} />) };
+    }
+    const group = () => screen.getByRole('region', { name: 'Simulated partner' });
+    const choose = (name: string) => fireEvent.click(within(group()).getByRole('button', { name }));
+
+    it('stays solo until a role is chosen, then shows only that role and its own options', () => {
+      const { saved } = renderPartner({
+        mechanicsToggles: [{ key: 'infiniteHealth', label: 'Infinite Health', group: 'aid' }],
+      });
+      const { roles } = partnersForKind('yama_p3')!.support;
+      const [first, second] = roles;
+      expect(group()).toHaveTextContent('Solo');
+      expect(within(group()).getAllByRole('button')).toHaveLength(1);
+      expect(within(group()).queryByRole('checkbox')).toBeNull();
+      expect(screen.queryByText('Only apply to you')).toBeNull();
+
+      choose('Add simulated partner');
+      for (const role of roles) {
+        const row = within(group()).getByRole('button', { name: role.label, pressed: false });
+        expect(row).toHaveTextContent(role.about!);
+        expect(row.querySelector('canvas')).toHaveAttribute(
+          'data-src',
+          `/assets/items/${role.loadout.equipment.weapon}.png`,
+        );
+      }
+      expect(saved.partners).toEqual([]);
+      choose(first.label);
+      expect(saved.partners).toEqual([{ slot: 1, roleId: first.id }]);
+      expect(group()).toHaveTextContent(first.about!);
+      expect(group()).not.toHaveTextContent(second.about!);
+      expect(
+        within(group())
+          .getAllByRole('checkbox')
+          .map((box) => box.textContent),
+      ).toEqual(['Clears Void Flares']);
+      expect(screen.getByText('Only apply to you')).toBeVisible();
+      choose('Change');
+      expect(within(group()).getByRole('button', { name: first.label, pressed: true })).toBeVisible();
+      choose('Cancel');
+      expect(saved.partners).toEqual([{ slot: 1, roleId: first.id }]);
+      choose('Change');
+      choose(second.label);
+      expect(group()).toHaveTextContent(second.about!);
+      expect(group()).not.toHaveTextContent(first.about!);
+      expect(saved.partners).toEqual([{ slot: 1, roleId: second.id }]);
+      expect(group().compareDocumentPosition(screen.getByRole('heading', { name: 'Preparation' }))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      choose('Remove');
+      expect(saved.partners).toEqual([]);
+      expect(within(group()).queryByRole('checkbox')).toBeNull();
+    });
+
+    it('lists up to two options at once and folds a longer list, keeping what two roles share', () => {
+      const [base] = partnersForKind('yama_p3')!.support.roles;
+      const shared = { label: 'Clears the Adds', default: true, about: 'Turn this off to handle them yourself.' };
+      const more = (label: string) => ({ label, default: true });
+      const roles: PartnerRole[] = [
+        { ...base, id: 'short', label: 'Short', options: { shared, second: more('Second') } },
+        { ...base, id: 'long', label: 'Long', options: { shared, third: more('Third'), fourth: more('Fourth') } },
+      ];
+      const saved: PartnerChoice[][] = [];
+      function Host() {
+        const [partners, setPartners] = useState<readonly PartnerChoice[]>([]);
+        const support = { kind: 'fixture', maxPartners: 1, roles };
+        const save = (next: readonly PartnerChoice[]) => {
+          saved.push([...next]);
+          setPartners(next);
+        };
+        return <EncounterPartnerSetup support={support} partners={partners} onPartnersChange={save} />;
+      }
+      render(<Host />);
+      choose('Add simulated partner');
+      choose('Short');
+      const behavior = () => within(group());
+      expect(behavior().getAllByRole('checkbox')).toHaveLength(2);
+      expect(behavior().queryByRole('button', { name: /Duties/ })).toBeNull();
+      expect(behavior().getByText('Turn this off to handle them yourself.')).toBeVisible();
+      fireEvent.click(behavior().getByRole('checkbox', { name: 'Clears the Adds' }));
+      expect(behavior().getByRole('checkbox', { name: 'Clears the Adds' })).not.toBeChecked();
+
+      choose('Change');
+      choose('Long');
+      expect(saved.at(-1)).toEqual([{ slot: 1, roleId: 'long', options: { shared: false } }]);
+      expect(behavior().queryByRole('checkbox')).toBeNull();
+      fireEvent.click(behavior().getByRole('button', { name: /Duties 2 of 3 on/ }));
+      expect(behavior().getAllByRole('checkbox')).toHaveLength(3);
+      expect(behavior().getByRole('checkbox', { name: 'Clears the Adds' })).not.toBeChecked();
+    });
+
+    it('closes the picker for good once what it was opened for is gone', () => {
+      const { roles } = partnersForKind('yama_p3')!.support;
+      const mage: PartnerChoice = { slot: 1, roleId: roles[0].id };
+      const second: PartnerChoice = { slot: 2, roleId: roles[1].id };
+      const save = vi.fn();
+      const setup = (partners: readonly PartnerChoice[], maxPartners = 1) => (
+        <EncounterPartnerSetup
+          support={{ kind: 'fixture', maxPartners, roles }}
+          partners={partners}
+          onPartnersChange={save}
+        />
+      );
+      const picker = () => screen.queryByRole('group', { name: 'Choose a role' });
+      const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+      // Reset to defaults, Add, then Undo.
+      const { rerender, unmount } = render(setup([mage]));
+      rerender(setup([]));
+      click('Add simulated partner');
+      expect(picker()).toBeVisible();
+      rerender(setup([mage]));
+      expect(picker()).toBeNull();
+      expect(screen.getByRole('button', { name: 'Change' })).toBeVisible();
+      rerender(setup([]));
+      expect(picker()).toBeNull();
+
+      // Change, then the partner goes and comes back.
+      rerender(setup([mage]));
+      click('Change');
+      expect(picker()).toBeVisible();
+      rerender(setup([]));
+      expect(picker()).toBeNull();
+      rerender(setup([mage]));
+      expect(picker()).toBeNull();
+      unmount();
+
+      // With room for more, adding and changing outlive another slot's change, but not their own.
+      const several = render(setup([mage], 2));
+      click('Add partner');
+      several.rerender(setup([], 2));
+      expect(picker()).toBeVisible();
+      several.rerender(setup([mage, second], 2));
+      expect(picker()).toBeNull();
+      fireEvent.click(
+        within(screen.getByRole('group', { name: /^Partner 2:/ })).getByRole('button', { name: 'Change' }),
+      );
+      several.rerender(setup([second], 2));
+      expect(picker()).toBeVisible();
+      several.rerender(setup([mage], 2));
+      expect(picker()).toBeNull();
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('starts without a picker after the encounter changes and back', () => {
+      const { show } = renderPartner();
+      choose('Add simulated partner');
+      show({ encounterKind: 'fixture-without-partners' });
+      show({});
+      expect(within(group()).getByRole('button', { name: 'Add simulated partner' })).toBeVisible();
+    });
+
+    it('is absent for a contract and for an encounter without partners', () => {
+      const { show } = renderPartner({}, [{ slot: 1, roleId: 'yama-mage' }]);
+      for (const encounterKind of ['yama_p3_bloodied', 'fixture-without-partners']) {
+        show({ encounterKind });
+        expect(screen.queryByRole('region', { name: 'Simulated partner' })).toBeNull();
+      }
+      show({});
+      expect(within(group()).getByText('Mage')).toBeVisible();
+    });
+
+    it('says a change waits for the restart only over a running fight', () => {
+      const { show } = renderPartner();
+      expect(group()).not.toHaveTextContent('On restart');
+      show({ restartsRunningFight: true });
+      expect(group()).not.toHaveTextContent('On restart');
+      show({ restartsRunningFight: true, replacedPartnerLabels: ['Mage'] });
+      expect(group()).toHaveTextContent('Now: Mage On restart: Solo');
+      choose('Add simulated partner');
+      choose('Melee');
+      expect(group()).toHaveTextContent('Now: Mage On restart: Melee');
+      show({ restartsRunningFight: true, replacedPartnerLabels: [] });
+      expect(group()).toHaveTextContent('Now: Solo On restart: Melee');
+      show({ restartsRunningFight: false, replacedPartnerLabels: ['Mage'] });
+      expect(group()).not.toHaveTextContent(/on restart/i);
+    });
+
+    it('uses roster labels in the restart notice even with a gap between duplicate roles', () => {
+      const roles = partnersForKind('yama_p3')!.support.roles;
+      render(
+        <EncounterPartnerSetup
+          support={{ kind: 'fixture', maxPartners: 3, roles }}
+          partners={[
+            { slot: 1, roleId: roles[0].id },
+            { slot: 3, roleId: roles[0].id },
+          ]}
+          replacedLabels={['Mage']}
+          onPartnersChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByText('On restart: Mage 1, Mage 3')).toBeVisible();
+    });
+
+    it('edits duplicate roles independently, reusing an empty slot without renumbering the others', () => {
+      const { roles } = partnersForKind('yama_p3')!.support;
+      const runner = {
+        ...roles[0],
+        id: 'runner',
+        label: 'Head runner',
+        about: 'Keeps the head turning.',
+        options: {
+          left: { label: 'Starts on the Left', default: false },
+          attack: { label: 'Attacks Between Turns', default: true, about: 'Attacks before moving again.' },
+          side: { label: 'Switches Sides', default: false },
+          heal: { label: 'Heals Early', default: false },
+          pray: { label: 'Uses Protection Prayers', default: true },
+          dodge: { label: 'Dodges Falling Rocks', default: true },
+        },
+      };
+      const support = { kind: 'fixture', maxPartners: 3, roles: [...roles, runner] };
+      function Host() {
+        const [partners, setPartners] = useState<readonly PartnerChoice[]>([]);
+        return <EncounterPartnerSetup support={support} partners={partners} onPartnersChange={setPartners} />;
+      }
+      render(<Host />);
+      const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+      const slot = (n: number) => within(screen.getByRole('group', { name: new RegExp(`^Partner ${n}:`) }));
+      const left = (n: number) => slot(n).getByRole('checkbox', { name: 'Starts on the Left' });
+      expect(screen.getByRole('region', { name: 'Simulated partners' })).toHaveTextContent('Solo');
+      click('Add simulated partner');
+      click('Cancel');
+      expect(screen.queryByRole('group', { name: 'Choose a role' })).toBeNull();
+      click('Add simulated partner');
+      click('Head runner');
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      click(/Duties 3 of 6 on/);
+      expect(screen.getAllByRole('checkbox')).toHaveLength(6);
+      expect(screen.getByText('Attacks before moving again.')).toBeVisible();
+      fireEvent.click(left(1));
+      expect(screen.getByRole('button', { name: /Duties 4 of 6 on/ })).toBeVisible();
+      click('Add partner');
+      click('Head runner');
+      click(/Duties 3 of 6 on/);
+      expect(left(2)).not.toBeChecked();
+      expect(slot(2).getByRole('checkbox', { name: 'Attacks Between Turns' })).toBeChecked();
+      click('Add partner');
+      click('Mage');
+      expect(screen.queryByRole('button', { name: 'Add partner' })).toBeNull();
+      expect(left(1)).toBeChecked();
+      fireEvent.click(slot(1).getByRole('button', { name: 'Remove' }));
+      expect(left(2)).not.toBeChecked();
+      click('Add partner');
+      click('Melee');
+      expect(slot(1).getByText(/Melee/)).toBeVisible();
+      expect(slot(3).getByText(/Mage/)).toBeVisible();
+    });
   });
 
   it('keeps immediate copy and gear (on by default) in the footer without an import or share surface', () => {

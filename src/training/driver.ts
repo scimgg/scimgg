@@ -1,10 +1,10 @@
 import { isNpcTargetable } from '../core/actors/NpcActor';
 import type { EncounterCompletionOwnership } from '../core/encounters/types';
 import { type EngineRunConfig, resolveRunBootstrap } from '../core/engineRunConfig';
+import { NPC_CLICK_ACTION_TYPES, PlayerInputDriver } from '../core/playerInput';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import { cloneCombatSupplies } from '../types/encounterLoadout';
 import type { Inventory } from '../types/inventory';
-import type { Coordinate } from '../types/simulation';
 import { canonicalJson } from './canonicalJson';
 import {
   type CyclePosition,
@@ -14,19 +14,17 @@ import {
   practicesOpenEnded,
   TechJudge,
 } from './judge';
-import {
-  type AuthoredInput,
-  type Sample,
-  type SpawnedInput,
-  type SpawnedTarget,
-  TAKE_ACTION_TYPES,
-  type Take,
-  type TakeAction,
-  type TakeInput,
-  type Tech,
-  type Tile,
-  type Tip,
-  WORLD_CLICK_ACTION_TYPES,
+import type {
+  AuthoredInput,
+  Sample,
+  SpawnedInput,
+  SpawnedTarget,
+  Take,
+  TakeAction,
+  TakeInput,
+  Tech,
+  Tile,
+  Tip,
 } from './model';
 import { attemptTickBound, TrainingError } from './tech';
 
@@ -47,6 +45,7 @@ export type TrainingEngine = Pick<
   | 'didLastTickDiscardWalkTarget'
   | 'isWalkHeldNextTick'
   | 'getState'
+  | 'getGroundItem'
   | 'getLastTickEvents'
   | 'currentTick'
   | 'getPendingLocInteraction'
@@ -61,6 +60,7 @@ export type TrainingEngine = Pick<
 export type SampledEngine = Pick<
   TrainingEngine,
   | 'getState'
+  | 'getGroundItem'
   | 'isWalkHeldNextTick'
   | 'getPendingLocInteraction'
   | 'getPendingItemPickup'
@@ -96,8 +96,7 @@ function usableLocInteractions(engine: Pick<SampledEngine, 'getLocInteractionTar
     .map(({ key }) => key);
 }
 
-const TAKE_ACTIONS: ReadonlySet<string> = new Set(TAKE_ACTION_TYPES);
-const WORLD_CLICKS: ReadonlySet<string> = new Set(WORLD_CLICK_ACTION_TYPES);
+const WORLD_CLICKS: ReadonlySet<string> = new Set(NPC_CLICK_ACTION_TYPES);
 
 /**
  * Training owns completion, as the tutorials do: a defeat does not start the encounter's victory
@@ -122,11 +121,12 @@ export interface SeekBoundary {
  * same routine again. Publishes nothing: no frames, sounds, recording or events leave it.
  */
 export class TrainingDriver {
-  /** The ground click being walked to, held across ticks as the live click target is. */
-  private walkTarget: Coordinate | null = null;
-  private standingOn: Coordinate = [0, 0];
+  private readonly player: PlayerInputDriver;
+  private standingOn: Tile = [0, 0];
 
-  constructor(private readonly engine: TrainingEngine) {}
+  constructor(private readonly engine: TrainingEngine) {
+    this.player = new PlayerInputDriver(engine);
+  }
 
   applySituation(tech: Tech): SeekBoundary {
     const { engine } = this;
@@ -213,7 +213,7 @@ export class TrainingDriver {
         );
       }
     }
-    this.walkTarget = null;
+    this.player.clearWalk();
 
     // The whole effective payload, so a seed the baseline left out (and the encounter rolled) is caught.
     const pinned = engine.getRunConfig();
@@ -258,100 +258,25 @@ export class TrainingDriver {
         'situation.throughTick',
       );
     }
-    return { sample, walkTarget: this.walkTarget === null ? null : [this.walkTarget[0], this.walkTarget[1]] };
+    return { sample, walkTarget: this.player.walkTarget };
   }
 
   apply(input: TakeInput): void {
-    const walk = applyTakeInput(this.engine, input);
-    if (walk !== undefined) this.walkTarget = walk === null ? null : [walk[0], walk[1]];
+    this.player.apply(input);
   }
 
   /** Advances one tick; null when the engine did not advance (a death or the fight's end). */
   advance(): Sample | null {
-    const { engine } = this;
-    const before = engine.currentTick;
-    engine.advanceTick(this.walkTarget ?? this.standingOn);
-    if (engine.currentTick === before) return null;
-    if (engine.didLastTickDiscardWalkTarget()) this.walkTarget = null;
-    return this.sampleNow();
+    return this.player.advance(this.standingOn) ? this.sampleNow() : null;
   }
 
   private sampleNow(): Sample {
-    const sample = sampleOf(this.engine, this.engine.getLastTickEvents(), this.walkTarget);
+    const sample = sampleOf(this.engine, this.engine.getLastTickEvents(), this.player.walkTarget);
     const [x, y] = sample.state.playerPosition;
     this.standingOn = [x, y];
     return sample;
   }
 }
-
-/**
- * Applies one take input to the engine as the player's own: a walk is a ground click (attack target
- * dropped), clicking an NPC replaces the walk, each with its Ctrl run override (`ctrl`) set or
- * cleared as the live click handlers do, and a Take walks to the pile, and an object click to the
- * object, as the live clicks do. Returns the new walk target, null when the walk ends, or undefined
- * when the walk is unchanged; the caller owns the target the next advances walk to, as the live click
- * target does. An input it cannot apply throws before anything reaches the engine.
- */
-export function applyTakeInput(engine: TakeInputEngine, input: TakeInput): Tile | null | undefined {
-  if (input.kind === 'walk') {
-    // A ground click, as the live click handler sends it.
-    engine.applyAction({ type: 'ctrlClick', ctrlKey: input.ctrl === true });
-    engine.applyAction({ type: 'attackTarget', targetId: null });
-    return [input.to[0], input.to[1]];
-  }
-  const { action } = input;
-  if (!TAKE_ACTIONS.has(action.type)) {
-    throw new Error(`'${action.type}' is not a player input; a take cannot carry debug, reset or encounter commands`);
-  }
-  if (action.type === 'pickupGroundItem') return applyTake(engine, action.groundItemId);
-  const worldClick = WORLD_CLICKS.has(action.type);
-  if (input.ctrl === true && !worldClick)
-    throw new Error(`'${action.type}' is not a world click; it cannot carry ctrl`);
-  if (action.type === 'locInteraction') return applyObjectClick(engine, action.key);
-  // An NPC click sets the run override as a ground click does. Only `ctrl` ever sets it, so for a take
-  // without one this restates the engine's own state.
-  if (worldClick) engine.applyAction({ type: 'ctrlClick', ctrlKey: input.ctrl === true });
-  engine.applyAction(action);
-  // Clicking an NPC replaces the walk, as it does live.
-  return worldClick ? null : undefined;
-}
-
-/**
- * A Take, as `handleTakeGroundItem` sends it: no run override, the walk target on the pile's tile,
- * the attack target dropped (which drops a Take in flight), then the Take itself.
- */
-function applyTake(engine: TakeInputEngine, groundItemId: string): Tile {
-  const pile = engine.getState().groundItems.find((item) => item.id === groundItemId);
-  if (pile === undefined) throw new Error(`no ground item '${groundItemId}' to take`);
-  engine.applyAction({ type: 'ctrlClick', ctrlKey: false });
-  engine.applyAction({ type: 'attackTarget', targetId: null });
-  engine.applyAction({ type: 'pickupGroundItem', groundItemId });
-  return [pile.position[0], pile.position[1]];
-}
-
-/**
- * An object click, as `handleLocInteraction` sends it: refused whole unless the encounter declares the
- * object and accepts the click; then no run override, the attack target dropped (which drops an
- * interaction in flight), then the object. The engine routes the walk to it; the returned tile is
- * where that walk ends from here, for the walk target, as the live click target has it.
- */
-function applyObjectClick(engine: TakeInputEngine, key: string): Tile {
-  const destination = engine.getLocInteractionDestination(key);
-  if (destination === null) throw new Error(`no object '${key}' to click in this encounter`);
-  if (!engine.acceptsEncounterInput({ kind: 'locInteraction', key })) {
-    throw new Error(`the encounter does not take a click on object '${key}' now`);
-  }
-  engine.applyAction({ type: 'ctrlClick', ctrlKey: false });
-  engine.applyAction({ type: 'attackTarget', targetId: null });
-  engine.applyAction({ type: 'locInteraction', key });
-  return [destination[0], destination[1]];
-}
-
-/** The engine surface {@link applyTakeInput} reads and writes. */
-export type TakeInputEngine = Pick<
-  TrainingEngine,
-  'applyAction' | 'getState' | 'getLocInteractionDestination' | 'acceptsEncounterInput'
->;
 
 export interface PerformerContext {
   /** The last committed sample. */

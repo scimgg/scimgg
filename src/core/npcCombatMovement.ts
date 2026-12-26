@@ -10,6 +10,7 @@ import { canNpcActThisTurn } from './npcDeath';
 import { canNpcTakeStep } from './npcMovementCollision';
 import { createNpcStepOccupancyPredicate, npcFootprintsOverlap } from './npcOccupancy';
 import type { NpcDefinitionContext } from './npcs/types';
+import type { WorldState } from './WorldState';
 
 // Any interaction the player is attempting counts, whatever it is with: a Take, an object, a talk or
 // an attack. An attack canceled by eating/equipping/drinking is no longer active.
@@ -20,6 +21,11 @@ function hasRedXInteraction(player: PlayerActor): boolean {
     player.pendingNpcInteraction !== undefined ||
     (player.attackTarget !== null && player.attackInteractionActive)
   );
+}
+
+/** The player this NPC is fighting, the only one whose interaction can hold it; null while it fights none. */
+export function targetedPlayer(world: Readonly<WorldState>, npc: NpcActor): PlayerActor | null {
+  return npc.combat.targetId === null ? null : world.getPlayerById(npc.combat.targetId);
 }
 
 // Red-X hold: docs/architecture/npc-combat-movement.md. The interaction need not be with `npc`, but
@@ -105,7 +111,7 @@ export function standardNpcCombatMove(
   }
   const combatTarget = actor.combat.targetId === null ? undefined : context.world.actors.get(actor.combat.targetId);
   const target = ally ?? (combatTarget?.alive ? combatTarget : undefined);
-  if (!target || isNpcMovementSuppressed(actor, context.world.getPlayer(), context.tick)) return [];
+  if (!target || isNpcMovementSuppressed(actor, targetedPlayer(context.world, actor), context.tick)) return [];
 
   const overlapsTarget = npcFootprintsOverlap(actor, target);
   if (!overlapsTarget && hasNpcAttackReach(actor, target, actor.combat.attackRange)) return [];

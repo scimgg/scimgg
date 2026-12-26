@@ -28,6 +28,7 @@ import type { EmittableGameEvent } from '../core/events/TickEvents';
 import type { GameEvent } from '../core/events/types';
 import type { PendingInputOp } from '../core/inputOps';
 import { interfacePressesIn } from '../core/interfacePresses';
+import { applyPlayerInput } from '../core/playerInput';
 import { type QueuedPrayerAction, resolvePrayerActions } from '../core/prayerInput';
 import type { ReplayFrame, ReplayUiState, ReplayViewportState } from '../core/ReplayRecorder';
 import type { ReplayOverlays, ReplayPresentationState } from '../core/replayPresentation';
@@ -49,7 +50,7 @@ import { isSyntheticInput, runSyntheticInput } from '../input/inputProvenance';
 import type { FightStartCountdownPhase } from '../render/graphics/sceneObjectTypes';
 import type { ObjTypeLoader } from '../rs/config/objtype/ObjTypeLoader';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
-import { applyTakeInput, type SeekBoundary } from '../training/driver';
+import type { SeekBoundary } from '../training/driver';
 import type { LearnerInputPolicy, LearnerIntent } from '../training/host';
 import { TAKE_ACTION_TYPES, type TakeAction } from '../training/model';
 import { tickBus } from '../tutorial/runtime/tickBus';
@@ -2391,7 +2392,7 @@ export function useSimulationWiring({
     feed: (inputs) => {
       const engine = engineRef.current;
       for (const input of inputs) {
-        const walk = applyTakeInput(engine, input);
+        const walk = applyPlayerInput(engine, input);
         if (walk === undefined) continue;
         const target: Coordinate | null = walk && [walk[0], walk[1]];
         targetTileRef.current = target;

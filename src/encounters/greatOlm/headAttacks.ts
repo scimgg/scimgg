@@ -38,6 +38,9 @@ export const OLM_LIFE_SIPHON_FALLBACK_CHANCE = 1 / 10;
 /** The Prayer Sphere's chance on the standard-attack branch, off its own cooldown. */
 export const OLM_PRAYER_SPHERE_FALLBACK_CHANCE = 1 / 12;
 
+/** One sphere rather than two, with several players in view (policy: a fit to the recorded casts). */
+export const OLM_LONE_PRAYER_SPHERE_CHANCE = 1 / 5;
+
 /** In candidate order, which the replayed pick depends on. */
 export const OLM_ELEMENTAL_ATTACKS: readonly ElementalAttackRule[] = [
   { id: 'acidDrip', element: 'acid', cooldownAttacks: OLM_LONG_ELEMENTAL_COOLDOWN_ATTACKS },
@@ -109,6 +112,20 @@ export function chooseHeadAttack(state: HeadAttackState, random: () => number): 
     return { kind: 'prayerSphere', sphere: PRAYER_SPHERES[Math.floor(random() * PRAYER_SPHERES.length)] };
   }
   return { kind: 'auto' };
+}
+
+/**
+ * One cast's spheres, each for another of the `inView` players: solo's own, and with company usually a second of
+ * another style. Policy: never three, and the second style is even between the other two.
+ */
+export function choosePrayerSpheres(
+  first: PrayerSphereType,
+  inView: number,
+  random: () => number,
+): readonly PrayerSphereType[] {
+  if (inView <= 1 || random() < OLM_LONE_PRAYER_SPHERE_CHANCE) return [first];
+  const others = PRAYER_SPHERES.filter((sphere) => sphere !== first);
+  return [first, others[Math.floor(random() * others.length)]];
 }
 
 /** Starts the chosen special's own cooldown and the shared elemental one, as of attack `attackIndex`. */

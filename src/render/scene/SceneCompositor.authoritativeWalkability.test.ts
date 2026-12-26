@@ -1319,7 +1319,7 @@ describe('SceneCompositor player shot rendering', () => {
     expect(scene['projectileController']['activeProjectiles'].size).toBe(0);
     expect(scene['playerGraphicController']['activeGraphic']).toBeNull();
     expect(effects['meshCache'].size).toBe(0);
-    expect(scene['pendingPlayerAttack']?.kind).not.toBe('weapon');
+    expect(scene['playerEventClips']['attack']?.kind).not.toBe('weapon');
   });
 
   it('does not launch equipped ammunition for a melee attack event', () => {

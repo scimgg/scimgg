@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setArenaConfig } from '../core/constants';
 import type { MovementResult } from '../core/movement';
-import { playerMoveAutopath, walkBfsPath } from '../core/movement';
+import { playerMoveAutopath, reachesInOneTick, walkBfsPath } from '../core/movement';
+import { mulberry32 } from '../core/rng';
 import { CollisionFlag } from '../rs/collision/CollisionFlag';
 import { createCollisionMap } from '../rs/collision/WalkabilityAnalyzer';
 
@@ -188,6 +189,52 @@ describe('Movement Algorithms', () => {
         [33, 42],
         [33, 41],
       ]);
+    });
+  });
+
+  describe('whether one tick ends on a tile', () => {
+    afterEach(() => setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true));
+
+    it('is read off the steps as the route itself has it, among walls, objects and holes in the floor', () => {
+      const random = mulberry32(5);
+      const WALLS = [
+        CollisionFlag.WALL_NORTH,
+        CollisionFlag.WALL_EAST,
+        CollisionFlag.WALL_SOUTH,
+        CollisionFlag.WALL_WEST,
+      ];
+      const found = { yes: 0, no: 0 };
+      for (let arena = 0; arena < 20; arena++) {
+        const collision = createCollisionMap(12, 12);
+        const walkableTiles = new Set<string>();
+        for (let x = 0; x < 12; x++) {
+          for (let y = 0; y < 12; y++) {
+            if (random() < 0.9) walkableTiles.add(`${x},${y}`);
+            if (random() < 0.1) collision.flag(x, y, CollisionFlag.OBJECT);
+            for (const wall of WALLS) if (random() < 0.08) collision.flag(x, y, wall);
+          }
+        }
+        const bounds = { minX: 0, maxX: 11, minY: 0, maxY: 11, width: 12, height: 12 };
+        setArenaConfig({ bounds, walkableTiles, collisionMap: arena % 4 === 0 ? null : collision });
+        for (let x = 2; x < 10; x += 2) {
+          for (let y = 2; y < 10; y++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              for (let dy = -2; dy <= 2; dy++) {
+                if (dx === 0 && dy === 0) continue;
+                for (const running of [true, false]) {
+                  const { position } = playerMoveAutopath([x, y], [x + dx, y + dy], running);
+                  const ends = position[0] === x + dx && position[1] === y + dy;
+                  const said = reachesInOneTick([x, y], [x + dx, y + dy], running);
+                  expect(said, `arena ${arena}: ${x},${y} to ${x + dx},${y + dy}, running ${running}`).toBe(ends);
+                  found[ends ? 'yes' : 'no'] += 1;
+                }
+              }
+            }
+          }
+        }
+      }
+      expect(found.yes).toBeGreaterThan(1000);
+      expect(found.no).toBeGreaterThan(1000);
     });
   });
 });

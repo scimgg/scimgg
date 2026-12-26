@@ -49,6 +49,8 @@ export interface PlayerAnimationUpdateInput {
 export interface PlayerAttackSignal {
   type: 'attack';
   overrideSequence?: AnimationSequence;
+  /** A shove's knockback, which claims the slot as an attack does but is not one. */
+  knockback?: true;
 }
 
 export interface PlayerConsumeSignal {

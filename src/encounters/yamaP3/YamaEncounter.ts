@@ -1,6 +1,7 @@
 import { isNpcBound, type NpcActor } from '../../core/actors/NpcActor';
+import type { ActorId } from '../../core/actors/types';
 import type { ArenaConfig } from '../../core/arena/ArenaConfig';
-import { getArenaBounds, getDefaultArenaConfig, isWalkableTile } from '../../core/constants';
+import { getArenaBounds, getDefaultArenaConfig } from '../../core/constants';
 import type { EncounterCommand } from '../../core/encounters/commands';
 import type { EncounterOutcome } from '../../core/encounters/outcome';
 import type { EncounterSnapshotContext, YamaSnapshot } from '../../core/encounters/snapshot';
@@ -17,14 +18,17 @@ import type {
   NpcMovementRequest,
 } from '../../core/encounters/types';
 import { canNpcActThisTurn } from '../../core/npcDeath';
-import { type NpcPursuitProfile, pursuePlayer } from '../../core/npcPursuit';
+import { pursuePlayer } from '../../core/npcPursuit';
 import { NpcDefinitionCollection, type NpcDefinitionContext } from '../../core/npcs';
+import { isPartner } from '../../core/players/playerIds';
 import { mulberry32 } from '../../core/rng';
 import { voidFlareDefinition } from '../../npcs/yama/voidFlare';
 import {
   createYamaActor,
   getYamaState,
   markYamaFireballAttack,
+  settleYamaFacing,
+  YAMA_ACTOR_ID,
   type YamaAttackMechanics,
   yamaDefinition,
 } from '../../npcs/yama/yama';
@@ -37,10 +41,10 @@ import {
   PLAYER_INTRO_ANIM_SEQ_ID,
   PLAYER_INTRO_FACING,
   randomLandingPosition,
-  YAMA_SIZE,
   YAMA_START_POS,
   YAMA_VICTORY_COMPLETION_DELAY_TICKS,
   YAMA_VICTORY_QUOTES,
+  type YamaDuoSide,
 } from './constants';
 import {
   BASE_YAMA_CONFIG,
@@ -52,32 +56,17 @@ import {
 import type { YamaEncounterKind } from './contracts';
 import { buildYamaControls } from './controls';
 import { YamaFireballRuntime } from './fireballRuntime';
-import { createYamaSimulationState, toYamaSeedPayload, type YamaSeedPayload, type YamaSimulationState } from './state';
+import { YAMA_MAX_PARTNERS, yamaDuoSideOf, yamaPartyOnCommand, yamaPlayersIn, yamaPracticeSide } from './players';
+import { YAMA_PURSUIT } from './pursuit';
+import {
+  crashesOf,
+  createYamaSimulationState,
+  toYamaSeedPayload,
+  type YamaSeedPayload,
+  type YamaSimulationState,
+} from './state';
 import { YamaVoidFlareCoordinator } from './voidFlareCoordinator';
 import { getWaveTiles, isWaveTile } from './waves';
-
-const YAMA_ACTOR_ID = 'yama';
-
-/**
- * Yama WALKS under Contract of sensory clouding, confirmed by
- * capture `yama-contract-of-sensory-clouding-packet-data-1(incomplete).txt`.
- */
-const YAMA_PURSUIT_SPEED = 1;
-
-const YAMA_PURSUIT: NpcPursuitProfile = {
-  size: YAMA_SIZE,
-  maxSpeed: YAMA_PURSUIT_SPEED,
-  underFootprint: 'random-cardinal',
-  unreachable: 'nearest-reachable',
-  canOccupy: (sw, size) => {
-    for (let dx = 0; dx < size; dx++) {
-      for (let dy = 0; dy < size; dy++) {
-        if (!isWalkableTile(sw[0] + dx, sw[1] + dy)) return false;
-      }
-    }
-    return true;
-  },
-};
 
 const YAMA_WAVE_FALLBACK_BOUNDS = { minX: 17, maxX: 44, minY: 0, maxY: 45 };
 
@@ -106,6 +95,8 @@ function getNearestWavePosition(playerPos: Coordinate, wavePositions: Coordinate
  */
 export class YamaEncounter implements Encounter {
   public readonly kind: YamaEncounterKind;
+  /** The base fight is a duo at most; contracts are solo. */
+  public readonly maxPartners: number | undefined;
 
   private readonly contract: YamaContractConfig;
   private readonly resolvedConfig: ResolvedYamaEncounterConfig;
@@ -113,7 +104,11 @@ export class YamaEncounter implements Encounter {
   private readonly voidFlareCoordinator: YamaVoidFlareCoordinator;
   private npcDefinitions: NpcDefinitionCollection;
   private state: YamaSimulationState;
+  /** Each partner's own rolls, for whether Yama's attacks on it land. */
+  private partnerRolls: ReadonlyMap<ActorId, () => number> = new Map();
   private yamaActor: ReturnType<typeof createYamaActor> | null = null;
+  /** The user's side as this tick's hazards resolve. */
+  private practiceSide: YamaDuoSide = 'player1';
   private attackMechanics: YamaAttackMechanics = { meleeEnabled: false, rangedMagicEnabled: false };
 
   private sealedArenaConfig: ArenaConfig | null = null;
@@ -123,6 +118,7 @@ export class YamaEncounter implements Encounter {
     this.contract = contract ?? BASE_YAMA_CONFIG;
     this.resolvedConfig = resolveEncounterConfig(this.contract.encounter);
     this.kind = this.contract.kind;
+    this.maxPartners = this.contract.contractId === null ? YAMA_MAX_PARTNERS : undefined;
     this.fireballRuntime = new YamaFireballRuntime(
       YAMA_ACTOR_ID,
       this.resolvedConfig.attackPattern,
@@ -194,6 +190,7 @@ export class YamaEncounter implements Encounter {
    * releases it, after which he pursues the same way (capture
    * yama-bluemoonspear-full-session-packet-data.txt).
    * A bound Yama is not asked for a route at all, so a hold draws nothing from `pursuitRng`.
+   * With two players he goes for the one he faces.
    */
   moveNpc(actor: NpcActor, ctx: EncounterContext): NpcMovementRequest[] {
     if (
@@ -203,27 +200,28 @@ export class YamaEncounter implements Encounter {
       this.state.lifecycle.defeated
     )
       return [];
-    return pursuePlayer(actor, ctx.playerPos, this.state.run.pursuitRng, YAMA_PURSUIT);
+    const pursued = settleYamaFacing(actor, ctx.world)?.position ?? ctx.playerPos;
+    return pursuePlayer(actor, pursued, this.state.run.pursuitRng, YAMA_PURSUIT);
   }
 
   resolveHazards(ctx: EncounterContext, mechanicsEnabled: Partial<MechanicsConfig>): EnvironmentalDamage[] {
     if (this.state.lifecycle.defeated) return [];
     const damages: EnvironmentalDamage[] = [];
-    const waveDamage = this.resolvedConfig.waves.damage;
+    const players = yamaPlayersIn(ctx);
 
-    if (
-      mechanicsEnabled.waves &&
-      ctx.tick !== this.state.fireballs.shadowWaveImmunityTick &&
-      isWaveTile(ctx.playerPos[0], ctx.playerPos[1], ctx.tick, this.state.run.waveConfig)
-    ) {
+    for (const { id, position } of players) {
+      if (!mechanicsEnabled.waves || ctx.tick === crashesOf(this.state.fireballs, id).shadowWaveImmunityTick) continue;
+      if (!isWaveTile(position[0], position[1], ctx.tick, this.state.run.waveConfig)) continue;
       damages.push({
-        baseDamage: waveDamage,
+        baseDamage: this.resolvedConfig.waves.damage,
         attackType: 'typeless',
         source: 'Waves',
+        targetId: id,
       });
     }
 
-    this.voidFlareCoordinator.drainPendingImpacts(this.state.voidFlares, ctx, damages);
+    this.voidFlareCoordinator.drainPendingImpacts(this.state.voidFlares, ctx, players, damages);
+    this.practiceSide = yamaPracticeSide(mechanicsEnabled);
     const player = ctx.world.getPlayer();
     if (player?.alive) {
       const definitionContext = this.toNpcDefinitionContext(ctx);
@@ -232,7 +230,7 @@ export class YamaEncounter implements Encounter {
       }
     }
 
-    this.fireballRuntime.resolveHazards(this.state.fireballs, ctx, { mechanics: mechanicsEnabled, damages });
+    this.fireballRuntime.resolveHazards(this.state.fireballs, ctx, { mechanics: mechanicsEnabled, players, damages });
     return damages;
   }
 
@@ -243,7 +241,7 @@ export class YamaEncounter implements Encounter {
     mechanicsEnabled: Partial<MechanicsConfig>,
   ): EncounterTickResult {
     if (actor.id !== YAMA_ACTOR_ID || this.state.lifecycle.defeated) return { environmentalDamages: [] };
-    this.setAttackMechanics(mechanicsEnabled);
+    this.setAttackMechanics(mechanicsEnabled, ctx);
     return this.npcDefinitions.tick(actor, this.toNpcDefinitionContext(ctx));
   }
 
@@ -260,7 +258,7 @@ export class YamaEncounter implements Encounter {
 
   /**
    * The void flare shares its tick with the attack it belongs to. The beat one tick earlier only
-   * DECIDES the attack (it has to, because the style is picked from the player's post-move tile); the
+   * DECIDES the attack (it has to, because whether he swings depends on where each player stands after moving); the
    * swing and its flare both land on this tick. Spawned in `completeNpcBand`, apart from the attack guard,
    * so a suppressed or disabled swing still drops its flare on the right tick. Confirmed by capture `yama-packet-data.txt`.
    */
@@ -272,7 +270,7 @@ export class YamaEncounter implements Encounter {
     if (this.state.lifecycle.defeated) return [];
     const beatInfo = getYamaBeatInfo(ctx.tick, this.resolvedConfig.attackPattern);
     const yama = ctx.world.getNpc(YAMA_ACTOR_ID);
-    this.setAttackMechanics(mechanicsEnabled);
+    this.setAttackMechanics(mechanicsEnabled, ctx);
     if (yama) this.npcDefinitions.postTick(yama, this.toNpcDefinitionContext(ctx));
     const yamaState = yama ? getYamaState(yama) : null;
     if (mechanicsEnabled.waves) {
@@ -297,8 +295,10 @@ export class YamaEncounter implements Encounter {
 
     const snapAttackStarted = this.fireballRuntime.processPostTick(this.state.fireballs, ctx, {
       beatInfo,
+      // One swing takes the place of both players' crashes, whoever drew it.
       didMeleeThisTick: yamaState?.didPlanMelee === true,
       mechanics: mechanicsEnabled,
+      players: yamaPlayersIn(ctx),
     });
     if (snapAttackStarted) {
       if (yama) markYamaFireballAttack(yama, ctx.tick);
@@ -425,7 +425,12 @@ export class YamaEncounter implements Encounter {
         return {};
       case 'spawn-void-flare': {
         if (this.state.lifecycle.defeated) return {};
-        const event = this.voidFlareCoordinator.spawnDebug(this.state.voidFlares, ctx);
+        const event = this.voidFlareCoordinator.spawnDebug(this.state.voidFlares, {
+          tick: ctx.tick,
+          world: ctx.world,
+          spawnNpc: ctx.spawnNpc,
+          party: yamaPartyOnCommand(ctx),
+        });
         return event ? { gameEvents: [event] } : {};
       }
       default: {
@@ -444,7 +449,7 @@ export class YamaEncounter implements Encounter {
         meleePrayerReduction: this.resolvedConfig.autoAttacks.meleePrayerReduction,
         rangedMagicPrayerReduction: this.resolvedConfig.autoAttacks.rangedMagicPrayerReduction,
         wretchedStrength: this.resolvedConfig.autoAttacks.wretchedStrength,
-        accuracyRandom: this.state.run.accuracyRng,
+        accuracyRandom: (targetId) => (this.partnerRolls.get(targetId) ?? this.state.run.accuracyRng)(),
         getMechanics: () => this.attackMechanics,
       }),
       voidFlareDefinition.register({
@@ -452,11 +457,18 @@ export class YamaEncounter implements Encounter {
         explosionDamage: this.resolvedConfig.voidFlares.explosionDamage,
         getBoss: ({ world }) => world.getNpc(YAMA_ACTOR_ID),
         scheduleImpact: (impact) => this.state.voidFlares.pendingImpacts.push(impact),
+        // The roll of the one whose Shadow Crash runs NE-SW, or of the only one left.
+        healsBy: (hits) =>
+          hits.find(({ targetId }) => yamaDuoSideOf(targetId, this.practiceSide) === 'player2') ?? hits[0],
       }),
     ]);
   }
 
-  private setAttackMechanics(mechanics: Partial<MechanicsConfig>): void {
+  /** What Yama's definition reads of this tick through its configuration. */
+  private setAttackMechanics(mechanics: Partial<MechanicsConfig>, { party }: Pick<EncounterContext, 'party'>): void {
+    this.partnerRolls = new Map(
+      party.filter(({ actor }) => isPartner(actor)).map(({ id, rollCombat }) => [id, rollCombat]),
+    );
     this.attackMechanics = {
       meleeEnabled: mechanics.yamaMelee === true,
       rangedMagicEnabled: mechanics.yamaMageRange === true,

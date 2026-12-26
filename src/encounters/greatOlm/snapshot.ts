@@ -1,3 +1,4 @@
+import type { ActorId } from '../../core/actors/types';
 import type { OlmCycleStep, OlmElementState, OlmHeadDirection, OlmPhase, OlmSide } from './constants';
 
 /** The wall object a part shows: its active LOC, the hidden one (below the wall) or the empty pocket. */
@@ -78,6 +79,24 @@ export interface OlmLifeSiphonSnapshot {
   readonly ticksRemaining: number;
 }
 
+/** What shows on a simulated partner: the same as {@link GreatOlmPublicState} has of the user. */
+export interface OlmPartnerSnapshot {
+  readonly id: ActorId;
+  readonly burnTicksRemaining: number;
+  readonly acidDripTicks: number;
+  /**
+   * Once it has died, the last tick its body is on the floor for Olm to turn to and shoot at (`OLM_BODY_TICKS`). The
+   * scene and the minimap show it for as long (`partnerTimeline.ts`). Absent in older recordings.
+   */
+  readonly bodyLastTick?: number;
+}
+
+/** Two players, one portal graphic on both, who swap tiles `ticksRemaining` ticks from now. */
+export interface OlmPortalPairSnapshot {
+  readonly playerIds: readonly [ActorId, ActorId];
+  readonly ticksRemaining: number;
+}
+
 /** A Flame Wall from its cast to its expiry: its walls stand on `corridorY ± 1`. */
 export interface OlmFlameWallSnapshot {
   readonly corridorY: number;
@@ -123,6 +142,10 @@ export interface GreatOlmPublicState {
    * recordings.
    */
   readonly acidDripTicks?: number;
+  /** Only in a fight with simulated partners. */
+  readonly partners?: readonly OlmPartnerSnapshot[];
+  /** Only in a fight with simulated partners. */
+  readonly portalPairs?: readonly OlmPortalPairSnapshot[];
   /** The tick the exit crystal starts to shatter, once the head has died. */
   readonly exitCrystalShatterTick: number | null;
   /** The cues the renderer drops: those of a fight a phase jump rebuilt, or of hazards the head's death cleared. */

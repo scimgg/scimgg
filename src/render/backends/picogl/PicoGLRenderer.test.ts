@@ -850,6 +850,31 @@ describe('PicoGLRenderer', () => {
       expect([colorWrite, depthWrite, depthFunction]).toEqual([true, true, mockGL.GREATER]);
     });
 
+    it("writes one sorted body's depth before the next body's color, so the nearer of two hides the other", () => {
+      const [user, partner] = createPositionedCommands([
+        [0, 0, -5],
+        [0, 0, -5],
+      ]);
+      let colorWrite = true;
+      vi.mocked(mockGL.colorMask).mockImplementation((red) => {
+        colorWrite = red;
+      });
+      const draws: [number, boolean][] = [];
+      vi.mocked(mockGL.drawArrays).mockImplementation((_mode, _first, count) => {
+        draws.push([count, colorWrite]);
+      });
+      renderCommands([
+        { ...user, depth: 'sorted' as const },
+        { ...partner, depth: 'sorted' as const, playerBody: 'partner:1' },
+      ]);
+      expect(draws).toEqual([
+        [3, true],
+        [3, false],
+        [6, true],
+        [6, false],
+      ]);
+    });
+
     it("draws an effect over the sorted player after the player's color and before its depth, opaque parts first", () => {
       // Queued ahead of the player, as the scene may queue them: the pass, not the queue, orders them.
       const [scenery, overTranslucent, overOpaque, player, effect] = createPositionedCommands([

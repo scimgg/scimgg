@@ -1,0 +1,345 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../constants';
+import { playerMoveToNpc } from '../../movement';
+import { MovementChooser, type MovementPlan, type TileOutcome } from '../movement';
+import type { PartnerSelf, Tile } from '../view';
+import { BOSS, viewWith } from './partnerFixtures';
+
+const arena = getArenaConfig();
+const unbounded = getArenaAllowUnboundedFallback();
+beforeEach(() => setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true));
+afterEach(() => setArenaConfig(arena, unbounded));
+
+const HIT: TileOutcome = { hits: 1, maxDamage: 20 };
+const HOLD = { kind: 'hold' };
+
+function choose(plan: Partial<MovementPlan>, self: Partial<PartnerSelf> = {}) {
+  return new MovementChooser().choose(viewWith(self), BOSS, { outcome: () => null, distaste: () => 0, ...plan });
+}
+
+/** On tick 100, a hazard covering the partner's tile on `on` and nothing else. */
+const underfoot = (on: number): MovementPlan['outcome'] => {
+  return (tick, [x, y]) => (tick === on && x === 10 && y === 10 ? HIT : null);
+};
+
+describe('when a click can still answer a hazard', () => {
+  it('cannot change the tile the next tick checks first, so it does not waste a step on it', () => {
+    expect(choose({ outcome: underfoot(101) })).toEqual(HOLD);
+  });
+
+  it('changes the tile checked the tick after that', () => {
+    expect(choose({ outcome: underfoot(102) }).kind).toBe('walk');
+  });
+
+  it('waits when a later step does as well and this one would cost an attack', () => {
+    expect(choose({ outcome: underfoot(103) }, { nextAttackTick: 101 })).toEqual(HOLD);
+  });
+
+  it('does not click while a bind or stun holds it', () => {
+    for (const attack of [true, false]) {
+      const next = { move: false, attack, inputs: true };
+      expect(choose({ outcome: underfoot(102) }, { next })).toEqual(HOLD);
+    }
+  });
+});
+
+describe('what it puts first', () => {
+  it('surviving, over taking fewer hits', () => {
+    // Where the partner stands after tick 101 decides it: west takes two small hits, east one of 99.
+    const outcome: MovementPlan['outcome'] = (tick, _held, { heldAfter }) => {
+      if (tick !== 104) return null;
+      return heldAfter(101)[0] > 10 ? { hits: 1, maxDamage: 99 } : { hits: 2, maxDamage: 10 };
+    };
+    const plan = { outcome, aimedAfter: [101] };
+    expect(choose(plan, { hp: 99 })).toEqual(HOLD);
+    const step = choose(plan, { hp: 100 });
+    expect(step.kind === 'walk' && step.to[0] > 10).toBe(true);
+  });
+
+  it('the lighter of two hits it cannot avoid, over attacking', () => {
+    // Holding, and attacking, takes the heavier one.
+    const outcome: MovementPlan['outcome'] = (tick, [, y]) =>
+      tick === 102 ? { hits: 1, maxDamage: y === 10 ? 46 : 20 } : null;
+    expect(choose({ outcome }, { nextAttackTick: 101 }).kind).toBe('walk');
+  });
+
+  it('attacking, over standing somewhere better', () => {
+    const plan = { distaste: ([x]: readonly [number, number]) => Math.abs(x - 11) };
+    // The attack is ready on the next tick: it goes first, and the step follows in the delay.
+    expect(choose(plan, { nextAttackTick: 101 })).toEqual(HOLD);
+    expect(choose(plan, { nextAttackTick: 105 }).kind).toBe('walk');
+  });
+
+  it('a tile that takes a tick off the attack delay, when it costs nothing', () => {
+    const outcome: MovementPlan['outcome'] = (tick, [x, y]) =>
+      tick === 102 && x === 10 && y === 11 ? { hits: 0, maxDamage: 0, attackSpeedup: 1 } : null;
+    expect(choose({ outcome }, { nextAttackTick: 105 })).toEqual({ kind: 'walk', to: [10, 11] });
+    expect(choose({ outcome }, { nextAttackTick: 101 })).toEqual(HOLD);
+  });
+});
+
+describe('a hazard that follows it', () => {
+  /** Every tile it starts a tick on burns from then on, and `also` whatever it does wherever it has been. */
+  const trail = (also: (tick: number, held: readonly [number, number]) => TileOutcome | null) => {
+    let asked = 0;
+    const plan: Partial<MovementPlan> = {
+      atLeast: (tick, held) => also(tick, held),
+      outcome: (tick, held, { heldAfter }) => {
+        asked += 1;
+        const own = also(tick, held);
+        for (let after = 101; after < tick - 1; after++) {
+          const [x, y] = heldAfter(after);
+          if (x === held[0] && y === held[1])
+            return { hits: 1 + (own?.hits ?? 0), maxDamage: 5 + (own?.maxDamage ?? 0) };
+        }
+        return own;
+      },
+      aimedAfter: [101, 102, 103, 104, 105, 106, 107, 108],
+    };
+    return { plan, asked: () => asked };
+  };
+
+  it('is not run from for a hit that nothing avoids', () => {
+    const { plan, asked } = trail((tick) => (tick === 106 ? HIT : null));
+    const step = choose(plan, { nextAttackTick: 200 });
+    const guided = asked();
+    expect(choose({ ...plan, atLeast: undefined }, { nextAttackTick: 200 })).toEqual(step);
+    // Looking everywhere asks about every path there is, a second search on top of the first; knowing better, almost none.
+    expect(asked() - guided).toBeGreaterThan(5 * guided);
+  });
+
+  it('does not keep it from a way out, however far', () => {
+    // Two steps a tick, begun at once: 14 tiles by the time it comes.
+    const { plan } = trail((tick, [x]) => (tick === 108 && x < 24 ? HIT : null));
+    expect(choose(plan, { nextAttackTick: 101 })).toEqual({ kind: 'walk', to: [12, expect.any(Number)] });
+  });
+
+  it('does not keep it from the way it lives, over the one with fewer hits', () => {
+    const { plan } = trail((tick, [x]) => {
+      if (tick === 102) return x > 10 ? null : { hits: 1, maxDamage: 10 };
+      if (tick === 103) return x > 10 ? null : { hits: 1, maxDamage: 10 };
+      return tick === 104 && x > 4 ? { hits: 1, maxDamage: 99 } : null;
+    });
+    const step = choose(plan, { nextAttackTick: 101, hp: 60 });
+    expect(step.kind === 'walk' && step.to[0]).toBe(8);
+  });
+});
+
+describe('a job of its own', () => {
+  /** Meant to be on column 13 or further east as tick `on` begins. */
+  const meantToBeEast =
+    (on: number, also: MovementPlan['outcome'] = () => null): MovementPlan['outcome'] =>
+    (tick, held, trail) =>
+      tick === on && held[0] < 13 ? { hits: 0, maxDamage: 0, missed: 1 } : also(tick, held, trail);
+  const eastward = (step: ReturnType<typeof choose>) => step.kind === 'walk' && step.to[0] > 10;
+
+  it('is worth an attack, begun as late as it can be', () => {
+    expect(eastward(choose({ outcome: meantToBeEast(103) }, { nextAttackTick: 101 }))).toBe(true);
+    expect(choose({ outcome: meantToBeEast(106) }, { nextAttackTick: 101 })).toEqual(HOLD);
+  });
+
+  it('is found however many paths attack instead', () => {
+    // Far enough that every path which attacks on the way is nearer the front of the search.
+    const outcome: MovementPlan['outcome'] = (tick, [x]) =>
+      tick === 108 && x < 24 ? { hits: 0, maxDamage: 0, missed: 1 } : null;
+    const distaste = ([x]: readonly [number, number]) => Math.abs(x - 24);
+    expect(eastward(choose({ outcome, distaste }, { nextAttackTick: 101 }))).toBe(true);
+  });
+
+  it('is never worth a hit', () => {
+    const outcome = meantToBeEast(103, (tick, [x]) => (tick === 102 && x > 10 ? HIT : null));
+    expect(eastward(choose({ outcome }, { nextAttackTick: 101 }))).toBe(false);
+  });
+});
+
+it('may prefer a tile for some ticks and not others', () => {
+  const awayUntil = (until: number) => ({
+    distaste: ([x]: readonly [number, number], tick: number) => (tick < until ? Math.abs(x - 10) : Math.abs(x - 14)),
+  });
+  expect(choose(awayUntil(101), { nextAttackTick: 200 }).kind).toBe('walk');
+  expect(choose(awayUntil(120), { nextAttackTick: 200 })).toEqual(HOLD);
+});
+
+describe('what the next tick allows', () => {
+  it('does not approach the target while bound', () => {
+    // Three tiles short of the boss with a melee weapon: which tiles does the search think it holds on 102?
+    const heldOn102 = (move: boolean) => {
+      const held = new Set<string>();
+      const outcome: MovementPlan['outcome'] = (tick, tile) => {
+        if (tick === 102) held.add(tile.join());
+        return null;
+      };
+      choose({ outcome }, { tile: [10, 11], attackRange: 1, next: { move, attack: true, inputs: true } });
+      return held;
+    };
+    expect([...heldOn102(false)]).toEqual(['10,11']);
+    expect(heldOn102(true)).toContain('10,13');
+  });
+
+  it('does not count a swing it cannot make', () => {
+    const plan = { distaste: ([x]: readonly [number, number]) => Math.abs(x - 11) };
+    // The ready attack goes first and the step follows; with no attack to be had, the step costs nothing.
+    expect(choose(plan, { nextAttackTick: 101 })).toEqual(HOLD);
+    const next = { move: true, attack: false, inputs: true };
+    expect(choose(plan, { nextAttackTick: 101, next }).kind).toBe('walk');
+  });
+});
+
+describe("the partner's own reach and delay", () => {
+  it('attacks diagonally with a weapon that reaches there', () => {
+    // Off the boss's south-west corner, with the tiles a step to its side would take covered on 102.
+    const outcome: MovementPlan['outcome'] = (tick, tile) =>
+      tick === 102 && ['9,15', '10,14'].includes(tile.join()) ? HIT : null;
+    const corner = { tile: [9, 14], attackRange: 1, nextAttackTick: 101 } as const;
+    expect(choose({ outcome }, { ...corner, meleeReach: 'diagonal' })).toEqual(HOLD);
+    expect(choose({ outcome }, { ...corner, meleeReach: 'cardinal' }).kind).toBe('walk');
+  });
+
+  it('expects nothing more from a speedup the running delay already had', () => {
+    const outcome: MovementPlan['outcome'] = (tick, [x, y]) =>
+      tick === 102 && x === 10 && y === 11 ? { hits: 0, maxDamage: 0, attackSpeedup: 1 } : null;
+    expect(choose({ outcome }, { nextAttackTick: 105, attackSpeedup: 0 }).kind).toBe('walk');
+    expect(choose({ outcome }, { nextAttackTick: 105, attackSpeedup: 1 })).toEqual(HOLD);
+  });
+});
+
+describe('a cheap path that would not survive what comes later', () => {
+  /**
+   * East takes one hit of 60, west two of 10, and between them is lethal; then everyone takes 50. With
+   * 99 HP only west lives, though until the last hit it looks the worse of the two.
+   */
+  const outcome: MovementPlan['outcome'] = (tick, [x]) => {
+    if (tick === 102) return x >= 12 ? { hits: 1, maxDamage: 60 } : { hits: 1, maxDamage: x <= 8 ? 10 : 200 };
+    if (tick === 103) return x <= 10 ? { hits: 1, maxDamage: 10 } : null;
+    return tick === 109 ? { hits: 1, maxDamage: 50 } : null;
+  };
+  const choice = () => choose({ outcome }, { nextAttackTick: 200 });
+
+  it('gives way when both lead to the same tiles', () => {
+    // One row of five tiles: every tile either path can end on, the other can too.
+    const walkableTiles = new Set(['8,10', '9,10', '10,10', '11,10', '12,10']);
+    const bounds = { minX: 0, maxX: 63, minY: 0, maxY: 63, width: 64, height: 64 };
+    setArenaConfig({ bounds, walkableTiles, collisionMap: null });
+    expect(choice()).toEqual({ kind: 'walk', to: [8, 10] });
+  });
+
+  it('gives way when there are more cheap paths than the search keeps', () => {
+    const step = choice();
+    expect(step.kind === 'walk' && step.to[0]).toBe(8);
+  });
+});
+
+describe('a long run to safety', () => {
+  it.each([
+    2, 3, 4, 5, 6, 7,
+  ])('is begun in time when it takes %i ticks, though every attack is lost on the way', (ticks) => {
+    // The tile held as the hazard comes is the one the last of them leaves it on.
+    const safe = 10 + 2 * ticks;
+    const outcome: MovementPlan['outcome'] = (tick, [x]) =>
+      tick === 101 + ticks && x < safe ? { hits: 1, maxDamage: 200 } : null;
+    const step = choose({ outcome }, { nextAttackTick: 101 });
+    expect(step.kind === 'walk' && step.to[0]).toBe(12);
+  });
+});
+
+describe('a target out of reach', () => {
+  const melee = { attackRange: 1, nextAttackTick: 101 };
+
+  it('is not walked to from the only safe tile', () => {
+    const outcome: MovementPlan['outcome'] = (tick, [x, y]) =>
+      tick === 102 && !(x === 10 && y === 10) ? { hits: 1, maxDamage: 200 } : null;
+    expect(choose({ outcome }, melee)).toEqual({ kind: 'walk', to: [10, 10] });
+    expect(choose({}, melee)).toEqual(HOLD);
+  });
+
+  describe('when the way out begins by staying', () => {
+    // Every tile but this one kills on 102, and this one with the rest of the west on 105.
+    const lethal = { hits: 1, maxDamage: 200 };
+    const outcome = (tick: number, [x, y]: Tile): TileOutcome | null =>
+      (tick === 102 && !(x === 10 && y === 10)) || (tick === 105 && x < 16) ? lethal : null;
+
+    it.each([
+      ['looking everywhere', {}],
+      ['knowing what no path is spared', { atLeast: outcome }],
+    ])('stays, then runs, %s', (_how, also) => {
+      let tile: Tile = [10, 10];
+      const steps: string[] = [];
+      for (let tick = 100; tick < 104; tick++) {
+        expect(outcome(tick + 1, tile)).toBeNull();
+        const view = { ...viewWith({ ...melee, tile }), tick };
+        const step = new MovementChooser().choose(view, BOSS, { outcome, distaste: () => 0, ...also });
+        // What a hold comes to: the attack walks into reach.
+        tile = step.kind === 'walk' ? step.to : playerMoveToNpc([...tile], [...BOSS.tile], BOSS.size, true).position;
+        steps.push(tile.join());
+      }
+      expect(steps[0]).toBe('10,10');
+      expect(outcome(105, tile)).toBeNull();
+    });
+
+    it('goes on attacking from there with a weapon that reaches, or held where it is', () => {
+      for (const also of [{}, { atLeast: outcome }]) {
+        expect(choose({ outcome, ...also }, { ...melee, attackRange: 10 })).toEqual(HOLD);
+        const next = { move: false, attack: true, inputs: true };
+        expect(choose({ outcome, ...also }, { ...melee, next })).toEqual(HOLD);
+      }
+    });
+  });
+
+  it('is walked to where it will be, not where it is', () => {
+    // Beside it now; once it has moved off, attacking it leads onto the hazard.
+    const beside = { ...melee, tile: [10, 14] } as const;
+    const outcome: MovementPlan['outcome'] = (tick, [, y]) => (tick === 102 && y > 14 ? HIT : null);
+    expect(choose({ outcome }, beside)).toEqual(HOLD);
+    expect(choose({ outcome, npcAt: () => [10, 20] }, beside).kind).toBe('walk');
+  });
+});
+
+it('sees that a hazard still to be aimed will follow it', () => {
+  // Aimed at the tile held after tick 101, hitting that tile on 104: anywhere is as good on 101, and it must leave after.
+  const outcome: MovementPlan['outcome'] = (tick, held, { heldAfter }) => {
+    if (tick !== 104) return null;
+    const [x, y] = heldAfter(101);
+    return held[0] === x && held[1] === y ? HIT : null;
+  };
+  expect(choose({ outcome, aimedAfter: [101] }, { nextAttackTick: 200 })).toEqual(HOLD);
+});
+
+it('reads only ticks the path covers', () => {
+  expect(() => choose({ outcome: (_tick, _held, { heldAfter }) => (heldAfter(99) ? null : null) })).toThrow(RangeError);
+  // What it ran through to get where it starts is not the path's own.
+  expect(() => choose({ outcome: (_tick, _held, { passedOn }) => (passedOn(100) ? null : null) })).toThrow(RangeError);
+});
+
+it('says which tile a run goes through, whether to a clicked tile or at the target', () => {
+  /** The tiles run through on 101 by the tile held after it. */
+  const passed = (self: Partial<PartnerSelf>) => {
+    const through = new Map<string, Set<string>>();
+    const outcome: MovementPlan['outcome'] = (tick, held, { heldAfter, passedOn }) => {
+      if (tick === 102 && heldAfter(101) !== held) throw new Error('not the tile held');
+      if (tick === 102) through.set(held.join(), (through.get(held.join()) ?? new Set()).add(String(passedOn(101))));
+      return null;
+    };
+    choose({ outcome, aimedAfter: [101] }, self);
+    return (tile: string) => [...(through.get(tile) ?? [])];
+  };
+  const inReach = passed({});
+  expect(inReach('12,10')).toEqual(['11,10']);
+  expect(inReach('8,8')).toEqual(['9,9']);
+  expect(inReach('11,10')).toEqual(['null']);
+  expect(inReach('10,10')).toEqual(['null']);
+  // From here the way to the boss's side ends where a click could, by another tile.
+  const route = playerMoveToNpc([13, 11], BOSS.tile as [number, number], BOSS.size, true);
+  const atBoss = passed({ tile: [13, 11], attackRange: 1 });
+  expect(route.stepTiles).toHaveLength(2);
+  expect(atBoss(route.position.join())).toContain(route.stepTiles[0].join());
+});
+
+it('forgets where it could walk when the floor changes in place', () => {
+  const walkableTiles = new Set(['9,10', '10,10', '11,10']);
+  const bounds = { minX: 0, maxX: 63, minY: 0, maxY: 63, width: 64, height: 64 };
+  setArenaConfig({ bounds, walkableTiles, collisionMap: null });
+  const plan = { outcome: (tick: number, [x]: Tile) => (tick === 102 && x < 12 ? HIT : null) };
+  expect(choose(plan, { nextAttackTick: 200 })).toEqual(HOLD);
+  walkableTiles.add('12,10');
+  expect(choose(plan, { nextAttackTick: 200 })).toEqual({ kind: 'walk', to: [12, 10] });
+});

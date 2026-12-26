@@ -35,7 +35,7 @@ describe('Mage hand and head one tile deeper', () => {
     expect(attack('east', [30, 39], OLM_LEFT_CLAW_ACTOR_ID)).toEqual([30, 39]);
   });
 
-  it('12:0 tile [31, 42] -> head stays (8)', () => {
+  it('East [31, 42] -> head stays (8)', () => {
     expect(attack('east', [31, 42], OLM_HEAD_ACTOR_ID)).toEqual([31, 42]);
   });
 });

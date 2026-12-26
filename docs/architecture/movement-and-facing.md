@@ -15,7 +15,8 @@ when updates arrive late.
    interpolates position and facing. **The orientation you see is the tracker's `facingAngle`**, not
    the sim's facing.
 
-[`RenderViewport3D`](../../src/render/components/RenderViewport3D.tsx) wires them each new tick:
+[`PlayerMotion`](../../src/render/core/playerMotion.ts) wires them each new tick, for the user's
+character and each simulated partner alike:
 `enqueueTickMovement(tick, playerMovementPath, isRunning)`, then (only when the sim is stationary)
 `setTargetAngle(playerFacingAngle)`, taken up once the queued route is drawn, then `setInteracting(!!attackTarget)` and
 `setForcedFacingAngle` (sim facing while an attack target is held, else `null`).

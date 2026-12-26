@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { EncounterPlayerAttackContext } from '../../../core/encounters/types';
+import { isCoreEvent } from '../../../core/events/types';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID, OLM_SEQS } from '../../../npcs/olm/constants';
-import { type Coordinate, PrayerType } from '../../../types/simulation';
+import { type Coordinate, type MechanicsConfig, PrayerType } from '../../../types/simulation';
 import {
   isInOlmFov,
   lateralOffset,
@@ -13,14 +14,134 @@ import {
 } from '../constants';
 import type { GreatOlmEncounter } from '../GreatOlmEncounter';
 import {
+  type CapturedHeadAction,
+  type CapturedHeadTurnTrace,
+  OLM_HEAD_TURN_TRACES,
+} from './fixtures/olmHeadTurnCapture';
+import {
   createOlmTestEngine,
   createOlmTestObjTypeLoader,
+  LANCE_GEAR,
   olmState,
   RisenOlmEncounter,
   restoreArenaGlobalsAfterEach,
+  stepTick,
 } from './olmTestHelpers';
 
 restoreArenaGlobalsAfterEach();
+
+const NOOP_ATTACK_CTX = {
+  world: {},
+  tickEvents: { emit: () => {} },
+  spawnNpc: () => {},
+  despawnNpc: () => {},
+} as unknown as EncounterPlayerAttackContext;
+
+/** An engine with its encounter at hand, so a test can launch attacks with a chosen outcome. */
+function createTurnEngine(start: Coordinate, mechanics: Partial<MechanicsConfig>) {
+  const encounter = new RisenOlmEncounter(101);
+  const engine = new SimulationEngine({
+    encounter,
+    startPos: [...start],
+    objTypeLoader: createOlmTestObjTypeLoader(),
+    mechanics: { infiniteHealth: true, infiniteStamina: true, olmAttacks: true, olmSpecials: false, ...mechanics },
+    combatSeed: 101,
+  });
+  return { encounter, engine };
+}
+
+/** Launches an attack on a hand on the tick just run, as the player's turn (after the head's) would. */
+function launchAttack(encounter: GreatOlmEncounter, engine: SimulationEngine, hand: 'mage' | 'melee', lands: boolean) {
+  encounter.onPlayerAttackStarted(
+    {
+      tick: engine.currentTick,
+      sourceId: 'player',
+      targetId: hand === 'mage' ? OLM_RIGHT_CLAW_ACTOR_ID : OLM_LEFT_CLAW_ACTOR_ID,
+      attackType: hand === 'mage' ? 'magic' : 'melee',
+      attackKind: hand === 'mage' ? 'magic_fire' : 'melee_stab',
+      accurate: lands,
+      rolledDamage: lands ? 10 : 0,
+    },
+    NOOP_ATTACK_CTX,
+  );
+}
+
+const HEAD_ACTIONS: ReadonlyMap<number, CapturedHeadAction> = new Map(
+  [OLM_SEQS.headNormal, OLM_SEQS.headEmpowered].flatMap((seqs): [number, CapturedHeadAction][] => [
+    [seqs.attackLeft, 'L'],
+    [seqs.attackMiddle, 'M'],
+    [seqs.attackRight, 'R'],
+    [seqs.turnLeftToMiddle, 'LM'],
+    [seqs.turnLeftToRight, 'LR'],
+    [seqs.turnMiddleToLeft, 'ML'],
+    [seqs.turnMiddleToRight, 'MR'],
+    [seqs.turnRightToLeft, 'RL'],
+    [seqs.turnRightToMiddle, 'RM'],
+  ]),
+);
+
+const headActionsOf = (trace: CapturedHeadTurnTrace) =>
+  trace.ticks.flatMap(([tick, , head]) => (head ? [[tick, head]] : []));
+
+/** Runs a recorded trace on its own cycle step, tile and attack outcomes, and returns the head's actions. */
+function replayHeadTurns(trace: CapturedHeadTurnTrace) {
+  const { encounter, engine } = createTurnEngine(trace.start, {
+    olmSide: trace.side,
+    olmStartPhase: trace.phase,
+    olmElement: 'acid',
+  });
+  // The head first acts on tick 7 in P1 and 4 elsewhere. The player waits on the start tile for the second
+  // 16-tick cycle, or for the fourth, whose SPECIAL is Auto-Heal.
+  const cycles = trace.autoHealAt === undefined ? 1 : 3;
+  const firstActionTick = (trace.phase === '1' ? 7 : 4) + 16 * cycles + 4 * trace.firstAction.step;
+  const offset = trace.firstAction.tick - firstActionTick;
+  const lead = trace.ticks[0][0] - 1;
+  while (engine.currentTick + offset < lead) {
+    engine.advanceTick([...trace.start]);
+    if (trace.facing === 'LEFT' && engine.currentTick + offset < lead) launchAttack(encounter, engine, 'mage', true);
+  }
+  expect(engine.getState().playerPosition).toEqual(trace.start);
+  expect(olmState(engine).headDirection).toBe(trace.facing ?? 'MIDDLE');
+
+  // Off until now: a special while waiting could move the player.
+  if (trace.autoHealAt !== undefined) engine.setMechanicsConfig({ olmSpecials: true });
+  const heads: [number, CapturedHeadAction][] = [];
+  for (const [tick, end, , attack] of trace.ticks) {
+    engine.advanceTick([...end]);
+    expect(engine.currentTick + offset).toBe(tick);
+    expect(engine.getState().playerPosition, `tile at ${tick}`).toEqual(end);
+    const { head, leftClaw } = olmState(engine);
+    const action = head.seqStartTick === engine.currentTick ? HEAD_ACTIONS.get(head.seqId) : undefined;
+    if (action) heads.push([tick, action]);
+    if (tick === trace.autoHealAt) expect(leftClaw.autoHealTicks).toBeGreaterThan(0);
+    if (attack) launchAttack(encounter, engine, attack.startsWith('mage') ? 'mage' : 'melee', attack.endsWith('hit'));
+  }
+  return heads;
+}
+
+/** The trace reflected about the centre row, each hand taking the other's attacks. */
+function mirrorTrace(trace: CapturedHeadTurnTrace): CapturedHeadTurnTrace {
+  const flip = ([x, y]: Coordinate): Coordinate => [x, 88 - y];
+  const swapped = { L: 'R', M: 'M', R: 'L', LM: 'RM', LR: 'RL', ML: 'MR', MR: 'ML', RL: 'LR', RM: 'LM' } as const;
+  return {
+    ...trace,
+    start: flip(trace.start),
+    ticks: trace.ticks.map(([tick, end, head, attack]) => [
+      tick,
+      flip(end),
+      head && swapped[head],
+      attack &&
+        (
+          {
+            'mage hit': 'melee hit',
+            'mage miss': 'melee miss',
+            'melee hit': 'mage hit',
+            'melee miss': 'mage miss',
+          } as const
+        )[attack],
+    ]),
+  };
+}
 
 describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
   it('computes exact OSRS LOS boundaries for East, West, and Shadow alcoves', () => {
@@ -382,7 +503,7 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
     expect(olmState(specTurn).leftClaw.seqStartTick).toBe(19);
     expect(olmState(specTurn).leftClaw.seqId).toBe(OLM_SEQS.leftClaw.crystalBurstSoloSpec);
 
-    // 7) Head phase (starts at headActionTimer = 4): non-auto slot returns LEFT/RIGHT -> MIDDLE when |s| <= 2.
+    // 7) Head phase (starts at headActionTimer = 4): non-auto slot returns LEFT/RIGHT -> MIDDLE within 5 rows of the centre.
     const headReturn = createOlmTestEngine(
       [33, 50],
       { olmSide: 'east', olmStartPhase: 'head', olmSpecials: false },
@@ -396,33 +517,96 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
     expect(olmState(headReturn).headDirection).toBe('MIDDLE');
   });
 
-  it('returns RIGHT -> MIDDLE on a free NULL slot in a claw phase when |s| <= 2 and the Melee Hand was not hit', () => {
-    const near = createOlmTestEngine([37, 38], { olmSide: 'east', olmStartPhase: '1' }, 707);
-    const far = createOlmTestEngine([37, 38], { olmSide: 'east', olmStartPhase: '1' }, 707);
-    // Tick 7 (AUTO_1): Pinky [37, 38] turns MIDDLE -> RIGHT and shifts the auto.
-    for (let t = 1; t <= 7; t++) {
-      near.advanceTick([37, 38]);
-      far.advanceTick([37, 38]);
+  // Recorded returns reach 5 rows from RIGHT and 4 from LEFT (`fixtures/olmHeadTurnCapture.ts`); 5 from LEFT
+  // is by symmetry. At 6 rows only the faced side sees the player.
+  it.each([
+    { s: 1, hit: false, facing: 'MIDDLE' },
+    { s: 5, hit: false, facing: 'MIDDLE' },
+    { s: 5, hit: true, facing: 'RIGHT' },
+    { s: 6, hit: false, facing: 'RIGHT' },
+    { s: 6, hit: true, facing: 'RIGHT' },
+    { s: -5, hit: false, facing: 'MIDDLE' },
+    { s: -5, hit: true, facing: 'LEFT' },
+    { s: -6, hit: false, facing: 'LEFT' },
+    { s: -6, hit: true, facing: 'LEFT' },
+  ])('faces $facing after a free SPECIAL on row $s (hit on the faced hand: $hit)', ({ s, hit, facing }) => {
+    const onRow = (offset: number): Coordinate => [37, 44 - offset];
+    const outer = onRow(6 * Math.sign(s));
+    const { encounter, engine } = createTurnEngine(outer, { olmSide: 'east', olmStartPhase: '1' });
+    // Tick 7 (AUTO_1) turns the head to the player's side and shifts the auto; 11 (NULL) and 15 (AUTO_2) attack.
+    for (let t = 1; t <= 7; t++) engine.advanceTick([...outer]);
+    const faced = s > 0 ? 'RIGHT' : 'LEFT';
+    expect(olmState(engine).headDirection).toBe(faced);
+    for (let t = 8; t <= 18; t++) {
+      engine.advanceTick(onRow(s));
+      if (hit && t === 12) launchAttack(encounter, engine, s > 0 ? 'melee' : 'mage', true);
     }
-    expect(olmState(near).headDirection).toBe('RIGHT');
+    expect(engine.getState().playerPosition).toEqual(onRow(s));
+    expect(olmState(engine).headDirection).toBe(faced);
+    engine.advanceTick(onRow(s));
+    expect(olmState(engine).headDirection).toBe(facing);
+  });
 
-    // Ticks 8..15: tick 11 (shifted NULL_1) and tick 15 (AUTO_2) attack, so the head stays RIGHT.
-    for (let t = 8; t <= 15; t++) {
-      near.advanceTick([37, 43]); // s = +1
-      far.advanceTick([37, 41]); // s = +3
-    }
-    expect(olmState(near).headDirection).toBe('RIGHT');
-    expect(olmState(far).headDirection).toBe('RIGHT');
+  it.each(OLM_HEAD_TURN_TRACES)('$shows ($source)', (trace) => {
+    expect(replayHeadTurns(trace)).toEqual(headActionsOf(trace));
+  });
 
-    // Tick 19 (NULL_2, free): |s| <= 2 returns to MIDDLE in phase 1 too; s = +3 stays RIGHT.
-    for (let t = 16; t <= 19; t++) {
-      near.advanceTick([37, 43]);
-      far.advanceTick([37, 41]);
+  // Every recorded turn that needed a kept hit was the Mage Hand's; the Melee Hand is taken to mirror it.
+  it('keeps and forgets Melee Hand hits the same way (the b23xFqmF traces mirrored, not recorded)', () => {
+    for (const trace of OLM_HEAD_TURN_TRACES.filter((t) => t.source.startsWith('b23xFqmF'))) {
+      const mirrored = mirrorTrace(trace);
+      expect(replayHeadTurns(mirrored), trace.source).toEqual(headActionsOf(mirrored));
     }
-    expect(olmState(near).headDirection).toBe('MIDDLE');
-    expect(olmState(near).head.seqId).toBe(OLM_SEQS.headNormal.turnRightToMiddle);
-    expect(olmState(near).head.seqStartTick).toBe(19);
-    expect(olmState(far).headDirection).toBe('RIGHT');
+  });
+
+  // The player attacks after the hands act, so a swing on the cast tick (64) already lands in the window, and one 16
+  // ticks later lands past it. That the latter marks the hand again is inferred from its landing as damage.
+  it.each([
+    { swing: 64, splat: 'heal', facing: 'MIDDLE' },
+    { swing: 65, splat: 'heal', facing: 'MIDDLE' },
+    { swing: 79, splat: 'heal', facing: 'MIDDLE' },
+    { swing: 80, splat: 'damage', facing: 'RIGHT' },
+  ])('faces $facing on the free step after a swing on $swing, Auto-Heal being cast on 64', ({
+    swing,
+    splat,
+    facing,
+  }) => {
+    // `setMechanicsConfig` replaces the whole configuration.
+    const mechanics: Partial<MechanicsConfig> = {
+      infiniteHealth: true,
+      infiniteStamina: true,
+      olmAttacks: true,
+      olmSide: 'east',
+      olmStartPhase: '3',
+    };
+    const engine = createOlmTestEngine([37, 41], mechanics, 8);
+    engine.setEquipment(LANCE_GEAR);
+    let landed: string | undefined;
+    const step = () => {
+      const next = engine.currentTick + 1;
+      engine.setMechanicsConfig({ ...mechanics, olmSpecials: next === 64 });
+      engine.setAttackTarget(next === 60 || next === swing ? OLM_LEFT_CLAW_ACTOR_ID : null);
+      stepTick(engine, [37, 41]);
+      const events = engine.getLastTickEvents();
+      expect(
+        events.some((event) => event.type === 'attack_started' && event.sourceId === 'player'),
+        `swing on ${next}`,
+      ).toBe(next === 60 || next === swing);
+      if (next !== swing + 1) return;
+      for (const event of events) {
+        if (!isCoreEvent(event, 'hitsplat_spawned') || event.targetId !== OLM_LEFT_CLAW_ACTOR_ID) continue;
+        expect(event.amount).toBeGreaterThan(0);
+        landed = event.hitsplatType === 'heal' ? 'heal' : 'damage';
+      }
+    };
+    while (engine.currentTick < 64) step();
+    expect(olmState(engine).leftClaw.autoHealTicks).toBe(16);
+    expect(olmState(engine).headDirection).toBe('RIGHT');
+    // NULL steps on 72 and 88, SPECIAL on 80.
+    const free = Math.ceil((swing + 1) / 8) * 8;
+    while (engine.currentTick < free) step();
+    expect(landed).toBe(splat);
+    expect(olmState(engine).headDirection).toBe(facing);
   });
 
   it('snaps directly LEFT -> RIGHT (7344) when the player runs exclusively into the opposite outer zone', () => {
@@ -446,13 +630,6 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
   });
 
   it('pulls Olm from MIDDLE on accurate rolledDamage: 0 on-style hits (Project Rebalance) but ignores splashes and off-style 0s', () => {
-    const noopAttackCtx = {
-      world: {},
-      tickEvents: { emit: () => {} },
-      spawnNpc: () => {},
-      despawnNpc: () => {},
-    } as unknown as EncounterPlayerAttackContext;
-
     const stepUntilNullWithAttack = (
       startPos: Coordinate,
       attack: Parameters<GreatOlmEncounter['onPlayerAttackStarted']>[0],
@@ -475,7 +652,7 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
       // Advance through AUTO_1 (tick 7) and 3 idle ticks (8..10) so tick 11 is the free NULL slot.
       for (let i = 0; i < 10; i++) engine.advanceTick(startPos);
       expect(olmState(engine).headDirection).toBe('MIDDLE');
-      encounter.onPlayerAttackStarted(attack, noopAttackCtx);
+      encounter.onPlayerAttackStarted(attack, NOOP_ATTACK_CTX);
       engine.advanceTick(startPos);
       return olmState(engine).headDirection;
     };

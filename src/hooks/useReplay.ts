@@ -24,6 +24,7 @@ import { getReplayDurationMs } from '../core/replayDuration';
 import { type ReplayFramePreview, ReplayFrameStore, type ReplayRenderFailure } from '../core/replayFrameStore';
 import { presentationIndexAt, type ReplayOverlays, type ReplayPresentationState } from '../core/replayPresentation';
 import { ReplaySafetyError } from '../core/replaySafety';
+import { REPLAY_TAKEOVER_LIMITS } from '../core/replayTakeover';
 import {
   frameIndexAtMs,
   frameSlotAtMs,
@@ -91,6 +92,15 @@ export const TAKE_OVER_UNAVAILABLE_TEXT: Record<TakeOverUnavailableReason, strin
   'nonconsecutive-tick': 'The tick before this one was not recorded',
   'terminal-predecessor': 'The run was already over before this tick',
 };
+
+/** What stopped a rebuild that hit a limit. Only the partners' own limit has an answer: a tick with less to re-decide. */
+function takeOverLimitText(error: ReplaySafetyError, runConfig: EngineRunConfig): string {
+  const tooLongWithPartner =
+    runConfig.bootstrap?.partners !== undefined && error.details.limit === REPLAY_TAKEOVER_LIMITS.maxPartnerTicks;
+  return tooLongWithPartner
+    ? 'This is too far into the fight to take over with a simulated partner. Choose an earlier tick.'
+    : 'Take Over stopped because this recording exceeds supported reconstruction limits.';
+}
 
 const NO_FRAME_TICKS: readonly number[] = Object.freeze([]);
 
@@ -1028,7 +1038,7 @@ export function useReplay({
       if (replayFrameStoreRef.current.getRenderFailure()) return;
       playLoopActiveRef.current = false;
       const clamped = Math.max(0, Math.min(frameIndex, recorderRef.current.getFrameCount() - 1));
-      replayFrameStoreRef.current.resetRenderProgress();
+      replayFrameStoreRef.current.markSeek();
 
       // Camera + playhead go straight to the external store: no React work, so
       // the viewport can follow the scrub on the very next animation frame.
@@ -1232,7 +1242,7 @@ export function useReplay({
           frameIndex: selectedFrameIndex,
           message:
             error instanceof ReplaySafetyError
-              ? 'Take Over stopped because this recording exceeds supported reconstruction limits.'
+              ? takeOverLimitText(error, runConfig)
               : 'Take Over could not rebuild this recording.',
         });
         return false;

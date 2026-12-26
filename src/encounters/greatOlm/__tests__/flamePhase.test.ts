@@ -45,6 +45,10 @@ restoreArenaGlobalsAfterEach();
 
 const hasGameMessage = (engine: SimulationEngine, needle: string): boolean =>
   chatLinesOf(engine.getLastTickEvents()).some((m) => m.text.includes(needle));
+/** Puts a Deep Burn in flight at the user, to land on `tick`. */
+const sendDeepBurn = (encounter: GreatOlmEncounter, tick: number): void => {
+  encounter['playerState']('player').deepBurnLandTick = tick;
+};
 const flameWallsOf = (engine: SimulationEngine) => olmState(engine).flameWalls ?? [];
 const fireCount = (engine: SimulationEngine): number =>
   engine.getState().npcs.filter((n) => n.id.startsWith(OLM_FIRE_WALL_ACTOR_PREFIX)).length;
@@ -265,7 +269,7 @@ describe('Great Olm Flame phase', () => {
     engine.advanceTick([35, 44]);
     const deathTick = engine.getState().currentTick + 1;
     // A Deep Burn lands, its first pulse due, on the tick a lethal hit lands earlier in the band.
-    Reflect.set(encounter, 'deepBurnLandTick', deathTick);
+    sendDeepBurn(encounter, deathTick);
     const pending = Reflect.get(encounter, 'pendingHazardDamage') as { tick: number; damage: number; source: string }[];
     pending.push({ tick: deathTick, damage: 99, source: 'OlmPortal' });
     const drained = () => {
@@ -439,7 +443,7 @@ describe('Great Olm Flame phase', () => {
     engine.advanceTick([37, 40]);
     // No debug command casts a Deep Burn: land one next tick, as a cast in flight would.
     const landTick = engine.getState().currentTick + 1;
-    Reflect.set(Reflect.get(engine, 'encounter') as GreatOlmEncounter, 'deepBurnLandTick', landTick);
+    sendDeepBurn(Reflect.get(engine, 'encounter') as GreatOlmEncounter, landTick);
     engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-flame-wall' });
     const castTick = engine.getState().currentTick;
     world.getNpc(OLM_LEFT_CLAW_ACTOR_ID)!.vitals.hp = 1;
@@ -484,11 +488,7 @@ describe('Great Olm Flame phase', () => {
     engine.setAttackTarget(OLM_LEFT_CLAW_ACTOR_ID);
     for (let i = 0; i < 200 && olmState(engine).transitionTicks === 0; i++) engine.advanceTick([37, 40]);
     expect(olmState(engine).transitionTicks).toBeGreaterThan(0);
-    Reflect.set(
-      Reflect.get(engine, 'encounter') as GreatOlmEncounter,
-      'deepBurnLandTick',
-      engine.getState().currentTick + 20,
-    );
+    sendDeepBurn(Reflect.get(engine, 'encounter') as GreatOlmEncounter, engine.getState().currentTick + 20);
     const lines: string[] = [];
     for (let i = 0; i < 40; i++) {
       engine.advanceTick([37, 40]);
@@ -756,14 +756,14 @@ describe('Great Olm Flame phase', () => {
       carryItems(engine, WATER_STRIKE_RUNES);
       const encounter = Reflect.get(engine, 'encounter') as GreatOlmEncounter;
       engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-flame-wall' });
-      Reflect.set(encounter, 'deepBurnLandTick', engine.currentTick + 1);
+      sendDeepBurn(encounter, engine.currentTick + 1);
       for (let t = 0; t < 4; t++) engine.advanceTick(STAND);
       const fire = fires(engine).find((npc) => npc.position[0] === 32 && npc.position[1] === 45);
       if (!fire) throw new Error('No Fire on [32, 45]');
       engine.applyAction({ type: 'npcInteraction', targetId: fire.id });
       engine.advanceTick(STAND);
       expect(hasGameMessage(engine, 'You douse the flame.')).toBe(true);
-      Reflect.set(encounter, 'deepBurnLandTick', engine.currentTick + 2);
+      sendDeepBurn(encounter, engine.currentTick + 2);
 
       expect(flameWallsOf(engine)).toHaveLength(1);
       expect(fires(engine)).toHaveLength(20);
@@ -780,7 +780,7 @@ describe('Great Olm Flame phase', () => {
         expect(flameWallsOf(engine), `+${t}`).toEqual([]);
         expect(olmState(engine).burnTicksRemaining ?? 0, `+${t}`).toBe(0);
         expect(Reflect.get(encounter, 'pendingDouses'), `+${t}`).toEqual([]);
-        expect(Reflect.get(encounter, 'deepBurnLandTick'), `+${t}`).toBeNull();
+        expect(encounter['playerState']('player').deepBurnLandTick, `+${t}`).toBeNull();
         expect(fires(engine), `+${t}`).toEqual([]);
         for (let x = 28; x <= 37; x++) {
           expect(isWalkable(x, 43) && isWalkable(x, 45), `${x} +${t}`).toBe(true);
