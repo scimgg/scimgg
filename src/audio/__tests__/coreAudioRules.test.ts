@@ -26,6 +26,21 @@ describe('coreAudioRules', () => {
     return new EventAudioPlayer(mockAudioEngine as unknown as AudioEngine, coreAudioRules);
   }
 
+  function entangleCast(distance: number, accurate: boolean): GameEvent {
+    return {
+      type: 'attack_started',
+      eventId: 90,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'target',
+      style: 'magic',
+      attackKind: 'magic_fire',
+      spellId: 'Entangle',
+      weaponId: 27275,
+      spellCast: { sourcePosition: [0, 0], targetPosition: [distance, 0], targetSize: 1, accurate },
+    };
+  }
+
   it.each(EQUIPMENT_COMBAT_FAMILIES)('inherits ordinary and special sound resolution for family $baseId', ({
     baseId,
     variantIds,
@@ -511,6 +526,30 @@ describe('coreAudioRules', () => {
     player.onEvents([event], [0, 0]);
 
     expect(mockAudioEngine.play.mock.calls).toEqual([[106, { channel: 'sfx', volume: 1 }, 'event:attack_started']]);
+  });
+
+  // Three landed casts (Scim recorder, 2026-12-26): 153 is a `sound_area` on the target at these delays.
+  it.each([
+    { distance: 1, cycles: 56 },
+    { distance: 3, cycles: 76 },
+    { distance: 10, cycles: 146 },
+  ])('plays Entangle’s impact $cycles cycles after a landed cast at $distance tiles', ({ distance, cycles }) => {
+    const player = createPlayer();
+
+    player.onEvents([entangleCast(distance, true)], [distance, 0]);
+
+    expect(mockAudioEngine.play.mock.calls).toEqual([
+      [151, { channel: 'sfx', volume: 1 }, 'event:attack_started'],
+      [153, { channel: 'area', volume: 1, delayMs: cycles * 20 }, 'event:attack_started'],
+    ]);
+  });
+
+  it('plays Entangle’s cast sound alone on a splash', () => {
+    const player = createPlayer();
+
+    player.onEvents([entangleCast(3, false)], [3, 0]);
+
+    expect(mockAudioEngine.play.mock.calls).toEqual([[151, { channel: 'sfx', volume: 1 }, 'event:attack_started']]);
   });
 
   it('attenuates the Ancient impact from its target emission tile with range 10', () => {

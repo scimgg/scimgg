@@ -36,6 +36,16 @@ function boosted(value: number): number {
   return (value * 11) / 10;
 }
 
+/** /w/Swampbark_armour rev 15218142: each adds 2 ticks to Bind, Snare and Entangle; the gauntlets and boots add none. */
+const SWAMPBARK_BIND_TICKS = 2;
+const SWAMPBARK_BIND_PIECES = { head: 25398, body: 25389, legs: 25401 } as const;
+
+function swampbarkBindTicks(equipment: Readonly<PlayerEquipment>): number {
+  const { head, body, legs } = SWAMPBARK_BIND_PIECES;
+  const worn = [equipment.head === head, equipment.body === body, equipment.legs === legs].filter(Boolean).length;
+  return worn * SWAMPBARK_BIND_TICKS;
+}
+
 function hasAncientSceptre(equipment: Readonly<PlayerEquipment>): boolean {
   const weapon = equipment.weapon;
   return weapon !== undefined && ANCIENT_SCEPTRE_CANONICAL_IDS.has(getCanonicalEquipmentItemId(weapon));
@@ -75,13 +85,16 @@ export function resolveSpellHitEffects(
       // Left unfloored: the sceptre takes Blitz/Barrage's 15% to 16.5%, and the integer stat loss
       // is floored once, at the end, by `drainOfCurrentLevel`.
       return [{ effect: 'drain_attack', percent: sceptre ? boosted(effect.percent) : effect.percent }];
-    case 'freeze':
-      return [
-        {
-          effect: 'freeze',
-          durationTicks: sceptre ? Math.floor(boosted(effect.durationTicks)) : effect.durationTicks,
-        },
-      ];
+    case 'freeze': {
+      // Entangle (/w/Entangle) holds as an Ice spell does, but swampbark extends it and the sceptre does not.
+      const durationTicks =
+        spellId === 'Entangle'
+          ? effect.durationTicks + swampbarkBindTicks(equipment)
+          : sceptre
+            ? Math.floor(boosted(effect.durationTicks))
+            : effect.durationTicks;
+      return [{ effect: 'freeze', durationTicks }];
+    }
     case 'leech_hp':
       // Blood resolves on the CAST tick instead — see `resolveSpellLaunchHeal`.
       return undefined;

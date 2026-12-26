@@ -368,10 +368,16 @@ describe('STANDARD_GRID', () => {
     }
   });
 
+  it('enables Entangle, which is cast by hand, with its runes and level 79 Magic', () => {
+    const slot = STANDARD_GRID.find((candidate) => candidate.label === 'Entangle');
+    expect(slot).toMatchObject({ level: 79, runeTypes: [RUNE.nature, RUNE.earth, RUNE.water] });
+    expect(slot && isSpellSlotEnabled(slot)).toBe(true);
+  });
+
   it('draws the rest, curses and Charge included, without simulating them; Home Teleport keeps its action', () => {
     const simulated = STANDARD_GRID.filter((slot) => isSpellSimulated(slot)).map((slot) => slot.label);
     expect(simulated.sort()).toEqual(
-      ['Lumbridge Home Teleport', ...getAutocastableSpells('standard').map((s) => s.name)].sort(),
+      ['Lumbridge Home Teleport', 'Entangle', ...getAutocastableSpells('standard').map((s) => s.name)].sort(),
     );
     expect(STANDARD_GRID[0]).toMatchObject({ icon: 'home_teleport', supported: true });
     for (const label of ['Confuse', 'Tele Block', 'Charge']) {

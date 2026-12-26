@@ -120,6 +120,16 @@
     "maxHit": 24
   },
   {
+    "name": "Entangle",
+    "spellbook": "standard",
+    "element": null,
+    "maxHit": 5,
+    "secondaryEffect": {
+      "kind": "freeze",
+      "durationTicks": 24
+    }
+  },
+  {
     "name": "Smoke Rush",
     "spellbook": "ancient",
     "element": null,

@@ -503,6 +503,26 @@ describe('magic splash', () => {
     });
   });
 
+  // Three landed player casts (Scim recorder, 2026-12-26): impact height 100, at cycle 76 from 3 tiles.
+  it("lands Entangle's impact at its recorded height, timed from where the cast was launched", () => {
+    const projectile = projectileOf(
+      swing(0, [10, 18], [10, 10], 1, {
+        style: 'magic',
+        attackKind: 'magic_fire',
+        spellId: 'Entangle',
+        // The player was moved after launching, so the frame's position is not the cast's.
+        spellCast: { sourcePosition: [10, 13], targetPosition: [10, 10], targetSize: 1, accurate: true },
+      }),
+    );
+    expect(projectile).toMatchObject({
+      source: [10, 13],
+      visuals: { projectileId: 178, hitSpotanim: 179, hitSpotanimHeight: 100 },
+      presentation: { impactHeightMode: 'actor' },
+    });
+    if (projectile?.kind !== 'projectile') throw new Error('expected the Entangle projectile');
+    expect(projectileEndCycle(projectile)).toBe(10 * 30 + 76);
+  });
+
   it('replaces the impact of a spell without a projectile with the splash', () => {
     expect(describePlayerEffects(cast(0, false, 'Shadow Barrage'))).toContainEqual(
       expect.objectContaining({ kind: 'impact', spotAnimId: 85, height: 124, heightMode: 'actor' }),

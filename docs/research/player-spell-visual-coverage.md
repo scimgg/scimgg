@@ -1,8 +1,8 @@
 # Player Spell Visual Coverage
 
-Coverage of the actual [combat catalog](../../src/data/osrs/spells.json), not a spellbook/wiki count: **42 selectable combat spells**, comprising 20 standard, 16 Ancient and 6 Arceuus. All 42 are returned by `getAutocastableSpells`; Lunar contributes zero entries. [The registry test](../../src/data/__tests__/spellVisuals.test.ts) computes this coverage and pins the exact uncovered names.
+Coverage of the actual [combat catalog](../../src/data/osrs/spells.json), not a spellbook/wiki count: **43 castable combat spells**, comprising 21 standard, 16 Ancient and 6 Arceuus. All but Entangle, which is cast by hand only, are returned by `getAutocastableSpells`; Lunar contributes zero entries. [The registry test](../../src/data/__tests__/spellVisuals.test.ts) computes this coverage and pins the exact uncovered names.
 
-**39 profiles implemented; 3 unimplemented.** All 16 Ancient attack spells have packet-backed profiles. Six standard spells are drawn in the spellbook but not in the catalog; see [Drawn-only standard spells](#drawn-only-standard-spells). A missing complete profile does not mean every animation/FX ID is unknown. The remaining-field table below preserves partial evidence.
+**40 profiles implemented; 3 unimplemented.** All 16 Ancient attack spells have packet-backed profiles. Six standard spells are drawn in the spellbook but not in the catalog; see [Drawn-only standard spells](#drawn-only-standard-spells). A missing complete profile does not mean every animation/FX ID is unknown. The remaining-field table below preserves partial evidence.
 
 This is presentation data only. It does not change damage, accuracy, healing, binding, attack speed, AoE selection or damage scheduling. Ancient presentation includes captured projectile origins, actor-effect heights and client-cycle impact timing; standard spell geometry remains modeled.
 
@@ -16,7 +16,7 @@ This is presentation data only. It does not change damage, accuracy, healing, bi
 
 ## Presentation Model
 
-The 20 standard spell profiles (all elemental) share one generic model for slope and timing, and use corroborated 92/124 spotanim defaults, not universal per-spell measurements:
+The 20 elemental standard spell profiles share one generic model for slope and timing, and use corroborated 92/124 spotanim defaults, not universal per-spell measurements:
 
 | Field | Value | Basis |
 | --- | ---: | --- |
@@ -51,8 +51,9 @@ The same summary sits beside the profiles in [`spellVisuals.ts`](../../src/data/
 | Blast | Gameval names (S2); Strike pose reused; no capture | Shared model | Generic only |
 | Wave | Gameval names (S3, `HUMAN_CASTWAVE_STAFF`). Earth and Fire Wave cast and impact graphics observed in game (community encounter recordings, [Twinflame staff](./twinflame-staff.md#observations)); those casts animated `HUMAN_CASTWAVE_STAFF_WALKMERGE` (11430), not 1167 | Shared model; the same recordings show launch delay 51, heights 172/124, slope 16 and offset 64 | Generic only; the recordings show spell-specific cast sounds (134, 162) the simulator does not play |
 | Surge | Gameval names (S4, `HUMAN_CAST_SURGE`); no capture | Shared model | Generic only |
+| Entangle | Three landed player casts at 1, 3 and 10 tiles (Scim recorder, 2026-12-26), all animating 1161; names S5 | Measured: cast height 120, impact 100, projectile 180 to 0, start 75, slope 16, offset 64, end `46 + 10 * distance` as for every spell. Within 2 tiles it ends before it starts, so none is drawn | Cast 151 `ENTANGLE_CAST_AND_FIRE`, impact 153 `ENTANGLE_HIT` at the projectile's end. A splash shows and sounds as any other spell's |
 
-"Generic only" means every standard spell plays the one `magic_fire` cast sound in `ATTACK_KIND_SOUNDS` ([`coreAudioRules.ts`](../../src/audio/coreAudioRules.ts)) and no spell-specific cast or impact sound: an unverified gap. No committed test fixture contains a standard spell cast.
+"Generic only" means the spell plays the one `magic_fire` cast sound in `ATTACK_KIND_SOUNDS` ([`coreAudioRules.ts`](../../src/audio/coreAudioRules.ts)) and no spell-specific cast or impact sound: an unverified gap. No committed test fixture contains a standard spell cast.
 
 ## Implemented Catalog Entries
 
@@ -80,6 +81,7 @@ Every row is one actual catalog entry. `M` refers to the explicit standard model
 | Water Surge | 7855 | 1458 | 1459 | 1460 | M, S4 |
 | Earth Surge | 7855 | 1461 | 1462 | 1463 | M, S4 |
 | Fire Surge | 7855 | 1464 | 1465 | 1466 | M, S4 |
+| Entangle | 1161 | 177 | 178 | 179 | Recorded, S5; heights 120 cast, 180 to 0 projectile, 100 impact |
 | Blood Burst | 10092 | none | none | 376 | P1; impact height 0 |
 | Blood Blitz | 10091 | none | 374 | 375 | P2; impact height 0 |
 | Ice Burst | 10092 | none | 366 | **363** | P3; impact height 0 |
@@ -112,6 +114,7 @@ All three Demonbanes have fallback sequence 1162. The real sequence 8977 is fram
 | S2 | `SpotanimID.java:124-147`, Bolt/Blast names; note Fire Blast precedes Wind Blast numerically |
 | S3 | `SpotanimID.java:162-173`, Wave names; note Fire Wave precedes Wind Wave numerically |
 | S4 | `SpotanimID.java:1462-1473`; `AnimationID.java:7854`, `HUMAN_CAST_SURGE=7855` |
+| S5 | `SpotanimID.java`, `ENTANGLE_CASTING/TRAVEL/IMPACT`; `AnimationID.java`, `HUMAN_CASTENTANGLE_STAFF=1161` |
 | S7 | `SpotanimID.java:1872-1877`; `AnimationID.java`, `HUMAN_SPELLCAST_DEMONBANE=8977` |
 | Staff poses | `AnimationID.java:1169` (1162), `:1174` (1167) |
 | P1 | Inferno capture `inferno-waves-1-68-packet-data.txt`:5651-5696, manual `blood_burst` selections at 5652/5676, cast 10092 at 5684 and hit 376 at 5690; second manual selection/cast at 11743/11773/11777. Complete casting blocks have no caster FX or player projectile. |
@@ -148,7 +151,7 @@ Partial visual evidence, for when they return (gameval names, not tied to the sp
 
 ## Self-Cast Abilities Are Separate
 
-These `spell_self_cast` abilities are **not** missing entries in the 42-spell combat catalog:
+These `spell_self_cast` abilities are **not** missing entries in the 43-spell combat catalog:
 
 | Ability | Player sequence | Caster FX | Owner |
 | --- | ---: | ---: | --- |

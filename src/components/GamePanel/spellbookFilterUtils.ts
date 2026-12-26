@@ -1,5 +1,5 @@
 import { canCastSpell, hasRune, meetsSpellLevel, type SpellCastContext } from '../../core/combat/runeAvailability';
-import { isAutocastableSpell, spellIconName } from '../../data/spellCatalog';
+import { isCastableSpell, spellIconName } from '../../data/spellCatalog';
 import { getSpellLevelRequirement, getSpellRuneRequirement, RUNE } from '../../data/spellRunes';
 import { packSprite } from '../../resourcePack';
 import type { SpellCategory, SpellFilterOptions } from '../../types/panelFilters';
@@ -58,7 +58,7 @@ interface SpellbookDefinition {
  */
 export function isSpellSimulated(slot: SpellSlot): boolean {
   if (slot.supported === true) return true;
-  return slot.category === 'combat' && isAutocastableSpell(slot.label);
+  return slot.category === 'combat' && isCastableSpell(slot.label);
 }
 
 /**
@@ -334,7 +334,7 @@ export const STANDARD_GRID: SpellSlot[] = [
   spell('enfeeble', 'Enfeeble', 'combat', 73, [RUNE.earth, RUNE.water, RUNE.soul]),
   spell('teleother_lumbridge', 'Teleother Lumbridge', 'teleport', 74, [RUNE.law, RUNE.soul, RUNE.earth]),
   catalogSpell('Fire Wave'),
-  spell('entangle', 'Entangle', 'combat', 79, [RUNE.nature, RUNE.earth, RUNE.water]),
+  catalogSpell('Entangle'),
   spell('stun', 'Stun', 'combat', 80, [RUNE.earth, RUNE.water, RUNE.soul]),
   spell('charge', 'Charge', 'combat', 80, [RUNE.air, RUNE.fire, RUNE.blood]),
   catalogSpell('Wind Surge'),

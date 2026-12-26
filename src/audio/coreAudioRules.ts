@@ -254,6 +254,12 @@ const ANCIENT_SPELL_SOUNDS: Readonly<Record<string, readonly [number, number]>> 
   'Ice Barrage': [171, 168],
 };
 
+/**
+ * ENTANGLE_CAST_AND_FIRE, then ENTANGLE_HIT as the projectile arrives: a `sound_area` of range 10 on the
+ * target, delayed 56, 76 and 146 cycles at 1, 3 and 10 tiles (Scim recorder, 2026-12-26).
+ */
+const ENTANGLE_SOUNDS = [151, 153] as const;
+
 const ACCURSED_SCEPTRE_CAST = MAGIC_SHADOW;
 /**
  * Condemn: 183 on the swing, then 163 when its projectile arrives (`endtime = 46 + 10 * distance`), on
@@ -751,6 +757,9 @@ function resolvePlayerAttackSound(event: GameEvent): SoundRuleValue | null {
   if (ancientSounds) {
     return castWithTargetImpact(ancientSounds[0], ancientSounds[1], event.spellCast, PROJ_ANIM_TIMINGS.magic_spell);
   }
+  if (spellId === 'Entangle') {
+    return castWithTargetImpact(ENTANGLE_SOUNDS[0], ENTANGLE_SOUNDS[1], event.spellCast, PROJ_ANIM_TIMINGS.magic_spell);
+  }
   if (spellId === 'Dark Demonbane') {
     return resolveProjectileLayeredAttack(event, DARK_DEMONBANE_CAST[0], DARK_DEMONBANE_CAST[1]);
   }
@@ -916,6 +925,7 @@ const PLAYER_ATTACK_PRELOAD_IDS: number[] = [
   ...[...Object.values(STYLE_ATTACK_SOUNDS), POLEARM_STYLE_SOUNDS].flatMap((byKind) =>
     Object.values(byKind).filter((id): id is number => typeof id === 'number'),
   ),
+  ...ENTANGLE_SOUNDS,
   ...DARK_DEMONBANE_CAST,
   ...Object.values(ANCIENT_SPELL_SOUNDS).flat(),
   ACCURSED_SCEPTRE_CAST,

@@ -88,6 +88,21 @@ describe('resolveSpellHitEffects', () => {
     expect(resolveSpellHitEffects('Not A Spell', always, BARE)).toBeUndefined();
   });
 
+  // /w/Entangle rev 15428593: 24 ticks, 2 more for each of the swampbark helm, body and legs.
+  it('holds for 24 ticks with Entangle, longer in swampbark and no longer with an Ancient sceptre', () => {
+    const ticks = (equipment: Readonly<PlayerEquipment>) => resolveSpellHitEffects('Entangle', always, equipment);
+
+    expect(ticks(BARE)).toEqual([{ effect: 'freeze', durationTicks: 24 }]);
+    expect(ticks(SCEPTRE)).toEqual([{ effect: 'freeze', durationTicks: 24 }]);
+    expect(ticks({ head: 25398 })).toEqual([{ effect: 'freeze', durationTicks: 26 }]);
+    expect(ticks({ head: 25398, body: 25389, legs: 25401, hands: 25392, boots: 25395 })).toEqual([
+      { effect: 'freeze', durationTicks: 30 },
+    ]);
+    expect(resolveSpellHitEffects('Ice Barrage', always, { head: 25398 })).toEqual([
+      { effect: 'freeze', durationTicks: 32 },
+    ]);
+  });
+
   describe('Ancient sceptre', () => {
     // /w/Ice_spells?oldid=15304566 states the boosted durations outright: 8/17/26/35.
     it.each([

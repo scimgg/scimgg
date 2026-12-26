@@ -142,11 +142,11 @@ wikitext, because the Wiki's `infobox_spell` bucket does not carry damage. Consu
 
 | Field | Source |
 |---|---|
-| `name` | The spell's article title, which must equal its `{{Infobox Spell}}` `name`. Which 42 spells are listed, and their order, is this project's choice (the combat spells the simulator can cast, in autocast-picker order). The staff-gated standard spells and Crumble Undead are left out on purpose (see `STANDARD_GRID` in `src/components/GamePanel/spellbookFilterUtils.ts`). |
+| `name` | The spell's article title, which must equal its `{{Infobox Spell}}` `name`. Which 43 spells are listed, and their order, is this project's choice (the combat spells the simulator can cast, in autocast-picker order; Entangle, which cannot autocast, follows the surges). The staff-gated standard spells and Crumble Undead are left out on purpose (see `STANDARD_GRID` in `src/components/GamePanel/spellbookFilterUtils.ts`). |
 | `spellbook` | Infobox `spellbook`: `Normal` → `standard`, `Ancient` → `ancient`, `Arceuus` → `arceuus`. |
 | `element` | Infobox `element` when it is Air, Water, Earth or Fire, lower-cased; otherwise `null`. The Elemental weakness article limits elemental spells to the standard strike, bolt, blast, wave and surge spells, and the script fails if an infobox disagrees. |
 | `maxHit` | Infobox `damage`. See the simplifications below. |
-| `secondaryEffect` | The Ancient Magicks family articles: Smoke spells (poison severity 10 for Rush and Burst, 20 for Blitz and Barrage, from the article text), Shadow spells (Attack reduced, from the table), Blood spells (heals 25% of damage dealt, from the article text), Ice spells (base freeze duration, from the table). |
+| `secondaryEffect` | The Ancient Magicks family articles: Smoke spells (poison severity 10 for Rush and Burst, 20 for Blitz and Barrage, from the article text), Shadow spells (Attack reduced, from the table), Blood spells (heals 25% of damage dealt, from the article text), Ice spells (base freeze duration, from the table). Entangle's hold is in its own article's text. |
 
 One simulator simplification is applied to the Wiki's `damage` value:
 
@@ -156,7 +156,7 @@ One simulator simplification is applied to the Wiki's `damage` value:
   is available, and does not model the lower values.
 
 The script also compares each infobox's `level`, rune types and cast `speed` with
-`src/data/spellRunes.ts` and `SPELL_CAST_SPEED`, and writes none of them. All 42 agreed.
+`src/data/spellRunes.ts` and `SPELL_CAST_SPEED`, and writes none of them. All 43 agreed.
 
 Revisions read on 2026-11-24 (title: revision id). Spell articles: Wind Strike 15341514, Water
 Strike 15341515, Earth Strike 15341516, Fire Strike 15341518, Wind Bolt 15341519, Water Bolt
@@ -170,6 +170,8 @@ Shadow Barrage 15358570, Blood Barrage 15020225, Ice Barrage 15407223, Ghostly G
 Skeletal Grasp 15394299, Undead Grasp 15395454, Inferior Demonbane 15353560, Superior Demonbane
 15353559, Dark Demonbane 15353558. Reference articles: Smoke spells 15409181, Shadow spells
 15008756, Blood spells 15387785, Ice spells 15410917, Elemental weakness 15384298.
+
+Entangle was added by hand on 2026-12-26 from revision 15428593, with the script extended to read it.
 
 Rerun with `npx tsx scripts/sync-osrs-spells.ts` to rebuild, or with `--check` to compare the Wiki
 with the committed file without writing; `--check` exits 1 on any difference. Set

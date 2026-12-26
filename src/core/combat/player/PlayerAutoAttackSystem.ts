@@ -4,7 +4,7 @@ import type { CombatSupplies } from '../../../types/encounterLoadout';
 import type { EquipmentStats } from '../../../types/equipmentStats';
 import type { SpecialAttackState } from '../../../types/playerState';
 import type { Coordinate } from '../../../types/simulation';
-import { canInitiateAttackOnNpc, type NpcActor } from '../../actors/NpcActor';
+import { canInitiateAttackOnNpc, isNpcFreezeImmune, type NpcActor } from '../../actors/NpcActor';
 import type { PlayerActor } from '../../actors/PlayerActor';
 import type { DamageType } from '../../actors/types';
 import type { EncounterEngineRules, EncounterPlayerAttackStartedInfo } from '../../encounters/types';
@@ -338,6 +338,23 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     // A manual cast without its runes does nothing: the player has turned to the target, but nothing
     // is cast or spent, no cooldown starts, and the weapon does not attack in its place.
     if (manualCastSpell) clearPlayerAttackIntent(player);
+    return;
+  }
+  // Entangle is refused on a target still held or in the immunity after a hold, where an Ice spell would land
+  // without its freeze: the game sends this line and casts and spends nothing, recorded two ticks after a hold
+  // ended (Scim recorder, 2026-12-26). Unverified: the same line while still held, and casting it on a fully
+  // freeze-resistant target, which is allowed here. Condemn replaces the clicked spell, so it is not refused.
+  if (
+    attackResources.kind === 'spell' &&
+    attackResources.spellId === 'Entangle' &&
+    isNpcFreezeImmune(npc, deps.world.tick)
+  ) {
+    deps.tickEvents.emit({
+      type: 'game_message',
+      kind: 'game',
+      segments: [{ text: 'Your target is currently immune to that spell.' }],
+    });
+    clearPlayerAttackIntent(player);
     return;
   }
   const attackKind = formulaStyleToAttackKind(formulaStyle);

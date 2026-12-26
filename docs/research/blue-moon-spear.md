@@ -130,7 +130,7 @@ The wiki leaves these open; the first attempt's choices:
 
 Missing inputs:
 
-- Bind, Snare and Entangle are not in the spell catalog, so they cannot be cast.
+- Bind and Snare are not in the spell catalog, so they cannot be cast.
 - Grasp spells do not bind here (their bind chance and duration, from
   [/w/Grasp_spells](https://oldschool.runescape.wiki/w/Grasp_spells), rev 15393916, are not
   modeled), so Break Shackles would find no Grasp bind to scale from.

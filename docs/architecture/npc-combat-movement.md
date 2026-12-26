@@ -34,9 +34,14 @@ So an NPC the player stands under while attacking or talking to a different NPC 
 steps off, and a Take or object click holds only the NPC the player last attacked or talked to. A
 walk click ends every interaction. It gates every movement path through `isNpcMovementSuppressed`;
 Warband NPCs opt out with `movesWithAttackerUnder`. A bind is either a timed window
-(`NpcDebuffs.boundFromTick`/`boundUntilTick`, from Ice spells and binding specials) or an
+(`NpcDebuffs.boundFromTick`/`boundUntilTick`, from Ice spells, Entangle and binding specials) or an
 encounter-owned open-ended bind (`NpcActor.indefinitelyBound`, phase-3 Yama:
 [Yama facts](../encounters/yama-facts-spec.md#bind-and-release)) that only `releaseNpcBinding` ends.
+
+Entangle is refused during a timed window and the five ticks after it. Unverified: the message while
+the target is still held (only the one after a hold was recorded; the [Wiki][wiki-snare] gives Snare a
+different line there), and whether the game refuses Entangle on a target with 100% freeze resistance.
+Here it is cast and can deal damage, but holds nothing, as the [Wiki][wiki-freeze] says of freezes.
 
 Sources: Jagex's Mod Kieren described the engine rule in October 2022 ([reddit][kieren-rule]): an
 NPC trying to interact with the player is told to stand still rather than move towards them when
@@ -192,6 +197,8 @@ these movement decisions. License notices for these references are in
 [wiki]: https://oldschool.runescape.wiki/w/Monster?oldid=15264774#Combat_features
 [wiki-pathfinding]: https://oldschool.runescape.wiki/w/Pathfinding?oldid=14947485#The_checkpoint_tiles_and_destination_tile
 [wiki-red-x]: https://oldschool.runescape.wiki/w/Red-X?oldid=15144408
+[wiki-snare]: https://oldschool.runescape.wiki/w/Snare?oldid=15175486
+[wiki-freeze]: https://oldschool.runescape.wiki/w/Freeze?oldid=15428587
 [kieren-rule]: https://www.reddit.com/r/2007scape/comments/y16vqg/fix_red_x_please/irvnvwd/
 [kieren-revert]: https://www.reddit.com/r/2007scape/comments/y196o7/psa_red_x_methods_do_not_currently_work/
 [rsmod-under]: https://github.com/rsmod/rsmod/commit/80f22bf97381be62e99f3b9d0041a62dac27c133

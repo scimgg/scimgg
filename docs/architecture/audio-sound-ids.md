@@ -180,6 +180,7 @@ Not modeled (cosmetic): the Venator bow's three-sound stack (weapon not in our r
 | Death Charge cast (`spell_self_cast`, spotanim 1854/3288) | **5034** alone |
 | Death Charge proc (`death_charge_proc`) | **5047**, once per paying kill |
 | Death Charge faded (`status_effect_expired`, `death_charge`) | **5056** |
+| Entangle cast (spotanim 177) | **151** `ENTANGLE_CAST_AND_FIRE`, then **153** `ENTANGLE_HIT` as a `sound_area` of range 10 on the target, delayed to the projectile's endtime (56, 76 and 146 cycles at 1, 3 and 10 tiles; Scim recorder, 2026-12-26) |
 | Thrall cast (`spell_self_cast`, spotanim 1873 / 1874 / 1875) | **5063** / **5048** / **5058**, then **5054** |
 | Thrall returns to the grave after timing out (`status_effect_expired`, `thrall`) | **5054** |
 | Ghost thrall attack (`thrall_attack`) | **211** at the ghost, **212** at the target delayed to the projectile's endtime, both `sound_area` range 1 |

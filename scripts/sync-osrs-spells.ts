@@ -14,7 +14,7 @@
  *   - each spell's own article: the `{{Infobox Spell}}` fields `spellbook`, `element`, `damage` and
  *     `type`, read from the page wikitext (the `infobox_spell` bucket does not carry damage);
  *   - the spell-family articles Smoke spells, Shadow spells, Blood spells and Ice spells for the
- *     Ancient Magicks secondary effects;
+ *     Ancient Magicks secondary effects (Entangle's is in its own article);
  *   - the Elemental weakness article for which spells carry an element.
  * Every page is read through one `action=query&prop=revisions` request per batch, and the revision
  * ids are printed so a rebuild can be tied to the exact text it read.
@@ -74,6 +74,7 @@ const CATALOG: readonly string[] = [
   'Water Surge',
   'Earth Surge',
   'Fire Surge',
+  'Entangle',
   'Smoke Rush',
   'Shadow Rush',
   'Blood Rush',
@@ -295,10 +296,18 @@ function prose(page: WikiPage, pattern: RegExp): RegExpMatchArray {
 }
 
 /**
- * The Ancient Magicks secondary effect, read from the family page. Smoke's 1/8 roll is the same for
+ * The Ancient Magicks secondary effect, read from the family page, or Entangle's hold from its own. Smoke's 1/8 roll is the same for
  * the whole family and lives beside the roll in `spellHitEffects.ts`, not here.
  */
-function secondaryEffect(spell: string, families: ReadonlyMap<string, WikiPage>): SpellSecondaryEffect | undefined {
+function secondaryEffect(
+  spellPage: WikiPage,
+  families: ReadonlyMap<string, WikiPage>,
+): SpellSecondaryEffect | undefined {
+  const spell = spellPage.title;
+  if (spell === 'Entangle') {
+    const [, ticks] = prose(spellPage, /hold your target in place for (\d+) \[\[ticks\]\]/);
+    return { kind: 'freeze', durationTicks: Number(ticks) };
+  }
   const [family, tier] = spell.split(' ');
   const page = families.get(`${family} spells`);
   if (!page || !['Rush', 'Burst', 'Blitz', 'Barrage'].includes(tier)) return undefined;
@@ -353,7 +362,7 @@ function buildSpell(page: WikiPage, families: ReadonlyMap<string, WikiPage>): Os
   if (field(page, fields, 'type') !== 'Combat') throw new Error(`${page.title}: not a combat spell`);
   const book = SPELLBOOKS[field(page, fields, 'spellbook')];
   if (!book) throw new Error(`${page.title}: unknown spellbook ${fields.spellbook}`);
-  const effect = secondaryEffect(page.title, families);
+  const effect = secondaryEffect(page, families);
   return {
     name: page.title,
     spellbook: book,
