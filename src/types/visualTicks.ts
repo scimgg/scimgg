@@ -133,9 +133,6 @@ export function layoutVisualTicks(options: VisualTicksOptions): VisualTicksLayou
   };
 }
 
-/** The tick the cycle starts on until the player resets it, so its numbers match the Tick Counter's. */
-export const VISUAL_TICKS_DEFAULT_ORIGIN = 1;
-
 /** The current tick's index in the cycle, with the tick `origin` as index 0. */
 export function visualTickIndex(currentTick: number, origin: number, tickCount: number): number {
   return (((currentTick - origin) % tickCount) + tickCount) % tickCount;

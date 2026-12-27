@@ -325,6 +325,15 @@ describe('keybindStore', () => {
     expect(keybindStore.loadUnifiedKeybindStore().plugins.visualTicksReset).toBe('T');
   });
 
+  it('leaves the Tick Counter reset unbound until the player picks a key', () => {
+    expect(keybindStore.loadUnifiedKeybindStore().plugins.tickCounterReset).toBe('');
+    const target = { domain: 'plugins', action: 'tickCounterReset' } as const;
+    expect(keybindStore.saveKeybindingChanges([{ target, value: 'T' }]).saved).toBe(false);
+    expect(keybindStore.saveKeybindingChanges([{ target, value: 'Shift+T' }]).saved).toBe(true);
+    const store = keybindStore.loadUnifiedKeybindStore();
+    expect(keybindStore.getEffectivePluginKeybinds(store).tickCounterReset).toBe('Shift+T');
+  });
+
   it('keeps different plugin modifier combinations independent', () => {
     const store = keybindStore.loadUnifiedKeybindStore();
 

@@ -551,7 +551,7 @@ describe('index', () => {
       expect(topIds(query, 1), query).toEqual([GAMEPANEL_KEYBINDS_PLUGINS_ID]);
     }
     // Each feature-specific shortcut group ranks alongside the editor and reference.
-    const shortcuts = topIds('shortcuts', 5);
+    const shortcuts = topIds('shortcuts', 6);
     expect(shortcuts).toContain(GAMEPANEL_KEYBINDS_ID);
     expect(shortcuts).toContain('settings.keyboard-shortcuts-reference');
     expect(topIds('simulation shortcuts', 5)).not.toContain('gamepanel.keybinds.simulation');

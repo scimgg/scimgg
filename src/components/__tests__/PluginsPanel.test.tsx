@@ -1931,11 +1931,14 @@ describe('PluginsPanel Zuk Set Timer', () => {
   });
 });
 
-describe('PluginsPanel Visual Ticks', () => {
-  it('shows the shortcut but does not record one during a replay, outside Inferno too', () => {
+describe('PluginsPanel restart count shortcuts', () => {
+  it.each([
+    'Visual Ticks',
+    'Tick Counter',
+  ])('shows the %s shortcut but does not record one during a replay, outside Inferno too', (plugin) => {
     const { container } = render(<PluginsPanel {...baseProps} replaying />);
-    const row = within(expandPluginRow(container, 'Visual Ticks'));
-    const field = row.getByRole('button', { name: 'Rebind Visual Ticks: Restart count' });
+    const row = within(expandPluginRow(container, plugin));
+    const field = row.getByRole('button', { name: `Rebind ${plugin}: Restart count` });
     expect(field).toBeDisabled();
     expect(row.getByText('Exit replay to edit bindings.')).toBeVisible();
     fireEvent.click(field);

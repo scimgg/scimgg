@@ -12,7 +12,7 @@ import type { EncounterPluginKey } from '../../data/encounterPlugins';
 import type { NpcSnapshot, PartnerState, SimulationState } from '../../types/simulation';
 import { PrayerType } from '../../types/simulation';
 import { type TzhaarHpTrackerOptions, tzhaarHpLocationFor, tzhaarHpTextColor } from '../../types/tzhaarHpTracker';
-import { resolveTickColor, type TickColorOverrides } from '../../util/tickColor';
+import { resolveTickColor, type TickColorOverrides, tickCycleValue } from '../../util/tickColor';
 import { CLIENT_CYCLES_PER_TICK } from '../core/animation';
 import type { Projection2D } from '../core/camera';
 import type { HitsplatOverlay, RenderQueue } from '../core/commands';
@@ -128,6 +128,8 @@ export interface OverheadNumberPlacement {
 export interface TickCounterPresentation extends OverheadNumberPlacement {
   /** Cycle length: the counter runs 1..max. */
   readonly max: number;
+  /** The tick the count shows as 1. */
+  readonly origin?: number;
   readonly colors?: TickColorOverrides;
 }
 
@@ -780,7 +782,7 @@ export class UIOverlayRenderer {
   ): number | null {
     const entries: OverheadNumberEntry[] = [];
     if (tickCounter && tickCounter.max > 0) {
-      const cycleValue = ((state.currentTick - 1) % tickCounter.max) + 1;
+      const cycleValue = tickCycleValue(state.currentTick, tickCounter.max, tickCounter.origin);
       entries.push({
         placement: tickCounter,
         text: cycleValue.toString(),

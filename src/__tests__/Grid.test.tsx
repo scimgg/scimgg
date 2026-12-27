@@ -24,6 +24,7 @@ import type { SimulationEngine } from '../core/SimulationEngine';
 import { LOBBY_BOSS_NPCS, LOBBY_NPC_ENCOUNTERS } from '../encounters/lobby/metadata';
 import { encounterDefaultCamera } from '../encounters/presentationModules';
 import { YAMA_START_POS } from '../encounters/yamaP3/constants';
+import { saveKeybindingChanges } from '../hooks/keybindStore';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { __resetKeyStateForTest, isKeyHeld } from '../input/keyState';
 import { osmLeftColumnRight } from '../layout/osmFrame';
@@ -2069,6 +2070,52 @@ describe('Grid', () => {
         left: ORIGIN.x + (4 + 4) * scaleX,
         top: ORIGIN.y + (338 - 4 - (32 + 4)) * scaleY,
       });
+    });
+  });
+
+  describe('the Tick Counter reset key', () => {
+    afterEach(() => localStorage.clear());
+
+    const grid = (currentTick: number, props: Partial<ComponentProps<typeof Grid>> = {}) => (
+      <Grid
+        {...gridProps}
+        rendererType="webgl"
+        simulationState={{ ...mockState, currentTick }}
+        infoboxPinTarget="hud"
+        showTickCounterInfobox
+        tickCounterMax={4}
+        mechanicsConfig={defaultMechanicsConfig}
+        onMechanicsConfigChange={vi.fn()}
+        mechanicsToggles={[]}
+        debugActions={[]}
+        onExecuteEncounterCommand={vi.fn()}
+        {...props}
+      />
+    );
+    const infobox = () => document.querySelector('[data-infobox-id="tick-counter"]')?.textContent;
+    const overheadOrigin = () => viewportProps.current?.playerOverheadNumbers?.tickCounter?.origin;
+
+    it('makes the current tick the first in the infobox and over the head, until a restart', () => {
+      saveKeybindingChanges([{ target: { domain: 'plugins', action: 'tickCounterReset' }, value: 'J' }]);
+      const { rerender } = render(grid(7));
+      expect(infobox()).toBe('3');
+
+      fireEvent.keyDown(document.body, { key: 'j' });
+      expect(infobox()).toBe('1');
+      expect(overheadOrigin()).toBe(7);
+
+      rerender(grid(8));
+      expect(infobox()).toBe('2');
+
+      rerender(grid(3));
+      expect(infobox()).toBe('3');
+      expect(overheadOrigin()).toBe(1);
+    });
+
+    it('leaves the key alone while the plugin is off', () => {
+      saveKeybindingChanges([{ target: { domain: 'plugins', action: 'tickCounterReset' }, value: 'J' }]);
+      render(grid(7, { showTickCounter: false }));
+      expect(fireEvent.keyDown(document.body, { key: 'j' })).toBe(true);
     });
   });
 

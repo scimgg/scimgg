@@ -35,6 +35,7 @@ import {
 } from '../hooks/usePersistedSettings';
 import { type SafeAreaInsets, useSafeAreaInsets } from '../hooks/useSafeAreaInsets';
 import { committedPrayerPresentation, type LiveInputPresentation } from '../hooks/useSimulationWiring';
+import { useTickCycleOrigin } from '../hooks/useTickCycleOrigin';
 import type { ZukSetTimerControls } from '../hooks/useZukSetTimer';
 import { isLayoutKeyHeld } from '../input/holdKeys';
 import { isCapturingKeybind } from '../input/keybindCapture';
@@ -3158,11 +3159,18 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   const introActiveRef = useRef(simulationState.introActive);
   introActiveRef.current = simulationState.introActive;
   const effectiveShowTickCounterOverhead = (showTickCounter ?? true) && (showTickCounterOverhead ?? true);
+  const tickCounterOrigin = useTickCycleOrigin(
+    'tickCounterReset',
+    showTickCounter ?? true,
+    simulationState.currentTick,
+    replayTimelineKey,
+  );
   const playerOverheadNumbers = useMemo<PlayerOverheadNumbers>(
     () => ({
       tickCounter: effectiveShowTickCounterOverhead
         ? {
             max: tickCounterMax ?? 4,
+            origin: tickCounterOrigin,
             fontSize: tickCounterFontSize ?? 24,
             abovePrayerIcon: tickCounterAbovePrayerIcon ?? false,
             offsetX: tickCounterOffsetX ?? 0,
@@ -3175,6 +3183,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     [
       effectiveShowTickCounterOverhead,
       tickCounterMax,
+      tickCounterOrigin,
       tickCounterFontSize,
       tickCounterAbovePrayerIcon,
       tickCounterOffsetX,
@@ -3949,6 +3958,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           infoBoxSettings={{
                             showTickCounterInfobox: effectiveShowTickCounterInfobox,
                             tickCounterMax,
+                            tickCounterOrigin,
                             tickCounterColors,
                             infoboxTextOutlineColor,
                             infoboxTextOutlineEnabled,
@@ -4001,6 +4011,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         infoBoxSettings={{
                           showTickCounterInfobox: effectiveShowTickCounterInfobox,
                           tickCounterMax,
+                          tickCounterOrigin,
                           tickCounterColors,
                           infoboxTextOutlineColor,
                           infoboxTextOutlineEnabled,

@@ -25,6 +25,14 @@ export function resolveTickColor(current: number, max: number, overrides?: TickC
   return overrides?.[String(current)] ?? getTickColor(current, max);
 }
 
+/** The tick a cycle starts on until the player resets it. */
+export const TICK_CYCLE_DEFAULT_ORIGIN = 1;
+
+/** The tick counter's number, 1 to `max`, with the tick `origin` as 1. */
+export function tickCycleValue(currentTick: number, max: number, origin = TICK_CYCLE_DEFAULT_ORIGIN): number {
+  return ((currentTick - origin) % max) + 1;
+}
+
 export function tickCycle(max: number): number[] {
   // Clamped, not just floored: `Array.from({length: Infinity})` is a RangeError
   // and a large finite length exhausts memory, both reachable from the stored blob.

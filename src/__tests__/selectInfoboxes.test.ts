@@ -264,6 +264,17 @@ describe('selectInfoboxes', () => {
       expect(values).toEqual(['1', '2', '3', '1', '2', '3']);
     });
 
+    it('counts from the tick the player reset it on', () => {
+      const values = [7, 8, 9, 10, 11].map((currentTick) => {
+        const result = selectInfoboxes(createMinimalState({ currentTick }), {
+          tickCounterMax: 4,
+          tickCounterOrigin: 7,
+        });
+        return result.find((r) => r.id === 'tick-counter')!.text;
+      });
+      expect(values).toEqual(['1', '2', '3', '4', '1']);
+    });
+
     it('should not show tick counter when disabled', () => {
       const state = createMinimalState({ currentTick: 5 });
       const result = selectInfoboxes(state, { showTickCounterInfobox: false, tickCounterMax: 4 });

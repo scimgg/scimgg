@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useMemo } from 'react';
 import type { UIPosition } from '../hooks/usePersistedSettings';
-import { useVisualTicksOrigin } from '../hooks/useVisualTicksOrigin';
+import { useTickCycleOrigin } from '../hooks/useTickCycleOrigin';
 import { layoutVisualTicks, type VisualTicksOptions, visualTickIndex } from '../types/visualTicks';
 import type { ExclusionRect } from './DraggablePanel';
 import { DraggablePanel } from './DraggablePanel';
@@ -42,7 +42,7 @@ export const VisualTicksOverlay: React.FC<VisualTicksOverlayProps> = ({
   viewportHeight,
   exclusionRects,
 }) => {
-  const origin = useVisualTicksOrigin(enabled, currentTick, timelineKey);
+  const origin = useTickCycleOrigin('visualTicksReset', enabled, currentTick, timelineKey);
   const layout = useMemo(() => layoutVisualTicks(options), [options]);
   if (!enabled) return null;
 

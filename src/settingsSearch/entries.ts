@@ -1340,6 +1340,11 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     description: 'A color for each tick of the cycle.',
     keywords: ['tick colours', 'tick colors', 'colour', 'color'],
   }),
+  pluginOption('tickCounter', 'Tick Counter', 'Shortcut', {
+    resultTitle: 'Restart tick counter shortcut',
+    description: 'Makes the current tick the first of the cycle.',
+    keywords: ['hotkey', 'keybind', 'reset', 'sync', 'align'],
+  }),
 
   plugin('tileGrid', 'Tile Grid', {
     keywords: ['grid', 'tile grid', 'tiles', 'tile lines', 'gridlines', 'grid lines', 'checkerboard', 'count tiles'],

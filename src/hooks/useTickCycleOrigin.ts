@@ -1,17 +1,23 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { PluginKeybindAction } from '../data/pluginKeybinds';
 import { isCapturingKeybind } from '../input/keybindCapture';
 import { isEditableTarget } from '../input/keyState';
-import { VISUAL_TICKS_DEFAULT_ORIGIN } from '../types/visualTicks';
 import { matchesHotkey } from '../util/hotkey';
+import { TICK_CYCLE_DEFAULT_ORIGIN } from '../util/tickColor';
 import { getEffectivePluginKeybinds } from './keybindStore';
 import { handleOverlayClose } from './useEscapeLayer';
 import { useUnifiedKeybinds } from './useUnifiedKeybinds';
 
-/** The tick Visual Ticks counts from: its reset key makes the current tick the cycle's first. */
-export function useVisualTicksOrigin(enabled: boolean, currentTick: number, timelineKey?: string): number {
-  const [origin, setOrigin] = useState(VISUAL_TICKS_DEFAULT_ORIGIN);
+/** The tick a plugin's cycle counts from: its reset key makes the current tick the cycle's first. */
+export function useTickCycleOrigin(
+  resetAction: PluginKeybindAction,
+  enabled: boolean,
+  currentTick: number,
+  timelineKey?: string,
+): number {
+  const [origin, setOrigin] = useState(TICK_CYCLE_DEFAULT_ORIGIN);
   const store = useUnifiedKeybinds();
-  const resetKey = useMemo(() => getEffectivePluginKeybinds(store).visualTicksReset, [store]);
+  const resetKey = useMemo(() => getEffectivePluginKeybinds(store)[resetAction], [store, resetAction]);
 
   // Read inside the listener so a per-tick value never re-subscribes it.
   const currentTickRef = useRef(currentTick);
@@ -23,7 +29,7 @@ export function useVisualTicksOrigin(enabled: boolean, currentTick: number, time
     const previous = previousRef.current;
     // The origin belongs to the timeline it was set on: a restart rewinds the tick counter, and
     // entering or leaving a replay changes the key.
-    if (currentTick < previous.tick || timelineKey !== previous.timelineKey) setOrigin(VISUAL_TICKS_DEFAULT_ORIGIN);
+    if (currentTick < previous.tick || timelineKey !== previous.timelineKey) setOrigin(TICK_CYCLE_DEFAULT_ORIGIN);
     previousRef.current = { tick: currentTick, timelineKey };
   }, [currentTick, timelineKey]);
 

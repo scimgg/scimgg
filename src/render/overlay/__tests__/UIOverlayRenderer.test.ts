@@ -1048,6 +1048,12 @@ describe('UIOverlayRenderer', () => {
       expect(values).toEqual(['1', '2', '3', '4', '1']);
     });
 
+    it('counts and colors from the tick the player reset it on', () => {
+      const queue = createQueue();
+      build(queue, createBaseState({ currentTick: 7 }), { origin: 7 });
+      expect(queue.tickCounters![0]).toMatchObject({ text: '1', textColor: getTickColor(1, 4) });
+    });
+
     it('paints an overridden tick in its chosen color and leaves the rest on the gradient', () => {
       const colorAt = (currentTick: number) => {
         const queue = createQueue();
