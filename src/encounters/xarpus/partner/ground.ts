@@ -10,9 +10,13 @@ import { distance, isOneOf, ring, Walk } from './floor';
 import type { XarpusPartnerView } from './view';
 
 const POOL = XARPUS_ACID_DAMAGE[1];
+const BURNED: TileOutcome = { hits: 1, maxDamage: POOL };
 const DROPPINGS = XARPUS_GUANO_DAMAGE.reduce((sum, [, most]) => sum + most, 0);
 const QUADRANTS: readonly XarpusQuadrant[] = ['nw', 'ne', 'sw', 'se'];
 const inQuadrant = ([x, y]: Tile, quadrant: XarpusQuadrant): boolean => isInQuadrant([x, y], quadrant);
+
+/** One whole number for each tile of his room. */
+const tileNumber = (tile: Tile): number => tile[0] * 64 + tile[1];
 
 /** How much worse a pool there is than on the tile agreed on, for whoever has to live with it. */
 function poolIsInTheWay(tile: Tile, user: Tile | null): number {
@@ -29,11 +33,17 @@ export function xarpusGround(view: XarpusPartnerView, { distaste, wades }: Xarpu
   const { self, tick: now, pools, acid, spits, stare, turnsOn, droppingsFrom } = view;
   const user = view.party.find(({ id, alive }) => id === PLAYER_ACTOR_ID && alive)?.tile ?? null;
   /** The first tick each tile hurts whoever stands on it. */
-  const burnsFrom = new Map<string, number>(
-    pools.filter((tile) => !isOneOf(tile, wades)).map((tile) => [tile.join(), 0]),
+  const burnsFrom = new Map<number, number>(
+    pools.filter((tile) => !isOneOf(tile, wades)).map((tile) => [tileNumber(tile), 0]),
   );
-  for (const { tile, from } of acid) burnsFrom.set(tile.join(), Math.min(from, burnsFrom.get(tile.join()) ?? from));
-  const burns = (tick: number, tile: Tile): boolean => (burnsFrom.get(tile.join()) ?? Number.POSITIVE_INFINITY) <= tick;
+  for (const { tile, from } of acid) {
+    const known = burnsFrom.get(tileNumber(tile));
+    if (known === undefined || from < known) burnsFrom.set(tileNumber(tile), from);
+  }
+  const burns = (tick: number, tile: Tile): boolean => {
+    const from = burnsFrom.get(tileNumber(tile));
+    return from !== undefined && from <= tick;
+  };
 
   const onTile = (tick: number, held: Tile): TileOutcome | null => {
     let hits = 0;
@@ -62,20 +72,10 @@ export function xarpusGround(view: XarpusPartnerView, { distaste, wades }: Xarpu
     }
     return hits === 0 && missed === 0 ? null : { hits, maxDamage, missed };
   };
-  // The search asks this of the same few tiles for every path it tries.
-  const known = new Map<number, TileOutcome | null>();
   return {
-    outcome: (tick, held) => {
-      const key = ((tick - now) * 64 + held[0]) * 64 + held[1];
-      let outcome = known.get(key);
-      if (outcome === undefined) {
-        outcome = onTile(tick, held);
-        known.set(key, outcome);
-      }
-      return outcome;
-    },
+    outcome: onTile,
     // Judged as the next tick begins, by then with what lands on it.
-    crossing: (tick, tile) => (burns(tick + 1, tile) ? { hits: 1, maxDamage: POOL } : null),
+    crossing: (tick, tile) => (burns(tick + 1, tile) ? BURNED : null),
     mayAttack: turnsOn === null ? undefined : (tick, tile) => !strikesBack(tick, tile, stare, turnsOn),
     distaste,
   };
@@ -148,17 +148,11 @@ export function standsBack(view: XarpusPartnerView): XarpusStand {
 /** `worse`, and with a little room to the others, the user most of all. */
 function preferring({ party }: XarpusPartnerView, worse: (tile: Tile) => number): MovementPlan['distaste'] {
   const others = party.filter(({ alive }) => alive);
-  const known = new Map<number, number>();
   return (tile) => {
-    const key = tile[0] * 64 + tile[1];
-    let sum = known.get(key);
-    if (sum === undefined) {
-      sum = worse(tile);
-      for (const { id, tile: at } of others) {
-        const near = distance(at, tile);
-        if (near <= 1) sum += (id === PLAYER_ACTOR_ID ? 2 : 1) * (2 - near);
-      }
-      known.set(key, sum);
+    let sum = worse(tile);
+    for (const { id, tile: at } of others) {
+      const near = distance(at, tile);
+      if (near <= 1) sum += (id === PLAYER_ACTOR_ID ? 2 : 1) * (2 - near);
     }
     return sum;
   };

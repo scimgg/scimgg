@@ -7,11 +7,12 @@ import { XARPUS_CENTER, XARPUS_ROOM, XARPUS_SIZE } from '../constants';
 const { minX, maxX, minY, maxY } = XARPUS_ROOM;
 const [CENTER_X, CENTER_Y] = XARPUS_CENTER;
 const ROWS = maxY - minY + 1;
-const indexOf = ([x, y]: Tile): number => (x - minX) * ROWS + y - minY;
+const indexOf = (tile: Tile): number => (tile[0] - minX) * ROWS + tile[1] - minY;
 const tileAt = (index: number): Tile => [minX + Math.floor(index / ROWS), minY + (index % ROWS)];
 const TILES: readonly Tile[] = Array.from({ length: (maxX - minX + 1) * ROWS }, (_, index) => tileAt(index));
 
-export const distance = ([ax, ay]: Tile, [bx, by]: Tile): number => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
+/** Read by index: a search asks this too often to take each tile apart as a list. */
+export const distance = (a: Tile, b: Tile): number => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
 /** Tiles from his centre: 3 is beside him. */
 export const ring = (tile: Tile): number => distance(tile, [CENTER_X, CENTER_Y]);
 

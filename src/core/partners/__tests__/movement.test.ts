@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../constants';
 import { type NpcBounds, playerMoveAutopath, playerMoveToNpc } from '../../movement';
-import { MovementChooser, type MovementPlan, type TileOutcome } from '../movement';
+import { LOOK_AHEAD_TICKS, MAX_PATHS, MovementChooser, type MovementPlan, type TileOutcome } from '../movement';
 import type { PartnerSelf, Tile } from '../view';
 import { BOSS, viewWith } from './partnerFixtures';
 
@@ -158,6 +158,43 @@ it('may prefer a tile for some ticks and not others', () => {
   });
   expect(choose(awayUntil(101), { nextAttackTick: 200 }).kind).toBe('walk');
   expect(choose(awayUntil(120), { nextAttackTick: 200 })).toEqual(HOLD);
+});
+
+describe('of the many paths a tick leads to', () => {
+  const EVERY_TICK = [101, 102, 103, 104, 105, 106, 107, 108];
+
+  it.each([
+    ['meeting on the same tiles', undefined],
+    ['each with a history of its own', EVERY_TICK],
+  ])('takes the first tried of equally good ones, %s', (_how, aimedAfter) => {
+    // Off this tile on the next tick, by any step at all: the one to the south-west is tried first.
+    const plan = { outcome: underfoot(102), aimedAfter };
+    expect(choose(plan, { nextAttackTick: 200 })).toEqual({ kind: 'walk', to: [9, 9] });
+  });
+
+  /** Far to the east: from the third tick on there are more ways to run there than the search goes on with. */
+  const eastward = ([x]: Tile) => 3 * Math.abs(x - 40);
+
+  it('asks about no more than it goes on with, when none is hurt', () => {
+    let asked = 0;
+    const outcome = () => {
+      asked += 1;
+      return null;
+    };
+    choose({ outcome, distaste: eastward, aimedAfter: EVERY_TICK }, { nextAttackTick: 200 });
+    // The tile it is on, and then on each tick the best, with the one hurt least.
+    expect(asked).toBeLessThanOrEqual(1 + LOOK_AHEAD_TICKS * (MAX_PATHS + 1));
+  });
+
+  it('looks among more of them for a tick off the attack delay, in a plan that has any', () => {
+    // Three runs to the north, the last of them turning back west.
+    const outcome = (tick: number, [x, y]: Tile): TileOutcome => {
+      const spared = tick === 104 && x === 12 && y === 16;
+      return { hits: 0, maxDamage: 0, attackSpeedup: spared ? 1 : 0 };
+    };
+    const step = choose({ outcome, distaste: eastward, aimedAfter: EVERY_TICK }, { nextAttackTick: 110 });
+    expect(step).toEqual({ kind: 'walk', to: [12, 12] });
+  });
 });
 
 describe('what the next tick allows', () => {

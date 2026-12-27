@@ -1,6 +1,6 @@
 import type { NpcActor } from '../../../core/actors/NpcActor';
 import type { ActorId } from '../../../core/actors/types';
-import { getArenaConfig } from '../../../core/constants';
+import { getCollisionMap, getWalkableTiles } from '../../../core/constants';
 import type { NpcMovementRequest } from '../../../core/encounters/types';
 import { standardNpcCombatMove } from '../../../core/npcCombatMovement';
 import { sameTile, type Tile } from '../../../core/partners/view';
@@ -19,11 +19,12 @@ import { moveTornado } from '../hazards';
 
 /** Whatever chases a player, and where it steps next, by the fight's own rules. */
 
-export const distance = ([ax, ay]: Tile, [bx, by]: Tile): number => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
-export const at = ([x, y]: Tile): Coordinate => [x, y];
+/** Read by index: a search asks this too often to take each tile apart as a list. */
+export const distance = (a: Tile, b: Tile): number => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+export const at = (tile: Tile): Coordinate => [tile[0], tile[1]];
 export const NYLOCAS_SIZE = 2;
 /** One whole number for each tile of her room. */
-export const tileNumber = ([x, y]: Tile): number => x * 64 + y;
+export const tileNumber = (tile: Tile): number => tile[0] * 64 + tile[1];
 
 type Step = (from: Tile, to: Tile) => Tile;
 
@@ -32,8 +33,7 @@ function remembered(step: (from: Coordinate, to: Coordinate) => readonly NpcMove
   const known = new Map<number, Tile>();
   let floor: unknown;
   return (from, to) => {
-    const { walkableTiles, collisionMap } = getArenaConfig();
-    const now = walkableTiles ?? collisionMap;
+    const now = getWalkableTiles() ?? getCollisionMap();
     if (now !== floor) known.clear();
     floor = now;
     const key = tileNumber(from) * 4096 + tileNumber(to);
@@ -53,9 +53,9 @@ export const nylocasStep: Step = remembered((position, to) =>
 );
 
 /** Tiles from her Phase 3 footprint on `her`, 0 under it. */
-export function distanceToHer([x, y]: Tile, her: Tile): number {
+export function distanceToHer(tile: Tile, her: Tile): number {
   const last = VERZIK_PHASE_THREE_SIZE - 1;
-  return Math.max(her[0] - x, x - her[0] - last, her[1] - y, y - her[1] - last, 0);
+  return Math.max(her[0] - tile[0], tile[0] - her[0] - last, her[1] - tile[1], tile[1] - her[1] - last, 0);
 }
 
 /**
@@ -107,14 +107,15 @@ export function blastOf(
   const age = lights - appeared;
   if (lights <= now || age < VERZIK_NYLOCAS_FUSE_AGE || age > VERZIK_NYLOCAS_TIMEOUT_AGE) return null;
   const timesOut = age === VERZIK_NYLOCAS_TIMEOUT_AGE;
-  // It takes one step a tick, so most paths are told apart without following it.
-  if (!timesOut && distance(tile, target(lights - 1)) > lights - now + NYLOCAS_SIZE) return null;
+  const last = target(lights - 1);
   let on = tile;
   for (let next = now + 1; next <= lights; next++) {
+    // It takes one step a tick, so most paths are told apart without following it to the end.
+    if (!timesOut && distance(on, last) > lights - next + 1 + NYLOCAS_SIZE) return null;
     const to = target(next - 1);
     if (next >= stepsFrom) on = nylocasStep(on, to);
-    const touches = touchesVerzikNylocas({ position: at(on), size: NYLOCAS_SIZE }, at(to));
-    if (touches && next - appeared >= VERZIK_NYLOCAS_FUSE_AGE) return next === lights ? on : null;
+    if (next - appeared < VERZIK_NYLOCAS_FUSE_AGE) continue;
+    if (touchesVerzikNylocas({ position: at(on), size: NYLOCAS_SIZE }, at(to))) return next === lights ? on : null;
   }
   return timesOut ? on : null;
 }
@@ -127,9 +128,10 @@ export function catches(
   held: Tile,
   target: (after: number) => Tile,
 ): boolean {
-  if (distance(tile, held) > tick - 1 - now) return false;
   let on = tile;
   for (let next = now + 1; next < tick; next++) {
+    // It takes one step a tick, so most paths are told apart without following it to the end.
+    if (distance(on, held) > tick - next) return false;
     const to = target(next - 1);
     if (sameTile(on, to)) return false;
     if (next >= stepsFrom) on = tornadoStep(on, to);

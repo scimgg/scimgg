@@ -126,6 +126,12 @@ The role's own job is an outcome's `missed`: how much worse it is to be on that 
 a role that is there to stand somewhere at the right moment. It is worth an attack's delay and never a hit. `distaste`,
 the preferred tile, is given the tick too, for a preference that changes.
 
+An outcome that takes ticks off the attack delay (`attackSpeedup`, Yama's perfect dodge) belongs to a plan that gives one
+on every tile, 0 for none. Without it, the search takes there to be none anywhere and stops looking sooner.
+
+The search asks `distaste` and `crossing` once for each tile and tick, and `outcome`, each time it looks, once for each
+tile, or for each path while something follows it. So a plan only remembers what it works out again for many paths.
+
 A hazard that follows the character (`aimedAfter`: acid that drips off, crystals dropped on them) reads where a path has
 been from the `Trail` that `outcome` is given: the tile held after each tick, and the one a run only passed through. It
 makes every path its own, too many to look through for a way out. Give such a plan `atLeast` as well: what a tile does whichever way the

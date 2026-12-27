@@ -224,11 +224,28 @@ export function verzikGround(view: VerzikPartnerView): MovementPlan {
     return outcome;
   };
 
+  const othersReached = new Map<number, number>();
+  /** How much worse a blast there is for whom else it hurts. */
+  const reachesOthers = (from: Tile): number => {
+    let missed = othersReached.get(tileNumber(from));
+    if (missed === undefined) {
+      missed = 0;
+      for (const { id, tile } of others) {
+        const damage = verzikNylocasBlastDamage({ position: at(from), size: NYLOCAS_SIZE }, at(tile), view.raidScale);
+        if (damage !== undefined) missed += id === PLAYER_ACTOR_ID ? 2 : 1;
+      }
+      othersReached.set(tileNumber(from), missed);
+    }
+    return missed;
+  };
+
   const outcome = (tick: number, held: Tile, trail: Trail): TileOutcome | null => {
     const settled = atLeast(tick, held);
     const toll = new Toll();
     if (settled !== null) {
-      [toll.hits, toll.maxDamage, toll.missed] = [settled.hits, settled.maxDamage, settled.missed ?? 0];
+      toll.hits = settled.hits;
+      toll.maxDamage = settled.maxDamage;
+      toll.missed = settled.missed ?? 0;
     }
     for (const turn of form === 2 ? turns : []) {
       // Where it stands as she throws, one is on its way: to be off it by the soonest it can land.
@@ -240,18 +257,13 @@ export function verzikGround(view: VerzikPartnerView): MovementPlan {
       const blast = blastOf(one, now, tick, trail.heldAfter);
       if (blast === null) continue;
       addBlast(toll, blast, held);
-      for (const { id, tile } of others) {
-        const reached = verzikNylocasBlastDamage({ position: at(blast), size: NYLOCAS_SIZE }, at(tile), view.raidScale);
-        if (reached !== undefined) toll.missed += id === PLAYER_ACTOR_ID ? 2 : 1;
-      }
+      toll.missed += reachesOthers(blast);
     }
     for (const tornado of chasing)
       if (catches(tornado, now, tick, held, trail.heldAfter)) toll.hit(tornadoDamage(self.hp));
-    if (isTank) {
+    if (isTank && turns.includes(tick)) {
       const path = herFrom(trail.heldAfter);
-      if (turns.includes(tick) && canMeleeTank(at(held), herAt(path(tick - 1)), herAt(path(tick)))) {
-        toll.hit(MELEE_MAX_HIT);
-      }
+      if (canMeleeTank(at(held), herAt(path(tick - 1)), herAt(path(tick)))) toll.hit(MELEE_MAX_HIT);
     }
     return toll.outcome;
   };
@@ -271,6 +283,9 @@ export function verzikGround(view: VerzikPartnerView): MovementPlan {
       (sum, { tile: from }) => sum + Math.max(0, TORNADO_LEAD - Math.max(0, distance(tile, from) - (tick - now))),
       0,
     );
+  // Between the forms they gather round where she comes down.
+  const landing = view.npcs.some(({ id }) => id === VERZIK_TRANSITION_ID) ? VERZIK_PHASE_THREE_POSITION : null;
+  const room = mine.length > 0 ? BLAST_ROOM : 2;
   // Side by side a blood spell takes two, and a web thrown at one is in the way of the other.
   const worse = (tile: Tile, tick: number): number => {
     if (yellows?.mine != null) return distance(tile, yellows.mine);
@@ -281,8 +296,6 @@ export function verzikGround(view: VerzikPartnerView): MovementPlan {
       const early = chasing.length === 0 || spin === null ? 0 : Math.max(0, spin.soonest - 1 - tick);
       return offRun(run, tile, tick, 2 * early) + (tick < run ? shortOfLead(tile, tick) : 0);
     }
-    // Between the forms they gather round where she comes down.
-    const landing = view.npcs.some(({ id }) => id === VERZIK_TRANSITION_ID) ? VERZIK_PHASE_THREE_POSITION : null;
     const there = form === 3 && her !== null ? herPath(tick) : landing;
     let sum =
       there !== null
@@ -290,13 +303,12 @@ export function verzikGround(view: VerzikPartnerView): MovementPlan {
         : place === null
           ? 0
           : distance(tile, place.tile);
-    const room = mine.length > 0 ? BLAST_ROOM : 2;
     sum += shortOfLead(tile, tick);
-    return crowd.reduce(
-      (total, { id, tile: at }) =>
-        total + ((id === PLAYER_ACTOR_ID ? 2 : 1) * Math.max(0, room - distance(tile, goesWithHer(id, at, tick)))) / 2,
-      sum,
-    );
+    for (const { id, tile: near } of crowd) {
+      const short = Math.max(0, room - distance(tile, goesWithHer(id, near, tick)));
+      sum += ((id === PLAYER_ACTOR_ID ? 2 : 1) * short) / 2;
+    }
+    return sum;
   };
 
   const follows = mine.length > 0 || chasing.length > 0 || isTank;
@@ -313,7 +325,7 @@ export function verzikGround(view: VerzikPartnerView): MovementPlan {
       return tile;
     },
     obstacleAt: (tick) => (spin !== null && tick >= spin.from && tick < spin.until ? UNDER_HER : undefined),
-    distaste: remembering(now, (tile, tick) => worse(tile, Math.min(tick, now + LOOK_AHEAD_TICKS))),
+    distaste: (tile, tick) => worse(tile, Math.min(tick, now + LOOK_AHEAD_TICKS)),
   };
 }
 
@@ -339,16 +351,3 @@ const isUnder = ([x, y]: Tile): boolean => {
   const { position, size } = VERZIK_FOOTPRINT;
   return x >= position[0] && x < position[0] + size && y >= position[1] && y < position[1] + size;
 };
-
-function remembering(now: number, worse: (tile: Tile, tick: number) => number): MovementPlan['distaste'] {
-  const known = new Map<number, number>();
-  return (tile, tick) => {
-    const key = (tick - now) * 4096 + tileNumber(tile);
-    let sum = known.get(key);
-    if (sum === undefined) {
-      sum = worse(tile, tick);
-      known.set(key, sum);
-    }
-    return sum;
-  };
-}
