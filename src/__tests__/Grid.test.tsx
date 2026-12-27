@@ -24,7 +24,6 @@ import type { SimulationEngine } from '../core/SimulationEngine';
 import { LOBBY_BOSS_NPCS, LOBBY_NPC_ENCOUNTERS } from '../encounters/lobby/metadata';
 import { encounterDefaultCamera } from '../encounters/presentationModules';
 import { YAMA_START_POS } from '../encounters/yamaP3/constants';
-import { saveKeybindingChanges } from '../hooks/keybindStore';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { __resetKeyStateForTest, isKeyHeld } from '../input/keyState';
 import { osmLeftColumnRight } from '../layout/osmFrame';
@@ -2073,7 +2072,7 @@ describe('Grid', () => {
     });
   });
 
-  describe('the Tick Counter reset key', () => {
+  describe('the tick reset key', () => {
     afterEach(() => localStorage.clear());
 
     const grid = (currentTick: number, props: Partial<ComponentProps<typeof Grid>> = {}) => (
@@ -2095,27 +2094,51 @@ describe('Grid', () => {
     const infobox = () => document.querySelector('[data-infobox-id="tick-counter"]')?.textContent;
     const overheadOrigin = () => viewportProps.current?.playerOverheadNumbers?.tickCounter?.origin;
 
-    it('makes the current tick the first in the infobox and over the head, until a restart', () => {
-      saveKeybindingChanges([{ target: { domain: 'plugins', action: 'tickCounterReset' }, value: 'J' }]);
-      const { rerender } = render(grid(7));
-      expect(infobox()).toBe('3');
+    const visualTick = () => document.querySelector('.visual-ticks__tick.is-current')?.textContent;
+    const visualTicks = { ...DEFAULT_VISUAL_TICKS_OPTIONS, tickCount: 4 };
 
-      fireEvent.keyDown(document.body, { key: 'j' });
-      expect(infobox()).toBe('1');
+    it('restarts the infobox, the overhead number and Visual Ticks together, until a restart', () => {
+      const { rerender } = render(grid(7, { visualTicks }));
+      expect([infobox(), visualTick()]).toEqual(['3', '3']);
+
+      fireEvent.keyDown(document.body, { key: 't' });
+      expect([infobox(), visualTick()]).toEqual(['1', '1']);
       expect(overheadOrigin()).toBe(7);
 
-      rerender(grid(8));
-      expect(infobox()).toBe('2');
+      rerender(grid(8, { visualTicks }));
+      expect([infobox(), visualTick()]).toEqual(['2', '2']);
 
-      rerender(grid(3));
-      expect(infobox()).toBe('3');
+      rerender(grid(3, { visualTicks }));
+      expect([infobox(), visualTick()]).toEqual(['3', '3']);
       expect(overheadOrigin()).toBe(1);
     });
 
-    it('leaves the key alone while the plugin is off', () => {
-      saveKeybindingChanges([{ target: { domain: 'plugins', action: 'tickCounterReset' }, value: 'J' }]);
-      render(grid(7, { showTickCounter: false }));
-      expect(fireEvent.keyDown(document.body, { key: 'j' })).toBe(true);
+    it('works with either plugin on alone', () => {
+      const { rerender } = render(grid(7));
+      fireEvent.keyDown(document.body, { key: 't' });
+      expect([infobox(), visualTick()]).toEqual(['1', undefined]);
+
+      rerender(grid(9, { showTickCounter: false, visualTicks }));
+      fireEvent.keyDown(document.body, { key: 't' });
+      expect([infobox(), visualTick()]).toEqual([undefined, '1']);
+    });
+
+    it('goes back to the normal count when a later timeline replaces this one', () => {
+      const { rerender } = render(grid(10, { replayTimelineKey: 'replay' }));
+      fireEvent.keyDown(document.body, { key: 't' });
+      expect(infobox()).toBe('1');
+      rerender(grid(100, { replayTimelineKey: 'live' }));
+      expect(infobox()).toBe('4');
+    });
+
+    it('leaves the key alone while typing and while both plugins are off', () => {
+      const { rerender } = render(grid(7));
+      const input = document.body.appendChild(document.createElement('input'));
+      fireEvent.keyDown(input, { key: 't' });
+      input.remove();
+      expect(infobox()).toBe('3');
+      rerender(grid(7, { showTickCounter: false }));
+      expect(fireEvent.keyDown(document.body, { key: 't' })).toBe(true);
     });
   });
 

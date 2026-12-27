@@ -1938,7 +1938,7 @@ describe('PluginsPanel restart count shortcuts', () => {
   ])('shows the %s shortcut but does not record one during a replay, outside Inferno too', (plugin) => {
     const { container } = render(<PluginsPanel {...baseProps} replaying />);
     const row = within(expandPluginRow(container, plugin));
-    const field = row.getByRole('button', { name: `Rebind ${plugin}: Restart count` });
+    const field = row.getByRole('button', { name: 'Rebind Tick plugins: Restart count' });
     expect(field).toBeDisabled();
     expect(row.getByText('Exit replay to edit bindings.')).toBeVisible();
     fireEvent.click(field);

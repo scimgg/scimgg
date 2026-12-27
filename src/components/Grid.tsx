@@ -3159,9 +3159,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   const introActiveRef = useRef(simulationState.introActive);
   introActiveRef.current = simulationState.introActive;
   const effectiveShowTickCounterOverhead = (showTickCounter ?? true) && (showTickCounterOverhead ?? true);
-  const tickCounterOrigin = useTickCycleOrigin(
-    'tickCounterReset',
-    showTickCounter ?? true,
+  const tickCycleOrigin = useTickCycleOrigin(
+    (showTickCounter ?? true) || visualTicks !== null,
     simulationState.currentTick,
     replayTimelineKey,
   );
@@ -3170,7 +3169,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       tickCounter: effectiveShowTickCounterOverhead
         ? {
             max: tickCounterMax ?? 4,
-            origin: tickCounterOrigin,
+            origin: tickCycleOrigin,
             fontSize: tickCounterFontSize ?? 24,
             abovePrayerIcon: tickCounterAbovePrayerIcon ?? false,
             offsetX: tickCounterOffsetX ?? 0,
@@ -3183,7 +3182,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     [
       effectiveShowTickCounterOverhead,
       tickCounterMax,
-      tickCounterOrigin,
+      tickCycleOrigin,
       tickCounterFontSize,
       tickCounterAbovePrayerIcon,
       tickCounterOffsetX,
@@ -3958,7 +3957,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           infoBoxSettings={{
                             showTickCounterInfobox: effectiveShowTickCounterInfobox,
                             tickCounterMax,
-                            tickCounterOrigin,
+                            tickCounterOrigin: tickCycleOrigin,
                             tickCounterColors,
                             infoboxTextOutlineColor,
                             infoboxTextOutlineEnabled,
@@ -4011,7 +4010,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         infoBoxSettings={{
                           showTickCounterInfobox: effectiveShowTickCounterInfobox,
                           tickCounterMax,
-                          tickCounterOrigin,
+                          tickCounterOrigin: tickCycleOrigin,
                           tickCounterColors,
                           infoboxTextOutlineColor,
                           infoboxTextOutlineEnabled,
@@ -4109,7 +4108,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         enabled={visualTicks !== null}
                         options={visualTicks ?? DEFAULT_VISUAL_TICKS_OPTIONS}
                         currentTick={simulationState.currentTick}
-                        timelineKey={replayTimelineKey}
+                        origin={tickCycleOrigin}
                         position={visualTicksPosition ?? mobileHud?.aid('visualTicks')}
                         onPositionChange={mobileHud && !mobileLayoutEditing ? undefined : onVisualTicksPositionChange}
                         locked={mobileHud !== null && !mobileLayoutEditing}

@@ -2896,7 +2896,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                 </div>
               </SettingRow>
               <div data-search-id={pluginSearchId('tickCounter', 'Shortcut')}>
-                <KeybindingsContent group={PLUGIN_KEYBINDS.tickCounterReset.group} readOnly={replaying} />
+                <KeybindingsContent group={PLUGIN_KEYBINDS.visualTicksReset.group} readOnly={replaying} />
               </div>
             </PluginRow>
 

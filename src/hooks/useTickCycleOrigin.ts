@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PluginKeybindAction } from '../data/pluginKeybinds';
 import { isCapturingKeybind } from '../input/keybindCapture';
 import { isEditableTarget } from '../input/keyState';
 import { matchesHotkey } from '../util/hotkey';
@@ -8,16 +7,14 @@ import { getEffectivePluginKeybinds } from './keybindStore';
 import { handleOverlayClose } from './useEscapeLayer';
 import { useUnifiedKeybinds } from './useUnifiedKeybinds';
 
-/** The tick a plugin's cycle counts from: its reset key makes the current tick the cycle's first. */
-export function useTickCycleOrigin(
-  resetAction: PluginKeybindAction,
-  enabled: boolean,
-  currentTick: number,
-  timelineKey?: string,
-): number {
+/**
+ * The tick the Tick Counter and Visual Ticks both count from: their shared reset key makes the
+ * current tick the cycle's first. Call it once, for both: its listener consumes the key.
+ */
+export function useTickCycleOrigin(enabled: boolean, currentTick: number, timelineKey?: string): number {
   const [origin, setOrigin] = useState(TICK_CYCLE_DEFAULT_ORIGIN);
   const store = useUnifiedKeybinds();
-  const resetKey = useMemo(() => getEffectivePluginKeybinds(store)[resetAction], [store, resetAction]);
+  const resetKey = useMemo(() => getEffectivePluginKeybinds(store).visualTicksReset, [store]);
 
   // Read inside the listener so a per-tick value never re-subscribes it.
   const currentTickRef = useRef(currentTick);
