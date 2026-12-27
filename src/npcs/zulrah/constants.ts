@@ -76,19 +76,28 @@ export const ZULRAH_TAIL = {
 
 /**
  * Tiles the tail cannot reach while Zulrah is at its middle spot (SW corner 26,65, its tracked tile
- * in private gameplay captures; `ZULRAH_SPOTS.middle`): the three walkable tiles tucked behind each
- * pillar (pillars at 25,63 and 31,63), reported from play. West pillar: its west 24,63, south-west
- * 24,62 and south 25,62; the east pillar mirrors them. The slam still lands; a player standing here
- * takes no damage and no stun. Captured for 32,62 only: the player stood there through a TAIL_RIGHT
- * and a TAIL_LEFT (private gameplay capture zulrah-packet-data-3.txt, stares t878 and t885, slams t883
- * and t891) and took neither hit nor stun.
+ * in private gameplay captures; `ZULRAH_SPOTS.middle`): five by each pillar (25,63 and 31,63), the
+ * east side mirroring the west. The slam still lands; a player standing here takes no damage and no stun.
+ * - 33,64, mirrored at 23,64: the wiki's melee-form safespot
+ *   (https://oldschool.runescape.wiki/w/Zulrah/Strategies, File:Zulrah_safespot.png), placed from the
+ *   two pillars in the picture.
+ * - 32,62: captured. The player stood there through a TAIL_RIGHT and a TAIL_LEFT (private gameplay
+ *   capture zulrah-packet-data-3.txt, stares t878 and t885, slams t883 and t891), no hit and no stun.
+ * - The rest: reported from play. For 24,64 and 32,64 the report (scimgg/scimgg issue 198) says only
+ *   "adjacent to a pillar".
+ * No captured whip landed within a tile of any of them. The pillars' other walkable neighbors, 26,62
+ * and 30,62, are not safe: whips landed within a tile of each (27,61 and 29,61).
  */
 export const ZULRAH_TAIL_SAFE_TILES: Readonly<{ zulrah: Coordinate; tiles: readonly Coordinate[] }> = {
   zulrah: [26, 65],
   tiles: [
+    [23, 64],
+    [24, 64],
     [24, 63],
     [24, 62],
     [25, 62],
+    [33, 64],
+    [32, 64],
     [32, 63],
     [32, 62],
     [31, 62],

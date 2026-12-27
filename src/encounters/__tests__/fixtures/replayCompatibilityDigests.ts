@@ -494,6 +494,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Version 3: the start phase joined the recorded settings. This run starts at the opening: the same run.
     'engine=38,zulrah=3': '041f4e62',
     'engine=39,zulrah=3': '041f4e62',
+    // Version 4: four more pillar tiles are safe from the tail. This run is hit on none of them: the same run.
+    'engine=39,zulrah=4': '041f4e62',
   },
   'zulrah/rotation1-suffering-and-venom': {
     'engine=17,zulrah=1': '2906dc52',
@@ -522,6 +524,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Version 3: the start phase joined the recorded settings. This run starts at the opening: the same run.
     'engine=38,zulrah=3': 'aac72882',
     'engine=39,zulrah=3': 'aac72882',
+    // Version 4: four more pillar tiles are safe from the tail. This run is hit on none of them: the same run.
+    'engine=39,zulrah=4': 'aac72882',
   },
   'vardorvis/heads-start': {
     'engine=20,vardorvis=1': '94e557d6',
