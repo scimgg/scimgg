@@ -7,23 +7,18 @@ import {
   LOBBY_STATUE_SIZE,
 } from '../../../../encounters/lobby/metadata';
 import { OSRS_TICK_MS } from '../../../../types/simulation';
+import type { Viewport } from '../../../core/camera';
 import type { NpcMesh3DCommand, RenderQueue } from '../../../core/commands';
 import { getLobbyEffectDefaults } from '../../lobbyEffectConfig';
-import { buildPlazaDust } from '../lobbyAmbientFx';
-import { buildArenaFloor } from '../lobbyArenaBase';
+import { buildArenaFloor, buildContacts } from '../lobbyArenaBase';
 import { buildDebrisMesh, buildFallenColumnsMesh } from '../lobbyArenaProps';
 import { LobbyArenaRenderer } from '../lobbyArenaRenderer';
-import {
-  buildStatueBeams,
-  getStatueLights,
-  lightAtHeight,
-  lobbyStatueLights,
-  statuePalette,
-} from '../lobbyBossEffects';
-import { buildLobbyCauseway, causewaySection } from '../lobbyCauseway';
-import { type EmbeddedMeshCommand, lobbyStationCenter } from '../lobbyConstants';
+import { buildLobbyCauseway, buildPierReflections } from '../lobbyCauseway';
+import { type EmbeddedMeshCommand, LOBBY_EFFECT, lobbyStationCenter } from '../lobbyConstants';
 
 const baseZ = 2.5;
+/** Where the causeway's first row of panes would lie, had it not fallen: just off the floor's north rim. */
+const CAUSEWAY_START = LOBBY_CENTER.y + LOBBY_FLOOR_RADIUS + 1.25;
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -41,20 +36,20 @@ it('covers the playable tiles with low-opacity glass panes, not opaque paving', 
     depths.add(z);
     if (z === baseZ && !Number.isInteger(x) && !Number.isInteger(y)) {
       panes.add(`${Math.floor(x)},${Math.floor(y)}`);
-      // Every pane shows, and none more than faintly.
+      // Every pane shows, and none as strongly as the brightest line between them.
       expect(floor.perVertexAlphas?.[i / 3]).toBeGreaterThan(0);
-      expect(floor.perVertexAlphas?.[i / 3]).toBeLessThan(level / 2);
+      expect(floor.perVertexAlphas?.[i / 3]).toBeLessThan(level);
     }
   }
   expect(depths.size).toBeGreaterThanOrEqual(3);
   expect(panes).toEqual(createLobbyArenaConfig([]).walkableTiles);
 });
 
-it('rules a fine grid between the panes, brightest in the middle of the plaza and receding toward either end', () => {
+it('rules a fine grid between the panes, brightest in the middle of the plaza and receding toward the camera', () => {
   const floor = buildArenaFloor(baseZ);
   const { walkableTiles } = createLobbyArenaConfig([]);
   if (!walkableTiles) throw new Error('Lobby requires walkable tiles');
-  const brightest = { foreground: 0, middle: 0, rim: 0 };
+  const brightest = { foreground: 0, middle: 0 };
   let lines = 0;
   for (let i = 0; i < floor.positions.length; i += 3) {
     const [x, y, z] = floor.positions.subarray(i, i + 3);
@@ -76,13 +71,42 @@ it('rules a fine grid between the panes, brightest in the middle of the plaza an
     ].filter(([tx, ty]) => walkableTiles.has(`${tx},${ty}`));
     expect(touching.length, `${x},${y}`).toBeGreaterThan(0);
     const north = y - LOBBY_CENTER.y;
-    const zone = north < -12 ? 'foreground' : north > 20 ? 'rim' : north > 4 && north < 12 ? 'middle' : null;
+    const zone = north < -12 ? 'foreground' : north > 4 && north < 12 ? 'middle' : null;
     if (zone) brightest[zone] = Math.max(brightest[zone], alpha);
   }
   expect(lines).toBeGreaterThan(0);
-  expect(brightest.middle).toBeCloseTo(getLobbyEffectDefaults().arenaFloorTiles, 1);
-  expect(brightest.foreground).toBeLessThan(brightest.middle / 2);
-  expect(brightest.rim).toBeLessThan(brightest.middle * 0.75);
+  expect(brightest.foreground).toBeGreaterThan(0);
+  expect(brightest.foreground).toBeLessThan(brightest.middle);
+});
+
+it('quiets the grid in a short scene, leaving the panes as they are', () => {
+  const [full, compact] = [buildArenaFloor(baseZ), buildArenaFloor(baseZ, true)];
+  expect(compact.positions).toEqual(full.positions);
+  for (let v = 0; v < full.positions.length / 3; v++) {
+    const [was = 0, is = 0] = [full.perVertexAlphas?.[v], compact.perVertexAlphas?.[v]];
+    const line = full.positions[v * 3 + 2] > baseZ;
+    if (line && was > 0) expect(is).toBeLessThan(was);
+    else expect(is).toBe(was);
+  }
+});
+
+it('rests a soft shadow on the glass under each statue, in roster order', () => {
+  const contacts = buildContacts(baseZ);
+  expect(contacts).toMatchObject({ depth: 'read', blend: 'normal' });
+  expect((contacts.uniforms?.u_animParams as number[])[0]).toBe(LOBBY_EFFECT.contact);
+  expect(contacts.positions).toHaveLength(LOBBY_BOSS_NPCS.length * 4 * 3);
+  for (const [i, boss] of LOBBY_BOSS_NPCS.entries()) {
+    const { x, y } = lobbyStationCenter(boss);
+    const corners = [0, 1, 2, 3].map((k) => contacts.positions.subarray((i * 4 + k) * 3, (i * 4 + k) * 3 + 3));
+    expect(Math.min(...corners.map(([east]) => east)), boss.actorId).toBeLessThan(x);
+    expect(Math.max(...corners.map(([east]) => east)), boss.actorId).toBeGreaterThan(x);
+    expect(Math.min(...corners.map(([, north]) => north)), boss.actorId).toBeLessThan(y);
+    expect(Math.max(...corners.map(([, north]) => north)), boss.actorId).toBeGreaterThan(y);
+    for (const [, , z] of corners) {
+      expect(z).toBeGreaterThan(baseZ);
+      expect(z).toBeLessThan(baseZ + 0.01);
+    }
+  }
 });
 
 it('leaves a gap to the broken causeway, clears the camera and loses its far end in the sky', () => {
@@ -121,10 +145,9 @@ it('shears diagonally through sagging panes, with no fascia or seams bridging th
   const edge = { west: Infinity, middle: Infinity, east: Infinity };
   const dropped = new Set<number>();
   const cuts = new Set<number>();
-  const start = causewaySection(0).y;
   for (let i = 0; i < indices.length; i += 3) {
     const corners = [indices[i], indices[i + 1], indices[i + 2]];
-    const y = corners.map((v) => positions[v * 3 + 1] - start);
+    const y = corners.map((v) => positions[v * 3 + 1] - CAUSEWAY_START);
     if (Math.min(...y) >= 10) continue;
     const x = corners.map((v) => positions[v * 3] - LOBBY_CENTER.x);
     const z = corners.map((v) => positions[v * 3 + 2] - baseZ);
@@ -150,15 +173,14 @@ it('shears diagonally through sagging panes, with no fascia or seams bridging th
   expect(cuts).toEqual(new Set([-1, 1]));
 });
 
-it('continues the smoky panes and their fine bevels up the causeway, facing the camera', () => {
-  const floor = buildArenaFloor(baseZ);
-  const path = buildLobbyCauseway(baseZ);
-  const { positions, indices = [], perVertexHslColors: colors, perVertexAlphas: alpha } = path;
-  // Compare a whole course beyond the break to unlit glass away from the middle of the plaza.
-  const start = causewaySection(15).y;
-  const spacing = causewaySection(15.5).halfWidth / 7.5;
-  const cold = new Set(floor.perVertexHslColors.filter((_, v) => floor.positions[v * 3 + 1] < LOBBY_CENTER.y - 8));
-  const level = getLobbyEffectDefaults().arenaFloorTiles;
+it('continues the plaza in fifteen whole panes and their fine bevels up the causeway, facing the camera', () => {
+  const { positions, indices = [], perVertexHslColors: colors, perVertexAlphas: alpha } = buildLobbyCauseway(baseZ);
+  // A whole course beyond the break. The span narrows with distance, so measure its panes in their own width.
+  const start = CAUSEWAY_START + 15;
+  const reach = Array.from({ length: positions.length / 3 }, (_, v) => v)
+    .filter((v) => positions[v * 3 + 1] >= start && positions[v * 3 + 1] <= start + 1)
+    .map((v) => Math.abs(positions[v * 3] - LOBBY_CENTER.x));
+  const spacing = Math.max(...reach) / 7.5;
   const panes = new Map<number, Set<number>>();
   const bevels = new Set<string>();
   for (let i = 0; i < indices.length; i += 3) {
@@ -167,7 +189,7 @@ it('continues the smoky panes and their fine bevels up the causeway, facing the 
     const y = vertices.map((v) => positions[v * 3 + 1] - start);
     if (Math.min(...y) < 0 || Math.max(...y) > 3) continue;
     const area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
-    if (!area) {
+    if (Math.abs(area) < 1e-6) {
       // Only the two outer edges need thickness, never a translucent wall
       // behind every tile in the same line of sight.
       expect(Math.min(...x.map(Math.abs))).toBeGreaterThan(7);
@@ -185,44 +207,42 @@ it('continues the smoky panes and their fine bevels up the causeway, facing the 
     expect(Math.abs(column - Math.round(column))).toBeLessThan(0.08);
     const pane = panes.get(Math.round(column)) ?? new Set<number>();
     for (const v of vertices) {
-      expect(cold.has(colors[v])).toBe(true);
       expect(alpha?.[v]).toBeGreaterThan(0);
-      expect(alpha?.[v]).toBeLessThan(level / 2);
+      expect(alpha?.[v]).toBeLessThan(1);
       pane.add(v);
     }
     panes.set(Math.round(column), pane);
   }
   expect(bevels).toEqual(new Set(['across', 'into']));
-  expect(panes.size).toBe(15);
-  const tones = [...panes.values()].map((pane) => {
-    const [base, ...others] = [...pane].map((v) => colors[v]).sort((a, b) => a - b);
-    expect(others).toEqual([base, base, base + 19]); // One bright corner in packed HSL.
-    return base;
-  });
+  expect([...panes.keys()].sort((a, b) => a - b)).toEqual(Array.from({ length: 15 }, (_, i) => i - 7));
+  // Each catches the sky a little differently.
+  const tones = [...panes.values()].map((pane) => [...pane].map((v) => colors[v]).join());
   expect(new Set(tones).size).toBeGreaterThan(1);
 });
 
-it('lets the sky show through the standing shafts as through the drifting ruins', () => {
-  const { positions, perVertexAlphas } = buildLobbyCauseway(baseZ);
+it('mirrors the nearest pair of piers in the glass, fading below it and never standing above', () => {
+  const image = buildPierReflections(baseZ);
+  // Turned over, its faces wind the other way from the causeway's own.
+  expect(image).toMatchObject({ depth: 'read', blend: 'normal', cullFace: 'front' });
+  expect(image.uniforms?.u_animParams).toEqual([LOBBY_EFFECT.pierReflections, 0, LOBBY_CENTER.x, LOBBY_CENTER.y]);
   const sides = new Set<number>();
-  const peak = getLobbyEffectDefaults().fallenColumns;
-  const start = causewaySection(0).y;
-  for (let i = 0; i < positions.length; i += 3) {
-    const [x, y, z] = positions.subarray(i, i + 3);
-    if (z < baseZ + causewaySection(y - start).height + 1) continue;
-    sides.add(Math.sign(x - LOBBY_CENTER.x));
-    expect(perVertexAlphas?.[i / 3]).toBeGreaterThan(0);
-    expect(perVertexAlphas?.[i / 3]).toBeLessThanOrEqual(Math.fround(peak));
+  for (let v = 0; v < image.positions.length / 3; v++) {
+    if (!image.perVertexAlphas?.[v]) continue;
+    expect(image.positions[v * 3 + 2]).toBeLessThanOrEqual(baseZ);
+    expect(image.perVertexAlphas[v]).toBeLessThan(1);
+    // The shader finds the plane of the glass here.
+    expect(image.normals[v * 3 + 2]).toBe(baseZ);
+    sides.add(Math.sign(image.positions[v * 3] - LOBBY_CENTER.x));
   }
   expect(sides).toEqual(new Set([-1, 1]));
 });
 
 type Vec3 = [number, number, number];
 
-const columnParams = [14, OSRS_TICK_MS / 1000, LOBBY_CENTER.x, LOBBY_CENTER.y];
+const columnParams = [LOBBY_EFFECT.ruins, OSRS_TICK_MS / 1000, LOBBY_CENTER.x, LOBBY_CENTER.y];
 
 // Groups the column vertices by the axis point (normal) and rolling rate (uv)
-// that shader mode 14 turns them with, and decodes each piece's axis: uv is
+// that the `ruins` effect turns them with, and decodes each piece's axis: uv is
 // the signed rate times (run, rise) across the outward direction.
 function columnPieces(columns: ReturnType<typeof buildFallenColumnsMesh>) {
   const key = (v: number) => `${columns.normals.subarray(v * 3, v * 3 + 3)}|${columns.uvs.subarray(v * 2, v * 2 + 2)}`;
@@ -254,7 +274,7 @@ function columnPieces(columns: ReturnType<typeof buildFallenColumnsMesh>) {
       const center = anchor.map((p, a) => p + axis[a] * along);
       return { vertex, along, center, radius: Math.hypot(...vertex.map((v, a) => v - center[a])) };
     });
-    return { speed, near: distance < LOBBY_FLOOR_RADIUS + 4, orbits };
+    return { speed, submerged: anchor[2] < baseZ, orbits };
   });
 }
 
@@ -274,9 +294,9 @@ it('keeps the broken shafts below the glass and the distant ruins beyond it at e
     }),
   );
   expect(tileReach).toBeLessThanOrEqual(LOBBY_FLOOR_RADIUS + Math.SQRT1_2);
-  const submerged = new Set<number>();
+  const sides = new Set<number>();
   const distant = new Set<string>();
-  for (const { near, orbits } of columnPieces(columns)) {
+  for (const { submerged, orbits } of columnPieces(columns)) {
     let clearance = Number.POSITIVE_INFINITY;
     let top = Number.NEGATIVE_INFINITY;
     for (const { vertex, center, radius } of orbits) {
@@ -285,24 +305,24 @@ it('keeps the broken shafts below the glass and the distant ruins beyond it at e
       top = Math.max(top, center[2] + radius);
       const dx = vertex[0] - LOBBY_CENTER.x;
       const dy = vertex[1] - LOBBY_CENTER.y;
-      if (near) submerged.add(Math.sign(dx));
+      if (submerged) sides.add(Math.sign(dx));
       else if (vertex[2] > baseZ) distant.add(`${Math.sign(dx)},${Math.sign(dy)}`);
     }
-    if (near) {
+    if (submerged) {
       expect(clearance).toBeGreaterThan(LOBBY_FLOOR_RADIUS + Math.SQRT1_2);
       expect(top).toBeLessThan(baseZ);
     } else {
       expect(clearance).toBeGreaterThan(32);
     }
   }
-  expect(submerged).toEqual(new Set([-1, 1]));
+  expect(sides).toEqual(new Set([-1, 1]));
   expect(distant).toEqual(new Set(['-1,-1', '-1,1', '1,-1', '1,1']));
 });
 
 it('rolls each broken column about its own long axis at a slow rate of its own', () => {
   const pieces = columnPieces(buildFallenColumnsMesh(baseZ));
-  const directions = { near: new Set<number>(), far: new Set<number>() };
-  for (const { speed, near, orbits } of pieces) {
+  const directions = { submerged: new Set<number>(), distant: new Set<number>() };
+  for (const { speed, submerged, orbits } of pieces) {
     expect((speed * 180) / Math.PI).toBeGreaterThanOrEqual(2.5);
     expect((speed * 180) / Math.PI).toBeLessThanOrEqual(4.5);
     // Only the shaft's own centerline keeps every facet, collar and broken
@@ -312,9 +332,9 @@ it('rolls each broken column about its own long axis at a slow rate of its own',
     expect(narrow).toBeGreaterThan(0.4);
     expect(radii.filter((r) => Math.min(r - narrow, wide - r) > 1e-4)).toEqual([]);
     // The rate's sign: the turn about the shaft from its collar to its break.
-    directions[near ? 'near' : 'far'].add(Math.sign(orbits.reduce((sum, { along }) => sum + along, 0)));
+    directions[submerged ? 'submerged' : 'distant'].add(Math.sign(orbits.reduce((sum, { along }) => sum + along, 0)));
   }
-  expect(directions).toEqual({ near: new Set([-1, 1]), far: new Set([-1, 1]) });
+  expect(directions).toEqual({ submerged: new Set([-1, 1]), distant: new Set([-1, 1]) });
   expect(new Set(pieces.map(({ speed }) => speed)).size).toBe(pieces.length);
 });
 
@@ -377,240 +397,25 @@ it('scatters stable, solid fragments from the rear panes to the gallery without 
   expect(regions.size).toBe(8);
 });
 
-/** The walls and the pools of `beams`, told apart by the power the mesh carries per vertex. */
-function lightParts(beams: ReturnType<typeof buildStatueBeams>) {
-  const parts = { walls: [] as number[], pool: [] as number[] };
-  for (let v = 0; v < beams.positions.length / 3; v++) parts[beams.uvs[v * 2] === 0 ? 'pool' : 'walls'].push(v);
-  return parts;
-}
+/** A scene short enough for the compact meshes. */
+const SHORT: Viewport = { width: 844, height: 390, dpr: 1 };
 
-it('stands one light behind each of the twelve statues, apart from its neighbors, none outshining another', () => {
-  const lights = lobbyStatueLights();
-  expect(LOBBY_BOSS_NPCS).toHaveLength(12);
-  expect(lights.map(({ x, y }) => ({ x, y }))).toEqual(LOBBY_BOSS_NPCS.map(lobbyStationCenter));
-  for (const [i, light] of lights.entries()) {
-    const boss = LOBBY_BOSS_NPCS[i];
-    // The figure stands inside its own light.
-    expect(light.radius * 2, boss.actorId).toBeGreaterThan(boss.drawnWidth);
-    for (const other of lights) {
-      if (other === light) continue;
-      const gap = Math.hypot(other.focus.x - light.focus.x, other.focus.y - light.focus.y);
-      expect(light.radius + other.radius, boss.actorId).toBeLessThan(gap);
-    }
-    const beams = buildStatueBeams(baseZ, light);
-    expect(beams).toMatchObject({ cullFace: 'front', depth: 'read', blend: 'normal' });
-    expect(beams.uvs).toHaveLength((beams.positions.length / 3) * 2);
-    const peak = Math.max(...(beams.perVertexAlphas ?? []));
-    expect(peak, boss.actorId).toBeCloseTo(getLobbyEffectDefaults().statueBeams);
-  }
-});
-
-it('shares dusk across the gallery, keeping a distinct core, glint and focused backlight for each statue', () => {
-  const colors = lobbyStatueLights().map((light) => {
-    const beams = buildStatueBeams(baseZ, light);
-    const { walls, pool } = lightParts(beams);
-    const shafts = walls.filter((v) => beams.uvs[v * 2] === 2);
-    const resting = (vertices: number[]) => vertices.map((v) => beams.perVertexHslColors[v]).join();
-    return {
-      dusk: resting(shafts),
-      core: resting(walls.filter((v) => beams.uvs[v * 2] === 4)),
-      pool: resting(pool),
-      focused: shafts.map((v) => beams.uvs[v * 2 + 1]).join(),
-    };
-  });
-  expect(new Set(colors.map((light) => light.dusk)).size).toBe(1);
-  for (const part of ['core', 'pool', 'focused'] as const)
-    expect(new Set(colors.map((light) => light[part])).size).toBe(12);
-  // A statue with no color of its own is lit plainly, not in another's.
-  const plain = statuePalette('lobby-npc-unknown');
-  for (const { actorId } of LOBBY_BOSS_NPCS) expect(statuePalette(actorId), actorId).not.toEqual(plain);
-});
-
-it('aims the light forward without moving the footprint', () => {
-  const [light] = getStatueLights([{ x: 4.5, y: 6.5, facingAngle: 512, beamFocusForward: 0.44 }]);
-  expect([light.x, light.y]).toEqual([4.5, 6.5]);
-  expect(light.focus.x).toBeCloseTo(4.06);
-  expect(light.focus.y).toBeCloseTo(6.5);
-});
-
-it('fits the closer optical gap even beside a wide aisle, and opens unconstrained lights to the statue', () => {
-  const station = { x: 0, y: 0, facingAngle: 512 };
-  const neighbor = { ...station, x: 5, beamFocusForward: 1 };
-  const [left, middle] = getStatueLights([station, neighbor, { ...station, x: 14 }]);
-  const gap = middle.focus.x - left.focus.x;
-  expect(left.radius * 2).toBeLessThanOrEqual(gap);
-  expect(middle.radius * 2).toBeLessThanOrEqual(gap);
-  expect(middle.radius).toBe(getStatueLights([station, neighbor])[1].radius);
-  const [narrow, wide] = getStatueLights([
-    { ...station, drawnWidth: 2 },
-    { ...station, x: 20, drawnWidth: 5 },
-  ]);
-  expect(narrow.radius).toBeLessThan(wide.radius);
-});
-
-/** The north side of each of the light's walls, ring by ring from the bottom, with the power each draws at. */
-function lightWalls(beams: ReturnType<typeof buildStatueBeams>, light: { focus: { y: number } }) {
-  const walls = new Map<string, Array<{ x: number; height: number; radius: number; alpha: number; power: number }>>();
-  for (let v = 0; v < beams.positions.length / 3; v++) {
-    const power = beams.uvs[v * 2];
-    if (power === 0 || beams.normals[v * 3 + 1] !== 1) continue;
-    // The halo stands wider than the shaft; the core shares the shaft's wall but draws in tighter.
-    const key = power === 3 ? 'halo' : power === 4 ? 'core' : 'shaft';
-    walls.set(key, [
-      ...(walls.get(key) ?? []),
-      {
-        x: beams.positions[v * 3],
-        height: beams.positions[v * 3 + 2] - baseZ,
-        radius: beams.positions[v * 3 + 1] - light.focus.y,
-        alpha: beams.perVertexAlphas?.[v] ?? 1,
-        power,
-      },
-    ]);
-  }
-  return walls;
-}
-
-it('leans through the statue, concentrating the light behind the body with a faint reflection below', () => {
-  const [light] = getStatueLights([{ x: 0, y: 0, facingAngle: 0 }]);
-  const beams = buildStatueBeams(baseZ, light);
-  const walls = lightWalls(beams, light);
-  // A broad halo and the shaft, both meeting their neighbors softly, and a narrower hot core on the shaft's wall.
-  expect([...walls.keys()].sort()).toEqual(['core', 'halo', 'shaft']);
-  const rings = walls.get('shaft') ?? [];
-  // The shaft meets its neighbors with zero slope, as the halo does at least.
-  expect(new Set(rings.map(({ power }) => power))).toEqual(new Set([2]));
-  for (const { power } of walls.get('halo') ?? []) expect(power).toBeGreaterThanOrEqual(2);
-  const peakAlpha = Math.max(...rings.map(({ alpha }) => alpha));
-  const peak = rings.findIndex(({ alpha }) => alpha === peakAlpha);
-  expect(rings[0].height).toBeLessThan(-LOBBY_STATUE_SIZE);
-  expect(rings[0].alpha).toBe(0);
-  expect(rings[peak].x).toBeCloseTo(light.focus.x);
-  expect(rings[peak].height).toBeGreaterThan(0);
-  expect(rings[peak].height).toBeLessThan(LOBBY_STATUE_SIZE / 2);
-  const glass = rings.find((ring) => ring.height === 0);
-  expect(glass?.x).toBeGreaterThan(light.focus.x);
-  for (const [i, { radius, height, alpha, x }] of rings.entries()) {
-    expect(radius).toBeGreaterThan(light.radius / 2);
-    expect(radius).toBeLessThanOrEqual(Math.fround(light.radius));
-    if (i > 0 && height <= 0) expect(x).toBeGreaterThan(rings[i - 1].x);
-    if (height > 0) expect(x).toBeLessThan(rings[i - 1].x);
-    if (height >= 0 && i <= peak) expect(radius).toBeCloseTo(light.radius);
-    if (i > peak) expect(radius).toBeLessThanOrEqual(rings[i - 1].radius);
-    if (height > LOBBY_STATUE_SIZE) {
-      expect(radius).toBeLessThan(light.radius);
-      expect(alpha).toBeLessThan(peakAlpha);
-    }
-    // The reflection below the glass is fainter, and fades out deeper down.
-    if (height < 0) expect(alpha).toBeLessThan(peakAlpha / 2);
-    if (height < -1) expect(alpha).toBeLessThan(peakAlpha / 4);
-    if (i > peak) expect(alpha).toBeLessThanOrEqual(rings[i - 1].alpha);
-  }
-  // Still strong past the shoulders of a statue, then dying away well above the tallest head.
-  const shoulder = rings.find(({ height }) => height > LOBBY_STATUE_SIZE);
-  expect(shoulder?.alpha).toBeGreaterThan(peakAlpha / 2);
-  expect(shoulder?.alpha).toBeLessThan(peakAlpha);
-  const high = rings.find(({ height }) => height >= LOBBY_STATUE_SIZE * 2);
-  expect(high?.alpha).toBeGreaterThan(0);
-  expect(high?.alpha).toBeLessThan(peakAlpha / 6);
-  expect(rings.at(-1)?.alpha).toBe(0);
-
-  // The halo stands wider than the shaft and dimmer, and reaches higher.
-  const halo = walls.get('halo') ?? [];
-  for (const { radius, height } of halo) {
-    expect(radius).toBeGreaterThan(lightAtHeight(light, height).radius * 1.3);
-  }
-  expect(Math.max(...halo.map(({ alpha }) => alpha))).toBeLessThan(peakAlpha * 0.6);
-  expect(Math.max(...halo.map(({ height }) => height))).toBeGreaterThan(rings.at(-1)?.height ?? 0);
-  // The core burns low on the body, inside the shaft's own wall.
-  const core = walls.get('core') ?? [];
-  const hottest = core.reduce((best, ring) => (ring.alpha > best.alpha ? ring : best));
-  expect(hottest.height).toBeGreaterThan(0);
-  expect(hottest.height).toBeLessThan(2);
-  for (const { radius, height } of core) expect(radius).toBeCloseTo(lightAtHeight(light, height).radius);
-  expect(core.at(-1)?.alpha).toBe(0);
-});
-
-it('pools each light on the glass, turned the way the statue faces and wider than deep', () => {
-  // Facing west, so across the figure runs north and south.
-  const [light] = getStatueLights([{ x: 0, y: 0, facingAngle: 512 }]);
-  const beams = buildStatueBeams(baseZ, light);
-  const { pool } = lightParts(beams);
-  const along = (axis: 0 | 1) => {
-    const at = pool.map((v) => beams.positions[v * 3 + axis]);
-    return { least: Math.min(...at), most: Math.max(...at) };
-  };
-  const [x, y] = [along(0), along(1)];
-  expect(y.most - y.least).toBeGreaterThan((x.most - x.least) * 1.2);
-  expect(y.most).toBeCloseTo(-y.least);
-  // It reaches further in front of the feet than behind them, and is clear at its edge.
-  expect(-x.least).toBeGreaterThan(x.most);
-  expect(beams.perVertexAlphas?.[pool.at(-1)!]).toBe(0);
-  for (const v of pool) {
-    const height = beams.positions[v * 3 + 2] - baseZ;
-    expect(height).toBeGreaterThan(0);
-    expect(height).toBeLessThan(0.005);
-  }
-});
-
-it('winds every face of every pool to survive the front-face cull, as the far walls do', () => {
-  // The camera looks down on the glass, and with yaw 0 screen up is north: a face drawn counterclockwise
-  // in the plane (east, north) faces the camera and is culled. Every face of a pool must be clockwise.
-  for (const light of lobbyStatueLights()) {
-    const beams = buildStatueBeams(baseZ, light);
-    const indices = beams.indices ?? [];
-    let faces = 0;
-    for (let t = 0; t < indices.length; t += 3) {
-      const corners = [indices[t], indices[t + 1], indices[t + 2]];
-      if (corners.some((v) => beams.uvs[v * 2] !== 0)) continue;
-      const [a, b, c] = corners.map((v) => [beams.positions[v * 3], beams.positions[v * 3 + 1]]);
-      const signedArea = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
-      expect(signedArea, `pool face ${t / 3}`).toBeLessThan(0);
-      faces++;
-    }
-    // A fan and three rings beyond it.
-    expect(faces).toBe(36 * (1 + 2 * 3));
-  }
-});
-
-it('tracks the sloping edge of the light at each mote’s height above the glass', () => {
-  const [light] = getStatueLights([{ x: 4.5, y: 6.5, facingAngle: 512, beamFocusForward: 0.44 }]);
-  const beams = buildStatueBeams(baseZ, light);
-  const dust = buildPlazaDust(baseZ, [light]);
-  // The shaft's east edge, ring by ring.
-  const edge = [];
-  for (let i = 0; i < beams.positions.length; i += 3) {
-    const power = beams.uvs[(i / 3) * 2];
-    if (beams.normals[i] === 1 && power === 2) {
-      edge.push({ x: beams.positions[i], z: beams.positions[i + 2] });
-    }
-  }
-  const heights = new Set<number>();
-  for (let i = 0; i < dust.positions.length; i += 3) {
-    const z = dust.positions[i + 2];
-    if (heights.has(z)) continue;
-    heights.add(z);
-    const upper = edge.findIndex((point) => point.z >= z);
-    const a = edge[upper - 1];
-    const b = edge[upper];
-    const radius = dust.uvs[(i / 3) * 2];
-    expect(dust.normals[i] + radius).toBeCloseTo(a.x + ((z - a.z) / (b.z - a.z)) * (b.x - a.x), 5);
-  }
-  expect(heights.size).toBeGreaterThan(0);
-});
-
-const BEAMS = LOBBY_BOSS_NPCS.map(({ actorId }) => `lobby-statue-beams:${actorId}`);
+/** The effect settings the app starts with. */
+const appFlags = () =>
+  Object.fromEntries(Object.entries(getLobbyEffectDefaults()).map(([key, alpha]) => [`lobby_${key}_alpha`, alpha]));
 
 function drawArena(
   renderer: LobbyArenaRenderer,
   reflections?: NpcMesh3DCommand[],
   lookAt?: Parameters<LobbyArenaRenderer['renderTo']>[3],
+  viewport: Viewport = { width: 1280, height: 720, dpr: 1 },
 ) {
   const queue: RenderQueue = { replayPresentationReady: true, commands: [] };
-  renderer.renderTo(queue, { width: 1280, height: 720, dpr: 1 }, reflections, lookAt);
+  renderer.renderTo(queue, viewport, reflections, lookAt);
   return queue.commands as EmbeddedMeshCommand[];
 }
 
-it('layers the reflections under the glass and the light over it, reusing native buffers at app defaults', () => {
+it('layers the sky, the ruins and the reflections under the glass, reusing native buffers at app defaults', () => {
   const renderer = new LobbyArenaRenderer();
   const reflection: NpcMesh3DCommand = {
     kind: 'mesh3d',
@@ -619,99 +424,99 @@ it('layers the reflections under the glass and the light over it, reusing native
     modelMatrix: new Float32Array(16).fill(7),
     positions: new Float32Array(9),
   };
-  const render = () => drawArena(renderer, [reflection]);
-  const native = render();
-  const flags = Object.fromEntries(Object.entries(getLobbyEffectDefaults()).map(([k, v]) => [`lobby_${k}_alpha`, v]));
-  renderer.setEffectFlags(flags);
-  const defaults = render();
-  expect(defaults).toHaveLength(native.length);
-  for (const [i, command] of defaults.entries()) {
-    expect(command.positions).toBe(native[i].positions);
-    expect(command.perVertexAlphas).toBe(native[i].perVertexAlphas);
-    // Even with distinct matrix origins, the backend must keep submission order.
-    expect(command.transparentOrder, command.meshId).toBe('first');
-    expect(command.animated).not.toBe(true);
+  const render = (viewport?: Viewport) => drawArena(renderer, [reflection], undefined, viewport);
+  for (const viewport of [SHORT, undefined]) {
+    renderer.setEffectFlags({});
+    const native = render(viewport);
+    renderer.setEffectFlags(appFlags());
+    const defaults = render(viewport);
+    expect(defaults.map(({ meshId }) => meshId)).toEqual(native.map(({ meshId }) => meshId));
+    for (const [i, command] of defaults.entries()) {
+      expect(command.positions, command.meshId).toBe(native[i].positions);
+      expect(command.perVertexAlphas, command.meshId).toBe(native[i].perVertexAlphas);
+      // Even with distinct matrix origins, the backend must keep submission order.
+      expect(command.transparentOrder, command.meshId).toBe('first');
+    }
   }
+  const native = render();
   const ids = native.map((command) => command.meshId);
   expect(ids).toEqual([
-    'starfield-nebula',
+    'starfield-belt',
     'starfield-far',
     'starfield-mid',
     'starfield-close',
     'starfield-streaks',
-    'lobby-ambient-haze',
     'lobby-fallen-columns',
     'lobby-causeway',
+    'lobby-pier-reflections',
     'npc-reflected',
     'lobby-arena-floor-tiles',
-    ...BEAMS,
-    'lobby-ground-mist',
+    'lobby-contact',
     'lobby-debris',
     'lobby-plaza-dust',
   ]);
-  const levels = getLobbyEffectDefaults();
-  expect(levels).toMatchObject({ statueBeams: 0.32, debris: 0.35, ambientHaze: 0.2, arenaFloorTiles: 0.34 });
   const passes = {
-    arenaFloorTiles: ['lobby-arena-floor-tiles'],
-    statueBeams: BEAMS,
-    ambientHaze: ['lobby-ambient-haze', 'lobby-ground-mist'],
-    fallenColumns: ['lobby-fallen-columns'],
-    debris: ['lobby-debris'],
+    starBelt: 'starfield-belt',
+    farStars: 'starfield-far',
+    midStars: 'starfield-mid',
+    closeStars: 'starfield-close',
+    shootingStars: 'starfield-streaks',
+    arenaFloorTiles: 'lobby-arena-floor-tiles',
+    fallenColumns: 'lobby-fallen-columns',
+    debris: 'lobby-debris',
+    plazaDust: 'lobby-plaza-dust',
   };
-  for (const [key, meshIds] of Object.entries(passes)) {
+  // Every control but the statues' light, which the statues' own draws take, switches one mesh.
+  expect(Object.keys(getLobbyEffectDefaults()).sort()).toEqual([...Object.keys(passes), 'statueLight'].sort());
+  for (const [key, meshId] of Object.entries(passes)) {
     renderer.setEffectFlags({ [`lobby_${key}`]: false });
-    expect(render().map((command) => command.meshId)).toEqual(ids.filter((id) => !meshIds.includes(id)));
+    expect(render().map((command) => command.meshId)).toEqual(ids.filter((id) => id !== meshId));
   }
 });
 
-it("fades a statue's light with it from the same geometry, leaving the scenery as it is", () => {
+it.each([
+  ['a full', undefined],
+  ['a short', SHORT],
+])("scales the whole floor by its setting in %s scene, keeping its lines' weight against its panes", (_, viewport) => {
   const renderer = new LobbyArenaRenderer();
+  const floor = (flags: Record<string, number>) => {
+    renderer.setEffectFlags({ ...appFlags(), ...flags });
+    return drawArena(renderer, [], undefined, viewport).find(({ meshId }) =>
+      meshId.startsWith('lobby-arena-floor-tiles'),
+    )!;
+  };
+  const built = floor({});
+  const halved = floor({ lobby_arenaFloorTiles_alpha: getLobbyEffectDefaults().arenaFloorTiles / 2 });
+  // The backend caches static buffers by mesh id.
+  expect(halved.meshId).not.toBe(built.meshId);
+  const off = halved.perVertexAlphas!.map((alpha, v) => Math.abs(alpha - built.perVertexAlphas![v] / 2));
+  expect(off.reduce((most, by) => Math.max(most, by), 0)).toBeLessThan(1e-6);
+  expect(floor({}).perVertexAlphas).toBe(built.perVertexAlphas);
+});
+
+it('fades the shadow under a statue with it, leaving the others and the scenery as they are', () => {
+  const renderer = new LobbyArenaRenderer();
+  // The renderer writes the shadows' opacity into one buffer, so keep what each frame holds.
+  const shadows = (draws: EmbeddedMeshCommand[]) => {
+    const { perVertexAlphas = new Float32Array() } = draws.find(({ meshId }) => meshId === 'lobby-contact')!;
+    return LOBBY_BOSS_NPCS.map((_, i) => [...perVertexAlphas.subarray(i * 4, i * 4 + 4)]);
+  };
   const whole = drawArena(renderer);
+  const resting = shadows(whole);
   const [gone, fading] = LOBBY_BOSS_NPCS.map(({ actorId }) => actorId);
-  const own = (command: EmbeddedMeshCommand, actorId: string) => command.meshId.endsWith(`:${actorId}`);
   const faded = drawArena(renderer, [], (actorId) => ({
     opacity: actorId === gone ? 0 : actorId === fading ? 0.4 : 1,
-    signature: 0,
   }));
-  const expected = whole.filter((command) => !own(command, gone));
-  expect(faded.map(({ meshId }) => meshId)).toEqual(expected.map(({ meshId }) => meshId));
+  const [first, second, ...others] = shadows(faded);
+  expect(first).toEqual([0, 0, 0, 0]);
+  for (const [k, alpha] of second.entries()) expect(alpha).toBeCloseTo(resting[1][k] * 0.4);
+  expect(others).toEqual(resting.slice(2));
+  expect(faded.map(({ meshId }) => meshId)).toEqual(whole.map(({ meshId }) => meshId));
   for (const [i, command] of faded.entries()) {
-    expect(command.positions).toBe(expected[i].positions);
-    expect(command.perVertexAlphas).toBe(expected[i].perVertexAlphas);
-    expect(command.transparentOrder).toBe('first');
-    if (own(command, fading)) expect(command.uniforms?.u_animParams).toEqual([11, 0.4, 0, 0]);
-    else expect(command.uniforms).toEqual(expected[i].uniforms);
+    expect(command.uniforms).toEqual(whole[i].uniforms);
+    if (command.meshId !== 'lobby-contact') expect(command.perVertexAlphas).toBe(whole[i].perVertexAlphas);
   }
-  // Nothing of it stays on the meshes themselves.
-  for (const command of drawArena(renderer)) {
-    if (command.meshId.includes('beams')) expect(command.uniforms?.u_animParams).toEqual([11, 1, 0, 0]);
-  }
-});
-
-it('changes only the focused beam uniforms through a preview, selection and fade', () => {
-  const renderer = new LobbyArenaRenderer();
-  const idle = drawArena(renderer);
-  const focus = LOBBY_BOSS_NPCS[0].actorId;
-  const target = idle.findIndex((cmd) => cmd.meshId === BEAMS[0]);
-  for (const [opacity, signature] of [
-    [1, 0.55],
-    [1, 1],
-    [0.4, 0.25],
-    [1, 0],
-  ]) {
-    const draws = drawArena(renderer, [], (id) =>
-      id === focus ? { opacity, signature } : { opacity: 1, signature: 0 },
-    );
-    expect(draws.map((cmd) => cmd.meshId)).toEqual(idle.map((cmd) => cmd.meshId));
-    for (const [i, command] of draws.entries()) {
-      if (i !== target) expect(command.uniforms).toEqual(idle[i].uniforms);
-    }
-    expect(draws[target].uniforms?.u_animParams).toEqual([11, opacity, signature, 0]);
-    expect(draws[target].animated).not.toBe(true);
-    for (const key of ['positions', 'normals', 'indices', 'uvs', 'perVertexHslColors', 'perVertexAlphas'] as const) {
-      expect(draws[target][key]).toBe(idle[target][key]);
-    }
-  }
+  expect(shadows(drawArena(renderer))).toEqual(resting);
 });
 
 it('keeps the scenery moving on the game clock when the system asks for reduced motion', () => {
@@ -720,9 +525,32 @@ it('keeps the scenery moving on the game clock when the system asks for reduced 
     drawArena(new LobbyArenaRenderer()).map(({ meshId, uniforms }) => [meshId, uniforms?.u_animParams]),
   );
   const seconds = OSRS_TICK_MS / 1000;
-  expect(params['lobby-ground-mist']).toEqual([13, seconds, 0, 0]);
-  expect(params['lobby-plaza-dust']).toEqual([12, seconds, 1280, 720]);
+  expect(params['lobby-plaza-dust']).toEqual([LOBBY_EFFECT.dust, seconds, 1280, 720]);
   expect(params['lobby-fallen-columns']).toEqual(columnParams);
+});
+
+it('changes to calmer meshes of their own when the scene gets short, and back', () => {
+  const renderer = new LobbyArenaRenderer();
+  const at = (height: number, logicalHeight?: number) =>
+    drawArena(renderer, [], undefined, { width: 844, height, dpr: 1, logicalHeight });
+  const full = at(720);
+  const compact = at(390);
+  // The backend caches static buffers by mesh id, so a mesh that differs must not share one.
+  const fullById = new Map(full.map((command) => [command.meshId, command]));
+  expect(compact).toHaveLength(full.length);
+  let changed = 0;
+  for (const command of compact) {
+    const same = fullById.get(command.meshId);
+    if (!same) changed++;
+    else {
+      expect(command.positions, command.meshId).toEqual(same.positions);
+      expect(command.perVertexAlphas, command.meshId).toEqual(same.perVertexAlphas);
+    }
+  }
+  expect(changed).toBeGreaterThan(0);
+  expect(at(720).map(({ meshId }) => meshId)).toEqual(full.map(({ meshId }) => meshId));
+  // Magnified, the scene's own height decides, not the pixels it fills.
+  expect(at(720, 334).map(({ meshId }) => meshId)).toEqual(compact.map(({ meshId }) => meshId));
 });
 
 it('builds its meshes once, and again only for another floor', () => {
@@ -742,6 +570,9 @@ it('builds its meshes once, and again only for another floor', () => {
   renderer.dispose();
   const fresh = pathOf(drawArena(renderer));
   expect(fresh).toEqual(pathOf(before));
+  renderer.setEffectFlags({ lobby_debris: false });
+  renderer.dispose();
+  expect(drawArena(renderer).map(({ meshId }) => meshId)).toContain('lobby-debris');
   renderer.dispose();
   expect(pathOf(drawArena(renderer))).not.toBe(fresh);
 });

@@ -47,6 +47,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,lobby=12': '5cf5d845',
     'engine=38,lobby=12': '5cf5d845',
     'engine=39,lobby=12': '5cf5d845',
+    // Xarpus and the respaced statues still leave this walk clear.
+    'engine=39,lobby=13': '5cf5d845',
   },
   'inferno/wave1': {
     'engine=17,inferno=1': '9208b313',

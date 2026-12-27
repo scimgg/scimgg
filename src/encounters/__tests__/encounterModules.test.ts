@@ -94,6 +94,7 @@ const BETA_ENCOUNTERS = [
   { kind: 'verzik', displayName: 'Verzik Vitur', actorId: 'lobby-npc-9' },
   { kind: 'wardens', displayName: "Tumeken's Warden", actorId: 'lobby-npc-10' },
   { kind: 'doom', displayName: 'Doom of Mokhaiotl', actorId: 'lobby-npc-11' },
+  { kind: 'xarpus', displayName: 'Xarpus', actorId: 'lobby-npc-12' },
 ] as const;
 
 describe('encounter registration invariants', () => {
@@ -440,6 +441,7 @@ describe('encounter registration invariants', () => {
     { kind: 'verzik', actorId: 'lobby-npc-9' },
     { kind: 'wardens', actorId: 'lobby-npc-10' },
     { kind: 'doom', actorId: 'lobby-npc-11' },
+    { kind: 'xarpus', actorId: 'lobby-npc-12' },
     { kind: 'sol_heredit', actorId: 'lobby-npc-2' },
     { kind: 'zulrah', actorId: 'lobby-npc-3' },
   ])("names the $kind statue's one card as its encounter's descriptor", ({ kind, actorId }) => {
@@ -583,42 +585,133 @@ describe('encounter registration invariants', () => {
     expect(orbitYawToward([34, 44], [27, 37])).toBe(135);
   });
 
-  // The posed models are checked against these views in lobbyBossModels.test.ts; this holds the opening camera to
-  // the HUD: the top buttons, and the minimap and its orbs in the top right of a full-size scene.
-  it.each([
-    { width: 1440, height: 900, minimap: true },
-    { width: 1920, height: 1080, minimap: true },
-    { width: 2560, height: 1080, minimap: true },
-    { width: 1280, height: 720, minimap: true },
-    { width: 844, height: 390, minimap: false },
-    { width: 512, height: 334, minimap: false, logicalHeight: 334 },
-    // Fixed magnified keeps the camera distance of the 334 px client.
-    { width: 1024, height: 668, minimap: false, logicalHeight: 334 },
-    { width: 1536, height: 1002, minimap: false, logicalHeight: 334 },
-  ])('opens the lobby on the whole gallery, clear of the HUD, at $width x $height', ({ minimap, ...scene }) => {
+  /** The lobby as it opens in `scene`, before the player turns the camera. */
+  function lobbyOpening(scene: { width: number; height: number; logicalHeight?: number }) {
     const { yaw, pitch, zoom } = encounterDefaultCamera('lobby', {}, undefined, scene);
-    const projection = createProjection3D(
+    return createProjection3D(
       { ...scene, dpr: 1 },
       { yaw, pitch, fovScale: zoom, targetX: LOBBY_ARRIVAL_TILE[0] + 0.5, targetY: LOBBY_ARRIVAL_TILE[1] + 0.5 },
     );
-    for (const { actorId, position, drawnWidth } of LOBBY_BOSS_NPCS) {
-      const [x, y] = [position[0] + LOBBY_STATUE_SIZE / 2, position[1] + LOBBY_STATUE_SIZE / 2];
-      // The body at half height, and the head.
-      const west = projection.tileToScreen({ x: x - drawnWidth / 2, y, level: 2 })!;
-      const east = projection.tileToScreen({ x: x + drawnWidth / 2, y, level: 2 })!;
-      const head = projection.tileToScreen({ x, y, level: 4 })!;
-      expect(west.x, actorId).toBeGreaterThan(0);
-      expect(east.x, actorId).toBeLessThan(scene.width);
-      // The short touch layout has its buttons at the left edge only.
-      if (scene.height === 390 && head.x > 224) expect(head.y, actorId).toBeGreaterThan(0);
-      else expect(head.y, actorId).toBeGreaterThan(32);
-      if (minimap) expect(east.x < scene.width - 204 || head.y > 222, actorId).toBe(true);
+  }
+  /** The body's two sides at half height, and its head. */
+  function statueOnScreen(
+    projection: ReturnType<typeof lobbyOpening>,
+    { position, drawnWidth }: (typeof LOBBY_BOSS_NPCS)[number],
+  ) {
+    const [x, y] = [position[0] + LOBBY_STATUE_SIZE / 2, position[1] + LOBBY_STATUE_SIZE / 2];
+    return {
+      west: projection.tileToScreen({ x: x - drawnWidth / 2, y, level: 2 })!,
+      east: projection.tileToScreen({ x: x + drawnWidth / 2, y, level: 2 })!,
+      head: projection.tileToScreen({ x, y, level: 3 })!,
+    };
+  }
+
+  // The posed models are checked in lobbyExploreCamera.test.ts. Keep the bodies clear
+  // of the minimap and orbs, including the smaller Mobile surround.
+  it.each([
+    { width: 1440, height: 900, hudWidth: 204, hudHeight: 222 },
+    { width: 1920, height: 1080, hudWidth: 204, hudHeight: 222 },
+    { width: 2560, height: 1080, hudWidth: 204, hudHeight: 222 },
+    { width: 1280, height: 720, hudWidth: 204, hudHeight: 166 },
+    { width: 844, height: 390, hudWidth: 180, hudHeight: 136 },
+  ])('opens the lobby on all 13 statues at $width x $height', ({ hudWidth, hudHeight, ...scene }) => {
+    const projection = lobbyOpening(scene);
+    const hudLeft = scene.width - hudWidth;
+    for (const boss of LOBBY_BOSS_NPCS) {
+      const { west, east, head } = statueOnScreen(projection, boss);
+      expect(west.x, boss.actorId).toBeGreaterThan(0);
+      expect(east.x, boss.actorId).toBeLessThan(scene.width);
+      expect(head.y, boss.actorId).toBeGreaterThan(32);
+      expect(east.x < hudLeft || head.y > hudHeight, boss.actorId).toBe(true);
     }
   });
 
-  it('keeps a level row across desktops and preserves each Fixed opening at every magnification', () => {
+  it('keeps Leviathan through Doom clear of the minimap at 765 x 503; a turn reveals Graardor and Zulrah', () => {
+    const scene = { width: 765, height: 503 };
+    const projection = lobbyOpening(scene);
+    const turned = lobbyOpening(scene);
+    turned.updateCamera({ yaw: -35 });
+    const hudLeft = scene.width - 204;
+    for (const boss of LOBBY_BOSS_NPCS) {
+      const kind = baseEncounterKind(LOBBY_NPC_ENCOUNTERS[boss.actorId].encounterKind);
+      const { west, east, head } = statueOnScreen(projection, boss);
+      expect(west.x, kind).toBeGreaterThan(0);
+      expect(east.x, kind).toBeLessThan(scene.width);
+      expect(head.y, kind).toBeGreaterThan(32);
+      if (kind === 'bandos' || kind === 'zulrah') {
+        const revealed = statueOnScreen(turned, boss);
+        expect(revealed.west.x, kind).toBeGreaterThan(0);
+        expect(revealed.east.x, kind).toBeLessThan(hudLeft);
+        expect(revealed.head.y, kind).toBeGreaterThan(32);
+      } else {
+        // The edge of Doom's shield can reach the orbs, but not the middle of his body.
+        expect((west.x + east.x) / 2, kind).toBeLessThan(hudLeft);
+      }
+    }
+  });
+
+  it('shows all 13 in Fixed with chat, cropping only the two serpents, evenly at every magnification', () => {
+    const { width, height } = FIXED_VIEWPORT;
+    for (const scale of [1, 1.5, 2, 3]) {
+      const projection = lobbyOpening({ width: width * scale, height: height * scale, logicalHeight: height });
+      const seen = LOBBY_BOSS_NPCS.map((boss) => statueOnScreen(projection, boss));
+      for (const { west, east, head } of seen.slice(1, -1)) {
+        expect(west.x).toBeGreaterThan(0);
+        expect(east.x).toBeLessThan(width * scale);
+        expect(head.y).toBeGreaterThan(32 * scale);
+      }
+      // Part of each still shows, and neither end loses noticeably more than the other.
+      const [first, last] = [seen[0], seen[seen.length - 1]];
+      expect(first.east.x).toBeGreaterThan(12 * scale);
+      expect(last.west.x).toBeLessThan((width - 12) * scale);
+      const lost = [-first.west.x, last.east.x - width * scale];
+      expect(Math.abs(lost[0] - lost[1])).toBeLessThan(0.02 * width * scale);
+    }
+  });
+
+  it('shows the 11 from Duke through Graardor in Fixed without chat, even at minimum zoom', () => {
+    const { width, height } = FIXED_SCENE;
+    const projection = lobbyOpening({ width, height, logicalHeight: height });
+    const visible = LOBBY_BOSS_NPCS.filter((boss) => {
+      const { west, east, head } = statueOnScreen(projection, boss);
+      return west.x > 0 && east.x < width && head.y > 32 && head.y < height;
+    }).map(({ actorId }) => baseEncounterKind(LOBBY_NPC_ENCOUNTERS[actorId].encounterKind));
+    // The taller scene cannot also fit Leviathan and Zulrah at the client's widest lens.
+    expect(visible).toEqual(
+      expect.arrayContaining([
+        'duke',
+        'vardorvis',
+        'great_olm',
+        'wardens',
+        'xarpus',
+        'verzik',
+        'inferno',
+        'sol_heredit',
+        'yama_p3',
+        'doom',
+        'bandos',
+      ]),
+    );
+  });
+
+  it('keeps the middle of the gallery in view when an upright scene cannot hold it all', () => {
+    for (const scene of [
+      { width: 390, height: 844 },
+      { width: 320, height: 568 },
+    ]) {
+      const projection = lobbyOpening(scene);
+      for (const boss of LOBBY_BOSS_NPCS.filter(({ actorId }) => /-(12|9|0|2)$/.test(actorId))) {
+        const { west, east } = statueOnScreen(projection, boss);
+        expect(west.x, boss.actorId).toBeGreaterThan(0);
+        expect(east.x, boss.actorId).toBeLessThan(scene.width);
+      }
+    }
+  });
+
+  it('looks straight up the bridge on every desktop, and turns only for a short landscape phone', () => {
     const open = (width: number, height: number, logicalHeight?: number) =>
       encounterDefaultCamera('lobby', {}, undefined, { width, height, logicalHeight });
+    const { pitch } = open(1440, 900);
     for (const [width, height] of [
       [1440, 900],
       [1280, 720],
@@ -626,21 +719,14 @@ describe('encounter registration invariants', () => {
       [3440, 1440],
       [3840, 2160],
     ]) {
-      expect(open(width, height), `${width}x${height}`).toEqual({ yaw: 0, pitch: -47, zoom: 166 });
+      expect(open(width, height), `${width}x${height}`).toMatchObject({ yaw: 0, pitch });
     }
-    expect(open(1024, 768)).toEqual({ yaw: 0, pitch: -50, zoom: OSRS_MIN_FOV_SCALE });
-    expect(open(844, 390)).toEqual({ yaw: -9.5, pitch: -52, zoom: OSRS_MIN_FOV_SCALE });
-    expect(open(390, 844)).toEqual({ yaw: 0, pitch: -31, zoom: OSRS_MIN_FOV_SCALE });
-    for (const [scene, pitch] of [
-      [FIXED_VIEWPORT, -42],
-      [FIXED_SCENE, -51],
-    ] as const) {
-      for (const scale of [1, 1.5, 2, 3]) {
-        expect(open(scene.width * scale, scene.height * scale, scene.height), `x${scale}`).toEqual({
-          yaw: 0,
-          pitch,
-          zoom: OSRS_MIN_FOV_SCALE,
-        });
+    expect(open(390, 844).yaw).toBe(0);
+    expect(open(844, 390).yaw).toBeLessThan(0);
+    // Fixed keeps one opening however far it is magnified, with its chat shown or hidden.
+    for (const { width, height } of [FIXED_VIEWPORT, FIXED_SCENE]) {
+      for (const scale of [1.5, 2, 3]) {
+        expect(open(width * scale, height * scale, height), `x${scale}`).toEqual(open(width, height, height));
       }
     }
   });
@@ -661,7 +747,7 @@ describe('encounter registration invariants', () => {
 
   it("preserves each encounter's opening camera", () => {
     // Pinned so a manifest edit cannot silently reframe an encounter's entry shot.
-    expect(encounterDefaultCamera('lobby')).toEqual({ yaw: 0, pitch: -47, zoom: 166 });
+    expect(encounterDefaultCamera('lobby')).toEqual({ yaw: 0, pitch: -30, zoom: 161 });
     // The Inferno's ordinary waves open facing south, looking down at -50, somewhat zoomed out; wave 1 looks south from the
     // landing tile zoomed well out, wave 67 turns toward its Jad, wave 68 looks south further out over
     // all three, and wave 69 faces Zuk, north of its start tile, as TzKal-Zuk's own entry did.

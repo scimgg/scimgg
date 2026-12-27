@@ -31,6 +31,7 @@ import { type EncounterSnapshot, isGreatOlmSnapshot } from '../core/encounters/s
 import type { InterfacePress } from '../core/encounters/types';
 import type { EmittableGameEvent } from '../core/events/TickEvents';
 import type { InterfaceClearArea } from '../layout/interfaceClearArea';
+import { FIXED_SCENE } from '../layout/osrsClientLayout';
 import { GRAARDOR_NPC_ID, GRAARDOR_SEQS } from '../npcs/bandos/constants';
 import { SOL_NPC_ID } from '../npcs/colosseum/constants';
 import { DOOM_NPC_ID } from '../npcs/doom/actors';
@@ -77,7 +78,7 @@ import { VARDORVIS_FIGHT_SPOT_ANIM_IDS } from './vardorvis/renderConfig';
 import { StrangleOverlay } from './vardorvis/StrangleOverlay';
 import { strangleBlocksGameView } from './vardorvis/strangleInterface';
 import { VERZIK_PHASE_THREE_NPC_ID, VERZIK_PHASE_THREE_SEQS } from './verzik/constants';
-import { XARPUS_NPC_ID, XARPUS_SEQS, XARPUS_SPOT_ANIM_IDS } from './xarpus/constants';
+import { XARPUS_FEEDING_NPC_ID, XARPUS_SEQS, XARPUS_SPOT_ANIM_IDS } from './xarpus/constants';
 import { ZULRAH_FIGHT_SPOT_ANIM_IDS } from './zulrah/renderConfig';
 
 /** Orbit camera the scene opens on. Omit to accept the default south-facing view. */
@@ -286,38 +287,25 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     defaultCamera: (viewport) => {
       const { width, height, logicalHeight }: OpeningViewport =
         viewport && viewport.height > 0 ? viewport : { width: 1440, height: 900 };
-      // Fixed keeps the HUD outside its scene. Its shorter camera arm needs a shallower pitch to clear the
-      // launchers; hiding chat lengthens the arm but narrows the frame. Magnification changes neither angle.
+      // Balance the cropped serpents in Fixed. Hiding chat makes the scene too tall
+      // for both ends even at minimum zoom, so balance Duke and Graardor instead.
       if (logicalHeight !== undefined) {
-        return { yaw: 0, pitch: logicalHeight === 334 ? -42 : -51, zoom: OSRS_MIN_FOV_SCALE };
+        return { yaw: logicalHeight === FIXED_SCENE.height ? 1.1 : 0.9, pitch: -30, zoom: OSRS_MIN_FOV_SCALE };
       }
       const blend = (from: number, to: number, t: number) => from + (to - from) * Math.max(0, Math.min(1, t));
-      // The OSRS camera arm shortens between 434 and 334px. At the widest lens the posed gallery
-      // spans 0.93 scene heights on the long arm, 1.28 on the short one. Only below that fit limit
-      // give up the tips and lower the central group below the minimap.
+      // The shorter camera arm below 434px spreads the ends farther apart. When the full
+      // arc can't fit, keep the middle figures centered below the minimap in portrait.
       const shortArm = blend(0, 1, (434 - height) / 100);
-      const spare = width / height - blend(0.93, 1.28, shortArm);
-      if (spare < 0) return { yaw: 0, pitch: -31, zoom: OSRS_MIN_FOV_SCALE };
-
-      // Allow 216px for the minimap, or a tenth of the width on very large screens. With 0.34–0.385
-      // heights beside the player, unwind the 6° turn away from the inventory. From 0.40 to 0.48
-      // restore the desktop pitch, leaving 6% sky above the far heads. The wider of those views
-      // can zoom in from 0.435 heights of room until the wing reaches the minimap at zoom 166.
-      const room = Math.min(width / 2 - 216, width * 0.4) / height;
-      const yaw = blend(-6, 0, (room - 0.34) / 0.045);
-      const pitch = blend(-50, -47, (room - 0.4) / 0.08);
-      const zoom = blend(OSRS_MIN_FOV_SCALE, 166, (room - 0.435) / 0.045);
-      // Blend into the sideways phone framing from 490 to 390px. Below that flatten toward
-      // the launchers' clearance angle at 334px. The phone HUD needs a larger turn and full zoom-out.
-      const phone = (490 - height) / 100;
-      const phonePitch = blend(-42, -52, (height - 334) / 56);
-      // At the fit limit, center the two unequal wings with a 1° turn and pitch as steeply as
-      // the far heads permit. Ease back over the extra width the normal view needs on each arm.
-      const space = spare / blend(0.18, 0.4, shortArm);
+      const spare = width / height - blend(1.46, 1.67, shortArm);
+      // Frame straight down the bridge on desktop. On a short landscape screen the orbs
+      // would cover Zulrah, so spend the spare space on the left instead of zooming in.
+      const phone = blend(0, 1, (625 - height) / 125);
+      const wide = blend(161, 190, (spare - 0.14) / 0.17);
+      const zoom = blend(OSRS_MIN_FOV_SCALE, wide, Math.min(spare / 0.14, (height - 520) / 235));
       return {
-        yaw: blend(-1, blend(yaw, -9.5, phone), space),
-        pitch: blend(blend(-58, -52, shortArm), blend(pitch, phonePitch, phone), space),
-        zoom: Math.round(blend(zoom, OSRS_MIN_FOV_SCALE, phone)),
+        yaw: blend(0, -8 * phone, spare / 0.36),
+        pitch: blend(-34, -30, (spare + 0.6) / 0.6),
+        zoom: Math.round(zoom),
       };
     },
   },
@@ -416,13 +404,12 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       entryName: 'Awakened',
       blurb: 'Start at full health or jump straight to vents, bile, orbs, or enrage.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Duke_Sucellus/Strategies#Awakened_mode',
-      // The awake form, with the stand clip its render config loads. Its model carries the ice
-      // alcove over its head, so the face sits low in the pose: the crop centers the mouth with
-      // the alcove's lip as headroom, wide enough that the breathing jaw clears the fade.
       portrait: {
         npcTypeId: DUKE_NPC_ID,
         idleSeqId: DUKE_SEQS.awake,
-        framing: { yaw: -30, pitch: -12, focusHeight: 0.38, span: 0.78 },
+        // As in the lobby, leave the ice in the arena. Frame the open mouth through the breathing cycle.
+        withoutIceAlcove: true,
+        framing: { yaw: -13, pitch: -19, focusHeight: 0.545, span: 1.24, minHorizontalSpan: 0.74 },
       },
     },
   },
@@ -444,8 +431,8 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       portrait: {
         npcTypeId: GRAARDOR_NPC_ID,
         idleSeqId: GRAARDOR_SEQS.idle,
-        // Head and shoulders of the standing pose, turned a little off the camera.
-        framing: { yaw: -25, pitch: -8, focusHeight: 0.8, span: 0.45 },
+        // Aim above the spiked pauldron, which otherwise pulls the camera off his face.
+        framing: { yaw: -15, pitch: -9, focusHeight: 0.89, span: 0.35, minHorizontalSpan: 0.24 },
       },
     },
   },
@@ -469,10 +456,9 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       portrait: {
         npcTypeId: DOOM_NPC_ID,
         idleSeqId: DOOM_SEQS.idle,
-        // Square on, and wider than the rest: his two heads stand either side of his body, and a turn swings
-        // one across it. The span keeps his horn tips in the desktop header through the idle; the narrow
-        // phone header crops the horns and keeps both faces.
-        framing: { yaw: 0, pitch: -8, focusHeight: 0.42, span: 2.3 },
+        // Square on so neither head hides the other. Fit the horn tips on desktop; on a narrow
+        // phone let them run off the sides rather than shrinking both faces to fit.
+        framing: { yaw: 0, pitch: -8, focusHeight: 0.42, span: 2.25 },
       },
     },
     // The Earthen shield tiles option.
@@ -530,11 +516,11 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       entryName: 'Awakened',
       blurb: 'Start at full health or jump straight to the tornado or enrage.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/The_Leviathan/Strategies#Awakened_mode',
-      // Framing not yet tuned: the model rises about nine tiles out of the pool.
       portrait: {
         npcTypeId: LEVIATHAN_NPC_ID,
         idleSeqId: LEVIATHAN_SEQS.idle,
-        framing: { yaw: -30, pitch: -12, focusHeight: 0.85, span: 0.35 },
+        // Leave room for the lure to swing clear of the jaw.
+        framing: { yaw: -11, pitch: -14, focusHeight: 0.69, span: 0.84, minHorizontalSpan: 0.47 },
       },
     },
   },
@@ -601,7 +587,7 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
         locFigure: OLM_LOC_FIGURE,
         // Orbit past the statue's leftward gaze to face the title. Keep the horns in frame
         // through the idle, with the claws and crystal surround just above the bottom fade.
-        framing: { yaw: -62, pitch: -16, focusHeight: 0.57, span: 1.06 },
+        framing: { yaw: -48, pitch: -14, focusHeight: 0.57, span: 1.06, minHorizontalSpan: 0.51 },
       },
     },
   },
@@ -626,7 +612,8 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       portrait: {
         npcTypeId: VERZIK_PHASE_THREE_NPC_ID,
         idleSeqId: VERZIK_PHASE_THREE_SEQS.idle,
-        framing: { yaw: -30, pitch: -12, focusHeight: 0.63, span: 0.65 },
+        // Her head sits well below the peak of her abdomen. Keep both in view as she sways.
+        framing: { yaw: -13, pitch: -5, focusHeight: 0.51, span: 0.8 },
       },
     },
   },
@@ -671,9 +658,10 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       blurb: 'Start at the poison phase or enrage.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Theatre_of_Blood/Strategies',
       portrait: {
-        npcTypeId: XARPUS_NPC_ID,
-        idleSeqId: XARPUS_SEQS.idle,
-        framing: { yaw: -30, pitch: -12, focusHeight: 0.7, span: 0.6 },
+        // The flying idle lifts his head out of a portrait crop. The feeding form holds it in view.
+        npcTypeId: XARPUS_FEEDING_NPC_ID,
+        idleSeqId: XARPUS_SEQS.feeding,
+        framing: { yaw: -32, pitch: -33, focusHeight: 0.71, span: 0.78, minHorizontalSpan: 0.54 },
       },
     },
   },

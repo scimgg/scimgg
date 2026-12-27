@@ -235,19 +235,23 @@ there and orbits the horizontal median of the model's visible points in a thin s
 height, not the center of its bounding box: a boss's box is set by wings, weapons and tails, and
 the head sits well in front of its middle, which yaw 0 hides along the line of sight and any turn
 swings sideways across the frame. The median ignores the few far points a mean would follow, and a
-pose with nothing at that height falls back to the box. Each encounter keeps its own pitch, focus
-height and span. The UI harness mounts no renderer and no cache. An external, temporary portrait-only
+pose with nothing at that height falls back to the box. Each encounter sets its own angle, focus
+height and vertical `span`. When the header wraps, the same vertical crop can leave too little
+width for the face. An optional `minHorizontalSpan`, also in units of the first pose's height,
+backs the camera up only as far as the measured aspect ratio requires, without moving the aim.
+
+The UI harness mounts no renderer and no cache. An external, temporary portrait-only
 probe can verify framing with existing local cache assets and the real renderer without booting an
 encounter or downloading a cache; it does not verify the full app's cache-to-component wiring.
 The per-boss crop is judged at desktop, phone and short-landscape container proportions, through
 the idle cycle: Yama keeps horn clearance while bringing the face forward from his wings; Sol keeps
 his tall crest but centers the face and shoulders; the Inferno portrays TzKal-Zuk, who sits higher above
-the fade with room for his idle's upward movement; Duke Sucellus's model carries the ice alcove
-over his head, so his face sits low in the pose and the crop centers his mouth under the alcove's
-lip, with room for the breathing jaw above the fade; Zulrah's model reaches more than five tiles
-below the surface it rises from, so its head is near the top of the pose and the crop is tight,
-with the wing roots as shoulders and the neck running into the fade. These choices live in each presentation's framing metadata, not
-viewport-specific transforms or a second generic positioning system.
+the fade with room for his idle's upward movement. Duke Sucellus uses the lobby's model loader to
+leave out the ice alcove, centering the breathing jaw without changing the fight's model. Xarpus
+uses the feeding form because his flying idle carries his head out of the crop. Zulrah's model
+reaches more than five tiles below the surface it rises from, so its head is near the top of the
+pose and the crop is tight, with the wing roots as shoulders and the neck running into the fade.
+These choices live in each presentation's portrait metadata, not viewport-specific transforms.
 
 Practice placement and maximum dimensions are owned by `topChromeLayout` and
 `osmToolWindowLayout`, not fixed specimen widths. The smaller native mobile host can therefore

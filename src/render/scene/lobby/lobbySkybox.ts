@@ -1,7 +1,8 @@
 import { mulberry32 } from '../../../core/rng';
 import { packHsl } from '../../../rs/util/ColorUtil';
+import { buildStarBelt } from './lobbyAmbientFx';
 import type { EmbeddedMeshCommand, LobbyRenderContext } from './lobbyConstants';
-import { ARENA_CENTER_X, ARENA_CENTER_Y } from './lobbyConstants';
+import { ARENA_CENTER_X, ARENA_CENTER_Y, LOBBY_EFFECT } from './lobbyConstants';
 import { createLobbyMeshBuilder } from './lobbyMeshBuilder';
 
 type StarGenerator = (
@@ -60,7 +61,7 @@ function createStar(
 
   // Leave a few dim points below the horizon, not a second sky competing
   // with the highlights in the glass. Elevation is shared by the whole star.
-  const visibility = Math.min(1, Math.max(0.2, (nnz + 0.4) * 3.2));
+  const visibility = Math.min(1, Math.max(0.22, (nnz + 0.47) * 3.8));
   mesh.addVertex(x, y, z, nnx, nny, nnz, colorCenter, alphaCenter * visibility);
 
   const baseRot = rand() * Math.PI * 2;
@@ -111,34 +112,23 @@ function buildLayer(
   });
 }
 
-export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand[] {
+export function buildStarfieldMesh(ctx: LobbyRenderContext, compact = false): EmbeddedMeshCommand[] {
   const { baseZ } = ctx;
   const rand = mulberry32(0xdeadbeef);
+  // At a phone's size the moving stars only shimmer, so the few drawn there stay still.
+  const twinkle = (speed: number, amount: number, phase: number): [number, number, number, number] =>
+    compact ? [0, 0, 0, 0] : [LOBBY_EFFECT.stars, speed, amount, phase];
 
-  const nebula = buildLayer(
-    'starfield-nebula',
-    36,
-    [60, 95],
-    [13, 32],
-    [7.0, 0.07, 0.18, 0.0],
-    (mesh, x, y, z, size, centerX, centerY, zBase, nextRand) => {
-      const hue = nextRand() < 0.65 ? 0 : 252;
-      const color = packHsl(hue, 128, 4 + nextRand() * 18);
-      const points = 5 + Math.floor(nextRand() * 4);
-      createStar(mesh, x, y, z, size, centerX, centerY, zBase, color, color, 0.14, points, nextRand);
-    },
-    rand,
-    baseZ,
-  );
+  const starBelt = buildStarBelt(baseZ, compact);
 
   const farStars = buildLayer(
     'starfield-far',
-    1100,
+    compact ? 390 : 1030,
     [80, 110],
-    [0.05, 0.125],
-    [7.0, 0.1, 0.3, 1.0],
+    [0.076, 0.154],
+    twinkle(0.1, 0.3, 1),
     (mesh, x, y, z, size, centerX, centerY, zBase, nextRand) => {
-      const lum = 100 + Math.floor(nextRand() * 60);
+      const lum = 122 + Math.floor(nextRand() * 85);
       const color = packHsl(0, 0, lum);
       createStar(mesh, x, y, z, size, centerX, centerY, zBase, color, color, 1.0, 4, nextRand);
     },
@@ -148,21 +138,21 @@ export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand
 
   const midStars = buildLayer(
     'starfield-mid',
-    210,
+    compact ? 110 : 180,
     [50, 85],
-    [0.09, 0.19],
-    [7.0, 0.1, 0.6, 2.5],
+    [0.094, 0.202],
+    twinkle(0.1, 0.45, 2.5),
     (mesh, x, y, z, size, centerX, centerY, zBase, nextRand) => {
       const roll = nextRand();
       let hue = 0;
       let sat = 0;
-      let lum = 130 + nextRand() * 50;
+      let lum = 159 + nextRand() * 62;
       if (roll < 0.15) {
-        hue = 4;
+        hue = 24;
         sat = 96 + nextRand() * 64;
-        lum = 100 + nextRand() * 40;
+        lum = 147 + nextRand() * 40;
       } else if (roll < 0.2) {
-        hue = 252;
+        hue = 151;
         sat = 64;
         lum = 120 + nextRand() * 40;
       }
@@ -179,18 +169,18 @@ export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand
     40,
     [45, 64],
     [0.14, 0.26],
-    [7.0, 0.14, 0.6, 5.0],
+    twinkle(0.14, 0.6, 5),
     (mesh, x, y, z, size, centerX, centerY, zBase, nextRand) => {
       const roll = nextRand();
       let hue = 0;
       let sat = 0;
       let lum = 180 + nextRand() * 45;
       if (roll < 0.25) {
-        hue = 4;
+        hue = 24;
         sat = 160;
         lum = 150 + nextRand() * 40;
       } else if (roll < 0.35) {
-        hue = 252;
+        hue = 151;
         sat = 96;
         lum = 160 + nextRand() * 40;
       }
@@ -208,7 +198,7 @@ export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand
     12,
     [52, 80],
     [1.0, 3.0],
-    [8.0, 0.05, 0.08, 0.0],
+    [LOBBY_EFFECT.shootingStars, 0.05, 0.08, 0],
     (mesh, x, y, z, size, centerX, centerY, zBase, nextRand) => {
       const nx = x - centerX;
       const ny = y - centerY;
@@ -218,11 +208,11 @@ export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand
       const nny = ny / nLen;
       const nnz = nz / nLen;
 
-      // Mode 8 aligns the whole stroke with the flight. Its UVs give distances
+      // The effect aligns the whole stroke with the flight. Its UVs give distances
       // along the wake and across it, independent of the opacity debug control.
       const width = size * 0.031 + 0.04;
-      const head = packHsl(23, 88, 211 + nextRand() * 30);
-      const tail = packHsl(12, 172, 136);
+      const head = packHsl(151, 0, 211 + nextRand() * 30);
+      const tail = packHsl(151, 32, 136);
       for (const [along, breadth, alpha, color] of [
         [0, 0.12, 0, head],
         [0.04, 1, 1, head],
@@ -242,5 +232,5 @@ export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand
     baseZ,
   );
 
-  return [nebula, farStars, midStars, closeStars, { ...shootingStars, uvs: new Float32Array(streaks) }];
+  return [starBelt, farStars, midStars, closeStars, { ...shootingStars, uvs: new Float32Array(streaks) }];
 }

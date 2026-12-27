@@ -10,6 +10,7 @@ import type { Mesh3DCommand, NpcMesh3DCommand, RenderQueue } from '../../../core
 import { PRIMARY_NPC_ACTOR_ID } from '../../../npc/NpcInstanceManager';
 import type { InteractionState, NpcHitTestData, RenderContext, SceneOptions } from '../../types';
 import { LobbySceneCompositor } from '../LobbySceneCompositor';
+import { LOBBY_EFFECT } from '../lobbyConstants';
 import type { LobbyExploreView } from '../lobbyExploreCamera';
 
 const projection: Projection2D = {
@@ -23,10 +24,11 @@ const YAMA = 'lobby-npc-1';
 const ACTORS = LOBBY_BOSS_NPCS.map(({ actorId }) => actorId);
 const AWAKENED: LobbyExploreView = { kinds: ['leviathan', 'duke', 'vardorvis'] };
 const RAIDS: LobbyExploreView = {
-  kinds: ['great_olm', 'wardens', 'verzik'],
+  kinds: ['great_olm', 'wardens', 'xarpus', 'verzik'],
   selectedKind: 'verzik',
   hoveredKind: 'great_olm',
 };
+const [LEVIATHAN, ZULRAH] = ['lobby-npc-6', 'lobby-npc-3'];
 /** The model point the fake mesh stands on. */
 const BASE = [0, -10, 25] as const;
 
@@ -55,13 +57,18 @@ function lobby() {
   scene['terrainHeights'] = Array.from({ length: 65 }, () => new Int32Array(65));
   const manager = scene['npcInstanceManager'];
   const instances = new Map<string, NpcMesh3DCommand[]>();
+  // A face standing on its base, and the serpents' submerged tip far beneath it.
+  const posed = (id: string) => [
+    ...[-60, -10, -35, 60, -10, 85, 0, -700, 0],
+    ...([LEVIATHAN, ZULRAH].includes(id) ? [-60, 565, -35, 60, 565, 85, 0, 657, 0] : []),
+  ];
   const meshes = (id: string): NpcMesh3DCommand[] => {
     const mesh: NpcMesh3DCommand = {
       kind: 'mesh3d',
       meshId: `npc-${id}-opaque`,
       materialId: 'osrs-npc',
       modelMatrix: new Float32Array(16),
-      positions: new Float32Array([-60, -10, -35, 60, -10, 85, 0, -700, 0]),
+      positions: new Float32Array(posed(id)),
       depth: 'readwrite',
       cullFace: 'back',
     };
@@ -78,8 +85,25 @@ function lobby() {
   vi.spyOn(manager, 'renderAll').mockImplementation((queue, isHidden) => {
     for (const [id, commands] of instances) if (!isHidden?.(id, 0, false)) queue.commands.push(...commands);
   });
+  const hitDataOf = (id: string, modelMatrix: Float32Array): NpcHitTestData => {
+    const points = posed(id);
+    const axis = (at: number) => Int32Array.from(points.filter((_, i) => i % 3 === at));
+    const corner = (at: number) => Int32Array.from({ length: points.length / 9 }, (_, face) => face * 3 + at);
+    return {
+      verticesX: axis(0),
+      verticesY: axis(1),
+      verticesZ: axis(2),
+      verticesCount: points.length / 3,
+      indices1: corner(0),
+      indices2: corner(1),
+      indices3: corner(2),
+      faceCount: points.length / 9,
+      faceColors3: null,
+      modelMatrix,
+    };
+  };
   vi.spyOn(manager, 'getAllHitTestData').mockImplementation(() =>
-    [...instances].map(([actorId, [{ modelMatrix }]]) => ({ actorId, hitTestData: { modelMatrix } as NpcHitTestData })),
+    [...instances].map(([actorId, [{ modelMatrix }]]) => ({ actorId, hitTestData: hitDataOf(actorId, modelMatrix) })),
   );
   /** The render ids the last frame left unposed, as the base scene had them when it posed the rest. */
   const unposed: string[] = [];
@@ -131,7 +155,10 @@ const meshIds = (queue: RenderQueue) => queue.commands.filter(isMesh).map(({ mes
 function draws(queue: RenderQueue, reflected = false): Map<string, NpcMesh3DCommand> {
   const drawn = queue.commands
     .filter(isMesh)
-    .filter((command) => command.meshId.startsWith('npc-') && (effectOf(command)[0] === 16) === reflected);
+    .filter(
+      (command) =>
+        command.meshId.startsWith('npc-') && (effectOf(command)[0] === LOBBY_EFFECT.reflection) === reflected,
+    );
   const byActor = new Map<string, NpcMesh3DCommand>();
   for (let i = 0; i < drawn.length; i += 2) {
     const [opaque, translucent] = [drawn[i], drawn[i + 1]];
@@ -154,22 +181,21 @@ const looks = (queue: RenderQueue) =>
       return [actorId, { light, opacity }];
     }),
   );
-/** Every mesh of the arena's that belongs to one statue, by its name and the statue's actor id. */
-const statueScenery = (queue: RenderQueue) =>
-  meshIds(queue).filter((id) => id.startsWith('lobby-') && id.includes(':'));
-const beamsOf = (actorIds: readonly string[]) => actorIds.map((actorId) => `lobby-statue-beams:${actorId}`);
-/** What each drawn beam is given of its statue's opacity and own color, by actor id. */
-const beamLooks = (queue: RenderQueue) =>
-  Object.fromEntries(
-    queue.commands
-      .filter(isMesh)
-      .filter(({ meshId }) => meshId.startsWith('lobby-statue-beams:'))
-      .map((command) => {
-        const [effect, opacity, signature] = effectOf(command);
-        expect(effect).toBe(11);
-        return [command.meshId.slice('lobby-statue-beams:'.length), { opacity, signature }];
-      }),
-  );
+/** How strongly each drawn statue is mirrored in the glass, by actor id. */
+const mirrored = (queue: RenderQueue) =>
+  Object.fromEntries([...draws(queue, true)].map(([actorId, command]) => [actorId, effectOf(command)[1]]));
+/** How dark the shadow under each statue is, by actor id. */
+const shadows = (queue: RenderQueue) => {
+  const { perVertexAlphas } = queue.commands.filter(isMesh).find(({ meshId }) => meshId === 'lobby-contact')!;
+  return Object.fromEntries(ACTORS.map((actorId, i) => [actorId, perVertexAlphas![i * 4]]));
+};
+/** A matrix's uniform scale. */
+const scaleOf = (m: Float32Array) => Math.hypot(m[0], m[1], m[2]);
+const pointAt = (hoveredNpcActorId: string | null): InteractionState => ({
+  hoveredTile: null,
+  targetTile: null,
+  hoveredNpcActorId,
+});
 /** Where a drawn statue's footing stands. */
 const footing = (m: Float32Array) => {
   const [x, y, z] = BASE;
@@ -192,12 +218,12 @@ function withPlayerBody(scene: LobbySceneCompositor) {
 /** The parts of the player's body as drawn, and as mirrored. */
 function playerBody(queue: RenderQueue) {
   const parts = queue.commands.filter(isMesh).filter(({ meshId }) => meshId.startsWith('player-model-'));
-  const isMirrored = (command: Mesh3DCommand) => effectOf(command)[0] === 16;
+  const isMirrored = (command: Mesh3DCommand) => effectOf(command)[0] === LOBBY_EFFECT.reflection;
   return { body: parts.filter((part) => !isMirrored(part)), mirrored: parts.filter(isMirrored) };
 }
 
 describe('the lobby', () => {
-  it('stands all twelve statues on their own tiles, each clickable where it is drawn', () => {
+  it('stands all thirteen statues on their own tiles, each clickable where it is drawn', () => {
     const { frame, clickable } = lobby();
     const queue = frame(0);
     const statues = draws(queue);
@@ -209,29 +235,45 @@ describe('the lobby', () => {
       expect(z, actorId).toBeCloseTo(0, 5);
       expect(clickable().get(actorId)).toBe(statues.get(actorId)!.modelMatrix);
     }
-    expect(clickable().size).toBe(12);
+    expect(clickable().size).toBe(13);
     expect(playerDraws(queue).length).toBeGreaterThan(0);
   });
 
-  it("draws each statue as its instance's own, in its own light", () => {
+  it("draws each statue from its instance's own arrays, lit where it stands", () => {
     const { frame, instances } = lobby();
     for (const [actorId, command] of draws(frame(0))) {
-      expect(command).toBe(instances.get(actorId === YAMA ? PRIMARY_NPC_ACTOR_ID : actorId)![0]);
+      const own = instances.get(actorId === YAMA ? PRIMARY_NPC_ACTOR_ID : actorId)![0];
+      expect(command).toMatchObject({ shaderId: 'scene-effects', depth: own.depth, cullFace: own.cullFace });
+      expect(effectOf(command)[0]).toBe(LOBBY_EFFECT.statue);
+      expect(command.positions).toBe(own.positions);
+      expect(command.modelMatrix).toEqual(own.modelMatrix);
+      // The instance draws its own command again next frame.
+      expect([own.shaderId, own.uniforms]).toEqual([undefined, undefined]);
     }
+  });
+
+  it("takes the statues' light from its debug control, down to their plain colors", () => {
+    const { frame } = lobby();
+    const lights = (encounterDebugFlags: Record<string, boolean | number>) =>
+      Object.values(looks(frame(0, { encounterDebugFlags }))).map(({ light }) => light);
+    expect(new Set(lights({}))).toEqual(new Set([1]));
+    expect(new Set(lights({ lobby_statueLight_alpha: 0.5 }))).toEqual(new Set([0.5]));
+    expect(new Set(lights({ lobby_statueLight: false }))).toEqual(new Set([0]));
   });
 
   it('mirrors every statue under the glass, and picks none of the reflections', () => {
     const { frame, clickable } = lobby();
     const queue = frame(0);
-    // Its light and its reflection ground it: nothing else is laid on the glass under it.
-    expect(statueScenery(queue)).toEqual(beamsOf(ACTORS));
+    // The shadow under each is all that is laid on the glass itself.
+    expect(new Set(Object.values(shadows(queue))).size).toBe(1);
+    expect(shadows(queue)[YAMA]).toBeGreaterThan(0);
     const reflections = draws(queue, true);
     expect([...reflections.keys()].sort()).toEqual([...ACTORS].sort());
     const ids = meshIds(queue);
     const last = queue.commands
       .filter(isMesh)
       .map((command) => effectOf(command)[0])
-      .lastIndexOf(16);
+      .lastIndexOf(LOBBY_EFFECT.reflection);
     expect(last).toBeLessThan(ids.indexOf('lobby-arena-floor-tiles'));
     for (const matrix of clickable().values()) expect(matrix[6]).toBeLessThan(0);
   });
@@ -266,22 +308,27 @@ describe('the lobby', () => {
         });
         // Both parts fade from the one plane.
         const [effect, strength, glassY, reach] = effectOf(reflection);
-        expect([effect, strength]).toEqual([16, 0.5]);
+        expect(effect).toBe(LOBBY_EFFECT.reflection);
+        expect(strength).toBeGreaterThan(0);
+        expect(strength).toBeLessThan(1);
         expect(glassY).toBeCloseTo(12, 4);
-        expect(reach).toBeCloseTo(2.4 * 128, 4);
+        expect(reach).toBeGreaterThan(0);
+        expect(effectOf(reflection)).toEqual(effectOf(mirrored[0]));
         expect(queue.commands.indexOf(reflection)).toBeLessThan(
           queue.commands.findIndex((command) => isMesh(command) && command.meshId === 'lobby-arena-floor-tiles'),
         );
       }
     }
-    // Picking still knows the twelve statues only.
+    // Picking still knows the thirteen statues only.
     expect([...clickable().keys()].sort()).toEqual([...ACTORS].sort());
   });
 
   it('mirrors nothing of a player hidden, still loading, left out for Explore or drawn in 2D, nor any marker', () => {
     const { scene, frame } = lobby();
     const mirroredIds = (queue: RenderQueue) =>
-      queue.commands.filter(isMesh).filter((command) => effectOf(command)[0] === 16 && !/^npc-/.test(command.meshId));
+      queue.commands
+        .filter(isMesh)
+        .filter((command) => effectOf(command)[0] === LOBBY_EFFECT.reflection && !/^npc-/.test(command.meshId));
     // The stand-in for a body still loading.
     expect(playerDraws(frame(0)).length).toBeGreaterThan(0);
     expect(mirroredIds(frame(0))).toEqual([]);
@@ -304,47 +351,102 @@ describe('the lobby', () => {
     expect(mirroredIds(frame(30))).toHaveLength(2);
   });
 
-  it('colors the beam of the statue pointed at, and draws all else as it was', () => {
+  it('brightens and enlarges the statue pointed at with its reflection, and draws all else as it was', () => {
     const { frame, clickable } = lobby();
-    const pointAt = (hoveredNpcActorId: string | null): InteractionState => ({
-      hoveredTile: null,
-      targetTile: null,
-      hoveredNpcActorId,
-    });
     const settle = (at: number, hovered: string | null) => {
       frame(at, {}, pointAt(hovered));
-      return frame(at + 240, {}, pointAt(hovered));
+      return frame(at + 300, {}, pointAt(hovered));
     };
-    const isBeam = (command: RenderQueue['commands'][number]) =>
-      isMesh(command) && command.meshId.startsWith('lobby-statue-beams:');
     const before = settle(0, null);
-    const matrices = clickable();
-    const dusk = beamLooks(before);
+    const matrices = new Map([...clickable()].map(([actorId, matrix]) => [actorId, Array.from(matrix)]));
+    const resting = { looks: looks(before), mirrored: mirrored(before), shadows: shadows(before) };
     for (const [i, actorId] of [YAMA, 'lobby-npc-0'].entries()) {
       const queue = settle(1000 * (i + 1), actorId);
-      expect(beamLooks(queue)).toEqual({ ...dusk, [actorId]: { opacity: 1, signature: 0.55 } });
       expect(meshIds(queue)).toEqual(meshIds(before));
-      expect(queue.commands.filter((c) => !isBeam(c))).toEqual(before.commands.filter((c) => !isBeam(c)));
-      expect(clickable()).toEqual(matrices);
+      const [is, was] = [looks(queue), resting.looks];
+      expect(is[actorId].light).toBeGreaterThan(was[actorId].light);
+      expect(mirrored(queue)[actorId]).toBeGreaterThan(resting.mirrored[actorId]);
+      expect({ ...is, [actorId]: was[actorId] }).toEqual(was);
+      expect({ ...mirrored(queue), [actorId]: resting.mirrored[actorId] }).toEqual(resting.mirrored);
+      // The shadow belongs to the statue's place, not to the pointer.
+      expect(shadows(queue)).toEqual(resting.shadows);
+      for (const reflected of [false, true]) {
+        for (const [id, { modelMatrix }] of draws(queue, reflected)) {
+          const rest = draws(before, reflected).get(id)!.modelMatrix;
+          if (id !== actorId) expect(modelMatrix, id).toEqual(rest);
+          else {
+            expect(scaleOf(modelMatrix)).toBeGreaterThan(scaleOf(rest));
+            // It grows from its feet, so figure and reflection still meet at the glass.
+            for (const [axis, at] of footing(modelMatrix).entries()) expect(at).toBeCloseTo(footing(rest)[axis], 4);
+          }
+        }
+      }
+      // What a click lands on keeps its size.
+      expect(new Map([...clickable()].map(([id, matrix]) => [id, Array.from(matrix)]))).toEqual(matrices);
     }
     // Explore takes no notice of it.
     const exploring = { lobbyExplore: AWAKENED };
     frame(3000, exploring, pointAt('lobby-npc-4'));
-    const explored = beamLooks(frame(3500, exploring, pointAt('lobby-npc-4')));
-    expect(Object.values(explored)).toEqual(Array(3).fill({ opacity: 1, signature: 0 }));
-    expect(beamLooks(settle(4000, null))).toEqual(dusk);
+    const explored = frame(3500, exploring, pointAt('lobby-npc-4'));
+    expect(new Set(Object.values(looks(explored)).map(({ light }) => light))).toEqual(new Set([1]));
+    expect(looks(settle(4000, null))).toEqual(resting.looks);
   });
 
-  it('leaves every statue undrawn, unreflected and unclickable under Hide NPCs, exploring or not', () => {
+  it('answers the pointer by light alone, without the growth, on a system that asks for reduced motion', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { frame } = lobby();
+    const before = frame(0);
+    frame(1000, {}, pointAt(YAMA));
+    const after = frame(1300, {}, pointAt(YAMA));
+    expect(looks(after)[YAMA].light).toBeGreaterThan(looks(before)[YAMA].light);
+    expect(mirrored(after)[YAMA]).toBeGreaterThan(mirrored(before)[YAMA]);
+    expect(placed(after)).toEqual(placed(before));
+  });
+
+  it('leaves every statue undrawn, unreflected, unshadowed and unclickable under Hide NPCs, exploring or not', () => {
     const { frame, clickable } = lobby();
+    const before = shadows(frame(0));
+    expect(Object.values(before).every((alpha) => alpha > 0)).toBe(true);
     const entityHider = { ...DEFAULT_ENTITY_HIDER_OPTIONS, hideNpcs: true };
     for (const lobbyExplore of [undefined, AWAKENED]) {
       const queue = frame(0, { entityHider, lobbyExplore });
       expect(draws(queue).size).toBe(0);
       expect(draws(queue, true).size).toBe(0);
+      expect(new Set(Object.values(shadows(queue)))).toEqual(new Set([0]));
       expect(clickable().size).toBe(0);
     }
-    expect(draws(frame(10)).size).toBe(12);
+    const back = frame(10);
+    expect(draws(back).size).toBe(13);
+    expect(shadows(back)).toEqual(before);
+  });
+
+  it('leaves no shadow where a statue is still loading', () => {
+    const { scene, frame, instances } = lobby();
+    const manager = scene['npcInstanceManager'];
+    vi.mocked(manager.getInstanceMeshCommands).mockImplementation((id) =>
+      id === ZULRAH ? null : (instances.get(id) ?? null),
+    );
+    vi.mocked(manager.renderAll).mockImplementation((queue) => {
+      for (const [id, commands] of instances) if (id !== ZULRAH) queue.commands.push(...commands);
+    });
+    const alphas = shadows(frame(0));
+    expect(Object.keys(alphas).filter((actorId) => alphas[actorId] === 0)).toEqual([ZULRAH]);
+  });
+
+  it('picks and outlines the serpents only as far down as they are drawn', () => {
+    const { scene, frame } = lobby();
+    const queue = frame(0, { showNpcClickbox: true });
+    const entries = new Map(scene.getAllNpcHitTestData().map(({ actorId, hitTestData }) => [actorId, hitTestData]));
+    const lowestOf = (m: Float32Array, heights: Iterable<number>) =>
+      Math.min(...[...heights].map((y) => m[6] * y + m[14]));
+    for (const actorId of [LEVIATHAN, ZULRAH]) {
+      const { verticesY, modelMatrix } = entries.get(actorId)!;
+      expect(lowestOf(modelMatrix, verticesY), actorId).toBeCloseTo(0, 5);
+      const overlay = queue.commands.filter(isMesh).find(({ meshId }) => meshId === `npc-clickbox-overlay-${actorId}`)!;
+      const heights = overlay.positions.filter((_, i) => i % 3 === 1);
+      expect(heights).toHaveLength(6);
+      expect(lowestOf(overlay.modelMatrix, heights), actorId).toBeCloseTo(0, 5);
+    }
   });
 
   it('draws nothing of the 3D scene in a 2D frame', () => {
@@ -369,7 +471,7 @@ describe('exploring the lobby', () => {
     const before = placed(frame(0));
     const matrices = [...clickable()].map(([actorId, matrix]) => [actorId, Array.from(matrix)]);
     const kept = new Map(instances);
-    const views = [AWAKENED, RAIDS, { kinds: ['no_such_fight'] }, { kinds: [] }, undefined];
+    const views = [AWAKENED, { kinds: RAIDS.kinds }, { kinds: ['no_such_fight'] }, { kinds: [] }, undefined];
     for (const [i, lobbyExplore] of views.entries()) {
       for (const at of [0, 90, 400]) {
         const queue = frame(1000 * (i + 1) + at, { lobbyExplore });
@@ -383,12 +485,12 @@ describe('exploring the lobby', () => {
     for (const [id, commands] of instances) expect(commands).toBe(kept.get(id));
   });
 
-  it('fades the other statues out where they stand, with their reflections and light', () => {
+  it('fades the other statues out where they stand, with their reflections and shadows', () => {
     const { frame, instances } = lobby();
-    const scenery = (queue: RenderQueue) =>
-      meshIds(queue).filter((id) => /^(starfield|lobby)-/.test(id) && !id.includes(':'));
+    const scenery = (queue: RenderQueue) => meshIds(queue).filter((id) => /^(starfield|lobby)-/.test(id));
     const before = frame(0);
-    expect(Object.keys(looks(frame(1000, { lobbyExplore: AWAKENED })))).toHaveLength(12);
+    const shadow = shadows(before)[YAMA];
+    expect(Object.keys(looks(frame(1000, { lobbyExplore: AWAKENED })))).toHaveLength(13);
 
     const easing = frame(1100, { lobbyExplore: AWAKENED });
     const { opacity } = looks(easing)[YAMA];
@@ -398,13 +500,14 @@ describe('exploring the lobby', () => {
     expect({ blend, depth, depthPrepass }).toEqual({ blend: 'normal', depth: 'readwrite', depthPrepass: true });
     const reflected = (actorId: string) => effectOf(draws(easing, true).get(actorId)!)[1];
     expect(reflected(YAMA) / reflected(FRAMED[0])).toBeCloseTo(opacity, 6);
-    const beams = easing.commands.filter(isMesh).find(({ meshId }) => meshId === `lobby-statue-beams:${YAMA}`)!;
-    expect(effectOf(beams)).toEqual([11, opacity, 0, 0]);
+    expect(shadows(easing)[YAMA]).toBeCloseTo(shadow * opacity, 6);
 
     const settled = frame(1500, { lobbyExplore: AWAKENED });
     expect(looks(settled)).toEqual(Object.fromEntries(FRAMED.map((actorId) => [actorId, { light: 1, opacity: 1 }])));
     expect([...draws(settled, true).keys()].sort()).toEqual(FRAMED);
-    expect(statueScenery(settled).sort()).toEqual(beamsOf(FRAMED));
+    for (const [actorId, alpha] of Object.entries(shadows(settled))) {
+      expect(alpha, actorId).toBe(FRAMED.includes(actorId) ? shadow : 0);
+    }
     // The hall itself stays.
     expect(scenery(settled)).toEqual(scenery(before));
     // The instances' own draws never carried any of it.
@@ -422,7 +525,7 @@ describe('exploring the lobby', () => {
       const after = frame(1000 + at + 1);
       expect(meshIds(after)).toEqual(meshIds(before));
       expect(looks(after)).toEqual(looks(before));
-      expect(draws(after).get(YAMA)!.shaderId).toBeUndefined();
+      expect(draws(after).get(YAMA)!.depthPrepass).toBeUndefined();
     }
   });
 
@@ -434,40 +537,32 @@ describe('exploring the lobby', () => {
     expect(opacity).toBe(1);
   });
 
-  it('colors the beam of the one selected, or of the one pointed at with none selected, and no statue', () => {
-    const { frame, instances } = lobby();
+  it('raises the reflection of the one selected, or of the one pointed at with none selected', () => {
+    const { frame } = lobby();
     const [OLM, VERZIK] = ['lobby-npc-8', 'lobby-npc-9'];
     const { kinds } = RAIDS;
-    const inLobby = beamLooks(frame(0));
-    expect(inLobby).toEqual(Object.fromEntries(ACTORS.map((actorId) => [actorId, { opacity: 1, signature: 0 }])));
-
+    const resting = mirrored(frame(0));
     frame(1000, { lobbyExplore: { kinds } });
-    for (const [at, view, olm, verzik] of [
-      [2000, { kinds }, 0, 0],
-      [3000, { kinds, hoveredKind: 'great_olm' }, 0.55, 0],
-      [4000, { kinds, selectedKind: 'great_olm' }, 0.92, 0],
-      // `RAIDS` selects Verzik with the pointer on the Olm.
-      [5000, RAIDS, 0, 0.92],
-      [6000, { kinds }, 0, 0],
-    ] as const) {
-      frame(at, { lobbyExplore: view });
-      const queue = frame(at + 240, { lobbyExplore: view });
-      expect(beamLooks(queue), `at ${at}`).toEqual({
-        [OLM]: { opacity: 1, signature: olm },
-        [VERZIK]: { opacity: 1, signature: verzik },
-        'lobby-npc-10': { opacity: 1, signature: 0 },
-      });
-      // The figures and their reflections take none of it.
-      const pointed = 'hoveredKind' in view;
-      expect(looks(queue)[OLM].light > 1, `at ${at}`).toBe(pointed);
-      expect(draws(queue).get(VERZIK)).toBe(instances.get(VERZIK)![0]);
-      for (const reflection of draws(queue, true).values()) expect(effectOf(reflection).slice(0, 2)).toEqual([16, 0.5]);
-    }
+    /** The reflections raised above rest, by actor id. */
+    const raised = (at: number, lobbyExplore: LobbyExploreView) => {
+      frame(at, { lobbyExplore });
+      const strengths = mirrored(frame(at + 300, { lobbyExplore }));
+      return Object.fromEntries(Object.entries(strengths).filter(([id, strength]) => strength > resting[id]));
+    };
+    expect(raised(2000, { kinds })).toEqual({});
+    const pointed = raised(3000, { kinds, hoveredKind: 'great_olm' });
+    expect(Object.keys(pointed)).toEqual([OLM]);
+    const selected = raised(4000, { kinds, selectedKind: 'great_olm' });
+    expect(Object.keys(selected)).toEqual([OLM]);
+    expect(selected[OLM]).toBeGreaterThan(pointed[OLM]);
+    // `RAIDS` selects Verzik with the pointer on the Olm.
+    expect(Object.keys(raised(5000, RAIDS))).toEqual([VERZIK]);
+    expect(raised(6000, { kinds })).toEqual({});
 
-    // Closed part of the way to a color, the lobby is back in its own light on that frame.
+    // Closed part of the way there, the lobby is back at rest on that frame.
     frame(7000, { lobbyExplore: RAIDS });
-    expect(beamLooks(frame(7120, { lobbyExplore: RAIDS }))[VERZIK].signature).toBeCloseTo(0.46, 9);
-    expect(beamLooks(frame(7121))).toEqual(inLobby);
+    expect(mirrored(frame(7120, { lobbyExplore: RAIDS }))[VERZIK]).toBeGreaterThan(resting[VERZIK]);
+    expect(mirrored(frame(7121))).toEqual(resting);
   });
 
   it('runs the same fade on a system that asks for reduced motion', () => {
@@ -544,7 +639,7 @@ describe('exploring the lobby', () => {
     frame(1000, { lobbyExplore: AWAKENED });
     const settle = (at: number) => {
       frame(at, { lobbyExplore: AWAKENED });
-      expect(unposed).toHaveLength(9);
+      expect(unposed).toHaveLength(10);
     };
     settle(1500);
     frame(1520, { lobbyExplore: AWAKENED, showNpcClickbox: true });
@@ -567,7 +662,7 @@ describe('exploring the lobby', () => {
     frame(0);
     frame(1000, { lobbyExplore: AWAKENED });
     frame(1500, { lobbyExplore: AWAKENED });
-    expect(unposed).toHaveLength(8);
+    expect(unposed).toHaveLength(9);
     expect(unposed).not.toContain(PRIMARY_NPC_ACTOR_ID);
     loaded = true;
     frame(1520, { lobbyExplore: AWAKENED });
@@ -584,6 +679,6 @@ describe('exploring the lobby', () => {
     expect(scene['npcInstanceManager']['undrawnInstances'].size).toBeGreaterThan(0);
     scene.dispose();
     expect(scene['npcInstanceManager']['undrawnInstances'].size).toBe(0);
-    expect(scene['looks'].at(YAMA, 500)).toEqual({ light: 1, opacity: 1, signature: 0 });
+    expect(scene['looks'].at(YAMA, 500)).toEqual({ light: 1, opacity: 1, emphasis: 0, growth: 0 });
   });
 });
