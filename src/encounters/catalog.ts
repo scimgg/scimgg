@@ -191,8 +191,18 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   // 2: the Webs start and jump open on the web anchor and spin on her first turn, without the walk.
   // 3: the Webs start and jump open five tiles north of the anchor and walk in before the spin.
   // 4: the Webs start and jump open at a chosen health, 27% by default, instead of full.
-  // Versions 1 to 3 play back only.
-  { kind: 'verzik', variantKinds: [], slug: 'verzik', registered: true, replayVersion: 4 },
+  // 5: before she enrages she melees a player she can reach one time in two, not one in six. Combat Nylocas and webs
+  // have the hitpoints of the raid's scale, 18 and 7 for up to three players, not 25 and 10. The recorded
+  // settings gained whether she always targets the user (`verzikTargetsUser`), which changes nothing alone.
+  // Versions 1 to 4 play back only.
+  {
+    kind: 'verzik',
+    variantKinds: [],
+    slug: 'verzik',
+    registered: true,
+    replayVersion: 5,
+    partnerReplayVersion: 1,
+  },
   // 2: the recorded settings gained four switches (Zebak, Ba-Ba, lightning, falling floor), which a version 1
   // recording lacks, so its rebuilt state could never match. The fight is unchanged. Version 1 plays back only.
   // 3: a falling tile hurts the player and pushes them south-west, and the setup gained both path levels.
@@ -200,7 +210,17 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   // 2: the recorded settings gained the start phase (`doomStartPhase`), which a version 1 recording lacks, so
   // its rebuilt state could never match. A default start is unchanged. Version 1 plays back only.
   { kind: DOOM_KIND, variantKinds: [], slug: 'doom', registered: true, replayVersion: 2 },
-  { kind: 'xarpus', variantKinds: [], slug: 'xarpus', registered: true, replayVersion: 1 },
+  // 2: he drops guano from the seventh tick after he gets up, not the fourth, and screeches a hitpoint sooner. Acid on
+  // an old pool hits harder, splatters can come a tick late, and only what is put on him after he aims brings a spit on
+  // time. Version 1 plays back only.
+  {
+    kind: 'xarpus',
+    variantKinds: [],
+    slug: 'xarpus',
+    registered: true,
+    replayVersion: 2,
+    partnerReplayVersion: 1,
+  },
 ];
 
 const ENTRY_BY_KIND: ReadonlyMap<string, EncounterCatalogEntry> = new Map(

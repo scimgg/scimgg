@@ -1,3 +1,5 @@
+import type { ActorId } from '../../core/actors/types';
+import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import type { Coordinate } from '../../types/simulation';
 
 // Pinned cache 2772 and the Phase 2 observations in docs/encounters/verzik-facts-spec.md.
@@ -5,8 +7,6 @@ export const VERZIK_MAP_SQUARE = { x: 49, y: 67 } as const;
 export const VERZIK_PHASE_TWO_NPC_ID = 8372;
 export const VERZIK_ACTOR_ID = 'verzik-phase-two';
 export const VERZIK_FOOTPRINT: { position: Coordinate; size: number } = { position: [31, 25], size: 3 };
-/** Both forms' solo HP: the Normal Mode infobox and Jagex's team scaling (facts spec, Normal Mode combat stats). */
-export const SOLO_HP = 2625;
 /** Phase 2 Verzik's centre tile: her casts' distances, the knockback bearing, Athanatos's facing and her area sounds. */
 export const VERZIK_PHASE_TWO_CENTER: Coordinate = [
   VERZIK_FOOTPRINT.position[0] + Math.floor(VERZIK_FOOTPRINT.size / 2),
@@ -40,7 +40,11 @@ export const VERZIK_TRANSITION_NPC_ID = 8373;
 export const VERZIK_ATHANATOS_NPC_ID = 8384;
 export const VERZIK_ATHANATOS_SPAWN_SEQ_ID = 8079;
 export const VERZIK_MATOMENOS_NPC_ID = 8385;
-export const VERZIK_MATOMENOS_SPAWN: Coordinate = [27, 26];
+/** The first summoned is the western one, which a lone player gets alone. */
+export const VERZIK_MATOMENOS_SPAWNS: readonly Coordinate[] = [
+  [27, 26],
+  [35, 26],
+];
 export const VERZIK_MATOMENOS_ABSORB_SEQ_ID = 8097;
 export const VERZIK_MATOMENOS_SPAWN_SEQ_ID = 8098;
 
@@ -84,6 +88,8 @@ export const VERZIK_PHASE_THREE_SPOTS = {
   yellowProtect: 1597,
   yellowHit: 140,
   green: 1598,
+  /** On a player the green ball passes on from; `greenImpact` is on the one it stops at. */
+  greenPass: 1599,
   greenImpact: 1600,
   web: 1601,
   tornadoImpact: 1602,
@@ -100,6 +106,10 @@ export const VERZIK_FIGHT_SPOT_ANIM_IDS: readonly number[] = [
 ];
 
 export const VERZIK_TORNADO_ID = 'verzik-tornado';
+/** The tornado that chases `playerId`: each player has their own. */
+export function verzikTornadoId(playerId: ActorId): string {
+  return playerId === PLAYER_ACTOR_ID ? VERZIK_TORNADO_ID : `${VERZIK_TORNADO_ID}-${playerId}`;
+}
 export const VERZIK_TORNADO_NPC_ID = 8386;
 export const VERZIK_WEB_NPC_ID = 8376;
 export const VERZIK_WEB_PUSH_SEQ_ID = 1114;
@@ -121,7 +131,52 @@ export const VERZIK_NPC_HIT_SOUNDS: ReadonlyMap<number, number> = new Map([
   [VERZIK_MATOMENOS_NPC_ID, 4020],
   ...VERZIK_NYLOCAS.map(({ npcTypeId }) => [npcTypeId, 4020] as const),
 ]);
-// Solo recordings use the north anchor in both phases.
-export const VERZIK_SOLO_NYLO_SPAWN: Coordinate = [31, 32];
-// The solo Phase 3 fallback when Verzik stands within two tiles of the north anchor.
-export const VERZIK_SOLO_NYLO_FALLBACK_SPAWN: Coordinate = [41, 31];
+const NYLOCAS_NORTH: Coordinate = [31, 32];
+const NYLOCAS_NORTH_EAST: Coordinate = [41, 31];
+const NYLOCAS_EAST: Coordinate = [40, 27];
+const NYLOCAS_SOUTH_EAST: Coordinate = [43, 22];
+const NYLOCAS_SOUTH_WEST: Coordinate = [21, 23];
+const NYLOCAS_WEST: Coordinate = [21, 27];
+// A lone Nylocas uses the north anchor in both phases.
+export const VERZIK_LONE_NYLO_SPAWN = NYLOCAS_NORTH;
+// The Phase 3 fallback when Verzik stands within two tiles of the north anchor.
+export const VERZIK_LONE_NYLO_FALLBACK_SPAWN = NYLOCAS_NORTH_EAST;
+/**
+ * Where two or more appear together, by how many, with how often Blert.io's Normal Mode waves used each set. Only the
+ * common sets: no rule for the choice is known (facts spec, Combat Nylocas in a team).
+ */
+export const VERZIK_NYLO_WAVES: ReadonlyMap<
+  number,
+  readonly { readonly weight: number; readonly tiles: readonly Coordinate[] }[]
+> = new Map([
+  [
+    2,
+    [
+      { weight: 65, tiles: [NYLOCAS_WEST, NYLOCAS_NORTH_EAST] },
+      { weight: 41, tiles: [NYLOCAS_WEST, NYLOCAS_NORTH] },
+      { weight: 26, tiles: [NYLOCAS_EAST, NYLOCAS_NORTH_EAST] },
+      { weight: 24, tiles: [NYLOCAS_NORTH, NYLOCAS_NORTH_EAST] },
+    ],
+  ],
+  [
+    3,
+    [
+      { weight: 42, tiles: [NYLOCAS_WEST, NYLOCAS_EAST, NYLOCAS_NORTH_EAST] },
+      { weight: 32, tiles: [NYLOCAS_WEST, NYLOCAS_EAST, NYLOCAS_NORTH] },
+    ],
+  ],
+  [
+    4,
+    [
+      { weight: 14, tiles: [NYLOCAS_SOUTH_EAST, NYLOCAS_EAST, NYLOCAS_WEST, NYLOCAS_NORTH] },
+      { weight: 12, tiles: [NYLOCAS_SOUTH_EAST, NYLOCAS_EAST, NYLOCAS_WEST, NYLOCAS_NORTH_EAST] },
+    ],
+  ],
+  [
+    5,
+    [
+      { weight: 5, tiles: [NYLOCAS_SOUTH_WEST, NYLOCAS_SOUTH_EAST, NYLOCAS_EAST, NYLOCAS_WEST, NYLOCAS_NORTH_EAST] },
+      { weight: 5, tiles: [NYLOCAS_SOUTH_WEST, NYLOCAS_SOUTH_EAST, NYLOCAS_EAST, NYLOCAS_WEST, NYLOCAS_NORTH] },
+    ],
+  ],
+]);

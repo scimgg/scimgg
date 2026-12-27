@@ -26,6 +26,7 @@ import { FpsOverlay } from './components/FpsOverlay';
 import { Grid, type GridLobbyExplore } from './components/Grid';
 import { GridProviders } from './components/GridProviders';
 import { HardwareAccelWarning } from './components/HardwareAccelWarning';
+import { runningRaidScale } from './components/hudModel';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { LoadingScreen } from './components/LoadingScreen';
 import { LauncherIcon } from './components/launcher/launcherIcons';
@@ -3027,6 +3028,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                   partnersChanged ? (simulationState.partners ?? []).map(({ label }) => label) : undefined
                 }
                 onPartnersChange={(partners) => saveEncounterPartners(setupKind, partners)}
+                runningRaidScale={restartsRunningFight ? runningRaidScale(runningEngine, simulationState) : undefined}
                 setupContext={{
                   mode: saved.mode,
                   isDefault: saved.isDefault,

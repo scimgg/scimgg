@@ -2,7 +2,7 @@
 
 A simulated partner is a character the computer plays in an encounter, through the player's own controls. Yama's
 base fight has two, a mage and a melee, one at a time beside the user. The Great Olm has a Head Runner and a Melee Hand
-player, up to three in any mix. This page covers the partner itself:
+player, up to three in any mix. Xarpus has a Melee and a Ranged, up to four in any mix. Verzik has a Melee, up to four of it. This page covers the partner itself:
 what it knows, how it decides, how to give an encounter its own, and how a role is proven without a screen.
 
 Choose partners in the [encounter configurer](encounter-configurer.md#simulated-partners), through **Loadout**
@@ -64,6 +64,7 @@ engine then refuses a partner instead of playing the fight wrong.
   `onNpcInteraction` and `onLocInteraction`, `ctx.player` in rules and damage hooks. Never assume the user.
 - [ ] Make an attack that hits several characters one attack: `asOneNpcAttack` for hits that leave together, or
   `alsoTargetIds` on the `attack_started` of one that lands later. Everyone it is at is then shown it.
+- [ ] Size a raid boss by its [raid scale](#raid-scale), and ask for the players wherever a rule is about who is there.
 - [ ] Decide whom the boss attacks and what it does when they die. Mark what no source settles as policy in the
   encounter's facts page.
 - [ ] Put `actorId` on an event of your own that is about one character when that is a partner, and leave it off
@@ -135,10 +136,23 @@ Without it, it looks everywhere in reach, as for Yama.
 A way out that begins by standing still is a click on the character's own tile when the attack would walk it off that
 tile. In reach of the target it is no click at all, and the attack goes on.
 
-An NPC that walks needs `npcAt`, since the search otherwise takes every NPC to stay where it is. The search knows
-the arena's floor and nothing put on it for a while: an encounter with a `playerPathObstacle` (Verzik's web spin)
-must first have the view carry the obstacle and the search pass it to its own path calls, and clear the tiles it
-remembers as reachable when it changes.
+A tile that hurts whoever runs across it, not only whoever stops there, goes in `crossing(tick, tile)` (Xarpus's pools).
+Without it, a run is judged by its ends alone.
+
+Where an attack costs more than it is worth, `mayAttack(tick, tile)` says so. The search then never lets one leave from
+there: it goes to a tile that allows it, or clicks its own to call the attack off until the tile does.
+
+An NPC that walks needs `npcAt`, since the search otherwise takes every NPC to stay where it is. One that chases a player
+steps toward the tile they hold as the tick begins, so its next step is known. For the later ones take the player to
+stay there, the character itself included. What such a chase does to the character (a tornado's touch, a melee on
+whoever is beside the boss) does depend on its path: follow the `Trail` in `outcome`, with every tick in `aimedAfter`.
+
+The search knows the arena's floor. What stands on it for a while, an encounter's `playerPathObstacle` (Verzik's
+footprint during her web spin), goes in `obstacleAt(tick)`: the same rectangle, on the ticks a player can tell it will
+be there, so for one that is known to leave, only until then. A tick means the same in both: the obstacle bars the steps
+taken on it. The search then walks, runs and approaches the target around it by the engine's own path rules, and
+through where it stood once it is gone. What it does to someone caught inside as it appears (a shove) is not part of
+this: that is the encounter's, and the view after it shows where they are.
 
 `create` runs for more than each fight: a role is also made once and thrown away to check its parameters. So it
 only builds the controller, and anything a fight decides, such as the gear it opened with, is read from the first
@@ -151,6 +165,27 @@ first tick, not stopped by a missing item in the middle of the fight.
 A partner is called by its role's `label` wherever the fight names it. When two play the same role, each has its slot's
 number after it ("Head Runner 1", "Head Runner 3"), the number the setup shows. `partnerLabel` in `partnerRoster.ts` is the
 one place that decides this.
+
+### Raid scale
+
+A raid's bosses grow with its scale, which can be set above the number of players. `src/encounters/raidScale.ts` owns the
+choice for every encounter that has one: the optional mechanics key `raidScale`, a whole number in digits. Absent is
+Auto, and so is anything it cannot read.
+
+- [ ] Declare the largest scale the fight is right for as `maxRaidScale` on its `EncounterControls`. That alone puts the
+  row in the setup.
+- [ ] Add `RAID_SCALE_KEY` to `runStartMechanicsKeys`, so that a takeover keeps the run's.
+- [ ] Resolve it once, in `configureRunStart`: `effectiveRaidScale(mechanics, players, maxScale)`, the larger of the
+  choice and the players in the world. If that method skips an unchanged setup, compare the scale and the number of
+  players too.
+- [ ] Use the scale for health, levels and hits only. Whether someone is alone, whom to target and what the snapshot
+  says of partners go by the players.
+- [ ] Size any hitpoints its own setup control shows by the `raidScale` it is given (`EncounterSetupControlsProps`): the
+  next run's in the setup, the running fight's in Practice. It never reads the key itself.
+- [ ] For `?scale=`, use `raidScaleRouteQuery(maxScale)` as the `routeQuery`, or its `read` and `write` inside the
+  encounter's own.
+
+`raidScale.test.ts` holds every encounter that declares one to the first two.
 
 ### A role that does not fight by the plan
 
@@ -274,6 +309,91 @@ recorded players stay. That spares the runners hits as well. In P3 it uses the r
 (`partFor`): its own hand low, then the Mage Hand, then both finished. Each reads only the health bars, so it works the same
 with a user on either hand.
 
+## Two roles that share what the boss throws
+
+Xarpus's Melee and Ranged (`src/encounters/xarpus/partner/`) attack one target with nothing to pray against. What they
+have to get right is the floor, which fills up with the acid he spits at them, and it is everyone's.
+
+| File | What it knows |
+|---|---|
+| `view.ts` | What can be seen, and what a player counts: whose turn the next spits are, which acid is in the air, when he turns |
+| `floor.ts` | Tiles, and the way between two of them around the pools |
+| `drops.ts` | The one tile the partners take a spit on |
+| `ground.ts` | What each tile does on each tick, where an attack may leave from, and where each role stands |
+| `tactics.ts` | Supplies and loadouts |
+| `melee.ts`, `ranged.ts` | The roles: weapon, prayer, potion, and beside him or in the back rows |
+
+The rules both the fight and the partners go by are in `xarpus/rules.ts`: when he aims, whose turn it is, how long acid
+flies and what it does.
+
+- **One pool instead of three.** A splatter for someone on the tile the spit has just hit is wasted, so every partner the
+  next spit can reach stands on one tile as he aims. Nobody has to say which: each works out the same one from what all of
+  them can see. It is kept off the user, off the tiles beside him, and one run from them when a Melee is among those
+  meeting. The best tile is one already due to be a pool, as long as the acid for it only lands once they have left:
+  two spits then leave one.
+- **The user is never counted on.** They are in the turn like anyone else, but the partners meet at least three tiles
+  from them, and do not stand on their tile. What the user's own spits do to the floor is up to them.
+- **Late acid.** Some of it lands a tick late, and nobody can tell which, so both ticks count until it has landed.
+- **His stare.** He strikes back at any attack from the quadrant he looks at (`mayAttack`). From the tick he turns on, only
+  the quadrant he is leaving is sure to be safe, since he never looks at one twice in a row. So a partner attacks from
+  there on that tick, or waits to see.
+- **Shut out.** Once pools cover every way in, the Melee runs over them just in time for a swing, while it can afford there
+  and back (`hpAfterWading`). Beside a user who takes no care where he spits, that is where its food goes. With the food
+  gone it waits for him to be finished off.
+
+## One role, up to four times
+
+Verzik's Melee (`src/encounters/verzik/partner/`) is her only role: in the Blert set's finished Normal Mode kills, scythes
+make about 70% of all attacks on her from Phase 2 on and the Twisted bow 0.5% in Phase 3. It has no options.
+By default she never picks a partner: the setting **Verzik always targets you** keeps her on the user
+([practice switches](../encounters/verzik-facts-spec.md#practice-switches)). With it off, whichever one she picks tanks her.
+
+| File | What it knows |
+|---|---|
+| `view.ts` | What can be seen, and what a player counts: her turns, her specials, whom she is on, whom a Nylocas or tornado is after |
+| `formation.ts` | Who has which side of her in Phase 2, and which yellow pool |
+| `steps.ts` | Where whatever chases a player steps next |
+| `webRun.ts` | The run round her webs: where the team is on each tick, when it swings, and who goes back for whom |
+| `ground.ts` | What each tile does on each tick, and where to wait |
+| `tactics.ts` | Targets, prayers, supplies and gear |
+
+The rules both the fight and the partners go by are in `verzik/hazards.ts`.
+
+- **Nobody is told anything.** Every partner sorts the party by id and works out the same sides and pools. The user is
+  taken to stay where they are: the partners take the sides they leave, and the pool nearest them is always theirs.
+- **Only her tank dodges her melee.** Everyone else stays beside her, swings whenever they can and trusts the tank, who
+  steps out or under in time. If the tank slips, her melee hits everyone within a tile, so partners eat early enough to
+  live through one. Nobody can block her: whoever she walks onto on the way to her tank steps out and swings on.
+- **Whom she is on** is the user while the setting says so, which counts as agreed beforehand. Otherwise it is read
+  from whom she faces and steps toward, never from the fight. With several beside her it can be wrong for a while. A
+  tornado's id names its owner, so the view drops it.
+- **Reds.** Each partner stays on the Red of its side until it is dead or has 35 hitpoints or fewer left, and then goes
+  back to her. A Red heals her by what it has left, and with that much a swing on it takes off as much as a swing on her
+  ([facts spec](../encounters/verzik-facts-spec.md#phase-2-targets)), which is also about where recorded duos leave it. The user's Red is theirs:
+  a partner helps with it only while she cannot be hurt. Even with an idle user, a swing on that Red gains less than the
+  way across costs. Two on one side share its Red and leave the last swing to the first of them. If one swing from
+  everybody would kill her, all go for her.
+- **The webs** are run as the [Wiki](https://oldschool.runescape.wiki/w/Theatre_of_Blood/Strategies?oldid=15434605#Sticky_webs)
+  has it and [recordings show it](../encounters/verzik-facts-spec.md#phase-3-attacks-on-a-team). `webRun.ts` holds the
+  route as data, counted from her spin and never from the user, and both the movement and the targets go by it.
+  - Once webs are next, a partner goes to the south middle, skipping a swing its weapon would not be back from by the
+    soonest she can start. It swings on the first tick of the spin, waits one, and runs clockwise.
+  - All stand on one tile and swing only from the middles, on the team's ticks. Around a web or a tornado they step aside
+    and are back for the next swing. With a web on the middle they swing from beside it.
+  - In enrage whoever has a tornado after them stays ahead of it and comes to the south just in time, as one that waited
+    there would be chased off for the first swing. On the run it cuts through her, but a swing's stop is too short for it
+    to catch up. If one spawns ahead of them, they give up the swing it stands on.
+  - Whoever is out of step does not trail behind, where webs thrown at them would lie in the team's way. They keep clear,
+    skip swings and join as the team comes round.
+  - One goes back for someone in a web, the user first, if it can be beside them by the next swing. That costs it about two
+    swings, and spares the other the snap and as many swings.
+  - Food waits for the tick of a swing, when it costs no delay, unless a partner is about to die.
+  - From the north, a tick after the last volley, they swing once more and spread out round her again.
+- **A tornado** moves as fast as a walk. A partner first runs two tiles ahead of it, or there is never a tick to stand and
+  swing in.
+- **Two on one tile** see the same and would go on as one. The first by id keeps its course and the other makes room.
+- **The green ball** is taken alone by whoever lives through it, and otherwise passed on, to a partner sooner than the user.
+
 ## Beside the user
 
 What another character does is only ever what it looks like from outside (`view.party`), so a partner cannot
@@ -296,9 +416,10 @@ know where the user steps next. Yama's rules are where that matters:
 
 ## What the current roles leave out
 
-Neither of Yama's roles uses a special attack or Death Charge. That is the roles' choice: the engine lets a partner do
-both. A thrall is the only thing it refuses a partner (`isPartnerControl`). Olm's roles use no special attack either, so
-none opens a phase by clenching the Melee Hand on purpose, as recorded teams with an Elder maul do.
+Neither of Yama's roles uses a special attack or Death Charge, and neither of Xarpus's lowers his Defence. That is the
+roles' choice: the engine lets a partner do both. A thrall is the only thing it refuses a partner (`isPartnerControl`).
+Verzik's uses neither, though recorded duos fit in a claw special or two and a thrall each. Olm's roles use no special attack either, so none opens a phase by clenching the Melee Hand on purpose, as recorded teams
+with an Elder maul do.
 
 ## Playing, judging and tuning
 

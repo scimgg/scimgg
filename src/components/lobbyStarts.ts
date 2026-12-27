@@ -47,7 +47,7 @@ export interface LobbyStarts {
 interface StartSetting {
   readonly type: 'phase' | 'wave' | 'rotation';
   readonly key: string;
-  /** How the encounter reads a saved start, where its controls carry no route query to say so. */
+  /** How the encounter reads a saved start, where its route query does not carry one to say so. */
   readonly read?: (saved: Readonly<Partial<MechanicsConfig>>) => string;
   /** The encounter's own name for a start, where its control's label is only a number. */
   readonly label?: (value: MechanicsConfig[string]) => string;
@@ -118,22 +118,22 @@ function choiceNotes(label: string): StartNotes {
 }
 
 /**
- * The start a run of `saved` takes. A route query is the encounter's own reading of its setting, so
- * writing and reading it back leaves a start the player could have picked, or a custom one it
- * supports; whatever else is stored runs as the default.
+ * The start a run of `saved` takes. A route query that carries the start is the encounter's own reading
+ * of it, so writing and reading it back leaves a start the player could have picked, or a custom one it
+ * supports; whatever else is stored runs as the default. One that carries only other settings (Olm's
+ * raid scale) says nothing about the start, and the saved value is read as it is.
  */
 function savedStart(
   { key, read, controls, choices }: NonNullable<ReturnType<typeof startSetting>>,
   saved: Readonly<Partial<MechanicsConfig>>,
 ): { value: MechanicsConfig[string]; custom: boolean } {
   const { routeQuery, defaultMechanicsConfig } = controls;
-  const value = read
-    ? read(saved)
-    : routeQuery
-      ? routeQuery.read(new URLSearchParams(routeQuery.write(saved)))?.[key]
-      : saved[key];
+  const throughAddress = (mechanics: Readonly<Partial<MechanicsConfig>>) =>
+    routeQuery?.read(new URLSearchParams(routeQuery.write(mechanics)))?.[key];
+  const carried = !read && choices.some((choice) => throughAddress({ [key]: choice.value }) === choice.value);
+  const value = read ? read(saved) : carried ? throughAddress(saved) : saved[key];
   if (choices.some((choice) => choice.value === value)) return { value, custom: false };
-  const custom = !!routeQuery && value !== undefined;
+  const custom = carried && value !== undefined;
   return { value: custom ? value : defaultMechanicsConfig[key], custom };
 }
 

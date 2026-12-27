@@ -5321,7 +5321,7 @@ export class SimulationEngine {
         playerPos: this.player().position,
         tick: this.worldState.tick,
         world: this.worldState,
-        releasePlayerMovementBind: () => this.releasePlayerMovementBind(this.user),
+        releasePlayerMovementBind: () => this.releaseMovementBinds(),
         resetPlayerHostileTargets: () => this.resetPlayerHostileTargets(),
         // Encounter commands are the practice aids, so everything they spawn is tagged here, once,
         // for every encounter. Mechanic toggles then leave these instances alone.
@@ -5344,6 +5344,11 @@ export class SimulationEngine {
    */
   public getHostileTargetResets(): number {
     return this.hostileTargetResets;
+  }
+
+  /** For a command that replaces the fight: whatever held anyone in the old one is gone. */
+  private releaseMovementBinds(): void {
+    for (const who of this.players) this.releasePlayerMovementBind(who);
   }
 
   /** See {@link EncounterCommandContext.resetPlayerHostileTargets}. */
@@ -5413,7 +5418,7 @@ export class SimulationEngine {
         world: this.worldState,
         spawnNpc: (actor) => this.spawnEncounterNpc(actor),
         despawnNpc: (npcId) => this.despawnEncounterNpc(npcId),
-        releasePlayerMovementBind: () => this.releasePlayerMovementBind(this.user),
+        releasePlayerMovementBind: () => this.releaseMovementBinds(),
         resetPlayerHostileTargets: () => this.resetPlayerHostileTargets(),
       },
       phase,

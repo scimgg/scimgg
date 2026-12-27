@@ -179,9 +179,11 @@ it on the floor. `SpotAnimRenderer` then:
 
 Who marks a graphic as ground:
 
-- `EncounterCuePlayer`: a `tile` cue at height 0 whose scene style sets no `depthBias` (an explicit
-  0 counts as set). It also switches the cue to `heightOffsetMode: 'sequence'`. Flights, `attached`
-  and `actor` cues and raised tile cues keep `'actor'` mode and the scene's style.
+- `EncounterCuePlayer`: a cue graphic at height 0 whose scene style sets no `depthBias` (an explicit
+  0 counts as set), on a tile, on a tracked `actor` or `attached` to a player or NPC: at height 0 all
+  of them stand where the floor is. It also switches the cue to `heightOffsetMode: 'sequence'`. An
+  actor's clearance is that of the tile under its center. Flights and raised cues keep `'actor'` mode
+  and the scene's style.
 - `PlayerGraphicController`: a player graphic at height 0, keeping `'actor'` mode. It rides the
   player's model lift, so that much less clearance is left for its disc.
 - `ProjectileController`: an impact at height 0 on its target's ground, keeping its mode.
@@ -195,7 +197,10 @@ Representative cases; `spotAnimRenderPolicy.test.ts` pins every measured effect'
 | Vardorvis's crack warning 2510; Yama's falling rock 3262 | +5, 1 | The offset clears the disc |
 | Mark of Darkness 1852, Death Charge 1854/3288, the staff impacts 2811–2813 | 0, 1 | Lifted 1 onto the disc |
 | Demonbane casts and hits, Duke's orb burst 379, Zuk's sparks 659 | 0, 0 | Tie-break only |
+| Verzik's magic impact 1581, tornado hit 1602; Leviathan's tornado hit 2507, on a player | +5, +8, +8; 0 | A 0.74 tile² face level with the player's feet: the offset clears the floor, the raised edges (3) of Verzik's floor tiles, and Leviathan's slabs and walls |
 | Leviathan's tile graphics: rocks 2475–2480 (+5, disc up to 3), landings 2473 and 2504 and rubble 2474 (0, disc up to 3), beam 2503 (0, 0), orb marker 1446 (+8, 0) | — | Ground graphics with the slabs' (4) or walls' (7) clearance |
+| Verzik's blood impact 1592; the Leviathan's flashes 2481–2486, 2493, 2494, 2505; the enraged Warden's aura 2219 | +5, +5, +6; no disc | Raised by their offset, with no face level with the floor (skeletal ones: in the rest pose) |
+| Every other height-0 graphic on an actor: Verzik's yellow protection 1597, Olm's portals 1359/1360 and crystal aura 246, Duke's bolt impact 2435, Vardorvis's tendrils 2523–2525 and head tells 2549/2550, Grimspike's throw 1219, Amascut 2229–2231, Sol 2666–2668, 2676, 2688, the Leviathan's stun 2379, the Doom's own | 0; no disc | Tie-break only |
 | Leviathan's Smoke Blast wave 2495–2502 | 0, 0 | Kept: `floorSpotAnimIds` and `FLOOR_EFFECT_DEPTH_BIAS`, pending an in-game check |
 | Raised tile cues: Colosseum's crystal beams and impact 2689–2697 (height 128), bee jar 2707 (height 1); Olm's crystals 1353, 1358, 40 and Water Strike's splash 95; Leviathan's pathfinder arrival 2298 (height 124) | — | Drawn where they are sent, unbiased |
 | Olm's other douse splashes 122, 137, 163, 1460 (height 32), which reach 17 to 133 units under the floor | — | Kept: the scene's `FLOOR_EFFECT_DEPTH_BIAS` |

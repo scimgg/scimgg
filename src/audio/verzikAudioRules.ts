@@ -1,6 +1,6 @@
 import { ENCOUNTER_VISUAL_EVENT, isEncounterVisualEvent } from '../core/events/encounterVisual';
 import { isCoreEvent } from '../core/events/types';
-import { PLAYER_ACTOR_ID } from '../core/players/playerIds';
+import { isPartnerActorId, PLAYER_ACTOR_ID } from '../core/players/playerIds';
 import {
   VERZIK_ACTOR_ID,
   VERZIK_BOUNCE_PLAYER_SEQ_ID,
@@ -8,7 +8,7 @@ import {
   VERZIK_DEATH_SOUND_EVENT,
   VERZIK_DEATH_SOUND_ID,
   VERZIK_IMPACT_AUDIO_EVENT,
-  VERZIK_MATOMENOS_SPAWN,
+  VERZIK_MATOMENOS_SPAWNS,
   VERZIK_NPC_HIT_AUDIO_EVENT,
   VERZIK_NPC_HIT_SOUNDS,
   VERZIK_PHASE_TWO_CENTER,
@@ -45,6 +45,8 @@ const IMPACT_SOUNDS: ReadonlyMap<unknown, TimedSound[]> = new Map([
     ],
   ],
   ['matomenosHeal', [{ id: TRANSFER_HEAL, range: 10 }]],
+  // The second Matomenos of a summon. The first one's sound goes with her `reds` cue.
+  ['matomenosAppear', [{ id: NYLOCAS_APPEAR, range: 7 }]],
 ]);
 // These area sounds share the projectile's release delay in all 200 casts.
 const RELEASE_SOUNDS = new Map<number, number>([
@@ -61,7 +63,7 @@ export const verzikAudioRules: SoundRules = {
       const windup = event.animations.find(({ actorId }) => actorId === VERZIK_ACTOR_ID);
       if (windup?.clipId === 'reds') {
         // A:t152 plays this area sound on the west add. Verzik's own sounds are on 8117.
-        return play(NYLOCAS_APPEAR, { position: VERZIK_MATOMENOS_SPAWN, range: 7 });
+        return play(NYLOCAS_APPEAR, { position: VERZIK_MATOMENOS_SPAWNS[0], range: 7 });
       }
       if (windup?.clipId === 'bounce') {
         // A:t20 plays the floor sounds before the reaction. The roar and
@@ -88,11 +90,11 @@ export const verzikAudioRules: SoundRules = {
   hit_applied: {
     preloadIds: [POWER_BLAST_IMPACT],
     resolve: (event) => {
-      // The green ball is this encounter's direct typeless hit on the player.
+      // The green ball is this encounter's direct typeless hit on a player, whichever it stops at.
       // Environmental hits do not carry an accuracy result. E:t505 plays 1418 on landing.
       if (
         !isCoreEvent(event, 'hit_applied') ||
-        event.targetId !== PLAYER_ACTOR_ID ||
+        !(event.targetId === PLAYER_ACTOR_ID || isPartnerActorId(event.targetId)) ||
         event.attackKind !== 'typeless' ||
         event.accurate !== true
       ) {
@@ -103,6 +105,7 @@ export const verzikAudioRules: SoundRules = {
   },
   player_forced_move: {
     preloadIds: [BOUNCE_REACTION],
+    heardFromPartners: true,
     resolve: (event) =>
       isCoreEvent(event, 'player_forced_move') && event.sequenceId === VERZIK_BOUNCE_PLAYER_SEQ_ID
         ? play(BOUNCE_REACTION, { position: event.from, range: 10 })

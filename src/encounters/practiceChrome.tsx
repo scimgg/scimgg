@@ -133,6 +133,12 @@ export interface EncounterSetupControlsProps {
   readonly onChange: (config: MechanicsConfig) => void;
   /** `rail` is the pre-fight encounter card; `practice` is the in-fight pane and mobile window. */
   readonly surface: 'rail' | 'practice';
+  /**
+   * The raid scale to size what the control shows by, already resolved: on the `rail` the next run's, for the
+   * partners and the choice saved, and in `practice` the running fight's own, which an edit of `config` does not
+   * change. Absent for an encounter without one, and in Practice outside a run.
+   */
+  readonly raidScale?: number;
   /** Absent before the fight, where Start Encounter is what applies the setup. */
   readonly run?: EncounterSetupRun;
   /** Selected loadout, not depleted in-fight supplies. Exported only when the player chooses to include gear in a setup link. */

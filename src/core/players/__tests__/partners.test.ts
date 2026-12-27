@@ -28,7 +28,13 @@ import {
   getArenaConfig,
   setArenaConfig,
 } from '../../constants';
-import type { EncounterContext, EnvironmentalDamage, NpcAttackRequest } from '../../encounters/types';
+import type { EncounterCommand } from '../../encounters/commands';
+import type {
+  EncounterCommandContext,
+  EncounterContext,
+  EnvironmentalDamage,
+  NpcAttackRequest,
+} from '../../encounters/types';
 import { type CoreGameEvent, type GameEvent, isCoreEvent } from '../../events/types';
 import type { PartnerTick } from '../../partners/observation';
 import type { PartnerControllerInstance } from '../../partners/partner';
@@ -61,6 +67,9 @@ const CACHE_INFO: CacheInfo = {
   timestamp: '2024-01-01T00:00:00Z',
   size: 0,
 };
+
+/** The scripted fight stands on the lobby's floor and answers to its kind. */
+const JUMP = { encounter: 'lobby', type: 'jump-to-phase' } as unknown as EncounterCommand;
 
 type Inputs = Readonly<Record<number, readonly PlayerInput[]>>;
 
@@ -413,6 +422,43 @@ describe('simulated partners in the engine', () => {
       expect(partnerOf(engine, ONE)).toMatchObject({ position: [33, 25], hp: 70 });
       expect(partnerOf(engine, TWO)).toMatchObject({ position: [35, 25], hp: 70 });
       expect(partnerOf(engine, 'partner:3')).toMatchObject({ position: [33, 22], hp: 70 });
+    });
+
+    it.each([
+      ['a command', (engine: SimulationEngine) => engine.queueEncounterCommand(JUMP)],
+      ['a health preset', (engine: SimulationEngine) => engine.applyBossHpPreset(400)],
+    ])('frees everyone the replaced fight had bound, by %s', (_how, jump) => {
+      const walk: Inputs = { 6: [{ kind: 'walk', to: [33, 22] }] };
+      const { engine, encounter, to } = fight({
+        script: {
+          npcs: [scriptedNpc({ id: 'boss', position: [31, 31] })],
+          ticks: {
+            2: {
+              npcBand: ({ party }) => {
+                for (const member of party) member.bindMovementUntil(50);
+              },
+            },
+          },
+        },
+        partners: [partner(1, { inputs: walk }), partner(2, { inputs: walk })],
+      });
+      const release = (ctx: Pick<EncounterCommandContext, 'releasePlayerMovementBind'>) => {
+        ctx.releasePlayerMovementBind?.();
+        return {};
+      };
+      Object.assign(encounter, {
+        executeCommand: (_command: unknown, ctx: EncounterCommandContext) => release(ctx),
+        enterBossHpPhase: (_hp: number, ctx: EncounterCommandContext) => release(ctx),
+      });
+      to(3);
+      const free = () => [USER, ONE, TWO].map((id) => engine.getCharacterState(id).next.move);
+      expect(free()).toEqual([false, false, false]);
+      expect(jump(engine)).toBe(true);
+      to(4);
+      expect(free()).toEqual([true, true, true]);
+      to(8);
+      expect(partnerOf(engine, ONE).position).toEqual([33, 22]);
+      expect(partnerOf(engine, TWO).position).toEqual([33, 22]);
     });
 
     it('locks one character and leaves the others their inputs', () => {

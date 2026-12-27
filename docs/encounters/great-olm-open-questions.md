@@ -269,7 +269,7 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
     - *24 of 9,669 turns* do not follow the rule (`KTDPcgC9@4210`, `9dFJU_M2@5149`, `LkQFdwRQ@3371` are in the
       fixture).
     - *HP above scale 7*: one raid each at 9, 15 and 23, and the formula that fits them does not give
-      `sub-820`'s. No party of four or fewer needs it unless the raid's scale can be set.
+      `sub-820`'s. The simulator needs none of it: a party has at most four, and the scale can be set up to 7.
     - *A single Crystal Burst crystal missing*: about 3 in 100 player tiles got none with no acid pool there.
 
 10. **Thralls and burns**: OSRS Wiki
@@ -695,8 +695,14 @@ small recurring gains, separate from the pre-final head damage restoration in it
       counts do reach it. The 13–15 spit sprays of `sub-820` run past the range, so the rule is not
       capped at `hi` for large counts. The count is 7–10 in the 16 scale-1 solo casts (the simulator's
       weights), up to 12 in group raids at hidden scales 2–15 and up to 15 (mostly 13) in `sub-820` at
-      hidden scale 53. It probably grows with the hidden scale, but how is not known, and the scale-1
-      sample is small.
+      hidden scale 53. Over scales 1–7 (live recordings, 201 distinct casts, repeat views merged) growth is
+      not settled. In P1/P2 the mean is 7.5, 7.6, 7.9, 7.7, 7.4, 8.7 and 7.7 from scale 1 to 7
+      (3 casts at 6). In P3 and the Head Phase it is higher at every scale but 6, which has one cast: 8.6, 8.9, 9.1,
+      9.2, 8.9, 8.0 and 10.0. Cast by cast that is a weak trend (101 casts, `r` 0.21, `p` 0.04), but five of scale 7's
+      six casts of 11 or 12 are from two raids, and by raid it is within chance (38 raids, `r` 0.22, `p` 0.19).
+      So the simulator throws the same number at every scale it offers. Still open: whether P3 and the Head
+      Phase have weights of their own (solo: 7 ×2, 8 ×3, 9 ×5, 10 ×2 against 7 ×7, 8 ×7 in P1/P2), and
+      what makes the 11s and 12s, which no solo cast has shown.
     - **The drip's last tick**: in P1/P2 live kills end it at cast + 20 (20 of 26 drips end
       exactly there, 5 more are consistent with an end from + 20 to + 23, 1 ends at + 22, and none
       pools at + 23 or + 24), while the RSProx P1/P2 drips, on Grid Master and Leagues worlds, ran
@@ -872,7 +878,9 @@ small recurring gains, separate from the pre-final head damage restoration in it
       `sub-3282`, `sub-3285`; P3 and the Head Phase: RSProx `sub-843`'s Head Phase cast and the solo
       kill's P3 casts `OeNrkmq8@3779` and `@4011`) and at every scale through 7 in live kills (the counts by scale are in
       the facts spec), except one P1/P2 cast at scale 3 that threw 2 with the ordinary P1/P2 seq
-      `7346` (1 of 76 live P1/P2 casts at scales 2–7), unexplained. Higher scales throw more, always
+      `7346` (1 of 76 live P1/P2 casts at scales 2–7), unexplained. A later count over more recordings, repeat
+      views merged, has 8 such casts of 2 in 79 at scales 2–7: 1 at scale 2, 4 at 3 and 3 at 4, each in
+      another raid, and none in 14 casts at 5 and 7. So they do not follow the scale either. Higher scales throw more, always
       one more with the P3/Head Phase seqs: 3 in P3 and the Head Phase at scale 9, 2 and 3 at scale
       15, 3 and 4 at scale 23, and 4 and 5 in `sub-820` (raid scale 54). No rule above scale 7 fits
       these yet (the Wiki's "up to three at most; two for smaller groups" is outdated). The simulator

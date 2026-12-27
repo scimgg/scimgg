@@ -76,6 +76,7 @@ const ACTORS: Readonly<Record<string, () => NpcActor>> = {
       variant: { npcTypeId: 8381, name: 'Nylocas Ischyros' },
       position: [10, 10],
       tick: 0,
+      raidScale: 1,
     }),
 };
 

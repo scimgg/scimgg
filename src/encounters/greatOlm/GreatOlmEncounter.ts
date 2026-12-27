@@ -82,6 +82,7 @@ import { actorVisualTarget, npcProjectileSource } from '../../npcs/projectileCue
 import { LOCAL_PLAYER_NAME } from '../../types/player';
 import { COMBAT_SKILLS } from '../../types/playerState';
 import { type Coordinate, type MechanicsConfig, PrayerType } from '../../types/simulation';
+import { effectiveRaidScale, RAID_SCALE_KEY } from '../raidScale';
 import type { GreatOlmEncounterCommand } from './commands';
 import {
   buildOlmArenaConfig,
@@ -141,7 +142,14 @@ import {
   olmMouthTile,
   type PrayerSphereType,
 } from './constants';
-import { buildGreatOlmControls, OLM_ELEMENT_KEY, OLM_SIDE_KEY, OLM_START_PHASE_KEY, olmPlayerStart } from './controls';
+import {
+  buildGreatOlmControls,
+  OLM_ELEMENT_KEY,
+  OLM_MAX_RAID_SCALE,
+  OLM_SIDE_KEY,
+  OLM_START_PHASE_KEY,
+  olmPlayerStart,
+} from './controls';
 import { DOUSE_ITEM_ANIMATION_ID, type DouseMethod, douseReach, findDouseMethod } from './douse';
 import { OLM_FLOOR_INDEX_MAX, olmFacedFloorIndexRange, pickStratifiedFloorTiles } from './floorTargeting';
 import {
@@ -339,7 +347,7 @@ const OLM_ACID_DRIP_TICKS_P1_P2 = 20;
 const OLM_ACID_DRIP_TICKS_EMPOWERED = 24;
 /** The severity an acid pool poisons at (RSProx; Wiki). */
 const OLM_ACID_POOL_POISON_SEVERITY = 10;
-/** Spits per Acid Spray at raid scale 1, weighted as seen in solo kills; larger raids throw more (open question 30). */
+/** Spits per Acid Spray, weighted as seen in solo kills; growth through raid scale 7 is not settled (open question 30). */
 const OLM_ACID_SPRAY_COUNT_WEIGHTS: readonly (readonly [count: number, weight: number])[] = [
   [7, 3],
   [8, 9],
@@ -771,7 +779,13 @@ function isSameTile(a: Readonly<Coordinate>, b: Readonly<Coordinate>): boolean {
 export class GreatOlmEncounter implements Encounter {
   readonly kind = GREAT_OLM_KIND;
   readonly maxPartners = OLM_MAX_PARTNERS;
-  readonly runStartMechanicsKeys = [OLM_START_PHASE_KEY, OLM_SIDE_KEY, OLM_ELEMENT_KEY, 'olmMageHandDead'] as const;
+  readonly runStartMechanicsKeys = [
+    OLM_START_PHASE_KEY,
+    OLM_SIDE_KEY,
+    OLM_ELEMENT_KEY,
+    'olmMageHandDead',
+    RAID_SCALE_KEY,
+  ] as const;
 
   private encounterSeed: number;
   private random: () => number;
@@ -788,7 +802,9 @@ export class GreatOlmEncounter implements Encounter {
   private sidePreference: OlmSidePreference = 'east';
   private elementPreference: OlmElement | 'random' = 'random';
   private startWithMageHandDead = false;
-  /** How many players the run started with, which sizes Olm for the whole of it (`scaling.ts`). */
+  /** How many players the run started with. */
+  private partySize = 1;
+  /** What sizes Olm for the whole run (`scaling.ts`): the party, or a larger raid the user chose. */
   private raidScale = 1;
   /** The setup choices `configureRunStart` last opened the run on, until a reset. */
   private configuredSetup: string | null = null;
@@ -984,8 +1000,9 @@ export class GreatOlmEncounter implements Encounter {
     const element = parseElementPreference(mechanics[OLM_ELEMENT_KEY]);
     const mageHandDead = mechanics.olmMageHandDead === true;
     // The run's partners are in the world before it is set up.
-    const raidScale = ctx?.world.getPlayers().length ?? 1;
-    const setup = `${startPhase}|${side}|${element}|${mageHandDead}|${raidScale}`;
+    const partySize = ctx?.world.getPlayers().length ?? 1;
+    const raidScale = effectiveRaidScale(mechanics, partySize, OLM_MAX_RAID_SCALE);
+    const setup = `${startPhase}|${side}|${element}|${mageHandDead}|${partySize}|${raidScale}`;
     if (setup === this.configuredSetup) return;
     const prevOpensAtBarrier = this.startPhaseOption === 1 && !this.startWithMageHandDead;
     const nextOpensAtBarrier = startPhase === 1 && !mageHandDead;
@@ -994,6 +1011,7 @@ export class GreatOlmEncounter implements Encounter {
     this.sidePreference = side;
     this.elementPreference = element;
     this.startWithMageHandDead = mageHandDead;
+    this.partySize = partySize;
     this.raidScale = raidScale;
 
     // Relocate between the outside-barrier start and the in-room start on a tick-zero setup switch,
@@ -2031,7 +2049,7 @@ export class GreatOlmEncounter implements Encounter {
         players: players.map(({ position }) => position),
         attackDue: !freeStep || this.shiftedAuto,
         handDamage: this.handDamage,
-        solo: this.raidScale === 1,
+        solo: this.partySize === 1,
       },
       this.random,
     );
@@ -4135,7 +4153,7 @@ export class GreatOlmEncounter implements Encounter {
       ),
       flameWalls: this.flameWalls.map(({ corridorY }) => ({ corridorY })),
       ...this.playerSnapshot(PLAYER_ACTOR_ID, ctx.tick),
-      ...(this.raidScale === 1
+      ...(this.partySize === 1
         ? {}
         : {
             partners: ctx.world

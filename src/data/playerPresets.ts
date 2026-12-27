@@ -2976,6 +2976,47 @@ EQUIPMENT_PRESETS.xarpus = {
       spellbook: 'arceuus',
     },
   },
+  // The Range tab and the Range role's inventory of the same page: "A Twisted bow is powerful for [...] Xarpus", with the
+  // Ascension crossbows beside it for once his Defence is gone. Masori (f), which the tab lists for the body and legs, is
+  // worn whole instead of the tab's Elite Void: he keeps +160 ranged defence, and the bow does more in it. The tab names
+  // no ring; the Venator is the ranged one.
+  max_tbow: {
+    name: 'Max (Twisted bow)',
+    equipment: {
+      head: 27235, // Masori mask (f)
+      cape: 28955, // Blessed Dizana's quiver
+      amulet: 33639, // Necklace of rupture
+      weapon: 20997, // Twisted bow
+      body: 27238, // Masori body (f)
+      legs: 27241, // Masori chaps (f)
+      hands: 26235, // Zaryte vambraces
+      boots: 31097, // Avernic treads (max)
+      ring: 28310, // Venator ring
+    },
+    // Laid out as the Scythe set, with the crossbows as the off-weapon in column 4.
+    inventory: parseInventoryFromSetup([
+      { id: 21003 }, // Elder maul
+      { id: 13652 }, // Dragon claws
+      { id: 23733 }, // Divine ranging potion(4)
+      { id: 34681 }, // Ascension crossbows
+      { id: 11804 }, // Bandos godsword
+      { id: 12625 }, // Stamina potion(4)
+      { id: 3024 }, // Super restore(4)
+      { id: 3024 }, // Super restore(4)
+      ...Array.from({ length: 3 }, () => [{ id: 6685 }, { id: 6685 }, { id: 3024 }, { id: 3024 }]).flat(),
+      ...Array.from({ length: 6 }, () => ({ id: 13441 })), // Anglerfish
+      { id: 25818 }, // Book of the Dead
+      { id: 27281 }, // Divine rune pouch
+    ]),
+    supplies: {
+      equippedAmmo: { id: 34696 }, // Diamond ascension bolts (e), for the crossbows
+      quiverAmmo: { id: 33595 }, // Seeking dragon arrow, for the bow
+      runePouch: ARCEUUS_DIVINE_RUNE_POUCH,
+      blowpipe: null,
+      selectedSpell: null,
+      spellbook: 'arceuus',
+    },
+  },
   naked: NO_EQUIPMENT_FALLBACK,
 };
 

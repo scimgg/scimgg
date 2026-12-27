@@ -7,7 +7,7 @@ import { EQUIPMENT_PRESETS } from '../playerPresets';
 
 describe('Xarpus loadouts', () => {
   it('opens with Scythe, the Defence specials down column 1 and the blowpipe in column 4', () => {
-    expect(Object.keys(EQUIPMENT_PRESETS.xarpus)).toEqual(['max_scythe', 'naked']);
+    expect(Object.keys(EQUIPMENT_PRESETS.xarpus)).toEqual(['max_scythe', 'max_tbow', 'naked']);
     const { equipment, inventory, supplies } = getDefaultLoadout('xarpus');
     expect(equipment.weapon).toBe(22325);
     const ids = inventory.map((item) => item?.id);
@@ -22,8 +22,21 @@ describe('Xarpus loadouts', () => {
     }
   });
 
-  it('carries only supported items', () => {
-    const { equipment, inventory } = EQUIPMENT_PRESETS.xarpus.max_scythe;
+  it('keeps that layout for the bow, with ammunition for it and the crossbows', () => {
+    const { max_scythe, max_tbow } = EQUIPMENT_PRESETS.xarpus;
+    expect(max_tbow.equipment.weapon).toBe(20997);
+    const changed = max_tbow.inventory.flatMap((item, slot) =>
+      item?.id === max_scythe.inventory[slot]?.id ? [] : [[slot, item?.id]],
+    );
+    expect(changed).toEqual([
+      [2, 23733],
+      [3, 34681],
+    ]);
+    expect(max_tbow.supplies).toMatchObject({ equippedAmmo: { id: 34696 }, quiverAmmo: { id: 33595 } });
+  });
+
+  it.each(['max_scythe', 'max_tbow'] as const)('carries only supported items: %s', (preset) => {
+    const { equipment, inventory } = EQUIPMENT_PRESETS.xarpus[preset];
     for (const id of [...Object.values(equipment), ...inventory.flatMap((item) => (item ? [item.id] : []))]) {
       const piece = findEquipmentCatalogItem(id);
       expect(piece ?? findInventoryItem(id), `item ${id}`).toBeDefined();

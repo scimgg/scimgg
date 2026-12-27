@@ -1,5 +1,7 @@
 import type { EncounterControls } from '../../core/encounters/types';
+import { raidScaleRouteQuery } from '../raidScale';
 import type { XarpusPhase } from './commands';
+import { XARPUS_MAX_RAID_SCALE } from './constants';
 
 export const XARPUS_START_KEY = 'xarpusStart';
 export const XARPUS_BOUNCES_KEY = 'xarpusBounces';
@@ -23,6 +25,8 @@ export function xarpusPhaseInfo(phase: XarpusPhase) {
   return XARPUS_PHASES.find((info) => info.phase === phase) ?? XARPUS_PHASES[0];
 }
 
+const SCALE_QUERY = raidScaleRouteQuery(XARPUS_MAX_RAID_SCALE);
+
 export const XARPUS_CONTROLS: EncounterControls = {
   defaultMechanicsConfig: { [XARPUS_START_KEY]: DEFAULT_START, [XARPUS_BOUNCES_KEY]: true },
   mechanicsToggles: [
@@ -40,12 +44,14 @@ export const XARPUS_CONTROLS: EncounterControls = {
     },
   ],
   debugActions: [],
+  maxRaidScale: XARPUS_MAX_RAID_SCALE,
+  raidScaleHint: 'Boss HP is the same at scales 1–3.',
   routeQuery: {
-    params: ['phase'],
-    read: (search) => ({ [XARPUS_START_KEY]: readXarpusStart(search.get('phase')) }),
+    params: ['phase', ...SCALE_QUERY.params],
+    read: (search) => ({ [XARPUS_START_KEY]: readXarpusStart(search.get('phase')), ...SCALE_QUERY.read(search) }),
     write: (mechanics) => {
       const phase = readXarpusStart(mechanics[XARPUS_START_KEY]);
-      return phase === DEFAULT_START ? '' : new URLSearchParams({ phase }).toString();
+      return [phase === DEFAULT_START ? '' : `phase=${phase}`, SCALE_QUERY.write(mechanics)].filter(Boolean).join('&');
     },
   },
 };

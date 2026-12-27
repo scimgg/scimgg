@@ -1,5 +1,5 @@
 import type { Coordinate } from '../types/simulation';
-import { canMoveInDirection, findPath, findPathToAnyTile, findPathToNpc } from './pathfinder';
+import { canMoveInDirection, findPath, findPathToAnyTile, findPathToNpc, isObstacleBlockingStep } from './pathfinder';
 
 export interface MovementResult {
   position: Coordinate;
@@ -67,9 +67,11 @@ export function playerMoveAutopath(
  * Whether {@link playerMoveAutopath} ends on `to`, another tile: whether its route, always a shortest one, is no longer
  * than a tick's steps. Read off the steps themselves, for asking about many tiles without a search for each.
  */
-export function reachesInOneTick(from: Coordinate, to: Coordinate, isRunning: boolean): boolean {
+export function reachesInOneTick(from: Coordinate, to: Coordinate, isRunning: boolean, obstacle?: NpcBounds): boolean {
   const steps = ([x, y]: Coordinate, [toX, toY]: Coordinate): boolean =>
-    Math.max(Math.abs(toX - x), Math.abs(toY - y)) === 1 && canMoveInDirection(x, y, toX, toY);
+    Math.max(Math.abs(toX - x), Math.abs(toY - y)) === 1 &&
+    canMoveInDirection(x, y, toX, toY) &&
+    !(obstacle && isObstacleBlockingStep(x, y, toX, toY, obstacle));
   if (steps(from, to)) return true;
   if (!isRunning) return false;
   for (let x = Math.max(from[0], to[0]) - 1; x <= Math.min(from[0], to[0]) + 1; x++) {

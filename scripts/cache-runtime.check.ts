@@ -72,7 +72,7 @@ import { ALL_ENCOUNTER_KINDS, encounterRegistry } from '../src/encounters/regist
 import { createSimulationEngineForNewRun } from '../src/encounters/simulationEngineFactory';
 import {
   VERZIK_BOUNCE_PLAYER_SEQ_ID,
-  VERZIK_MATOMENOS_SPAWN,
+  VERZIK_MATOMENOS_SPAWNS,
   VERZIK_PHASE_THREE_NPC_ID,
   VERZIK_PHASE_THREE_SEQS,
   VERZIK_PHASE_TWO_NPC_ID,
@@ -1758,7 +1758,7 @@ async function runVerzik(): Promise<void> {
       const rules = need(encounterPresentationModuleForKind(session.kind)?.audioRules, 'Verzik sound rules');
       compositor.setEventAudioPlayer(new EventAudioPlayer(audio, rules));
       compositor.setFrameSoundTracker(new FrameSoundTracker(audio));
-      playerOf(engine).position = [...VERZIK_MATOMENOS_SPAWN];
+      playerOf(engine).position = [...VERZIK_MATOMENOS_SPAWNS[0]];
       engine.setBossHp(Math.floor(bossOf(engine).vitals.maxHp * 0.35));
       scenario.require(
         playUntil(session, 6, () =>

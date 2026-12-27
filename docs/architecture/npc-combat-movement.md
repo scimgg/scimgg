@@ -102,7 +102,8 @@ NPC steps check; `WorldState.occupancy` holds the world's.
   cleared tiles until it moves again.
 - **Who sets them.** The player and every NPC, unless `blocksNpcMovement` is false. Only NPC steps
   check them, and only the tiles the footprint newly covers (a size-1 diagonal also needs both side
-  tiles). Players walk through NPCs, and `passThruNpcs` movers ignore the flags.
+  tiles). Players walk through NPCs, and `passThruNpcs` movers ignore the flags, players' included:
+  Verzik in Phase 3 [walks onto anyone](../encounters/verzik-facts-spec.md#her-tank) on the way to her tank.
 - **Order.** The engine applies each step as it happens: an NPC's path tile by tile in its turn
   (processing order), then the player's steps, a run's middle tile included. An NPC planning later
   in the band sees every earlier step.

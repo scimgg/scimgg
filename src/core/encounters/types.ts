@@ -811,9 +811,11 @@ export interface MechanicsToggleInfo {
    * and cheats, which the settings UI groups together below the boss's real mechanics; without it
    * they are indistinguishable from the fight behavior a player came here to switch off, and
    * position alone cannot express it because the shared globals splice in around every encounter's
-   * own list. Defaults to `mechanics`.
+   * own list. `party` belongs beside the simulated partners, only when at least one is selected.
+   * With `setup: true` it still goes there in the configurer, but leads with Fight Setup in
+   * Practice, subject to `visibleInPractice` for the running fight. Defaults to `mechanics`.
    */
-  group?: 'mechanics' | 'aid' | 'player';
+  group?: 'mechanics' | 'aid' | 'player' | 'party';
   /**
    * Keep this control with the essential setup choices rather than the separate practice aid group.
    * In-fight visibility is unchanged. Player-group controls stay beside combat stats.
@@ -941,7 +943,7 @@ export interface DebugFlagInfo {
 }
 
 /**
- * A run setup an encounter keeps in the address beside its route path (`/<encounter-slug>/?<param>=<value>`): written from the saved setup while the encounter is the route, and read back when the address opens it (`src/encounters/routeQuery.ts`).
+ * A run setup an encounter keeps in the address beside its route path (`/<encounter-slug>/?<param>=<value>`): written from the saved setup while the encounter is the route, and read back when the address opens it (`src/encounters/routeQuery.ts`). It need not carry the whole setup: what it leaves out, the start included, stays as saved.
  */
 export interface EncounterRouteQueryCodec {
   /** Every parameter name it reads or writes. */
@@ -967,6 +969,13 @@ export interface EncounterControls {
   readonly bossHpPresets?: readonly BossHpPreset[];
   readonly debugFlags?: readonly DebugFlagInfo[];
   readonly routeQuery?: EncounterRouteQueryCodec;
+  /**
+   * The largest raid scale the fight can be set to (`src/encounters/raidScale.ts`), at least as many as can be in it.
+   * Declaring it offers the choice in the setup; absent, the encounter has no raid scale.
+   */
+  readonly maxRaidScale?: number;
+  /** What the setup says beside the raid scale, where a larger one does not always mean a tougher fight. */
+  readonly raidScaleHint?: string;
 }
 
 /** A fresh run an encounter offers in answer to one of its practice commands. */

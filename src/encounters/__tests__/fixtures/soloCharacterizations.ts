@@ -2,8 +2,8 @@ import type { RunCharacterization } from '../../../test/helpers/runCharacterizat
 
 /**
  * What `soloCharacterization.test.ts` pins, recorded on the engine that could only hold one character. Three hold
- * later changes made on that engine too: a bolt effect's cue in the first run's events, Zulrah's start phase and
- * Verzik's web health in their states.
+ * later changes too: a bolt effect's cue in the first run's events, Zulrah's start phase in its state, and Verzik's
+ * melee rate, the hitpoints of her webs and Nylocas, and whom she targets among her settings.
  */
 export const SOLO_CHARACTERIZATIONS: Readonly<Record<string, RunCharacterization>> = {
   'gear, supplies and special attacks': {
@@ -89,10 +89,10 @@ export const SOLO_CHARACTERIZATIONS: Readonly<Record<string, RunCharacterization
   },
   verzik: {
     ticks: 90,
-    state: '08a92783',
-    damage: '51a13883',
-    events: '1868ebea',
-    log: '696354a2',
+    state: 'ebf3bb30',
+    damage: 'efc55bbb',
+    events: '4cab1bc2',
+    log: '031c5c0a',
     draws: '74cbd4c6',
   },
 };

@@ -107,6 +107,8 @@ export interface MechanicsConfig {
   vardorvisStrangle?: boolean;
   /** Verzik: Phase 3's special rotation. Off, each special's turn is a basic attack. */
   verzikP3Specials?: boolean;
+  /** Verzik: with partners, Phase 3 always targets the user. Off, she picks and changes her tank as recorded. */
+  verzikTargetsUser?: boolean;
   /** Verzik: Phase 2's purple Nylocas. Off, she never casts one. */
   verzikPurpleNylocas?: boolean;
   /** Awakened Leviathan: the tornado from half health. Off, it leaves and none comes. */
@@ -188,6 +190,7 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'vardorvisStrangle',
   'verzikP3Specials',
   'verzikPurpleNylocas',
+  'verzikTargetsUser',
   'leviathanTornado',
 ] as const;
 

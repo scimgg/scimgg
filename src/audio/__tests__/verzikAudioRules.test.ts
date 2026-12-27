@@ -143,6 +143,7 @@ describe('Verzik server audio', () => {
     } as const;
     expect(hear([event], tile)).toEqual([expected(sound)]);
     expect(hear([event], [tile[0] + sound[2] + 1, tile[1]])).toEqual([]);
+    expect(hear([{ ...event, targetId: 'partner:2' }], tile)).toEqual([expected(sound)]);
     expect(hear([{ ...event, accurate: undefined }], tile)).toEqual([]);
     expect(hear([{ ...event, attackKind: 'range_arrow' }], tile)).toEqual([]);
     expect(hear([{ ...event, targetId: 'verzik-phase-three' }], tile)).toEqual([]);
@@ -160,6 +161,16 @@ describe('Verzik server audio', () => {
     expect(purple).toBeDefined();
     expect(playback([event], redSpawn.position)[0]?.[1].volume).toBe(purple?.[1].volume);
     expect(hear([event], [redSpawn.position[0] + redSpawn.sound[2] + 1, redSpawn.position[1]])).toEqual([]);
+  });
+
+  it('plays the second Matomenos on its own tile, and a partner’s bounce where it happened', () => {
+    const { redSpawn } = VERZIK_AUDIO_CAPTURE;
+    expect(hear([impact(5, 'matomenosAppear', [35, 26])], [35, 26])).toEqual([expected(redSpawn.sound)]);
+    const bounce = { type: 'player_forced_move', tick: 5, eventId: 3, from: [30, 26], to: [27, 26], sequenceId: 1157 };
+    const own = hear([bounce as unknown as GameEvent], [30, 26]);
+    expect(own).toHaveLength(1);
+    expect(hear([{ ...bounce, actorId: 'partner:1' } as unknown as GameEvent], [30, 26])).toEqual(own);
+    expect(hear([{ ...bounce, actorId: 'partner:1' } as unknown as GameEvent], [44, 16])).toEqual([]);
   });
 
   it.each(VERZIK_NPC_HIT_AUDIO)('plays the local NPC hit sound from capture tick $tick', ({

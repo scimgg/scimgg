@@ -163,6 +163,8 @@ interface MechanicsSettingsProps {
    * card there is no run, and Start Encounter is what applies the setup.
    */
   setupRun?: EncounterSetupRun;
+  /** Practice variant only: the running fight's raid scale, for `setupControls` (`EncounterSetupControlsProps`). */
+  raidScale?: number;
   /**
    * The run's published snapshot, for the practice rules that read what the run is doing
    * (`MechanicsToggleContext.encounterSnapshot`). In-fight surfaces only, like `setupRun`.
@@ -285,14 +287,15 @@ function ChoiceSlider({
   );
 }
 
-function MechanicsChoiceSegments({
+export function MechanicsChoiceSegments({
   label,
   choices,
   selected,
   disabled,
   onSelect,
-}: Pick<MechanicsChoiceRowProps, 'label' | 'choices' | 'onSelect'> &
-  Partial<Pick<MechanicsChoiceRowProps, 'selected' | 'disabled'>>) {
+}: Pick<MechanicsChoiceRowProps, 'label' | 'onSelect' | 'selected' | 'disabled'> & {
+  choices: readonly (MechanicsChoice & { disabled?: boolean })[];
+}) {
   return (
     <div
       className={`mechanics-choice-segmented${choices.some((choice) => choice.icon) ? ' has-icons' : ''}`}
@@ -309,9 +312,10 @@ function MechanicsChoiceSegments({
         <button
           key={choice.value}
           type="button"
+          tabIndex={-1}
           role="radio"
           aria-checked={choice === selected}
-          disabled={disabled}
+          disabled={disabled || choice.disabled}
           className={`mechanics-choice-segment${choice === selected ? ' is-active' : ''}`}
           data-choice-icon={choice.icon}
           onClick={() => onSelect(choice.value)}
@@ -444,6 +448,7 @@ export const MechanicsSettings: React.FC<MechanicsSettingsProps> = ({
   setupField,
   setupControls,
   setupRun,
+  raidScale,
   encounterSnapshot,
   headNote,
   notes: hostNotes,
@@ -462,6 +467,7 @@ export const MechanicsSettings: React.FC<MechanicsSettingsProps> = ({
           config,
           onChange: onConfigChange,
           surface: 'practice',
+          raidScale,
           run: setupRun,
         })
       : undefined;
@@ -648,8 +654,13 @@ export const MechanicsSettings: React.FC<MechanicsSettingsProps> = ({
       ...(groups.some((group) => group.id === 'actions') ? ['actions'] : []),
     ];
     const optionsSummary =
-      setupControls?.optionsSummary?.({ config, onChange: onConfigChange, surface: 'practice', run: setupRun }) ??
-      (optionParts.length === 1 && assists.length > 0 ? 'Practice aids' : summarizeParts(optionParts));
+      setupControls?.optionsSummary?.({
+        config,
+        onChange: onConfigChange,
+        surface: 'practice',
+        raidScale,
+        run: setupRun,
+      }) ?? (optionParts.length === 1 && assists.length > 0 ? 'Practice aids' : summarizeParts(optionParts));
     return (
       <div className="mechanics-settings mechanics-settings--practice">
         <div className="mechanics-practice-groups">

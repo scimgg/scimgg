@@ -64,7 +64,7 @@ export function moveThroneDeparture(npc: NpcActor, tick: number): NpcMovementReq
   return [{ npcId: npc.id, path }];
 }
 
-export function advancePhaseTwoOpening(ctx: EncounterContext): void {
+export function advancePhaseTwoOpening(ctx: EncounterContext, raidScale: number): void {
   switch (ctx.tick) {
     case 1:
       // A–P:t1 shows the line above the departing form, before the Phase 2 morph.
@@ -85,7 +85,7 @@ export function advancePhaseTwoOpening(ctx: EncounterContext): void {
       break;
     case 13: {
       ctx.despawnNpc(VERZIK_THRONE_DEPARTURE.id);
-      ctx.spawnNpc(createPhaseTwoBoss(ctx.tick));
+      ctx.spawnNpc(createPhaseTwoBoss(raidScale, ctx.tick));
       break;
     }
   }

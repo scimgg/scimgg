@@ -10,7 +10,7 @@ import type { EncounterVariant, MechanicsToggleInfo } from '../core/encounters/t
 import { resolveEncounterPresetsKey } from '../core/encounters/variantTypes';
 import { exportInventorySetup } from '../data/inventorySetupIO';
 import { EQUIPMENT_PRESETS } from '../data/playerPresets';
-import { partnersForKind } from '../encounters/modules';
+import { encounterControlsForKind, partnersForKind, raidScaleForKind } from '../encounters/modules';
 import {
   encounterModifierPresentation,
   encounterSetupControlsForKind,
@@ -51,6 +51,7 @@ import {
   sharedSectionNote,
 } from './MechanicsSettings';
 import { ModifierGrid } from './ModifierSelector';
+import { RaidScaleField } from './RaidScaleField';
 import { ModifierDefaultsReset, ResetToDefaultsControl, useResetToDefaults } from './ResetToDefaults';
 import { StartingHitpointsField } from './StartingHitpointsField';
 import { hasTrainingForEncounter } from './trainingCourses';
@@ -134,6 +135,8 @@ interface EncounterPanelProps {
   /** Who fights in the current run, where a restart would change them or how they behave. Empty for a solo run. */
   replacedPartnerLabels?: readonly string[];
   onPartnersChange?: (partners: readonly PartnerChoice[]) => void;
+  /** The raid scale of the fight in progress, for an encounter that has one, while its setup is shown over it. */
+  runningRaidScale?: number;
   /** Persist edited base combat stats. When omitted, the Combat Stats editor is hidden. */
   onStatsChange?: (stats: PlayerStats) => void;
   /** Tells the setup export which items are stacks. Null until the cache loads. */
@@ -187,6 +190,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   partners = [],
   replacedPartnerLabels,
   onPartnersChange,
+  runningRaidScale,
   onStatsChange,
   objTypeLoader,
   setupContext,
@@ -228,6 +232,9 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   // keys it owns leave every generic list here, so no choice is offered twice on the card.
   const setupControls = encounterSetupControlsForKind(encounterKind);
   const offeredPartners = partnersForKind(encounterKind);
+  const { maxRaidScale, raidScaleHint } = encounterControlsForKind(encounterKind) ?? {};
+  const players = 1 + partners.length;
+  const raidScale = raidScaleForKind(encounterKind, mechanicsConfig, players);
   // The set as this setup presents it: named for the setup where its default follows it (a Colosseum
   // start wave), and, where the setup owns none (a wave-1 start), why, in place of the saved set; the
   // notes and the summary read what the run will own.
@@ -251,13 +258,15 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
       }),
     [setupNotes, encounterEquipment, inventory, ownedSelection],
   );
-  const panelToggles = useMemo(
-    () =>
-      setupControls ? mechanicsToggles.filter((toggle) => !setupControls.keys.includes(toggle.key)) : mechanicsToggles,
-    [mechanicsToggles, setupControls],
-  );
-  // A named section takes its members out of Preparation, Mechanics and Practice aids alike.
-  const { unsectioned, sections } = useMemo(() => partitionToggleSections(panelToggles), [panelToggles]);
+  // Pull party controls out before grouping the rest, even in solo setup. Their `setup` flag
+  // places them in Practice, not in Preparation here.
+  const { party, unsectioned, sections } = useMemo(() => {
+    const toggles = mechanicsToggles.filter((toggle) => !setupControls?.keys.includes(toggle.key));
+    return {
+      party: toggles.filter((toggle) => toggle.group === 'party'),
+      ...partitionToggleSections(toggles.filter((toggle) => toggle.group !== 'party')),
+    };
+  }, [mechanicsToggles, setupControls]);
   const setupToggles = useMemo(() => selectSetupToggles(unsectioned), [unsectioned]);
   const { mechanics, assists } = useMemo(() => {
     const optional = unsectioned.filter((toggle) => toggle.setup !== true && toggle.group !== 'player');
@@ -472,6 +481,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
                   config: mechanicsConfig,
                   onChange: onMechanicsConfigChange,
                   surface: 'rail',
+                  raidScale,
                   actionFooter: setupFooter,
                   exportGear: inventory
                     ? () =>
@@ -497,9 +507,38 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
                 animationSystem={animationSystem}
                 partners={partners}
                 onPartnersChange={onPartnersChange}
+                partyControls={
+                  party.length > 0 && (
+                    <MechanicsSettings
+                      config={mechanicsConfig}
+                      onConfigChange={onMechanicsConfigChange}
+                      mechanicsToggles={party}
+                      debugActions={[]}
+                    />
+                  )
+                }
                 // Unlike a mechanic, which a running fight picks up on Close, who is in it is settled.
                 replacedLabels={restartsRunningFight ? replacedPartnerLabels : undefined}
               />
+            )}
+            {maxRaidScale !== undefined && raidScale !== undefined && (
+              <section
+                className="rail-section configurer-raid-scale"
+                aria-label="Raid scale"
+                onMouseDown={(event) => {
+                  if ((event.target as Element).closest('button')) event.preventDefault();
+                }}
+              >
+                <RaidScaleField
+                  config={mechanicsConfig}
+                  onConfigChange={onMechanicsConfigChange}
+                  maxScale={maxRaidScale}
+                  hint={raidScaleHint}
+                  players={players}
+                  scale={raidScale}
+                  runningScale={restartsRunningFight ? runningRaidScale : undefined}
+                />
+              </section>
             )}
             <section className="rail-section">
               <h3 className="section-label">Preparation</h3>

@@ -1228,8 +1228,8 @@ export class SceneCompositor {
 
   /**
    * How the scene draws a cue graphic (depth bias, view culling): the floor bias for a tile cue the
-   * render config lists in `floorSpotAnimIds`, else none unless overridden. A tile graphic at height 0
-   * without a `depthBias` here is a ground graphic (`EncounterCuePlayer`).
+   * render config lists in `floorSpotAnimIds`, else none unless overridden. A graphic at height 0, on a
+   * tile or an actor, without a `depthBias` here is a ground graphic (`EncounterCuePlayer`).
    */
   protected encounterGraphicStyle(cue: EncounterGraphicCue): SpotAnimStyle | undefined {
     if (cue.target.kind !== 'tile') return undefined;

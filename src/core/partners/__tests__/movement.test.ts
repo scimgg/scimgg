@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../constants';
-import { playerMoveToNpc } from '../../movement';
+import { type NpcBounds, playerMoveAutopath, playerMoveToNpc } from '../../movement';
 import { MovementChooser, type MovementPlan, type TileOutcome } from '../movement';
 import type { PartnerSelf, Tile } from '../view';
 import { BOSS, viewWith } from './partnerFixtures';
@@ -285,12 +285,179 @@ describe('a target out of reach', () => {
     });
   });
 
+  it('is walked to around what stands in the way', () => {
+    // Two tiles short of the boss's side, with only the straight way in burning on 102.
+    const outcome: MovementPlan['outcome'] = (tick, [x, y]) => (tick === 102 && !(x === 10 && y === 14) ? HIT : null);
+    const south = { ...melee, tile: [10, 12] } as const;
+    expect(choose({ outcome }, south)).toEqual(HOLD);
+    const obstacleAt = () => ({ minX: 9, minY: 13, maxX: 11, maxY: 13 });
+    expect(playerMoveToNpc([10, 12], [10, 15], BOSS.size, true, obstacleAt()).position).not.toEqual([10, 14]);
+    // Nothing gets there now, and the search does not take the attack to.
+    const held = new Set<string>();
+    const seen: MovementPlan['outcome'] = (tick, tile) => {
+      if (tick === 102) held.add(tile.join());
+      return null;
+    };
+    choose({ outcome: seen, obstacleAt }, south);
+    expect(held).not.toContain('10,14');
+  });
+
   it('is walked to where it will be, not where it is', () => {
     // Beside it now; once it has moved off, attacking it leads onto the hazard.
     const beside = { ...melee, tile: [10, 14] } as const;
     const outcome: MovementPlan['outcome'] = (tick, [, y]) => (tick === 102 && y > 14 ? HIT : null);
     expect(choose({ outcome }, beside)).toEqual(HOLD);
     expect(choose({ outcome, npcAt: () => [10, 20] }, beside).kind).toBe('walk');
+  });
+});
+
+describe('an obstacle that is there for a while', () => {
+  const block: NpcBounds = { minX: 11, minY: 8, maxX: 14, maxY: 12 };
+  const TICKS = [101, 102, 103, 104, 105, 106, 107, 108];
+
+  /** Every tick of moving the search considers: its start, the tile run through and its end. */
+  function considered(plan: Partial<MovementPlan>, self: Partial<PartnerSelf>) {
+    const moves = new Map<string, { tick: number; from: Tile; through: Tile | null; to: Tile }>();
+    const outcome: MovementPlan['outcome'] = (tick, to, { heldAfter, passedOn }) => {
+      if (tick === 101) return null;
+      const move = { tick: tick - 1, from: heldAfter(tick - 2), through: passedOn(tick - 1), to };
+      moves.set(JSON.stringify(move), move);
+      return null;
+    };
+    choose({ outcome, aimedAfter: TICKS, ...plan }, self);
+    return [...moves.values()];
+  }
+
+  it.each([
+    ['comes', (tick: number) => tick >= 104],
+    ['goes', (tick: number) => tick < 104],
+    ['comes and goes', (tick: number) => tick >= 103 && tick < 106],
+  ])('is walked around on just the ticks it is there when it %s', (_when, there) => {
+    const obstacleAt = (tick: number) => (there(tick) ? block : undefined);
+    // Beside it, at its corner, and where it appears around the character; at a target on its far side.
+    for (const tile of [
+      [10, 10],
+      [10, 7],
+      [12, 10],
+      [14, 12],
+    ] as const) {
+      for (const attackRange of [1, 10]) {
+        const moves = considered({ obstacleAt }, { tile, attackRange, nextAttackTick: 101 });
+        expect(new Set(moves.map(({ tick }) => tick)).size).toBeGreaterThan(5);
+        for (const { tick, from, through, to } of moves) {
+          const routes = [
+            playerMoveAutopath([...from], [...to], true, obstacleAt(tick)),
+            playerMoveToNpc([...from], [...BOSS.tile], BOSS.size, true, obstacleAt(tick)),
+          ].map(({ position, stepTiles }) => ({ to: position, through: stepTiles.length > 1 ? stepTiles[0] : null }));
+          expect(routes, `${from} to ${to} on ${tick}`).toContainEqual({ to, through });
+        }
+      }
+    }
+  });
+
+  it('is left in time, and gone through as soon as it is gone', () => {
+    // Everything west of its far side burns on 104: five tiles off, so it takes all three ticks to get there.
+    const outcome: MovementPlan['outcome'] = (tick, [x]) => (tick === 104 && x < 15 ? HIT : null);
+    const from = { nextAttackTick: 101 };
+    const wall = { ...block, minY: 0, maxY: 63 };
+    const until = (last: number) => (tick: number) => (tick <= last ? wall : undefined);
+    const hits: number[] = [];
+    for (const last of [100, 101]) {
+      let tile: Tile = [10, 10];
+      for (let tick = 100; tick < 103; tick++) {
+        const view = { ...viewWith({ ...from, tile }), tick };
+        const step = new MovementChooser().choose(view, BOSS, { outcome, distaste: () => 0, obstacleAt: until(last) });
+        if (step.kind === 'walk')
+          tile = playerMoveAutopath([...tile], [...step.to], true, until(last)(tick + 1)).position;
+      }
+      if (outcome(104, tile, { heldAfter: () => tile, passedOn: () => null })) hits.push(last);
+    }
+    expect(hits).toEqual([101]);
+  });
+
+  it('is known by the tiles it covers, not by the object that says so', () => {
+    const burning: MovementPlan['outcome'] = (tick, [x]) => (tick === 102 && x < 12 ? HIT : null);
+    const said = { minX: 11, minY: 0, maxX: 11, maxY: 63 };
+    const plan = { outcome: burning, obstacleAt: () => said };
+    const from = { nextAttackTick: 200 };
+    expect(choose(plan, from)).toEqual(HOLD);
+    // The same object, moved off.
+    said.minX = 20;
+    said.maxX = 20;
+    expect(choose(plan, from).kind).toBe('walk');
+    said.minX = 11;
+    said.maxX = 11;
+    expect(choose(plan, from)).toEqual(HOLD);
+    expect(choose({ outcome: burning }, from).kind).toBe('walk');
+  });
+});
+
+describe('something that hurts whoever runs across it', () => {
+  /** Everything west of column 12 burns on 102, two steps from here. */
+  const outcome = (tick: number, [x]: Tile): TileOutcome | null => (tick === 102 && x < 12 ? HIT : null);
+  const searches = [
+    ['looking everywhere', {}],
+    ['knowing what no path is spared', { atLeast: outcome }],
+  ] as const;
+
+  it.each(searches)('is run around, %s', (_how, also) => {
+    const crossing: MovementPlan['crossing'] = (tick, [x, y]) => (tick === 101 && x === 11 && y !== 11 ? HIT : null);
+    const step = choose({ outcome, crossing, ...also }, { nextAttackTick: 200 });
+    if (step.kind !== 'walk') throw new Error('it stayed');
+    expect(step.to[0]).toBe(12);
+    expect(playerMoveAutopath([10, 10], [...step.to], true).stepTiles[0]).toEqual([11, 11]);
+  });
+
+  it.each(searches)('is run across to be spared worse, and not for as much, %s', (_how, also) => {
+    const across = (maxDamage: number) => {
+      const crossing: MovementPlan['crossing'] = (_tick, [x]) => (x === 11 ? { hits: 1, maxDamage } : null);
+      return choose({ outcome, crossing, ...also }, { nextAttackTick: 200 });
+    };
+    expect(across(5)).toEqual({ kind: 'walk', to: [12, expect.any(Number)] });
+    expect(across(20)).toEqual(HOLD);
+  });
+
+  it('counts on the way to the target as well', () => {
+    const south = { attackRange: 1, nextAttackTick: 101, tile: [10, 12] } as const;
+    const route = playerMoveToNpc([10, 12], [...BOSS.tile], BOSS.size, true).stepTiles;
+    expect(route).toHaveLength(2);
+    expect(choose({}, south)).toEqual(HOLD);
+    const crossing: MovementPlan['crossing'] = (_tick, tile) => (tile.join() === route[0].join() ? HIT : null);
+    expect(choose({ crossing }, south).kind).toBe('walk');
+  });
+});
+
+describe('an attack that must not leave from where it stands', () => {
+  const ready = { nextAttackTick: 101 };
+  const here = { kind: 'walk', to: [10, 10] };
+
+  it('is called off once it is ready, and not before', () => {
+    const mayAttack = () => false;
+    expect(choose({ mayAttack }, ready)).toEqual(here);
+    expect(choose({ mayAttack }, { nextAttackTick: 102 })).toEqual(HOLD);
+  });
+
+  it('is made from the nearest tile it may be, or waited for', () => {
+    const east = choose({ mayAttack: (_tick, [x]) => x > 11 }, ready);
+    expect(east).toEqual({ kind: 'walk', to: [12, expect.any(Number)] });
+    // Allowed here again before anywhere else can be reached.
+    expect(choose({ mayAttack: (tick, [x]) => tick > 101 || x > 30 }, ready)).toEqual(here);
+  });
+
+  it('is not walked up to the target for either', () => {
+    const south = { ...ready, attackRange: 1, tile: [10, 12] } as const;
+    expect(choose({}, south)).toEqual(HOLD);
+    expect(choose({ mayAttack: () => false }, south).kind).toBe('walk');
+  });
+
+  it('is called off as well where standing still is the way out of a hazard', () => {
+    // Every tile but this one kills on 102, and this one with the rest of the west on 105.
+    const outcome = (tick: number, [x, y]: Tile): TileOutcome | null =>
+      (tick === 102 && !(x === 10 && y === 10)) || (tick === 105 && x < 16) ? { hits: 1, maxDamage: 200 } : null;
+    for (const also of [{}, { atLeast: outcome }]) {
+      expect(choose({ outcome, ...also }, ready)).toEqual(HOLD);
+      expect(choose({ outcome, mayAttack: () => false, ...also }, ready)).toEqual(here);
+    }
   });
 });
 

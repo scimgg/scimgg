@@ -3,7 +3,7 @@ import type { ArenaConfig } from '../arena/ArenaConfig';
 import { isInAttackRange, isUnderNpc } from '../combat/distance';
 import { getArenaAllowUnboundedFallback, getArenaConfig } from '../constants';
 import { isValidArenaCoordinate } from '../coordinates';
-import { playerMoveAutopath, playerMoveToNpc, reachesInOneTick } from '../movement';
+import { type NpcBounds, playerMoveAutopath, playerMoveToNpc, reachesInOneTick } from '../movement';
 import { type NextTick, type PartnerNpc, type PartnerSelf, type PartnerView, sameTile, type Tile } from './view';
 
 /**
@@ -68,8 +68,23 @@ export interface MovementPlan {
   readonly atLeast?: (tick: number, held: Tile) => TileOutcome | null;
   /** The ticks whose {@link Trail} {@link outcome} reads: paths that differ on one are kept apart. */
   readonly aimedAfter?: readonly number[];
+  /**
+   * What running across `tile` on `tick`, without stopping on it, does. A tile that hurts only whoever ends a tick on it
+   * is left out; absent, every one is.
+   */
+  readonly crossing?: (tick: number, tile: Tile) => TileOutcome | null;
+  /**
+   * Whether an attack may leave from `tile` on `tick`, where one costs more than it is worth (he strikes back). Where it
+   * may not, a character in reach with its attack ready calls the attack off to stay. Absent, it always may.
+   */
+  readonly mayAttack?: (tick: number, tile: Tile) => boolean;
   /** Where an NPC that moves will be as players move on `tick`; absent, each stays where it is. */
   readonly npcAt?: (npc: PartnerNpc, tick: number) => Tile;
+  /**
+   * What players cannot walk through as they move on `tick`, on top of the arena's own walls: the encounter's
+   * `playerPathObstacle` for that tick, as far as a player can tell it will be there. Absent, nothing ever is.
+   */
+  readonly obstacleAt?: (tick: number) => NpcBounds | undefined;
   /** How far from ideal a tile is to be left on after `tick`, 0 or more: decides only between paths that are otherwise equal. */
   readonly distaste: (tile: Tile, tick: number) => number;
 }
@@ -109,17 +124,13 @@ const HOLD: Step = { kind: 'hold' };
 /** Past the next tick, nothing says the character will still be held. */
 const FREE: Pick<NextTick, 'move' | 'attack'> = { move: true, attack: true };
 
-/**
- * Where a tick of moving leads, remembered for as long as the arena stays the same. It is the same for everyone, and
- * looking it up is most of a search: so one serves every partner.
- */
+/** Where a tick of moving leads past one obstacle, or none. */
 class Footwork {
-  private arena: ArenaConfig | null = null;
-  private walkable: number | undefined;
-  private unbounded = false;
   private readonly walks = new Map<number, readonly Option[]>();
   private readonly middles = new Map<number, Tile | null>();
   private readonly approaches = new Map<string, Approach>();
+
+  constructor(private readonly obstacle: NpcBounds | undefined) {}
 
   /** A click on each tile that one tick of it reaches, nearest first. */
   walksFrom(from: Tile, running: boolean): readonly Option[] {
@@ -134,7 +145,7 @@ class Footwork {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== distance) continue;
           const to: Tile = [from[0] + dx, from[1] + dy];
           if (!isValidArenaCoordinate([to[0], to[1]])) continue;
-          if (!reachesInOneTick([from[0], from[1]], [to[0], to[1]], running)) continue;
+          if (!reachesInOneTick([from[0], from[1]], [to[0], to[1]], running, this.obstacle)) continue;
           walks.push({ tile: to, attacked: false, step: { kind: 'walk', to } });
         }
       }
@@ -151,7 +162,7 @@ class Footwork {
     const key = tileKey(from) * 2048 * 2048 + tileKey(to);
     let middle = this.middles.get(key);
     if (middle === undefined) {
-      const { stepTiles } = playerMoveAutopath([from[0], from[1]], [to[0], to[1]], true);
+      const { stepTiles } = playerMoveAutopath([from[0], from[1]], [to[0], to[1]], true, this.obstacle);
       middle = stepTiles.length > 1 ? stepTiles[0] : null;
       this.middles.set(key, middle);
     }
@@ -164,11 +175,34 @@ class Footwork {
     let approach = this.approaches.get(key);
     if (approach === undefined) {
       const at: Coordinate = [target.tile[0], target.tile[1]];
-      const { position, stepTiles } = playerMoveToNpc([from[0], from[1]], at, target.size, running);
+      const { position, stepTiles } = playerMoveToNpc([from[0], from[1]], at, target.size, running, this.obstacle);
       approach = { tile: position, through: stepTiles.length > 1 ? stepTiles[0] : null };
       this.approaches.set(key, approach);
     }
     return approach;
+  }
+}
+
+/**
+ * Every {@link Footwork}, remembered for as long as the arena stays the same. It is the same for everyone, and
+ * looking it up is most of a search: so one serves every partner.
+ */
+class KnownFootwork {
+  private arena: ArenaConfig | null = null;
+  private walkable: number | undefined;
+  private unbounded = false;
+  /** Keyed by the tiles the obstacle covers, whichever object says so. */
+  private readonly byObstacle = new Map<string, Footwork>();
+
+  on(tick: number, { obstacleAt }: MovementPlan): Footwork {
+    const obstacle = obstacleAt?.(tick);
+    const key = obstacle ? `${obstacle.minX},${obstacle.minY},${obstacle.maxX},${obstacle.maxY}` : '';
+    let footwork = this.byObstacle.get(key);
+    if (footwork === undefined) {
+      footwork = new Footwork(obstacle && { ...obstacle });
+      this.byObstacle.set(key, footwork);
+    }
+    return footwork;
   }
 
   forgetOldArena(): void {
@@ -189,17 +223,15 @@ class Footwork {
     this.arena = { ...arena };
     this.walkable = walkable;
     this.unbounded = unbounded;
-    this.walks.clear();
-    this.middles.clear();
-    this.approaches.clear();
+    this.byObstacle.clear();
   }
 }
 
-const footwork = new Footwork();
+const knownFootwork = new KnownFootwork();
 
 export class MovementChooser {
   choose(view: PartnerView, target: PartnerNpc | null, plan: MovementPlan): Step {
-    footwork.forgetOldArena();
+    knownFootwork.forgetOldArena();
     const path = this.search(view, target, plan, MAX_PATHS);
     if (path.hits === 0 && path.missed === 0) return path.first;
     // To be spared a hit is worth looking everywhere; a tile missed is found by the preferred tile leading to it.
@@ -208,8 +240,8 @@ export class MovementChooser {
         ? this.search(view, null, plan, path.hits > 0 ? MAX_ESCAPE_PATHS : MAX_PATHS)
         : this.searchBelow(path, view, plan, plan.atLeast);
     if (compareDuty(wayOut, path, view.self.hp) >= 0) return path.first;
-    // A way out that begins by standing still means this tile, which an attack from out of reach would leave.
-    return wayOut.first.kind === 'hold' && this.attackMoves(view, target, plan)
+    // A way out that begins by standing still means this tile, with no attack that would leave it or must not be made.
+    return wayOut.first.kind === 'hold' && (this.attackMoves(view, target, plan) || attackBarred(view, target, plan))
       ? { kind: 'walk', to: view.self.tile }
       : wayOut.first;
   }
@@ -221,14 +253,14 @@ export class MovementChooser {
     const there = npcOn(target, tick + 1, plan);
     return (
       !canAttackFrom(self.tile, self, there) &&
-      !sameTile(footwork.towards(there, self.tile, self.running).tile, self.tile)
+      !sameTile(knownFootwork.on(tick + 1, plan).towards(there, self.tile, self.running).tile, self.tile)
     );
   }
 
   /** The best path found while keeping `maxPaths` of them from tick to tick. */
   private search(view: PartnerView, target: PartnerNpc | null, plan: MovementPlan, maxPaths: number): Path {
     const { self, tick: now } = view;
-    const aims = new Map<string, number>();
+    const aims = new Map<number, number>();
     // An attack overdue is no different from one ready on the next tick.
     const attackReady = Math.max(now + 1, self.nextAttackTick);
     const start = { tile: self.tile, before: null, first: HOLD, attackReady, attackSpeedup: self.attackSpeedup };
@@ -238,13 +270,15 @@ export class MovementChooser {
       const tick = now + ahead;
       const aimed = plan.aimedAfter?.includes(tick) === true;
       const there = target && npcOn(target, tick, plan);
+      const footwork = knownFootwork.on(tick, plan);
       const kept = new Map<number, Path[]>();
       for (const path of paths) {
-        const stays = this.stays(path, tick, view, there);
+        const stays = this.stays(path, tick, view, there, footwork, plan);
         const walks = ahead > 1 || self.next.move ? footwork.walksFrom(path.tile, self.running) : [];
         for (let index = 0; index < stays.length + walks.length; index++) {
           const option = index < stays.length ? stays[index] : walks[index - stays.length];
           const { tile, through, attacked, step } = option;
+          const crossed = crossingToll(plan, tick, path.tile, option, footwork);
           const next: Path = {
             tile,
             through,
@@ -253,9 +287,9 @@ export class MovementChooser {
             attackReady: attacked ? tick + self.attackSpeed : path.attackReady,
             attackSpeedup: attacked ? 0 : path.attackSpeedup,
             aims: aimed ? numbered(aims, path, option) : path.aims,
-            damage: path.damage,
-            hits: path.hits,
-            missed: path.missed,
+            damage: path.damage + crossed.damage,
+            hits: path.hits + crossed.hits,
+            missed: path.missed + crossed.missed,
             attackTicksLost: path.attackTicksLost + (target !== null && !attacked && tick >= path.attackReady ? 1 : 0),
             distaste: path.distaste + plan.distaste(tile, tick) + (step.kind === 'walk' ? 1 : 0),
           };
@@ -283,11 +317,14 @@ export class MovementChooser {
     const { self, tick: now } = view;
     // To one that would die, whatever hurts least comes first.
     const rank = beaten.damage >= self.hp ? compareDamage : (a: Toll, b: Toll) => compareToll(a, b, self.hp);
-    const steps = (tile: Tile) => footwork.walksFrom(tile, self.running);
-    const outlook = new Outlook(atLeast, now, steps, self.next.move, rank);
-    const aims = new Map<string, number>();
+    const footwork = Array.from({ length: LOOK_AHEAD_TICKS + 1 }, (_, ahead) => knownFootwork.on(now + ahead, plan));
+    const steps = (ahead: number, tile: Tile) => footwork[ahead].walksFrom(tile, self.running);
+    const crossed = (ahead: number, from: Tile, option: Option) =>
+      crossingToll(plan, now + ahead, from, option, footwork[ahead]);
+    const outlook = new Outlook(atLeast, now, steps, crossed, self.next.move, rank);
+    const aims = new Map<number, number>();
     const charge = (path: Path, end: number): Path => {
-      const outcome = plan.outcome(end + 1, path.tile, trailOf(path, end, now));
+      const outcome = plan.outcome(end + 1, path.tile, trailOf(path, end, now, plan));
       return outcome === null ? path : withOutcome(path, end + 1, outcome);
     };
     const start = { tile: self.tile, before: null, first: HOLD, attackReady: now, attackSpeedup: 0, aims: 0 };
@@ -299,12 +336,16 @@ export class MovementChooser {
       const byKey = new Map<number, Hopeful>();
       for (const path of paths) {
         const here: Option = { tile: path.tile, attacked: false, step: HOLD };
-        for (const option of ahead > 1 || self.next.move ? [here, ...steps(path.tile)] : [here]) {
+        for (const option of ahead > 1 || self.next.move ? [here, ...steps(ahead, path.tile)] : [here]) {
           const { tile, through, step } = option;
-          const expected = sum(path, outlook.on(ahead, tile));
+          const soFar = sum(path, crossed(ahead, path.tile, option));
+          const expected = sum(soFar, outlook.on(ahead, tile));
           if (rank(expected, beaten) >= 0) continue;
           const next: Path = {
             ...path,
+            damage: soFar.damage,
+            hits: soFar.hits,
+            missed: soFar.missed,
             tile,
             through,
             before: path,
@@ -337,22 +378,33 @@ export class MovementChooser {
 
   /**
    * Attacking the target, walking into reach of it first when out of it, as the engine does. When that
-   * would move the character, also stopping where it is, which calls the attack off.
+   * would move the character, also stopping where it is, which calls the attack off; only that, when the attack
+   * would leave from a tile it must not.
    */
-  private stays(path: Path, tick: number, view: PartnerView, target: PartnerNpc | null): Option[] {
+  private stays(
+    path: Path,
+    tick: number,
+    view: PartnerView,
+    target: PartnerNpc | null,
+    footwork: Footwork,
+    plan: MovementPlan,
+  ): Option[] {
     const { self } = view;
     const allowed = tick === view.tick + 1 ? self.next : FREE;
     if (target === null) return [{ tile: path.tile, attacked: false, step: HOLD }];
     const { tile } = path;
+    const stopped: Option = { tile, attacked: false, step: { kind: 'walk', to: tile } };
+    const ready = allowed.attack && tick >= path.attackReady;
     if (canAttackFrom(tile, self, target)) {
-      return [{ tile, attacked: allowed.attack && tick >= path.attackReady, step: HOLD }];
+      return ready && plan.mayAttack?.(tick, tile) === false ? [stopped] : [{ tile, attacked: ready, step: HOLD }];
     }
     if (!allowed.move) return [{ tile, attacked: false, step: HOLD }];
     const { tile: to, through } = footwork.towards(target, tile, self.running);
-    const attacked = allowed.attack && tick >= path.attackReady && canAttackFrom(to, self, target);
+    const attacked = ready && canAttackFrom(to, self, target);
+    if (attacked && plan.mayAttack?.(tick, to) === false) return [stopped];
     const approach: Option = { tile: to, through, attacked, step: HOLD };
     if (sameTile(to, tile)) return [approach];
-    return [approach, { tile, attacked: false, step: { kind: 'walk', to: tile } }];
+    return [approach, stopped];
   }
 }
 
@@ -380,7 +432,10 @@ class Outlook {
   constructor(
     private readonly atLeast: NonNullable<MovementPlan['atLeast']>,
     private readonly now: number,
-    private readonly steps: (tile: Tile) => readonly Option[],
+    /** Where a click leads on the tick `ahead` ticks from now. */
+    private readonly steps: (ahead: number, tile: Tile) => readonly Option[],
+    /** What the step takes on the way. */
+    private readonly crossed: (ahead: number, from: Tile, option: Option) => Toll,
     /** The next tick lets the character step. */
     private readonly movesNext: boolean,
     private readonly rank: (a: Toll, b: Toll) => number,
@@ -392,8 +447,7 @@ class Outlook {
     let toll = this.landings[ahead].get(key);
     if (toll === undefined) {
       const outcome = this.atLeast(this.now + ahead + 1, tile);
-      const here =
-        outcome === null ? NO_TOLL : { damage: outcome.maxDamage, hits: outcome.hits, missed: outcome.missed ?? 0 };
+      const here = outcome === null ? NO_TOLL : tollOf(outcome);
       toll = sum(this.after(ahead, tile), here);
       this.landings[ahead].set(key, toll);
     }
@@ -415,13 +469,23 @@ class Outlook {
   private leastFrom(ahead: number, tile: Tile): Toll {
     let least = this.on(ahead + 1, tile);
     if (ahead === 0 && !this.movesNext) return least;
-    for (const { tile: to } of this.steps(tile)) {
+    for (const option of this.steps(ahead + 1, tile)) {
       if (least.hits === 0 && least.damage === 0 && least.missed === 0) break;
-      const toll = this.on(ahead + 1, to);
+      const toll = sum(this.on(ahead + 1, option.tile), this.crossed(ahead + 1, tile, option));
       if (this.rank(toll, least) < 0) least = toll;
     }
     return least;
   }
+}
+
+const tollOf = ({ maxDamage, hits, missed = 0 }: TileOutcome): Toll => ({ damage: maxDamage, hits, missed });
+
+/** What `option` runs across on the way from `from`. */
+function crossingToll({ crossing }: MovementPlan, tick: number, from: Tile, option: Option, footwork: Footwork): Toll {
+  if (crossing === undefined || sameTile(from, option.tile)) return NO_TOLL;
+  const { tile, through = footwork.middleOf(from, tile) } = option;
+  const outcome = through === null ? null : crossing(tick, through);
+  return outcome === null ? NO_TOLL : tollOf(outcome);
 }
 
 interface Approach {
@@ -445,6 +509,17 @@ function canAttackFrom([x, y]: Tile, self: PartnerSelf, target: PartnerNpc): boo
   return (
     !isUnderNpc([x, y], at, target.size) &&
     isInAttackRange([x, y], at, target.size, self.attackRange, true, self.meleeReach)
+  );
+}
+
+/** Going on attacking `target` would let an attack go on the next tick that this tile must not make. */
+function attackBarred({ self, tick }: PartnerView, target: PartnerNpc | null, plan: MovementPlan): boolean {
+  return (
+    target !== null &&
+    self.next.attack &&
+    self.nextAttackTick <= tick + 1 &&
+    plan.mayAttack?.(tick + 1, self.tile) === false &&
+    canAttackFrom(self.tile, self, npcOn(target, tick + 1, plan))
   );
 }
 
@@ -476,7 +551,7 @@ function best(
     const place = placeKey(path);
     let outcome = outcomes.get(place);
     if (outcome === undefined) {
-      outcome = plan.outcome(end + 1, path.tile, trailOf(path, end, now));
+      outcome = plan.outcome(end + 1, path.tile, trailOf(path, end, now, plan));
       outcomes.set(place, outcome);
     }
     charged.push(outcome === null ? path : withOutcome(path, end + 1, outcome));
@@ -502,7 +577,7 @@ function withOutcome(path: Path, tick: number, outcome: TileOutcome): Path {
 }
 
 /** Where `path`, which ends after tick `end`, has been since tick `now`. */
-function trailOf(path: Path, end: number, now: number): Trail {
+function trailOf(path: Path, end: number, now: number, plan: MovementPlan): Trail {
   const after = (tick: number, from: number): Path => {
     if (tick < from || tick > end) throw new RangeError(`tick ${tick} is outside the path, ticks ${from} to ${end}`);
     let at = path;
@@ -513,18 +588,20 @@ function trailOf(path: Path, end: number, now: number): Trail {
     heldAfter: (tick) => after(tick, now).tile,
     passedOn: (tick) => {
       const { tile, through, before } = after(tick, now + 1);
-      return through === undefined ? footwork.middleOf(before!.tile, tile) : through;
+      return through === undefined ? knownFootwork.on(tick, plan).middleOf(before!.tile, tile) : through;
     },
   };
 }
 
 /** The {@link Path.aims} of `path` and one more step. */
-function numbered(numbers: Map<string, number>, path: Path, { tile, through }: Option): number {
-  const name = `${path.aims}:${tile[0]},${tile[1]}${through ? `:${through[0]},${through[1]}` : ''}`;
-  let number = numbers.get(name);
+function numbered(numbers: Map<number, number>, path: Path, { tile, through }: Option): number {
+  // A run ends beside the tile it passes through, so that is one of nine; 0 is for none.
+  const passed = through ? (through[0] - tile[0] + 1) * 3 + through[1] - tile[1] + 2 : 0;
+  const step = placeKey({ aims: path.aims, tile }) * 16 + passed;
+  let number = numbers.get(step);
   if (number === undefined) {
     number = numbers.size + 1;
-    numbers.set(name, number);
+    numbers.set(step, number);
   }
   return number;
 }
@@ -533,7 +610,7 @@ function numbered(numbers: Map<string, number>, path: Path, { tile, through }: O
 const tileKey = ([x, y]: Tile): number => (x + 1024) * 2048 + y + 1024;
 
 /** Equal for paths that hazards treat alike. */
-const placeKey = ({ aims, tile }: Path): number => aims * 2048 * 2048 + tileKey(tile);
+const placeKey = ({ aims, tile }: Pick<Path, 'aims' | 'tile'>): number => aims * 2048 * 2048 + tileKey(tile);
 
 /** Equal for paths that everything ahead treats alike, apart from what they have cost: a delay fits 7 bits, a speedup 3. */
 function pathKey(path: Path, now: number): number {

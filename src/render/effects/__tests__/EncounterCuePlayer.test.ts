@@ -1029,7 +1029,7 @@ describe('EncounterCuePlayer', () => {
     expect(update(325)).toEqual([]);
   });
 
-  describe('zero-height tile graphics', () => {
+  describe('zero-height graphics', () => {
     const LANDING_TILE: { kind: 'tile'; position: Coordinate } = { kind: 'tile', position: [3, 4] };
     const LANDING: EncounterGraphicCue = {
       spotAnimId: GROUND_GRAPHIC_ID,
@@ -1105,6 +1105,29 @@ describe('EncounterCuePlayer', () => {
       expect(raised.update(70)[0]?.matrix[14]).toBe((160 + 92) / 128);
     });
 
+    it.each<[string, EncounterGraphicCue['target']]>([
+      ['attached to the user', { kind: 'attached', actorId: 'player' }],
+      ['attached to a partner', { kind: 'attached', actorId: 'partner-1' }],
+      ['on a tracked actor', projectile.target],
+    ])('stands a graphic %s on the floor as a tile graphic does', (_name, target) => {
+      const place = (disc: number, clearance = 0) => {
+        const { controller, renderer, update, attach } = landingFixture(undefined, disc, () => clearance);
+        // The tracked actor's center: size 1 on [10, 5].
+        attach({ position: [10.5, 5.5, 160 / 128], yaw2048: 512 });
+        controller.consumeEvents([event({ projectiles: [], graphics: [{ ...LANDING, target }] })], NO_CUE_ACTORS);
+        const [mesh] = update(70);
+        const instance = [...renderer['activeInstances'].values()][0];
+        expect(instance).toMatchObject({ heightOffsetMode: 'sequence', onActor: true, style: { ground: true } });
+        expect(mesh?.depthBias).toBe(GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS);
+        return mesh?.matrix.slice(12, 15);
+      };
+
+      // The +5 sequence offset over the floor; a deeper disc, or one plus the floor's clearance, over that.
+      expect(place(0)).toEqual([10.5, 5.5, 165 / 128]);
+      expect(place(7)).toEqual([10.5, 5.5, 167 / 128]);
+      expect(place(3, 4)).toEqual([10.5, 5.5, 167 / 128]);
+    });
+
     it('keeps the scene style beside the ground flag', () => {
       const { controller, renderer, update } = landingFixture(() => ({ cullOutsideView: true }));
       controller.consumeEvents([event({ projectiles: [], graphics: [LANDING] })], NO_CUE_ACTORS);
@@ -1117,8 +1140,13 @@ describe('EncounterCuePlayer', () => {
     });
 
     it.each<[string, Partial<EncounterGraphicCue>, SpotAnimStyle | undefined]>([
-      ['an attached graphic', { target: { kind: 'attached', actorId: 'player' } }, undefined],
-      ['an actor-targeted graphic', { target: projectile.target }, undefined],
+      ['a raised attached graphic', { target: { kind: 'attached', actorId: 'player' }, height: 100 }, undefined],
+      ['a raised actor-targeted graphic', { target: projectile.target, height: 100 }, undefined],
+      [
+        'an attached graphic the scene biases',
+        { target: { kind: 'attached', actorId: 'player' } },
+        { depthBias: 0.0005 },
+      ],
       ['an elevated tile graphic', { height: 92 }, undefined],
       ['a tile graphic the scene biases', {}, { depthBias: 0.0005 }],
       ['a tile graphic the scene pins at zero bias', {}, { depthBias: 0 }],

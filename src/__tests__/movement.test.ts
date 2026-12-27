@@ -195,7 +195,7 @@ describe('Movement Algorithms', () => {
   describe('whether one tick ends on a tile', () => {
     afterEach(() => setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true));
 
-    it('is read off the steps as the route itself has it, among walls, objects and holes in the floor', () => {
+    it('is read off the steps as the route itself has it, among walls, objects, holes in the floor and a passing obstacle', () => {
       const random = mulberry32(5);
       const WALLS = [
         CollisionFlag.WALL_NORTH,
@@ -216,15 +216,17 @@ describe('Movement Algorithms', () => {
         }
         const bounds = { minX: 0, maxX: 11, minY: 0, maxY: 11, width: 12, height: 12 };
         setArenaConfig({ bounds, walkableTiles, collisionMap: arena % 4 === 0 ? null : collision });
+        // Some of the tiles asked about are beside it, and some inside it, as when it appears around a player.
+        const obstacle = arena % 2 === 0 ? undefined : { minX: 4, minY: 3, maxX: 6, maxY: 5 };
         for (let x = 2; x < 10; x += 2) {
           for (let y = 2; y < 10; y++) {
             for (let dx = -2; dx <= 2; dx++) {
               for (let dy = -2; dy <= 2; dy++) {
                 if (dx === 0 && dy === 0) continue;
                 for (const running of [true, false]) {
-                  const { position } = playerMoveAutopath([x, y], [x + dx, y + dy], running);
+                  const { position } = playerMoveAutopath([x, y], [x + dx, y + dy], running, obstacle);
                   const ends = position[0] === x + dx && position[1] === y + dy;
-                  const said = reachesInOneTick([x, y], [x + dx, y + dy], running);
+                  const said = reachesInOneTick([x, y], [x + dx, y + dy], running, obstacle);
                   expect(said, `arena ${arena}: ${x},${y} to ${x + dx},${y + dy}, running ${running}`).toBe(ends);
                   found[ends ? 'yes' : 'no'] += 1;
                 }

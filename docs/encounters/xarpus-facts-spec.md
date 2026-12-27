@@ -1,6 +1,6 @@
 # Xarpus facts spec
 
-Research for a solo Xarpus encounter (Theatre of Blood, room 5). The simulator's own choices are in [xarpus-policy.md](./xarpus-policy.md), and what the sources do not settle is in [xarpus-open-questions.md](./xarpus-open-questions.md).
+Research for Normal Mode Xarpus (Theatre of Blood, room 5). Everything here is about one player unless it is under [Teams](#teams). The simulator's own choices are in [xarpus-policy.md](./xarpus-policy.md), and what the sources do not settle is in [xarpus-open-questions.md](./xarpus-open-questions.md).
 
 ## Sources
 
@@ -18,6 +18,9 @@ Research for a solo Xarpus encounter (Theatre of Blood, room 5). The simulator's
 | packets | Four team recordings of the game itself: `tob-normal-mage-packet-data-1.txt` (Normal Mode) and `tob-hmt-5-packet-data-1` to `-3` (Hard Mode) |
 | B81 | 81 solo Blert rooms, read separately from S103 and S246 but likely sharing rooms with them: 50 Normal from 4 players, all from November and December 2026, and 31 Hard from 5, all but one from 2026 |
 | T249 | 249 Normal Blert rooms of one to five players that record which way he faces, B81's 50 among them, with 7,706 attacks on him in the stare phase |
+| T199 | 199 Normal Blert team rooms from December 2026: 50 duo (33 players), 50 trio (81), 49 of four (130) and 50 of five (125). Every party went on to reach Verzik |
+| P24 | 24 private client recordings of Normal team rooms, 11 trio, 11 of four and 2 of five, mostly from a few regular groups. They hold every projectile, splash, animation and hitsplat, on every player. 14 raids were recorded by two or three players at once, and each time the recordings agree |
+| H158 | 158 Hard Mode Blert team rooms. They corroborate, and are never pooled with Normal ones |
 
 Tiles are world tiles unless marked local. A local tile is the world tile minus (3136, 4352), the south-west corner of map square 49_68.
 
@@ -64,7 +67,7 @@ The simulator does not include this phase ([policy 1](./xarpus-policy.md)). It i
 | Heal | 20 per orb | S1, and the solo Normal health-bar steps |
 | Phase 2 starts | 20 ticks after the last exhumed rises | S1: t80 to t100 |
 
-Team Normal Mode has 12 exhumed 8 ticks apart for three players and 15 four ticks apart for four or five. The counts are the Wiki's, and the logs give the spacing: 583 trio gaps of 8, and 690 four-player and 386 five-player gaps of 4. (wiki, logs, packets)
+With a team there are more, closer together, and each orb heals less ([Teams](#hitpoints-and-exhumed)).
 
 The one solo Hard Mode log supports 9 exhumed **12 ticks apart**, with 6 orbs each: its orbs run from t12 to t113, and its bar reads 80.6% early on, as 4,502 / (4,502 + 9 × 6 × 20) predicts. B81 agrees: in all 31 Hard rooms he gets up 124 to 127 ticks in, and nine exhumed 12 apart from t8 give 124.
 
@@ -82,7 +85,9 @@ A spit lands `max(2, d - 1)` ticks after it is spat, with `d` the Chebyshev dist
 
 When the player stands under his 5 × 5 on the tick the target is read, he does not spit. S1 has 25 such slots, and none left a direct pool or a bounce. That tick explains all 25 with no false case; reading the player's position a tick earlier or later explains 2 at most. S103 has 2,525 such slots, not counting his corner tiles, and none left a pool; on a corner he still spat in 23 of 25. The slot is spent: the next spit still comes 4 ticks later. The Wiki says his close-range attack interrupts the poison. A player under him is hit for each tick there instead (guano, graphic 1557). (S1, wiki)
 
-That hit lands 2 ticks later and costs 7 to 13, most often 10, in the poison and stare phases alike and however many exhumed he absorbed. S103 has over 1,100 single ticks under him that show it. A spit he has already aimed does not stop the droppings: in B81 the nine players who stepped under him on the tick after a read, with that spit then landing, were hit as usual in eight cases (7 to 11), and a heal hides the ninth. His four corner tiles are free: all 35 steps onto one then cost nothing. The Wiki calls the damage light, up to 9.
+That hit lands 2 ticks later and costs 7 to 13, most often 10, as two hits of 4 to 7 and then 3 to 6 (74 of 74 pairs in P24), in the poison and stare phases alike and however many exhumed he absorbed. S103 has over 1,100 single ticks under him that show it. A spit he has already aimed does not stop the droppings: in B81 the nine players who stepped under him on the tick after a read, with that spit then landing, were hit as usual in eight cases (7 to 11), and a heal hides the ninth. His four corner tiles are free: all 35 steps onto one then cost nothing. The Wiki calls the damage light, up to 9.
+
+**The first droppings come 7 ticks after he gets up**, on a player who ended the tick before under him. In team rooms 51 players who ended one of his first ticks up there, through the fourth, were not hit, and all four who ended the sixth there lost 8 to 10 two ticks later. The one who ended the fifth there lost nothing, which is weak evidence for the seventh tick over the sixth.
 
 ### Splatters
 
@@ -97,23 +102,25 @@ S103 agrees over 5,059 spits. New pools per spit fall only from 1.47 on a nearly
 
 The Wiki states the uncovered rule for a lone player, and none of RSP-3285's 45 splatters is thrown at a covered tile. One is thrown at a tile another is still flying to. In B81, 16 of 3,696 are thrown at the player's own tile, about what chance gives. The screech does not stop them: a spit already in the air still splatters.
 
-A splatter lands `d + 1` ticks after its spit lands, with `d` the Chebyshev distance from the landing tile. All 196 in the packets and RSP-3285 end their flight then.
+A splatter lands `d + 1` ticks after its spit lands, with `d` the Chebyshev distance from the landing tile. All 196 in the packets and RSP-3285 end their flight then. Its acid can come a tick after that, for every splatter of the landing or for none: in 758 of B81's 3,696 Normal splatters and 14 of P24's 1,135 ([policy](./xarpus-policy.md#late-acid)).
 
 ### Late spits
 
 The projectile always ends on time, but the acid (the splash, the pool, the damage and the splatters) can come one tick later. One rule decides it at every distance:
 
-**The acid is on time if, between his aim and his spit one tick later, something else was put on him to resolve: the player or their thrall started an attack on him on the tick he aimed, or an earlier spit landed on that tick or on the tick he spits. Otherwise it is a tick late.**
+**The acid is on time if, between his aim and his spit one tick later, something else was put on him to resolve: an attack on him started on the tick he aimed, after he did, or an earlier spit landed on that tick or on the tick he spits and threw a splatter. Otherwise it is a tick late.**
 
 - RSP-3285, where every attack tick is known, fits 34 of 34 spits: 24 on time and 10 late, at 4 to 7 tiles.
 - B81 fits 95.5% of 2,142 Normal spits and 92.9% of 536 Hard ones, starting from the first spit of each room with no correction. The rule was found on the Normal rooms alone. Blert does not record thralls, whose attacks are inferred from small losses of his hitpoints, so a thrall that hits 0 is missed.
+- **Thralls** count only if they act after him that tick, as every player does. With nothing else to bring the spit on time, those with a higher NPC index than his did 16 of 16 times, and those with a lower one never did (0 of 8).
+- **It is the splatters that count, not the landing.** One that throws none, because its only splatter was for a player on that tile, does not help. In T199's duos, with no attack on the aim tick and no loss of his hitpoints on the next, the spit was late after 197 of the 211 landings on its own tick that threw nothing, and after none of the 416 that threw something.
 - With an attack on the aim tick, none of B81's 63 clean Normal cases at 3 to 5 tiles is late.
 - With no attack or thrall and an earlier spit landing on the aim tick, 145 of 146 at 3 tiles are on time. One landing the tick before leaves 143 of 143 late. So a player who stands still at 3 tiles sees late and on-time spits alternate.
 - It is the start of the attack that counts, not its hit: a dart landing as he spits leaves the spit late in the packets.
 
-A likely cause is the order in which his queued actions run, but no source shows it.
+A likely cause is the order in which his queued actions run ([policy](./xarpus-policy.md#late-acid)), but no source shows it.
 
-In teams the splatters go to the next one or two players instead. (wiki)
+With a team, anyone's attack counts, and the splatters go to the next players in turn ([Teams](#splatters-1)).
 
 ### Pools
 
@@ -122,13 +129,14 @@ A pool stays until he dies. A player who ends a tick on one is hit about 2 ticks
 S246 settles which tiles count, using only events with no other poison nearby:
 
 - **Landing beside the player.** The tile the player ended the previous tick on decides it, and the hit comes on the landing tick. Within one tile of the landing on that tick, 89 of 103 lost hitpoints at once, wherever they stepped next. From two tiles away none of the 76 who stepped next to it as it landed did, and neither did 488 of 490 who stayed two away. The loss is 3 to 6 beside the landing (104 of 110) and 5 to 9 on its own tile (all 28). A landing can also poison.
+- **On a pool that was already there** the acid costs a player beside it 5 to 8: 68 of 68 in team recordings, against 3 to 6 in 86 of 86 on a clear tile. Three on the player's own pool cost 8, 9 and 10.
 - **Landing on the player.** The pool counts at once: a player who steps off on the landing tick still takes one pool hit a tick later, and one who had just run across the tile is hit for it too (4 of 5).
 - **Running past.** Only tiles the run touches count. A run of two tiles one way and one the other steps straight first, then diagonally: a pool on the straight tile hit 29 of 36, and one on the diagonal tile 2 of 202.
 - **Running over one pool onto another.** Each pool hits: 9 to 14 in 10 of 12, against 4 to 8 for one.
 
 ## Phase 3: stare
 
-He screeches on a target-read tick once his hitpoints, as that tick began, are at or below about **33.2%** of what he started phase 2 with, not the Wiki's 25%. That is just under one third: in B81 every one of the 81 screeches came at 33.21% or less, and no slot at 33.26% or more was one, though eight of those were already below a third. The threshold moves with the exhumed: each orb he absorbed adds 20 to his phase 2 start, and so about 7 to the threshold. In the Normal rooms of B81, the highest hitpoints that screeched and the lowest that did not are 1,284 and 1,288 with four to six orbs, 1,303 and 1,308 with nine or ten, and 1,335 and 1,338 with eleven to fourteen; no fixed number fits them. A hit that takes him past it on the read tick itself waits for the next slot, 4 ticks later. He stops spitting.
+He screeches on a target-read tick once his hitpoints, as that tick began, are at or below about **33.26%** of what he started phase 2 with, not the Wiki's 25% ([every size](#hitpoints-and-exhumed)). That is just under one third: in B81 every one of the 81 screeches came at 33.21% or less, and no slot at 33.26% or more was one, though eight of those were already below a third. The threshold moves with the exhumed: each orb he absorbed adds 20 to his phase 2 start, and so about 7 to the threshold. In the Normal rooms of B81, the highest hitpoints that screeched and the lowest that did not are 1,284 and 1,288 with four to six orbs, 1,303 and 1,308 with nine or ten, and 1,335 and 1,338 with eleven to fourteen; no fixed number fits them. A hit that takes him past it on the read tick itself waits for the next slot, 4 ticks later. He stops spitting.
 
 He first stares at a quadrant 8 ticks after the screech and turns every 8 ticks: S1 has 17 stares from t440 to t568, all 8 apart, as are all 1,508 in S103. So are all 2,858 in S246. He never picks the same quadrant twice in a row. (S1, S246, wiki)
 
@@ -147,6 +155,56 @@ An attack made from the stared quadrant is always answered: in T249 it was in al
 It is a typeless hit of 50 to 75 base damage, plus 40% of the percentage his stats gained from absorbing exhumed ([Mod Ash](https://twitter.com/JagexAsh/status/1279697326571913216), [Mod Ash](https://twitter.com/JagexAsh/status/1441720356948086784)), shown as a poison hitsplat (RSP-3285).
 
 With a 5-tick weapon, 8 attacks fit in 40 ticks, or five stares. That gives the players' "22121" pattern of attacks per stare.
+
+## Teams
+
+### Hitpoints and exhumed
+
+| Players | Start | Exhumed | Apart | Heal per orb | Bar maximum | Orbs absorbed, median (range) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 3,750 | 7 | 12 ticks | 20 | 4,870 | 8 (4 to 14) |
+| 2 | 3,750 | 9 | 8 | 16 | 4,902 | 8 (1 to 19) |
+| 3 | 3,750 | 12 | 8 | 12 | 4,902 | 14 (4 to 34) |
+| 4 | 4,375 | 15 | 4 | 9 | 5,455 | 26 (13 to 61) |
+| 5 | 5,000 | 18 | 4 | 8 | 6,152 | 24 (10 to 48) |
+
+- **Table:** every B81 Normal and T199 room, but for one of four players that records 14 exhumed. P24 agrees in 24 of 24 and shows the heals as hitsplats. The Wiki gives the same shares of 5,000 (75%, 87.5% and all of it).
+- **Screech:** the same share of his phase 2 start at every scale. In B81 and T199's 249 Normal rooms the highest share that screeched is 33.262% and the lowest that did not is 33.265%, with one room of four about a hitpoint over.
+- **A death changes nothing.** In the four T199 rooms with a death in phase 2 his maximum stays and he goes on spitting every 4 ticks.
+
+### Whom he spits at
+
+- **In party order.** He takes the players in turn, from the first, in the order of the party's health orbs: 5,747 of 5,748 spits in T199, the other in a room that lost ticks, 761 of 761 in P24, and 4,599 of 4,599 in H158. The Wiki says orb order too.
+- **Timing and tile** are as alone: the first 9 ticks after he gets up, one every 4, at the tile the target ended the tick two before on.
+- **Under him:** he passes over a player under him as he aims and spits at the next who is not, and the order goes on from that one (11 of 11 in T199). So a team loses a spit only when nobody can be aimed at.
+- **Dead:** a dead player is passed over in the same way. The others keep their places: dealing the turns again among the living fails 12 times in T199's rooms of four.
+- **A body** lies where the player fell until 8 ticks after the killing hit. A spit aimed on that eighth tick still goes to it (3 of 3), and none aimed on another does.
+
+### Splatters
+
+A landing throws one or two at every scale. **The first goes to the next player in turn after the target and the second to the one after. One with no player left to go to takes a random clear tile, as they all do alone.**
+
+- **The players are those he could aim at, on the tiles he read as he aimed the spit.** So where the splatters go is settled before it leaves him.
+- **One for a player who stood on the tile the spit has just hit is not thrown**, and nothing replaces it. 39 of T199's 50 duos mostly stand on one tile: of their 1,139 shared landings 565 threw nothing and 574 threw one, at random.
+- **Evidence:** all 761 landings and 1,135 splatters in P24, and all but 8 of 5,747 landings in T199, which record no splatter at all. H158 has none outside the rule. The Wiki says "the next player in sequence" and "the next two".
+- **Two are thrown** at 49% of landings in P24 (376 of 761), whoever the target is.
+- A player's tile can already hold a pool, and two players on one tile can draw both.
+
+### Late spits
+
+**An attack on him by anyone brings a spit on time**, not only the target's. In P24 it was on time all 291 times that only teammates attacked as he aimed and all 232 times the target did, and all 115 with no attack but an earlier spit throwing splatters. With nothing at all, 61 of 61 were late. So late spits get rarer with the team: 52% alone in B81, 42% in duos, 15% in trios, 14% with four and 8% with five.
+
+### Hits
+
+- **Acid, pools and droppings** hit every player they reach, each by the tile they ended the last tick on, whether or not the spit was theirs. No player in reach was spared in P24: 230 of 230 at a landing and 298 of 298 on a pool.
+- **Under him** each player is hit twice a tick, whoever he is spitting at: 4 to 7, then 3 to 6 (74 of 74 pairs in P24).
+- **Retaliation is the attacker's alone.** In P24 all ten attacks from the stared quadrant were answered, five scythe swings with three hits and the other five with one, and none of 839 from elsewhere. Eight teammates stood in the quadrant without attacking, and none was hit. Only the attacker reads the line about it (3 of 3, against 0 of 17 for a teammate's). Everyone hears it.
+- **The stare** takes no account of the players. It turned to a quadrant with someone in it 566 times in T199, against 561 by chance.
+- **Acid in the air** goes on when the player it was for dies: three spits and four splatters did.
+
+### Absorbed exhumed
+
+They count by the share of all possible orbs, not by hitpoints healed: in P24 poison starts at 10 with up to 23% of them absorbed and at 11 from 26% (22 of 22). That is what 40% of the share as an uplift gives. One retaliation of 77, over the base of 75, came at 22.5%.
 
 ## Hard Mode
 

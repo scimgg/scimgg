@@ -266,8 +266,8 @@ describe.skipIf(skipWithoutRealCache('pinned'))('a ripple-sized spotanim burst',
   );
 
   it.each([
-    { skipSort: true, digest: 'aff5ad3064b331d5', visible: 'aa076bf6313a6916' },
-    { skipSort: false, digest: '576c060485ba5ee1', visible: 'a4f67cacac2188f5' },
+    { skipSort: true, digest: '684b7791f5d1569d', visible: 'bcb8652d66d5b0cf' },
+    { skipSort: false, digest: 'ba2e03e473cb3fc3', visible: '0caea83a6a460d55' },
   ])(
     'queues the pinned commands live, skip-sort $skipSort',
     async ({ skipSort, digest: expected, visible }) => {
@@ -304,8 +304,8 @@ describe.skipIf(skipWithoutRealCache('pinned'))('a ripple-sized spotanim burst',
   );
 
   it.each([
-    { skipSort: true, digest: '240dc813e48ce013', visible: 'b7209d7cb2a43616' },
-    { skipSort: false, digest: '2f7028c6eae96a8c', visible: 'd4e3f7e822fc39b5' },
+    { skipSort: true, digest: '9688e24908f3265e', visible: 'd622493562b676ac' },
+    { skipSort: false, digest: '86a9d12978499bb1', visible: 'a0dead463391d9c4' },
   ])(
     'queues the pinned commands in replay, through a seek back, skip-sort $skipSort',
     async ({ skipSort, digest: expected, visible }) => {
@@ -486,8 +486,8 @@ describe.skipIf(skipWithoutRealCache('pinned'))('a ripple-sized spotanim burst',
       expect(melee).toBeGreaterThan(169 * 40);
       // The commands are the pinned skip-sort ones: the atlas is carried beside them, not instead.
       expect(digest.commands).toBe(21088);
-      expect(digest.visibleDigest()).toBe('aa076bf6313a6916');
-      expect(digest.digest()).toBe('aff5ad3064b331d5');
+      expect(digest.visibleDigest()).toBe('bcb8652d66d5b0cf');
+      expect(digest.digest()).toBe('684b7791f5d1569d');
 
       // Opting out again drops it from the next frame's draws, and retires it.
       renderer.setBatchableSpotAnimFamilies([]);

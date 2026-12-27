@@ -1,4 +1,4 @@
-import { PLAYER_ACTOR_ID } from '../../core/combat/CombatSystem';
+import type { ActorId } from '../../core/actors/types';
 import type { EmittableGameEvent, TickEvents } from '../../core/events/TickEvents';
 
 // The overhead lines are the ToB Mistake Tracker plugin's, verbatim: QuestingPet/TobMistakeTracker
@@ -13,10 +13,11 @@ const MISTAKE_MESSAGES = {
   tornado: "I'm healing Verzik!",
 } as const;
 
-export function emitVerzikMistake(events: TickEvents, mistake: keyof typeof MISTAKE_MESSAGES): void {
+/** Over the head of `playerId`, who made it: the plugin shows every raider's. */
+export function emitVerzikMistake(events: TickEvents, playerId: ActorId, mistake: keyof typeof MISTAKE_MESSAGES): void {
   events.emit({
     type: 'overhead_text',
-    anchor: { kind: 'actor', actorId: PLAYER_ACTOR_ID },
+    anchor: { kind: 'actor', actorId: playerId },
     overheadText: MISTAKE_MESSAGES[mistake],
     overheadTextPlugin: 'tobMistakes',
     durationCycles: 90,
@@ -24,13 +25,13 @@ export function emitVerzikMistake(events: TickEvents, mistake: keyof typeof MIST
 }
 
 /**
- * Clears the player's overhead: a practice jump replaces the fight a line was about. An empty text
+ * Clears `playerId`'s overhead: a practice jump replaces the fight a line was about. An empty text
  * with no duration is the overlay's clear.
  */
-export function clearVerzikMistake(): EmittableGameEvent {
+export function clearVerzikMistake(playerId: ActorId): EmittableGameEvent {
   return {
     type: 'overhead_text',
-    anchor: { kind: 'actor', actorId: PLAYER_ACTOR_ID },
+    anchor: { kind: 'actor', actorId: playerId },
     overheadText: '',
     durationCycles: 0,
   };

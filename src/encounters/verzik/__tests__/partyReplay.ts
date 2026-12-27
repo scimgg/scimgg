@@ -3,7 +3,7 @@ import type { WorldState } from '../../../core/WorldState';
 import { createVerzikNpc } from '../../../npcs/verzik/actors';
 import { type Coordinate, PrayerType } from '../../../types/simulation';
 import { VERZIK_ACTOR_ID } from '../constants';
-import { phaseTwoProjectileImpactTicks } from '../PhaseTwoCombat';
+import { phaseTwoProjectileImpactTicks } from '../hazards';
 import { VERZIK_START_KEY, VerzikEncounter } from '../VerzikEncounter';
 
 interface TeammateTile {

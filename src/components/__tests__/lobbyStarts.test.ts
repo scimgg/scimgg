@@ -116,6 +116,11 @@ describe('lobbyStarts', () => {
     ['verzik', { verzikStart: 'reds' }, 'P2'],
     ['great_olm', { olmStartPhase: 'head', olmSide: 'west' }, 'Head'],
     ['great_olm', { olmStartPhase: '7' }, 'P1'],
+    // A raid scale shares the address with the start on some fights, and has it alone on Olm's.
+    ['great_olm', { olmStartPhase: '3', raidScale: '5' }, 'P3'],
+    ['great_olm', { olmStartPhase: '7', raidScale: '5' }, 'P1'],
+    ['verzik', { verzikStart: 'webs', raidScale: '4' }, 'Webs'],
+    ['xarpus', { xarpusStart: 'enrage', raidScale: '4' }, 'Enrage'],
     ['duke', { dukeStartPhase: 'nothing' }, 'Opening'],
     ['doom', { doomStartPhase: 'burrow', doomStartingAcid: 'deep' }, 'Burrow'],
     ['doom', { doomStartPhase: 'enrage' }, 'Opening'],
