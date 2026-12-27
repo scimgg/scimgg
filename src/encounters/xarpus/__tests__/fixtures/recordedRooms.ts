@@ -49,7 +49,7 @@ function spits(rows: string): RecordedSpit[] {
         at: list(at).map(tile),
         target: Number(target),
         landed: Number(landed),
-        splatters: list(splatters).map((text) => ({ tile: tile(text.replace('*', '')), late: text.endsWith('*') })),
+        splatters: list(splatters).map((text) => ({ tile: tile(text.replace(/\*$/, '')), late: text.endsWith('*') })),
       };
     });
 }

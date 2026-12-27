@@ -312,7 +312,6 @@ export function MechanicsChoiceSegments({
         <button
           key={choice.value}
           type="button"
-          tabIndex={-1}
           role="radio"
           aria-checked={choice === selected}
           disabled={disabled || choice.disabled}
