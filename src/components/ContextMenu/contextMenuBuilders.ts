@@ -1026,9 +1026,9 @@ export function buildPrayerContextMenu(
   };
 }
 
-export function buildSpellContextMenu(label: string): ContextMenuContent {
+export function buildSpellContextMenu(label: string, onCast?: () => void, action = 'Cast'): ContextMenuContent {
   return {
-    entries: [{ action: 'Cast', target: label }, { action: 'Cancel' }],
+    entries: [{ action, target: label, onClick: onCast }, { action: 'Cancel' }],
   };
 }
 

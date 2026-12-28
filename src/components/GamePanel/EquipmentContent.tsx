@@ -2,6 +2,7 @@ import type React from 'react';
 import { useState } from 'react';
 import type { AmmoSlot } from '../../core/encounters/types';
 import { isDizanasQuiver } from '../../data/dizanasQuiver';
+import { pressedMouseButton } from '../../input/mouseButton';
 import { EQUIPMENT_BUTTONS, EQUIPMENT_FRAME, EQUIPMENT_SLOTS, IRON_RIVETS } from '../../resourcePack';
 import type { ObjTypeLoader } from '../../rs/config/objtype/ObjTypeLoader';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
@@ -464,8 +465,8 @@ export const EquipmentContent: React.FC<EquipmentContentProps> = ({
         : null;
     return {
       onMouseDown: (e: React.MouseEvent) => {
-        if (e.button === 0) handleSlotClick(slot);
-        contextMenuProps?.onMouseDown(e);
+        if (pressedMouseButton(e) === 0) handleSlotClick(slot);
+        else contextMenuProps?.onMouseDown(e);
       },
       onContextMenu: contextMenuProps?.onContextMenu,
       onPointerDownCapture: contextMenuProps?.onPointerDownCapture,
@@ -510,8 +511,8 @@ export const EquipmentContent: React.FC<EquipmentContentProps> = ({
       : null;
     return {
       onMouseDown: (e: React.MouseEvent) => {
-        if (e.button === 0 && !onEquipmentSlotClick?.(slot) && removableAmmo) onUnequipAmmo?.(slot);
-        contextMenuProps?.onMouseDown(e);
+        if (pressedMouseButton(e) !== 0) contextMenuProps?.onMouseDown(e);
+        else if (!onEquipmentSlotClick?.(slot) && removableAmmo) onUnequipAmmo?.(slot);
       },
       onContextMenu: contextMenuProps?.onContextMenu,
       onPointerDownCapture: contextMenuProps?.onPointerDownCapture,

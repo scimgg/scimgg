@@ -44,6 +44,16 @@ afterEach(() => {
 });
 
 describe('EquipmentContent', () => {
+  it('takes a macOS Firefox Ctrl+left press, reported as button 2, as the primary press only', () => {
+    const onUnequipSlot = vi.fn<(slot: string) => void>();
+    renderEquipmentContent({ onUnequipSlot });
+
+    fireEvent.mouseDown(screen.getByTestId('equipment-slot-weapon'), { button: 2, buttons: 1, ctrlKey: true });
+
+    expect(onUnequipSlot).toHaveBeenCalledExactlyOnceWith('weapon');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('falls back to unequip when equipment slot click is not consumed', () => {
     // Given: a worn weapon slot has both generic slot-click and unequip callbacks.
     const onEquipmentSlotClick = vi.fn<(slot: string) => boolean>(() => false);

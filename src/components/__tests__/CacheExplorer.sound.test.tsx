@@ -5,6 +5,8 @@ import { ALL_SOUND_IDS } from '../../audio/soundNames';
 import { patchOf, tone } from '../../audio/synth/__tests__/fixtures';
 import { encodeSoundPatch } from '../../audio/synth/__tests__/patchBytes';
 import type { CacheIndex } from '../../rs/cache/CacheIndex';
+import type { SpotAnimType } from '../../rs/config/spotanimtype/SpotAnimType';
+import type { SpotAnimTypeLoader } from '../../rs/config/spotanimtype/SpotAnimTypeLoader';
 import { CacheExplorer } from '../CacheExplorer';
 
 const SOUND = encodeSoundPatch(patchOf(tone({ durationMs: 100 })));
@@ -116,5 +118,40 @@ describe('CacheExplorer sound audition', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'NPCs' }));
     expect(voices[0].stop).toHaveBeenCalledOnce();
+  });
+});
+
+describe('CacheExplorer preview resize handle', () => {
+  it('drags on the primary press only', () => {
+    const spotAnim = { modelId: -1, sequenceId: -1 } as unknown as SpotAnimType;
+    render(
+      <CacheExplorer
+        isOpen
+        onClose={() => {}}
+        spotAnimLoader={{ load: () => spotAnim, getCount: () => 1 } as unknown as SpotAnimTypeLoader}
+        spotAnimModelLoader={null}
+        npcTypeLoader={null}
+        modelLoader={null}
+        animationSystem={null}
+        textureLoader={null}
+        masterVolume={0.5}
+      />,
+    );
+    fireEvent.change(screen.getByPlaceholderText('ID...'), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+    const handle = screen.getByRole('button', { name: 'Resize preview panel' });
+    const dragging = () => document.head.querySelector('style[data-use-raf-drag-cursor]') !== null;
+
+    for (const [button, buttons] of [
+      [1, 4],
+      [2, 2],
+    ]) {
+      fireEvent.mouseDown(handle, { button, buttons });
+      expect(dragging()).toBe(false);
+    }
+    fireEvent.mouseDown(handle, { button: 0, buttons: 1 });
+    expect(dragging()).toBe(true);
+    fireEvent.mouseUp(window, { button: 0, buttons: 0 });
+    expect(dragging()).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SoundEffectCache } from '../audio/cacheSoundBuffers';
 import { useRafDrag } from '../hooks/useRafDrag';
+import { pressedMouseButton } from '../input/mouseButton';
 import type { AnimationSystem } from '../render/core/animation';
 import { SpotAnimPreview3D } from '../render/preview/SpotAnimPreview3D';
 import type { NpcType } from '../rs/config/npctype/NpcType';
@@ -972,7 +973,7 @@ export function CacheExplorer({
                   aria-label="Resize preview panel"
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    if (!isResizingRef.current) {
+                    if (pressedMouseButton(e) === 0 && !isResizingRef.current) {
                       startResizeDrag(e);
                     }
                   }}

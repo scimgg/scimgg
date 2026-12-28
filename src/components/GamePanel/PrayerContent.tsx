@@ -1,9 +1,11 @@
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReplayClickType } from '../../core/ReplayRecorder';
 import type { PrayerFilterOptions } from '../../hooks/usePanelFilters';
 import { useRafDrag } from '../../hooks/useRafDrag';
+import { pressWithoutFocus } from '../../input/focus';
 import { isLayoutKeyHeld } from '../../input/holdKeys';
+import { pressedMouseButton } from '../../input/mouseButton';
 import { PRAYER } from '../../resourcePack';
 import { THEME } from '../../theme';
 import type { PrayerState } from '../../types/simulation';
@@ -61,6 +63,8 @@ interface PrayerContentProps {
   dragOnShiftOnly?: boolean;
   antiDragDelay?: number;
   antiDragCtrlToDrag?: boolean;
+  /** Filled with what a tab switch or panel close under a held press must call first; see `GamePanel`. */
+  heldPressRef?: React.Ref<() => void>;
 }
 
 interface DragState {
@@ -220,6 +224,7 @@ export const PrayerContent: React.FC<PrayerContentProps> = ({
   dragOnShiftOnly,
   antiDragDelay,
   antiDragCtrlToDrag,
+  heldPressRef,
 }) => {
   const { bindTooltip } = useTooltip();
   const uiScale = usePanelContentScale();
@@ -253,7 +258,10 @@ export const PrayerContent: React.FC<PrayerContentProps> = ({
     () => filterPrayerGrid(resolvedGrid, hiddenSet, filterOptions, filteringEnabled, reorderMode, availability),
     [hiddenSet, filterOptions, filteringEnabled, reorderMode, resolvedGrid, availability],
   );
-  const displayGridDragResetKey = useMemo(() => displayGrid.map((slot) => slot.icon).join('|'), [displayGrid]);
+  const displayGridDragResetKey = useMemo(
+    () => [reorderMode, replayControlled, ...displayGrid.map((slot) => slot.icon)].join('|'),
+    [displayGrid, reorderMode, replayControlled],
+  );
   const displayGridRef = useRef(displayGrid);
   displayGridRef.current = displayGrid;
   const previousDisplayGridDragResetKeyRef = useRef(displayGridDragResetKey);
@@ -261,7 +269,8 @@ export const PrayerContent: React.FC<PrayerContentProps> = ({
   const onReorderRef = useRef(onReorder);
   onReorderRef.current = onReorder;
 
-  useEffect(() => {
+  // A press belongs to the grid it began on. A layout effect, so no release can land in between.
+  useLayoutEffect(() => {
     if (previousDisplayGridDragResetKeyRef.current === displayGridDragResetKey) return;
     previousDisplayGridDragResetKeyRef.current = displayGridDragResetKey;
     if (dragRef.current) {
@@ -296,7 +305,7 @@ export const PrayerContent: React.FC<PrayerContentProps> = ({
 
   handleClickRef.current = handleClick;
 
-  const { startDrag: startRafDrag } = useRafDrag({
+  const { startDrag: startRafDrag, interruptDrag } = useRafDrag({
     onMove: (clientX, clientY, eventTime) => {
       const drag = dragRef.current;
       if (!drag) return;
@@ -383,9 +392,19 @@ export const PrayerContent: React.FC<PrayerContentProps> = ({
     },
   });
 
+  useImperativeHandle(heldPressRef, () => () => {
+    if (!interruptDrag()) return;
+    const drag = dragRef.current;
+    dragRef.current = null;
+    committedDragRef.current = false;
+    setDragState(null);
+    const slot = drag && !drag.isDragging ? displayGridRef.current[drag.sourceIndex] : undefined;
+    if (slot) handleClickRef.current(slot);
+  });
+
   const handleMouseDown = useCallback(
     (e: React.MouseEvent, index: number) => {
-      if (!reorderMode || e.button !== 0 || isLayoutKeyHeld(e)) return;
+      if (!reorderMode || isLayoutKeyHeld(e)) return;
 
       const ctrlBypass = antiDragCtrlToDrag && e.ctrlKey;
       const canDrag = ctrlBypass || !(antiDragEnabled && dragOnShiftOnly && !e.shiftKey);
@@ -409,7 +428,6 @@ export const PrayerContent: React.FC<PrayerContentProps> = ({
       dragRef.current = state;
       committedDragRef.current = false;
       setDragState(state);
-      e.preventDefault();
       startRafDrag(e);
     },
     [antiDragCtrlToDrag, antiDragDelay, antiDragEnabled, dragOnShiftOnly, reorderMode, startRafDrag],
@@ -532,8 +550,10 @@ export const PrayerContent: React.FC<PrayerContentProps> = ({
               // events at all, and the slot still has to hand the tooltip below its hover.
               aria-disabled={slot.prayer !== undefined && !slot.available && !reorderMode}
               onMouseDown={(e) => {
-                contextMenuProps.onMouseDown(e);
-                if (e.button === 0) {
+                if (pressedMouseButton(e) !== 0) {
+                  contextMenuProps.onMouseDown(e);
+                } else {
+                  pressWithoutFocus(e);
                   handleMouseDown(e, index);
                   if (!reorderMode) {
                     handleClick(slot);

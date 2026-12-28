@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from 'react';
+import { blurFocusedElement } from '../input/focus';
 import { getLayoutKey, isLayoutKeyHeld } from '../input/holdKeys';
 import { isCapturingKeybind } from '../input/keybindCapture';
 import { matchesKeyboardKey } from '../util/hotkey';
@@ -187,10 +188,7 @@ export function useAppHotkeys({
     const preventTabFocus = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return;
       event.preventDefault();
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && active !== document.body) {
-        active.blur();
-      }
+      blurFocusedElement();
     };
 
     window.addEventListener('keydown', preventTabFocus);
