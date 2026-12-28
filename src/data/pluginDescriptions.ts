@@ -27,7 +27,7 @@ export const PLUGIN_DESCRIPTIONS = {
   whispererAdditions: "Shows the hitpoints of the Whisperer's pillars, and restyles her shots.",
   // The general list, in panel order.
   animationSmoothing: 'Smooths the animations of players, NPCs and objects.',
-  antiDrag: 'Delays inventory drags, so a click never becomes a drag.',
+  antiDrag: 'Keeps clicks on items, prayers and spells from becoming drags.',
   attackTimerMetronome: 'Counts down the ticks to your next attack.',
   bossHealthBar: "Shows the boss's health in an OSRS-style bar.",
   camera: "Changes the camera's zoom and pitch limits, its speed and its controls.",

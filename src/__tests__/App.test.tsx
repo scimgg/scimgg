@@ -2976,6 +2976,39 @@ describe('App Status Bars values', () => {
   }, 30000);
 });
 
+describe('App Anti Drag', () => {
+  beforeEach(() => {
+    cacheBootstrapTestState.isFullyLoaded = true;
+    localStorage.removeItem('osrs-anti-drag');
+  });
+  afterEach(() => {
+    cacheBootstrapTestState.isFullyLoaded = false;
+    localStorage.removeItem('osrs-anti-drag');
+  });
+
+  it('hands Require Shift to drag to the arena as soon as it is switched on', () => {
+    render(<App />);
+    expect(arenaProps.current?.simulation?.dragOnShiftOnly).toBe(false);
+    fireEvent.click(screen.getByTitle('Open Plugins'));
+    fireEvent.click(screen.getByText('Anti Drag'));
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Require Shift to drag' }));
+
+    expect(arenaProps.current?.simulation?.dragOnShiftOnly).toBe(true);
+  }, 30000);
+
+  it('takes Ctrl to drag immediately away with the plugin', () => {
+    localStorage.setItem('osrs-anti-drag', JSON.stringify({ enabled: true, ctrlToDrag: true }));
+    const { unmount } = render(<App />);
+    expect(arenaProps.current?.simulation?.antiDragCtrlToDrag).toBe(true);
+    unmount();
+
+    localStorage.setItem('osrs-anti-drag', JSON.stringify({ enabled: false, ctrlToDrag: true }));
+    render(<App />);
+    expect(arenaProps.current?.simulation?.antiDragCtrlToDrag).toBe(false);
+  }, 30000);
+});
+
 function setWindowSize(width: number, height: number) {
   Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
   Object.defineProperty(window, 'innerHeight', { value: height, configurable: true });

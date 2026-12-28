@@ -944,11 +944,11 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     keywords: ['drag', 'misclick', 'accidental drag', 'drag delay', 'inventory drag', 'antidrag', 'shift drag'],
   }),
   pluginOption('antiDrag', 'Anti Drag', 'Require Shift to drag', {
-    description: 'Items only drag while Shift is held, instead of after a delay.',
+    description: 'Drags need Shift, unless Ctrl drags immediately, and Shift-click no longer drops items.',
     keywords: ['shift drag', 'hold shift'],
   }),
   pluginOption('antiDrag', 'Anti Drag', 'Ctrl to drag immediately', {
-    description: 'Holding Ctrl skips the drag delay.',
+    description: 'Holding Ctrl drags at once, without the delay or Shift.',
     keywords: ['control', 'ctrl drag', 'instant drag'],
   }),
   pluginOption('antiDrag', 'Anti Drag', 'Drag delay', {

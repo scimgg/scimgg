@@ -161,8 +161,9 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
   const { shift: shiftHeld, ctrl: ctrlHeld } = useModifiers();
 
   // Anti-drag's opt-in "Require Shift to drag" claims shift for dragging; while it is
-  // on, shift neither drops nor advertises Drop in the tooltip.
-  const shiftMeansDrop = shiftHeld && !(antiDragEnabled && dragOnShiftOnly);
+  // on, shift neither drops nor advertises Drop in the tooltip. Neither does it with
+  // "Ctrl to drag immediately" and Ctrl held, as in `pressRules`.
+  const shiftMeansDrop = shiftHeld && !(antiDragCtrlToDrag && ctrlHeld) && !(antiDragEnabled && dragOnShiftOnly);
 
   // The tooltip factory only runs on mouse-enter, so pressing shift while already
   // hovering a slot would otherwise leave stale text on screen.
