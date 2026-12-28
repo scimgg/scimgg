@@ -189,6 +189,8 @@ describe('when a raid scale takes hold', () => {
       const rebuilt = reconstructReplayPrefix(runConfig, frames, tick, createOlmTestObjTypeLoader());
       if (rebuilt === null) throw new Error(`tick ${tick} could not be taken over`);
       rebuilt.releaseReplayTakeoverLimits();
+      // As the app does on taking over: the floor in force is still the recorded fight's, at its end.
+      rebuilt.reapplyArenaConfig();
       rebuilt.setMechanicsConfig(at(6));
       expect(handHp(rebuilt)).toBe(hand);
       play(rebuilt, 120);
