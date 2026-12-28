@@ -1931,7 +1931,10 @@ export function useSimulationWiring({
       // A pause made outside the wiring (straight on the engine) is caught here, at worst a frame late.
       syncLiveTickSchedule(schedule, ranAtMs);
       if (engine === schedule.engine && schedule.frozenRemainingMs === null) {
-        if (ranAtMs >= schedule.boundaryMs) {
+        if (ranAtMs < schedule.boundaryMs) {
+          // One partner a frame, so that no frame is held up by all of them deciding as the tick comes.
+          engine.decideAhead();
+        } else {
           const scheduledMs = schedule.countdownKey !== null ? ranAtMs : schedule.boundaryMs;
           tickTimingRef.current.recordTick();
           schedule.boundaryMs = nextTickBoundaryMs(scheduledMs, ranAtMs, tickIntervalMs);

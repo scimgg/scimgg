@@ -15,6 +15,11 @@ A character being played is a `PartnerControllerInstance` (`src/core/partners/pa
 committed tick, the opening one included, its owner calls `observe(tick)` and then `decide()`, and
 applies the inputs that come back before the next tick.
 
+Deciding takes far longer than the rest of a tick, so the live loop has one partner a frame decide between ticks
+(`SimulationEngine.decideAhead`), and the tick asks whoever is left. When a partner decides changes nothing: it has only
+its copy of the last tick, and what it chose is applied as the next one begins. So `decide()` reads the view alone, never
+anything that can change between ticks.
+
 1. The owner hands over a `PartnerTick`: the engine's state and events, and the character's own data.
 2. `observeTick` (`observation.ts`) copies out what that character's player can see, and the encounter's
    `facts` do the same for its mechanics. Everything after this step has only that copy.

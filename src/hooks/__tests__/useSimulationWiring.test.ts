@@ -1010,6 +1010,17 @@ describe('useSimulationWiring practice jump countdown', () => {
     expect(windups).toEqual([9]);
   });
 
+  it('has a partner decide ahead on each frame between ticks, and not on a tick’s own', () => {
+    const { engine, frame } = mount();
+    const decideAhead = vi.spyOn(engine, 'decideAhead');
+    for (const timeMs of [100, 200, 599]) frame(timeMs);
+    expect(engine.currentTick).toBe(0);
+    expect(decideAhead).toHaveBeenCalledTimes(3);
+    frame(600);
+    expect(engine.currentTick).toBe(1);
+    expect(decideAhead).toHaveBeenCalledTimes(3);
+  });
+
   it('names the opening the countdown leads into: the jump’s, then the restart’s', () => {
     const { result, frame, jump } = mount();
     frame(600);

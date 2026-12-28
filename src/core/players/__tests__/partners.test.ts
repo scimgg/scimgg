@@ -1018,6 +1018,34 @@ describe('simulated partners in the engine', () => {
       expect(waiting).toEqual([0, 0, 0, 0]);
     });
 
+    it('has them decide ahead of a tick one at a time, once each, and applies it only as the tick comes', () => {
+      const log: string[] = [];
+      const inputs: Inputs = { 2: act(pray(PrayerType.ProtectMagic)) };
+      const { engine, to } = fight({
+        partners: ['one', 'two'].map((name, index) =>
+          partner(index + 1, { createController: () => new ScriptedController(inputs, log, name) }),
+        ),
+      });
+      // Nobody has been shown the opening tick yet.
+      engine.decideAhead();
+      expect(log).toEqual([]);
+      to(1);
+      log.length = 0;
+      engine.decideAhead();
+      expect(log).toEqual(['one decides for 2']);
+      expect(actorOf(engine, ONE).pendingInputOps).toEqual([]);
+      // The tick asks only whoever is left.
+      to(2);
+      expect(log).toEqual(['one decides for 2', 'two decides for 2', 'one sees 2', 'two sees 2']);
+      expect([ONE, TWO].map((id) => partnerOf(engine, id).activePrayer)).toEqual([
+        PrayerType.ProtectMagic,
+        PrayerType.ProtectMagic,
+      ]);
+      log.length = 0;
+      for (let frame = 0; frame < 5; frame++) engine.decideAhead();
+      expect(log).toEqual(['one decides for 3', 'two decides for 3']);
+    });
+
     /** A fight with everything in it, as one line per tick. */
     function transcript(between: (engine: SimulationEngine) => void = () => {}, setUp = between): string[] {
       const controllers: ScriptedController[] = [];
@@ -1068,6 +1096,13 @@ describe('simulated partners in the engine', () => {
           engine.discardLastTickEvents();
         }),
       ).toEqual(plain);
+    });
+
+    it.each([1, 2])('plays the same with %i of two partners deciding ahead', (ahead) => {
+      const early = transcript((engine) => {
+        for (let frame = 0; frame < ahead; frame++) engine.decideAhead();
+      });
+      expect(early).toEqual(transcript());
     });
 
     it('plays the same whatever order the world holds its characters in', () => {

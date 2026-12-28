@@ -2,6 +2,7 @@ import type { Coordinate, TickNumber } from '../../types/simulation';
 import type { ActorId } from '../actors/types';
 import type { EncounterInputState, EncounterInterfaceClick, EquipmentClickSlot } from '../encounters/types';
 import type { PartnerControllerInstance } from '../partners/partner';
+import type { PlayerInput } from '../playerInput';
 import type { PartnerSetup } from './partnerSetup';
 import { partnerActorId } from './playerIds';
 
@@ -51,6 +52,8 @@ export interface PartnerSeat {
   readonly setup: PartnerSetup;
   /** Made as the run's opening tick is shown, after every edit an unstarted run can still take; null until then. */
   controller: PartnerControllerInstance | null;
+  /** What it does on the next tick, once it has been asked since it was shown the last one; null until then. */
+  decided: readonly PlayerInput[] | null;
   /** The ground click it is still walking to. Anything that ends the user's walk ends this one. */
   walkTarget: Coordinate | null;
   diedTick: TickNumber | null;
@@ -98,6 +101,7 @@ export function createPartnerRuntime(setup: PartnerSetup, random: () => number):
     {
       setup,
       controller: null,
+      decided: null,
       walkTarget: null,
       diedTick: null,
     },
