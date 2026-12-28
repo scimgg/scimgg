@@ -4694,8 +4694,29 @@ export class SimulationEngine {
     player.activeEffects = nextEffects;
   }
 
+  /**
+   * The counter steps every 30 ticks and each step's hit lands on the tick after: 13 of 13 poison hits and the one
+   * venom hit after a step in the private gameplay captures of the Great Olm, Duke, Yama and Zulrah
+   * (great-olm-sub-820: poison 10 to 9 on t5158, a hit of 2 on t5159).
+   */
   private processPoison(who: PlayerRuntime, currentTick: number): void {
     const player = this.actorOf(who);
+    const due = who.poisonHitDue;
+    who.poisonHitDue = null;
+    if (due !== null) {
+      const source = due.kind === 'venom' ? 'Venom' : 'Poison';
+      this.applyDamage(
+        due.damage,
+        'typeless',
+        source,
+        currentTick,
+        undefined,
+        undefined,
+        { damageOverTime: due.kind },
+        who,
+      );
+      if (!player.alive) return;
+    }
     // Timer is inactive while not poisoned/immune — don't advance counter.
     if (player.poisonState.poisonVarp === 0) {
       return;
@@ -4720,21 +4741,10 @@ export class SimulationEngine {
       poisonTickCounter: POISON_TICK_INTERVAL,
     };
 
-    if (tickResult.damage <= 0) {
-      return;
+    if (tickResult.damage > 0) {
+      const kind = tickResult.state.poisonVarp >= VENOM_THRESHOLD ? 'venom' : 'poison';
+      who.poisonHitDue = { damage: tickResult.damage, kind };
     }
-
-    const damageOverTime = tickResult.state.poisonVarp >= VENOM_THRESHOLD ? 'venom' : 'poison';
-    this.applyDamage(
-      tickResult.damage,
-      'typeless',
-      damageOverTime === 'venom' ? 'Venom' : 'Poison',
-      this.worldState.tick,
-      undefined,
-      undefined,
-      { damageOverTime },
-      who,
-    );
   }
 
   public getItemEquipSlot(itemId: number): keyof PlayerEquipment | null {

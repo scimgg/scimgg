@@ -74,10 +74,22 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
 
 /** Add a line under a bumped epoch; never edit one. */
 const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  'two through Phase 2 and its Reds': { 'engine=39,verzik=5,partners=1': 'db738b48' },
-  'two that tank her in turn, from Phase 3 into the webs': { 'engine=39,verzik=5,partners=1': '016223d3' },
-  'four through the web spin and into her enrage': { 'engine=39,verzik=5,partners=1': '30c34e2c' },
-  'one who dies': { 'engine=39,verzik=5,partners=1': '3798db35' },
+  'two through Phase 2 and its Reds': {
+    'engine=39,verzik=5,partners=1': 'db738b48',
+    'engine=40,verzik=5,partners=1': 'db738b48',
+  },
+  'two that tank her in turn, from Phase 3 into the webs': {
+    'engine=39,verzik=5,partners=1': '016223d3',
+    'engine=40,verzik=5,partners=1': '016223d3',
+  },
+  'four through the web spin and into her enrage': {
+    'engine=39,verzik=5,partners=1': '30c34e2c',
+    'engine=40,verzik=5,partners=1': '30c34e2c',
+  },
+  'one who dies': {
+    'engine=39,verzik=5,partners=1': '3798db35',
+    'engine=40,verzik=5,partners=1': '3798db35',
+  },
 };
 
 function begin({ start, team, picksTank = false, frail = false }: Scenario): SimulationEngine {

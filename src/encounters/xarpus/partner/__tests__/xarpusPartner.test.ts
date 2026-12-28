@@ -261,12 +261,14 @@ describe('what a partner counts', () => {
   ])('is whose turn it is after a partner dies on the tick he aims, to %s', (_how, poison) => {
     const { engine, minds, states, thrown, play } = staged('rrr', 2);
     // He aims at the user on 16, and on 20 it is the first partner's turn.
-    play(19);
+    play(18);
     const actor = engine['worldState'].getPlayerById('partner:1')!;
+    // The hit lands on the tick after the counter steps.
+    if (poison) actor.poisonState = { ...actor.poisonState, poisonVarp: 10, poisonTickCounter: 1 };
+    play(1);
     actor.vitals = { ...actor.vitals, hp: 1 };
     actor.inventory = actor.inventory.map(() => null);
-    if (poison) actor.poisonState = { ...actor.poisonState, poisonVarp: 10, poisonTickCounter: 1 };
-    else {
+    if (!poison) {
       (engine['encounter'] as XarpusEncounter)['hits'].push({
         tick: 20,
         damage: { targetId: 'partner:1', source: 'Xarpus acid pool', attackType: 'typeless', baseDamage: 99 },

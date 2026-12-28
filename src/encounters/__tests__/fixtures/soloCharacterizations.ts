@@ -24,10 +24,10 @@ export const SOLO_CHARACTERIZATIONS: Readonly<Record<string, RunCharacterization
   },
   'Redemption, recoil, self-damage and venom': {
     ticks: 40,
-    state: '98fbeba1',
-    damage: 'd13ebc11',
-    events: 'c7096b0b',
-    log: '2b7903be',
+    state: '67703bfd',
+    damage: '639cead4',
+    events: '0a74accf',
+    log: '2d823c5d',
     draws: 'ce40ab3a',
   },
   'Arceuus casts, a thrall and a kill': {

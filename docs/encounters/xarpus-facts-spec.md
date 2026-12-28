@@ -198,13 +198,14 @@ A landing throws one or two at every scale. **The first goes to the next player 
 
 - **Acid, pools and droppings** hit every player they reach, each by the tile they ended the last tick on, whether or not the spit was theirs. No player in reach was spared in P24: 230 of 230 at a landing and 298 of 298 on a pool.
 - **Under him** each player is hit twice a tick, whoever he is spitting at: 4 to 7, then 3 to 6 (74 of 74 pairs in P24).
+- **The poison** first hits 31 ticks after the first acid, and every 30 from then on: of T249's players whose hitpoints show both ticks, 108 lost 2 or 3 on the 31st and none on the 30th. Its counter steps on the 30th.
 - **Retaliation is the attacker's alone.** In P24 all ten attacks from the stared quadrant were answered, five scythe swings with three hits and the other five with one, and none of 839 from elsewhere. Eight teammates stood in the quadrant without attacking, and none was hit. Only the attacker reads the line about it (3 of 3, against 0 of 17 for a teammate's). Everyone hears it.
 - **The stare** takes no account of the players. It turned to a quadrant with someone in it 566 times in T199, against 561 by chance.
 - **Acid in the air** goes on when the player it was for dies: three spits and four splatters did.
 
 ### Absorbed exhumed
 
-They count by the share of all possible orbs, not by hitpoints healed: in P24 poison starts at 10 with up to 23% of them absorbed and at 11 from 26% (22 of 22). That is what 40% of the share as an uplift gives. One retaliation of 77, over the base of 75, came at 22.5%.
+They count by the share of all possible orbs, not by hitpoints healed: in P24 poison starts at 10 with up to 23% of them absorbed and at 11 from 26% (22 of 22). That is what 40% of the share as an uplift gives. T249 agrees at every size: poison's hits 30 ticks apart are never 3 in a room with up to 24% absorbed, and are in every room from 25% where any were seen. The size itself changes nothing: a pool costs 4 to 8 and a landing 3 to 6 beside a player with one to five of them. One retaliation of 77, over the base of 75, came at 22.5%.
 
 ## Hard Mode
 

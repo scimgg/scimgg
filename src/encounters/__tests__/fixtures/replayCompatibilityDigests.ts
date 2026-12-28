@@ -49,6 +49,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,lobby=12': '5cf5d845',
     // Xarpus and the respaced statues still leave this walk clear.
     'engine=39,lobby=13': '5cf5d845',
+    'engine=40,lobby=13': '5cf5d845',
   },
   'inferno/wave1': {
     'engine=17,inferno=1': '9208b313',
@@ -74,6 +75,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,inferno=1': '9208b313',
     'engine=38,inferno=1': '9208b313',
     'engine=39,inferno=1': '9208b313',
+    'engine=40,inferno=1': '9208b313',
   },
   'inferno/wave1-greater-ghost-thrall': {
     'engine=21,inferno=1': '8d0c69c6',
@@ -95,6 +97,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,inferno=1': '8d0c69c6',
     'engine=38,inferno=1': '8d0c69c6',
     'engine=39,inferno=1': '8d0c69c6',
+    'engine=40,inferno=1': '8d0c69c6',
   },
   'inferno/wave61': {
     'engine=17,inferno=1': 'ba546cf1',
@@ -120,6 +123,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,inferno=1': 'dd45e38f',
     'engine=38,inferno=1': 'dd45e38f',
     'engine=39,inferno=1': 'dd45e38f',
+    'engine=40,inferno=1': 'dd45e38f',
   },
   'inferno/wave67-jad': {
     'engine=17,inferno=1': '09f83926',
@@ -145,6 +149,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,inferno=1': '09f83926',
     'engine=38,inferno=1': '09f83926',
     'engine=39,inferno=1': '09f83926',
+    'engine=40,inferno=1': '09f83926',
   },
   'inferno/wave69': {
     'engine=17,inferno=1': 'af6f9eca',
@@ -170,6 +175,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,inferno=1': 'b6c40478',
     'engine=38,inferno=1': 'b6c40478',
     'engine=39,inferno=1': 'b6c40478',
+    'engine=40,inferno=1': 'b6c40478',
   },
   'yama_p3/no-contract': {
     'engine=17,yama_p3=1': '51f528fe',
@@ -200,6 +206,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=38,yama_p3=3': '51f528fe',
     'engine=39,yama_p3=3': '51f528fe',
     'engine=39,yama_p3=4': '51f528fe',
+    'engine=40,yama_p3=4': '51f528fe',
   },
   'yama_p3/divine-severance': {
     'engine=17,yama_p3=1': '34ad0f2f',
@@ -230,6 +237,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=38,yama_p3=3': '34ad0f2f',
     'engine=39,yama_p3=3': '34ad0f2f',
     'engine=39,yama_p3=4': '34ad0f2f',
+    'engine=40,yama_p3=4': '34ad0f2f',
   },
   'yama_p3/forfeit-breath': {
     'engine=17,yama_p3=1': '704eb408',
@@ -260,6 +268,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=38,yama_p3=3': '704eb408',
     'engine=39,yama_p3=3': '704eb408',
     'engine=39,yama_p3=4': '704eb408',
+    'engine=40,yama_p3=4': '704eb408',
   },
   'yama_p3/sensory-clouding': {
     'engine=17,yama_p3=1': 'ab83b27c',
@@ -290,6 +299,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=38,yama_p3=3': 'ab83b27c',
     'engine=39,yama_p3=3': 'ab83b27c',
     'engine=39,yama_p3=4': 'ab83b27c',
+    // Poison and venom hit a tick after the counter steps.
+    'engine=40,yama_p3=4': 'e5a0db0e',
   },
   'yama_p3/bloodied-blows': {
     'engine=17,yama_p3=1': 'd3aa8b58',
@@ -320,6 +331,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=38,yama_p3=3': 'd3aa8b58',
     'engine=39,yama_p3=3': 'd3aa8b58',
     'engine=39,yama_p3=4': 'd3aa8b58',
+    'engine=40,yama_p3=4': 'd3aa8b58',
   },
   'yama_p3/glyphic-attenuation': {
     'engine=17,yama_p3=1': '2072ed75',
@@ -350,6 +362,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=38,yama_p3=3': '2072ed75',
     'engine=39,yama_p3=3': '2072ed75',
     'engine=39,yama_p3=4': '2072ed75',
+    'engine=40,yama_p3=4': '2072ed75',
   },
   'sol_heredit/no-modifiers': {
     'engine=17,sol_heredit=1': 'b891d3f8',
@@ -383,6 +396,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,sol_heredit=6': 'eac86462',
     'engine=38,sol_heredit=6': 'eac86462',
     'engine=39,sol_heredit=6': 'eac86462',
+    'engine=40,sol_heredit=6': 'eac86462',
   },
   'sol_heredit/colosseum-modifiers': {
     'engine=17,sol_heredit=1': '6bf76cc7',
@@ -416,6 +430,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,sol_heredit=6': '1e444d01',
     'engine=38,sol_heredit=6': '1e444d01',
     'engine=39,sol_heredit=6': '1e444d01',
+    'engine=40,sol_heredit=6': '1e444d01',
   },
   'duke/feed-and-opening': {
     'engine=17,duke=1': '8b346f41',
@@ -445,6 +460,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,duke=4': '8b346f41',
     'engine=38,duke=4': '8b346f41',
     'engine=39,duke=4': '8b346f41',
+    'engine=40,duke=4': '8b346f41',
   },
   'duke/off-row-bolts-and-orbs': {
     'engine=20,duke=3': 'e517db09',
@@ -468,6 +484,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,duke=4': 'e517db09',
     'engine=38,duke=4': 'e517db09',
     'engine=39,duke=4': 'e517db09',
+    // Poison and venom hit a tick after the counter steps.
+    'engine=40,duke=4': '68c04677',
   },
   'zulrah/rotation4-recoil-and-anti-venom': {
     'engine=17,zulrah=1': '2ec7f8fb',
@@ -498,6 +516,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,zulrah=3': '041f4e62',
     // Version 4: four more pillar tiles are safe from the tail. This run is hit on none of them: the same run.
     'engine=39,zulrah=4': '041f4e62',
+    'engine=40,zulrah=4': '041f4e62',
   },
   'zulrah/rotation1-suffering-and-venom': {
     'engine=17,zulrah=1': '2906dc52',
@@ -528,6 +547,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,zulrah=3': 'aac72882',
     // Version 4: four more pillar tiles are safe from the tail. This run is hit on none of them: the same run.
     'engine=39,zulrah=4': 'aac72882',
+    // Poison and venom hit a tick after the counter steps.
+    'engine=40,zulrah=4': '751f9632',
   },
   'vardorvis/heads-start': {
     'engine=20,vardorvis=1': '94e557d6',
@@ -554,6 +575,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Version 3: a phase chip rebuilds the fight. This run picks none: the same run.
     'engine=38,vardorvis=3': '94e557d6',
     'engine=39,vardorvis=3': '94e557d6',
+    'engine=40,vardorvis=3': '94e557d6',
   },
   'vardorvis/enrage-start': {
     'engine=20,vardorvis=1': '9928de71',
@@ -580,6 +602,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Version 3: a phase chip rebuilds the fight. This run picks none: the same run.
     'engine=38,vardorvis=3': '9928de71',
     'engine=39,vardorvis=3': '9928de71',
+    'engine=40,vardorvis=3': '9928de71',
   },
   'great_olm/barrier-entry': {
     // Version 9: P1 starts outside the Mystical Barrier at [32, 31], Quick-passes through with
@@ -597,6 +620,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // player 5 rows out, instead of staying RIGHT. Three autos (landing 24, 36 and 44) roll 1 lower under the
     // maximum of 26, so the player keeps 1 more hitpoint from 24. Only that and the head's facing and seqs differ.
     'engine=39,great_olm=10': 'df0965f6',
+    'engine=40,great_olm=10': 'df0965f6',
   },
   'great_olm/opening-and-turn': {
     'engine=22,great_olm=1': '2018a653',
@@ -656,6 +680,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // thrall hits heal by the tick the thrall attacks, and no Crystal Burst comes up on an acid pool. P1 and P2
     // autos roll up to 26, and 27 only while the Melee Hand is clenched. None of it changes this opening: the same run.
     'engine=39,great_olm=10': '4800299e',
+    'engine=40,great_olm=10': '4800299e',
   },
   'great_olm/crystal-phase': {
     // Crystal phase added: a Crystal Bomb and a Targeted Falling Crystals cast against the Left Claw.
@@ -681,6 +706,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // 34, 42, 57, 66, 74, 122 and 146) roll 1 lower under the maximum of 26. Only those hits and the head's facing
     // and seqs differ.
     'engine=39,great_olm=10': 'f6c99564',
+    'engine=40,great_olm=10': 'f6c99564',
   },
   'great_olm/acid-spray-and-drip': {
     // Acid Spray (31) and Acid Drip (55) with their pools, judged on the start-of-tick tile.
@@ -715,6 +741,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // tiles, their rolls and the head staying MIDDLE on 76) follows from the player staying on [30, 49].
     // One auto (landing 42) also rolls 1 lower, 11, under the maximum of 26.
     'engine=39,great_olm=10': 'f1618338',
+    'engine=40,great_olm=10': 'f1618338',
   },
   'great_olm/flame-wall-and-douse': {
     // A Flame Wall (cast 31) with a Fire doused (36) by a watering can to walk out through its tile, then a
@@ -742,6 +769,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Version 10 (listed under 'great_olm/opening-and-turn'): two autos (landing 10 and 18) roll 1 lower, 9 and 17,
     // under the maximum of 26: the whole change.
     'engine=39,great_olm=10': 'aa8e1664',
+    'engine=40,great_olm=10': 'aa8e1664',
   },
   'leviathan/volley-and-debris': {
     // Restarted at 1 for the encounter's first release on main, where no earlier pair was ever published:
@@ -765,6 +793,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // not 0 to 86. This run stays clear of the pool: the same run.
     'engine=38,leviathan=3': 'bd53e1cf',
     'engine=39,leviathan=3': 'bd53e1cf',
+    'engine=40,leviathan=3': 'bd53e1cf',
   },
   'leviathan/enrage-start': {
     // Restarted at 1 for the encounter's first release on main, where no earlier pair was ever published:
@@ -786,6 +815,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Version 3 (listed under 'leviathan/volley-and-debris'): the player, walking in to attack, is now bitten on ticks 12 and 25.
     'engine=38,leviathan=3': 'e7519226',
     'engine=39,leviathan=3': 'e7519226',
+    'engine=40,leviathan=3': 'e7519226',
   },
   'leviathan/stun-wound-special': {
     // Added before the encounter's first release on main: a stun, a wound attack on the late tick, its Lightning
@@ -807,6 +837,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Version 3 (listed under 'leviathan/volley-and-debris'): no bite in this run either way.
     'engine=38,leviathan=3': '29746ac5',
     'engine=39,leviathan=3': '29746ac5',
+    'engine=40,leviathan=3': '29746ac5',
   },
   'bandos/altar-door-lap': {
     'engine=30,bandos=1': 'f2732667',
@@ -820,6 +851,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=37,bandos=2': 'f2732667',
     'engine=38,bandos=2': 'f2732667',
     'engine=39,bandos=2': 'f2732667',
+    'engine=40,bandos=2': 'f2732667',
   },
   'verzik/phase-two-urn-impact': {
     'engine=32,verzik=1': '206216aa',
@@ -836,6 +868,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,verzik=3': '206216aa',
     'engine=39,verzik=4': '206216aa',
     'engine=39,verzik=5': '206216aa',
+    'engine=40,verzik=5': '206216aa',
   },
   'verzik/phase-two-center-stomp': {
     'engine=32,verzik=1': '796d7b84',
@@ -852,6 +885,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,verzik=3': '796d7b84',
     'engine=39,verzik=4': '796d7b84',
     'engine=39,verzik=5': '796d7b84',
+    'engine=40,verzik=5': '796d7b84',
   },
   'verzik/phase-two-entry': {
     'engine=32,verzik=1': '635c074e',
@@ -868,6 +902,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,verzik=3': '635c074e',
     'engine=39,verzik=4': '635c074e',
     'engine=39,verzik=5': '635c074e',
+    'engine=40,verzik=5': '635c074e',
   },
   'verzik/practice-enrage-after-bounce': {
     'engine=32,verzik=1': '59d8f107',
@@ -884,6 +919,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,verzik=3': '59d8f107',
     'engine=39,verzik=4': '59d8f107',
     'engine=39,verzik=5': '59d8f107',
+    'engine=40,verzik=5': '59d8f107',
   },
   'verzik/enrage': {
     'engine=32,verzik=1': '25404d77',
@@ -901,6 +937,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,verzik=4': '25404d77',
     // Version 5: more melees before she enrages, and webs and combat Nylocas have the raid's hitpoints (7 and 18).
     'engine=39,verzik=5': '720e3163',
+    'engine=40,verzik=5': '720e3163',
   },
   'verzik/practice-p3-jump': {
     'engine=32,verzik=1': '9019bfe9',
@@ -918,6 +955,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,verzik=4': '9019bfe9',
     // Version 5: before she enrages she melees more often, which changes nothing in this run.
     'engine=39,verzik=5': '9019bfe9',
+    'engine=40,verzik=5': '9019bfe9',
   },
   'verzik/practice-p3-from-full': {
     'engine=32,verzik=1': '5bbaf685',
@@ -935,6 +973,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,verzik=4': '5bbaf685',
     // Version 5: before she enrages she melees more often, which changes nothing in this run.
     'engine=39,verzik=5': '5bbaf685',
+    'engine=40,verzik=5': '5bbaf685',
   },
   'verzik/webs': {
     'engine=32,verzik=1': '0e24b55a',
@@ -955,6 +994,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,verzik=4': '3b850d3f',
     // Version 5: more melees before she enrages, and webs and combat Nylocas have the raid's hitpoints (7 and 18).
     'engine=39,verzik=5': 'e50a107f',
+    'engine=40,verzik=5': 'e50a107f',
   },
   'wardens/enrage-first-row': {
     'engine=35,wardens=1': '0375c696',
@@ -966,6 +1006,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Its snapshot also carries both path levels.
     'engine=38,wardens=3': '1833297e',
     'engine=39,wardens=3': '1833297e',
+    'engine=40,wardens=3': '1833297e',
   },
   'doom/delve-8-opening': {
     'engine=34,doom=1': 'f5f45faa',
@@ -976,17 +1017,21 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Version 2: the start phase joined the recorded settings. This run starts at the opening: the same run.
     'engine=38,doom=2': 'f5f45faa',
     'engine=39,doom=2': 'f5f45faa',
+    'engine=40,doom=2': 'f5f45faa',
   },
   'xarpus/base-spits': {
     'engine=38,xarpus=1': '2c2790c9',
     'engine=39,xarpus=1': '2c2790c9',
     // Version 2: guano from tick 7, harder hits for acid on an old pool, and late splatters.
     'engine=39,xarpus=2': 'd685c4d9',
+    // Poison and venom hit a tick after the counter steps.
+    'engine=40,xarpus=2': '5122258f',
   },
   'xarpus/enrage-retaliation': {
     'engine=38,xarpus=1': '0dfaadcb',
     'engine=39,xarpus=1': '0dfaadcb',
     // Version 2: the start opens at 1,247 hitpoints, not 1,246.
     'engine=39,xarpus=2': '22a3480d',
+    'engine=40,xarpus=2': '22a3480d',
   },
 };

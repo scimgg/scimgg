@@ -2577,10 +2577,13 @@ describe('SimulationEngine natural Hitpoints', () => {
 
   it('does not heal a player poison killed on the regen tick', () => {
     const { engine, player } = makeHpEngine(50);
-    advanceToTick(engine, 100);
+    advanceToTick(engine, 99);
     player.vitals.hp = 3;
+    // The counter steps on the tick before the regen tick, and its hit lands on it.
     player.poisonState = { poisonVarp: 30, poisonTickCounter: 1, startedTick: null };
 
+    engine.advanceTick(engine.getState().playerPosition);
+    expect(player.vitals.hp).toBe(3);
     engine.advanceTick(engine.getState().playerPosition);
 
     expect(player.alive).toBe(false);

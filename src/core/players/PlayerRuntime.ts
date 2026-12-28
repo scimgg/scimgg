@@ -23,6 +23,8 @@ export interface PlayerRuntime {
   /** The remaining input may still change the prayer this check is judged against. */
   selfDamageHitPending: { readonly hpBeforeStall: number | undefined } | null;
   redemptionDamageCap: number | undefined;
+  /** The poison or venom hit the counter's last step dealt, which lands on the next tick; null for none. */
+  poisonHitDue: { readonly damage: number; readonly kind: 'poison' | 'venom' } | null;
   /** The encounter clicks made since the last tick took them. */
   pendingEncounterInputs: PendingEncounterInputs;
   /** The encounter clicks the current tick took. */
@@ -78,6 +80,7 @@ export function createPlayerRuntime(
     protectionPrayersDisabledUntilTick: Number.NEGATIVE_INFINITY,
     selfDamageHitPending: null,
     redemptionDamageCap: undefined,
+    poisonHitDue: null,
     pendingEncounterInputs: { equipmentSlotClicks: [], interfaceClicks: [] },
     encounterInputs: { equipmentSlotClicks: [], interfaceClicks: [] },
     bandPosition: [0, 0],
