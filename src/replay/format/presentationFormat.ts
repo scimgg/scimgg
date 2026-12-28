@@ -103,6 +103,7 @@ const ReplayPanelModesSchema = z
     spellFiltering: z.boolean(),
     /** Which body each tab is showing; see `ReplayPanelModes` for what an absent one means. */
     quickPrayerSetupOpen: z.boolean().optional(),
+    quickPrayerUsesBookOrder: z.literal(true).optional(),
     autocastPickerStyleIndex: z.number().int().min(0).max(MAX_REPLAY_ATTACK_STYLE_INDEX).nullable().optional(),
     equipmentView: z.enum(['equipment', 'stats']).optional(),
     settingsSubTab: z.enum(['audio', 'keybinds']).optional(),

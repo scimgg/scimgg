@@ -769,6 +769,7 @@ export const GamePanel: React.FC<GamePanelProps> = ({
     : ownPrayerFilterViewOpen;
   const spellFilterViewOpen = replayPanel ? (replayPanel.modes.spellFilterViewOpen ?? false) : ownSpellFilterViewOpen;
   const quickPrayerSetupShown = replayPanel ? (replayPanel.modes.quickPrayerSetupOpen ?? false) : quickPrayerSetupOpen;
+  const quickPrayerOrder = replayPanel && !replayPanel.modes.quickPrayerUsesBookOrder ? null : prayerFilter.order;
   // From the levels, not the state that holds them: a tick replaces that state, and a new object here
   // resolves the quick prayers again and reports them again.
   const basePrayerLevel = simulationState?.stats.prayer.max;
@@ -822,6 +823,7 @@ export const GamePanel: React.FC<GamePanelProps> = ({
       spellReordering: ownSpellReordering,
       spellFiltering: ownSpellFiltering,
       quickPrayerSetupOpen,
+      ...(quickPrayerSetupOpen ? { quickPrayerUsesBookOrder: true as const } : {}),
       autocastPickerStyleIndex: ownPickerStyleIndex,
       equipmentView: ownEquipmentView,
       settingsSubTab: ownSettingsSubTab,
@@ -1174,6 +1176,7 @@ export const GamePanel: React.FC<GamePanelProps> = ({
         return quickPrayerSetupShown ? (
           <QuickPrayerSetup
             quickPrayerSelections={quickPrayerSelections}
+            order={quickPrayerOrder}
             availability={prayerAvailability}
             upgradedPrayers={upgradedPrayers}
             zealPrayer={zealPrayer}

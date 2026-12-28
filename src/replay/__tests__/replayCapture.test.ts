@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   REPLAY_PLUGIN_SETTING_KEYS,
   type ReplayOverlays,
+  type ReplayPanelModes,
   type ReplayPluginSettings,
   type ReplayPresentationState,
 } from '../../core/replayPresentation';
@@ -10,7 +11,12 @@ import { osmChromeScale } from '../../layout/osmClientLayout';
 import type { WorkspacePresentationGeometry } from '../../layout/workspaceLayout';
 import type { LineMarker } from '../../types/lineMarkers';
 import { DEFAULT_NPC_HIGHLIGHT_COLOR } from '../../types/npcHighlight';
-import type { PrayerFilterOptions, SpellFilterOptions } from '../../types/panelFilters';
+import {
+  PRAYER_FILTER_DEFAULTS,
+  type PrayerFilterOptions,
+  SPELL_FILTER_DEFAULTS,
+  type SpellFilterOptions,
+} from '../../types/panelFilters';
 import { DEFAULT_TILE_INDICATOR_CONFIG } from '../../types/tileIndicators';
 import { DEFAULT_TILE_MARKER_WIDTH, type TileMarker } from '../../types/tileMarkers';
 import {
@@ -120,6 +126,34 @@ describe('projectReplayPresentation', () => {
     expect(ReplayPresentationStateSchema.parse(JSON.parse(JSON.stringify(recorded))).overlayScale).toBe(4 / 3);
     expect(projectReplayPresentation(validPresentation(), recorded)).not.toHaveProperty('overlayScale');
     expect(ReplayPresentationStateSchema.parse(validPresentation())).not.toHaveProperty('overlayScale');
+  });
+
+  it('keeps which order the quick-prayer setup was in, and its absence', () => {
+    const withModes = (modes: Partial<ReplayPanelModes>): ReplayPresentationState => ({
+      ...validPresentation(),
+      variants: {
+        ...validPresentation().variants,
+        panelPresentation: {
+          filters: {
+            prayer: { hidden: [], order: ['piety'], filterOptions: PRAYER_FILTER_DEFAULTS },
+            spellbook: { hidden: {}, order: {}, activeCategories: [], filterOptions: SPELL_FILTER_DEFAULTS },
+          },
+          modes: {
+            prayerReordering: false,
+            prayerFiltering: false,
+            spellReordering: false,
+            spellFiltering: false,
+            quickPrayerSetupOpen: true,
+            ...modes,
+          },
+        },
+      },
+    });
+    const parsedModes = (presentation: ReplayPresentationState) =>
+      ReplayPresentationStateSchema.parse(JSON.parse(JSON.stringify(projectReplayPresentation(presentation, null))))
+        .variants.panelPresentation?.modes;
+    expect(parsedModes(withModes({ quickPrayerUsesBookOrder: true }))?.quickPrayerUsesBookOrder).toBe(true);
+    expect(parsedModes(withModes({}))).not.toHaveProperty('quickPrayerUsesBookOrder');
   });
 
   it.each([0, -1, 9, Infinity, NaN, 'auto', null])('rejects invalid recorded overlay scale %s', (overlayScale) => {
