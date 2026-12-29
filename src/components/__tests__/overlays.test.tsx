@@ -460,6 +460,7 @@ const XP_BASE_PROPS = {
   showPredictedHit: false,
   grouped: true,
   showIcons: true,
+  fontSize: 16,
   speed: 44,
 };
 

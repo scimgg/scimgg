@@ -598,6 +598,21 @@ describe('MinimapOrbs quick-prayer tooltip', () => {
 });
 
 describe('MinimapOrbs quick-prayer menu', () => {
+  it('takes a macOS Firefox Ctrl+left press, reported as button 2, as the primary press only', () => {
+    const onQuickPrayerToggle = vi.fn();
+    render(
+      <TooltipProvider>
+        <ContextMenuProvider>
+          <MinimapOrbs {...minimapOrbsProps({ onQuickPrayerToggle })} />
+          <ContextMenuOverlay />
+        </ContextMenuProvider>
+      </TooltipProvider>,
+    );
+    fireEvent.mouseDown(buttonForAltText('Prayer'), { button: 2, buttons: 1, ctrlKey: true });
+    expect(onQuickPrayerToggle).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('names the action for the flag as a touch hold opens it, not as the finger went down', () => {
     vi.useFakeTimers();
     try {

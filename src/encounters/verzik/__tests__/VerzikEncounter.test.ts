@@ -28,6 +28,7 @@ import { createEmptyStats } from '../../../types/equipmentStats';
 import { createStatsFromBaseLevels } from '../../../types/playerState';
 import { type Coordinate, type MechanicsConfig, PrayerType } from '../../../types/simulation';
 import { encounterCountsDownFightStart, encounterOpeningLabel } from '../../modules';
+import { RAID_SCALE_KEY } from '../../raidScale';
 import { createSimulationEngineFromRunConfig } from '../../simulationEngineFactory';
 import { refineVerzikArena, VERZIK_ROOM } from '../arena';
 import type { VerzikPracticePhase } from '../commands';
@@ -41,14 +42,15 @@ import {
   VERZIK_PHASE_THREE_ID,
   VERZIK_TORNADO_ID,
 } from '../constants';
+import { SPECIALS } from '../hazards';
 import { VERZIK_RENDER_CONFIG } from '../renderConfig';
 import {
-  SPECIALS,
   VERZIK_CONTROLS,
   VERZIK_P3_SPECIALS_KEY,
   VERZIK_PHASE_JUMPS,
   VERZIK_PURPLE_NYLOCAS_KEY,
   VERZIK_START_KEY,
+  VERZIK_TARGETS_USER_KEY,
   VERZIK_WEBS_HP_KEY,
   VerzikEncounter,
 } from '../VerzikEncounter';
@@ -382,7 +384,7 @@ describe('Verzik mistake tracker', () => {
       const { engine, tornado } = tornadoOnPlayer(5);
       const encounter = engine['encounter'] as VerzikEncounter;
       const ticks = record(engine, 1);
-      encounter['yellow'] = { tile: [40, 30], impactTick: 2, recoverTick: 23 };
+      encounter['yellow'] = { tiles: [[40, 30]], impactTick: 2, recoverTick: 23 };
       tornado.position = [32, 20];
       // The run ends with the player's death on tick 2.
       ticks.push(...record(engine, 2));
@@ -722,7 +724,8 @@ describe('Verzik tank timing feedback', () => {
     { tile: [32, 20] as Coordinate, roll: 0.9, style: 'range' },
   ])('uses $style and skips the warning outside cardinal reach at $tile', ({ tile, roll, style }) => {
     const engine = spendOpener(setup({ tile, roll: () => roll }));
-    engine['worldState'].getNpc(BOSS)!.combat.targetId = null;
+    // She holds still: her step would bring the player into reach.
+    engine['worldState'].getNpc(BOSS)!.combat.attackRange = 0;
     advance(engine, windup);
     expect(cue(engine)[0]?.animations[0].clipId).toBe(style);
     expect(feedback(engine)).toEqual([]);
@@ -749,7 +752,7 @@ function beginWebSpin(engine: SimulationEngine, from: Coordinate = [29, 21], pre
 function nylocas(id: string, npcTypeId: number, position: Coordinate, tick: number) {
   const variant = VERZIK_NYLOCAS.find((candidate) => candidate.npcTypeId === npcTypeId);
   if (!variant) throw new Error(`No Verzik Nylocas ${npcTypeId}`);
-  return createVerzikNylocas({ id, variant, position, tick });
+  return createVerzikNylocas({ id, variant, position, tick, raidScale: 1 });
 }
 
 function queuePlayerHit(
@@ -1045,12 +1048,14 @@ describe('Verzik Phase 3', () => {
   });
 
   it.each([
-    { start: 'phase-three', windup: 6, style: 'magic' },
-    { start: 'enrage', windup: 5, style: 'melee' },
-  ])('uses the $start melee chance on cardinally adjacent windups', ({ start, windup, style }) => {
-    const engine = spendOpener(setup({ start, tile: SIDE, roll: () => 0.25 }));
+    { start: 'phase-three', windup: 6, roll: 0.49, melee: true },
+    { start: 'phase-three', windup: 6, roll: 0.51, melee: false },
+    { start: 'enrage', windup: 5, roll: 0.49, melee: true },
+    { start: 'enrage', windup: 5, roll: 0.51, melee: false },
+  ])('melees a player beside her one time in two, from $start on a roll of $roll', ({ start, windup, roll, melee }) => {
+    const engine = spendOpener(setup({ start, tile: SIDE, roll: () => roll }));
     advance(engine, windup);
-    expect(cue(engine)[0]?.animations[0].clipId).toBe(style);
+    expect(cue(engine)[0]?.animations[0].clipId === 'melee').toBe(melee);
   });
 
   it('locks in melee before the player moves and deals damage two ticks later through melee prayer', () => {
@@ -1172,7 +1177,7 @@ describe('Verzik Phase 3', () => {
     expect(present(engine, nylo.id)).toBeUndefined();
     advance(engine, 8);
     expect(playerHitsOn(engine, nylo.id)).toEqual([
-      [2, 25],
+      [2, 18],
       [2, 0],
     ]);
     expect(engine.getDamageHistory().filter(({ source }) => source === 'Verzik Nylocas')).toEqual([]);
@@ -1198,7 +1203,7 @@ describe('Verzik Phase 3', () => {
     expect(present(engine, nylo.id)).toBeUndefined();
     advance(engine, 15);
     expect(playerHitsOn(engine, nylo.id)).toEqual([
-      [10, 25],
+      [10, 18],
       [11, 0],
     ]);
     expect(engine.getDamageHistory().filter(({ source }) => source === 'Verzik Nylocas')).toEqual([]);
@@ -1813,14 +1818,16 @@ describe('Verzik Phase 3', () => {
 
   it('scales a snap to the remaining health of the damaged web', () => {
     const { land, hit, snap, tile, damage } = WEB_PARTIAL_BREAK;
-    // The captured party's web has 4/8 HP after the hit. Use 5/10 in the solo model.
-    const engine = setup({ tile: [...tile], roll: () => 0.88 });
+    // A party of four's web has 8 HP, and 4 left after the hit.
+    const engine = setup({ tile: [...tile], roll: () => 0.88, mechanics: { [RAID_SCALE_KEY]: '4' } });
     const encounter = engine['encounter'] as VerzikEncounter;
     engine['worldState'].getNpc(BOSS)!.combat.nextActionTick = 100;
     encounter['webFlights'] = [{ tile: [...tile], landTick: 1 }];
     advance(engine, hit - land);
     const web = engine['worldState'].getNpcs().find(({ npcTypeId }) => npcTypeId === 8376)!;
-    queuePlayerHit(engine, web, hit - land + 1, 5);
+    queuePlayerHit(engine, web, hit - land + 1, 4);
+    advance(engine, hit - land + 1);
+    expect(web.vitals).toEqual({ hp: 4, maxHp: 8 });
     advance(engine, snap - land + 1);
 
     expect(engine.getDamageHistory()).toContainEqual(
@@ -2104,6 +2111,7 @@ describe('Verzik Phase 3', () => {
   ] as const)('resolves yellows through the special rotation when players %s', (movement) => {
     const engine = setup({ mechanics: { infiniteHealth: true } });
     const specials = [];
+    const isBasic = (clipId: string) => ['melee', 'range', 'magic'].includes(clipId);
     const first = CAPTURES.opening.first;
     let web = 0;
     let yellow = 0;
@@ -2156,7 +2164,7 @@ describe('Verzik Phase 3', () => {
         specials.push('web');
       }
       if (t === web + CAPTURES.specials.webHold && web > 0) {
-        expect(events.some((event) => event.animations.some(({ clipId }) => clipId === 'magic'))).toBe(true);
+        expect(events.some((event) => event.animations.some(({ clipId }) => isBasic(clipId)))).toBe(true);
       }
       const blast = events.find((event) => event.projectiles.some(({ spotAnimId }) => spotAnimId === 1596));
       if (blast) {
@@ -2176,7 +2184,7 @@ describe('Verzik Phase 3', () => {
         }
       }
       if (t === yellow + CAPTURES.specials.yellowHold && yellow > 0) {
-        expect(events.some((event) => event.animations.some(({ clipId }) => clipId === 'magic'))).toBe(true);
+        expect(events.some((event) => event.animations.some(({ clipId }) => isBasic(clipId)))).toBe(true);
       }
       if (events.some((event) => event.projectiles.some(({ spotAnimId }) => spotAnimId === 1598))) {
         green = t;
@@ -2525,7 +2533,7 @@ describe('Verzik Phase 3', () => {
       expect(inFootprint(PLAYER)).toBe(false);
       if (respawn) {
         encounter['enraged'] = true;
-        encounter['tornadoRespawnAt'] = tick;
+        encounter['players'].of('player').tornadoRespawnAt = tick;
       } else {
         boss.vitals.hp = 525;
       }
@@ -2576,7 +2584,7 @@ describe('Verzik Phase 3', () => {
   const registerTornado = (engine: SimulationEngine, position: Coordinate) => {
     const tornado = createVerzikNpc({ id: VERZIK_TORNADO_ID, npcTypeId: 8386, position, size: 1, hp: 1, tick: 0 });
     engine['worldState'].registerNpc(tornado);
-    (engine['encounter'] as VerzikEncounter)['tornadoMovesAt'] = 0;
+    (engine['encounter'] as VerzikEncounter)['players'].of('player').tornadoMovesAt = 0;
     return tornado;
   };
 
@@ -3096,12 +3104,14 @@ describe('Verzik Phase 2 combat', () => {
       }),
       expect.objectContaining({ key: VERZIK_PURPLE_NYLOCAS_KEY, label: 'Purple Nylocas' }),
       expect.objectContaining({ key: VERZIK_P3_SPECIALS_KEY, label: 'P3 Specials' }),
+      expect.objectContaining({ key: VERZIK_TARGETS_USER_KEY, label: 'Verzik always targets you' }),
     ]);
     expect(VERZIK_CONTROLS.defaultMechanicsConfig).toEqual({
       [VERZIK_START_KEY]: 'phase-two-entry',
       [VERZIK_WEBS_HP_KEY]: '27',
       [VERZIK_PURPLE_NYLOCAS_KEY]: true,
       [VERZIK_P3_SPECIALS_KEY]: true,
+      [VERZIK_TARGETS_USER_KEY]: true,
     });
     const query = VERZIK_CONTROLS.routeQuery;
     const mechanics = query?.read(new URLSearchParams(''));
@@ -4781,7 +4791,7 @@ describe('Verzik adds committed to their exit', () => {
     if (source === 'player') queuePlayerHit(engine, nylo, 26, 25);
     else queueThrallHit(engine, nylo, 26, 25);
     advance(engine, 26);
-    expect(nylo.vitals.hp).toBe(25);
+    expect(nylo.vitals.hp).toBe(18);
     advance(engine, 27);
     expect(world.getNpc(id)).toBe(nylo);
     advance(engine, 28);
@@ -5184,11 +5194,15 @@ describe('Verzik game messages', () => {
     const stuck: number[] = [];
     const walk = (tick: number) => (tick < 14 ? undefined : tick < 19 ? second : third);
     for (let tick = 1; tick <= 23; tick++) {
-      const boundBefore = encounter['boundWeb'];
+      const boundBefore = encounter['players'].of('player').boundWeb;
       advance(engine, tick, walk(tick));
       const count = messages(engine, text);
       if (count > 0) said.push([tick, count]);
-      if (encounter['boundWeb'] !== null && encounter['boundWeb'] !== boundBefore) binds.push(tick);
+      if (
+        encounter['players'].of('player').boundWeb !== null &&
+        encounter['players'].of('player').boundWeb !== boundBefore
+      )
+        binds.push(tick);
       for (const event of engine.getLastTickEvents()) {
         if (isCoreEvent(event, 'overhead_text') && event.overheadText === 'I was stuck in a web!') stuck.push(tick);
       }

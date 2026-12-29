@@ -24,6 +24,7 @@ export const REPLAY_PLUGIN_POLICY = {
   tzhaarHpTracker: 'snapshot',
   setTimer: 'unavailable',
   vardorvisAdditions: 'snapshot',
+  whispererAdditions: 'snapshot',
   animationSmoothing: 'viewer',
   antiDrag: 'viewer',
   attackTimerMetronome: 'snapshot',

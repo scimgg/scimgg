@@ -22,6 +22,7 @@ export interface MapSquareData {
 
 export interface MapSquareLoader {
   loadMapSquare(mapX: number, mapY: number, xteas?: number[]): Promise<MapSquareData | null>;
+  loadLocations?(mapX: number, mapY: number, xteas?: number[]): Promise<MapSquareLocations | null>;
 }
 
 export interface LocationData {

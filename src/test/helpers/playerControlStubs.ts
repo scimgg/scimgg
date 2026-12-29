@@ -49,7 +49,7 @@ export function createSoloParty(world: WorldState, position: Coordinate): readon
       name: 'Player',
       actor,
       position,
-      inputs: { equipmentSlotClicks: [], interfaceClicks: [] },
+      inputs: { equipmentSlotClicks: [], interfaceClicks: [], usedItemIds: [] },
       rollCombat: () => {
         throw new Error('rollCombat was called on a hand-built party member; drive a real SimulationEngine instead');
       },

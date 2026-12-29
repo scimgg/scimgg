@@ -1014,6 +1014,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     const untextured = build !== 'textured';
     const instanced = build === 'instanced';
     const fragDefines = untextured ? ['UNTEXTURED'] : [];
+    if (vertSource === sceneEffectsVertSource) fragDefines.push('LOBBY_EFFECTS');
     const picoProgram = app.createProgram(
       withDefines(vertSource, [...(instanced ? ['INSTANCED_ATLAS'] : []), ...fragDefines]),
       withDefines(sceneFragSource, fragDefines),

@@ -2,12 +2,19 @@ import { LOBBY_FLOOR_RADIUS } from '../../../encounters/lobby/metadata';
 import { packHsl } from '../../../rs/util/ColorUtil';
 import { FALLEN_COLUMNS_ALPHA } from '../lobbyEffectConfig';
 import { addGlassPane, addGridLine } from './lobbyArenaBase';
-import { ARENA_CENTER_X, ARENA_CENTER_Y, type EmbeddedMeshCommand, faceLuminanceShift, hash } from './lobbyConstants';
+import {
+  ARENA_CENTER_X,
+  ARENA_CENTER_Y,
+  type EmbeddedMeshCommand,
+  faceLuminanceShift,
+  hash,
+  LOBBY_EFFECT,
+} from './lobbyConstants';
 import { createLobbyMeshBuilder } from './lobbyMeshBuilder';
 
 // The intact span would have reached here, just beyond the last playable pane.
 const SOUTH = ARENA_CENTER_Y + LOBBY_FLOOR_RADIUS + 1.25;
-export const CAUSEWAY_LENGTH = 108;
+const CAUSEWAY_LENGTH = 108;
 
 // West to east: first surviving row, how much glass remains along the two
 // sides of its pane, and the sine of its tilt about the intact north joint.
@@ -38,22 +45,26 @@ const visibility = (run: number) => {
   return 1 - t * t * (3 - 2 * t);
 };
 
-/** The drifting mist follows the same incline and falls away past the glass. */
-export function causewaySection(run: number) {
-  return { y: SOUTH + run, height: rise(run), halfWidth: HALF_WIDTH * taper(run), visibility: visibility(run) };
-}
-
 // A thin lit cut, darkening into the glass. Don't stack translucent walls
 // between adjacent panes: at a grazing angle they read as a flight of stairs.
-function addEdge(mesh: ReturnType<typeof createLobbyMeshBuilder>, a: number, b: number, depth: number) {
+function addEdge(
+  mesh: ReturnType<typeof createLobbyMeshBuilder>,
+  a: number,
+  b: number,
+  depth: number,
+  jointZ?: number,
+) {
   for (const v of [a, b]) {
     const i = v * 3;
     const alpha = mesh.alphas[v];
     const x = mesh.positions[i];
     const y = mesh.positions[i + 1];
     const z = mesh.positions[i + 2];
-    mesh.addVertex(x, y, z, 0, 0, 1, packHsl(248, 64, 66), alpha * 1.7);
-    mesh.addVertex(x, y, z - depth, 0, 0, 1, packHsl(252, 64, 8), alpha * 0.7);
+    // The exposed cuts that pitch down toward the void catch more sky.
+    const pitch = jointZ === undefined ? 0 : Math.max(0, Math.min(1, (jointZ - z - 0.11) / 0.24));
+    const color = packHsl(151, 61, 114 + pitch * (hash(x, y) % 31));
+    mesh.addVertex(x, y, z, 0, 0, 1, color, Math.min(1, alpha * (1.35 + 0.58 * pitch)));
+    mesh.addVertex(x, y, z - depth, 0, 0, 1, packHsl(164, 64, 8), alpha * 0.7);
   }
   const e = mesh.vIdx() - 4;
   mesh.indices.push(e, e + 1, e + 3, e, e + 3, e + 2);
@@ -63,7 +74,7 @@ function addDeck(mesh: ReturnType<typeof createLobbyMeshBuilder>, baseZ: number)
   const start = mesh.vIdx();
   const south = LOBBY_FLOOR_RADIUS + 0.5;
   const presence = (x: number, y: number) => visibility(y - south) * Math.min(1, HALF_WIDTH + 0.6 - Math.abs(x));
-  const glass = (x: number, y: number) => 1.32 * presence(x, y);
+  const glass = (x: number, y: number) => 2.7 * presence(x, y);
   for (let row = CAUSEWAY_LENGTH - 1; row >= 0; row--) {
     for (const [column, [first, west, east, tilt]] of BREAK.entries()) {
       if (row < first) continue;
@@ -79,7 +90,7 @@ function addDeck(mesh: ReturnType<typeof createLobbyMeshBuilder>, baseZ: number)
           mesh.positions[i + 2] -= length * remaining * tilt;
           mesh.alphas[face + side] *= 1.6;
         }
-        addEdge(mesh, face, face + 1, 0.24);
+        addEdge(mesh, face, face + 1, 0.24, baseZ);
       }
       if (row < (BREAK[column - 1]?.[0] ?? Infinity)) addEdge(mesh, face + 3, face, 0.38);
       if (row < (BREAK[column + 1]?.[0] ?? Infinity)) addEdge(mesh, face + 1, face + 2, 0.38);
@@ -121,7 +132,7 @@ function addShards(mesh: ReturnType<typeof createLobbyMeshBuilder>, baseZ: numbe
         0,
         0,
         1,
-        packHsl(248, 64, tone),
+        packHsl(151, 64, tone > 60 ? 110 : tone),
         0.48,
       );
     const a = corner(-1, -0.6, 0, 16);
@@ -157,29 +168,35 @@ function addPier(
     [height, 0.6, 14],
   ];
   const top = profile.length - 1;
+  const sky = Math.exp(-(((run - 14) / 23) ** 2));
   const corner = (i: number, k: number, light: number) => {
     const angle = (i * Math.PI) / 4;
     const [up, radius, tone] = profile[k];
     const cut = k === top ? ((hash(side * run, i) % 13) - 6) * 0.065 : 0;
-    const color = tone + light > 24 ? packHsl(2, 64, tone + light) : packHsl(234, 32, Math.max(2, tone + light));
+    const color = packHsl(151, 61, Math.min(244, Math.max(4, tone * 1.58 + light)));
     const east = radius * Math.cos(angle);
     const north = radius * Math.sin(angle);
-    return mesh.addVertex(x + east, y + north, z + up + cut, 0, 0, 1, color, k === 0 ? 0 : alpha);
+    const catchLight = k === top ? 1 + 0.91 * sky : 1;
+    return mesh.addVertex(x + east, y + north, z + up + cut, 0, 0, 1, color, k === 0 ? 0 : alpha * catchLight);
   };
-  const center = mesh.addVertex(x, y, z + height, 0, 0, 1, packHsl(0, 64, 28), alpha);
+  const center = mesh.addVertex(x, y, z + height, 0, 0, 1, packHsl(148, 77, 128 + 116 * sky), alpha * (1 + sky));
   for (let i = 0; i < 8; i++) {
     const j = (i + 1) % 8;
     const angle = ((i + 0.5) * Math.PI) / 4;
     const light = faceLuminanceShift(Math.cos(angle), Math.sin(angle), 0);
+    // South-facing stone catches the same light along both sides of the span.
+    const lit = Math.max(0, 0.16 * Math.cos(angle) - 0.98 * Math.sin(angle));
     for (let k = 1; k <= top; k++) {
-      const shade = k === top ? light * 5 : light * 2;
+      const shade = k === top ? light * 7 : light * 4;
       const a = corner(i, k - 1, shade);
       corner(j, k - 1, shade);
-      corner(j, k, shade);
-      corner(i, k, shade);
+      const highlight = k === top ? (27 + 142 * lit ** 3) * sky : 0;
+      corner(j, k, shade + highlight);
+      corner(i, k, shade + highlight);
       mesh.indices.push(a, a + 1, a + 2, a, a + 2, a + 3);
     }
-    mesh.indices.push(center, corner(i, top, 12 + light), corner(j, top, 12 + light));
+    const cap = 90 + light + sky * (60 + 57 * lit);
+    mesh.indices.push(center, corner(i, top, cap), corner(j, top, cap));
   }
 }
 
@@ -202,4 +219,26 @@ export function buildLobbyCauseway(baseZ: number): EmbeddedMeshCommand {
   const causeway = mesh.toCommand('lobby-causeway', 0, { depth: 'read', blend: 'normal' });
   causeway.cullFace = 'back';
   return causeway;
+}
+
+/** Just the tall pair can show in the plaza. The shader clips their reflection to the glass. */
+export function buildPierReflections(baseZ: number) {
+  const mesh = createLobbyMeshBuilder();
+  addPier(mesh, baseZ, 11, -1, 4.2);
+  addPier(mesh, baseZ, 11, 1, 3.5);
+  for (let i = 0; i < mesh.vIdx(); i++) {
+    const z = i * 3 + 2;
+    const height = mesh.positions[z] - baseZ;
+    mesh.positions[z] = baseZ - height;
+    mesh.normals[z] = baseZ;
+    mesh.alphas[i] *= Math.max(0, 0.44 - 0.06 * height);
+  }
+  const image = mesh.toCommand('lobby-pier-reflections', 0, {
+    depth: 'read',
+    blend: 'normal',
+    shaderId: 'scene-effects',
+    uniforms: { u_animParams: [LOBBY_EFFECT.pierReflections, 0, ARENA_CENTER_X, ARENA_CENTER_Y] },
+  });
+  image.cullFace = 'front';
+  return image;
 }

@@ -381,6 +381,7 @@ describe('a recorded run with partners', () => {
     // Keyed as `replayCompatibilityDigests.ts` is: never edit a line, add one under the bumped epoch.
     const reviewed: Readonly<Record<string, string>> = {
       'engine=39,partners=1': '489ba02a',
+      'engine=40,partners=1': '489ba02a',
     };
     const { bootstrap } = newRun().getRunConfig();
     const played = recordRun().data.frames.map(({ state }) => ({

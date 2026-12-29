@@ -433,7 +433,7 @@ describe('Colosseum presentation lifecycle', () => {
     expect(resolved?.yaw2048).toBeCloseTo(matrix ? (Math.atan2(matrix[8], matrix[0]) * 2048) / (2 * Math.PI) : 0);
   });
 
-  it('draws floor tile effects as ground graphics and raised ones and effects riding Sol where they are sent, unbiased', () => {
+  it('draws height-0 effects, on tiles and riding Sol, as ground graphics and raised ones where they are sent, unbiased', () => {
     const { scene, draw } = fixture();
     vi.spyOn(scene['spotAnimRenderer'], 'isLoaded').mockReturnValue(true);
     vi.spyOn(scene['spotAnimRenderer'], 'getFrameLengths').mockReturnValue([120]);
@@ -454,7 +454,10 @@ describe('Colosseum presentation lifecycle', () => {
     };
     draw(0, { events: [event] });
     const requests = new Map(upsert.mock.calls.map(([request]) => [request.instanceId, request]));
-    expect(requests.get('cue-1-graphic-0')).toMatchObject({ style: undefined, heightOffsetMode: 'actor' });
+    expect(requests.get('cue-1-graphic-0')).toMatchObject({
+      style: { ground: true },
+      heightOffsetMode: 'sequence',
+    });
     // Sol's melee puffs may also be left out of views that cannot see them (an iOS-only view).
     expect(requests.get('cue-1-graphic-1')).toMatchObject({
       style: { cullOutsideView: true, ground: true },
@@ -505,7 +508,7 @@ describe('Colosseum presentation lifecycle', () => {
     const event = visual({
       graphics: [
         ...graphics,
-        { spotAnimId: attachedId, target: { kind: 'attached', actorId: SOL_ACTOR_ID }, delayCycles: 3, height: 0 },
+        { spotAnimId: attachedId, target: { kind: 'attached', actorId: SOL_ACTOR_ID }, delayCycles: 3, height: 128 },
       ],
     });
     const upsert = vi.spyOn(renderer, 'upsert');

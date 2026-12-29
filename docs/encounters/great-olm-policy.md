@@ -38,8 +38,15 @@ Design and UX policy for the Great Olm (`great_olm`) encounter:
 Choices for simulated partners where the [recordings](./great-olm-facts-spec.md#teams) do not settle it. The user fights
 with up to three.
 
-- **Raid scale** is the number of players at the start, and a death does not lower it. In the game a party can set it
-  higher.
+- **Raid scale** is the number of players at the start, or a larger one the user chooses, up to 7: from 8 he has a
+  fourth phase before the Head Phase, which the simulator does not. A death does not lower it. It sets his health, levels,
+  basic attacks' maximum hits and clench threshold. Everything else goes by the players in the fight, so a lone player at
+  scale 5 is still targeted as a lone player.
+- **The roles' supplies** are the same at every scale, and a longer fight outlasts them. Played without a screen, four
+  fights each, a Melee Hand and a Head Runner won 4 of 4 at scale 3, 2 at 5 and none at 7. With a second Head Runner they
+  won 4 at 3 and 5, and 3 at 7. Everyone who died had drunk their last Xeric's aid.
+- **Acid Spray and Crystal Bomb** throw the same number at every scale offered. The recordings settle no growth through scale 7
+  ([open questions 30 and 34](./great-olm-open-questions.md)).
 - **Damage by scale** uses the community's formulas ([facts](./great-olm-facts-spec.md#olms-stats-by-raid-scale)) and an
   even roll up to the maximum. Defence and the hands' Magic use them too, unconfirmed by our recordings.
 - **Both hands hit for the same damage**, with left and right tied: the head does what it does solo, turning to the other

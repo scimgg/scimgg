@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { MOUSE_BUTTON_BIT } from '../input/keyState';
 import { holdTouchPanBlock } from '../input/touchHold';
 
 /**
@@ -36,20 +37,14 @@ export type UseRafDragCursor =
 interface UseRafDragOptions {
   /** Called in rAF with the latest mouse coordinates. Use for direct DOM manipulation. */
   onMove: (clientX: number, clientY: number, eventTime: number) => void;
-  /** Called once on drag end after flushing the final onMove. Use for committing state. */
-  onEnd?: (clientX: number, clientY: number, eventTime: number) => void;
   /**
-   * Called instead of {@link onEnd} when the consumer unmounts with the button still
-   * down, so a gesture the user has not finished is decided rather than dropped.
+   * Called once on drag end after flushing the final onMove. Use for committing state.
+   * Unmounting mid-drag ends tracking without calling it.
    *
-   * Kept separate BECAUSE it is not an ending: there is no release position (the mouse
-   * is still held) and no component left to render the result, so an `onEnd` that
-   * branches on where the pointer is would take the wrong branch here. The consumer
-   * decides what a half-finished gesture meant from its own state.
-   *
-   * Runs during unmount, so it must not setState on the consumer.
+   * `released` is false when the button's release was never seen (window blur, hidden document,
+   * missed mouseup) and the drag ends at its last position instead.
    */
-  onUnmount?: () => void;
+  onEnd?: (clientX: number, clientY: number, eventTime: number, released: boolean) => void;
   /**
    * Called instead of {@link onEnd} when a TOUCH drag is taken from the page: the browser
    * cancels the pointer, or the window loses focus. Nothing was dropped, so a consumer that
@@ -69,6 +64,12 @@ interface UseRafDragReturn {
    * to track that touch's pointer events instead.
    */
   startDrag: (e: { clientX: number; clientY: number; timeStamp?: number }, touchPointerId?: number) => void;
+  /**
+   * Ends tracking while the button is still down, without {@link UseRafDragOptions.onEnd}: there is no
+   * release position. A move still waiting for its frame reaches onMove first, so the consumer decides
+   * from its own up-to-date state what the unfinished gesture meant. Returns false if nothing was tracked.
+   */
+  interruptDrag: () => boolean;
   isDraggingRef: React.RefObject<boolean>;
 }
 
@@ -77,6 +78,14 @@ interface UseRafDragReturn {
  * injects. Only consumed by tests; the selector itself does not rely on it.
  */
 const CURSOR_STYLE_MARKER = 'data-use-raf-drag-cursor';
+
+/**
+ * Only the left button drags. Read from `buttons` because macOS Firefox reports Ctrl+left as button 2
+ * (see `pressedMouseButton`), and another button may be pressed or released during the drag.
+ */
+function isLeftButtonHeld(e: MouseEvent): boolean {
+  return (e.buttons & MOUSE_BUTTON_BIT.left) !== 0;
+}
 
 function getEventTimeStamp(e: { timeStamp?: number }): number {
   return typeof e.timeStamp === 'number' && Number.isFinite(e.timeStamp) ? e.timeStamp : performance.now();
@@ -100,7 +109,7 @@ function buildCursorCss(cursor: UseRafDragCursor): string {
   );
 }
 
-export function useRafDrag({ onMove, onEnd, onUnmount, onCancel, cursor }: UseRafDragOptions): UseRafDragReturn {
+export function useRafDrag({ onMove, onEnd, onCancel, cursor }: UseRafDragOptions): UseRafDragReturn {
   const isDraggingRef = useRef(false);
   /** The touch being tracked, or null while the mouse is. */
   const touchPointerIdRef = useRef<number | null>(null);
@@ -115,8 +124,6 @@ export function useRafDrag({ onMove, onEnd, onUnmount, onCancel, cursor }: UseRa
   onMoveRef.current = onMove;
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
-  const onUnmountRef = useRef(onUnmount);
-  onUnmountRef.current = onUnmount;
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
   const cursorRef = useRef(cursor);
@@ -154,21 +161,34 @@ export function useRafDrag({ onMove, onEnd, onUnmount, onCancel, cursor }: UseRa
     return true;
   }, [removeGlobalCursor]);
 
+  /** Delivers a move still waiting for its frame, so none is ever lost. */
+  const flushMove = useCallback((clientX: number, clientY: number, eventTime: number) => {
+    if (rafRef.current === 0) return;
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = 0;
+    onMoveRef.current(clientX, clientY, eventTime);
+  }, []);
+
   const endDrag = useCallback(
-    (clientX: number, clientY: number, eventTime = latestRef.current.timeStamp) => {
+    (clientX: number, clientY: number, eventTime: number, released: boolean) => {
       if (!stopTracking()) return;
-
-      // Cancel pending rAF and flush final move so no frame is ever lost
-      if (rafRef.current !== 0) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = 0;
-        onMoveRef.current(clientX, clientY, eventTime);
-      }
-
-      onEndRef.current?.(clientX, clientY, eventTime);
+      flushMove(clientX, clientY, eventTime);
+      onEndRef.current?.(clientX, clientY, eventTime, released);
     },
-    [stopTracking],
+    [flushMove, stopTracking],
   );
+
+  /** Ends a drag whose release was lost, at the last position it was seen at. */
+  const endLostDrag = useCallback(() => {
+    const { x, y, timeStamp } = latestRef.current;
+    endDrag(x, y, timeStamp, false);
+  }, [endDrag]);
+
+  const interruptDrag = useCallback((): boolean => {
+    if (!stopTracking()) return false;
+    flushMove(latestRef.current.x, latestRef.current.y, latestRef.current.timeStamp);
+    return true;
+  }, [flushMove, stopTracking]);
 
   const cancelDrag = useCallback(() => {
     if (!stopTracking()) return;
@@ -195,23 +215,23 @@ export function useRafDrag({ onMove, onEnd, onUnmount, onCancel, cursor }: UseRa
 
       // Self-heal: if mouseup was missed (e.g. released outside the window or
       // swallowed by an iframe / devtools), the next mousemove will arrive
-      // with no buttons pressed. Commit at the last known in-drag position
+      // without the left button. Commit at the last known in-drag position
       // rather than the re-entry position so panels land where the user
       // released, not where they re-entered the window.
-      if (e.buttons === 0) {
-        endDrag(latestRef.current.x, latestRef.current.y, latestRef.current.timeStamp);
+      if (!isLeftButtonHeld(e)) {
+        endLostDrag();
         return;
       }
 
       scheduleMove(e.clientX, e.clientY, getEventTimeStamp(e));
     },
-    [endDrag, scheduleMove],
+    [endLostDrag, scheduleMove],
   );
 
   const handleUp = useCallback(
     (e: MouseEvent) => {
-      if (touchPointerIdRef.current !== null) return;
-      endDrag(e.clientX, e.clientY, getEventTimeStamp(e));
+      if (touchPointerIdRef.current !== null || isLeftButtonHeld(e)) return;
+      endDrag(e.clientX, e.clientY, getEventTimeStamp(e), true);
     },
     [endDrag],
   );
@@ -230,7 +250,7 @@ export function useRafDrag({ onMove, onEnd, onUnmount, onCancel, cursor }: UseRa
     (e: PointerEvent) => {
       if (e.pointerId !== touchPointerIdRef.current) return;
       if (e.type === 'pointercancel') cancelDrag();
-      else endDrag(e.clientX, e.clientY, getEventTimeStamp(e));
+      else endDrag(e.clientX, e.clientY, getEventTimeStamp(e), true);
     },
     [cancelDrag, endDrag],
   );
@@ -242,8 +262,8 @@ export function useRafDrag({ onMove, onEnd, onUnmount, onCancel, cursor }: UseRa
   const handleBlur = useCallback(() => {
     if (!isDraggingRef.current) return;
     if (touchPointerIdRef.current !== null) cancelDrag();
-    else endDrag(latestRef.current.x, latestRef.current.y);
-  }, [cancelDrag, endDrag]);
+    else endLostDrag();
+  }, [cancelDrag, endLostDrag]);
 
   // Tab hidden (visibilitychange): same rationale as blur, but fires for
   // background tabs where blur alone is unreliable.
@@ -272,15 +292,7 @@ export function useRafDrag({ onMove, onEnd, onUnmount, onCancel, cursor }: UseRa
         cancelAnimationFrame(rafRef.current);
         rafRef.current = 0;
       }
-      // Unmounted mid-drag. `onEnd` is still deliberately NOT called here — see
-      // `onUnmount`, which gets the gesture instead so the consumer can decide what a
-      // press that never got its mouseup meant.
-      //
-      // This branch is reachable ONLY at unmount, because every dep above is a stable
-      // useCallback and the effect therefore never re-runs. Making one of them
-      // unstable would fire `onUnmount` in the middle of a live press and commit a
-      // gesture the user is still performing.
-      if (stopTracking()) onUnmountRef.current?.();
+      stopTracking();
     };
   }, [handleMove, handleUp, handlePointerMove, handlePointerUp, handleBlur, handleVisibility, stopTracking]);
 
@@ -299,5 +311,5 @@ export function useRafDrag({ onMove, onEnd, onUnmount, onCancel, cursor }: UseRa
     [applyGlobalCursor],
   );
 
-  return { startDrag, isDraggingRef };
+  return { startDrag, interruptDrag, isDraggingRef };
 }

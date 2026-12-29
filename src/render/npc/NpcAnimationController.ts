@@ -462,7 +462,7 @@ export class NpcAnimationController {
     this.baseTrack.clip = clip;
     this.baseTrack.mode = this.baseModeFor(state);
     this.baseTrack.durationClientTicks = this.normalizeDurationTicks(this.getClipDurationClientTicks(clip));
-    if (changed) {
+    if (changed && !this.animationSet.keepsBasePhase) {
       this.baseTrack.elapsedTicks = 0;
     }
   }

@@ -1,7 +1,7 @@
 import type { CombatSupplies } from '../types/encounterLoadout';
 import { createEmptyInventory, parseInventoryFromSetup } from '../types/inventory';
 import type { EncounterPreset } from '../types/player';
-import { ARDER_MUSCA_POISON_ITEM_ID, HALIBUT_ITEM_ID } from './itemIds';
+import { ARDER_MUSCA_POISON_ITEM_ID, BLACKSTONE_FRAGMENT_ITEM_ID, HALIBUT_ITEM_ID } from './itemIds';
 import { computeSetRequirements } from './itemRequirements';
 import { COMBINATION_RUNE, RUNE } from './spellRunes';
 
@@ -2336,6 +2336,46 @@ EQUIPMENT_PRESETS.vardorvis = {
   naked: NO_EQUIPMENT_FALLBACK,
 };
 
+// Awakened Whisperer, from https://oldschool.runescape.wiki/w/The_Whisperer/Strategies (read 2026-12-13). Worn: the Magic table's first choice for each slot, with the Ancestral hat over the Slayer helmet, whose bonus the Awakened fight ignores. Inventory, the maintainer's choice: at Soul Siphon only the four Sanitas souls are killed before leaving the Shadow Realm, so one Webweaver bow replaces the page's Venator bow. Ancient Magicks with Ice Barrage runes replace the thralls and their Book of the dead, and 5 Super restores leave the rest to food. Zorya's tome is left out, as the catalog has none.
+EQUIPMENT_PRESETS.whisperer = {
+  max_shadow: {
+    name: 'Max (Shadow)',
+    equipment: {
+      head: 21018, // Ancestral hat
+      cape: 21791, // Imbued saradomin cape
+      amulet: 12002, // Occult necklace
+      weapon: 27275, // Tumeken's shadow (two-handed)
+      body: 21021, // Ancestral robe top
+      legs: 21024, // Ancestral robe bottom
+      hands: 31106, // Confliction gauntlets
+      boots: 31097, // Avernic treads (max)
+      ring: 28313, // Magus ring
+    },
+    // The bow, the only switch, is top-left; the restores start columns 3-4, food fills the rest, and the utilities take the bottom row.
+    inventory: parseInventoryFromSetup([
+      { id: 27655 }, // Webweaver bow (two-handed, as is the Shadow: no off-hand drops, so no free slot)
+      ANGLERFISH,
+      ANGLERFISH,
+      { id: 3024 }, // Super restore(4)
+      ...[0, 1].flatMap(() => [ANGLERFISH, ANGLERFISH, { id: 3024 }, { id: 3024 }]), // Anglerfish x2, Super restore(4) x2
+      ...Array.from({ length: 12 }, () => ANGLERFISH),
+      { id: 27641 }, // Saturated heart
+      { id: BLACKSTONE_FRAGMENT_ITEM_ID }, // Blackstone fragment
+      { id: 28327 }, // Ring of shadows
+      { id: 27281 }, // Divine rune pouch
+    ]),
+    supplies: {
+      equippedAmmo: null, // The Webweaver bow makes its own arrows
+      quiverAmmo: null,
+      runePouch: INFERNO_DIVINE_RUNE_POUCH, // Ice Barrage, with soul runes in the fourth slot for Blood Barrage
+      blowpipe: null,
+      selectedSpell: null, // The Shadow uses its own spell; the barrages are cast by hand
+      spellbook: 'ancient',
+    },
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
 // General Graardor: the three solo setups of https://oldschool.runescape.wiki/w/General_Graardor/Strategies?oldid=15402176
 // (retrieved 2026-12-14), the Solo tabs of its Equipment section and the inventory under each. The
 // simulator runs the solo fight, so the Team tabs (tanks and attackers, built around another player
@@ -2972,6 +3012,47 @@ EQUIPMENT_PRESETS.xarpus = {
       quiverAmmo: null,
       runePouch: ARCEUUS_DIVINE_RUNE_POUCH,
       blowpipe: { id: 11230 }, // Dragon dart
+      selectedSpell: null,
+      spellbook: 'arceuus',
+    },
+  },
+  // The Range tab and the Range role's inventory of the same page: "A Twisted bow is powerful for [...] Xarpus", with the
+  // Ascension crossbows beside it for once his Defence is gone. Masori (f), which the tab lists for the body and legs, is
+  // worn whole instead of the tab's Elite Void: he keeps +160 ranged defence, and the bow does more in it. The tab names
+  // no ring; the Venator is the ranged one.
+  max_tbow: {
+    name: 'Max (Twisted bow)',
+    equipment: {
+      head: 27235, // Masori mask (f)
+      cape: 28955, // Blessed Dizana's quiver
+      amulet: 33639, // Necklace of rupture
+      weapon: 20997, // Twisted bow
+      body: 27238, // Masori body (f)
+      legs: 27241, // Masori chaps (f)
+      hands: 26235, // Zaryte vambraces
+      boots: 31097, // Avernic treads (max)
+      ring: 28310, // Venator ring
+    },
+    // Laid out as the Scythe set, with the crossbows as the off-weapon in column 4.
+    inventory: parseInventoryFromSetup([
+      { id: 21003 }, // Elder maul
+      { id: 13652 }, // Dragon claws
+      { id: 23733 }, // Divine ranging potion(4)
+      { id: 34681 }, // Ascension crossbows
+      { id: 11804 }, // Bandos godsword
+      { id: 12625 }, // Stamina potion(4)
+      { id: 3024 }, // Super restore(4)
+      { id: 3024 }, // Super restore(4)
+      ...Array.from({ length: 3 }, () => [{ id: 6685 }, { id: 6685 }, { id: 3024 }, { id: 3024 }]).flat(),
+      ...Array.from({ length: 6 }, () => ({ id: 13441 })), // Anglerfish
+      { id: 25818 }, // Book of the Dead
+      { id: 27281 }, // Divine rune pouch
+    ]),
+    supplies: {
+      equippedAmmo: { id: 34696 }, // Diamond ascension bolts (e), for the crossbows
+      quiverAmmo: { id: 33595 }, // Seeking dragon arrow, for the bow
+      runePouch: ARCEUUS_DIVINE_RUNE_POUCH,
+      blowpipe: null,
       selectedSpell: null,
       spellbook: 'arceuus',
     },

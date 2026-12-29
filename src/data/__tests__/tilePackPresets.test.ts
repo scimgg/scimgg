@@ -160,6 +160,29 @@ describe('Doom of Mokhaiotl tile packs', () => {
   });
 });
 
+describe('Awakened Whisperer tile pack', () => {
+  it("keeps RuneLite's Shadow Realm tiles in a pack and region of their own", () => {
+    const preset = getPresetsForEncounter('whisperer').find(({ id }) => id === 'whisperer_runelite_shadow_realm');
+    expect(preset?.defaultActive).toBe(true);
+    const points: RuneLiteGroundMarkerPoint[] = JSON.parse(
+      exportRuneLiteMarkers(preset?.markers ?? [], 'whisperer') ?? '[]',
+    );
+    expect(points).toHaveLength(16);
+    expect(points.every(({ regionId }) => regionId === 9571)).toBe(true);
+  });
+
+  it("exports RuneLite's arena tiles in her own region", () => {
+    const preset = getPresetsForEncounter('whisperer').find(({ id }) => id === 'whisperer_runelite_awakened');
+    expect(preset?.defaultActive).toBe(true);
+    const points: RuneLiteGroundMarkerPoint[] = JSON.parse(
+      exportRuneLiteMarkers(preset?.markers ?? [], 'whisperer') ?? '[]',
+    );
+    expect(points).toHaveLength(176);
+    expect(points.every(({ regionId, z }) => regionId === 10595 && z === 0)).toBe(true);
+    expect(points).toContainEqual(expect.objectContaining({ regionX: 32, regionY: 30, label: 'P' }));
+  });
+});
+
 describe('Verzik tile-marker preset', () => {
   it('preserves the original region and alpha byte when exporting the supplied pack', () => {
     const preset = getPresetsForEncounter('verzik').find(({ id }) => id === 'verzik_tiles');

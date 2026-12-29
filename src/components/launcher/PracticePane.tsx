@@ -368,6 +368,7 @@ const SetupBody: React.FC<
             bossHpPresets={practice.bossHpPresets}
             setupControls={encounterSetupControlsForKind(encounterKind)}
             setupRun={setupRun}
+            raidScale={practice.raidScale}
             encounterSnapshot={runSnapshot}
             optionsExpanded={practice.optionsExpanded}
             onOptionsExpandedChange={practice.setOptionsExpanded}

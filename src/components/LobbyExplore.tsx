@@ -626,8 +626,8 @@ function Gallery(props: LobbyExploreProps) {
   }, [kinds]);
   const ready = !webgl || arrived === kinds;
   const view = useMemo<LobbyExploreView>(
-    () => ({ kinds, selectedKind, hoveredKind: hover, compact, onFramed }),
-    [kinds, selectedKind, hover, compact, onFramed],
+    () => ({ section: section?.name, kinds, selectedKind, hoveredKind: hover, compact, onFramed }),
+    [section?.name, kinds, selectedKind, hover, compact, onFramed],
   );
   const latest = useRef(onViewChange);
   useLayoutEffect(() => {

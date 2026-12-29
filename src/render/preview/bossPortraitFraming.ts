@@ -21,14 +21,18 @@ export interface BossPortraitFraming {
    * camera aims there, and orbits the middle of the model at that height.
    */
   readonly focusHeight: number;
-  /** How much of the pose's height the container spans vertically at the aim point. */
+  /** How much of the pose's height to show vertically at the aim point. */
   readonly span: number;
+  /** Minimum width to show at the aim point, in the same units, when the header wraps. */
+  readonly minHorizontalSpan?: number;
 }
 
 /** An encounter's live boss portrait: which NPC it draws, and how it is framed. */
 export interface BossPortraitConfig extends BossPortraitSubject {
   /** Draw this assembled figure in place of the NPC's own mesh and idle. */
   readonly locFigure?: typeof OLM_LOC_FIGURE;
+  /** Use the lobby's freestanding Duke rather than the arena model with ice overhead. */
+  readonly withoutIceAlcove?: boolean;
   readonly framing: BossPortraitFraming;
 }
 
@@ -57,7 +61,11 @@ function median(values: number[]): number {
  * takes them as given, and Projection3D clamps only through `updateCamera`, which a portrait
  * never calls.
  */
-export function framePortraitCamera(points: Float32Array, framing: BossPortraitFraming): OrbitCameraState {
+export function framePortraitCamera(
+  points: Float32Array,
+  framing: BossPortraitFraming,
+  aspect: number,
+): OrbitCameraState {
   let minX = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
@@ -86,10 +94,13 @@ export function framePortraitCamera(points: Float32Array, framing: BossPortraitF
   // A pose with nothing at the focus height (a gap between floating parts) orbits its box instead.
   const empty = sliceX.length === 0;
 
+  // A wrapped title can more than double the height without adding any width. Back up only
+  // if the usual vertical crop would lose the sides of the subject, keeping the same aim.
+  const span = Math.max(framing.span, (framing.minHorizontalSpan ?? 0) / aspect);
   return {
     yaw: framing.yaw,
     pitch: framing.pitch,
-    distance: (height * framing.span) / (2 * HALF_FOV_TAN),
+    distance: (height * span) / (2 * HALF_FOV_TAN),
     fovScale: OSRS_DEFAULT_FOV_SCALE,
     targetX: empty ? (minX + maxX) / 2 : median(sliceX),
     targetY: empty ? (minY + maxY) / 2 : median(sliceY),

@@ -3,6 +3,7 @@ import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
 import type { GameEvent } from '../../../core/events/types';
 import type { EngineAction, SimulationEngine } from '../../../core/SimulationEngine';
 import { BOOK_OF_THE_DEAD_ITEM_ID } from '../../../core/thralls/thrallData';
+import { enqueueEnginePendingHit } from '../../../test/helpers/pendingHits';
 import { createEmptyCombatSupplies } from '../../../types/encounterLoadout';
 import { createEmptyInventory } from '../../../types/inventory';
 import { createDefaultStats } from '../../../types/playerState';
@@ -21,6 +22,7 @@ import {
 import { readXarpusStart, XARPUS_BOUNCES_KEY, XARPUS_START_KEY } from '../controls';
 import { XarpusSceneObjectController } from '../sceneObjects';
 import type { XarpusPublicState, XarpusQuadrant, XarpusVisuals } from '../snapshot';
+import type { XarpusEncounter } from '../XarpusEncounter';
 import { RECORDED_ATTACK_TICKS, RECORDED_SPITS } from './fixtures/recordedSpits';
 
 const SCYTHE = 22325;
@@ -125,7 +127,7 @@ describe('Xarpus starts', () => {
 
   it('opens enrage at his screech hitpoints, 8 ticks before the screech', () => {
     const run = new Run('enrage');
-    expect(boss(run.engine.getState())?.hp).toBe(1246);
+    expect(boss(run.engine.getState())?.hp).toBe(1247);
     expect(run.until((frame) => says(frame, 'Screeeeech!')).tick).toBe(8);
     expect(run.until(({ fight }) => fight.stare !== undefined).tick).toBe(16);
     expect(run.frames.flatMap(spits)).toEqual([]);
@@ -209,10 +211,10 @@ describe('Xarpus acid', () => {
     expect(totals.size).toBeGreaterThan(3);
   });
 
-  it('drops nothing on a player under him until 4 ticks after he gets up', () => {
+  it('drops nothing on a player under him until 7 ticks after he gets up', () => {
     const run = new Run('base', [34, 36]);
-    for (let i = 0; i < 16; i++) run.tick();
-    expect(Math.min(...hitsOf(run, 'Under Xarpus').map(({ tick }) => tick))).toBe(8 + 4 + 1);
+    for (let i = 0; i < 18; i++) run.tick();
+    expect(Math.min(...hitsOf(run, 'Under Xarpus').map(({ tick }) => tick))).toBe(8 + 7 + 1);
   });
 
   it('splashes, leaves a pool, and throws one or two splatters onto uncovered floor', () => {
@@ -346,7 +348,6 @@ describe('Xarpus acid', () => {
 
     it('come late exactly where a recorded room has them late', () => {
       const run = new Run('base', RECORDED_SPITS[0].tile, 7, false);
-      const encounter = run.engine['encounter'];
       const up = run.until(({ state }) => boss(state) !== undefined).tick;
       const seen: { tick: number; tile: Coordinate; late: boolean }[] = [];
       const splashedOn = new Map<number, string[]>();
@@ -362,9 +363,17 @@ describe('Xarpus acid', () => {
               spotAnimId === XARPUS_SPOTS.splash && target.kind === 'tile' ? [String(target.position)] : [],
             ),
         );
-        // The recorded player's attacks, told to the encounter as the engine tells it of one.
         if (RECORDED_ATTACK_TICKS.includes(next))
-          encounter.onPlayerAttackStarted?.({ tick: frame.tick, targetId: XARPUS_ID } as never, {} as never);
+          enqueueEnginePendingHit(run.engine, {
+            sourceId: 'player',
+            targetId: XARPUS_ID,
+            style: 'melee',
+            attackKind: 'melee_slash',
+            launchTick: frame.tick,
+            impactTick: frame.tick + 1,
+            rolledDamage: 0,
+            accuracySucceeded: false,
+          });
         for (const { target } of spits(frame)) {
           if (target.kind === 'tile') seen.push({ tick: next, tile: [...target.position] as Coordinate, late: false });
         }
@@ -385,8 +394,13 @@ describe('Xarpus acid', () => {
       expect(runs.filter((run) => run.every(({ late }) => late))).toHaveLength(3);
     });
 
-    it.each([1, 9])('take no account of a thrall attack as he spits, for one summoned on tick %i', (castTick) => {
-      // The thrall attacks on 13 and 17 either way, but acts before him or after him by when it came.
+    // Summoned before he gets up it acts before him each tick, and after that after him. He aims on 16 and spits on 17.
+    it.each([
+      { castTick: 1, attackTick: 12, landsOn: 20, why: 'late for a thrall attack as he spits' },
+      { castTick: 9, attackTick: 12, landsOn: 20, why: 'late for a thrall attack just after he spits' },
+      { castTick: 1, attackTick: 15, landsOn: 20, why: 'late for a thrall attack just before he aims' },
+      { castTick: 9, attackTick: 15, landsOn: 19, why: 'on time for a thrall attack just after he aims' },
+    ])('come $why', ({ castTick, attackTick, landsOn }) => {
       const run = new Run('base', [34, 32], 7, false);
       const player = run.engine['worldState'].getPlayer()!;
       player.combatSupplies = { ...player.combatSupplies, spellbook: 'arceuus' };
@@ -404,14 +418,37 @@ describe('Xarpus acid', () => {
         run.tick(
           undefined,
           ...(i === castTick ? [{ type: 'castThrall' as const, spellName: 'Resurrect Greater Ghost' }] : []),
-          ...(i === 12 ? [{ type: 'attackTarget' as const, targetId: XARPUS_ID }] : []),
-          ...(i === 14 ? [{ type: 'attackTarget' as const, targetId: null }] : []),
+          ...(i === attackTick ? [{ type: 'attackTarget' as const, targetId: XARPUS_ID }] : []),
+          ...(i === attackTick + 1 ? [{ type: 'attackTarget' as const, targetId: null }] : []),
         );
       }
-      expect(started.slice(0, 3)).toEqual(['player 12', 'thrall 13', 'thrall 17']);
+      expect(started.slice(0, 3)).toEqual(
+        [12, 13, 17].map((tick, i) => `${i ? 'thrall' : 'player'} ${tick + attackTick - 12}`),
+      );
       const landed = run.frames.find(({ visuals }) => visuals.pools.length > 0);
-      expect(landed?.tick).toBe(20);
+      expect(landed?.tick).toBe(landsOn);
     });
+  });
+
+  it('hits harder where the acid lands on a pool that was already there', () => {
+    const seen = { on: new Set<number>(), beside: new Set<number>() };
+    for (let seed = 1; seed <= 40; seed++) {
+      for (const [where, tile] of [
+        ['on', FAR_SOUTH],
+        ['beside', [35, 29]],
+      ] as const) {
+        const run = new Run('base', FAR_SOUTH, seed, false);
+        (run.engine['encounter'] as XarpusEncounter)['pools'].set(String(FAR_SOUTH), { tile: FAR_SOUTH, spawnTick: 1 });
+        // The first spit is aimed on tick 16 at [34, 29] and lands on 23.
+        for (let i = 1; i <= 23; i++) run.tick(i < 20 ? FAR_SOUTH : [...tile]);
+        const [splash, ...rest] = hitsOf(run, 'Xarpus acid splash');
+        expect([splash.tick, rest.length]).toEqual([23, 0]);
+        seen[where].add(splash.baseDamage);
+      }
+    }
+    const sorted = (rolls: Set<number>) => [...rolls].sort((a, b) => a - b);
+    expect(sorted(seen.on)).toEqual([7, 8, 9, 10, 11]);
+    expect(sorted(seen.beside)).toEqual([5, 6, 7, 8]);
   });
 
   it('hits by where the player stood when the acid landed', () => {
@@ -443,8 +480,8 @@ describe('Xarpus acid', () => {
 
 describe('Xarpus stare', () => {
   it.each([
-    [1246, true],
-    [1247, false],
+    [1247, true],
+    [1248, false],
   ])('at %i of 3,750 hitpoints as he aims, screeches: %s', (hp, screeches) => {
     const run = new Run();
     while (run.engine.getState().currentTick < 15) run.tick();

@@ -251,6 +251,7 @@ which would let autocast phantom, and predates Ancient Magicks.
 | Void flare (player kill) | queued | Detonation and `destroyVoidFlare` are scripted deaths at nonzero HP, whose queued hits are discarded |
 | Bees | queued | Retained for their own respawn: the teleport home is scheduled from the death animation (sequence + 3, 21/21 kills) |
 | Verzik's combat Nylocas | queued | Two-tick step floor (`lastStepTick + 2`, G:t121–125 and eight Hard Mode unpromoted kills; promotion unverified for these adds); a kill never explodes, and Verzik removes it two ticks into its death clip (`removeNpcIfDue`) |
+| The Whisperer (Awakened) | queued | 16 deaths of 16 fit the promotion rule (RSProx 3281, 3285, 3299: 13 promoted, 3 not). `onNpcDefeated` counts her death from `processTick`; her first 0 HP is a scripted revival a tick later |
 | Sol, Yama, TzKal-Zuk, glyph, crystals, Solarflare, healing totems, lobby/test actors | immediate | Custom lifecycles |
 
 [`deathPolicy.test.ts`](../../src/npcs/__tests__/deathPolicy.test.ts) pins every row except the two

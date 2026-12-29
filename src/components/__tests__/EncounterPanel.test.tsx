@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EncounterModifierSelection } from '../../core/encounters/encounterFactory';
@@ -899,6 +899,105 @@ describe('EncounterPanel', () => {
     expect(screen.queryByRole('checkbox', { name: 'West Pillar Destroyed' })).toBeNull();
   });
 
+  describe('the raid scale', () => {
+    const OLM: Partial<PanelProps> = { encounterKind: 'great_olm', onPartnersChange: vi.fn() };
+    const runner = (slot: number): PartnerChoice => ({ slot, roleId: 'olm-head-runner' });
+    const show = (scale: string | undefined, players = 1, overrides: Partial<PanelProps> = {}) => {
+      cleanup();
+      const onMechanicsConfigChange = vi.fn();
+      render(
+        <EncounterPanel
+          {...panelProps({
+            ...OLM,
+            partners: Array.from({ length: players - 1 }, (_, index) => runner(index + 1)),
+            mechanicsConfig: { infiniteHealth: false, raidScale: scale },
+            onMechanicsConfigChange,
+            ...overrides,
+          })}
+        />,
+      );
+      return onMechanicsConfigChange;
+    };
+    const row = () => screen.getByRole('region', { name: 'Raid scale' });
+    const offered = () =>
+      within(row())
+        .getAllByRole('radio')
+        .map(({ textContent }) => textContent);
+    const chosen = () => within(row()).getByRole('radio', { checked: true }).textContent;
+
+    it('keeps numbers in place but disables scales below the party size', () => {
+      show(undefined);
+      expect(offered()).toEqual(['Auto', '2', '3', '4', '5', '6', '7']);
+      expect(chosen()).toBe('Auto');
+      expect(row()).toHaveTextContent('Scale 1');
+      const save = show(undefined, 3);
+      expect(offered()).toEqual(['Auto', '2', '3', '4', '5', '6', '7']);
+      expect(row()).toHaveTextContent('Scale 3');
+      expect(chosen()).toBe('Auto');
+      const below = within(row()).getByRole('radio', { name: '2' });
+      expect(below).toBeDisabled();
+      fireEvent.click(below);
+      expect(save).not.toHaveBeenCalled();
+      fireEvent.click(within(row()).getByRole('radio', { name: '3' }));
+      expect(save).toHaveBeenCalledWith({ infiniteHealth: false, raidScale: '3' });
+    });
+
+    it('locks the row at full scale without changing the saved minimum or Auto', () => {
+      const theatre = { encounterKind: 'xarpus', onPartnersChange: undefined };
+      const save = show('4', 5, { ...theatre, restartsRunningFight: true, runningRaidScale: 4 });
+      expect(row()).toHaveTextContent('5 players (full party)');
+      expect(row()).toHaveTextContent('Now: 4 On restart: 5');
+      expect(offered()).toEqual(['Auto', '2', '3', '4', '5']);
+      expect(chosen()).toBe('5');
+      for (const button of within(row()).getAllByRole('radio')) {
+        expect(button).toBeDisabled();
+        fireEvent.click(button);
+      }
+      expect(within(row()).queryByRole('checkbox')).toBeNull();
+      expect(save).not.toHaveBeenCalled();
+      show('4', 3, theatre);
+      expect(chosen()).toBe('4');
+      show(undefined, 5, theatre);
+      expect(chosen()).toBe('5');
+      expect(row()).toHaveTextContent('A full party always uses scale 5.');
+      expect(row()).toHaveTextContent('Boss HP is the same at scales 1–3.');
+      show(undefined, 4, theatre);
+      expect(chosen()).toBe('Auto');
+    });
+
+    it('saves a number as a number and Auto as no choice', () => {
+      const save = show('5');
+      expect(chosen()).toBe('5');
+      fireEvent.click(within(row()).getByRole('radio', { name: '7' }));
+      expect(save).toHaveBeenLastCalledWith({ infiniteHealth: false, raidScale: '7' });
+      fireEvent.click(within(row()).getByRole('radio', { name: 'Auto' }));
+      expect(save).toHaveBeenLastCalledWith({ infiniteHealth: false, raidScale: undefined });
+    });
+
+    it('shows the scale in force once the party has outgrown the choice, and reads a bad one as Auto', () => {
+      show('2', 3);
+      expect(chosen()).toBe('3');
+      show('9');
+      expect(chosen()).toBe('Auto');
+    });
+
+    it('says a change waits for the restart only over a running fight', () => {
+      show('5', 1, { restartsRunningFight: true, runningRaidScale: 1 });
+      expect(row()).toHaveTextContent('Now: 1 On restart: 5');
+      show(undefined, 2, { restartsRunningFight: true, runningRaidScale: 1 });
+      expect(row()).toHaveTextContent('Now: 1 On restart: 2');
+      show('5', 1, { restartsRunningFight: true, runningRaidScale: 5 });
+      expect(row()).not.toHaveTextContent('On restart');
+      show('5', 1, { runningRaidScale: 1 });
+      expect(row()).not.toHaveTextContent('On restart');
+    });
+
+    it('is absent where the encounter has none', () => {
+      show('5', 1, { encounterKind: 'yama_p3' });
+      expect(screen.queryByRole('region', { name: 'Raid scale' })).toBeNull();
+    });
+  });
+
   describe('the simulated partner group', () => {
     /** The panel over a saved setup, as App holds one: every edit is what it shows next. */
     function renderPartner(overrides: Partial<PanelProps> = {}, initial: readonly PartnerChoice[] = []) {
@@ -921,6 +1020,71 @@ describe('EncounterPanel', () => {
     }
     const group = () => screen.getByRole('region', { name: 'Simulated partner' });
     const choose = (name: string) => fireEvent.click(within(group()).getByRole('button', { name }));
+
+    it('adds the only role directly, including subsequent partners, without offering to change roles', () => {
+      const { saved } = renderPartner({ encounterKind: 'verzik' });
+      const partners = within(screen.getByRole('region', { name: 'Simulated partners' }));
+      fireEvent.click(partners.getByRole('button', { name: 'Add simulated partner' }));
+      expect(partners.queryByRole('button', { name: 'Remove' })).toBeNull();
+      fireEvent.click(partners.getByRole('button', { name: 'Partner 1: Melee' }));
+      expect(partners.queryByRole('button', { name: 'Change' })).toBeNull();
+      fireEvent.click(partners.getByRole('button', { name: 'Add partner' }));
+      expect(saved.partners).toEqual([
+        { slot: 1, roleId: 'verzik-melee' },
+        { slot: 2, roleId: 'verzik-melee' },
+      ]);
+      expect(screen.getByText('Boss HP is the same at scales 1–3.', { exact: false })).toBeVisible();
+      fireEvent.click(partners.getByRole('button', { name: 'Add partner' }));
+      fireEvent.click(partners.getByRole('button', { name: 'Add partner' }));
+      expect(partners.getAllByRole('button', { name: /^Partner \d: Melee$/ })).toHaveLength(4);
+      expect(partners.queryByRole('button', { name: 'Lineup' })).toBeNull();
+      // Nothing to choose about how it plays.
+      fireEvent.click(partners.getByRole('button', { name: 'Partner 4: Melee' }));
+      expect(partners.queryByRole('checkbox')).toBeNull();
+    });
+
+    it('replaces the lineup with one partner, switches by slot, and returns without changing the saved team', () => {
+      const initial = [
+        { slot: 1, roleId: 'xarpus-melee' },
+        { slot: 3, roleId: 'xarpus-ranged' },
+      ];
+      const { saved, show } = renderPartner({ encounterKind: 'xarpus' }, initial);
+      const partners = within(screen.getByRole('region', { name: 'Simulated partners' }));
+      const click = (name: string) => fireEvent.click(partners.getByRole('button', { name }));
+      const open = () => partners.queryByRole('group', { name: /^Partner / });
+      expect(open()).toBeNull();
+      click('Partner 1: Melee');
+      expect(open()).toHaveAccessibleName('Partner 1: Melee');
+      expect(partners.getByRole('button', { name: 'Partner 3: Ranged', pressed: false })).toHaveTextContent(/^3$/);
+      click('Partner 3: Ranged');
+      expect(open()).toHaveAccessibleName('Partner 3: Ranged');
+      click('Change');
+      expect(open()).toBeNull();
+      click('Cancel');
+      expect(open()).toHaveAccessibleName('Partner 3: Ranged');
+      click('Lineup');
+      expect(open()).toBeNull();
+      expect(partners.getByRole('button', { name: 'Partner 1: Melee' })).toHaveTextContent('Melee');
+      click('Partner 3: Ranged');
+      click('Change');
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(open()).toHaveAccessibleName('Partner 3: Ranged');
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(open()).toBeNull();
+      expect(saved.partners).toEqual(initial);
+
+      // A reset and undo must not bring back the old editor.
+      click('Partner 3: Ranged');
+      show({ encounterKind: 'xarpus', partners: [] });
+      expect(partners.getByRole('button', { name: 'Add simulated partner' })).toBeVisible();
+      show({ encounterKind: 'xarpus' });
+      expect(open()).toBeNull();
+      click('Partner 1: Melee');
+      click('Remove');
+      expect(saved.partners).toEqual([initial[1]]);
+      expect(open()).toBeNull();
+      expect(partners.getByRole('button', { name: 'Partner 3: Ranged' })).toHaveTextContent('Edit partner');
+    });
 
     it('stays solo until a role is chosen, then shows only that role and its own options', () => {
       const { saved } = renderPartner({
@@ -1050,6 +1214,7 @@ describe('EncounterPanel', () => {
       expect(picker()).toBeVisible();
       several.rerender(setup([mage, second], 2));
       expect(picker()).toBeNull();
+      click(`Partner 2: ${roles[1].label}`);
       fireEvent.click(
         within(screen.getByRole('group', { name: /^Partner 2:/ })).getByRole('button', { name: 'Change' }),
       );
@@ -1141,6 +1306,7 @@ describe('EncounterPanel', () => {
       expect(screen.queryByRole('group', { name: 'Choose a role' })).toBeNull();
       click('Add simulated partner');
       click('Head runner');
+      click('Partner 1: Head runner');
       expect(screen.queryByRole('checkbox')).toBeNull();
       click(/Duties 3 of 6 on/);
       expect(screen.getAllByRole('checkbox')).toHaveLength(6);
@@ -1149,19 +1315,27 @@ describe('EncounterPanel', () => {
       expect(screen.getByRole('button', { name: /Duties 4 of 6 on/ })).toBeVisible();
       click('Add partner');
       click('Head runner');
+      click('Partner 2: Head runner');
       click(/Duties 3 of 6 on/);
       expect(left(2)).not.toBeChecked();
       expect(slot(2).getByRole('checkbox', { name: 'Attacks Between Turns' })).toBeChecked();
       click('Add partner');
       click('Mage');
       expect(screen.queryByRole('button', { name: 'Add partner' })).toBeNull();
+      click('Partner 1: Head runner');
+      click(/Duties 4 of 6 on/);
       expect(left(1)).toBeChecked();
       fireEvent.click(slot(1).getByRole('button', { name: 'Remove' }));
+      click('Partner 2: Head runner');
+      click(/Duties 3 of 6 on/);
       expect(left(2)).not.toBeChecked();
       click('Add partner');
       click('Melee');
-      expect(slot(1).getByText(/Melee/)).toBeVisible();
-      expect(slot(3).getByText(/Mage/)).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Partner 1: Melee' })).toBeVisible();
+      click('Partner 3: Mage');
+      click('Change');
+      click('Melee');
+      expect(screen.getByRole('button', { name: 'Partner 3: Melee', pressed: true })).toBeVisible();
     });
   });
 

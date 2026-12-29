@@ -103,6 +103,7 @@ const ReplayPanelModesSchema = z
     spellFiltering: z.boolean(),
     /** Which body each tab is showing; see `ReplayPanelModes` for what an absent one means. */
     quickPrayerSetupOpen: z.boolean().optional(),
+    quickPrayerUsesBookOrder: z.literal(true).optional(),
     autocastPickerStyleIndex: z.number().int().min(0).max(MAX_REPLAY_ATTACK_STYLE_INDEX).nullable().optional(),
     equipmentView: z.enum(['equipment', 'stats']).optional(),
     settingsSubTab: z.enum(['audio', 'keybinds']).optional(),
@@ -191,6 +192,8 @@ export const ReplayTileMarkerSchema = z
     /** Absent means an outline with no fill, which is the default. */
     fillOpacity: ReplayMarkerOpacitySchema.optional(),
     label: ReplayMarkerLabelSchema.optional(),
+    /** Absent means drawn whichever of the arena's regions is shown. */
+    regionId: z.number().int().min(0).max(0xffff).optional(),
   })
   .strict();
 
@@ -315,6 +318,15 @@ const ReplayPluginSettingValuesSchema = z
         hideGroundClutter: z.boolean(),
       })
       .strict(),
+    // Defaulted: recordings from before Whisperer Additions carry plugin settings without these.
+    whispererAdditionsEnabled: z.boolean().default(false),
+    whispererAdditions: z
+      .object({
+        pillarHitpoints: z.boolean(),
+        projectileStyle: z.enum(['default', 'inferno', 'cox', 'tob', 'toa']),
+      })
+      .strict()
+      .default({ pillarHitpoints: true, projectileStyle: 'cox' }),
     attackTimerMetronomeEnabled: z.boolean(),
     attackTimerMetronomeShowBar: z.boolean(),
     attackTimerMetronomeShowTicks: z.boolean(),

@@ -232,6 +232,7 @@ import { findPathToAnyTile } from './pathfinder';
 import { applyPlayerInput, type CharacterAction, isPartnerControl, type PlayerInputEngine } from './playerInput';
 import { createPlayerActor } from './players/createPlayerActor';
 import {
+  createEncounterInputs,
   createPartnerRuntime,
   createPlayerRuntime,
   type PartnerSeat,
@@ -692,6 +693,7 @@ export class SimulationEngine {
       party: this.buildParty(),
       lockPlayerActionsUntil: (unlockTick: number): void => this.lockPlayerActionsUntil(who, unlockTick),
       bindPlayerMovementUntil: (unbindTick: number): void => this.bindPlayerMovementUntil(who, unbindTick),
+      teleportPlayer: (position, facing, options): void => this.teleportPlayer(who, position, facing, options),
     };
   }
 
@@ -744,13 +746,13 @@ export class SimulationEngine {
       rollCombat: who.random,
       setProtectionPrayer: (prayer) => this.forceSetProtectionPrayer(prayer, who),
       disableProtectionPrayersUntil: (untilTick) => this.disableProtectionPrayersUntil(who, untilTick),
-      teleport: (position, facing) => this.teleportPlayer(who, position, facing),
+      teleport: (position, facing, options) => this.teleportPlayer(who, position, facing, options),
       forceMove: (position, options) => this.forceMovePlayer(who, position, options),
       walkTo: (position) => this.walkPlayerTo(who, position),
       drainPrayer: (points) => this.applyPrayerPointsDelta(-points, who),
       lockActionsUntil: (unlockTick) => this.lockPlayerActionsUntil(who, unlockTick),
       bindMovementUntil: (unbindTick) => this.bindPlayerMovementUntil(who, unbindTick),
-      releaseMovementBind: () => this.releasePlayerMovementBind(who),
+      releaseMovementBind: (fromTick) => this.releasePlayerMovementBind(who, fromTick),
       replaceInventoryItem: (slotIndex, withId) => this.replacePlayerInventoryItem(who, slotIndex, withId),
     };
   }
@@ -806,9 +808,17 @@ export class SimulationEngine {
   }
 
   /** See {@link EncounterContext.teleportPlayer}. */
-  private teleportPlayer(who: PlayerRuntime, position: Coordinate, facing: number): void {
+  private teleportPlayer(
+    who: PlayerRuntime,
+    position: Coordinate,
+    facing: number,
+    { keepInteraction }: { readonly keepInteraction?: true } = {},
+  ): void {
     const player = this.actorOf(who);
-    this.endPlayerInteraction(who);
+    if (keepInteraction) {
+      player.pendingItemPickup = null;
+      who.walkTargetDiscarded = true;
+    } else this.endPlayerInteraction(who);
     player.position = [...position] as Coordinate;
     player.previousPosition = player.position;
     player.movementPath = [];
@@ -884,8 +894,8 @@ export class SimulationEngine {
   }
 
   /** See {@link EncounterContext.releasePlayerMovementBind}. */
-  private releasePlayerMovementBind(who: PlayerRuntime): void {
-    who.movementUnbindTick = Math.min(who.movementUnbindTick, this.worldState.tick + 1);
+  private releasePlayerMovementBind(who: PlayerRuntime, fromTick = this.worldState.tick + 1): void {
+    who.movementUnbindTick = Math.min(who.movementUnbindTick, fromTick);
   }
 
   /**
@@ -1232,7 +1242,8 @@ export class SimulationEngine {
     this.openingIntro = introConfig;
     this._introActive = introConfig !== null;
 
-    const player = createPlayerActor(PLAYER_ACTOR_ID, playerStart, this.configuredStats, inventory);
+    const prepared = this.encounter.prepareInventory?.(inventory) ?? inventory;
+    const player = createPlayerActor(PLAYER_ACTOR_ID, playerStart, this.configuredStats, prepared);
     player.outline = { color: packHsl(144, 246, 104), style: 'full' };
     player.facing = this.openingFacing();
     this.worldState.actors.set(player.id, player);
@@ -1548,7 +1559,7 @@ export class SimulationEngine {
   }
 
   public setInventory(inventory: Inventory): void {
-    this.player().inventory = inventory;
+    this.player().inventory = this.encounter.prepareInventory?.(inventory) ?? inventory;
     this.recalculateEquipmentStats(this.user);
   }
 
@@ -1748,7 +1759,7 @@ export class SimulationEngine {
       who.walkTargetDiscarded = false;
       who.bandPosition = this.actorOf(who).position;
       // The last tick's clicks were its own: the tick-start hook runs before this tick takes any.
-      who.encounterInputs = { equipmentSlotClicks: [], interfaceClicks: [] };
+      who.encounterInputs = createEncounterInputs();
     }
 
     this.worldState.tick = nextTick;
@@ -1831,15 +1842,28 @@ export class SimulationEngine {
       if (who.partner !== null && who.walkTargetDiscarded) who.partner.walkTarget = null;
     }
     const state = this.getState();
-    for (const who of living) {
-      who.partner?.controller?.observe({ state, events: this.committedEvents, self: this.getCharacterState(who.id) });
+    for (const { id, partner } of living) {
+      if (partner === null) continue;
+      partner.controller?.observe({ state, events: this.committedEvents, self: this.getCharacterState(id) });
+      partner.decided = null;
     }
+  }
+
+  /**
+   * Has one partner that has not done so yet decide on what it last saw, so that the next tick need not wait for it. A
+   * live loop calls this between ticks, once a frame. It changes nothing but when the work is done: a partner's view is
+   * its own copy of the tick, and nothing decided is applied before the next one.
+   */
+  public decideAhead(): void {
+    if (!this.canAdvance()) return;
+    const who = this.players.find((one) => one.partner?.decided === null && this.isActing(one));
+    if (who?.partner?.controller) who.partner.decided = who.partner.controller.decide();
   }
 
   /**
    * Every partner decides on what it last saw, and only then is anything any of them chose applied: none
    * can answer another's input before the game does. Runs before the tick number moves on, as the user's
-   * inputs do.
+   * inputs do. Those {@link decideAhead} did not reach decide here.
    */
   private playPartners(): void {
     // The opening tick is shown late, since the caller may still be setting the run up after it is built.
@@ -1849,8 +1873,10 @@ export class SimulationEngine {
       this.showPartnersTheTick();
     }
     const decided = this.players.flatMap((who) => {
-      const controller = this.isActing(who) ? who.partner?.controller : null;
-      return controller ? [{ who, inputs: controller.decide() }] : [];
+      const { partner } = who;
+      return partner?.controller && this.isActing(who)
+        ? [{ who, inputs: partner.decided ?? partner.controller.decide() }]
+        : [];
     });
     for (const { who, inputs } of decided) {
       for (const input of inputs) {
@@ -1917,7 +1943,7 @@ export class SimulationEngine {
     partner.walkTarget = null;
     this.endPlayerInteraction(who);
     actor.pendingInputOps = [];
-    who.pendingEncounterInputs = { equipmentSlotClicks: [], interfaceClicks: [] };
+    who.pendingEncounterInputs = createEncounterInputs();
     actor.blocksNpcMovement = false;
     this.worldState.occupancy.remove(actor);
   }
@@ -1968,7 +1994,7 @@ export class SimulationEngine {
     // A locked player loses this tick's inputs and walk; everything else runs on.
     if (tick < who.actionsUnlockTick) {
       player.pendingInputOps = [];
-      who.pendingEncounterInputs = { equipmentSlotClicks: [], interfaceClicks: [] };
+      who.pendingEncounterInputs = createEncounterInputs();
       this.endPlayerInteraction(who);
     }
     who.stunned = this.isPlayerStunned(who, tick);
@@ -1996,7 +2022,7 @@ export class SimulationEngine {
     }
 
     who.encounterInputs = who.pendingEncounterInputs;
-    who.pendingEncounterInputs = { equipmentSlotClicks: [], interfaceClicks: [] };
+    who.pendingEncounterInputs = createEncounterInputs();
     who.bandPosition = player.position;
   }
 
@@ -4375,7 +4401,16 @@ export class SimulationEngine {
     if (!item) return tracklessItemUsed;
 
     const def = getItemAction(item.id, action.option);
-    if (!def || isItemForbidden(def, this.itemUseRules())) return tracklessItemUsed;
+    if (!def) {
+      if (action.option === 'default') {
+        who.pendingEncounterInputs.usedItemIds.push(item.id);
+        if (this.getEncounterRules()?.itemUseEndsAttack?.(item.id, this.buildEngineContext(who))) {
+          clearPlayerAttackIntent(player);
+        }
+      }
+      return tracklessItemUsed;
+    }
+    if (isItemForbidden(def, this.itemUseRules())) return tracklessItemUsed;
 
     const { track, delayTicks } = def;
     const usesTrackCooldown = track !== undefined && delayTicks > 0;
@@ -4694,8 +4729,29 @@ export class SimulationEngine {
     player.activeEffects = nextEffects;
   }
 
+  /**
+   * The counter steps every 30 ticks and each step's hit lands on the tick after: 13 of 13 poison hits and the one
+   * venom hit after a step in the private gameplay captures of the Great Olm, Duke, Yama and Zulrah
+   * (great-olm-sub-820: poison 10 to 9 on t5158, a hit of 2 on t5159).
+   */
   private processPoison(who: PlayerRuntime, currentTick: number): void {
     const player = this.actorOf(who);
+    const due = who.poisonHitDue;
+    who.poisonHitDue = null;
+    if (due !== null) {
+      const source = due.kind === 'venom' ? 'Venom' : 'Poison';
+      this.applyDamage(
+        due.damage,
+        'typeless',
+        source,
+        currentTick,
+        undefined,
+        undefined,
+        { damageOverTime: due.kind },
+        who,
+      );
+      if (!player.alive) return;
+    }
     // Timer is inactive while not poisoned/immune — don't advance counter.
     if (player.poisonState.poisonVarp === 0) {
       return;
@@ -4720,21 +4776,10 @@ export class SimulationEngine {
       poisonTickCounter: POISON_TICK_INTERVAL,
     };
 
-    if (tickResult.damage <= 0) {
-      return;
+    if (tickResult.damage > 0) {
+      const kind = tickResult.state.poisonVarp >= VENOM_THRESHOLD ? 'venom' : 'poison';
+      who.poisonHitDue = { damage: tickResult.damage, kind };
     }
-
-    const damageOverTime = tickResult.state.poisonVarp >= VENOM_THRESHOLD ? 'venom' : 'poison';
-    this.applyDamage(
-      tickResult.damage,
-      'typeless',
-      damageOverTime === 'venom' ? 'Venom' : 'Poison',
-      this.worldState.tick,
-      undefined,
-      undefined,
-      { damageOverTime },
-      who,
-    );
   }
 
   public getItemEquipSlot(itemId: number): keyof PlayerEquipment | null {
@@ -5321,7 +5366,7 @@ export class SimulationEngine {
         playerPos: this.player().position,
         tick: this.worldState.tick,
         world: this.worldState,
-        releasePlayerMovementBind: () => this.releasePlayerMovementBind(this.user),
+        releasePlayerMovementBind: () => this.releaseMovementBinds(),
         resetPlayerHostileTargets: () => this.resetPlayerHostileTargets(),
         // Encounter commands are the practice aids, so everything they spawn is tagged here, once,
         // for every encounter. Mechanic toggles then leave these instances alone.
@@ -5337,13 +5382,18 @@ export class SimulationEngine {
   }
 
   /**
-   * How many times an encounter command has reset the player's hostile targets
+   * How many times an encounter command or a practice preset has reset the player's hostile targets
    * ({@link EncounterCommandContext.resetPlayerHostileTargets}). A click aimed at an NPC before the
    * count moved names the replaced fight, whatever now holds that id, so input still in flight
    * outside the engine (the UI's input-lag buffer) compares it before it applies the click.
    */
   public getHostileTargetResets(): number {
     return this.hostileTargetResets;
+  }
+
+  /** For a command that replaces the fight: whatever held anyone in the old one is gone. */
+  private releaseMovementBinds(): void {
+    for (const who of this.players) this.releasePlayerMovementBind(who);
   }
 
   /** See {@link EncounterCommandContext.resetPlayerHostileTargets}. */
@@ -5413,7 +5463,9 @@ export class SimulationEngine {
         world: this.worldState,
         spawnNpc: (actor) => this.spawnEncounterNpc(actor),
         despawnNpc: (npcId) => this.despawnEncounterNpc(npcId),
-        releasePlayerMovementBind: () => this.releasePlayerMovementBind(this.user),
+        releasePlayerMovementBind: () => this.releaseMovementBinds(),
+        replacePlayerInventoryItem: (slotIndex, withId) =>
+          this.replacePlayerInventoryItem(this.user, slotIndex, withId),
         resetPlayerHostileTargets: () => this.resetPlayerHostileTargets(),
       },
       phase,

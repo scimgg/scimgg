@@ -258,6 +258,11 @@ export interface ReplayPanelModes {
    * rule above and is argued at the resolution site in `GamePanel`.
    */
   readonly quickPrayerSetupOpen?: boolean;
+  /**
+   * The open quick-prayer setup follows the recorded prayer order. Absent from recordings made
+   * while it always used the default order, whose clicks would land on other prayers without it.
+   */
+  readonly quickPrayerUsesBookOrder?: true;
   /** Attack-style row the autocast picker was opened from; `null` while it is closed. */
   readonly autocastPickerStyleIndex?: number | null;
   readonly equipmentView?: EquipmentPanelView;
@@ -371,6 +376,8 @@ export const REPLAY_PLUGIN_SETTING_KEYS = [
   'leviathanAdditions',
   'vardorvisAdditionsEnabled',
   'vardorvisAdditions',
+  'whispererAdditionsEnabled',
+  'whispererAdditions',
   'attackTimerMetronomeEnabled',
   'attackTimerMetronomeShowBar',
   'attackTimerMetronomeShowTicks',

@@ -8,13 +8,15 @@ import {
   type RaidSupplyEffectType,
 } from '../../types/playerState';
 import type { SimulationState } from '../../types/simulation';
-import { resolveTickColor, type TickColorOverrides } from '../../util/tickColor';
+import { resolveTickColor, type TickColorOverrides, tickCycleValue } from '../../util/tickColor';
 import type { InfoBoxData } from './infoboxTypes';
 import { formatTicksToClock } from './timerFormat';
 
 export interface InfoBoxSettings {
   showTickCounterInfobox?: boolean;
   tickCounterMax?: number;
+  /** The tick the count shows as 1. */
+  tickCounterOrigin?: number;
   tickCounterColors?: TickColorOverrides;
   /** Visual: whether the outline is drawn on ALL infobox text (used when enabled). */
   infoboxTextOutlineEnabled?: boolean;
@@ -80,7 +82,7 @@ export function selectInfoboxes(state: SimulationState, settings?: InfoBoxSettin
   const tickCounterMax = settings?.tickCounterMax ?? 4;
 
   if (showTickCounterInfobox && tickCounterMax > 0) {
-    const cycleValue = ((state.currentTick - 1) % tickCounterMax) + 1;
+    const cycleValue = tickCycleValue(state.currentTick, tickCounterMax, settings?.tickCounterOrigin);
     infoboxes.push({
       id: 'tick-counter',
       spriteUrl: '',

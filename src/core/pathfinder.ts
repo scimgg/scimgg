@@ -164,7 +164,7 @@ function isWithinObstacle(x: number, y: number, obstacle: NpcBounds): boolean {
   return x >= obstacle.minX && x <= obstacle.maxX && y >= obstacle.minY && y <= obstacle.maxY;
 }
 
-function isObstacleBlockingStep(x: number, y: number, toX: number, toY: number, obstacle: NpcBounds): boolean {
+export function isObstacleBlockingStep(x: number, y: number, toX: number, toY: number, obstacle: NpcBounds): boolean {
   return (
     isWithinObstacle(toX, toY, obstacle) ||
     (x !== toX && y !== toY && (isWithinObstacle(toX, y, obstacle) || isWithinObstacle(x, toY, obstacle)))

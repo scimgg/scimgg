@@ -18,7 +18,9 @@ import {
   LobbyStatueLooks,
   lobbyPlayerReflections,
   lobbyStatueReflections,
+  lobbyStatuesDrawn,
   remapLobbyHitTestData,
+  trimLobbyHitTestData,
 } from './lobbyBossModels';
 
 /**
@@ -49,6 +51,8 @@ export class LobbySceneCompositor extends SceneCompositor {
   private readonly arenaRenderer = new LobbyArenaRenderer();
   private readonly celShadedCache: LobbyCelShadedCache = new Map();
   private readonly footprintCache: LobbyFootprintCache = new Map();
+  /** Scratch for `trimLobbyHitTestData`. */
+  private readonly trimmedHeights = new Map<string, Int32Array>();
   private readonly looks = new LobbyStatueLooks();
   /** The render ids of the statues this frame leaves undrawn; see `leaveUndrawn`. */
   private readonly undrawn = new Set<string>();
@@ -69,6 +73,7 @@ export class LobbySceneCompositor extends SceneCompositor {
     this.forcedTerrain = null;
     this.celShadedCache.clear();
     this.footprintCache.clear();
+    this.trimmedHeights.clear();
     this.looks.clear();
     this.undrawn.clear();
     this.arenaRenderer.dispose();
@@ -136,8 +141,15 @@ export class LobbySceneCompositor extends SceneCompositor {
     ];
     this.arenaRenderer.setTerrainHeights(this.npcInstanceManager.getTerrainHeights());
     this.arenaRenderer.setEffectFlags(ctx.options.encounterDebugFlags || {});
-    this.arenaRenderer.renderTo(queue, viewport, reflections, lookAt);
-    queue.commands.push(...drawLobbyStatues(models, this.npcInstanceManager, lookAt));
+    const drawn = lobbyStatuesDrawn(models, this.npcInstanceManager);
+    this.arenaRenderer.renderTo(queue, viewport, reflections, (actorId) =>
+      drawn.has(actorId) ? lookAt(actorId) : { opacity: 0 },
+    );
+    const { disabledEffects, effectAlphas } = this.arenaRenderer;
+    const lightStrength = disabledEffects.has('statueLight') ? 0 : effectAlphas.get('statueLight');
+    queue.commands.push(
+      ...drawLobbyStatues(models, this.npcInstanceManager, lookAt, this.footprintCache, lightStrength),
+    );
 
     if (ctx.options.showNpcClickbox) {
       this.buildNpcClickboxOverlay3D(queue);
@@ -160,6 +172,10 @@ export class LobbySceneCompositor extends SceneCompositor {
       }
     }
     this.npcInstanceManager.setUndrawnInstances(this.undrawn);
+  }
+
+  protected override getNpcHitTestEntries(): Array<{ actorId: string; hitTestData: NpcHitTestData }> {
+    return trimLobbyHitTestData(super.getNpcHitTestEntries(), this.footprintCache, this.trimmedHeights);
   }
 
   override getAllNpcHitTestData(): Array<{ actorId: string; hitTestData: NpcHitTestData }> {

@@ -164,9 +164,11 @@ export interface NpcActor<State extends object = object> extends ActorBase {
   despawnTimerLeadTicks?: number;
   /**
    * A server bar under the health bar that fills from empty on `startTick` to full on `endTick`: a gradual
-   * head bar such as the Doom of Mokhaiotl's charge (head bar 81). Absent: none.
+   * head bar such as the Doom of Mokhaiotl's charge (head bar 81). With `countsDown` it drains from full to
+   * empty instead, a step a tick, in place of the health bar and at its width (the time left in one of the
+   * Whisperer's specials). Display only: the boss health overlay keeps the NPC's hitpoints. Absent: none.
    */
-  chargeBar?: { readonly startTick: TickNumber; readonly endTick: TickNumber };
+  chargeBar?: { readonly startTick: TickNumber; readonly endTick: TickNumber; readonly countsDown?: true };
   /**
    * The overhead prayer icon over the NPC: a frame of the game's head icon sheet (sprite 440), as its
    * `headicon` mask sends it. 0 melee, 1 missiles, 2 magic; 6 magic and missiles, 7 melee and missiles,
@@ -182,6 +184,8 @@ export interface NpcActor<State extends object = object> extends ActorBase {
   hudShieldBar?: true;
   /** Keep the health bar up for the NPC's whole targetable life instead of only after a hit. */
   alwaysShowHealthBar?: boolean;
+  /** Names one of its type's recolors (`EncounterNpcTypeRenderConfig.recolors`) for its model. Display only. */
+  modelVariant?: string;
   /** Optional values for an NPC's health bar when it represents encounter progress. */
   healthBarVitals?: Readonly<ActorVitals>;
   /**

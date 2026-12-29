@@ -5,13 +5,13 @@ import type { BossCard } from '../EncounterPicker';
 import { galleryChooser, galleryFrame, galleryLayout, gallerySections } from '../lobbyExploreLayout';
 import { lobbyStarts } from '../lobbyStarts';
 
-const order = [
-  'leviathan duke vardorvis',
-  'great_olm wardens verzik',
-  'inferno sol_heredit',
-  'yama_p3 bandos doom zulrah',
-];
-const cards = order.flatMap((section) => section.split(' ').map((kind) => ({ kind, section }) as BossCard));
+const order = {
+  Awakened: ['leviathan', 'duke', 'vardorvis', 'whisperer'],
+  Raids: ['great_olm', 'wardens', 'xarpus', 'verzik'],
+  Waves: ['inferno', 'sol_heredit'],
+  Bosses: ['yama_p3', 'doom', 'bandos', 'zulrah'],
+};
+const cards = Object.entries(order).flatMap(([section, kinds]) => kinds.map((kind) => ({ kind, section }) as BossCard));
 const sections = gallerySections(
   [...cards].reverse(),
   cards.map((card) => card.kind),
@@ -28,11 +28,46 @@ describe('Explore placement against the settled camera', () => {
     });
   });
 
+  it.each(['Awakened', 'Raids'] as const)('fits the display names and starts for %s at 1440 x 900', (section) => {
+    const anchors = lobbyExploreAnchors({ section, kinds: order[section] }, 1440, 900);
+    const { stations } = galleryLayout(1440, 900, false, anchors, -1);
+    for (const station of stations) {
+      expect(station.large).toBe(true);
+      expect(station.showSummary).toBe(true);
+    }
+    if (section === 'Raids') {
+      // The Warden's full name and chevron take 266px on a single line in the display face.
+      expect(stations[order.Raids.indexOf('wardens')].captionWidth).toBeGreaterThanOrEqual(266);
+    }
+  });
+
+  it.each([
+    [320, 568],
+    [360, 640],
+    [390, 844],
+    [430, 932],
+  ])('keeps each phone caption nearest its own statue with room on both sides at %i x %i', (width, height) => {
+    for (const [section, kinds] of Object.entries(order)) {
+      const anchors = lobbyExploreAnchors({ section, kinds, compact: height < 590 }, width, height);
+      const { stations } = galleryLayout(width, height, true, anchors, -1);
+      const gutter = width < 332 ? 3 : 4;
+      const centers = stations.map(({ captionLeft, captionWidth }) => captionLeft + captionWidth / 2);
+      let end = 0;
+      for (const [i, station] of stations.entries()) {
+        const distances = centers.map((x) => Math.abs(x - anchors[i].x));
+        expect(distances.indexOf(Math.min(...distances)), kinds[i]).toBe(i);
+        expect(station.captionLeft, kinds[i]).toBeGreaterThanOrEqual(end + gutter);
+        end = station.captionLeft + station.captionWidth;
+        expect(end, kinds[i]).toBeLessThanOrEqual(width - gutter);
+      }
+    }
+  });
+
   it('divides short, wide scenes at the projected midpoints, not at the caption edges', () => {
     for (const height of [320, 324, 334, 350, 375, 389, 390, 409, 410, 440]) {
       for (let width = 600; width <= 1440; width += 40) {
-        for (const group of order) {
-          const anchors = lobbyExploreAnchors({ kinds: group.split(' '), compact: true }, width, height);
+        for (const [group, kinds] of Object.entries(order)) {
+          const anchors = lobbyExploreAnchors({ section: group, kinds, compact: true }, width, height);
           const { stations } = galleryLayout(width, height, true, anchors, -1);
           for (const [i, station] of stations.entries()) {
             const label = `${width}x${height}: ${group} #${i}`;
@@ -89,7 +124,17 @@ describe('Explore placement against the settled camera', () => {
     [765, 503],
     [768, 1024],
     [680, 490],
+    [640, 390],
     [844, 390],
+    [960, 390],
+    [844, 408],
+    [844, 409],
+    [844, 410],
+    [844, 411],
+    [844, 421],
+    [844, 422],
+    [1000, 1000],
+    [1001, 1000],
     [667, 375],
     [640, 320],
     [844, 320],
@@ -105,11 +150,15 @@ describe('Explore placement against the settled camera', () => {
       for (const [at, card] of cards.entries()) {
         const { first, cards: frame, closeUpOnPick } = galleryFrame(sections, at, w, h);
         expect(frame[at - first]).toBe(card);
-        expect(frame.map((item) => item.kind)).toEqual(card.section.split(' '));
+        expect(frame.map((item) => item.kind)).toEqual(order[card.section as keyof typeof order]);
         for (const selected of [false, true]) {
           const shown = selected && closeUpOnPick ? [card] : frame;
           const index = selected ? shown.indexOf(card) : -1;
-          const anchors = lobbyExploreAnchors({ kinds: shown.map((item) => item.kind), compact: h < 590 }, w, h);
+          const anchors = lobbyExploreAnchors(
+            { section: card.section, kinds: shown.map((item) => item.kind), compact: h < 590 },
+            w,
+            h,
+          );
           const { stations, head, foot, row, gap, compact, panel } = galleryLayout(w, h, mobile, anchors, index);
           if (mobile) expect(row).toBeGreaterThanOrEqual(44);
           expect(!!panel).toBe(selected);
@@ -129,17 +178,20 @@ describe('Explore placement against the settled camera', () => {
             expect(left).toBeGreaterThanOrEqual(i === 0 ? 0 : stations[i - 1].left + stations[i - 1].width);
             expect(left + width).toBeLessThanOrEqual(w);
             expect(width).toBeGreaterThanOrEqual(44);
-            // Flex surrenders the offset before wrapping the text. Check even
-            // the longest native name (or full word on a wrapped phone label).
+            // Room for the longest native name, or for the longest word of a wrapped phone label.
             const ink = slot.large ? 254 : slot.chevron ? 140 : caption >= 40 ? 76 : 120;
             expect(slot.captionWidth).toBeGreaterThanOrEqual(ink);
-            const shift = Math.min(Math.abs(captionX), (slot.captionWidth - ink) / 2) * Math.sign(captionX);
             expect(anchors[i].x).toBeGreaterThan(left);
             expect(anchors[i].x).toBeLessThan(left + width);
             const anchor: { x: number; y: number; captionY?: number } = anchors[i];
-            expect(Math.abs(slot.captionLeft + slot.captionWidth / 2 + shift - anchor.x), shown[i].kind).toBeLessThan(
-              24,
+            // Neighbors that stand close leave no room to center every name under its feet, and how far one gives
+            // way depends on the scene. What tells the player whose name it is: the figure stands over its own
+            // caption and over nobody else's.
+            const over = stations.filter(
+              ({ captionLeft, captionWidth }) =>
+                anchors[i].x > captionLeft && anchors[i].x < captionLeft + captionWidth,
             );
+            expect(over, shown[i].kind).toEqual([slot]);
             expect(Math.abs(left + width / 2 + captionX - anchor.x)).toBeLessThanOrEqual(0.5);
             expect(labelTop).toBeGreaterThanOrEqual((anchor.captionY ?? anchor.y) + (compact ? 5 : 10));
             expect(labelTop + caption).toBeLessThanOrEqual(h - foot);
@@ -164,7 +216,7 @@ describe('Explore placement against the settled camera', () => {
       const at = cards.findIndex((card) => card.kind === kind);
       const frame = galleryFrame(sections, at, w, h);
       const kinds = frame.closeUpOnPick ? [kind] : frame.cards.map((card) => card.kind);
-      const anchors = lobbyExploreAnchors({ kinds, compact: h < 590 }, w, h);
+      const anchors = lobbyExploreAnchors({ section: frame.section?.name, kinds, compact: h < 590 }, w, h);
       const { panel, row, head } = galleryLayout(w, h, mobile, anchors, kinds.indexOf(kind), mobile ? 336 : 362);
       const starts = lobbyStarts({ ...cards[at], variants: kind === 'yama_p3' ? YAMA_CONTRACTS : [] });
       const { left, width, maxHeight, columns } = galleryChooser(w, panel!, head, row, starts);

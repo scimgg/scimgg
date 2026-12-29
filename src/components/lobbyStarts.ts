@@ -3,7 +3,7 @@
  * encounter's own setup control (`encounterControlsForKind`) or its contracts, so a start added
  * there is offered here without a second list. Nothing in this file saves.
  */
-import { DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WARDENS_KIND } from '../encounters/catalog';
+import { DUKE_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WARDENS_KIND, WHISPERER_KIND } from '../encounters/catalog';
 import { DOOM_START_PHASE_KEY } from '../encounters/doom/controls';
 import { OLM_START_PHASE_KEY } from '../encounters/greatOlm/controls';
 import { FIRST_INFERNO_WAVE, ZUK_WAVE } from '../encounters/inferno/constants';
@@ -14,6 +14,7 @@ import { encounterControlsForKind, encounterOpeningLabel, resolveEncounterEntry 
 import { COLOSSEUM_START_WAVE_KEY, resolveColosseumStartWave } from '../encounters/solHeredit/controls';
 import { VERZIK_START_KEY } from '../encounters/verzik/VerzikEncounter';
 import { WARDENS_START_KEY, wardensOpeningLabel } from '../encounters/wardens/controls';
+import { WHISPERER_START_PHASE_KEY } from '../encounters/whisperer/controls';
 import { XARPUS_START_KEY } from '../encounters/xarpus/controls';
 import { ZULRAH_ROTATION_KEY } from '../encounters/zulrah/controls';
 import { allowedEdits, damerauLevenshtein, normalizeText, stem } from '../settingsSearch/match';
@@ -47,12 +48,14 @@ export interface LobbyStarts {
 interface StartSetting {
   readonly type: 'phase' | 'wave' | 'rotation';
   readonly key: string;
-  /** How the encounter reads a saved start, where its controls carry no route query to say so. */
+  /** How the encounter reads a saved start, where its route query does not carry one to say so. */
   readonly read?: (saved: Readonly<Partial<MechanicsConfig>>) => string;
   /** The encounter's own name for a start, where its control's label is only a number. */
   readonly label?: (value: MechanicsConfig[string]) => string;
   /** What the encounter says about each start beyond its choice's label, by value. */
   readonly notes?: ReadonlyMap<string, StartNotes>;
+  /** The full name of a start whose label is cut short, by value. For search only; never shown. */
+  readonly fullNames?: Readonly<Record<string, string>>;
 }
 
 type StartNotes = Pick<LobbyStart, 'landmark' | 'detail'>;
@@ -74,6 +77,11 @@ const START_SETTINGS: Readonly<Record<string, StartSetting>> = {
   [DUKE_KIND]: { type: 'phase', key: DUKE_START_PHASE_KEY },
   [LEVIATHAN_KIND]: { type: 'phase', key: LEVIATHAN_START_PHASE_KEY },
   [VARDORVIS_KIND]: { type: 'phase', key: VARDORVIS_START_PHASE_KEY },
+  [WHISPERER_KIND]: {
+    type: 'phase',
+    key: WHISPERER_START_PHASE_KEY,
+    fullNames: { souls: 'Soul Siphon', seeds: 'Corrupted Seeds' },
+  },
   doom: { type: 'phase', key: DOOM_START_PHASE_KEY },
   great_olm: { type: 'phase', key: OLM_START_PHASE_KEY },
   verzik: { type: 'phase', key: VERZIK_START_KEY },
@@ -118,22 +126,22 @@ function choiceNotes(label: string): StartNotes {
 }
 
 /**
- * The start a run of `saved` takes. A route query is the encounter's own reading of its setting, so
- * writing and reading it back leaves a start the player could have picked, or a custom one it
- * supports; whatever else is stored runs as the default.
+ * The start a run of `saved` takes. A route query that carries the start is the encounter's own reading
+ * of it, so writing and reading it back leaves a start the player could have picked, or a custom one it
+ * supports; whatever else is stored runs as the default. One that carries only other settings (Olm's
+ * raid scale) says nothing about the start, and the saved value is read as it is.
  */
 function savedStart(
   { key, read, controls, choices }: NonNullable<ReturnType<typeof startSetting>>,
   saved: Readonly<Partial<MechanicsConfig>>,
 ): { value: MechanicsConfig[string]; custom: boolean } {
   const { routeQuery, defaultMechanicsConfig } = controls;
-  const value = read
-    ? read(saved)
-    : routeQuery
-      ? routeQuery.read(new URLSearchParams(routeQuery.write(saved)))?.[key]
-      : saved[key];
+  const throughAddress = (mechanics: Readonly<Partial<MechanicsConfig>>) =>
+    routeQuery?.read(new URLSearchParams(routeQuery.write(mechanics)))?.[key];
+  const carried = !read && choices.some((choice) => throughAddress({ [key]: choice.value }) === choice.value);
+  const value = read ? read(saved) : carried ? throughAddress(saved) : saved[key];
   if (choices.some((choice) => choice.value === value)) return { value, custom: false };
-  const custom = !!routeQuery && value !== undefined;
+  const custom = carried && value !== undefined;
   return { value: custom ? value : defaultMechanicsConfig[key], custom };
 }
 
@@ -248,17 +256,20 @@ const resembles: Matcher = (term, word) => {
 /** Other words for a landmark's count: "Triple Jads" is 3 Jads. */
 const COUNT_WORDS: Readonly<Record<string, readonly string[]>> = { 3: ['three', 'triple'] };
 
-/** What a player may call each start: its label, its landmark, and its opening's name. */
+/** What a player may call each start: its label, its full name, its landmark, and its opening's name. */
 function namedStarts(card: BossCard) {
   const { type, choices } = lobbyStarts(card);
   if (type === 'single') return [];
-  const entries = startSetting(card.kind) ? [] : encounterEntries(card);
+  const setting = startSetting(card.kind);
+  const entries = setting ? [] : encounterEntries(card);
   return choices.map((start, i) => {
     const names = [start.label, start.label.replace(/^P(\d)$/, 'Phase $1')];
     if (entries.length && !terms(start.label).some(({ raw }) => raw === 'contract'))
       names.push(`Contract of ${start.label}`);
     const opening = start.mechanics && encounterOpeningLabel(start.kind, { mechanics: start.mechanics });
     if (opening) names.push(opening);
+    const fullName = setting?.fullNames?.[String(start.mechanics?.[setting.key])];
+    if (fullName) names.push(fullName);
     const { landmark } = start;
     const [, count, counted] = landmark?.match(/^(\d+) (.+)$/) ?? [];
     const counts = count ? [count, ...(COUNT_WORDS[count] ?? [])] : [];

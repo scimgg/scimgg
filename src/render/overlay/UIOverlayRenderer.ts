@@ -12,10 +12,10 @@ import type { EncounterPluginKey } from '../../data/encounterPlugins';
 import type { NpcSnapshot, PartnerState, SimulationState } from '../../types/simulation';
 import { PrayerType } from '../../types/simulation';
 import { type TzhaarHpTrackerOptions, tzhaarHpLocationFor, tzhaarHpTextColor } from '../../types/tzhaarHpTracker';
-import { resolveTickColor, type TickColorOverrides } from '../../util/tickColor';
+import { resolveTickColor, type TickColorOverrides, tickCycleValue } from '../../util/tickColor';
 import { CLIENT_CYCLES_PER_TICK } from '../core/animation';
 import type { Projection2D } from '../core/camera';
-import type { HitsplatOverlay, RenderQueue } from '../core/commands';
+import type { HitsplatOverlay, RenderQueue, ScreenPoint } from '../core/commands';
 import type { Vec2 } from '../core/types';
 import type { NpcOverlayHeights } from '../npc/NpcInstanceManager';
 import { interpolateNpcPosition, npcCrawlProgress } from '../npc/npcRenderPosition';
@@ -73,6 +73,8 @@ const OVERLAY_TYPE_BY_HITSPLAT_TYPE: Readonly<Record<HitsplatType, HitsplatOverl
   heal: 'heal',
   burn: 'burn',
   bleed: 'bleed',
+  sanity_drain: 'sanity_drain',
+  sanity_restore: 'sanity_restore',
 };
 
 /**
@@ -89,7 +91,7 @@ const OTHER_SOURCE_OVERLAY_TYPE: Readonly<Partial<Record<HitsplatType, HitsplatO
  * How long each splat shows, in client cycles: its hitsplat definition's display cycles (cache 2772,
  * config index 2 group 32, decoded with RuneLite's HitSplatLoader, BSD-2-Clause). Damage (16, shown
  * as 28), another's damage (17, as 29), block (12, as 26), another's block (13, as 27), max hit (43,
- * as 48), poison (65, as 68), venom (5), heal (6), bleed (67) and doom (73) each give 50; burn (74) 30. None sets a fade (opcodes 11 and 14) or a scroll
+ * as 48), poison (65, as 68), venom (5), heal (6), bleed (67), sanity drained (71) and restored (72) and doom (73) each give 50; burn (74) 30. None sets a fade (opcodes 11 and 14) or a scroll
  * (opcodes 7 and 10), so a splat stands still at full opacity and then goes.
  */
 const HITSPLAT_DISPLAY_CYCLES: Readonly<Record<HitsplatOverlayType, number>> = {
@@ -104,6 +106,8 @@ const HITSPLAT_DISPLAY_CYCLES: Readonly<Record<HitsplatOverlayType, number>> = {
   bleed: 50,
   doom: 50,
   burn: 30,
+  sanity_drain: 50,
+  sanity_restore: 50,
 };
 
 interface ActorHitsplatState {
@@ -128,6 +132,8 @@ export interface OverheadNumberPlacement {
 export interface TickCounterPresentation extends OverheadNumberPlacement {
   /** Cycle length: the counter runs 1..max. */
   readonly max: number;
+  /** The tick the count shows as 1. */
+  readonly origin?: number;
   readonly colors?: TickColorOverrides;
 }
 
@@ -166,6 +172,11 @@ const HP_TEXT_STACK_LINE_HEIGHT = 12;
 /** How far the overhead text layer's 16px line box reaches below the baseline ('RuneScape Bold 12' descent 18.75%). */
 const OVERHEAD_TEXT_DESCENT = 3;
 
+/** The key of an NPC's bar in the render queue. */
+export function npcHealthBarKey(npcId: string): string {
+  return `npc-healthbar-${npcId}`;
+}
+
 function digitsWidth(text: string, advances: readonly number[]): number {
   let width = 0;
   for (let index = 0; index < text.length; index++) width += advances[text.charCodeAt(index) - 48] ?? 0;
@@ -181,6 +192,10 @@ export class UIOverlayRenderer {
    * are dropped (osrs-docs, "Hit mask", Hits, MIT).
    */
   private static readonly MAX_HITSPLATS_PER_TICK = 4;
+  /** The attached XP drops' height cap, 140 units. */
+  private static readonly XP_DROP_MAX_HEIGHT = 140 / 128;
+  /** The tallest skill icon in an XP drop, in pixels. */
+  private static readonly XP_DROP_ROW_HEIGHT = 25;
   /** Each hit refreshes its target's bar for the head bar lifetime. */
   private static readonly HEALTHBAR_DURATION_TICKS = HEAD_BAR_DURATION_TICKS;
   /** Players always get head bar type 0 in the captures, as do NPCs whose type names no other. */
@@ -780,7 +795,7 @@ export class UIOverlayRenderer {
   ): number | null {
     const entries: OverheadNumberEntry[] = [];
     if (tickCounter && tickCounter.max > 0) {
-      const cycleValue = ((state.currentTick - 1) % tickCounter.max) + 1;
+      const cycleValue = tickCycleValue(state.currentTick, tickCounter.max, tickCounter.origin);
       entries.push({
         placement: tickCounter,
         text: cycleValue.toString(),
@@ -1084,7 +1099,7 @@ export class UIOverlayRenderer {
     currentTick = interpolatedTick - interpFraction,
   ): void {
     for (const npc of npcs) {
-      if (!canShowNpcHealthBar(npc, interpolatedTick)) continue;
+      if (npc.chargeBar?.countsDown || !canShowNpcHealthBar(npc, interpolatedTick)) continue;
       const pinned = npc.alwaysShowHealthBar === true;
       const actorState = this.actorHitsplatState.get(npc.id);
 
@@ -1125,7 +1140,7 @@ export class UIOverlayRenderer {
         height: headBar.height,
         frontUrl: headBar.front,
         backUrl: headBar.back,
-        key: `npc-healthbar-${npc.id}`,
+        key: npcHealthBarKey(npc.id),
         progress,
       });
     }
@@ -1171,12 +1186,16 @@ export class UIOverlayRenderer {
       if (charge) {
         const anchor = this.npcBarAnchor(npc, projection, interpFraction, currentTick);
         if (anchor) {
+          const length = charge.endTick - charge.startTick;
           if (!queue.timerBars) queue.timerBars = [];
           queue.timerBars.push({
             screenX: anchor.x,
-            screenY: UIOverlayRenderer.stackedBarY(anchor.y, 1),
-            ratio: Math.min(1, (interpolatedTick - charge.startTick) / (charge.endTick - charge.startTick)),
-            width: CHARGE_HEAD_BAR_WIDTH,
+            // A countdown takes the health bar's own place.
+            screenY: UIOverlayRenderer.stackedBarY(anchor.y, charge.countsDown ? 0 : 1),
+            ratio: charge.countsDown
+              ? Math.max(0, (charge.endTick - currentTick) / length)
+              : Math.min(1, (interpolatedTick - charge.startTick) / length),
+            width: charge.countsDown ? anchor.headBar.width : CHARGE_HEAD_BAR_WIDTH,
             height: UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
             key: `npc-chargebar-${npc.id}`,
           });
@@ -1190,7 +1209,8 @@ export class UIOverlayRenderer {
       if (!queue.timerBars) queue.timerBars = [];
       queue.timerBars.push({
         screenX: anchor.x,
-        screenY: UIOverlayRenderer.stackedBarY(anchor.y, 1),
+        // A charge takes the health bar's own place.
+        screenY: UIOverlayRenderer.stackedBarY(anchor.y, charge ? 0 : 1),
         ratio,
         width: anchor.headBar.width,
         height: UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
@@ -1264,6 +1284,42 @@ export class UIOverlayRenderer {
     }
   }
 
+  /**
+   * Where the "Customizable XP drops" plugin attaches a drop (l2-/template-plugin, BSD-2-Clause, at
+   * 193e7539deb5, XpDropSceneOverlay): over the NPC's center, at its logical height but no higher than
+   * 140 units, so a tall boss's drops stay in view. Ours moves up where it would cover the
+   * NPC's health bar, whether or not the bar shows, so a drop does not jump when the bar appears.
+   */
+  buildXpDropAnchors(
+    queue: RenderQueue,
+    projection: Projection2D,
+    npcs: readonly NpcSnapshot[],
+    interpFraction = 0,
+    currentTick = 0,
+  ): void {
+    const anchors = new Map<string, ScreenPoint>();
+    for (const npc of npcs) {
+      const { cx, cy } = this.interpolatedNpcCenter(npc, interpFraction, currentTick);
+      const heights = this.npcOverlayHeights.get(npc.id);
+      const base = heights?.baseHeight ?? -getTerrainHeightInterpolated(this.terrainHeights, cx, cy) / 128;
+      const logicalHeight = (heights?.hitsplatHeight ?? 1.0) * 2;
+      const level = base + Math.min(logicalHeight, UIOverlayRenderer.XP_DROP_MAX_HEIGHT);
+      const point = projection.tileToScreen({ x: cx, y: cy, level });
+      if (!point) continue;
+      let bottom = point.y + OVERHEAD_TEXT_DESCENT;
+      const bar = this.npcBarAnchor(npc, projection, interpFraction, currentTick);
+      if (bar) {
+        // The viewports center the bar on this line (`HealthBarOverlay.screenY`).
+        const barCenter = bar.y + UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT;
+        const barTop = barCenter - bar.headBar.height / 2;
+        const barBottom = barCenter + bar.headBar.height / 2;
+        if (barTop < bottom && barBottom > bottom - UIOverlayRenderer.XP_DROP_ROW_HEIGHT) bottom = bar.y;
+      }
+      anchors.set(npc.id, { x: point.x, y: bottom });
+    }
+    queue.xpDropAnchors = anchors;
+  }
+
   buildNpcAttackTimerBars(
     queue: RenderQueue,
     projection: Projection2D,
@@ -1273,8 +1329,9 @@ export class UIOverlayRenderer {
   ): void {
     for (const npc of npcs) {
       if (!npc.alive || !npc.attackTimer) continue;
-      // The charge bar takes this row, and an NPC cannot attack while it charges.
-      if (UIOverlayRenderer.shownChargeBar(npc, currentTick + interpFraction)) continue;
+      // A filling charge bar takes this row, and an NPC cannot attack while it charges. A countdown leaves the row free.
+      const charge = UIOverlayRenderer.shownChargeBar(npc, currentTick + interpFraction);
+      if (charge && !charge.countsDown) continue;
       const ratio = UIOverlayRenderer.attackCooldownRatio(
         npc.attackTimer.nextAttackTick,
         npc.attackTimer.attackSpeed,

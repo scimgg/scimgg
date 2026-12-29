@@ -69,6 +69,24 @@ function makeInput(overrides: Partial<NpcAnimationUpdateInput> = {}): NpcAnimati
 }
 
 describe('NpcAnimationController', () => {
+  it.each([
+    [true, 100 + 7],
+    [false, 200],
+  ])('carries the base clock over a pose change only with keepsBasePhase (%s)', (keepsBasePhase, frame) => {
+    const frames = (first: number) => Array.from({ length: 10 }, (_, index) => first + index);
+    const ones = Array<number>(10).fill(1);
+    const animationSet = {
+      idle: createFrameClip('idle', frames(0), ones),
+      walk: createFrameClip('walk', keepsBasePhase ? frames(100) : frames(200), ones),
+      keepsBasePhase,
+    };
+    const controller = new NpcAnimationController({ animationSet, modelAdapter: createMockAdapter() });
+    for (let i = 0; i < 6; i++) controller.update(makeInput());
+    controller.update(makeInput({ movement: { isMoving: true } }));
+    const state = controller.getFrameState();
+    expect(state?.seqType.frameIds[state.currentFrameIndex]).toBe(frame);
+  });
+
   it('reports each sequence frame in order when an attack reuses pose frames', () => {
     const attack = createFrameClip('attack', [10, 11, 12, 13, 14, 12, 13], [1, 1, 1, 1, 1, 1, 1]);
     const controller = new NpcAnimationController({ animationSet: { attack }, modelAdapter: createMockAdapter() });

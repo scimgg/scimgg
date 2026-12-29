@@ -9,7 +9,9 @@ import type { EncounterModifierSelection } from '../../core/encounters/encounter
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { EQUIPMENT_PRESETS } from '../../data/playerPresets';
 import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
+import { RAID_SCALE_KEY } from '../../encounters/raidScale';
 import { encounterRegistry } from '../../encounters/registry';
+import { encounterRouteMechanics } from '../../encounters/routeQuery';
 import { createSimulationEngineFromRunConfig } from '../../encounters/simulationEngineFactory';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
@@ -479,6 +481,86 @@ describe('useEncounterManager', () => {
       expect(result.current.getSavedSetup('yama_p3').isDefault).toBe(true);
       act(() => undo());
       expect(updatePartnersPerEncounter).toHaveBeenLastCalledWith(partnersPerEncounter);
+    });
+  });
+
+  describe('raid scale', () => {
+    const saved = (mechanics: Partial<MechanicsConfig>, updateMechanicsConfigPerEncounter = vi.fn()) => {
+      const { result } = renderHook(useEncounterManager, {
+        initialProps: createProps({
+          mechanicsConfigPerEncounter: { great_olm: mechanics },
+          updateMechanicsConfigPerEncounter,
+        }),
+      });
+      return { manager: result.current, updateMechanicsConfigPerEncounter };
+    };
+
+    it('is saved with the setup as a number, and as nothing for Auto', () => {
+      const { manager, updateMechanicsConfigPerEncounter } = saved({ olmSide: 'east' });
+      const { mechanics, isDefault } = manager.getSavedSetup('great_olm');
+      expect(isDefault).toBe(false);
+      expect(mechanics).not.toHaveProperty(RAID_SCALE_KEY);
+      act(() => manager.persistEncounterMechanicsConfig('great_olm', { ...mechanics, [RAID_SCALE_KEY]: '5' }));
+      expect(updateMechanicsConfigPerEncounter).toHaveBeenLastCalledWith({
+        great_olm: expect.objectContaining({ olmSide: 'east', [RAID_SCALE_KEY]: '5' }),
+      });
+      act(() => manager.persistEncounterMechanicsConfig('great_olm', { ...mechanics, [RAID_SCALE_KEY]: undefined }));
+      const [auto] = updateMechanicsConfigPerEncounter.mock.calls.at(-1) ?? [];
+      expect(auto.great_olm).toMatchObject({ olmSide: 'east' });
+      expect(auto.great_olm).not.toHaveProperty(RAID_SCALE_KEY);
+    });
+
+    it('is part of what a reset clears, and starts the fight at its size', () => {
+      const { manager, updateMechanicsConfigPerEncounter } = saved({ [RAID_SCALE_KEY]: '5' });
+      expect(manager.getSavedSetup('great_olm').isDefault).toBe(false);
+      act(() => void manager.resetSavedSetup('great_olm'));
+      expect(updateMechanicsConfigPerEncounter).toHaveBeenLastCalledWith({});
+
+      const engine = enterAndCaptureEngine('great_olm', {
+        mechanicsConfigPerEncounter: { great_olm: { olmStartPhase: '2', [RAID_SCALE_KEY]: '5' } },
+      });
+      expect(
+        engine
+          .getState()
+          .npcs.map(({ maxHp }) => maxHp)
+          .sort(),
+      ).toEqual([1800, 1800, 2400]);
+    });
+
+    it.each([
+      { opened: 'with no query', search: '', scale: '3' },
+      { opened: 'at a scale', search: '?scale=5', scale: '5' },
+      { opened: 'at a scale it cannot read', search: '?scale=big', scale: undefined },
+    ])('is all an address $opened may change of a saved Olm setup', ({ search, scale }) => {
+      const setup = { olmStartPhase: 'head', olmSide: 'west', olmElement: 'acid' };
+      const updateMechanicsConfigPerEncounter = vi.fn();
+      const engine = enterAndCaptureEngine(
+        'great_olm',
+        {
+          mechanicsConfigPerEncounter: { great_olm: { ...setup, [RAID_SCALE_KEY]: '3' } },
+          updateMechanicsConfigPerEncounter,
+        },
+        undefined,
+        undefined,
+        encounterRouteMechanics('great_olm', search) ?? undefined,
+      );
+      expect(engine.getMechanicsConfig()).toMatchObject(setup);
+      expect(engine.getMechanicsConfig()[RAID_SCALE_KEY]).toBe(scale);
+      const [stored] = updateMechanicsConfigPerEncounter.mock.calls.at(-1) ?? [];
+      if (search === '') expect(stored).toBeUndefined();
+      else expect(stored.great_olm).toEqual({ ...setup, [RAID_SCALE_KEY]: scale });
+    });
+
+    it('stays, with the wall and element, when another start is picked in the lobby', () => {
+      const setup = { olmStartPhase: 'head', olmSide: 'west', olmElement: 'acid', [RAID_SCALE_KEY]: '5' };
+      const engine = enterAndCaptureEngine(
+        'great_olm',
+        { mechanicsConfigPerEncounter: { great_olm: setup } },
+        undefined,
+        undefined,
+        { olmStartPhase: '3' },
+      );
+      expect(engine.getMechanicsConfig()).toMatchObject({ ...setup, olmStartPhase: '3' });
     });
   });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { openSpotAnimModelLoader } from '../../../rs/model/__tests__/encounterModelFixtures';
+import type { SpotAnimMeshData } from '../../../rs/model/SpotAnimModelLoader';
 import { REAL_CACHE_TEST_TIMEOUT_MS, skipWithoutRealCache } from '../../../test/helpers/real-cache';
 import { SpotAnimRenderer } from '../SpotAnimRenderer';
 import { SUNKEN_FLOOR_DISC_MAX_DEPTH, sunkenFloorDiscDepth } from '../spotAnimRenderPolicy';
@@ -108,7 +109,9 @@ describe('sunkenFloorDiscDepth', () => {
  * [sequence height offset, sunken floor disc depth] by spotanim, in OSRS units. Vardorvis's spike
  * (2512) and tendril (2513) are skeletal: their rest poses' floor faces lie 12 and 23 units down.
  * The Elder maul special (2804) and item 33631's (3908) have only stray level slivers below their
- * origins, in one frame each: no disc. The staff impacts (2811-2813) have one a unit down.
+ * origins, in one frame each: no disc. The staff impacts (2811-2813) have one a unit down. Verzik's magic
+ * impact (1581), blood impact (1592), yellow protection (1597) and tornado hit (1602), and the Leviathan's
+ * tornado hit (2507), play on a player.
  */
 const FLOOR_EFFECTS: Record<number, [number, number]> = {
   131: [0, 0],
@@ -120,6 +123,10 @@ const FLOOR_EFFECTS: Record<number, [number, number]> = {
   1363: [9, 0],
   1446: [8, 0],
   1447: [8, 0],
+  1581: [5, 0],
+  1592: [5, 0],
+  1597: [0, 0],
+  1602: [8, 0],
   1852: [0, 1],
   1854: [0, 1],
   1865: [0, 0],
@@ -142,6 +149,7 @@ const FLOOR_EFFECTS: Record<number, [number, number]> = {
   2479: [5, 0],
   2480: [5, 0],
   2504: [0, 0],
+  2507: [8, 0],
   2510: [5, 1],
   2512: [5, 0],
   2513: [0, 0],
@@ -182,6 +190,40 @@ describe.skipIf(skipWithoutRealCache('pinned'))('floor effects in the pinned cac
         }),
       );
       expect(measured).toEqual(FLOOR_EFFECTS);
+    },
+    REAL_CACHE_TEST_TIMEOUT_MS,
+  );
+
+  /**
+   * What these hits on a player tie with the floor by: a face exactly at their origin, which only the
+   * ground graphic rule separates from it. Their offsets (5 and 8) also clear the raised edges of
+   * Verzik's floor tiles, up to 3 units over the floor (floorDepthBias.cache.test.ts).
+   */
+  it.each([
+    [1581, 0.74],
+    [1602, 0.746],
+    [2507, 0.746],
+  ])(
+    'finds the floor face of impact %i level with its origin, and nothing visible facing up below it',
+    async (id, area) => {
+      const { loader } = await openSpotAnimModelLoader('pinned');
+      const largest = new Map<number, number>();
+      const measure = ({ positions, alphas }: Pick<SpotAnimMeshData, 'positions' | 'alphas'>) => {
+        const frame = new Map<number, number>();
+        for (let i = 0; i + 8 < positions.length; i += 9) {
+          const y = positions[i + 1];
+          if (positions[i + 4] !== y || positions[i + 7] !== y || (alphas?.[i / 3] ?? 1) < 0.01) continue;
+          const normalY =
+            (positions[i + 5] - positions[i + 2]) * (positions[i + 6] - positions[i]) -
+            (positions[i + 3] - positions[i]) * (positions[i + 8] - positions[i + 2]);
+          if (normalY < 0) frame.set(y, (frame.get(y) ?? 0) - normalY / 2 / (128 * 128));
+        }
+        for (const [y, tiles] of frame) largest.set(y, Math.max(largest.get(y) ?? 0, tiles));
+      };
+      for (const frame of loader.loadAnimatedSpotAnim(id, measure)?.frames ?? []) measure(frame);
+
+      expect(largest.get(0)).toBeCloseTo(area, 2);
+      expect(Math.max(...largest.keys())).toBe(0);
     },
     REAL_CACHE_TEST_TIMEOUT_MS,
   );

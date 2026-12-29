@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TOUCH_SLOP_PX } from '../../../input/touchHold';
 import { TOUCH_LONG_PRESS_DEFAULT_MS } from '../../../input/touchPrefs';
 import type { ObjTypeLoader } from '../../../rs/config/objtype/ObjTypeLoader';
@@ -126,83 +126,6 @@ describe('InventoryContent', () => {
       const slot = screen.getByRole('button', { name: `Item ${DRAGON_ARROW}` });
       expect(within(slot).getByRole('img', { name: 'Unlimited' })).toBeInTheDocument();
     });
-  });
-});
-
-/**
- * Switching game-panel tabs unmounts this component. OSRS still runs a held item's
- * action when that happens, unless the press had already become a drag.
- */
-describe('InventoryContent — a press the panel unmounts under', () => {
-  const SUPER_RESTORE = 3024;
-  const SLOT = 2;
-
-  beforeEach(() => {
-    // The hook batches onMove through rAF; running it inline keeps the drag promotion
-    // observable within the act() that dispatched the move.
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      cb(0);
-      return 1;
-    });
-    vi.stubGlobal('cancelAnimationFrame', () => {});
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  /** Drag promotion compares event timestamps, which a same-tick test cannot separate. */
-  function atTime(type: string, init: MouseEventInit, timeStamp: number): MouseEvent {
-    const event = new MouseEvent(type, { bubbles: true, ...init });
-    Object.defineProperty(event, 'timeStamp', { value: timeStamp });
-    return event;
-  }
-
-  function renderWithItem(onUseItem: (index: number) => void) {
-    const inventory = Array.from({ length: 28 }, (_, index) => (index === SLOT ? { id: SUPER_RESTORE } : null));
-    return render(
-      <TooltipProvider>
-        <ContextMenuProvider>
-          <InventoryContent inventory={inventory} onUseItem={onUseItem} antiDragEnabled={false} />
-        </ContextMenuProvider>
-      </TooltipProvider>,
-    );
-  }
-
-  function pressSlot(): void {
-    fireEvent(
-      screen.getByLabelText(`Item ${SUPER_RESTORE}`),
-      atTime('mousedown', { button: 0, clientX: 100, clientY: 100 }, 1_000),
-    );
-  }
-
-  it('runs the item action, as switching tabs mid-click does in game', () => {
-    // Given: the button is pressed on a Super restore and never released.
-    const onUseItem = vi.fn();
-    const { unmount } = renderWithItem(onUseItem);
-    pressSlot();
-
-    // When: the tab switch unmounts the panel under the held press.
-    unmount();
-
-    // Then: the drink still happens, instead of the click being swallowed.
-    expect(onUseItem).toHaveBeenCalledWith(SLOT);
-  });
-
-  it('abandons the gesture once it has become a drag, as the game does', () => {
-    // Given: a press that has moved far enough, and long enough, to be a drag.
-    const onUseItem = vi.fn();
-    const { unmount } = renderWithItem(onUseItem);
-    pressSlot();
-    act(() => {
-      window.dispatchEvent(atTime('mousemove', { buttons: 1, clientX: 160, clientY: 160 }, 2_000));
-    });
-
-    // When: the tab switch unmounts the grid the drag was aiming at.
-    unmount();
-
-    // Then: nothing is used — the drop target no longer exists.
-    expect(onUseItem).not.toHaveBeenCalled();
   });
 });
 

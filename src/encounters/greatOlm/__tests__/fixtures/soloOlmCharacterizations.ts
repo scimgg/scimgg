@@ -5,9 +5,9 @@ export const SOLO_OLM_CHARACTERIZATIONS: Readonly<Record<string, RunCharacteriza
   'acid from the barrier': {
     ticks: 260,
     state: '91ae9885',
-    damage: 'cfeacd72',
-    events: '55573522',
-    log: '7fc42623',
+    damage: 'ff1bc360',
+    events: '823e72f0',
+    log: 'f290ab81',
     draws: 'f7d493a8',
   },
   'flame on the west wall': {
@@ -29,9 +29,9 @@ export const SOLO_OLM_CHARACTERIZATIONS: Readonly<Record<string, RunCharacteriza
   'the empowered phase': {
     ticks: 360,
     state: '7853a580',
-    damage: 'a9d3c44a',
-    events: '8d38f744',
-    log: '923b79b6',
+    damage: '4bcc3b5c',
+    events: '0183be4a',
+    log: 'be51d47e',
     draws: '018d3004',
   },
   'the Head Phase': {
@@ -45,17 +45,17 @@ export const SOLO_OLM_CHARACTERIZATIONS: Readonly<Record<string, RunCharacteriza
   'a whole fight': {
     ticks: 324,
     state: '8391662a',
-    damage: '091ba374',
-    events: '9502048d',
-    log: '6d459958',
+    damage: '1ae7e46a',
+    events: '4269c3cd',
+    log: 'c3569f27',
     draws: '935ddffe',
   },
   'the mage hand dead, practice triggers': {
     ticks: 260,
     state: '284aeccd',
-    damage: 'f11ff0f5',
-    events: 'c6533702',
-    log: 'a6693237',
+    damage: '8f5b702c',
+    events: 'd12cd377',
+    log: 'd49c1dc6',
     draws: '697e7dec',
   },
   'a mortal': {

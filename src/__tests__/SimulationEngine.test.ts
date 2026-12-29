@@ -5375,23 +5375,28 @@ describe('SimulationEngine', () => {
       eng.queueItemAction(0);
       eng.advanceTick(safePos);
 
-      // Then the cure ran in the input band, ahead of the timer band that would
-      // have dealt the hit — poison damage is driven from a normal timer, and
-      // every timer runs after the tick's ops have been applied.
+      // Then the cure ran in the input band, ahead of the timer band that would have stepped the counter:
+      // every timer runs after the tick's ops have been applied. So no hit follows either.
+      eng.advanceTick(safePos);
       expect(eng.getState().poisonVarp).toBeLessThanOrEqual(0);
       expect(eng.getState().playerHP).toBe(hpBefore);
     });
 
-    it('still takes the hit when nothing was drunk', () => {
-      // Given the same due poison timer and no input
+    it.each([
+      ['poison', 30, 29, 6],
+      ['venom', VENOM_THRESHOLD, VENOM_THRESHOLD + 1, 6],
+    ])('steps the %s counter on the due tick, and hits once, on the tick after', (_kind, severity, stepped, damage) => {
       const eng = makePoisonedEngine();
+      const player = getWorldState(eng).getPlayer()!;
+      player.poisonState = { ...player.poisonState, poisonVarp: severity };
       const hpBefore = eng.getState().playerHP;
 
-      // When the tick advances
       eng.advanceTick(safePos);
-
-      // Then the timer lands its damage
-      expect(eng.getState().playerHP).toBeLessThan(hpBefore);
+      expect(eng.getState()).toMatchObject({ poisonVarp: stepped, playerHP: hpBefore });
+      eng.advanceTick(safePos);
+      expect(eng.getState().playerHP).toBe(hpBefore - damage);
+      eng.advanceTick(safePos);
+      expect(eng.getState()).toMatchObject({ poisonVarp: stepped, playerHP: hpBefore - damage });
     });
 
     it('gives a poison applied by this tick a full first cycle', () => {

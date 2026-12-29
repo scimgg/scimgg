@@ -410,7 +410,7 @@ Depth is **quiet**. Most separation comes from borders and surface shifts, not s
 
 **The Opacity Rule (binding).** A Scim-owned surface is translucent if and only if it is click-through. Glass (a translucent fill, `--hud-bg`, or a backdrop blur) is only for overlays the player looks and clicks through, whose content layer is `pointer-events: none`: the infoboxes and the plugin overlays (XP drops, the DPS overlay, the prayer flick helper, the Zuk set timer, the boss health bar, the hint bar). Everything that takes a click or a tap is opaque, on `--color-bg-solid` or another opaque token: the launcher row and its Practice, Actions and Menu panes, Plugins, the replay bar, the sidebars, dialogs and sheets, hover cards, toasts, tutorial cards, and the Mobile tool window. An opaque control also keeps its text's LCD antialiasing. The one exception is client-faithful: the transparent chatbox reproduces the client's own setting, in either click mode. (The FPS readout's small backing is opaque yet click-through: a readout rather than a surface, kept opaque so it stays legible over the game's art and keeps LCD text.) `src/__tests__/surfaceOpacity.test.ts` enforces the rule: a new glass surface is listed there with the component that renders it click-through; a new interactive surface is listed with the rule that paints its opaque fill.
 
-**Reduced motion.** Honor `prefers-reduced-motion: reduce` in new interface motion. Collapse to plain opacity, skip transforms, and keep all content visible. The 3D lobby's camera, creatures and mist are game animation and keep moving.
+**Reduced motion.** Honor `prefers-reduced-motion: reduce` in new interface motion. Collapse to plain opacity, skip transforms, and keep all content visible. The 3D lobby's camera, creatures, stars and dust are game animation and keep moving; a statue's growth under the pointer is not.
 
 ## Shapes
 
@@ -452,9 +452,9 @@ Mobile tools belong to the app, not the native stone interface. The compact pane
 
 ### Lobby Gallery
 
-The open glass floor belongs to the player. Beneath each boss, a faint reflection follows the figure's pose and fades into the glass. Keep the tiles visible through it. Avoid stamped oval shadows, tracks, display platforms or a central spotlight. The ordinary launcher row and game panels frame the view.
+The open glass floor belongs to the player. Beneath each boss, a reflection follows the figure's pose and fades into the glass, and a soft dark contact with no visible edge plants its feet. Keep the tiles visible through both. Avoid hard oval shadows, tracks, display platforms, colored backlights or a central spotlight. One cool, high light falls on every figure, and their own colors carry the scene. The boss pointed at or selected grows brighter and its reflection deeper, never tinted or outlined. The ordinary launcher row and game panels frame the view.
 
-The broken bridge behind the bosses uses the arena's square glass panes. Leave open sky between its crumbling end and the intact floor. Mist softens the worn pillars and the edges of the bridge as they recede into the starfield. Keep the rim of the arena clear.
+The broken bridge behind the bosses uses the arena's square glass panes. Leave open sky between its crumbling end and the intact floor. The worn pillars and the edges of the bridge catch a silver light near the break, then fade into the night sky as they recede. Neutral midnight tones and a band of small stars around the horizon keep the sky behind the figures quiet. Keep the rim of the arena clear.
 
 In Explore, the figures themselves are the illustrations. Keep their silhouettes clear, with the name below each figure in the native display face and the available starts in quieter ink. Give lettering a close-fitting dark ground rather than framing the whole figure.
 

@@ -76,13 +76,17 @@ export function beginAddExit(npc: NpcActor): void {
 }
 
 /** Manhattan steps from the footprint's nearest tile to `tile`: 0 underneath, 1 cardinally adjacent. */
-export function footprintDistance(npc: NpcActor, [x, y]: Coordinate): number {
+export function footprintDistance(npc: Pick<NpcActor, 'position' | 'size'>, [x, y]: Coordinate): number {
   const [minX, minY] = npc.position;
   return Math.max(minX - x, x - minX - npc.size + 1, 0) + Math.max(minY - y, y - minY - npc.size + 1, 0);
 }
 
 /** The first step of `findRoute`'s route to `tile` across the room floor, or none. */
-export function stepToTile(npc: NpcActor, tile: Coordinate, findRoute = findNpcExactTileRoute): NpcMovementRequest[] {
+export function stepToTile(
+  npc: Pick<NpcActor, 'id' | 'position' | 'size'>,
+  tile: Coordinate,
+  findRoute = findNpcExactTileRoute,
+): NpcMovementRequest[] {
   const route = findRoute({
     source: npc.position,
     destination: tile,

@@ -31,6 +31,7 @@ import { DEFAULT_MOBILE_TOOL_WINDOW } from '../layout/osmToolWindowState';
 import { FIXED_FRAME, FIXED_SCENE, FIXED_VIEWPORT, type Rect } from '../layout/osrsClientLayout';
 import type { RenderStatus } from '../render/core/renderer';
 import { OSRS_DEFAULT_FOV_SCALE } from '../render/projections/Projection3D';
+import { getEncounterRenderConfig } from '../render/scene/encounterRenderConfig';
 import type { NpcTypeLoader } from '../rs/config/npctype/NpcTypeLoader';
 import { yamaSnapshot } from '../test/helpers/encounterSnapshot';
 import { defaultOsmFrame } from '../test/helpers/osmFrame';
@@ -47,6 +48,7 @@ import {
   createDefaultTimers,
 } from '../types/playerState';
 import type { Coordinate, NpcState, SimulationState } from '../types/simulation';
+import type { TileMarker } from '../types/tileMarkers';
 import { DEFAULT_VISUAL_TICKS_OPTIONS } from '../types/visualTicks';
 
 const WATCH_GATE_ATTR = 'data-tutorial-watch-input-gated';
@@ -2072,6 +2074,76 @@ describe('Grid', () => {
     });
   });
 
+  describe('the tick reset key', () => {
+    afterEach(() => localStorage.clear());
+
+    const grid = (currentTick: number, props: Partial<ComponentProps<typeof Grid>> = {}) => (
+      <Grid
+        {...gridProps}
+        rendererType="webgl"
+        simulationState={{ ...mockState, currentTick }}
+        infoboxPinTarget="hud"
+        showTickCounterInfobox
+        tickCounterMax={4}
+        mechanicsConfig={defaultMechanicsConfig}
+        onMechanicsConfigChange={vi.fn()}
+        mechanicsToggles={[]}
+        debugActions={[]}
+        onExecuteEncounterCommand={vi.fn()}
+        {...props}
+      />
+    );
+    const infobox = () => document.querySelector('[data-infobox-id="tick-counter"]')?.textContent;
+    const overheadOrigin = () => viewportProps.current?.playerOverheadNumbers?.tickCounter?.origin;
+
+    const visualTick = () => document.querySelector('.visual-ticks__tick.is-current')?.textContent;
+    const visualTicks = { ...DEFAULT_VISUAL_TICKS_OPTIONS, tickCount: 4 };
+
+    it('restarts the infobox, the overhead number and Visual Ticks together, until a restart', () => {
+      const { rerender } = render(grid(7, { visualTicks }));
+      expect([infobox(), visualTick()]).toEqual(['3', '3']);
+
+      fireEvent.keyDown(document.body, { key: 't' });
+      expect([infobox(), visualTick()]).toEqual(['1', '1']);
+      expect(overheadOrigin()).toBe(7);
+
+      rerender(grid(8, { visualTicks }));
+      expect([infobox(), visualTick()]).toEqual(['2', '2']);
+
+      rerender(grid(3, { visualTicks }));
+      expect([infobox(), visualTick()]).toEqual(['3', '3']);
+      expect(overheadOrigin()).toBe(1);
+    });
+
+    it('works with either plugin on alone', () => {
+      const { rerender } = render(grid(7));
+      fireEvent.keyDown(document.body, { key: 't' });
+      expect([infobox(), visualTick()]).toEqual(['1', undefined]);
+
+      rerender(grid(9, { showTickCounter: false, visualTicks }));
+      fireEvent.keyDown(document.body, { key: 't' });
+      expect([infobox(), visualTick()]).toEqual([undefined, '1']);
+    });
+
+    it('goes back to the normal count when a later timeline replaces this one', () => {
+      const { rerender } = render(grid(10, { replayTimelineKey: 'replay' }));
+      fireEvent.keyDown(document.body, { key: 't' });
+      expect(infobox()).toBe('1');
+      rerender(grid(100, { replayTimelineKey: 'live' }));
+      expect(infobox()).toBe('4');
+    });
+
+    it('leaves the key alone while typing and while both plugins are off', () => {
+      const { rerender } = render(grid(7));
+      const input = document.body.appendChild(document.createElement('input'));
+      fireEvent.keyDown(input, { key: 't' });
+      input.remove();
+      expect(infobox()).toBe('3');
+      rerender(grid(7, { showTickCounter: false }));
+      expect(fireEvent.keyDown(document.body, { key: 't' })).toBe(true);
+    });
+  });
+
   describe('Chatbox infoboxes under the viewer’s Mobile tools', () => {
     const VIEWPORT = { width: 1024, height: 768 };
     const STALE_POSITION = { x: 300, y: 200, anchorX: 'left', anchorY: 'top' } as const;
@@ -2166,6 +2238,102 @@ describe('Grid', () => {
       expect(document.querySelector('.infobox-strip--osm-buff-bar')).not.toBeNull();
       expect(infoboxPanels()).toHaveLength(0);
       expect(tickCounters()).toHaveLength(1);
+    });
+  });
+
+  describe('tile markers of an arena of two regions', () => {
+    const ARENA = 10595;
+    const SHADOW = 9571;
+    const over: TileMarker = { x: 30, y: 30, color: '#FF0000', opacity: 1, label: 'over', regionId: ARENA };
+    const shadow: TileMarker = { x: 30, y: 30, color: '#00FF00', opacity: 1, label: 'shadow', regionId: SHADOW };
+    const edits = () => ({
+      onMarkTile: vi.fn(),
+      onUnmarkTile: vi.fn(),
+      onUpdateTileColor: vi.fn(),
+      onUpdateMarkerLabel: vi.fn(),
+    });
+    const inRealm = (shadowRealm: boolean): SimulationState => ({
+      ...mockState,
+      encounter: { kind: 'whisperer', state: { shadowRealm } } as unknown as SimulationState['encounter'],
+    });
+    const arena = (tileMarkers: TileMarker[], shadowRealm: boolean, callbacks: ReturnType<typeof edits>) => (
+      <Grid
+        {...gridProps}
+        rendererType="webgl"
+        encounterRenderConfig={getEncounterRenderConfig('whisperer')}
+        mechanicsConfig={defaultMechanicsConfig}
+        onMechanicsConfigChange={vi.fn()}
+        mechanicsToggles={[]}
+        debugActions={[]}
+        onExecuteEncounterCommand={vi.fn()}
+        simulationState={inRealm(shadowRealm)}
+        tileMarkers={tileMarkers}
+        {...callbacks}
+      />
+    );
+    /** Shift and right-click on the marked tile: the menu's marker entries. */
+    const openMenu = () => {
+      act(() => viewportProps.current?.onContextMenu?.([30, 30], 100, 100, undefined, true));
+      return screen
+        .getAllByRole('menuitem')
+        .map((item) => [...item.childNodes].map((part) => part.textContent).join(' '))
+        .filter((text) => /tile/i.test(text));
+    };
+    const choose = (name: string | RegExp) => {
+      const item = screen.getByRole('menuitem', { name });
+      vi.spyOn(item, 'getBoundingClientRect').mockReturnValue(new DOMRect(500, 500, 100, 15));
+      fireEvent.mouseDown(item, { button: 0, clientX: 510, clientY: 505 });
+    };
+
+    it('offers Mark, in the shown region, on a tile only the hidden region marks', () => {
+      const callbacks = edits();
+      render(arena([over], true, callbacks));
+      expect(openMenu()).toEqual(['Mark tile']);
+      choose(/^Mark/);
+      expect(callbacks.onMarkTile).toHaveBeenCalledExactlyOnceWith([30, 30], SHADOW);
+    });
+
+    it('marks a tile neither region marks in both', () => {
+      const callbacks = edits();
+      render(arena([{ ...over, x: 31 }], true, callbacks));
+      openMenu();
+      choose(/^Mark/);
+      expect(callbacks.onMarkTile).toHaveBeenCalledExactlyOnceWith([30, 30], undefined);
+    });
+
+    it.each([
+      { shadowRealm: false, marker: over },
+      { shadowRealm: true, marker: shadow },
+    ])('edits the shown region’s marker of a tile both mark (shadow realm: $shadowRealm)', ({
+      shadowRealm,
+      marker,
+    }) => {
+      const callbacks = edits();
+      const markers = [over, shadow];
+      const { rerender } = render(arena(markers, shadowRealm, callbacks));
+      openMenu();
+      choose(/^Unmark/);
+      expect(callbacks.onUnmarkTile).toHaveBeenCalledExactlyOnceWith([30, 30], marker.regionId);
+
+      openMenu();
+      choose(/^Label/);
+      expect(screen.getByDisplayValue(marker.label ?? '')).toBeInTheDocument();
+      // The arena changing under an open editor leaves it on the marker it opened on.
+      rerender(arena(markers, !shadowRealm, callbacks));
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      expect(callbacks.onUpdateMarkerLabel).toHaveBeenCalledExactlyOnceWith([30, 30], marker.label, marker.regionId);
+
+      rerender(arena(markers, shadowRealm, callbacks));
+      openMenu();
+      choose(/^Color/);
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      expect(callbacks.onUpdateTileColor).toHaveBeenCalledExactlyOnceWith(
+        [30, 30],
+        marker.color,
+        1,
+        0,
+        marker.regionId,
+      );
     });
   });
 

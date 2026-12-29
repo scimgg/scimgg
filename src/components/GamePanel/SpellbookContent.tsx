@@ -1,11 +1,13 @@
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SpellCastContext } from '../../core/combat/runeAvailability';
 import type { ReplayClickType } from '../../core/ReplayRecorder';
 import { getThrallVariant } from '../../core/thralls/thrallData';
 import { DEATH_CHARGE_SPELL, MARK_OF_DARKNESS_SPELL } from '../../data/spellRunes';
 import { useRafDrag } from '../../hooks/useRafDrag';
+import { pressWithoutFocus } from '../../input/focus';
 import { isLayoutKeyHeld } from '../../input/holdKeys';
+import { pressedMouseButton } from '../../input/mouseButton';
 import { THEME } from '../../theme';
 import type { SpellFilterOptions } from '../../types/panelFilters';
 import { ALL_SPELL_CATEGORIES, type SpellCategory } from '../../types/panelFilters';
@@ -24,6 +26,7 @@ import {
   getSpellIconPath,
   isSpellSlotEnabled,
   SPELLBOOKS,
+  type SpellSlot,
   sortSpellGrid,
 } from './spellbookFilterUtils';
 
@@ -79,6 +82,8 @@ interface SpellbookContentProps {
   dragOnShiftOnly?: boolean;
   antiDragDelay?: number;
   antiDragCtrlToDrag?: boolean;
+  /** Filled with what a tab switch or panel close under a held press must call first; see `GamePanel`. */
+  heldPressRef?: React.Ref<() => void>;
 }
 
 interface DragState {
@@ -92,6 +97,8 @@ interface DragState {
   canDrag: boolean;
   dragThresholdMs: number;
 }
+
+const HOME_TELEPORT_ICON = 'home_teleport';
 
 const DRAG_TIME_THRESHOLD_MS = 100;
 const DRAG_PIXEL_THRESHOLD = 5;
@@ -163,6 +170,7 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
   dragOnShiftOnly,
   antiDragDelay,
   antiDragCtrlToDrag,
+  heldPressRef,
 }) => {
   const { bindTooltip } = useTooltip();
   const uiScale = usePanelContentScale();
@@ -199,26 +207,20 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
       ),
     [hiddenSet, activeCategorySet, filterOptions, filteringEnabled, reorderMode, sortedGrid, availability],
   );
-  const displayGridDragResetKey = useMemo(() => displayGrid.map((slot) => slot.icon).join('|'), [displayGrid]);
+  const displayGridDragResetKey = useMemo(
+    () => [spellbook, reorderMode, replayControlled, ...displayGrid.map((slot) => slot.icon)].join('|'),
+    [displayGrid, spellbook, reorderMode, replayControlled],
+  );
   const displayGridRef = useRef(displayGrid);
   displayGridRef.current = displayGrid;
   const previousDisplayGridDragResetKeyRef = useRef(displayGridDragResetKey);
   const onReorderRef = useRef(onReorder);
   onReorderRef.current = onReorder;
-  const onMarkOfDarknessCastRef = useRef(onMarkOfDarknessCast);
-  onMarkOfDarknessCastRef.current = onMarkOfDarknessCast;
-  const onHomeTeleportCastRef = useRef(onHomeTeleportCast);
-  onHomeTeleportCastRef.current = onHomeTeleportCast;
-  const onDeathChargeCastRef = useRef(onDeathChargeCast);
-  onDeathChargeCastRef.current = onDeathChargeCast;
-  const onThrallCastRef = useRef(onThrallCast);
-  onThrallCastRef.current = onThrallCast;
   const spellbookRef = useRef(spellbook);
   spellbookRef.current = spellbook;
-  const runeContextRef = useRef(runeContext);
-  runeContextRef.current = runeContext;
 
-  useEffect(() => {
+  // A press belongs to the grid it began on. A layout effect, so no release can land in between.
+  useLayoutEffect(() => {
     if (previousDisplayGridDragResetKeyRef.current === displayGridDragResetKey) return;
     previousDisplayGridDragResetKeyRef.current = displayGridDragResetKey;
     if (dragRef.current) {
@@ -246,7 +248,34 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
     [layout],
   );
 
-  const { startDrag: startRafDrag } = useRafDrag({
+  /**
+   * What using a spell does now, or undefined while it does nothing. The press, the reorder press and
+   * the menus all go through it, so a spell the player cannot pay for is inert everywhere at once: the
+   * engine would refuse the cast, and an ungated click would look like a dead button.
+   */
+  const resolveActivation = (slot: SpellSlot): (() => void) | undefined => {
+    if (!isSpellSlotEnabled(slot, runeContext)) return undefined;
+    if (slot.icon === HOME_TELEPORT_ICON) return onHomeTeleportCast;
+    if (slot.label === MARK_OF_DARKNESS_SPELL) return onMarkOfDarknessCast;
+    if (slot.label === DEATH_CHARGE_SPELL) return onDeathChargeCast;
+    if (getThrallVariant(slot.label)) return onThrallCast && (() => onThrallCast(slot.label));
+    // OSRS arms a combat spell and waits for a target; using the armed spell again puts it away.
+    if (slot.category === 'combat') {
+      return onArmSpell && (() => onArmSpell(armedSpell === slot.label ? null : slot.label));
+    }
+    return undefined;
+  };
+  const resolveActivationRef = useRef(resolveActivation);
+  resolveActivationRef.current = resolveActivation;
+
+  /** Uses the spell under a press that never became a drag. */
+  const activatePressed = (drag: DragState, released: boolean) => {
+    const slot = displayGridRef.current[drag.sourceIndex];
+    // Home Teleport leaves the fight, so only a real release confirms it.
+    if (slot && (released || slot.icon !== HOME_TELEPORT_ICON)) resolveActivation(slot)?.();
+  };
+
+  const { startDrag: startRafDrag, interruptDrag } = useRafDrag({
     onMove: (clientX, clientY, eventTime) => {
       const drag = dragRef.current;
       if (!drag) return;
@@ -308,7 +337,7 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
         }
       }
     },
-    onEnd: (clientX, clientY) => {
+    onEnd: (clientX, clientY, _eventTime, released) => {
       const drag = dragRef.current;
       if (!drag) return;
 
@@ -336,20 +365,7 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
           onReorderRef.current(spellbookRef.current, nextOrder);
         }
       } else {
-        const clickedSlot = displayGridRef.current[drag.sourceIndex];
-        // Same gate as the plain click path below: a spell the player cannot pay for stays inert
-        // when the click happens to have ended a drag.
-        if (clickedSlot && isSpellSlotEnabled(clickedSlot, runeContextRef.current)) {
-          if (clickedSlot.label === MARK_OF_DARKNESS_SPELL) {
-            onMarkOfDarknessCastRef.current?.();
-          } else if (clickedSlot.label === DEATH_CHARGE_SPELL) {
-            onDeathChargeCastRef.current?.();
-          } else if (getThrallVariant(clickedSlot.label)) {
-            onThrallCastRef.current?.(clickedSlot.label);
-          } else if (clickedSlot.icon === 'home_teleport') {
-            onHomeTeleportCastRef.current?.();
-          }
-        }
+        activatePressed(drag, released);
       }
 
       dragRef.current = null;
@@ -358,9 +374,18 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
     },
   });
 
+  useImperativeHandle(heldPressRef, () => () => {
+    if (!interruptDrag()) return;
+    const drag = dragRef.current;
+    dragRef.current = null;
+    committedDragRef.current = false;
+    setDragState(null);
+    if (drag && !drag.isDragging) activatePressed(drag, false);
+  });
+
   const handleMouseDown = useCallback(
     (e: React.MouseEvent, index: number) => {
-      if (!reorderMode || e.button !== 0 || isLayoutKeyHeld(e)) return;
+      if (!reorderMode || isLayoutKeyHeld(e)) return;
 
       const ctrlBypass = antiDragCtrlToDrag && e.ctrlKey;
       const canDrag = ctrlBypass || !(antiDragEnabled && dragOnShiftOnly && !e.shiftKey);
@@ -384,7 +409,6 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
       dragRef.current = state;
       committedDragRef.current = false;
       setDragState(state);
-      e.preventDefault();
       startRafDrag(e);
     },
     [antiDragCtrlToDrag, antiDragDelay, antiDragEnabled, dragOnShiftOnly, reorderMode, startRafDrag],
@@ -503,29 +527,12 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
           {displayGrid.map((slot, index) => {
             const pos = getPosition(index);
             const hidden = hiddenSet.has(slot.icon);
-            const isHomeTeleport = slot.icon === 'home_teleport';
+            const isHomeTeleport = slot.icon === HOME_TELEPORT_ICON;
             const isThrall = getThrallVariant(slot.label) !== null;
             const isCastable =
               isHomeTeleport || slot.label === MARK_OF_DARKNESS_SPELL || slot.label === DEATH_CHARGE_SPELL || isThrall;
             const enabled = isSpellSlotEnabled(slot, runeContext);
-            // Spells that resolve on the caster and so need no target, unlike a combat spell,
-            // which is only ARMED by a click and waits for one.
-            //
-            // Gated on `enabled` so a spell the player cannot pay for is inert everywhere at once:
-            // left-click, the context menu's Cast entry, and reorder mode all read this one value.
-            // The engine refuses the cast anyway, so an ungated click would look like a dead button
-            // rather than a grayed-out spell.
-            const selfCast = !enabled
-              ? undefined
-              : isHomeTeleport
-                ? onHomeTeleportCast
-                : slot.label === MARK_OF_DARKNESS_SPELL
-                  ? onMarkOfDarknessCast
-                  : slot.label === DEATH_CHARGE_SPELL
-                    ? onDeathChargeCast
-                    : isThrall && onThrallCast
-                      ? () => onThrallCast(slot.label)
-                      : undefined;
+            const activate = resolveActivation(slot);
             const isManualCastable = !isCastable && enabled && slot.category === 'combat';
             const isArmed = armedSpell === slot.label;
 
@@ -544,30 +551,17 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
                 : buildSpellTooltip(slot.label);
 
             const contextMenuProps = bindContextMenu(() => {
+              // Offered as things stand now, but resolved again when chosen: Magic or runes can run out,
+              // or the spell be armed or put away, while the menu is open.
+              const onCast = activate && (() => resolveActivationRef.current(slot)?.());
               if (reorderMode) {
                 return buildSpellReorderContextMenu(slot.label, hidden, {
-                  onCast: selfCast,
+                  onCast,
                   onToggleHidden: () => onToggleHidden(spellbook, slot.icon),
                 });
               }
 
-              if (isCastable) {
-                const castAction = isHomeTeleport ? 'Teleport to Lobby' : 'Cast';
-                return {
-                  entries: [{ action: castAction, target: slot.label, onClick: selfCast }, { action: 'Cancel' }],
-                };
-              }
-
-              if (isManualCastable && onArmSpell) {
-                return {
-                  entries: [
-                    { action: 'Cast', target: slot.label, onClick: () => onArmSpell(isArmed ? null : slot.label) },
-                    { action: 'Cancel' },
-                  ],
-                };
-              }
-
-              return buildSpellContextMenu(slot.label);
+              return buildSpellContextMenu(slot.label, onCast, isHomeTeleport ? 'Teleport to Lobby' : 'Cast');
             });
 
             return (
@@ -577,16 +571,13 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
                 data-spell={slot.icon}
                 data-spell-name={slot.label}
                 onMouseDown={(e) => {
-                  contextMenuProps.onMouseDown(e);
-                  if (e.button === 0) {
+                  if (pressedMouseButton(e) !== 0) {
+                    contextMenuProps.onMouseDown(e);
+                  } else {
+                    pressWithoutFocus(e);
                     handleMouseDown(e, index);
-                    if (!reorderMode && !isHomeTeleport && selfCast) {
-                      selfCast();
-                      onReplayCursorClick?.(e.clientX, e.clientY, 'yellow', e.timeStamp);
-                    } else if (!reorderMode && isManualCastable && onArmSpell) {
-                      // OSRS arms the spell and waits for a target; clicking the armed
-                      // spell again puts it away.
-                      onArmSpell(isArmed ? null : slot.label);
+                    if (!reorderMode && !isHomeTeleport && activate) {
+                      activate();
                       onReplayCursorClick?.(e.clientX, e.clientY, 'yellow', e.timeStamp);
                     }
                   }
@@ -612,9 +603,9 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
                   outline: 'none',
                 }}
                 onClick={
-                  !reorderMode && isHomeTeleport && selfCast
+                  !reorderMode && isHomeTeleport && activate
                     ? (e) => {
-                        selfCast();
+                        activate();
                         onReplayCursorClick?.(e.clientX, e.clientY, 'yellow', e.timeStamp);
                       }
                     : undefined

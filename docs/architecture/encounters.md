@@ -150,9 +150,23 @@ name, not the combat options of the NPC that supplies the model.
 [`LOBBY_BOSS_NPCS`](../../src/encounters/lobby/metadata.ts) gives each statue its actor
 ID, footprint and facing. The [walkable floor](../../src/encounters/lobby/LobbyEncounter.ts),
 rendered NPCs and picking all use those same positions. A selection never moves a blocker.
-The player arrives level with the tips of the horseshoe, eleven tiles from the
-Leviathan and Zulrah. Six statues stand on each side of the open aisle north.
-From west to east the groups are Awakened, Raids, Waves and Bosses.
+Fourteen statues stand on one arc about 21 tiles from the center of the 25-tile floor.
+From west to east the groups are Awakened, Raids, Waves and Bosses. Raids extends across
+the view of the broken causeway. Verzik and Zuk leave three walkable lanes between them:
+the center column of the floor and the next two to its east. The player arrives inside
+the arc's open south side and can walk straight north to the rim. Neighbors can stand close enough for
+their blockers to meet, so a walk behind the arc may have to go around several of them.
+Every tile outside the blockers stays reachable from the arrival tile.
+
+Every face looks at one point just south of the center, `LOBBY_GAZE`. A statue's
+`facingAngle` turns its model, not its face: Vardorvis and Great Olm look aside in their
+idles, so their angles make up for it. Aim a new statue by its posed face. Moving or
+adding one moves a blocker, which needs a new lobby `replayVersion`.
+
+Each statue stands on the lowest geometry the game shows. `hiddenBelowModelY` leaves out
+what the game hides below that, such as the Leviathan's and Zulrah's submerged tips and
+the collapsed faces under Tumeken's Warden. `trimToSupport` also cuts the two serpents
+off at the glass, in the figure, its reflection and its clickbox alike.
 Where two statues' click margins overlap, a face under the pointer wins over a margin
 alone. This preference is specific to the gallery and doesn't change combat targeting.
 
@@ -161,6 +175,28 @@ uses the arena's glass panes, but its near span has collapsed. It is scenery, no
 walkable floor or an exit. The first piers stand far enough back to keep the player
 visible when looking south from the edge.
 
+The [opening camera](../../src/encounters/presentationModules.ts) looks straight up the
+causeway and zooms in only as far as the width leaves room beside the arc. A short
+landscape phone turns a little to keep Zulrah clear of the orbs. Fixed with chat shown
+fits both serpents. With chat hidden it is too narrow for them at the widest
+lens, so the camera centers the twelve figures between them. In a small resizable window
+the minimap can cover Graardor and Zulrah, and an upright phone keeps only the middle
+figures in view. Turning the camera or opening Explore reaches the rest.
+
+The [arena renderer](../../src/render/scene/lobby/lobbyArenaRenderer.ts) draws the sky,
+the ruins, the causeway and the reflections behind the glass in a fixed order, then a soft
+contact shadow under each statue, loose stones and dust. Scenes under 525px tall
+get separate, calmer meshes, because fine stars and grid lines shimmer there. All of it
+but the causeway, the floor and the stones is drawn by numbered effects, `LOBBY_EFFECT` in
+[`lobbyConstants.ts`](../../src/render/scene/lobby/lobbyConstants.ts), which the
+`scene-effects` shaders repeat. `scene.frag.glsl` compiles their part only for that
+program (`LOBBY_EFFECTS`), so the other scenes keep the plain fragment shader.
+
+One high, soft light from just east of south falls on every statue, whichever way it
+faces. The shader works out the normal of each posed face, so the light follows the idles
+without uploading normals. The masonry shares that direction. The figures' own colors
+stay; dark material takes less of the light and pale stone keeps headroom.
+
 **[Explore encounters](../../src/components/LobbyExplore.tsx)** is another view of that
 live lobby, not another encounter. App routes encounter selection there in the playable
 lobby and uses the [dialog](./modal-family.md#encounter-selection) elsewhere. Grid hides
@@ -168,10 +204,15 @@ the game controls and gives Explore the full frame, including in Fixed.
 The [gallery](../../src/components/lobbyExploreLayout.ts) keeps the same order at every
 size. A swipe or wheel step from Awakened goes to Raids on a phone just as it does on
 desktop. The section name opens the group; a mark beneath it picks a particular boss.
-All four Bosses share one view, with wrapped names on phones. Encounters
+Raids frames Great Olm, Tumeken's Warden, Xarpus and Verzik Vitur together. Bosses
+also keeps all four figures in one view, with wrapped names on phones. Below 410px of
+height the camera leaves a second line for a group of four's names, so they stay clear of
+the figures' feet. Encounters
 without statues get their own views so their labels never point at the wrong figure.
 
-The [camera](../../src/render/scene/lobby/lobbyExploreCamera.ts) fits the figures' idle poses, not just
+The [camera](../../src/render/scene/lobby/lobbyExploreCamera.ts) uses the gallery section's
+name to choose a group shot. A single figure always gets a straight-on close-up.
+The camera fits the figures' idle poses, not just
 their tile footprints: a foot can reach well below the tile center on screen. The same
 projection places each name below its figure. On narrow screens, selecting a boss can
 bring it closer to make room for its controls. Tap the boss again or the group name
@@ -183,14 +224,16 @@ The camera signals when the new group lines up with its labels. Until then, the
 statues' names and hit targets stay hidden, so a click can't select a different boss
 as the camera turns. The section guide, swipes and search can interrupt the turn.
 
-Hovering over a statue previews its color in the light behind it. In the playable
-lobby, the light follows the tooltip's target, even when statues overlap. In
-Explore, clicking or tapping deepens the color and keeps it on the selected boss
-even when the pointer crosses another statue on the way to a control.
+Hovering over a statue brightens it, strengthens its reflection and grows it slightly
+from its feet. In the playable lobby this follows the tooltip's target, even when statues
+overlap. In Explore, clicking or tapping does the same more strongly, and the selected
+boss keeps the reflection to itself even when the pointer crosses another statue on the
+way to a control. Only the drawn copy grows: the clickbox keeps its size, so the edge of a
+statue can't flicker under the pointer. Reduced motion leaves out the growth.
 
 The [compositor](../../src/render/scene/lobby/LobbySceneCompositor.ts) hides the player
 and fades other groups out of the shot. On a long turn, the statues between the two
-groups come briefly into view. A statue's lights and reflection fade with it.
+groups come briefly into view. A statue's shadow and reflection fade with it.
 The first pose fixes its footprint. While the statue is fully hidden, its animation
 clock keeps running without having to rebuild and sort the mesh. The first visible
 frame uses the current pose, even when closing Explore restores the full gallery
@@ -222,7 +265,8 @@ Tumeken's Warden stands, here and in his setup portrait, as the whole figure of 
 second phase (NPC 11756). The fight's own NPC (11762) is a legless torso.
 
 The 3D lobby treats camera travel, statue idles and ambient effects as game animation. They play even
-when the device requests reduced motion. This does not change how menus or panels animate.
+when the device requests reduced motion. A statue's growth under the pointer answers the interface, so it
+does not. This does not change how menus or panels animate.
 
 ### Alias kinds
 
@@ -311,8 +355,14 @@ square as mapSquare") and the registry test checks every descriptor.
     writes every marker, in region `floor(sim / 64)` from the origin on each axis, and local
     `sim - 64 * floor(sim / 64)` (0-63, even for a marker south or west of the arena); a marker
     outside the arena is exported but does not import back. For a 1x2 arena at 35_47, sim (28, 64)
-    is region 9008, local (28, 0). Native marker packs and replay markers
-    already hold simulation coordinates and are not rewritten.
+    is region 9008, local (28, 0). An arena with an `alternateArena` (the Whisperer's Shadow Realm)
+    also takes that square's region, over the same tiles, and its imported markers keep their region
+    (`TileMarker.regionId`). A marker without one, drawn in both, is exported to both and comes back
+    as two alike, one per region, each edited on its own: RuneLite's format cannot tell that pair from
+    two separate markers that look the same, so import never joins them. Line markers import (never export)
+    from RuneLite's Line Markers plugin through the same arena squares
+    ([`linePackIO.ts`](../../src/util/linePackIO.ts)), from world tiles. Native marker packs and
+    replay markers already hold simulation coordinates and are not rewritten.
 
 Movement does not read the footprint: the baked walkable region and collision (`ArenaConfig`)
 decide where actors stand. The player's move gate (`isValidArenaCoordinate`) follows the arena
@@ -390,8 +440,10 @@ Engine primitives on `EncounterContext` let an encounter run a cutscene or hold 
   move clicks while delayed and lets an existing route continue, whereas this also ends a walk
   in progress.
 - `teleportPlayer(position, facing)` is a scripted placement and facing, called from an NPC-band
-  hook. Like the game's forced move, it ends the queued walk and the interaction, but it neither
-  locks the player's actions nor undoes inputs already processed that tick.
+  hook or `onTickStart`. Like the game's forced move, it ends the queued walk and the interaction, but it
+  neither locks the player's actions nor undoes inputs already processed that tick. With
+  `{ keepInteraction: true }` the attack target and an NPC interaction stay, and an attack that is ready
+  fires on the same tick from the new tile (the Awakened Whisperer's crossings).
 - `forceMovePlayer(position, { sequenceId })` is a forced move (the game's `exactmove`), called
   from a hazard or NPC-band hook: the true tile moves at once, the facing stays, and the renderer
   glides the player there over the next tick on the standing pose, playing `sequenceId`. Unlike a
@@ -408,6 +460,10 @@ Engine primitives on `EncounterContext` let an encounter run a cutscene or hold 
   discards the walk target (and a pending pickup) as a teleport does
   ([how it is drawn](movement-and-facing.md#scripted-walks)).
 - `bindPlayerMovementUntil(unbindTick)` binds the player's movement until `unbindTick`, the first tick they may step again (a freeze). Like the lock it is also offered on the `onTickStart` and `onPlayerDamageTaken` contexts and shares its deadline rules (safe integer or `RangeError`, extend never shorten, `reset()` clears it), with its own deadline, so the two stack. Each bound tick whose step is still to come takes no step and discards its walk target, so a walk in progress ends and a tile clicked while bound is not walked to afterwards (the simulator's policy). Only movement is restricted: the attack intent stays, so a target in reach is still attacked, and prayers and the inventory still apply. `releasePlayerMovementBind()` ends it early, freeing the step from the next tick whichever band calls it.
+
+An encounter item with no action of its own reaches the encounter as `EncounterInputState.usedItemIds` and leaves the
+player's attack alone. `EncounterEngineRules.itemUseEndsAttack(itemId)` ends it instead, asked in click order as the
+input is processed, so an attack clicked after the item stands (the Whisperer's blackstone fragment).
 
 A lock, a bind, a teleport, a forced move or a scripted walk makes `didLastTickDiscardWalkTarget()` true for the tick, and every caller that
 carries a walk target into the next tick drops it: the live loop, a manual step, the tutorial

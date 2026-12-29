@@ -1,15 +1,11 @@
 import type React from 'react';
-import { useLayoutEffect, useState } from 'react';
-import { useDisplayTimeline } from '../contexts/DisplayTimelineContext';
-import type { XpSkill } from '../core/events/types';
-import type { ReplayDisplayFrame } from '../core/ReplayRecorder';
 import type { UIPosition } from '../hooks/usePersistedSettings';
-import { OSRS_TICK_MS } from '../types/simulation';
 import type { ExclusionRect } from './DraggablePanel';
 import { DraggablePanel } from './DraggablePanel';
-import { PixelSprite } from './PixelSprite';
 import { PanelContentScaleProvider, usePanelContentScale } from './panelContentScale';
-import { FADE_START_FRACTION, LIFETIME_MS, type XpDropEntry, XpDropProjection } from './xpDrops';
+import { attachXpDropRow, useXpDropRows, type XpDropPlacement } from './useXpDropRows';
+import { XpDropContent } from './XpDropContent';
+import { type XpDropEntry, xpDropScale } from './xpDrops';
 import './XpDropOverlay.css';
 
 /**
@@ -34,30 +30,29 @@ import './XpDropOverlay.css';
  * Because the panel is empty space most of the time it is fully click-through;
  * DraggablePanel makes its footprint visible and grabbable while the Adjust layout key is held.
  *
- * Animation is direct-DOM from an imperative subscription to the timeline (no
- * per-frame React renders), matching how DraggablePanel and the drag
- * live-follow already work.
+ * With "Show on target" on, `XpDropTargetLayer` draws the drops that name their target and this
+ * panel any that do not.
  */
 
-/** Panel geometry: drops spawn near the bottom edge and rise through the box. */
+/**
+ * Panel geometry: drops spawn near the bottom edge and rise through the box. The font size does not
+ * change it: a larger drop spawns higher, so it still stands on the bottom edge, and may reach past
+ * the other edges, which do not clip.
+ */
 export const XP_DROP_PANEL = { width: 170, height: 130 } as const;
 const PANEL_WIDTH = XP_DROP_PANEL.width;
 const PANEL_HEIGHT = XP_DROP_PANEL.height;
+/** At the native font size. */
 const SPAWN_BOTTOM_OFFSET_PX = 24;
 
 /** Default slot: left of the minimap/orb cluster. */
 const DEFAULT_POSITION: UIPosition = { x: 235, y: 96, anchorX: 'right', anchorY: 'top' };
 
-const SKILL_ICON_URL: Record<XpSkill, string> = {
-  attack: '/assets/ui/skill-attack.png',
-  strength: '/assets/ui/skill-strength.png',
-  defence: '/assets/ui/skill-defence.png',
-  ranged: '/assets/ui/skill-ranged.png',
-  magic: '/assets/ui/skill-magic.png',
-  hitpoints: '/assets/ui/skill-hitpoints.png',
+const ALL_DROPS: XpDropPlacement = {
+  includes: () => true,
+  transform: (_drop, offsetPx) => `translate(-50%, ${offsetPx.toFixed(2)}px)`,
 };
-
-const XP_FORMAT = new Intl.NumberFormat('en-US');
+const DROPS_WITHOUT_TARGET: XpDropPlacement = { ...ALL_DROPS, includes: (drop) => drop.targetId === undefined };
 
 interface XpDropOverlayProps {
   overlayScale?: number;
@@ -67,8 +62,12 @@ interface XpDropOverlayProps {
   showPredictedHit: boolean;
   grouped: boolean;
   showIcons: boolean;
+  /** Text size in px; the rest of the drop scales with it. */
+  fontSize: number;
   /** Upward drift speed in px per second of displayed simulation time. */
   speed: number;
+  /** Drops that name their target are drawn on it instead, by `XpDropTargetLayer`. */
+  onTarget?: boolean;
   /** Persisted panel position; null = DEFAULT_POSITION. */
   position?: UIPosition | null;
   onPositionChange?: (position: UIPosition) => void;
@@ -79,48 +78,22 @@ interface XpDropOverlayProps {
   exclusionRects?: ExclusionRect[];
 }
 
-interface DropNode {
-  el: HTMLDivElement | null;
-  readonly drop: XpDropEntry;
-  transform: string;
-  opacity: string;
-  generation: number;
-}
-
-function DropContent({
-  drop,
-  showIcons,
-  showPredictedHit,
+function PanelDropContent({
   overlayOuterScale,
+  ...content
 }: {
   drop: XpDropEntry;
+  scale: number;
   showIcons: boolean;
   showPredictedHit: boolean;
   overlayOuterScale: number;
 }) {
   const appliedZoom = usePanelContentScale();
-  const total = drop.skills.reduce((sum, skill) => sum + skill.amount, 0);
   return (
     <PanelContentScaleProvider value={appliedZoom * overlayOuterScale}>
-      {/* Natural sprite dimensions preserve the original 1× layout. */}
-      {showIcons &&
-        drop.skills.map(({ skill }) => (
-          <PixelSprite key={skill} className="xp-drop__icon" src={SKILL_ICON_URL[skill]} alt={skill} />
-        ))}
-      <span className="xp-drop__text">
-        {showPredictedHit && drop.predictedHit > 0
-          ? `${XP_FORMAT.format(total)} (${drop.predictedHit})`
-          : XP_FORMAT.format(total)}
-      </span>
+      <XpDropContent {...content} />
     </PanelContentScaleProvider>
   );
-}
-
-function dropOpacity(ageMs: number): string {
-  const fadeAge = ageMs / LIFETIME_MS;
-  return fadeAge <= FADE_START_FRACTION
-    ? '1'
-    : String(Math.max(0, 1 - (fadeAge - FADE_START_FRACTION) / (1 - FADE_START_FRACTION)));
 }
 
 export const XpDropOverlay: React.FC<XpDropOverlayProps> = ({
@@ -130,7 +103,9 @@ export const XpDropOverlay: React.FC<XpDropOverlayProps> = ({
   showPredictedHit,
   grouped,
   showIcons,
+  fontSize,
   speed,
+  onTarget = false,
   position,
   onPositionChange,
   locked,
@@ -138,67 +113,15 @@ export const XpDropOverlay: React.FC<XpDropOverlayProps> = ({
   viewportHeight,
   exclusionRects,
 }) => {
-  const [renderedNodes, setRenderedNodes] = useState<readonly DropNode[]>([]);
-  const timeline = useDisplayTimeline();
-
-  // Projection changes rebuild the rows; React updates their text and icons.
-  useLayoutEffect(() => {
-    if (!enabled || !timeline) return;
-    const projection = new XpDropProjection();
-    const options = { grouped, speed };
-    // `XpDropEntry.key` is unique only within one recording: every run numbers
-    // its events from the same seed, so a loaded replay's first attack shares a
-    // key with the last run's and must not inherit its row data.
-    const nodes = new Map<string, DropNode>();
-    let history: readonly ReplayDisplayFrame[] | undefined;
-    let generation = 0;
-
-    const draw = (): void => {
-      let membershipChanged = false;
-      const snapshot = timeline.getSnapshot();
-      generation += 1;
-      if (snapshot) {
-        if (snapshot.history !== history) {
-          history = snapshot.history;
-          membershipChanged = true;
-          nodes.clear();
-        }
-        const nowMs = snapshot.tick * OSRS_TICK_MS;
-        for (const drop of projection.sample(snapshot, options)) {
-          let node = nodes.get(drop.key);
-          if (!node) {
-            node = { el: null, drop, generation, transform: '', opacity: '' };
-            nodes.set(drop.key, node);
-            membershipChanged = true;
-          }
-          node.generation = generation;
-          const ageMs = nowMs - drop.bornAtMs;
-          const rise = (ageMs / 1000) * speed;
-          node.transform = `translate(-50%, ${(drop.startOffsetPx - rise).toFixed(2)}px)`;
-          node.opacity = dropOpacity(ageMs);
-          if (node.el) {
-            node.el.style.transform = node.transform;
-            node.el.style.opacity = node.opacity;
-          }
-        }
-      }
-      for (const [key, node] of nodes) {
-        if (node.generation !== generation) {
-          nodes.delete(key);
-          membershipChanged = true;
-        }
-      }
-      // React alone owns the rows; clock-only updates just paint their existing refs.
-      if (membershipChanged) setRenderedNodes([...nodes.values()]);
-    };
-
-    draw();
-    const unsubscribe = timeline.subscribe(draw);
-    return () => {
-      unsubscribe();
-      setRenderedNodes([]);
-    };
-  }, [enabled, timeline, grouped, speed]);
+  const scale = xpDropScale(fontSize);
+  const rows = useXpDropRows({
+    enabled,
+    grouped,
+    speed,
+    onTarget,
+    scale,
+    placement: onTarget ? DROPS_WITHOUT_TARGET : ALL_DROPS,
+  });
 
   if (!enabled) return null;
 
@@ -222,22 +145,16 @@ export const XpDropOverlay: React.FC<XpDropOverlayProps> = ({
       dataTutorial="xp-drops-panel"
     >
       <div className="xp-drop-panel">
-        <div className="xp-drop-overlay" style={{ top: PANEL_HEIGHT - SPAWN_BOTTOM_OFFSET_PX }} aria-hidden="true">
-          {renderedNodes.map((node) => (
-            <div
-              key={node.drop.key}
-              className="xp-drop"
-              ref={(el) => {
-                node.el = el;
-                // Seed at the latest displayed age before paint, including a seek mid-flight.
-                if (el) {
-                  el.style.transform = node.transform;
-                  el.style.opacity = node.opacity;
-                }
-              }}
-            >
-              <DropContent
-                drop={node.drop}
+        <div
+          className="xp-drop-overlay"
+          style={{ top: PANEL_HEIGHT - SPAWN_BOTTOM_OFFSET_PX * scale }}
+          aria-hidden="true"
+        >
+          {rows.map((row) => (
+            <div key={row.drop.key} className="xp-drop" ref={(el) => attachXpDropRow(row, el)}>
+              <PanelDropContent
+                drop={row.drop}
+                scale={scale}
                 showIcons={showIcons}
                 showPredictedHit={showPredictedHit}
                 overlayOuterScale={overlayOuterScale}

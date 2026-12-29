@@ -99,9 +99,10 @@ export function MobilePracticeControls(props: MobilePracticeControlsProps) {
       config: mechanicsConfig,
       onChange: onMechanicsConfigChange,
       surface: 'practice' as const,
+      raidScale: practice.raidScale,
       run: setupRun,
     }),
-    [mechanicsConfig, onMechanicsConfigChange, setupRun],
+    [mechanicsConfig, onMechanicsConfigChange, practice.raidScale, setupRun],
   );
   // Rendered once per input change, not per tick: an element React has seen before is not redrawn.
   const encounterSetup = useMemo(() => setupControls?.render(setupProps) ?? null, [setupControls, setupProps]);

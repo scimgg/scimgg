@@ -9,17 +9,20 @@ import { createWidgetModelRenderer } from '../widgetModel/widgetModelRenderer';
 import { cachedPartnerPortraits, partnerPortraits } from './partnerPortraits';
 
 vi.mock('../widgetModel/widgetModelRenderer', () => ({ createWidgetModelRenderer: vi.fn() }));
-vi.mock('../widgetModel/widgetModelMesh', () => ({ projectWidgetModel: vi.fn() }));
+vi.mock('../widgetModel/widgetModelMesh', () => ({ projectWidgetModel: vi.fn(), WIDGET_MODEL_SCALE: 512 }));
 vi.mock('../player/playerBody', () => ({ firstFrameBasedSequence: vi.fn() }));
 
 const renderer = { draw: vi.fn(), dispose: vi.fn() };
 const animations = { isInitialized: () => true, loadFrame: () => ({}) } as unknown as AnimationSystem;
 const model = () => ({
-  ...{ minX: -40, maxX: 40, height: 200 },
+  minX: -60,
+  maxX: 40,
+  maxY: 8,
+  height: 290,
   animate: vi.fn(),
   rotate: vi.fn(),
   calculateBounds: vi.fn(),
-  computeLitColors: () => ({}),
+  computeLitColors: () => ({ faceColors3: new Int32Array([11, 22, 33]) }),
 });
 
 /** A loader whose `broken` kits throw or have no model. */
@@ -51,14 +54,40 @@ afterEach(() => {
 });
 
 describe('partnerPortraits', () => {
-  it('draws a batch with one renderer, each kit once, and disposes of it', () => {
+  it('poses each kit once and draws the four lineup angles with one temporary renderer', () => {
     const [one, two] = kits(2);
-    const drawn = partnerPortraits([one, two, one], loaderWith(), animations);
+    const loader = loaderWith();
+    const drawn = partnerPortraits([one, two, one], loader, animations);
     expect([...drawn.keys()]).toEqual([one, two]);
-    expect(drawn.get(one)).not.toBe(drawn.get(two));
+    expect(new Set(drawn.get(one)).size).toBe(4);
+    expect(loader.loadPlayerModel).toHaveBeenCalledTimes(2);
     expect(createWidgetModelRenderer).toHaveBeenCalledOnce();
-    expect(renderer.draw).toHaveBeenCalledTimes(2);
+    expect(renderer.draw).toHaveBeenCalledTimes(8);
     expect(renderer.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('keeps tall headgear, feet below ground and a wide weapon within the frame at every turn', () => {
+    const body = model();
+    body.calculateBounds
+      .mockImplementationOnce(() => {
+        body.minX = -250;
+      })
+      .mockImplementation(() => {
+        body.minX = -60;
+      });
+    const loader = loaderWith();
+    loader.loadPlayerModel.mockReturnValue({ mergedModel: body });
+    partnerPortraits(kits(1), loader, animations);
+    expect(body.animate).toHaveBeenCalledOnce();
+    expect(body.calculateBounds).toHaveBeenCalledTimes(4);
+    for (const [index, [, , , box]] of vi.mocked(projectWidgetModel).mock.calls.entries()) {
+      const centerX = box.x + box.width / 2;
+      const centerY = box.y + box.height / 2;
+      expect(centerX + (index === 0 ? -250 : -60)).toBeGreaterThan(0);
+      expect(centerX + body.maxX).toBeLessThan(box.width);
+      expect(centerY - body.height).toBeGreaterThan(0);
+      expect(centerY + body.maxY).toBeLessThan(box.height);
+    }
   });
 
   it('leaves out a kit that fails, still draws the rest, and tries it again next time', () => {
@@ -96,9 +125,8 @@ describe('partnerPortraits', () => {
 
   it('disposes of the renderer when the context is lost, keeping no blank portrait', () => {
     const [kit] = kits(1);
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ({
-      isContextLost: () => true,
-    })) as never);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((kind: string) =>
+      kind === '2d' ? { drawImage: vi.fn() } : { isContextLost: () => true }) as never);
     expect(partnerPortraits([kit], loaderWith(), animations).size).toBe(0);
     expect(cachedPartnerPortraits([kit]).size).toBe(0);
     expect(renderer.dispose).toHaveBeenCalledOnce();

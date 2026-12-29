@@ -6,7 +6,12 @@ import type { PrayerFilterOptions, SpellCategory, SpellFilterOptions } from '../
 import { PRAYER_FILTER_DEFAULTS, SPELL_FILTER_DEFAULTS } from '../types/panelFilters';
 import { isPrayerType, prayersConflict } from '../types/simulation';
 import { loadSetting, saveSetting } from '../util/storage';
-import type { PanelFilterSettings, PrayerFilterSettings, SpellbookFilterSettings } from './panelFilterState';
+import type {
+  PanelFilteringEnabled,
+  PanelFilterSettings,
+  PrayerFilterSettings,
+  SpellbookFilterSettings,
+} from './panelFilterState';
 import { normalizePanelFilterSettings, PANEL_FILTER_STORAGE_KEY } from './panelFilterState';
 
 export type { PrayerFilterOptions, SpellFilterOptions };
@@ -105,6 +110,14 @@ export function usePanelFilters() {
   // slots to the viewer's own saved list, and a quick-prayer pick would edit it from
   // the recorder's setup screen.
 
+  const toggleFiltering = useCallback((book: keyof PanelFilteringEnabled) => {
+    if (replayFiltersRef.current) return;
+    setSettings((prev) => ({
+      ...prev,
+      filteringEnabled: { ...prev.filteringEnabled, [book]: !prev.filteringEnabled[book] },
+    }));
+  }, []);
+
   const togglePrayerHidden = useCallback((icon: string) => {
     if (replayFiltersRef.current) return;
     setSettings((prev) => {
@@ -197,6 +210,9 @@ export function usePanelFilters() {
   return {
     prayerFilter,
     ownFilters,
+    /** The viewer's own switches, never a replay's: those are in its recorded modes. */
+    ownFilteringEnabled: settings.filteringEnabled,
+    toggleFiltering,
     quickPrayerSelections: settings.prayer.quickPrayerSelections,
     spellbookFilter,
     togglePrayerHidden,

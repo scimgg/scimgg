@@ -35,7 +35,7 @@ export function galleryFrame(sections: readonly GallerySection[], at: number, wi
   const modeled = section?.modeled ?? 0;
   const start = local < modeled ? 0 : modeled;
   const end = local < modeled ? modeled : (section?.members.length ?? 0);
-  // Keep all four Bosses in one view. Share any longer section evenly across views.
+  // Keep a quartet together. Share any longer section evenly across views.
   const count = end - start;
   if (!count) return { section, first: 0, last: -1, cards: [], closeUpOnPick: false };
   const views = Math.ceil(count / 4);
@@ -85,11 +85,17 @@ export function galleryLayout(
   // With just two statues both columns can be wide even when the feet are close together.
   const chevron = narrowest >= 168 && (anchors.length !== 2 || anchors[1].x - anchors[0].x >= 140);
   const wrap = narrowest < 120;
-  // In a compressed row even the longest single word needs 76px. Give the
-  // wrapped names their own centered strip below the lowest figure.
+  // In a compressed row even the longest single word needs 76px. Keep each name
+  // near its own figure, leaving at least that much room for every name after it.
   const word = 76;
   const spread = narrowest < word;
-  const baseline = spread ? Math.max(...anchors.map((anchor) => anchor.captionY ?? anchor.y)) : 0;
+  const spare = width - anchors.length * (word + gutter);
+  const centered = Math.floor((spare + gutter) / 2);
+  // Let names reach the far gutter if centering the strip would put a figure over the next name.
+  const stripLeft = spread && anchors.some(({ x }, i) => x >= centered + i * (word + gutter) + word) ? spare : centered;
+  let nextCaption = gutter;
+  const baseline =
+    spread || anchors.length === 4 ? Math.max(...anchors.map((anchor) => anchor.captionY ?? anchor.y)) : 0;
   const room = ceiling - (selectedIndex < 0 ? 0 : controls);
   const title = large ? 32 : wrap ? 40 : 24;
   const full = large ? 54 : 42;
@@ -99,8 +105,9 @@ export function galleryLayout(
     // name needn't leave room for the longest possible one in the group.
     const captionX = Math.round(x - left - slot / 2);
     const captionLeft = spread
-      ? Math.floor((width + gutter - anchors.length * (word + gutter)) / 2) + i * (word + gutter)
+      ? Math.max(nextCaption, Math.min(Math.round(x - word / 2), stripLeft + i * (word + gutter)))
       : left;
+    nextCaption = captionLeft + word + gutter;
     const captionWidth = spread ? word : slot;
     const underFigure = Math.ceil(Math.max(baseline, captionY)) + (compact ? 5 : 12);
     const showSummary = summary && underFigure + full <= room;

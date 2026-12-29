@@ -21,13 +21,35 @@ export const LOBBY_LEVEL = 0;
 export const YAMA_LOBBY_ACTOR_ID = 'lobby-npc-1';
 export const LOBBY_DISPLAY_SIZE = LOBBY_STATUE_SIZE;
 
+/**
+ * What `scene-effects.vert.glsl` and `scene.frag.glsl` do with a mesh, as `u_animParams.x`. The shaders repeat
+ * these numbers; the other three parameters mean something different to each effect.
+ */
+export const LOBBY_EFFECT = {
+  /** Slowly turning, twinkling stars. */
+  stars: 7,
+  shootingStars: 8,
+  dust: 12,
+  /** Ruins rolling about their own axes. */
+  ruins: 14,
+  statue: 15,
+  /** A figure mirrored in the glass. */
+  reflection: 16,
+  starBelt: 17,
+  /** The causeway's nearest piers mirrored in the glass. */
+  pierReflections: 19,
+  /** The soft shadow under a statue. */
+  contact: 20,
+} as const;
+
 export const IDENTITY_MATRIX = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 export const ARENA_CENTER_X = LOBBY_CENTER.x;
 export const ARENA_CENTER_Y = LOBBY_CENTER.y;
 
-export const LIGHT_DIR_X = -0.4;
-export const LIGHT_DIR_Y = 0.3;
-export const LIGHT_DIR_Z = -0.85;
+// Incoming skylight. The statue shader uses its reverse, toward the sky.
+const LIGHT_DIR_X = -0.09;
+const LIGHT_DIR_Y = 0.55;
+const LIGHT_DIR_Z = -0.83;
 
 /** The center of a statue's footprint. */
 export function lobbyStationCenter({ position }: Pick<LobbyStageStation, 'position'>): { x: number; y: number } {

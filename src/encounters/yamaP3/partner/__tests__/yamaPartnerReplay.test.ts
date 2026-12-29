@@ -103,9 +103,18 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
 
 /** Add a line under a bumped epoch; never edit one. */
 const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  mage: { 'engine=39,yama=4,partners=1': '8d541fb5' },
-  'melee, through a flare switch': { 'engine=39,yama=4,partners=1': 'd09a6777' },
-  'mage that dies': { 'engine=39,yama=4,partners=1': '00b84180' },
+  mage: {
+    'engine=39,yama=4,partners=1': '8d541fb5',
+    'engine=40,yama=4,partners=1': '8d541fb5',
+  },
+  'melee, through a flare switch': {
+    'engine=39,yama=4,partners=1': 'd09a6777',
+    'engine=40,yama=4,partners=1': 'd09a6777',
+  },
+  'mage that dies': {
+    'engine=39,yama=4,partners=1': '00b84180',
+    'engine=40,yama=4,partners=1': '00b84180',
+  },
 };
 
 function start({ roleId, frail = false }: Scenario): SimulationEngine {

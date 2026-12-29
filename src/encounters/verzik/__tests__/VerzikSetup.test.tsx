@@ -12,8 +12,8 @@ import { encounterSetupControlsForKind } from '../../practiceChrome';
 import {
   VERZIK_CONTROLS,
   VERZIK_P3_SPECIALS_KEY,
-  VERZIK_PHASE_JUMPS,
   VERZIK_START_KEY,
+  VERZIK_TARGETS_USER_KEY,
   VERZIK_WEBS_HP_KEY,
   VerzikEncounter,
 } from '../VerzikEncounter';
@@ -54,10 +54,28 @@ describe('Verzik mobile Practice', () => {
     expect(phases).not.toBeNull();
     const jumps = within(phases!).getAllByRole('button');
     expect(jumps.map((button) => button.getAttribute('aria-label'))).toEqual(
-      Object.values(VERZIK_PHASE_JUMPS).map(({ label, hp }) => `Set Verzik Vitur to ${label} (${hp} HP)`),
+      [
+        ['P2', 2625],
+        ['Reds', 918],
+        ['P3', 2625],
+        ['Webs', 709],
+        ['Enrage', 525],
+      ].map(([label, hp]) => `Set Verzik Vitur to ${label} (${hp} HP)`),
     );
     fireEvent.click(within(phases!).getByRole('button', { name: /to Enrage/ }));
     expect(execute).toHaveBeenCalledExactlyOnceWith({ encounter: 'verzik', type: 'jump-to-phase', phase: 'enrage' });
+  });
+
+  it('names the jumps by the hitpoints of the fight’s raid scale', () => {
+    const config = { ...DEFAULT_MECHANICS_CONFIG, [VERZIK_WEBS_HP_KEY]: '50' };
+    const run = { stage: 3, execute: vi.fn(), startedWith: '' };
+    render(<VerzikSetup config={config} onChange={vi.fn()} surface="practice" run={run} raidScale={4} />);
+    const names = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+    expect(names.filter((name) => name?.startsWith('Set '))).toEqual(
+      ['P2 (3062 HP)', 'Reds (1071 HP)', 'P3 (3062 HP)', 'Webs (1531 HP)', 'Enrage (612 HP)'].map(
+        (jump) => `Set Verzik Vitur to ${jump}`,
+      ),
+    );
   });
 
   it('jumps to Webs at the chosen health and saves an edit without touching the fight', () => {
@@ -102,7 +120,7 @@ describe('Verzik setup', () => {
 
   it('offers her starting health only while Webs is the start', () => {
     const onChange = vi.fn();
-    const setup = (start: string, hp?: string) => (
+    const setup = (start: string, hp?: string, raidScale?: number) => (
       <VerzikSetup
         config={{
           ...DEFAULT_MECHANICS_CONFIG,
@@ -111,6 +129,7 @@ describe('Verzik setup', () => {
         }}
         onChange={onChange}
         surface="rail"
+        raidScale={raidScale}
       />
     );
     const { rerender } = render(setup('enrage'));
@@ -123,11 +142,14 @@ describe('Verzik setup', () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ [VERZIK_WEBS_HP_KEY]: '100' }));
     rerender(setup('webs', '40'));
     expect(screen.getByText('1050 HP')).toBeTruthy();
+    rerender(setup('webs', '40', 5));
+    expect(screen.getByText('1400 HP')).toBeTruthy();
   });
 });
 
 describe('Verzik practice switches', () => {
-  const SWITCHES = ['Purple Nylocas', 'P3 Specials'];
+  const MECHANICS = ['Purple Nylocas', 'P3 Specials'];
+  const SWITCHES = ['Verzik always targets you', ...MECHANICS];
   const config = { ...DEFAULT_MECHANICS_CONFIG, ...VERZIK_CONTROLS.defaultMechanicsConfig };
   const controls = encounterControlsForKind('verzik')!;
   /** Each switch's rows on screen, in the order drawn. */
@@ -140,8 +162,9 @@ describe('Verzik practice switches', () => {
     expect(drawn()).toEqual([]);
   });
 
-  it('lists them once before the fight, under Mechanics', () => {
-    render(
+  it('keeps targeting beside the selected partners, out of solo setup and Mechanics', () => {
+    const onConfigChange = vi.fn();
+    const setup = (withPartner: boolean) => (
       <EncounterPanel
         encounterKind="verzik"
         displayName="Verzik Vitur"
@@ -153,31 +176,57 @@ describe('Verzik practice switches', () => {
         onInventoryChange={vi.fn()}
         onStatsChange={vi.fn()}
         mechanicsConfig={config}
-        onMechanicsConfigChange={vi.fn()}
+        onMechanicsConfigChange={onConfigChange}
         mechanicsToggles={controls.mechanicsToggles}
+        partners={withPartner ? [{ slot: 1, roleId: 'verzik-melee' }] : []}
+        onPartnersChange={vi.fn()}
         onStart={vi.fn()}
         onClose={vi.fn()}
-      />,
+      />
     );
+    const { rerender } = render(setup(false));
+    expect(drawn()).toEqual(MECHANICS);
+    rerender(setup(true));
     expect(drawn()).toEqual(SWITCHES);
+    const party = screen.getByRole('region', { name: 'Simulated partners' });
+    const target = within(party).getByRole('checkbox', { name: 'Verzik always targets you' });
+    expect(target).toBeChecked();
+    fireEvent.click(target);
+    expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({ ...config, [VERZIK_TARGETS_USER_KEY]: false });
     const mechanics = screen.getByRole('heading', { name: 'Mechanics' }).parentElement!;
-    for (const label of SWITCHES) expect(within(mechanics).getByText(label)).toBeInTheDocument();
+    for (const label of MECHANICS) expect(within(mechanics).getByText(label)).toBeInTheDocument();
   });
 
-  it('lists them once in Practice, under Mechanics, on and switchable', () => {
+  it('shows targeting above Practice Options only with partners in the running fight', () => {
     const onConfigChange = vi.fn();
-    render(
+    const practice = (withPartner: boolean, optionsExpanded = false) => (
       <MechanicsSettings
         variant="practice"
-        optionsExpanded
+        optionsExpanded={optionsExpanded}
+        encounterSnapshot={{
+          kind: 'verzik',
+          state: withPartner ? { partners: [{ id: 'partner:1' }], raidScale: 2 } : {},
+          visuals: {},
+        }}
         config={config}
         onConfigChange={onConfigChange}
         mechanicsToggles={controls.mechanicsToggles}
         debugActions={controls.debugActions}
         setupControls={encounterSetupControlsForKind('verzik')}
-      />,
+      />
     );
+    const { rerender } = render(practice(false));
+    expect(drawn()).toEqual(MECHANICS);
+    rerender(practice(true));
     expect(drawn()).toEqual(SWITCHES);
+    const target = screen.getByRole('checkbox', { name: 'Verzik always targets you' });
+    expect(target).toBeChecked();
+    fireEvent.click(target);
+    expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({ ...config, [VERZIK_TARGETS_USER_KEY]: false });
+    onConfigChange.mockClear();
+    rerender(practice(true, true));
+    expect(screen.getByRole('checkbox', { name: 'Purple Nylocas' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'P3 Specials' })).toBeChecked();
     fireEvent.click(screen.getByText('P3 Specials'));
     expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({ ...config, [VERZIK_P3_SPECIALS_KEY]: false });
   });
@@ -200,6 +249,6 @@ describe('Verzik practice switches', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
     fireEvent.click(screen.getByRole('button', { name: 'Mechanics' }));
-    expect(drawn()).toEqual(SWITCHES);
+    expect(drawn()).toEqual(MECHANICS);
   });
 });

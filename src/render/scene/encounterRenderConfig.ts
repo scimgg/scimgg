@@ -1,9 +1,11 @@
 import { resolveEncounterMapFootprint } from '../../core/encounters/mapFootprint';
+import type { EncounterSnapshot } from '../../core/encounters/snapshot';
 import { baseEncounterKind } from '../../encounters/catalog';
 import { encounterRegistry } from '../../encounters/registry';
 import { ENCOUNTER_RENDER_CONFIGS } from '../../encounters/renderConfigs';
 import type { MapSquareOffsets } from '../../rs/map/mapSquareBlock';
 import type { Coordinate, SimulationState } from '../../types/simulation';
+import type { TileMarker } from '../../types/tileMarkers';
 import type { LocRenderOptions } from '../environment/locRenderOptions';
 import type { SceneObjectLocData } from '../graphics/SceneObjectRenderer';
 import type { SceneObjectController } from '../graphics/sceneObjectTypes';
@@ -35,6 +37,8 @@ export interface EncounterNpcTypeRenderConfig {
   walkSeqId?: number;
   /** See {@link import('../npc/animationTypes').NpcAnimationSet.idlePlayMode}. */
   idlePlayMode?: AnimPlayMode;
+  /** Other colors the server draws this type in, by `NpcActor.modelVariant`: each replaces the type's own replacement colors, in order. */
+  recolors?: Readonly<Record<string, readonly number[]>>;
   /** See {@link import('../npc/animationTypes').NpcAnimationSet.scriptedIdle}. */
   scriptedIdle?: boolean;
   attackClips?: Record<string, number>;
@@ -58,6 +62,11 @@ export interface EncounterNpcTypeRenderConfig {
    * Keys of `attackClips` that play on as their cache sequence loops them (`frameStep`: the tail it loops back over, -1 holding the last frame) until a clip that outranks them, or the death clip, replaces them, rather than ending after one play. For a sequence the server sends once and the client keeps looping while the next one is due: between ticks the live view holds a snapshot until the next lands, and a one-play clip would drop the NPC into its idle there. The sequence's `maxLoops` is not modeled, so the encounter must cue the clip that ends one.
    */
   loopingAttackClips?: readonly string[];
+  /**
+   * The base pose's clock runs on when the pose changes (idle to turn or walk and back) instead of starting the new clip
+   * from its first frame. Recorded for the Whisperer's skeletal poses; whether every skeletal NPC does it is unknown.
+   */
+  keepsBasePhase?: boolean;
   /**
    * Keys of `loopingAttackClips` that play on when they are sent again while they run, instead of starting over
    * (unless the cache sequence's reply mode is 1): simulator playback policy, see `PrimarySpec.continues`. For a
@@ -90,6 +99,11 @@ export interface EncounterNpcTypeRenderConfig {
    * primary NPC always does). For a boss drawn as an ordinary instance, e.g. Inferno's TzKal-Zuk.
    */
   bossDeathAnimationEnabled?: boolean;
+  /**
+   * Much of the model is out of sight below the ground or water. That part takes clicks over the NPC's own tiles only, not
+   * wherever it would show on screen. For NPCs larger than one tile, which are picked by their faces.
+   */
+  sunken?: true;
   depthBias?: number;
   /** Additional NDC depth offset for the translucent command, relative to whole-model depthBias. */
   transparentDepthBiasOffset?: number;
@@ -194,6 +208,14 @@ export interface EncounterRenderConfig {
    * one), rather than on the terrain. For an arena whose floor is partly bridge tiles.
    */
   groundGraphicsOnSurface?: boolean;
+  /**
+   * Another map square drawn in place of the arena's own while `isShown`: the same ground heights and collision under
+   * other floor colors and scenery (the Whisperer's Shadow Realm). For an arena of one square.
+   */
+  alternateArena?: {
+    readonly mapSquare: { readonly x: number; readonly y: number };
+    readonly isShown: (encounter: EncounterSnapshot) => boolean;
+  };
   createSceneObjectController?: EncounterSceneObjectControllerFactory;
   /**
    * What the encounter does to the 3D view at `interpolatedTick` (a camera shake, a fade), or null for nothing:
@@ -238,4 +260,50 @@ export function getEncounterRenderConfig(encounterKind: string): EncounterRender
   }
   RESOLVED_BY_KIND.set(encounterKind, resolved);
   return resolved;
+}
+
+type RegionConfig = Pick<EncounterRenderConfig, 'alternateArena' | 'terrainMapSquare'> | null | undefined;
+
+/** RuneLite's region id of a map square. */
+export function mapSquareRegionId({ x, y }: { readonly x: number; readonly y: number }): number {
+  return (x << 8) | y;
+}
+
+/**
+ * The regions a marker may be scoped to (`TileMarker.regionId`): the arena's own, then its `alternateArena`'s.
+ * Undefined for an arena that never trades its square, whose markers carry no region.
+ */
+export function markerRegions(config: RegionConfig): readonly [arena: number, alternate: number] | undefined {
+  if (!config?.alternateArena || !config.terrainMapSquare) return undefined;
+  return [mapSquareRegionId(config.terrainMapSquare), mapSquareRegionId(config.alternateArena.mapSquare)];
+}
+
+/** The one of `markerRegions` that `encounter` shows; undefined where there are none. */
+export function shownMarkerRegion(config: RegionConfig, encounter: EncounterSnapshot): number | undefined {
+  const regions = markerRegions(config);
+  return regions?.[config?.alternateArena?.isShown(encounter) ? 1 : 0];
+}
+
+const shownMarkers = new WeakMap<TileMarker[], Map<number, TileMarker[]>>();
+
+/**
+ * The markers of the region on screen: all of them, unless the encounter has an `alternateArena`. The same list and
+ * region give the same array every time, since the scene reuses its marker meshes by the list's identity: marker lists
+ * are replaced, never edited in place.
+ */
+export function markersInShownRegion(
+  markers: TileMarker[],
+  config: RegionConfig,
+  encounter: EncounterSnapshot,
+): TileMarker[] {
+  const shown = shownMarkerRegion(config, encounter);
+  if (shown === undefined) return markers;
+  const byRegion = shownMarkers.get(markers) ?? new Map<number, TileMarker[]>();
+  shownMarkers.set(markers, byRegion);
+  let inRegion = byRegion.get(shown);
+  if (!inRegion) {
+    inRegion = markers.filter(({ regionId }) => regionId === undefined || regionId === shown);
+    byRegion.set(shown, inRegion);
+  }
+  return inRegion;
 }

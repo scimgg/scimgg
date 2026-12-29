@@ -83,6 +83,7 @@ import type { PlayerSpeechInput } from '../overlay/overheadSpeech';
 import { setOverheadTextContent } from '../overlay/overheadTextContent';
 import { syncTileMarkerLabels } from '../overlay/tileMarkerLabels';
 import type { PlayerOverheadNumbers } from '../overlay/UIOverlayRenderer';
+import type { XpDropAnchorStore } from '../overlay/xpDropAnchorStore';
 import {
   type CameraMode,
   createProjection3D,
@@ -285,6 +286,8 @@ interface RenderViewport3DProps {
   /** TzHaar HP Tracker plugin's options; null while it is off. */
   tzhaarHpTracker?: TzhaarHpTrackerOptions | null;
   overheadTextPlugins?: RenderContext['options']['overheadTextPlugins'];
+  /** Filled each frame with where attached XP drops stand; `null` while they are not shown on targets. */
+  xpDropAnchors?: XpDropAnchorStore | null;
   /** Inferno and Colosseum Additions plugins' options, each null while it is off; null for neither. */
   pillarAdditions?: PillarAdditionsPlugins | null;
   /** The loaded encounter's plugin's drawing edits; null for none. */
@@ -402,6 +405,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
   entityHider = null,
   tzhaarHpTracker = null,
   overheadTextPlugins,
+  xpDropAnchors = null,
   pillarAdditions = null,
   displayEdits = null,
   lobbyExplore,
@@ -564,6 +568,8 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
   const tzhaarHpTrackerRef = useRef(tzhaarHpTracker);
   const overheadTextPluginsRef = useRef(overheadTextPlugins);
   overheadTextPluginsRef.current = overheadTextPlugins;
+  const xpDropAnchorsRef = useRef(xpDropAnchors);
+  xpDropAnchorsRef.current = xpDropAnchors;
   const pillarAdditionsRef = useRef(pillarAdditions);
   const displayEditsRef = useRef(displayEdits);
   const eventOverridesRef = useRef(eventOverrides);
@@ -2090,6 +2096,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
           entityHider: entityHiderRef.current,
           tzhaarHpTracker: tzhaarHpTrackerRef.current,
           overheadTextPlugins: overheadTextPluginsRef.current,
+          showXpDropsOnTarget: xpDropAnchorsRef.current !== null,
           pillarAdditions: pillarAdditionsRef.current,
           displayEdits: displayEditsRef.current,
           lobbyExplore: explore,
@@ -2160,6 +2167,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       updateHealthBars(queue.healthBars ?? []);
       updateTimerBars(queue.timerBars ?? []);
       updateTickCounters(queue.tickCounters ?? []);
+      xpDropAnchorsRef.current?.set(queue.xpDropAnchors);
 
       frameProfiler.endFrame();
 

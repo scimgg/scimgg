@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { SOULREAPER_MAX_STACKS } from '../core/combat/player/soulreaper';
 import { VENOM_THRESHOLD } from '../core/poison';
 import type { ReplayClickType } from '../core/ReplayRecorder';
+import { pressedMouseButton } from '../input/mouseButton';
 import { MINIMAP, MOBILE } from '../resourcePack';
 import type { MinimapOrbTarget } from '../tutorial/targetSelectors';
 import {
@@ -373,9 +374,10 @@ const Orb: React.FC<OrbProps> = ({
           disabled
             ? contextMenuProps?.onMouseDown
             : (e) => {
-                contextMenuProps?.onMouseDown?.(e);
-                if (e.button === 0) {
+                if (pressedMouseButton(e) === 0) {
                   onClick?.(e);
+                } else {
+                  contextMenuProps?.onMouseDown?.(e);
                 }
               }
         }

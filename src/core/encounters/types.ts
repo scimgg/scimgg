@@ -1,4 +1,5 @@
 import type { BoltEffectKind } from '../../data/enchantedBolts';
+import type { Inventory } from '../../types/inventory';
 import type { MonsterStatOverrides } from '../../types/monsterStatOverride';
 import type { RestorableStat } from '../../types/playerState';
 import type { Raid } from '../../types/raid';
@@ -41,7 +42,7 @@ export interface EncounterEngineContext {
 }
 
 /**
- * The context of the per-tick hooks that may lock the player's actions or bind their movement
+ * The context of the per-tick hooks that may lock the player's actions, bind their movement or teleport them
  * ({@link EncounterEngineRules.onTickStart}, {@link EncounterEngineRules.onPlayerDamageTaken}).
  * Rule queries and damage calculations get the plain {@link EncounterEngineContext}. Its `player`, and
  * whoever these operations and a returned {@link HookResult} act on, is the character the hook is about:
@@ -49,7 +50,7 @@ export interface EncounterEngineContext {
  * anyone's clicks for the tick are taken, so every party member's `inputs` are empty there.
  */
 export type EncounterPlayerLockContext = EncounterEngineContext &
-  Pick<EncounterContext, 'lockPlayerActionsUntil' | 'bindPlayerMovementUntil' | 'party'>;
+  Pick<EncounterContext, 'lockPlayerActionsUntil' | 'bindPlayerMovementUntil' | 'teleportPlayer' | 'party'>;
 
 export interface EncounterPrayerDrainParams {
   totalDrainEffect: number;
@@ -138,6 +139,12 @@ export interface EncounterEngineRules {
     /** Cap every heal at max HP — disables Saradomin brew / anglerfish overheal (Frailty). */
     blockOverheal?: boolean;
   };
+  /**
+   * Whether using `itemId`, an item with no action of its own (`EncounterInputState.usedItemIds`), ends the
+   * player's attack. Asked as the click is processed, in click order: an attack clicked after it on the same
+   * tick stands. Absent, such a click leaves the attack alone. It must be side-effect free.
+   */
+  itemUseEndsAttack?(itemId: number, ctx: EncounterEngineContext): boolean;
   /**
    * Subtract floor(base max Hitpoints * reduction) at encounter start, and again from base whenever
    * the encounter asks for a rules refresh (`EncounterContext.refreshEngineRules`) and it has changed.
@@ -287,6 +294,8 @@ export interface EncounterInputState {
   equipmentSlotClicks: readonly EquipmentClickSlot[];
   /** On-screen interface components the player clicked this tick, in click order. */
   interfaceClicks: readonly EncounterInterfaceClick[];
+  /** Inventory items the player used this tick that have no action of their own (`ITEM_ACTIONS`), in click order. */
+  usedItemIds: readonly number[];
 }
 
 /**
@@ -443,9 +452,13 @@ export interface EncounterContext {
    * a fresh click next tick walks again. The renderer snaps rather than slides. Inputs already
    * processed this tick, timers, prayers, the inventory and pending hits are untouched, and it
    * does not lock the player's actions. Call it before the player band (an NPC-band hook) so this
-   * tick's player turn starts from the new tile.
+   * tick's player turn starts from the new tile. From `onTickStart` it comes before the tick's input too.
+   *
+   * With `keepInteraction` the attack target and an NPC interaction stay: the player takes no step this
+   * tick, but an attack that is ready and in range from the new tile fires on it (unlike
+   * {@link forceMovePlayer}, which holds it a tick). A pending item pickup still ends, with the walk.
    */
-  teleportPlayer: (position: Coordinate, facing: number) => void;
+  teleportPlayer: (position: Coordinate, facing: number, options?: { readonly keepInteraction?: true }) => void;
   /**
    * Shove the player onto `position` as a forced move (the game's `exactmove`): the true tile and
    * collision flags change at once, the facing does not, and the renderer glides the player there
@@ -516,12 +529,13 @@ export interface EncounterContext {
   bindPlayerMovementUntil: (unbindTick: number) => void;
   /**
    * Ends a movement bind early ({@link bindPlayerMovementUntil}): the player may step again from the
-   * next tick, whichever band calls it, so the current tick's step is held either way.
+   * next tick, whichever band calls it, so the current tick's step is held either way. Pass the
+   * current tick as `fromTick`, from a band before the player's step, to let them step on it too.
    */
-  releasePlayerMovementBind: () => void;
+  releasePlayerMovementBind: (fromTick?: number) => void;
   /**
-   * Use up the item in inventory slot `slotIndex` by turning it into `withId` (a watering can's next
-   * dose down, an emptied vial), as a consumable's `replace` policy does. An empty slot is left as it is.
+   * Turn the item in inventory slot `slotIndex` into `withId` (a watering can's next dose down, an
+   * emptied vial, an item that starts to glow), as a consumable's `replace` policy does. An empty slot is left as it is.
    */
   replacePlayerInventoryItem: (slotIndex: number, withId: number) => void;
   /**
@@ -653,11 +667,16 @@ export interface EncounterPlayerAttackResolvedContext extends EncounterPlayerAtt
 
 /**
  * A player attack as `playerDamageRoll`, `playerAttackAlwaysAccurate` and `playerAttackIgnoresDelay` see it: the
- * style it is delivered in and its target.
+ * style it is delivered in, its target and its spell.
  */
 export interface EncounterPlayerAttackRef {
   readonly style: DamageType;
   readonly targetId: ActorId;
+  /**
+   * The spell cast, by its catalog name (`getSpellCastInfo`); absent for any other attack, and always for
+   * `playerAttackIgnoresDelay`, which is asked before the spell is resolved.
+   */
+  readonly spellId?: string;
 }
 
 export interface EncounterPlayerAttackStartedInfo {
@@ -811,9 +830,11 @@ export interface MechanicsToggleInfo {
    * and cheats, which the settings UI groups together below the boss's real mechanics; without it
    * they are indistinguishable from the fight behavior a player came here to switch off, and
    * position alone cannot express it because the shared globals splice in around every encounter's
-   * own list. Defaults to `mechanics`.
+   * own list. `party` belongs beside the simulated partners, only when at least one is selected.
+   * With `setup: true` it still goes there in the configurer, but leads with Fight Setup in
+   * Practice, subject to `visibleInPractice` for the running fight. Defaults to `mechanics`.
    */
-  group?: 'mechanics' | 'aid' | 'player';
+  group?: 'mechanics' | 'aid' | 'player' | 'party';
   /**
    * Keep this control with the essential setup choices rather than the separate practice aid group.
    * In-fight visibility is unchanged. Player-group controls stay beside combat stats.
@@ -941,7 +962,7 @@ export interface DebugFlagInfo {
 }
 
 /**
- * A run setup an encounter keeps in the address beside its route path (`/<encounter-slug>/?<param>=<value>`): written from the saved setup while the encounter is the route, and read back when the address opens it (`src/encounters/routeQuery.ts`).
+ * A run setup an encounter keeps in the address beside its route path (`/<encounter-slug>/?<param>=<value>`): written from the saved setup while the encounter is the route, and read back when the address opens it (`src/encounters/routeQuery.ts`). It need not carry the whole setup: what it leaves out, the start included, stays as saved.
  */
 export interface EncounterRouteQueryCodec {
   /** Every parameter name it reads or writes. */
@@ -967,6 +988,13 @@ export interface EncounterControls {
   readonly bossHpPresets?: readonly BossHpPreset[];
   readonly debugFlags?: readonly DebugFlagInfo[];
   readonly routeQuery?: EncounterRouteQueryCodec;
+  /**
+   * The largest raid scale the fight can be set to (`src/encounters/raidScale.ts`), at least as many as can be in it.
+   * Declaring it offers the choice in the setup; absent, the encounter has no raid scale.
+   */
+  readonly maxRaidScale?: number;
+  /** What the setup says beside the raid scale, where a larger one does not always mean a tougher fight. */
+  readonly raidScaleHint?: string;
 }
 
 /** A fresh run an encounter offers in answer to one of its practice commands. */
@@ -1037,6 +1065,11 @@ export interface Encounter {
   getDefaultPlayerFacing?(mechanics: Readonly<Partial<MechanicsConfig>>): number | undefined;
 
   createNpcs(playerStart: Coordinate): NpcActor[];
+  /**
+   * The inventory a run is given, with what the fight cannot be played without. Asked whenever a loadout is
+   * installed, a recorded one included, so it must be pure and leave an inventory it has already prepared as it is.
+   */
+  prepareInventory?(inventory: Inventory): Inventory;
   /**
    * Applies the run setup. Called while the world is built (before `createNpcs`, so that can open
    * the configured setup) and again on every tick-zero mechanics edit; `ctx` lets an edit that
@@ -1248,6 +1281,10 @@ export interface Encounter {
    * the floor beforehand. Omit it and a preset behaves like any other HP set. `phase` is the
    * preset's {@link BossHpPreset.phase}, when it has one.
    */
-  enterBossHpPhase?(hp: number, ctx: Omit<EncounterCommandContext, 'playerPos'>, phase?: string): void;
+  enterBossHpPhase?(
+    hp: number,
+    ctx: Omit<EncounterCommandContext, 'playerPos'> & Pick<EncounterContext, 'replacePlayerInventoryItem'>,
+    phase?: string,
+  ): void;
   getEngineRules?(): EncounterEngineRules | undefined;
 }

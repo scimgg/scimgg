@@ -380,6 +380,8 @@ export type PlayerAttackProfileSelectionInput = {
   readonly playerMissingPrayerPoints?: number | undefined;
   readonly markOfDarknessActive?: boolean | undefined;
   readonly demonbaneVulnerability?: number | undefined;
+  /** Whether Slayer tasks do not count against the target (`NpcFormulaStats`); unknown is false. */
+  readonly targetIneligibleForSlayerTaskBonus?: boolean | undefined;
   /** Soulreaper axe soul stacks Behead would consume. */
   readonly soulreaperStacks?: number | undefined;
   /** The selected stance; a chinchompa's fuse. */
@@ -487,6 +489,7 @@ function withSlayerTaskBonus(
   profile: PlayerAttackProfile,
   input: PlayerAttackProfileSelectionInput,
 ): PlayerAttackProfile {
+  if (input.targetIneligibleForSlayerTaskBonus === true) return profile;
   const bonus = slayerTaskBonus(input.headId, input.formulaStyle, input.weaponId);
   if (bonus === null) return profile;
   if (

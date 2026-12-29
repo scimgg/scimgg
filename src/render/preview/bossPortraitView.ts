@@ -67,7 +67,7 @@ export function createBossPortraitView(options: BossPortraitViewOptions): BossPo
     if (!loaded) throw new Error(`Boss portrait: NPC ${config.npcTypeId} did not load`);
     poser = loaded;
     camera = createCamera3D(
-      createProjection3D({ width, height, dpr }, framePortraitCamera(poser.points, config.framing)),
+      createProjection3D({ width, height, dpr }, framePortraitCamera(poser.points, config.framing, width / height)),
     );
   } catch (error) {
     dispose();

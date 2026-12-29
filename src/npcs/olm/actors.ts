@@ -60,7 +60,7 @@ export interface CreateOlmPartOptions {
   readonly addedTick: number;
   readonly hp?: number;
   readonly untargetable?: true;
-  /** How many players the raid started with (`scaling.ts`); 1 when absent. */
+  /** The raid scale he is sized for (`scaling.ts`); 1 when absent. */
   readonly raidScale?: number;
   /** First tick the player may target the part (a rising or regained part is not attackable at once). */
   readonly targetableFromTick?: number;

@@ -4,7 +4,7 @@ import { BUTTON, PRAYER } from '../../resourcePack';
 import { THEME } from '../../theme';
 import { PixelSprite } from '../PixelSprite';
 import { useSpriteCssUrls } from '../useSpriteCss';
-import { PRAYER_GRID, type PrayerAvailability, resolvePrayerSlots } from './prayerFilterUtils';
+import { PRAYER_GRID, type PrayerAvailability, resolvePrayerSlots, sortPrayerGrid } from './prayerFilterUtils';
 
 const COLS = 5;
 const SLOT_SIZE = 37;
@@ -13,6 +13,8 @@ const START_Y = 15;
 
 interface QuickPrayerSetupProps {
   quickPrayerSelections: string[];
+  /** The prayer book's custom order, or null for the default one. */
+  order: string[] | null;
   availability?: PrayerAvailability;
   upgradedPrayers?: boolean;
   zealPrayer?: boolean;
@@ -27,6 +29,7 @@ export function quickPrayerStylesheetSprites(): readonly [doneButton: string] {
 
 export const QuickPrayerSetup: React.FC<QuickPrayerSetupProps> = ({
   quickPrayerSelections,
+  order,
   availability,
   upgradedPrayers,
   zealPrayer,
@@ -35,10 +38,13 @@ export const QuickPrayerSetup: React.FC<QuickPrayerSetupProps> = ({
 }) => {
   const selectedSet = useMemo(() => new Set(quickPrayerSelections), [quickPrayerSelections]);
   const [doneButtonUrl] = useSpriteCssUrls(quickPrayerStylesheetSprites());
-  // Same resolver the book uses, so this screen assigns the prayer the square it mirrors prays.
+  // Same order and resolver the book uses, so this screen assigns the prayer the square it mirrors prays.
+  // Hidden prayers stay: RuneLite's `rebuildPrayers` moves this screen's prayers into the custom order but
+  // hides them only in the book (runelite/runelite
+  // `runelite-client/src/main/java/net/runelite/client/plugins/prayer/PrayerReorder.java` at 9b8aaa4).
   const grid = useMemo(
-    () => resolvePrayerSlots(PRAYER_GRID, availability, { upgradedPrayers, zealPrayer }),
-    [availability, upgradedPrayers, zealPrayer],
+    () => resolvePrayerSlots(sortPrayerGrid(order, PRAYER_GRID), availability, { upgradedPrayers, zealPrayer }),
+    [order, availability, upgradedPrayers, zealPrayer],
   );
 
   return (

@@ -2,6 +2,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AudioEngine } from '../../../audio/AudioEngine';
 import { type ActorFrameState, FrameSoundTracker } from '../../../audio/FrameSoundTracker';
 import { VERZIK_RENDER_CONFIG } from '../../../encounters/verzik/renderConfig';
+import { WHISPERER_RENDER_CONFIG } from '../../../encounters/whisperer/renderConfig';
+import { SOUL_NPC_ID, SOUL_SHADOW_NPC_ID } from '../../../npcs/whisperer/adds';
 import { CacheSystem } from '../../../rs/cache/CacheSystem';
 import { Bzip2 } from '../../../rs/compression/Bzip2';
 import { NpcType } from '../../../rs/config/npctype/NpcType';
@@ -2968,6 +2970,37 @@ describe('NpcInstanceManager depth-enabled transparent ordering', () => {
         cache.getIndex(22),
       );
     }, REAL_CACHE_TEST_TIMEOUT_MS);
+
+    it(
+      'draws a Lost Soul of the Whisperer in the light blue of its type outside and its set inside the Shadow Realm',
+      async () => {
+        const manager = new NpcInstanceManager();
+        for (const type of WHISPERER_RENDER_CONFIG.preloadNpcTypes ?? []) {
+          if (type.npcTypeId === SOUL_NPC_ID || type.npcTypeId === SOUL_SHADOW_NPC_ID) {
+            await manager.loadNpcType(type.npcTypeId, loader, animation, type);
+          }
+        }
+        /** The hue, 0 to 63, that most of a soul is drawn in, leaving out its black. */
+        const hue = (npcTypeId: number, modelVariant: string) => {
+          const id = `${npcTypeId}-${modelVariant}`;
+          manager.syncInstances([{ ...makeSnapshot({ id, npcTypeId, position: [5, 5], size: 1 }), modelVariant }]);
+          const counts = new Map<number, number>();
+          for (const command of manager['instanceRegistry'].get(id)?.instanceMeshCommands ?? []) {
+            for (const color of command.perVertexHslColors ?? []) {
+              counts.set(color >> 10, (counts.get(color >> 10) ?? 0) + 1);
+            }
+          }
+          return [...counts].filter(([hue]) => hue > 0).sort(([, a], [, b]) => b - a)[0]?.[0];
+        };
+        const sets = ['vita', 'oratio', 'sanitas', 'mors'];
+        const outside = new Set(sets.map((set) => hue(SOUL_NPC_ID, set)));
+        const inside = sets.map((set) => hue(SOUL_SHADOW_NPC_ID, set));
+        expect([...outside]).toEqual([32]);
+        // Yellow, blue, cyan and green.
+        expect(inside).toEqual([12, 38, 32, 25]);
+      },
+      REAL_CACHE_TEST_TIMEOUT_MS,
+    );
 
     it.each([
       { npcId: 12826, seqId: 10817, frames: [20, 40], crosses: false },

@@ -1,5 +1,8 @@
 import { getMonsterName } from './monsterData';
 
+/** Types with no monster entry that are a boss's first form: the Odd Figure the Whisperer rises from. */
+const NAMED_AS = new Map([[12203, 12204]]);
+
 /**
  * Names the monster data has no entry for, as the cache's NPC types give them (cache 2772, colour tags dropped):
  * the Doom of Mokhaiotl's larvae, volatile earth and earthen shield.
@@ -22,7 +25,7 @@ const CACHE_NAMES: Readonly<Record<number, string>> = {
  */
 export function npcDisplayName(npc: { readonly npcTypeId: number; readonly archetypeId: string }): string {
   return (
-    getMonsterName(npc.npcTypeId) ??
+    getMonsterName(NAMED_AS.get(npc.npcTypeId) ?? npc.npcTypeId) ??
     CACHE_NAMES[npc.npcTypeId] ??
     npc.archetypeId
       .replace(/[_-]+/g, ' ')

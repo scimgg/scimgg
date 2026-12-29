@@ -1,12 +1,12 @@
 import type { NpcActor } from '../../core/actors/NpcActor';
-import type { NpcFormulaStats } from '../../core/actors/types';
+import type { ActorId, NpcFormulaStats } from '../../core/actors/types';
 import type { AttackPlan } from '../../core/combat/npcAttackRequest';
 import { chebyshevDistance } from '../../core/coordinates';
 import { npcProjectileSource } from '../../npcs/projectileCue';
 import { createVerzikNpc } from '../../npcs/verzik/actors';
+import { verzikMaxHp } from '../../npcs/verzik/scaling';
 import type { Coordinate } from '../../types/simulation';
 import {
-  SOLO_HP,
   VERZIK_PHASE_THREE_ID,
   VERZIK_PHASE_THREE_NPC_ID,
   VERZIK_PHASE_THREE_POSITION,
@@ -15,10 +15,10 @@ import {
   VERZIK_PHASE_THREE_SPOTS,
   VERZIK_WEB_WALK_IN,
 } from './constants';
+import { BASIC_INTERVAL, ENRAGE_INTERVAL, MELEE_MAX_HIT } from './hazards';
 
-export const ENRAGE_HP = SOLO_HP / 5;
-const BASIC_INTERVAL = 7;
-export const ENRAGE_INTERVAL = 5;
+/** Her hitpoints at or below which she enrages. */
+export const enrageHp = (maxHp: number): number => Math.floor(maxHp / 5);
 const PHASE_THREE_STATS: NpcFormulaStats = {
   levels: { attack: 400, strength: 400, defence: 150, ranged: 300, magic: 300 },
   offensive: { atk: 80, str: 30, ranged: 80, rangedStr: 5, magic: 80, magicStr: 5 },
@@ -55,16 +55,26 @@ export function readWebsHpPercent(value: unknown): number {
     : DEFAULT_WEBS_HP_PERCENT;
 }
 
-export function websHp(percent: number): number {
-  return Math.round((SOLO_HP * percent) / 100);
+export function websHp(percent: number, maxHp: number): number {
+  return Math.round((maxHp * percent) / 100);
 }
 
-/** `websHpPercent` is read by the Webs opening only. */
-export function createPhaseThreeBoss(
-  opening: PhaseThreeOpening,
-  spawnTick = 0,
+export function createPhaseThreeBoss({
+  opening,
+  raidScale,
+  tick,
+  targetId,
   websHpPercent = DEFAULT_WEBS_HP_PERCENT,
-): NpcActor {
+}: {
+  readonly opening: PhaseThreeOpening;
+  readonly raidScale: number;
+  readonly tick: number;
+  /** Whom she opens on, or null while that is still to be drawn. The Webs opening has nobody either way. */
+  readonly targetId: ActorId | null;
+  /** Read by the Webs opening only. */
+  readonly websHpPercent?: number;
+}): NpcActor {
+  const maxHp = verzikMaxHp(raidScale);
   const enraged = opening === 'enrage';
   const webs = opening === 'webs';
   const boss = createVerzikNpc({
@@ -74,16 +84,18 @@ export function createPhaseThreeBoss(
     // the walk drops.
     position: webs ? VERZIK_WEB_WALK_IN : VERZIK_PHASE_THREE_POSITION,
     size: VERZIK_PHASE_THREE_SIZE,
-    hp: SOLO_HP,
-    tick: spawnTick,
+    hp: maxHp,
+    tick,
   });
-  const hp = enraged ? ENRAGE_HP : webs ? websHp(websHpPercent) : SOLO_HP;
+  const hp = enraged ? enrageHp(maxHp) : webs ? websHp(websHpPercent, maxHp) : maxHp;
   return {
     ...boss,
     archetypeId: 'Verzik Vitur',
     role: 'boss',
-    vitals: { hp, maxHp: SOLO_HP },
+    vitals: { hp, maxHp },
     alwaysShowHealthBar: true,
+    // Players cannot block her either (facts spec, Her tank).
+    passThruNpcs: true,
     defenceDrainFloor: PHASE_THREE_STATS.levels.defence,
     formulaStats: structuredClone(PHASE_THREE_STATS),
     combat: {
@@ -91,8 +103,8 @@ export function createPhaseThreeBoss(
       attackSpeed: enraged ? ENRAGE_INTERVAL : BASIC_INTERVAL,
       attackRange: 1,
       attackStyle: 'melee',
-      targetId: webs ? null : 'player',
-      nextActionTick: spawnTick + phaseThreeOpeningDelay(opening),
+      targetId: webs ? null : targetId,
+      nextActionTick: tick + phaseThreeOpeningDelay(opening),
       animations: { ...boss.combat.animations, death: VERZIK_PHASE_THREE_SEQS.death },
     },
   };
@@ -103,9 +115,15 @@ export const MELEE_PLAN: AttackPlan = {
   damageType: 'melee',
   attackKind: 'melee_crush',
   impactDelayTicks: 2,
-  maxHit: 63,
+  maxHit: MELEE_MAX_HIT,
   sourceDeathPolicy: 'cancel-before-impact',
 };
+
+/**
+ * How often she melees a tank she can reach (`basicAttack`). The Blert set gives about one in two both before enrage
+ * (131/239) and after it (106/214), at every party size (facts spec, Basic attacks and rotation).
+ */
+export const MELEE_CHANCE = 1 / 2;
 
 // The captures give the fixed release offsets and 15 cycles per tile, with style-specific caps.
 const FLIGHTS = {

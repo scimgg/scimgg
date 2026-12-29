@@ -51,6 +51,7 @@ import type { StepMarksInput } from '../ghost/stepMarksInput';
 import type { PlayerSpeechInput } from '../overlay/overheadSpeech';
 import { setOverheadTextContent } from '../overlay/overheadTextContent';
 import type { PlayerOverheadNumbers } from '../overlay/UIOverlayRenderer';
+import type { XpDropAnchorStore } from '../overlay/xpDropAnchorStore';
 import type { RenderContext, SceneBuilderLike } from '../scene/types';
 import { HITSPLAT_SPRITE_BY_TYPE, HITSPLAT_TEXT_OFFSET_Y_BY_TYPE } from './hitsplatSprites';
 import { canvasPointToClient, type WorldToClient } from './worldToClient';
@@ -128,6 +129,8 @@ interface RenderViewportProps {
   /** TzHaar HP Tracker plugin's options; null while it is off. */
   tzhaarHpTracker?: TzhaarHpTrackerOptions | null;
   overheadTextPlugins?: RenderContext['options']['overheadTextPlugins'];
+  /** Filled each frame with where attached XP drops stand; `null` while they are not shown on targets. */
+  xpDropAnchors?: XpDropAnchorStore | null;
   /** Inferno and Colosseum Additions plugins' options, each null while it is off; null for neither. */
   pillarAdditions?: PillarAdditionsPlugins | null;
   /** The loaded encounter's plugin's drawing edits; null for none. */
@@ -191,6 +194,7 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
   entityHider = null,
   tzhaarHpTracker = null,
   overheadTextPlugins,
+  xpDropAnchors = null,
   pillarAdditions = null,
   displayEdits = null,
   eventOverrides,
@@ -904,6 +908,8 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
   const tzhaarHpTrackerRef = useRef(tzhaarHpTracker);
   const overheadTextPluginsRef = useRef(overheadTextPlugins);
   overheadTextPluginsRef.current = overheadTextPlugins;
+  const xpDropAnchorsRef = useRef(xpDropAnchors);
+  xpDropAnchorsRef.current = xpDropAnchors;
   tzhaarHpTrackerRef.current = tzhaarHpTracker;
   const pillarAdditionsRef = useRef(pillarAdditions);
   pillarAdditionsRef.current = pillarAdditions;
@@ -1055,6 +1061,7 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
           entityHider: entityHiderRef.current,
           tzhaarHpTracker: tzhaarHpTrackerRef.current,
           overheadTextPlugins: overheadTextPluginsRef.current,
+          showXpDropsOnTarget: xpDropAnchorsRef.current !== null,
           pillarAdditions: pillarAdditionsRef.current,
           displayEdits: displayEditsRef.current,
           brightness: 0.6,
@@ -1112,6 +1119,7 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
       updateHealthBarsRef.current(queue.healthBars ?? []);
       updateTimerBarsRef.current(queue.timerBars ?? []);
       updateTickCountersRef.current(queue.tickCounters ?? []);
+      xpDropAnchorsRef.current?.set(queue.xpDropAnchors);
 
       frameCountRef.current++;
       const fpsElapsed = performance.now() - lastFpsUpdateRef.current;

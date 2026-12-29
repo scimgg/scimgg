@@ -19,6 +19,8 @@ const IGNORED_STATE_KEYS: ReadonlySet<string> = new Set([
   'history',
   'crawlMovement',
   'healthBarVitals',
+  'chargeBar',
+  'modelVariant',
   'alwaysShowHealthBar',
 ]);
 

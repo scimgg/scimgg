@@ -249,7 +249,9 @@ export interface HitsplatOverlay {
     | 'heal'
     | 'doom'
     | 'burn'
-    | 'bleed';
+    | 'bleed'
+    | 'sanity_drain'
+    | 'sanity_restore';
   /** Unique key for DOM recycling */
   key: string;
   /** 0..1 progress through the hitsplat lifecycle */
@@ -265,7 +267,7 @@ export interface HitsplatOverlay {
 export interface HealthBarOverlay {
   /** Screen X of the health bar center */
   screenX: number;
-  /** Screen Y of the health bar top-left */
+  /** Screen Y of the health bar center */
   screenY: number;
   /** Current HP ratio 0..1 */
   ratio: number;
@@ -336,11 +338,12 @@ export interface TickCounterOverlay {
  * canvas. Each layer is created lazily on the first frame that needs it, so
  * without explicit z-indices their paint order is whichever appeared first.
  *
- * Three orderings have to hold at once. The tick counter sits ON the prayer
+ * Four orderings have to hold at once. The tick counter sits ON the prayer
  * overhead icon unless the player opts into `tickCounterAbovePrayerIcon`, so it
  * must outrank the icon layer. Forced chat outranks everything here: a large or
  * offset counter must not cover speech. Hitsplats must outrank health and timer
- * bars when their rectangles overlap on short NPCs.
+ * bars when their rectangles overlap on short NPCs. XP drops shown on their target rise
+ * over its bars and splats, as the RuneLite plugin's overlay does.
  *
  * A cutscene's fade to black outranks every layer, so it covers the scene's
  * prayers, bars and splats along with the scene.
@@ -349,6 +352,7 @@ export const OVERLAY_LAYER_Z_INDEX = {
   healthBars: 1,
   timerBars: 2,
   hitsplats: 3,
+  xpDrops: 4,
   overheadIcons: 8,
   tickCounters: 9,
   overheadTexts: 10,
@@ -363,6 +367,11 @@ export interface TileMarkerLabelOverlay {
   key: string;
 }
 
+export interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface RenderQueue {
   replayPresentationReady: boolean;
   clear?: { color: ColorRGBA };
@@ -374,6 +383,8 @@ export interface RenderQueue {
   timerBars?: TimerBarOverlay[];
   tickCounters?: TickCounterOverlay[];
   tileMarkerLabels?: TileMarkerLabelOverlay[];
+  /** Where each NPC's attached XP drops stand, by actor id, while the XP Drops plugin asks for it. */
+  xpDropAnchors?: ReadonlyMap<string, ScreenPoint>;
   tick?: number;
   brightness?: number;
   contrast?: number;
@@ -402,6 +413,7 @@ export function resetQueue(queue: RenderQueue, clear?: ColorRGBA): RenderQueue {
   queue.timerBars = undefined;
   queue.tickCounters = undefined;
   queue.tileMarkerLabels = undefined;
+  queue.xpDropAnchors = undefined;
   queue.tick = undefined;
   queue.brightness = undefined;
   queue.contrast = undefined;

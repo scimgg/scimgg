@@ -235,19 +235,23 @@ there and orbits the horizontal median of the model's visible points in a thin s
 height, not the center of its bounding box: a boss's box is set by wings, weapons and tails, and
 the head sits well in front of its middle, which yaw 0 hides along the line of sight and any turn
 swings sideways across the frame. The median ignores the few far points a mean would follow, and a
-pose with nothing at that height falls back to the box. Each encounter keeps its own pitch, focus
-height and span. The UI harness mounts no renderer and no cache. An external, temporary portrait-only
+pose with nothing at that height falls back to the box. Each encounter sets its own angle, focus
+height and vertical `span`. When the header wraps, the same vertical crop can leave too little
+width for the face. An optional `minHorizontalSpan`, also in units of the first pose's height,
+backs the camera up only as far as the measured aspect ratio requires, without moving the aim.
+
+The UI harness mounts no renderer and no cache. An external, temporary portrait-only
 probe can verify framing with existing local cache assets and the real renderer without booting an
 encounter or downloading a cache; it does not verify the full app's cache-to-component wiring.
 The per-boss crop is judged at desktop, phone and short-landscape container proportions, through
 the idle cycle: Yama keeps horn clearance while bringing the face forward from his wings; Sol keeps
 his tall crest but centers the face and shoulders; the Inferno portrays TzKal-Zuk, who sits higher above
-the fade with room for his idle's upward movement; Duke Sucellus's model carries the ice alcove
-over his head, so his face sits low in the pose and the crop centers his mouth under the alcove's
-lip, with room for the breathing jaw above the fade; Zulrah's model reaches more than five tiles
-below the surface it rises from, so its head is near the top of the pose and the crop is tight,
-with the wing roots as shoulders and the neck running into the fade. These choices live in each presentation's framing metadata, not
-viewport-specific transforms or a second generic positioning system.
+the fade with room for his idle's upward movement. Duke Sucellus uses the lobby's model loader to
+leave out the ice alcove, centering the breathing jaw without changing the fight's model. Xarpus
+uses the feeding form because his flying idle carries his head out of the crop. Zulrah's model
+reaches more than five tiles below the surface it rises from, so its head is near the top of the
+pose and the crop is tight, with the wing roots as shoulders and the neck running into the fade.
+These choices live in each presentation's portrait metadata, not viewport-specific transforms.
 
 Practice placement and maximum dimensions are owned by `topChromeLayout` and
 `osmToolWindowLayout`, not fixed specimen widths. The smaller native mobile host can therefore
@@ -479,18 +483,25 @@ The simulator controls each partner, a player character that fights beside the u
 while the base fight's choice stays saved for the way back. The registry supplies the capacity, roles and
 behaviors. No encounter-specific UI is needed.
 
-- **Solo** is the default. **Add simulated partner** opens a list of roles with their starting gear and
-  `about` lines. Opening or cancelling the list changes nothing. Choosing a role fills the first empty
-  slot. The row keeps that role's portrait, name and description; **Change** reopens the list.
-- **Portraits** use the same appearance as the in-world partners. At idle, one temporary widget
-  renderer draws the first standing frame for each starting kit, lighting the posed model and fitting
-  its full width and upper body. The portrait column keeps the top of the kit in view and reveals more
-  of the torso in taller rows. The stills are cached by equipment and the renderer is released. Reopening
-  setup uses those copies immediately. Until then, or without cache loaders or WebGL, the same space shows
-  the kit's equipment slots. The Solo invitation previews up to two of the offered roles.
-- **Remove** returns a single-partner fight to Solo. With several slots, the header shows the count,
-  **Add partner** remains available until full and **Remove** belongs to just that slot. Removing a
-  partner doesn't renumber the others.
+- **Solo** is the default. **Add simulated partner** fills the first empty slot directly if there's only
+  one role. Otherwise it opens a list of roles with their starting gear and `about` lines. Opening or
+  cancelling the list changes nothing. Choosing a role fills the first empty slot.
+- **Lineup.** In fights with room for several partners, adding returns to a row of standing figures,
+  each with its slot number and role. Press one to replace the row with its portrait, description,
+  actions and duties. The numbered buttons switch slots. **Lineup** returns to the whole party.
+  A fight with only one slot shows the details directly. **Change** opens the role list in place;
+  choosing a role or cancelling returns to that partner. The Close overlay key backs out one step.
+- **Portraits** use the in-world appearance and the first standing frame. One temporary widget
+  renderer poses each starting kit once at idle and draws four angles so the lineup faces inward.
+  The equipment-keyed cache holds the four 176 × 264 canvases, not the renderer. All views fit the
+  entire equipped figure, including weapons and headgear. The Solo invitation previews up to two
+  roles. Equipment icons occupy the same space until the portraits load or if WebGL is unavailable.
+- **Remove** returns to the lineup or, when the last partner goes, to Solo. Remaining slots keep
+  their numbers and **Add partner** fills the first gap. Reset or Undo removing the slot being
+  edited closes its details or picker, even if the slot later returns.
+- **Party mechanics** (`group: 'party'`) stay in the partner header whenever the party isn't empty. They
+  are live controls, not part of the saved roster. **Verzik always targets you** uses `setup: true` to appear
+  above Options in Practice and as a direct entry in Mobile Practice, only with partners in the run.
 - **Duties** belong to each partner, even when two have the same role. Each option has a checkbox and
   an optional `about` line. One or two are visible directly. Longer lists start folded behind a count of
   enabled actions and open below both columns so the portrait stays beside the role. Practice aids say
@@ -513,6 +524,27 @@ behaviors. No encounter-specific UI is needed.
   bar, which asks for an earlier one.
 
 Settings search does not index it, as it indexes no control of this panel.
+
+### Raid scale
+
+`RaidScaleField` follows the partners for encounters that declare `maxRaidScale` (7 for the Great Olm, 5 for Verzik
+and Xarpus). **Auto** follows the party size and takes the place of 1. A number sets a minimum. The numbers
+stay in place; those below the party size are dimmed and unavailable. At maximum size the whole row is
+read-only and shows the maximum scale, without changing the saved choice. The hint stays below the row,
+with the encounter's `raidScaleHint` on its own line when present. The field is not in Practice.
+
+- **Saved** with the encounter's mechanics as `raidScale`, and Auto as no key at all, so Reset to defaults clears it.
+  [Simulated partners](simulated-partners.md#raid-scale) has the rules an encounter follows.
+- **Partners added past the choice** raise the scale to the party's size, which the row then shows. The choice is kept
+  for a smaller party.
+- **Over a running fight** a change waits for the restart, partners included: "Now: 1" and "On restart: 5". The scale of the
+  fight in progress comes from its opening mechanics and its players. Before the first tick a change applies at once.
+- **Hitpoints an encounter's own control shows** follow the scale it is given: here the next run's, partners included,
+  and in Practice the running fight's (`runningRaidScale`), whatever is saved for the next.
+- **`?scale=5`** on the encounter's address opens it at that scale and saves it, and the address shows a chosen one.
+  An address without `scale` leaves the saved scale alone, and an unreadable one is Auto. Olm's address carries
+  nothing else, so his saved phase, wall and element always stay. Where the address also carries the start (Verzik,
+  Xarpus), one without `phase` opens at the default start, `?scale=5` included, as it did before there were scales.
 
 ## Stepped choices
 

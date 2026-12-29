@@ -51,6 +51,7 @@ import {
   ZULRAH_RANGED_SPOTANIM_ID,
   ZULRAH_SNAKELING_ORB_SPOTANIM_ID,
   ZULRAH_TAIL,
+  ZULRAH_TAIL_SAFE_TILES,
   zulrahCloudOrbLandTicks,
 } from '../../../npcs/zulrah/constants';
 import { createSnakeling, snakelingDefinition } from '../../../npcs/zulrah/snakeling';
@@ -888,9 +889,13 @@ describe('Zulrah magma tail', () => {
   });
 
   it.each([
+    ['on the wiki safespot by the west', [23, 64]],
+    ['north-west of the west', [24, 64]],
     ['west of the west', [24, 63]],
     ['south-west of the west', [24, 62]],
     ['south of the west', [25, 62]],
+    ['on the wiki safespot by the east', [33, 64]],
+    ['north-east of the east', [32, 64]],
     ['east of the east', [32, 63]],
     ['south-east of the east', [32, 62]],
     ['south of the east', [31, 62]],
@@ -919,6 +924,9 @@ describe('Zulrah magma tail', () => {
     expect(isTailSafeTile(ZULRAH_SPOTS.middle, [32, 62])).toBe(true);
     expect(isTailSafeTile(ZULRAH_SPOTS.middle, [25, 62])).toBe(true);
     expect(isTailSafeTile(ZULRAH_SPOTS.middle, [26, 62])).toBe(false);
+    expect(isTailSafeTile(ZULRAH_SPOTS.middle, [30, 62])).toBe(false);
+    expect(isTailSafeTile(ZULRAH_SPOTS.middle, [24, 65])).toBe(false);
+    expect(isTailSafeTile(ZULRAH_SPOTS.middle, [32, 65])).toBe(false);
     expect(isTailSafeTile(ZULRAH_SPOTS.middle, [24, 61])).toBe(false);
     expect(isTailSafeTile([16, 65], [24, 62])).toBe(false);
   });
@@ -964,6 +972,15 @@ describe('Zulrah magma tail', () => {
     expect(ZULRAH_CAPTURE_TAIL_SLAMS).toHaveLength(18);
     for (const { whip, player, hit } of ZULRAH_CAPTURE_TAIL_SLAMS)
       expect(Math.max(Math.abs(whip[0] - player[0]), Math.abs(whip[1] - player[1])) <= 1).toBe(hit);
+  });
+
+  it('fixture: no captured whip tile reaches a pillar safe tile', () => {
+    for (const tile of ZULRAH_TAIL_SAFE_TILES.tiles)
+      for (const { whip } of ZULRAH_CAPTURE_TAIL_SLAMS)
+        expect(
+          Math.max(Math.abs(whip[0] - tile[0]), Math.abs(whip[1] - tile[1])),
+          `${whip} to ${tile}`,
+        ).toBeGreaterThan(1);
   });
 
   it.each([

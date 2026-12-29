@@ -40,6 +40,7 @@ import {
   LEVIATHAN_KIND,
   VARDORVIS_KIND,
   WARDENS_KIND,
+  WHISPERER_KIND,
 } from './catalog';
 import { colosseumDefaultModifiers } from './colosseum/modifiers/defaults';
 import { SOL_WAVE } from './colosseum/waves/waveTable';
@@ -65,6 +66,7 @@ import { LEVIATHAN_MAP_SQUARE } from './leviathan/constants';
 import { LEVIATHAN_CONTROLS } from './leviathan/controls';
 import { LeviathanEncounter } from './leviathan/LeviathanEncounter';
 import { LOBBY_ARRIVAL_TILE, LobbyEncounter } from './lobby/LobbyEncounter';
+import { effectiveRaidScale } from './raidScale';
 import { LEGACY_SLUG_TO_KIND } from './slugs';
 import { SOL_MAP_SQUARE, SOL_PLAYER_START } from './solHeredit/constants';
 import {
@@ -81,18 +83,26 @@ import { VARDORVIS_MAP_SQUARE } from './vardorvis/constants';
 import { VARDORVIS_CONTROLS } from './vardorvis/controls';
 import { VardorvisEncounter } from './vardorvis/VardorvisEncounter';
 import { VERZIK_MAP_SQUARE, VERZIK_PLAYER_START } from './verzik/constants';
+import { verzikPartners } from './verzik/partner';
 import {
   readVerzikStart,
   VERZIK_CONTROLS,
   VERZIK_START_KEY,
   VerzikEncounter,
   verzikOpeningLabel,
+  verzikPartnerStart,
 } from './verzik/VerzikEncounter';
 import { WARDENS_MAP_LEVEL, WARDENS_MAP_SQUARE, WARDENS_PLAYER_START } from './wardens/constants';
 import { WARDENS_CONTROLS, wardensOpeningLabel } from './wardens/controls';
 import { WardensEncounter } from './wardens/WardensEncounter';
+import { WHISPERER_MAP_SQUARE, START_TILE as WHISPERER_START } from './whisperer/constants';
+import { WHISPERER_CONTROLS } from './whisperer/controls';
+import { WHISPERER_SETUP_NOTES } from './whisperer/fragment';
+import { WhispererEncounter } from './whisperer/WhispererEncounter';
 import { XARPUS_KIND, XARPUS_MAP_LEVEL, XARPUS_MAP_SQUARE, XARPUS_PLAYER_START } from './xarpus/constants';
 import { readXarpusStart, XARPUS_CONTROLS, XARPUS_START_KEY, xarpusPhaseInfo } from './xarpus/controls';
+import { xarpusPartners } from './xarpus/partner';
+import { xarpusPartnerStart } from './xarpus/players';
 import { XarpusEncounter } from './xarpus/XarpusEncounter';
 import {
   BLOODIED_BLOWS_CONFIG,
@@ -469,6 +479,29 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     controls: LEVIATHAN_CONTROLS,
   },
   {
+    kind: WHISPERER_KIND,
+    factory: () => new WhispererEncounter(),
+    descriptor: {
+      kind: WHISPERER_KIND,
+      displayName: 'The Whisperer',
+      description: 'Face the Whisperer in Awakened mode: her volleys, all three specials, the bind and the enrage.',
+      mapSquare: WHISPERER_MAP_SQUARE,
+      playerStart: [...WHISPERER_START],
+      setupNotes: WHISPERER_SETUP_NOTES,
+      loadsMapLocs: true,
+      isWorkInProgress: true,
+      collision: { mode: 'auto', seed: [...WHISPERER_START] },
+      credits: { authors: [{ name: 'Crecket', github: 'Crecket' }] },
+      victory: {
+        eyebrow: 'Triumphant',
+        title: 'VICTORY',
+        narrative: 'THE WHISPERER DEFEATED',
+        accent: 'gold',
+      },
+    },
+    controls: WHISPERER_CONTROLS,
+  },
+  {
     kind: VARDORVIS_KIND,
     factory: () => new VardorvisEncounter(),
     descriptor: {
@@ -552,7 +585,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: 'verzik',
       displayName: 'Verzik Vitur',
-      description: 'Fight Verzik in solo Normal Mode from Phase 2, Phase 3, webs, or enrage.',
+      description: 'Fight Verzik in Normal Mode from Phase 2, Phase 3, webs, or enrage.',
       mapSquare: VERZIK_MAP_SQUARE,
       playerStart: [...VERZIK_PLAYER_START],
       loadsMapLocs: true,
@@ -567,6 +600,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
       },
     },
     controls: VERZIK_CONTROLS,
+    partners: { support: verzikPartners, startTile: verzikPartnerStart },
     // On a same-scene retry, the throne departure already gives the player time to prepare.
     fightStartCountdown: (mechanics, start) =>
       start === 'entry' || readVerzikStart(mechanics[VERZIK_START_KEY]) !== 'phase-two-entry',
@@ -633,7 +667,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: XARPUS_KIND,
       displayName: 'Xarpus',
-      description: 'Fight Xarpus in solo Normal Mode from the poison phase or enrage.',
+      description: 'Fight Xarpus in Normal Mode from the poison phase or enrage.',
       mapSquare: XARPUS_MAP_SQUARE,
       mapLevel: XARPUS_MAP_LEVEL,
       playerStart: [...XARPUS_PLAYER_START],
@@ -650,6 +684,7 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     },
     controls: XARPUS_CONTROLS,
     practiceJumpCountdown: (command) => command.encounter === 'xarpus',
+    partners: { support: xarpusPartners, startTile: xarpusPartnerStart },
     openingLabel: (opening) => {
       if (!('command' in opening)) return xarpusPhaseInfo(readXarpusStart(opening.mechanics[XARPUS_START_KEY])).opening;
       return opening.command.encounter === 'xarpus' ? xarpusPhaseInfo(opening.command.phase).opening : null;
@@ -723,6 +758,16 @@ const CONTROLS_BY_KIND: ReadonlyMap<string, EncounterControls> = new Map(
  */
 export function encounterControlsForKind(kind: string): EncounterControls | undefined {
   return CONTROLS_BY_KIND.get(kind);
+}
+
+/** The scale of a `kind` run that opens on `mechanics` with `players` in it; undefined for one without a raid scale. */
+export function raidScaleForKind(
+  kind: string,
+  mechanics: Readonly<Partial<MechanicsConfig>>,
+  players: number,
+): number | undefined {
+  const maxScale = encounterControlsForKind(kind)?.maxRaidScale;
+  return maxScale === undefined ? undefined : effectiveRaidScale(mechanics, players, maxScale);
 }
 
 /**

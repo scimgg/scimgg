@@ -1,12 +1,12 @@
 /**
- * How Olm grows with the raid scale `s`, here the number of players at the start: nobody's death lowers it. In whole
+ * How Olm grows with the raid scale `s` (`encounters/raidScale.ts`), which nobody's death lowers. In whole
  * numbers throughout, and at 1 every stat is the solo one. Source: the public "CoX Scaling Calculator"
  * (https://docs.google.com/spreadsheets/d/1ERBd9qAciV4FGddae2maT8focB6ytCm9y1hiu4Cm6jU), community research that
  * agrees with every maximum hit and hand's HP in our recordings.
  */
 import type { NpcFormulaStats } from '../../core/actors/types';
 
-/** A part's HP: half its solo HP for each player and one more, less three for every full eight. */
+/** A part's HP: half its solo HP for each step of the scale and one more, less three for every full eight. */
 export function olmScaledHp(soloHp: number, s: number): number {
   return Math.floor((soloHp * (s - 3 * Math.floor(s / 8) + 1)) / 2);
 }

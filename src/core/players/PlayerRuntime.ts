@@ -2,6 +2,7 @@ import type { Coordinate, TickNumber } from '../../types/simulation';
 import type { ActorId } from '../actors/types';
 import type { EncounterInputState, EncounterInterfaceClick, EquipmentClickSlot } from '../encounters/types';
 import type { PartnerControllerInstance } from '../partners/partner';
+import type { PlayerInput } from '../playerInput';
 import type { PartnerSetup } from './partnerSetup';
 import { partnerActorId } from './playerIds';
 
@@ -23,6 +24,8 @@ export interface PlayerRuntime {
   /** The remaining input may still change the prayer this check is judged against. */
   selfDamageHitPending: { readonly hpBeforeStall: number | undefined } | null;
   redemptionDamageCap: number | undefined;
+  /** The poison or venom hit the counter's last step dealt, which lands on the next tick; null for none. */
+  poisonHitDue: { readonly damage: number; readonly kind: 'poison' | 'venom' } | null;
   /** The encounter clicks made since the last tick took them. */
   pendingEncounterInputs: PendingEncounterInputs;
   /** The encounter clicks the current tick took. */
@@ -51,6 +54,8 @@ export interface PartnerSeat {
   readonly setup: PartnerSetup;
   /** Made as the run's opening tick is shown, after every edit an unstarted run can still take; null until then. */
   controller: PartnerControllerInstance | null;
+  /** What it does on the next tick, once it has been asked since it was shown the last one; null until then. */
+  decided: readonly PlayerInput[] | null;
   /** The ground click it is still walking to. Anything that ends the user's walk ends this one. */
   walkTarget: Coordinate | null;
   diedTick: TickNumber | null;
@@ -60,6 +65,11 @@ export interface PartnerSeat {
 export interface PendingEncounterInputs extends EncounterInputState {
   readonly equipmentSlotClicks: EquipmentClickSlot[];
   readonly interfaceClicks: EncounterInterfaceClick[];
+  readonly usedItemIds: number[];
+}
+
+export function createEncounterInputs(): PendingEncounterInputs {
+  return { equipmentSlotClicks: [], interfaceClicks: [], usedItemIds: [] };
 }
 
 /** A character at the start of a run. Only its remembered attack styles come from an earlier one. */
@@ -78,8 +88,9 @@ export function createPlayerRuntime(
     protectionPrayersDisabledUntilTick: Number.NEGATIVE_INFINITY,
     selfDamageHitPending: null,
     redemptionDamageCap: undefined,
-    pendingEncounterInputs: { equipmentSlotClicks: [], interfaceClicks: [] },
-    encounterInputs: { equipmentSlotClicks: [], interfaceClicks: [] },
+    poisonHitDue: null,
+    pendingEncounterInputs: createEncounterInputs(),
+    encounterInputs: createEncounterInputs(),
     bandPosition: [0, 0],
     specEnergyAtTickStart: 0,
     actionsUnlockTick: Number.NEGATIVE_INFINITY,
@@ -98,6 +109,7 @@ export function createPartnerRuntime(setup: PartnerSetup, random: () => number):
     {
       setup,
       controller: null,
+      decided: null,
       walkTarget: null,
       diedTick: null,
     },

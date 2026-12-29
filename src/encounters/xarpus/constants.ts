@@ -2,7 +2,7 @@ import type { NpcFormulaStats } from '../../core/actors/types';
 import type { Coordinate } from '../../types/simulation';
 
 /**
- * Solo Normal Mode Xarpus. Every timing, id and tile here is sourced in
+ * Normal Mode Xarpus. Every timing, id and tile here is sourced in
  * docs/encounters/xarpus-facts-spec.md; the simulator's own choices are in xarpus-policy.md.
  */
 export const XARPUS_KIND = 'xarpus';
@@ -43,25 +43,33 @@ export const XARPUS_SPOTS = {
 } as const;
 export const XARPUS_SPOT_ANIM_IDS: readonly number[] = [1551, 1552, 1553, 1554, 1555, 1556, 1557];
 
-export const XARPUS_START_HP = 3750;
-/** The feeding health bar's maximum: his start and every orb the exhumed could heal him for. */
-export const XARPUS_FEEDING_MAX_HP = 4870;
+/** The largest raid the Theatre of Blood takes. */
+export const XARPUS_MAX_RAID_SCALE = 5;
+/**
+ * By raid scale, from 1. The feeding health bar's maximum is his start and every orb the exhumed could heal
+ * him for.
+ */
+export const XARPUS_HP_BY_SCALE: readonly { readonly start: number; readonly feedingMax: number }[] = [
+  { start: 3750, feedingMax: 4870 },
+  { start: 3750, feedingMax: 4902 },
+  { start: 3750, feedingMax: 4902 },
+  { start: 4375, feedingMax: 5455 },
+  { start: 5000, feedingMax: 6152 },
+];
 
 /** Policy: ticks a base start leaves before he gets up, and an enrage start before he screeches. */
 export const XARPUS_LEAD_IN_TICKS = 8;
 
 export const XARPUS_FIRST_SPIT = 9;
 export const XARPUS_SPIT_INTERVAL = 4;
+/** The first tick after he gets up on which he drops guano, on a player who ended the one before under him. */
+export const XARPUS_FIRST_GUANO = 7;
 /**
- * Policy: the first tick after he gets up on which he drops guano, as his fly-up clip ends. Recorded rooms
- * put it 4 to 7 ticks after.
+ * He screeches at or below this share of his phase 2 start, which recorded rooms put between 33.262% and 33.265%.
+ * In the game the hitpoints it comes to rise with every orb that heals him first; here none does.
  */
-export const XARPUS_FIRST_GUANO = 4;
-/**
- * He screeches at or below this: 33.25% of his phase 2 start, where recorded rooms put it between 33.21% and
- * 33.26%. In the game it rises with every orb that heals him first; here none does.
- */
-export const XARPUS_SCREECH_HP = Math.floor(XARPUS_START_HP * 0.3325);
+const SCREECH_SHARE = 0.33263;
+export const xarpusScreechHp = (start: number): number => Math.floor(start * SCREECH_SHARE);
 /** Blert's solo Normal rooms (facts spec, "Splatters"). */
 export const XARPUS_TWO_SPLATTERS_CHANCE = 0.49;
 /** Policy: the severity whose first hit is the Wiki's 2. */
@@ -70,7 +78,10 @@ export const XARPUS_ACID_DAMAGE: readonly [number, number] = [4, 8];
 /** Acid landing on the player's own tile, and beside them. */
 export const XARPUS_DIRECT_SPLASH_DAMAGE: readonly [number, number] = [5, 9];
 export const XARPUS_SPLASH_DAMAGE: readonly [number, number] = [3, 6];
-/** One range per dropping, in order. Only their total, 7 to 13, is measured; the split is policy. */
+/** The same for acid landing on a tile that already had a pool. The first is policy. */
+export const XARPUS_DIRECT_SPLASH_ON_POOL_DAMAGE: readonly [number, number] = [7, 11];
+export const XARPUS_SPLASH_ON_POOL_DAMAGE: readonly [number, number] = [5, 8];
+/** One range per dropping, in order. */
 export const XARPUS_GUANO_DAMAGE: readonly (readonly [number, number])[] = [
   [4, 7],
   [3, 6],

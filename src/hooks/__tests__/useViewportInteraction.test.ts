@@ -523,6 +523,51 @@ describe('useViewportInteraction', () => {
     });
   });
 
+  describe('an ordinary click on the Odd Figure, with the action its Disturb-only type binds', () => {
+    const disturbAction = ordinaryNpcClickAction({ actions: ['Disturb'] } as NpcType);
+
+    it('disturbs it, keeping an armed spell', () => {
+      const engine = makeEngine(false);
+      vi.mocked(engine.acceptsEncounterInput).mockReturnValue(true);
+      const { result, replay, setArmedSpell } = renderInteraction(engine, { armedSpell: 'Fire Surge' });
+
+      act(() => result.current.handleTileClick([31, 32], false, 'whisperer', disturbAction));
+
+      const action = { type: 'npcInteraction', targetId: 'whisperer' };
+      expect(engine.applyAction).toHaveBeenCalledExactlyOnceWith(action);
+      expect(replay.recordAction).toHaveBeenLastCalledWith(action);
+      expect(setArmedSpell).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { when: 'before the click', lagged: false },
+      { when: 'while the click was in flight', lagged: true },
+    ])('does nothing once she has risen $when', ({ lagged }) => {
+      const engine = makeEngine(false);
+      const pending: Array<() => void> = [];
+      vi.mocked(engine.acceptsEncounterInput).mockReturnValue(lagged);
+      const { result, replay, setArmedSpell, setTargetTile } = renderInteraction(engine, {
+        armedSpell: 'Fire Surge',
+        initialTargetTile: [30, 40],
+        dispatchInput: (apply) => pending.push(apply),
+      });
+
+      act(() => result.current.handleTileClick([31, 32], false, 'whisperer', disturbAction));
+      expect(pending).toHaveLength(lagged ? 1 : 0);
+      vi.mocked(engine.acceptsEncounterInput).mockReturnValue(false);
+      act(() => {
+        for (const apply of pending) apply();
+      });
+
+      // Not an attack or a manual cast: nothing is sent or recorded, and the walk and the spell stay.
+      expect(engine.applyAction).not.toHaveBeenCalled();
+      expect(engine.setCtrlClickOverride).not.toHaveBeenCalled();
+      expect(replay.recordAction).not.toHaveBeenCalled();
+      expect(setTargetTile).not.toHaveBeenCalled();
+      expect(setArmedSpell).not.toHaveBeenCalled();
+    });
+  });
+
   it('shows a walk destination immediately while movement remains buffered', () => {
     const engine = makeEngine(false);
     const pendingInputs: Array<() => void> = [];

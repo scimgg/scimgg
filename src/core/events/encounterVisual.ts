@@ -64,6 +64,8 @@ export type EncounterGraphicCue = {
   readonly delayCycles: number;
   /** Raw OSRS height above the anchor, per occurrence. */
   readonly height: number;
+  /** Ends the graphic this long after its start, where a later one takes its place on the actor. Omitted, it plays out. */
+  readonly durationCycles?: number;
 };
 
 /** One `encounter_visual` batch: the clips, projectiles and graphics a mechanic schedules together. */
@@ -112,7 +114,15 @@ const graphicTargetSchema = z.union([
 export const encounterVisualBatchSchema = z.object({
   animations: z.array(z.object({ actorId: z.string().min(1), clipId: z.string().min(1), delayCycles: cycles })),
   projectiles: z.array(npcProjectileCueSchema),
-  graphics: z.array(z.object({ spotAnimId: cycles, target: graphicTargetSchema, delayCycles: cycles, height: cycles })),
+  graphics: z.array(
+    z.object({
+      spotAnimId: cycles,
+      target: graphicTargetSchema,
+      delayCycles: cycles,
+      height: cycles,
+      durationCycles: cycles.optional(),
+    }),
+  ),
 });
 
 const encounterVisualEventSchema = encounterVisualBatchSchema.extend({

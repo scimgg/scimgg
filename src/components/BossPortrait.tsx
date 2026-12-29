@@ -7,6 +7,7 @@ import type { AnimationSystem } from '../render/core/animation';
 import type { ColorRGBA } from '../render/core/types';
 import { locFigureModelLoader } from '../render/npc/locFigureModelLoader';
 import { type BossPortraitView, createBossPortraitView } from '../render/preview/bossPortraitView';
+import { lobbyDukeModelLoader } from '../render/scene/lobby/lobbyDukeModel';
 import type { LocTypeLoader } from '../rs/config/loctype/LocTypeLoader';
 import type { ModelLoader } from '../rs/model/ModelLoader';
 import type { NpcModelLoader } from '../rs/model/NpcModelLoader';
@@ -141,6 +142,9 @@ export const BossPortrait: FC<BossPortraitProps> = ({
             { npcModels: npcModelLoader, locTypes: locTypeLoader, models: modelLoader },
             animationSystem,
           );
+        } else if (portrait.withoutIceAlcove) {
+          if (!modelLoader) return;
+          portraitLoader = lobbyDukeModelLoader({ npcModels: npcModelLoader, models: modelLoader });
         }
         canvas.style.display = 'block';
         host.appendChild(canvas);

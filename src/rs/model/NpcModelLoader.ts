@@ -239,7 +239,8 @@ export class NpcModelLoader {
     }
   }
 
-  loadNpcModelData(npcId: number): NpcModelData | undefined {
+  /** `recolorTo` takes the place of the type's own replacement colors, as the server can have it. */
+  loadNpcModelData(npcId: number, recolorTo?: readonly number[]): NpcModelData | undefined {
     profiler.start(`NpcModelLoader.loadNpcModelData(${npcId})`);
     const npcType = this.loadNpcType(npcId);
     if (!npcType) {
@@ -264,7 +265,7 @@ export class NpcModelLoader {
           `model ${modelId} loaded, vertexSkins: ${!!model.vertexSkins}, faceSkins: ${!!model.faceSkins}, animMayaGroups: ${!!model.animMayaGroups}, mayaGroupCount: ${model.animMayaGroups?.filter((g) => g && g.length > 0).length ?? 0}`,
         );
         if (npcType.recolorFrom && npcType.recolorTo) {
-          this.applyRecoloring(model, npcType.recolorFrom, npcType.recolorTo);
+          this.applyRecoloring(model, npcType.recolorFrom, recolorTo ?? npcType.recolorTo);
         }
         if (npcType.retextureFrom && npcType.retextureTo) {
           for (let i = 0; i < npcType.retextureFrom.length; i++) {
@@ -320,7 +321,7 @@ export class NpcModelLoader {
     };
   }
 
-  private applyRecoloring(model: ModelData, from: number[], to: number[]): void {
+  private applyRecoloring(model: ModelData, from: number[], to: readonly number[]): void {
     for (let i = 0; i < model.faceCount; i++) {
       const color = model.faceColors[i];
       const idx = from.indexOf(color);

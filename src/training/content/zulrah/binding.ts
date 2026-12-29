@@ -127,7 +127,7 @@ export const TAIL_DODGE: Tile = [34, 69];
 export const WEST_SIDE: Tile = [24, 64];
 /**
  * Where the Jad lesson stands: in sight of the west and the east spot on the pinned cache's pillars,
- * so every Jad attack is made (`__tests__/zulrahArena.test.ts`). Not safe from anything else.
+ * so every Jad attack is made (`__tests__/zulrahArena.test.ts`). Safe only from red Zulrah's tail.
  */
 export const JAD_TILE: Tile = [32, 64];
 

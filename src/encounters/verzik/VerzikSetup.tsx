@@ -3,6 +3,7 @@ import { PhasePresetList } from '../../components/BossHealthControl';
 import { MechanicsSettings } from '../../components/MechanicsSettings';
 import { InfoHint } from '../../components/ui/InfoHint';
 import { OsrsNumberInput } from '../../components/ui/OsrsNumberInput';
+import { verzikMaxHp } from '../../npcs/verzik/scaling';
 import type { MechanicsConfig } from '../../types/simulation';
 import type { EncounterSetupControlsProps } from '../practiceChrome';
 import type { VerzikPracticePhase } from './commands';
@@ -13,6 +14,7 @@ import {
   VERZIK_PHASE_JUMPS,
   VERZIK_START_KEY,
   VERZIK_WEBS_HP_KEY,
+  verzikJumpHp,
 } from './VerzikEncounter';
 import './VerzikSetup.css';
 
@@ -47,7 +49,8 @@ function WebsHealthField({
   config,
   onChange,
   surface,
-}: Pick<EncounterSetupControlsProps, 'config' | 'onChange' | 'surface'>) {
+  raidScale = 1,
+}: Pick<EncounterSetupControlsProps, 'config' | 'onChange' | 'surface' | 'raidScale'>) {
   const percent = readWebsHpPercent(config[VERZIK_WEBS_HP_KEY]);
   const fieldId = useId();
   const labelRef = useRef<HTMLDivElement>(null);
@@ -73,12 +76,14 @@ function WebsHealthField({
         }}
       />
       {/* The Practice pane is too narrow for it, and the boss bar shows the hitpoints after a jump. */}
-      {surface === 'rail' && <span className="verzik-webs-hp__hitpoints">{websHp(percent)} HP</span>}
+      {surface === 'rail' && (
+        <span className="verzik-webs-hp__hitpoints">{websHp(percent, verzikMaxHp(raidScale))} HP</span>
+      )}
     </div>
   );
 }
 
-export function VerzikSetup({ config, onChange, surface, run }: EncounterSetupControlsProps) {
+export function VerzikSetup({ config, onChange, surface, raidScale = 1, run }: EncounterSetupControlsProps) {
   if (surface === 'rail') {
     const start = startChoice(config);
     return (
@@ -89,15 +94,18 @@ export function VerzikSetup({ config, onChange, surface, run }: EncounterSetupCo
           mechanicsToggles={START_TOGGLES}
           debugActions={[]}
         />
-        {start === 'webs' && <WebsHealthField config={config} onChange={onChange} surface="rail" />}
+        {start === 'webs' && (
+          <WebsHealthField config={config} onChange={onChange} surface="rail" raidScale={raidScale} />
+        )}
       </div>
     );
   }
   if (!run) return null;
   const hpPercent = readWebsHpPercent(config[VERZIK_WEBS_HP_KEY]);
-  const presets = PHASES.map((phase) =>
-    phase === 'webs' ? { ...VERZIK_PHASE_JUMPS.webs, hp: websHp(hpPercent) } : VERZIK_PHASE_JUMPS[phase],
-  );
+  const presets = PHASES.map((phase) => ({
+    ...VERZIK_PHASE_JUMPS[phase],
+    hp: verzikJumpHp(phase, raidScale, hpPercent),
+  }));
   return (
     <div className="verzik-setup">
       <PhasePresetList

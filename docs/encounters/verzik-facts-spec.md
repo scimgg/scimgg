@@ -1,9 +1,9 @@
 # Verzik Vitur — facts spec
 
-Capture evidence for the solo Normal Mode simulator. The [recording backtest](#full-recording-backtest)
+Capture evidence for the Normal Mode simulator, which plays one to five players. The [recording backtest](#full-recording-backtest)
 uses the 16 full team captures to verify shared rules with the same positions, windups and targets
-as the game. The solo encounter applies those rules with one player. The
-[open questions](./verzik-open-questions.md) track the remaining uncertainties that affect solo play.
+as the game. [Teams](#teams) has what a party of two to five changes. The
+[open questions](./verzik-open-questions.md) track the remaining uncertainties.
 
 ## Captures
 
@@ -141,7 +141,7 @@ between the cast and the impact.
 | Bounce | 1514 at delay 10 and 1021 at delay 25, both range 10, at the boss's center. 3201 at delay 0 and range 10 on the player's original tile when 1157 starts | All 77 bounces in A–P, including A:t20–21 |
 | Lightning, purple and blood launches | 1715, 205 and 106 respectively, at delay 21 and range 7 from the boss's center | 54 lightning, 15 purple and 131 blood launches in A–J |
 | Purple landing | 360 and 684 at delay 0 with ranges 10 and 7 on the marked tile | All 15 landings in A–J, including A:t37 |
-| Matomenos summon | Area sound 684 at each spawn anchor, with range 7 and delays of 0 on the west and 10 on the east. The boss's 8117 clip plays frame sounds 3543 and 4013. | All 45 summons in A–P, including A:t152–154. The solo sim has the west spawn only |
+| Matomenos summon | Area sound 684 at each spawn anchor, with range 7 and delays of 0 on the west and 10 on the east. The boss's 8117 clip plays frame sounds 3543 and 4013. | All 45 summons in A–P, including A:t152–154. The west spawn comes first; the east one needs a second living player |
 | Lightning impact | 581 at delay 0 and range 7 on the recipient's pre-move tile | All 54 first impacts in A–J, including A:t42 and the four-cycle logging offset at B:t106 |
 | Tornado contact | 860 at delay 0 and range 6 on the contact tile | All 20 contacts, including B:t358 |
 | Athanatos heal | 167 at delay 0 and range 6 on the Athanatos's centre tile, the 1587 transfer's source | `verzik-normal.txt` t2306, a four-player Normal Mode packet log |
@@ -237,7 +237,7 @@ three or fewer. The listed 3,500 therefore gives 2,625 HP at the three-player sc
 The adds' infoboxes give their own stats. The Normal Mode Verzik Matomenos (8385) has Attack 1,
 Strength 1, Defence 50, Magic 50 and Ranged 1, no bonuses and a 15% fire weakness. The Maiden
 variant's levels of 100 do not apply; with Defence 50 its defence roll is `(50 + 9) × 64 = 3,776`.
-The solo model keeps its 150 HP. The combat Nylocas (Ischyros 8381, Toxobolos 8382, Hagios 8383)
+It has 150 HP at raid scales up to three ([Scaling](#scaling)). The combat Nylocas (Ischyros 8381, Toxobolos 8382, Hagios 8383)
 share a 15% fire weakness and 100% poison and venom resistance. Their levels keep the solo model's
 low-defence approximation, as the webs' do.
 [Nylocas Matomenos](https://oldschool.runescape.wiki/w/Nylocas_Matomenos?oldid=15434131) · [Nylocas Ischyros](https://oldschool.runescape.wiki/w/Nylocas_Ischyros?oldid=15359977) · [Nylocas Toxobolos](https://oldschool.runescape.wiki/w/Nylocas_Toxobolos?oldid=15359978) · [Nylocas Hagios](https://oldschool.runescape.wiki/w/Nylocas_Hagios?oldid=15372974)
@@ -541,7 +541,7 @@ within three tiles of their starting anchors, and their footprints stay outside 
 The solo model draws a wander destination within this radius, with a one-in-eight chance of
 starting a new route per idle tick. C:t232–272 records 146 damage to the west red by t242,
 leaving 4 HP. It remains alive until absorption at t272 and heals Verzik for those 4 HP.
-The solo model uses that three-player value of 150 HP. Taking a red below 20% limits the
+The sim uses that value up to three players and scales it beyond ([Scaling](#scaling)). Taking a red below 20% limits the
 later heal by reducing its remaining HP.
 
 The published lightning rule allows up to four player recipients, with a large hit for a final
@@ -553,8 +553,8 @@ observed adjacent range. Ordinary Nylocas chase
 players and can explode. The boss article gives 63 for those explosions and the strategy guide
 gives 46 and lists the common adds at 25 HP. G:t121 records a single direct hit of 21
 on an Ischyros with a full health bar and four players present. It reaches zero on that
-tick, starts ordinary death sequence 8005 at t123, and is removed at t125. The sim uses
-the guide's 25 HP for solo. Hard Mode's eight direct kills follow the same timing: the death clip
+tick, starts ordinary death sequence 8005 at t123, and is removed at t125. The guide's
+25 HP is for five players, and the sim has 21 for four and 18 for fewer ([Scaling](#scaling)). Hard Mode's eight direct kills follow the same timing: the death clip
 starts two ticks after the last step, never sooner than the tick after the lethal hit, and removal is
 two ticks into the clip, with no explosion. A kill on the last step keeps that step
 (tob-hmt-5-packet-data-1(no-maiden).txt, melee 8005, step and hit t7229, clip t7231, removal t7233),
@@ -658,7 +658,8 @@ player adjacent to the primary player's pre-cast tile. In G:t244–246 the secon
 outside that radius by landing. The solo sim uses the shared NPC magic accuracy roll
 at windup and schedules the corresponding graphic on the projectile's arrival. On a
 miss it applies no damage, prayer drain or healing. The exact in-game accuracy formula
-and selection of other splash recipients remain open.
+remains open. The secondary recipients are everyone within a tile of the target as she casts
+([Phase 2 targets](#phase-2-targets)).
 
 Protected blood casts can drain 1–5 Prayer points on the windup tick. A:t188, M:t172 and
 E:t240 show losses of 1, 3 and 5 after accounting for ordinary prayer upkeep. In 19 casts
@@ -702,7 +703,7 @@ magic or ranged damage on impact. [Wiki mechanics](https://oldschool.runescape.w
 | Basic hits after death | Thirteen basic magic flights have a target splat on or after the death cue, including six strictly after it. Living recipients have splats through the morph tick. The only recorded flight due after the morph has no splat on its living target. | A:t484–490, B:t382–387, G:t422–428 and J:t361–366 |
 | Melee selection | At all 19 melee windups in A–P, Verzik's primary target is cardinally adjacent when comparing her footprint after her move with the target's tile before theirs. In two baseline windups, the player was diagonal to the previous footprint. All 238 Normal Mode melee windups in the Blert set also had the tank touching her footprint before her move and no turn starting underneath. Stepping in from two or more tiles gives 0/254 melees (solo 0/49, duo 0/45; 95% upper bound about 1.5%), and a turn starting underneath gives 0/35 | E:t487 and H:t318. [Duo 9d56ec36](https://blert.io/raids/tob/9d56ec36-b24e-4176-8c80-09980160ba0a/verzik) t651 steps from (30,20) to (31,20) and melees the tank, who goes from (37,27) to (39,25) |
 | First Phase 3 attack | Never melee. Her first attack after all 465 natural Phase 2 to Phase 3 transitions in the Blert set (Normal and Hard Mode, scales 1–5) is 244 ranged and 221 magic. 463 land at the phase event +12; the other two, at +5 and +13, are Normal Mode runs at scales 4 and 5. Its target touched her footprint on the tick before in 446 of them. With the same check, later attacks melee 494/2,077 times (24%), so the opener would be expected to melee about 74–105 times. The sim drops the melee option, and the mistake tracker's lines, on the first attack of a Phase 3 opening: the natural transition, a P3 start and a P3 jump. The Enrage start's first attack keeps it, since enrage is never her first attack in the real fight | Blert set |
-| Melee frequency | With that reach check satisfied, the Blert set's eligible windups melee 12/66 solo and 10/68 duo before enrage (22/134, 16.4%), and 5/11 solo and 22/37 duo after it (27/48, 56.3%, 95% CI 42–69%). Across Normal Mode enraged windups melee 107/218 (49.1%, CI 42.5–55.7%). The eligibility geometry is strongly supported (238/238 above), but the sim's one in six before enrage and one in two during it are pooled calibrations, not a recovered formula. Normal Mode solo and duo without the dominant solo player give 20/105 (19.0%) before enrage and 27/45 (60%) during it, and all Normal Mode scales 107/218 enraged. The exact solo rates, and whether they depend on party size, are open. Before enrage the rate rises with party size (3s 23.7%, 4s 35.4%, 5s 41.2%), so it may depend on scale. The counts exclude the duplicate ranged label Blert records on green casts | Blert set. Earlier samples: A–P, S1–S11 and H1–H14 |
+| Melee frequency | About one in two of her eligible windups, before enrage and after it and at every party size, once the first Phase 3 attack, which is never a melee, is left out. Before enrage, scales 1–5: 12/19, 10/22, 22/50, 40/76 and 47/72 (131/239, 55%). Enraged: 5/11, 22/37, 20/37, 24/49 and 35/80 (106/214, 50%). An earlier reading of the same runs, 12/66 solo and 10/68 duo rising to 41.2% for fives, had counted that first attack, and the rise with party size came from it. The sim rolls one in two throughout (`MELEE_CHANCE`); up to replay version 4 it rolled one in six before enrage. The eligibility geometry is strongly supported (238/238 above). The counts exclude the duplicate ranged label Blert records on green casts | Blert set. The 24 team recordings give 14/37 before enrage and 22/52 after |
 | Melee impact | In the baseline, ten splats at +2 land after a player moves away or steps underneath from a cardinally adjacent windup tile. Across A–P, 39 adjacent exposures have one splat and no recorded competing impact. Sixteen show zero, and the largest is 59. The published 63 remains the cap. | E:t357–359 takes 50 after stepping away. E:t424–426 shows 59. A:t321–323 shows 33 underneath, and J:t226–228 shows 0 |
 | Special rotation | Across the observed transitions the order is combat Nylocas, webs, yellow pools, then green ball. Four basic attacks precede the first special and separate consecutive specials. The add slot also fires a basic attack. The first add spawn is +34 from the active form in all 16 group attempts, with one to four 8381–8383 actors. The Blert set keeps the rotation with four basics between specials in all 351 solo and 181 duo cases. | C, D, F and H reach a second add slot. D reaches a second green windup before the final hit |
 
@@ -741,8 +742,8 @@ so the windup finds the tank cardinal and eligible. A step on the windup tick fo
 late, as the Melee impact row shows.
 
 In B:t225, Verzik switches to another player while her previous target is beneath her.
-In C:t536, the previous target is outside the footprint when she switches. The exact
-group selection rule remains open. The solo model targets its one player.
+In C:t536, the previous target is outside the footprint when she switches. Both follow from
+[her tank](#her-tank)'s ten ticks out of reach.
 
 In group captures, common Nylocas use six southwest anchors in both phases: (21,23), (21,27),
 (31,32), (40,27), (41,31) and (43,22). A volley can repeat a type across distinct anchors.
@@ -759,7 +760,8 @@ robust: the four near cases come from three players other than the dominant one,
 cases still go north 40/40 without that player. The sim applies this empirical solo rule after her
 step on the summon tick and rolls the type. It is not generalised to Hard Mode or larger parties:
 Hard Mode solo near-north summons go to (41,31) 19/22 times, but some far ones go there too, and
-larger parties have exceptions, so the exact selection algorithm stays open. NPC Highlights tags each type's 2×2 true tile by default.
+larger parties have exceptions, so the exact selection algorithm stays open
+([in a team](#combat-nylocas-in-a-team)). NPC Highlights tags each type's 2×2 true tile by default.
 The first step occurs at +3 for all 88 adds with an NPC index above Verzik's and
 at +4 for the eight with a lower index. H:t406, K:t215 and N:t124 include the later starts.
 The solo sim processes adds after Verzik and takes the first step at +3 in both phases.
@@ -830,9 +832,9 @@ the add arms on contact at age 24 and explodes at age 26, the same ticks as the 
 
 Measure exposure in Chebyshev distance from the closest tile of the 2×2 footprint before the
 player's movement on the explosion tick. N:t55, A:t44 and O:t29 record two-tile hits of 24, 27
-and 32 with three, four and five players present, respectively. The solo model borrows the
-three-player damage values pending solo captures at those distances (56 inside the footprint,
-40 at one tile, 24 at two). Five solo exposures in Phase 2 and two in Phase 3 deal 7 at three
+and 32 with three, four and five players present, respectively. The sim uses the
+three-player damage values up to scale three, solo included (56 inside the footprint,
+40 at one tile, 24 at two), and [larger ones](#scaling) beyond. Five solo exposures in Phase 2 and two in Phase 3 deal 7 at three
 tiles. The model clears the blast at four tiles from the footprint. H14:t912 shows a 7-HP loss
 at four tiles on the expected impact tick of a magic cast from t908.
 
@@ -898,8 +900,8 @@ that separate them, as offsets from her centre, are tob-normal-mage-packet-data-
 (−4,−2) and t7267 (−2,+4): she faces west, west, north, west and north, where the nearest octant
 gives south-west, north-west, north-west, south-west and north-west. Her turn on a tick also
 telegraphs the next tick's volley: in Normal Mode the volley follows the previous tick's facing in
-24/27 cases against 8/27 for the same tick's. The solo sim turns her with the 2:1 rule toward its
-one player each tick, after that tick's volley.
+24/27 cases against 8/27 for the same tick's. The sim turns her with the 2:1 rule toward the
+next volley's player each tick, after that tick's volley.
 All 539 volleys in A–P throw three projectiles to distinct tiles. All 11 spins with an
 observed next attack have 40 ticks between the spin cue and that attack. Verzik can start
 moving at +30, after the last volley. All 1,053 baseline web projectiles
@@ -983,14 +985,15 @@ tile, stays for +1, starts running clockwise at +2 and swings again at +6 west, 
 [Sticky webs](https://oldschool.runescape.wiki/w/Theatre_of_Blood/Strategies#Sticky_webs)
 
 The Wiki lists 10 HP for a web, which can bind a player until teammates break it or it
-snaps and damages the player. A web in a four-player run disappears one tick after its
-only observed hit of 8, and two in a three-player run disappear one tick after their only
-observed hits of 7. These observations fit the raid's HP scaling. In A:t413–414 a teammate's
+snaps and damages the player. That is the five-player number, and the sim scales it as her other
+adds: 7, 8 and 10 at the three [raid scales](#scaling). Two webs in a three-player raid broke to 7 in
+all, one of them to a 5 and a 2, and one in a four-player raid to a 3, a 1 and a 4, with health bars
+of 9, 19 and 15 thirtieths on the way that fit 7 and 8. In A:t413–414 a teammate's
 projectile breaks a web and the trapped player moves the following tick without a snap. E:t423–428 shows a
 4-damage hit leaving half the web's health bar followed by a 26-damage snap. The Entry
 Mode guide describes damage based on the web's remaining health. The solo Normal Mode
 model scales its 26–55 roll by the surviving fraction. Its exact damage formula is
-unmeasured. Aranea boots suppress a snap once every eight ticks, with the message "Your Aranea
+unmeasured. No solo or duo web was seen being attacked. Aranea boots suppress a snap once every eight ticks, with the message "Your Aranea
 boots let you avoid the spider-based attack." ([Aranea boots](https://oldschool.runescape.wiki/w/Aranea_boots?oldid=15192520)). The binding remains
 until the web expires. [Sticky webs](https://oldschool.runescape.wiki/w/Theatre_of_Blood/Strategies#Sticky_webs) · [Entry Mode webs](https://oldschool.runescape.wiki/w/Theatre_of_Blood/Entry_Mode#Verzik_Vitur) · [Aranea boots](https://oldschool.runescape.wiki/w/Aranea_boots) · [Web NPC](https://oldschool.runescape.wiki/w/Web_%28Verzik_Vitur%29)
 
@@ -1008,7 +1011,7 @@ avoid damage and play 1597 at height 0, including A:t462. All eight unprotected 
 140 at height 120 and sound 1418 with range four at the recipient's pre-move tile. In B:t360,
 a player steps onto a pool on impact and takes a splat. In D:t520 a player starts impact on a
 pool, steps away and stays protected. The strategy guide says a shared pool fails to protect
-any of its occupants. None of the captured players share a pool at impact.
+any of its occupants, and the sim follows it. None of the captured players share a pool at impact.
 Supplying the recorded pool and movement for each of these 40 landings reproduces the
 protection, attached graphic and sound in all 40 cases.
 Verzik resumes movement at +14 and winds up again at +21 in all 12 casts. In F:t409–410 the
@@ -1083,11 +1086,23 @@ The seven ticks leading to each of these landings contain 39 HP losses. Every lo
 the locator orb's ten-point drop with a 1 HP floor and falls outside the expected basic
 impact ticks and recorded tornado contacts.
 
-The published rule allows passes to nearby players until the ball has visited the team.
-An unpassed hit can deal 74 at 99 Hitpoints. E:t505 records 102 HP dropping to 28. The Wiki
-describes a repeat recipient damaging both the sender and the target. The single observed
-pass still ends in a 74 hit, so it does not establish a lower cap for the next recipient.
-The repeat-target and full-team outcomes remain unobserved. [Green ball](https://oldschool.runescape.wiki/w/Theatre_of_Blood/Strategies#Green_ball) · [Verzik mechanics](https://oldschool.runescape.wiki/w/Verzik_Vitur#Mechanics)
+An unpassed hit can deal 74 at 99 Hitpoints. E:t505 records 102 HP dropping to 28.
+
+In a team the first recipient is drawn at random from the living. The ball is passed when, as it
+lands, another living player is within **two** tiles of the recipient. The first leg flies eight
+ticks and every later one seven, whatever the distance (4/4). In the 24 team recordings (T under
+[Teams](#teams)) it was passed 4 of 4 times with someone one or two tiles away and 0 of 22 with
+nobody nearer than three. In the Blert set the nearest player was three or more tiles away at all 16
+full hits. A pass deals 6–10 to the recipient, and the same splat to anyone within a tile of them
+(3/3; with the other player two tiles away only the recipient is hit, 1/1). The last leg deals the
+full hit to its recipient alone. Blert's green-ball target field is not the recipient: in
+[duo 5cb81ce9](https://blert.io/raids/tob/5cb81ce9-203e-4078-93f2-43ae56797051/verzik) t723 the named target stays at 96 HP while the other player drops from 102 to 28.
+
+*Policy*: among several within range the next one is drawn at random, and it goes back to the player
+who just passed it only if nobody else is there. It has at most one leg for each living player, and
+then deals the full hit. The Wiki has it end once it has visited the team, and says a repeat
+recipient hurts both players; neither is recorded.
+[Green ball](https://oldschool.runescape.wiki/w/Theatre_of_Blood/Strategies#Green_ball) · [Verzik mechanics](https://oldschool.runescape.wiki/w/Verzik_Vitur#Mechanics)
 
 ### Tornadoes
 
@@ -1249,42 +1264,147 @@ flights in A–P matches whether a splat appears on the scheduled tick in 914 ca
 flights due after the morph have no splat. The remaining case is a zero splat in H:t417 on
 a player whose death was recorded at t416.
 
-## Scaling (solo and duo, for a future bot teammate)
+## Teams
 
-The sim plays solo only. A later change can add a bot teammate for duo, so this section records
-the numbers the Blert set gives by scale. Nothing here is implemented yet. **Raid scale** values are
-fixed by the party size when the raid starts; **per living player** values follow who is alive at
-the time.
+The sim plays one to five players and raid scales 1–5. **Raid scale** is the party size when the
+raid starts, or a larger one the user picks: it sets hitpoints and the Nylocas blast, and stays when
+someone dies. Everything else follows who is there, **alive** unless it says otherwise. A player's
+tile is always the one before that tick's movement.
 
-| Value | Kind | Solo | Duo (both alive) | Notes |
-| --- | --- | ---: | ---: | --- |
-| Phase 2 and Phase 3 max HP | Raid scale | 2,625 | 2,625 | 75% of the five-player 3,500 for three or fewer players. Blert's own 2,437 is its table's estimate; do not use it |
-| Reds threshold | Raid scale | 918 | 918 | 35% of max HP |
-| Enrage threshold | Raid scale | 525 | 525 | 20% of max HP |
-| Matomenos HP | Raid scale | 150 | 150 | |
-| Matomenos per red summon | Per living player | 1 | 2 | `min(2, living players)`. Solo 324/324 at (27,26); duo 162/162 at (27,26) and (35,26); 9/9 duo summons after a death have one. Three to five living players always have two |
-| Common Nylocas per Phase 2 summon | Per living player | 1 | 1 or 2 | Duo 51 with one, 47 with two |
-| Common Nylocas per Phase 3 summon | Per living player | 1 | 1 or 2 | Duo 19 with one, 30 with two. A lone survivor gets one, 6/6 |
-| Yellow pools per cast | Per living player, with an exception | 1 | 2 | Duo 42/42 with both alive. Four duo casts with a lone survivor have one, but [duo 2f4c19c0](https://blert.io/raids/tob/2f4c19c0-aa7a-4ce3-a604-95ed57863451/verzik) t528 has two after a player died at t520, so the survivor count is not a hard rule. At the four-player scale, [2c34ca8d](https://blert.io/raids/tob/2c34ca8d-5d63-4092-af0e-00f84d4a8c12/verzik) t987 has one survivor and one pool. Pools from one cast are at least three tiles apart, 43/43 |
-| Tornadoes | Per living player | 1 | 2 | One per survivor: solo 44/44, duo 43/43 |
-| First lightning recipient damage before reds | Per party layout | 10–14 | 3–7 | Duo 154/166 in 3–7, none above 20 in 163 cases with the players 3–9 tiles apart. The outliers 49 and 46 come with the players 12 tiles apart: [duo 5cb81ce9](https://blert.io/raids/tob/5cb81ce9-203e-4078-93f2-43ae56797051/verzik) t187 and t271 |
+The evidence is two sets, both Normal Mode. **T** is near-packet recordings of 24 raids by three to
+five players (11 trios, 11 of four, two of five), which are not public and are cited by count. **B**
+is the [Blert set](#captures), 50 runs per scale. Nothing in T is a duo, so a duo's rules are B's
+where B can show them and the larger teams' otherwise. The simulator's own choices are marked
+*policy*.
 
-Larger parties for reference: three-player Phase 2 waves have one, two or three common Nylocas
-22, 19 and 34 times. Blert's HP fields scale three, four and five players to 1,500, 1,750 and
-2,000 in Phase 1 and 2,437, 2,843 and 3,250 in Phases 2 and 3, but only as Blert estimates. The
-listed five-player maximum is 3,500, giving 2,625 at the 75% minimum.
+### Scaling
 
-A duo needs more than these numbers:
+One rule covers all hitpoints: the published five-player number times 75% for one to three players,
+87.5% for four and 100% for five, rounded down (`src/npcs/verzik/scaling.ts`).
 
-- each player's pre-move tile, for urn marks, bounce selection, purple marks and Nylocas pursuit;
-- independent Phase 2 target selection;
-- a persistent Phase 3 tank for melee eligibility and her pursuit;
-- per-red, per-tornado and per-yellow state;
-- lightning chaining between players;
-- the green ball's recipient and passing. Blert's green-ball target field is not the recipient:
-  in [duo 5cb81ce9](https://blert.io/raids/tob/5cb81ce9-203e-4078-93f2-43ae56797051/verzik) t723 the named target goes from 96 to 96 HP while the other
-  player, ten tiles away, goes from 102 to 28;
-- counts driven by the survivors.
+| Value | Up to 3 | 4 | 5 | Evidence |
+| --- | ---: | ---: | ---: | --- |
+| Her HP, both phases | 2,625 | 3,062 | 3,500 | T: 24/24 raids. Blert's own 2,437, 2,843 and 3,250 are its table's estimates; do not use them |
+| Matomenos HP | 150 | 175 | 200 | T: 94 kills |
+| Athanatos HP | 135 | 157 | 180 | The published 180 scaled the same way. The bars are too coarse to prove it |
+| Nylocas blast at 1, 2 and 3 tiles | 40, 24, 7 | 46, 27, 8 | 54, 32, 10 | T: 13/15, 36/40 and 69/71. B: 14/15 at two tiles and 131/141 at three for scales 1–3; 53/70 and 86/93 for 4 and 5 |
+| Nylocas blast inside its footprint | 56 | 64 | 76 | 4 and 5 are in proportion (*policy*); never cleanly seen |
+| Combat Nylocas HP | 18 | 21 | 25 | T: a 21 killed one outright in a raid of four (G:t121), and health bars of 2, 12 and 27 thirtieths there fit 21 and not 25. **18 is inferred from the same scaling and was never observed**: none of 97 solo spawns was attacked |
+| Web HP | 7 | 8 | 10 | T: lethal totals of 5 + 2 and 7 with three players and of 3 + 1 + 4 with four, with bars of 9, 19 and 15 thirtieths. No solo or duo web was attacked |
+
+The Reds start at 35% of her HP and enrage at 20%, both rounded down. A raid that lost a player
+before Phase 2 still had 3,062, and one that lost two of five early in it still had 3,500. Blast
+damage follows the raid scale too: with one to four of five alive three tiles still cost 10 (B,
+11/11). No other damage grows with it: T's protected basics peak at 16 before enrage and 17 after at
+every scale (1,498 hits), protected urnbombs at 25.
+
+### Phase 2 targets
+
+- **Her turn** is for one player, drawn evenly and afresh: with three alive T repeats the last
+  target 262 times in 780 (260 expected). Nearness does not matter.
+- **Bounce.** With someone beside or under her and someone else not, she bounces half the time,
+  whatever the numbers of either (B, one in reach: 368/696 at scales 2–5; T: 127/267). With everyone
+  in reach she always does (B: 36/37). One of those in reach is bounced, evenly drawn; the others
+  are untouched (T, 127/127).
+- **A shot** is only ever for someone out of reach (T: 0/1,325 at anyone in it).
+- **Urnbombs.** One on each tile a player stands on, those in reach of her included, skipping a tile
+  still marked (T: 704/707). All of a volley fly for the time of the player her turn is for (T:
+  707/707).
+- **Lightning** starts at the player her turn is for. On landing it goes on to a random other player
+  within nine tiles who has not had it, in `max(1, floor(2d/3))` ticks. If the straight line to a
+  player crosses her 3×3 footprint, it ends in her at the first tile of it, for 15–20, and then
+  someone who has had it counts as well (T: 232 of 233 landings; the other went to a dying player).
+  Passing costs 3–7. Whoever it stops at, the fourth player or one with nobody to pass to, takes
+  45–49 (T, six; the Wiki says 48). The 49 and 46 in
+  [duo 5cb81ce9](https://blert.io/raids/tob/5cb81ce9-203e-4078-93f2-43ae56797051/verzik) t187 and t271
+  are such bolts, with the players 12 tiles apart.
+- **The 10–14 bolt is for a solo raid.** A trio's last survivor took 47. The sim gives it to a run
+  that has only ever had one player, whatever its raid scale (*policy*).
+- **Purple** goes to the tile of the player her turn is for (T, 48/48), whatever the number of
+  players, and its landing hits everyone there.
+- **Blood spell.** One projectile, and everyone within one tile of its target as she casts gets its
+  graphic and an accuracy roll (T: 14/14 within a tile, 0/921 beyond). *Policy*: each has a damage
+  roll and a prayer check of their own, and she heals by each. Of 14 casts with a neighbour, damage
+  showed on the target alone eight times, the neighbour alone four and both twice.
+- **Reds.** `min(2, alive)`, at (27,26) and then (35,26) (B: duo 162/162, and 9/9 with one left).
+  Each wanders about its own spot and heals her by what it has left.
+- **Who sees to the Reds.** In B's duos one player alone works each (232 of 244). 51 died, and the other
+  193 reached her; over all of them 41 hitpoints were left on average. Once she can be hurt, a player whose swing
+  leaves the Red with 46–60 swings at it again 47 times and turns to her 21; with 31–45 it is 27 and 43, with
+  16–30 11 and 49, with less 0 and 45. A Scythe swing takes 28 off her on average (3,417 swings, solos and duos) and 36
+  off a Red with 100 or more (1,015), 25 of them with 30 left and 30 with 40 left: with 35 left, the two are worth the same.
+
+### Combat Nylocas in a team
+
+- **How many.** One to as many as are alive, evenly drawn, in both phases. B, two alive: 82 and 91;
+  three: 42, 41 and 64; four: 27, 31, 44 and 29; five: 19, 18, 23, 12 and 17. The excess of threes
+  does not repeat in Hard Mode. These counts take anyone who died in the last eight ticks as alive;
+  the sim does not (*policy*).
+- **Where.** One a tile, never the same one (0 of 1,780 waves). A lone one follows the solo rule. No
+  rule is known for more, so the sim draws from B's common sets by their frequency (*policy*;
+  `VERZIK_NYLO_WAVES`).
+- **Whom they chase.** Each draws a random player at +3 and again at +4, and keeps that one (T,
+  191/192), even dead: they go on to the body and explode there (3/3). Two can chase the same
+  player.
+- **Fuse and blast.** Only contact with the one it chases lights it (T: 51 contacts with others did
+  nothing). The blast hits everyone in reach.
+
+### Her tank
+
+- She has no target for the first six ticks of the form, and then picks a player at random (B: the
+  nearest 109 times in 188, 111.5 expected).
+- She keeps them until they have been out of her reach for ten ticks in a row, and then turns to a
+  random other. Reach is cardinal contact with her footprint after her step; **under her is out of
+  it**. T: 38 of 41 changes came at nine or ten, and no gap of ten or more was survived. B: 20/20
+  gaps of eleven or more changed her target and 4 of 2,573 of nine or fewer did. The Wiki's ten
+  seconds are ten ticks. The few early changes are unexplained.
+- **Nobody can block her.** T: 391 of her 2,299 steps, in 21 of 24 raids, put her on a tile that a living
+  player who is not her tank held as the tick began. Most ran on that same tick; 23 times one stayed there, so
+  the order of her step and theirs cannot explain it. None was ever onto her tank. They end up under her, with no
+  push. A rough guess at her step came true as often with somebody in the way (84 of 172) as without (680 of 1,320).
+- This is what the sim does with **Verzik always targets you** off. On, as it is by default, her tank is always the
+  user ([practice options](#practice-switches)).
+- Webs and yellows keep her tank (B: 177/178 and 127/131); the sim does not count the ticks they
+  hold her still. She forgets a dead one two ticks after the lethal hit (T, 17/18).
+
+### Phase 3 attacks on a team
+
+- **Projectile basics** go to everyone, in one style, each with their own flight time, prayer check
+  and damage (T: 1,709/1,709 flights in 565 attacks).
+- **Melee** needs her *tank* in reach and then hits everyone within a tile of her footprint,
+  diagonals and under her included (T: 62/62 inside, 0/43 outside). She never melees for anyone
+  else.
+- **Webs.** Three a volley at any party size (T: 934/935). Each volley is around one player drawn
+  afresh, and she turns to them on the tick before (T: 524/526). A web holds everyone who steps on
+  it and breaks for all of them (A:t413–414).
+- **Running the webs.** In T's 37 spins, 54 of 104 players stand on (32,20) as she starts, most of them for
+  two or three ticks by then. The 15 who swing there at once and then go clockwise keep P's ticks: at two tiles a tick round
+  the corners (28,20), (28,28), (36,28) and (36,20), still for the tick of each swing. Three more swing a
+  tick later and keep that rhythm. After +26 half run straight on to the north, and nine of the 15 stand there on
+  +31 for the next swing. The Wiki has everyone on one tile. T's teams are looser: of three
+  players all are together on 13 of 394 ticks, and two of them on 188.
+- **Yellow pools.** One for each player, and one for anyone who died in the last eight ticks: B
+  matches the living in 244 of 254 casts, and the other ten had a death in the last twelve ticks, with
+  all but one of the extra pools three to eight ticks after it. That is why
+  [duo 2f4c19c0](https://blert.io/raids/tob/2f4c19c0-aa7a-4ce3-a604-95ed57863451/verzik) t528 has two.
+  One cast on the very tick of a death had none for it. No pool is anyone's: any of them covers any
+  one player. *Policy*, from the Wiki: two on the same pool are both hit.
+- **Tornadoes.** One for each player alive as she enrages (T: 22/22 raids; B: solo 44/44, duo
+  43/43). It chases, hits and comes back for its owner alone, and passes through everyone else (21
+  times).
+
+The [green ball](#green-ball) has its own section.
+
+### A player's death
+
+The body lies for eight ticks. Basics at someone dead still leave her on the tick after, and none
+from the second (T, 31/31); none of them lands a hit (12/12). What else is on its way to them lands
+on nobody: the bolt, the blood spell, and the green ball, which goes with them (one case). Their
+tornado stops at once, leaves nine ticks later (16 of 19) and heals nothing (0/19, though the Wiki
+says it does). Nothing is rescaled. Partners' deaths never end the run. The user's does, as in every
+encounter with partners.
+
+No timing depends on the party: B has the same opening, cadence and recoveries at every scale.
 
 ## Evidence summary (Blert + packets)
 
@@ -1650,7 +1770,8 @@ remain unresolved at the resolution of the public export. [Blert HP table, MIT, 
 
 A direct `/verzik` link without a phase opens on **P2**, regardless of the previously saved start.
 Links can select `?phase=phase-three`, `?phase=webs` or `?phase=enrage` explicitly, and
-`?phase=webs&hp=40` sets the Webs health percent. **P3** opens on solo Normal Mode Phase 3 at 2,625
+`?phase=webs&hp=40` sets the Webs health percent. The hitpoints below are for raid scales up to three; the
+[others](#scaling) take the same shares of theirs. **P3** opens on Normal Mode Phase 3 at 2,625
 HP with the captured opener: her first attack six ticks after the active form spawns. With the
 fight-start countdown on, the start holds on the spawn tick until GO, which runs the next tick, so
 she first attacks five ticks after GO. **Webs** opens Phase 3 five tiles north of the web anchor, at
@@ -1661,9 +1782,9 @@ percent, from 1 to 100. Both are practice policies, not OSRS rules: real runs re
 after 69 ticks of basics and the Nylocas special, and teams usually reach it low, crossing the 20%
 enrage during or just after the webs. At 20% or less she enrages on the first tick and keeps the
 walk and spin on time. **Enrage** opens at 525 HP with its tornado on a fixed tile, (32,23), three
-tiles north of the Phase 3 player tile, and the first basic at +5. The fixed tile keeps the
+tiles north of the Phase 3 player tile (each partner's three north of theirs), and the first basic at +5. The fixed tile keeps the
 opening independent of collision, which the run's opening actors are built before. An in-fight jump
-to Enrage samples the tornado relative to the player's current tile. **P2** opens with the throne departure
+to Enrage samples each tornado relative to its owner's current tile. **P2** opens with the throne departure
 and pillar collapse, then starts the flying form at 2,625 HP with four-tick slots and continues into
 Phase 3 six ticks after defeat. It includes urnbombs, bounce, lightning,
 purple casts, the red summon and blood spells. The NPC Attack Timer skips the quiet absorption slot
@@ -1671,7 +1792,7 @@ before each repeat red summon. Urnbombs use a provisional 30–50 damage roll
 to cover the observed 15–25 under ranged protection. The red transfers at +40, since the sim
 registers it after Verzik, and is removed at max(+40, last step + 3) + 2, so at +42 at the
 earliest; the Blert set also shows +41 transfers ([Red absorption](#lightning-and-nylocas)). The
-model caps solo lightning at 14. [Jagex update](https://secure.runescape.com/m=news/minigame-tweaks-skilling-adjustments--more?oldschool=1) · [Solo Normal Mode example](https://www.youtube.com/watch?v=hVds9i_o46g)
+model caps lightning at 14 for a lone player. [Jagex update](https://secure.runescape.com/m=news/minigame-tweaks-skilling-adjustments--more?oldschool=1) · [Solo Normal Mode example](https://www.youtube.com/watch?v=hVds9i_o46g)
 
 Practice has in-fight jumps to P2 at 2,625 HP, Reds at 918 HP, P3 at 2,625 HP, Webs at the health
 set for the Webs start (709 HP by default), and Enrage at 525 HP. Each jump replaces the fight at
@@ -1684,13 +1805,15 @@ holds the new fight on its jump tick behind the same 3, 2, 1, GO as a fresh star
 next tick, so the openers keep their timing from GO: the P3 opener's first attack is five ticks after
 it. A jump clicked while a countdown is already holding runs on GO's tick without a second count.
 The jumps replace the encounter's actors and attack schedule while keeping the player's gear,
-remaining supplies, stats, position and special energy. Movement binds from bounces and webs
+remaining supplies, stats, position and special energy, and a partner who has died stays dead. Movement binds from bounces and webs
 clear for the tick after the jump, and a boss killed with the health control just before
 the jump does not defeat the boss that replaces it. P2 jumps straight to the flying form.
 Reds begins with the normal Matomenos summon on the following boss turn.
 
-Practice's Mechanics group has two switches, both on by default and live during a run. They are
-practice options, not game behavior, and neither cuts short what is already under way.
+#### Practice switches
+
+Practice's Mechanics group has three switches, all on by default and live during a run. They are
+practice options, not game behavior, and none cuts short what is already under way.
 
 - **Purple Nylocas** off: she never casts a purple, nor the combat Nylocas summon that comes with it,
   and takes her ordinary attack instead. One in flight or alive runs its course. Switched on, it
@@ -1699,6 +1822,11 @@ practice options, not game behavior, and neither cuts short what is already unde
   still advances, so switching on takes up the next special after four basics. A web walk under way
   still goes on to its spin. The enrage tornado and speed stay, and a Webs start or jump still opens
   with its webs.
+- **Verzik always targets you** on: with partners, her Phase 3 tank is the user from her first turn, however long
+  they stay out of her reach, so that they can learn to tank. This departs from the recorded rules
+  ([Her tank](#her-tank)), which hold when it is off. Switched on, she turns to the user at once; off, she keeps them
+  until they have been out of her reach for ten ticks. Nothing else goes by it: green balls, webs, combat
+  Nylocas and Phase 2 choose as recorded. A lone player is her tank either way.
 
 The Phase 3 scheduler uses the captured basic intervals, the special order and the fixed special
 recovery windows. It queues basic hits through combat and checks yellow cover and tornado contact

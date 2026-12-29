@@ -940,7 +940,13 @@ export function buildInventoryContextMenu(
 
       let onClick: (() => void) | undefined;
 
-      if (action === 'Eat' || action === 'Drink' || action === 'Invigorate' || action === 'Use') {
+      if (
+        action === 'Eat' ||
+        action === 'Drink' ||
+        action === 'Invigorate' ||
+        action === 'Activate' ||
+        action === 'Use'
+      ) {
         onClick = () => callbacks.onUseItem?.(index);
       } else if (action === 'Guzzle') {
         onClick = () => callbacks.onUseItem?.(index, 'guzzle');
@@ -1020,9 +1026,9 @@ export function buildPrayerContextMenu(
   };
 }
 
-export function buildSpellContextMenu(label: string): ContextMenuContent {
+export function buildSpellContextMenu(label: string, onCast?: () => void, action = 'Cast'): ContextMenuContent {
   return {
-    entries: [{ action: 'Cast', target: label }, { action: 'Cancel' }],
+    entries: [{ action, target: label, onClick: onCast }, { action: 'Cancel' }],
   };
 }
 

@@ -84,9 +84,23 @@ without changing the homing integration.
   callback is rebound each 3D build. Before terrain contexts exist, and in standalone controllers,
   the point-based bilinear sampler over `terrainHeights` is used. A resolved zero is a valid height.
 
-Only flight references use this. Player impact graphics keep footprint/model-height anchors; encounter
-cue graphics keep point-terrain anchors. Dynamic injected tile meshes and nested moving worldviews are
-not modeled; flat terrain with zero raise yields the bare terrain height.
+Only flight references use this. Player impact graphics keep footprint/model-height anchors (below);
+encounter cue graphics keep point-terrain anchors. Dynamic injected tile meshes and nested moving
+worldviews are not modeled; flat terrain with zero raise yields the bare terrain height.
+
+### Player impact anchors
+
+A projectile's end height and its impact graphic's height are separate values: a flight always ends at
+`projectileEndHeight` above the surface, whatever the impact does. The two are 60/92 for the tridents,
+146/92 for the chinchompas and 124/124 for Tumeken's shadow. A projectile's impact graphic stands on
+the ground under the target's center, raised by `hitSpotanimHeight` and by its `hitSpotanimHeightMode`:
+
+- `sequence`, the default for weapons and spells, adds the target's model center height and the
+  sequence's own height offset.
+- `actor` adds nothing more. Only entries with evidence for it set it: the Ancient spells, Tumeken's
+  shadow and the splash graphic, which replaces the impact of any magic attack that misses. For the
+  shadow, the constant height of 124 on targets of one, two and four tiles is recorded; that it counts
+  from the ground is inferred from it (`VISUAL_OVERRIDES` in `src/data/weaponCombatVisuals.ts`).
 
 ## Mathematical model
 

@@ -48,6 +48,8 @@ The Duke Sucellus entries in `monsters.json` were retrieved on 2026-11-25. The L
 
 The Vardorvis entries in `monsters.json` were retrieved on 2026-11-28.
 
+The Whisperer entries in `monsters.json` were entered by hand on 2026-12-13 from the infobox of the Wiki's The Whisperer page, not through the sync script.
+
 The Great Olm entries in `monsters.json` (both versions of the head and each claw) were retrieved on
 2026-12-03.
 

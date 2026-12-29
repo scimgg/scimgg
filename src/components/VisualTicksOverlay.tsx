@@ -1,7 +1,6 @@
 import type React from 'react';
 import { useMemo } from 'react';
 import type { UIPosition } from '../hooks/usePersistedSettings';
-import { useVisualTicksOrigin } from '../hooks/useVisualTicksOrigin';
 import { layoutVisualTicks, type VisualTicksOptions, visualTickIndex } from '../types/visualTicks';
 import type { ExclusionRect } from './DraggablePanel';
 import { DraggablePanel } from './DraggablePanel';
@@ -15,8 +14,8 @@ interface VisualTicksOverlayProps {
   enabled: boolean;
   options: VisualTicksOptions;
   currentTick: number;
-  /** The run or replay `currentTick` belongs to: the count starts over when it changes. */
-  timelineKey?: string;
+  /** The tick the count shows as 1. */
+  origin: number;
   position?: UIPosition | null;
   onPositionChange?: (position: UIPosition) => void;
   /** Mobile layout: pinned in ordinary play (see mobileLayoutEdit). */
@@ -33,7 +32,7 @@ export const VisualTicksOverlay: React.FC<VisualTicksOverlayProps> = ({
   enabled,
   options,
   currentTick,
-  timelineKey,
+  origin,
   position,
   onPositionChange,
   locked,
@@ -42,7 +41,6 @@ export const VisualTicksOverlay: React.FC<VisualTicksOverlayProps> = ({
   viewportHeight,
   exclusionRects,
 }) => {
-  const origin = useVisualTicksOrigin(enabled, currentTick, timelineKey);
   const layout = useMemo(() => layoutVisualTicks(options), [options]);
   if (!enabled) return null;
 
