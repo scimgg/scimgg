@@ -1532,44 +1532,49 @@ describe('PluginsPanel replay plugin settings', () => {
     }
   });
 
-  it('locks every control of every locked row, leaving only links, exports and list scrolling', () => {
-    const locks = { replaying: true, pluginsReadOnly: true, markersReadOnly: true, layoutReadOnly: true };
-    for (const props of [{}, { fixedLayout: true }, { mobileLayout: true }]) {
-      for (const encounterKind of ['inferno', 'sol_heredit', 'leviathan', 'vardorvis', 'verzik']) {
-        const { container, unmount } = render(
-          <PluginsPanel
-            {...baseProps}
-            {...locks}
-            {...props}
-            encounterKind={encounterKind}
-            setTimer={{ enabled: true, onToggle: noop }}
-            inventoryTagCount={2}
-            npcHighlights={[{ npcName: 'Yama', npcTypeId: 1, mode: 'trueTile', color: '#123456' }]}
-            tileMarkers={[{ x: 1, y: 2, color: '#123456', opacity: 1 }]}
-            lineMarkers={[{ x: 1, y: 2, orientation: 'vertical', color: '#123456', opacity: 1 }]}
-          />,
-        );
-        const open: (string | null)[] = [];
-        for (const row of container.querySelectorAll<HTMLElement>('.plugin-row')) {
-          if (!toggleOf(row)?.disabled) continue;
-          fireEvent.click(row.querySelector('.plugin-title-btn') ?? expect.fail('Missing the row title'));
-          for (const control of row.querySelectorAll<HTMLButtonElement>(
-            '.plugin-body :is(button, input, select, textarea)',
-          )) {
-            if (!control.disabled && !control.closest('[inert]')) open.push(control.textContent);
-          }
-          expect(row.querySelector('.tile-marker-panel-list')?.closest('[inert]') ?? null).toBeNull();
-        }
-        expect(open.sort()).toEqual(
-          [
-            'Export',
-            'Infobox position and appearance',
-            ...('mobileLayout' in props ? ['Edit mobile interface size in Settings'] : []),
-          ].sort(),
-        );
-        unmount();
+  // One test per panel: all fifteen in one outran the test timeout on a busy CI runner.
+  it.each(
+    [{}, { fixedLayout: true }, { mobileLayout: true }].flatMap((props) =>
+      ['inferno', 'sol_heredit', 'leviathan', 'vardorvis', 'verzik'].map((encounterKind) => ({ encounterKind, props })),
+    ),
+  )('locks every control of every locked row, leaving only links, exports and list scrolling: $encounterKind $props', ({
+    encounterKind,
+    props,
+  }) => {
+    const { container } = render(
+      <PluginsPanel
+        {...baseProps}
+        replaying
+        pluginsReadOnly
+        markersReadOnly
+        layoutReadOnly
+        {...props}
+        encounterKind={encounterKind}
+        setTimer={{ enabled: true, onToggle: noop }}
+        inventoryTagCount={2}
+        npcHighlights={[{ npcName: 'Yama', npcTypeId: 1, mode: 'trueTile', color: '#123456' }]}
+        tileMarkers={[{ x: 1, y: 2, color: '#123456', opacity: 1 }]}
+        lineMarkers={[{ x: 1, y: 2, orientation: 'vertical', color: '#123456', opacity: 1 }]}
+      />,
+    );
+    const open: (string | null)[] = [];
+    for (const row of container.querySelectorAll<HTMLElement>('.plugin-row')) {
+      if (!toggleOf(row)?.disabled) continue;
+      fireEvent.click(row.querySelector('.plugin-title-btn') ?? expect.fail('Missing the row title'));
+      for (const control of row.querySelectorAll<HTMLButtonElement>(
+        '.plugin-body :is(button, input, select, textarea)',
+      )) {
+        if (!control.disabled && !control.closest('[inert]')) open.push(control.textContent);
       }
+      expect(row.querySelector('.tile-marker-panel-list')?.closest('[inert]') ?? null).toBeNull();
     }
+    expect(open.sort()).toEqual(
+      [
+        'Export',
+        'Infobox position and appearance',
+        ...('mobileLayout' in props ? ['Edit mobile interface size in Settings'] : []),
+      ].sort(),
+    );
   });
 
   it("shows the recorder's compact orbs, but the viewer's own Stretched Mode, disabled", () => {
