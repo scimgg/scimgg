@@ -28,26 +28,30 @@
   position: absolute;
   left: 0;
   top: 0;
-  display: flex;
-  align-items: center;
-  gap: 2px; /* plugin default icon spacing */
   white-space: nowrap;
   will-change: transform, opacity;
 }
 
+/* Zoomed by the font size (XpDropContent.tsx), so every size below is at 16px text. */
+.xp-drop__content {
+  display: flex;
+  align-items: center;
+  gap: 2px; /* plugin default icon spacing */
+}
+
 .xp-drop__icon {
-  /* Native sprite size (16×20 … 25×25, varies per skill) — 1:1 pixels is
-     the only always-crisp rendering; see spawnDrop in XpDropOverlay.tsx.
-     `pixelated` keeps edges hard if the compositor ever resamples (e.g.
-     fractional devicePixelRatio). */
+  /* Native sprite size (16×20 … 25×25, varies per skill) before the zoom;
+     PixelSprite resamples to the zoomed size. `pixelated` keeps edges hard if
+     the compositor ever resamples (e.g. fractional devicePixelRatio). */
   display: block;
   image-rendering: pixelated;
 }
 
 .xp-drop__text {
   /* Plugin default: RuneScape Bold, white, SHADOW background. 16px is the
-     native pixel size of the TTF (see index.css) so glyphs stay crisp even
-     though this element animates on its own compositor layer. */
+     native pixel size of the TTF (see index.css), so at the default font size
+     glyphs stay crisp even though this element animates on its own compositor
+     layer. */
   font-family: "RuneScape Bold 12", sans-serif;
   font-size: 16px;
   line-height: 1;

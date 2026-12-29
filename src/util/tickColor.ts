@@ -16,6 +16,7 @@ export type TickColorOverrides = Readonly<Record<string, string>>;
  */
 export const TICK_CYCLE_MIN = 2;
 export const TICK_CYCLE_MAX = 20;
+/** The XP drops' font size has these bounds too (useXpDropSettings). */
 export const TICK_FONT_SIZE_MIN = 8;
 export const TICK_FONT_SIZE_MAX = 72;
 /** Screen pixels, not tiles or world units, on each axis. */

@@ -5,7 +5,7 @@ import { DraggablePanel } from './DraggablePanel';
 import { PanelContentScaleProvider, usePanelContentScale } from './panelContentScale';
 import { attachXpDropRow, useXpDropRows, type XpDropPlacement } from './useXpDropRows';
 import { XpDropContent } from './XpDropContent';
-import type { XpDropEntry } from './xpDrops';
+import { type XpDropEntry, xpDropScale } from './xpDrops';
 import './XpDropOverlay.css';
 
 /**
@@ -34,10 +34,15 @@ import './XpDropOverlay.css';
  * panel any that do not.
  */
 
-/** Panel geometry: drops spawn near the bottom edge and rise through the box. */
+/**
+ * Panel geometry: drops spawn near the bottom edge and rise through the box. The font size does not
+ * change it: a larger drop spawns higher, so it still stands on the bottom edge, and may reach past
+ * the other edges, which do not clip.
+ */
 export const XP_DROP_PANEL = { width: 170, height: 130 } as const;
 const PANEL_WIDTH = XP_DROP_PANEL.width;
 const PANEL_HEIGHT = XP_DROP_PANEL.height;
+/** At the native font size. */
 const SPAWN_BOTTOM_OFFSET_PX = 24;
 
 /** Default slot: left of the minimap/orb cluster. */
@@ -57,6 +62,8 @@ interface XpDropOverlayProps {
   showPredictedHit: boolean;
   grouped: boolean;
   showIcons: boolean;
+  /** Text size in px; the rest of the drop scales with it. */
+  fontSize: number;
   /** Upward drift speed in px per second of displayed simulation time. */
   speed: number;
   /** Drops that name their target are drawn on it instead, by `XpDropTargetLayer`. */
@@ -76,6 +83,7 @@ function PanelDropContent({
   ...content
 }: {
   drop: XpDropEntry;
+  scale: number;
   showIcons: boolean;
   showPredictedHit: boolean;
   overlayOuterScale: number;
@@ -95,6 +103,7 @@ export const XpDropOverlay: React.FC<XpDropOverlayProps> = ({
   showPredictedHit,
   grouped,
   showIcons,
+  fontSize,
   speed,
   onTarget = false,
   position,
@@ -104,11 +113,13 @@ export const XpDropOverlay: React.FC<XpDropOverlayProps> = ({
   viewportHeight,
   exclusionRects,
 }) => {
+  const scale = xpDropScale(fontSize);
   const rows = useXpDropRows({
     enabled,
     grouped,
     speed,
     onTarget,
+    scale,
     placement: onTarget ? DROPS_WITHOUT_TARGET : ALL_DROPS,
   });
 
@@ -134,11 +145,16 @@ export const XpDropOverlay: React.FC<XpDropOverlayProps> = ({
       dataTutorial="xp-drops-panel"
     >
       <div className="xp-drop-panel">
-        <div className="xp-drop-overlay" style={{ top: PANEL_HEIGHT - SPAWN_BOTTOM_OFFSET_PX }} aria-hidden="true">
+        <div
+          className="xp-drop-overlay"
+          style={{ top: PANEL_HEIGHT - SPAWN_BOTTOM_OFFSET_PX * scale }}
+          aria-hidden="true"
+        >
           {rows.map((row) => (
             <div key={row.drop.key} className="xp-drop" ref={(el) => attachXpDropRow(row, el)}>
               <PanelDropContent
                 drop={row.drop}
+                scale={scale}
                 showIcons={showIcons}
                 showPredictedHit={showPredictedHit}
                 overlayOuterScale={overlayOuterScale}

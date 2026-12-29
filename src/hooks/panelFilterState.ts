@@ -22,9 +22,20 @@ export interface SpellbookFilterSettings {
   filterOptions: SpellFilterOptions;
 }
 
+/** Whether each book is filtered at all: the switch in its tab's right-click menu. */
+export interface PanelFilteringEnabled {
+  prayer: boolean;
+  spellbook: boolean;
+}
+
 export interface PanelFilterSettings {
   prayer: PrayerFilterSettings;
   spellbook: SpellbookFilterSettings;
+  /**
+   * Kept out of `prayer` and `spellbook`: a replay records those as its filters, whose strict
+   * schema rejects an extra key. It records these switches among the panel's modes instead.
+   */
+  filteringEnabled: PanelFilteringEnabled;
 }
 
 function asRecord(raw: unknown): Record<string, unknown> {
@@ -118,6 +129,7 @@ export function normalizePanelFilterSettings(raw: unknown): PanelFilterSettings 
   const stored = asRecord(raw);
   const prayer = asRecord(stored.prayer);
   const spellbook = asRecord(stored.spellbook);
+  const filteringEnabled = asRecord(stored.filteringEnabled);
   return {
     prayer: {
       hidden: stringArray(prayer.hidden) ?? [],
@@ -130,6 +142,10 @@ export function normalizePanelFilterSettings(raw: unknown): PanelFilterSettings 
       order: normalizeOrder(spellbook.order),
       activeCategories: normalizeActiveCategories(spellbook.activeCategories),
       filterOptions: normalizeSpellFilterOptions(spellbook.filterOptions),
+    },
+    filteringEnabled: {
+      prayer: storedFlag(filteringEnabled, 'prayer') ?? false,
+      spellbook: storedFlag(filteringEnabled, 'spellbook') ?? false,
     },
   };
 }

@@ -1521,6 +1521,11 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     description: 'Moves XP drops shown on the target right (x) or up (y).',
     keywords: ['attach to x offset', 'attach to y offset', 'x offset', 'y offset', 'position'],
   }),
+  pluginOption('xpDrops', 'XP Drops', 'Font Size', {
+    resultTitle: 'XP drop font size',
+    description: 'Sets the size of the XP drop text and skill icons.',
+    keywords: ['text size', 'xp drop size', 'icon size', 'bigger', 'larger', 'smaller'],
+  }),
 ];
 
 export const SETTINGS_SEARCH_ENTRIES: readonly SearchEntry[] = [...SETTINGS_ENTRIES, ...PLUGIN_ENTRIES];

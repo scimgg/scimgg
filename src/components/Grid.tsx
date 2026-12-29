@@ -702,6 +702,7 @@ export interface GridProps {
   xpDropsOnTarget?: boolean;
   xpDropsOffsetX?: number;
   xpDropsOffsetY?: number;
+  xpDropsFontSize?: number;
   xpDropsSpeed?: number;
   xpDropsPosition?: UIPosition | null;
   onXpDropsPositionChange?: (position: UIPosition) => void;
@@ -1556,6 +1557,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     xpDropsOnTarget = false,
     xpDropsOffsetX = 0,
     xpDropsOffsetY = 0,
+    xpDropsFontSize = 16,
     xpDropsSpeed = 44,
     xpDropsPosition,
     onXpDropsPositionChange,
@@ -3522,6 +3524,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         showPredictedHit={xpDropsShowPredictedHit}
                         grouped={xpDropsGrouped}
                         showIcons={xpDropsShowIcons}
+                        fontSize={xpDropsFontSize}
                         speed={xpDropsSpeed}
                         offsetX={xpDropsOffsetX}
                         offsetY={xpDropsOffsetY}
@@ -4090,6 +4093,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                       showPredictedHit={xpDropsShowPredictedHit}
                       grouped={xpDropsGrouped}
                       showIcons={xpDropsShowIcons}
+                      fontSize={xpDropsFontSize}
                       speed={xpDropsSpeed}
                       onTarget={xpDropsOnTarget}
                       position={mobileHud?.xpDrops ?? xpDropsPosition}

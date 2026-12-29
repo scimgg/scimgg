@@ -692,8 +692,6 @@ export const GamePanel: React.FC<GamePanelProps> = ({
   const [highlightSettings, setHighlightSettings] = useState(false);
   const [ownPrayerReordering, setPrayerReordering] = useState(false);
   const [ownSpellReordering, setSpellReordering] = useState(false);
-  const [ownSpellFiltering, setSpellFiltering] = useState(false);
-  const [ownPrayerFiltering, setPrayerFiltering] = useState(false);
   const [ownPickerStyleIndex, setPickerStyleIndex] = useState<number | null>(null);
   const [ownEquipmentView, setEquipmentView] = useState<EquipmentPanelView>('equipment');
   const [ownSettingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('audio');
@@ -734,6 +732,8 @@ export const GamePanel: React.FC<GamePanelProps> = ({
     toggleSpellCategory,
     toggleSpellFilterOption,
     ownFilters,
+    ownFilteringEnabled: { prayer: ownPrayerFiltering, spellbook: ownSpellFiltering },
+    toggleFiltering,
   } = usePanelFilters();
   const { bindContextMenu } = useContextMenu();
   /**
@@ -1066,7 +1066,7 @@ export const GamePanel: React.FC<GamePanelProps> = ({
           {
             action: prayerFiltering ? 'Disable' : 'Enable',
             target: 'prayer filtering',
-            onClick: () => setPrayerFiltering((v) => !v),
+            onClick: () => toggleFiltering('prayer'),
           },
           { action: 'Cancel' },
         ],
@@ -1085,7 +1085,7 @@ export const GamePanel: React.FC<GamePanelProps> = ({
             // The client's tab op (clientscript 907): "Enable spell filtering" / "Disable spell filtering".
             action: spellFiltering ? 'Disable' : 'Enable',
             target: 'spell filtering',
-            onClick: () => setSpellFiltering((v) => !v),
+            onClick: () => toggleFiltering('spellbook'),
           },
           { action: 'Cancel' },
         ],

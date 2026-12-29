@@ -48,12 +48,15 @@ export function useXpDropRows({
   grouped,
   speed,
   onTarget,
+  scale,
   placement,
 }: {
   enabled: boolean;
   grouped: boolean;
   speed: number;
   onTarget: boolean;
+  /** The drops' drawn scale, which their stacking follows; `speed` does not. */
+  scale: number;
   placement: XpDropPlacement;
 }): readonly XpDropRow[] {
   const [rows, setRows] = useState<readonly XpDropRow[]>([]);
@@ -63,7 +66,7 @@ export function useXpDropRows({
   useLayoutEffect(() => {
     if (!enabled || !timeline) return;
     const projection = new XpDropProjection();
-    const options = { grouped, speed, onTarget };
+    const options = { grouped, speed, onTarget, scale };
     // `XpDropEntry.key` is unique only within one recording: every run numbers
     // its events from the same seed, so a loaded replay's first attack shares a
     // key with the last run's and must not inherit its row data.
@@ -116,7 +119,7 @@ export function useXpDropRows({
       unsubscribePlacement?.();
       setRows([]);
     };
-  }, [enabled, timeline, grouped, speed, onTarget, placement]);
+  }, [enabled, timeline, grouped, speed, onTarget, scale, placement]);
 
   return rows;
 }

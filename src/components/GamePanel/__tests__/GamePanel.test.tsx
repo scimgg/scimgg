@@ -16,6 +16,7 @@ import { SENSORY_CLOUDING_CONFIG } from '../../../encounters/yamaP3/contractConf
 import { YamaEncounter } from '../../../encounters/yamaP3/YamaEncounter';
 import { PANEL_FILTER_STORAGE_KEY } from '../../../hooks/panelFilterState';
 import type { UIPosition } from '../../../hooks/usePersistedSettings';
+import { ReplayPresentationStateSchema } from '../../../replay/format/presentationFormat';
 import { MOBILE, PANEL, TAB_ICONS } from '../../../resourcePack';
 import { defaultOsmFrame } from '../../../test/helpers/osmFrame';
 import { WIKI_TIERED_PRAYER_ROWS } from '../../../types/__tests__/fixtures/wikiPrayerTable';
@@ -1796,6 +1797,107 @@ describe('GamePanel under a replayed panel arrangement', () => {
       modernPanelOpen: true,
     });
     expect(reported?.filters.prayer.hidden).toEqual([]);
+  });
+
+  describe('the filtering switches in the tab menus', () => {
+    type FilterTab = 'prayer' | 'spellbook';
+    const CASES = [
+      ['prayer', /^Prayer/, 'prayer filtering', 'prayerFiltering'],
+      ['spellbook', /^Spellbook/, 'spell filtering', 'spellFiltering'],
+    ] as const;
+
+    afterEach(() => {
+      localStorage.removeItem(PANEL_FILTER_STORAGE_KEY);
+    });
+
+    /** Offers the open menu's entries as buttons; the real overlay picks its row by pixel position. */
+    const MenuEntries = () => {
+      const { content } = useContextMenu();
+      return content?.entries.map((entry) => (
+        <button key={`${entry.action} ${entry.target}`} type="button" onClick={entry.onClick}>
+          {[entry.action, entry.target].filter(Boolean).join(' ')}
+        </button>
+      ));
+    };
+
+    function renderFilterTab(tab: FilterTab) {
+      const report = vi.fn<(panel: ReplayPanelPresentation) => void>();
+      const tree = (replayed: ReplayPanelPresentation | null) => (
+        <TooltipProvider>
+          <ContextMenuProvider>
+            <ReplayPresentationProvider
+              presentation={replayed && makePresentation(replayed)}
+              reportPanelPresentation={report}
+              reportMinimapZoom={() => {}}
+            >
+              <GamePanel
+                activePrayer={null}
+                onPrayerChange={vi.fn()}
+                prayerState={{
+                  points: 99,
+                  maxPoints: 99,
+                  drainCounter: 0,
+                  activePrayers: [],
+                  prayerActivationTicks: {},
+                }}
+                activeTab={tab}
+              />
+            </ReplayPresentationProvider>
+            <MenuEntries />
+          </ContextMenuProvider>
+        </TooltipProvider>
+      );
+      const view = render(tree(null));
+      return {
+        report,
+        unmount: view.unmount,
+        replay: (replayed: ReplayPanelPresentation | null) => view.rerender(tree(replayed)),
+      };
+    }
+
+    const openTabMenu = (name: RegExp) => fireEvent.mouseDown(screen.getByRole('button', { name }), { button: 2 });
+    const filtersButton = () => screen.queryByRole('button', { name: 'Filters' });
+
+    it.each(CASES)('keeps %s filtering on after the panel is loaded again', (tab, tabName, target, mode) => {
+      const first = renderFilterTab(tab);
+      expect(filtersButton()).toBeNull();
+      openTabMenu(tabName);
+      fireEvent.click(screen.getByRole('button', { name: `Enable ${target}` }));
+      expect(filtersButton()).not.toBeNull();
+      first.unmount();
+
+      const { report } = renderFilterTab(tab);
+      expect(filtersButton()).not.toBeNull();
+      openTabMenu(tabName);
+      expect(screen.getByRole('button', { name: `Disable ${target}` })).toBeTruthy();
+
+      // What it reports for recording is still a panel arrangement the replay format accepts.
+      const reported = report.mock.lastCall?.[0];
+      expect(reported?.modes[mode]).toBe(true);
+      expect(reported && ReplayPresentationStateSchema.safeParse(makePresentation(reported)).success).toBe(true);
+    });
+
+    it.each(
+      CASES,
+    )("returns to the viewer's own %s filtering after a replay without it", (tab, tabName, target, mode) => {
+      const { report, replay } = renderFilterTab(tab);
+      openTabMenu(tabName);
+      fireEvent.click(screen.getByRole('button', { name: `Enable ${target}` }));
+      const stored = localStorage.getItem(PANEL_FILTER_STORAGE_KEY);
+
+      // A menu left open as playback starts still holds the live entry.
+      openTabMenu(tabName);
+      replay(makePanelPresentation());
+      expect(filtersButton()).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: `Disable ${target}` }));
+      openTabMenu(tabName);
+      expect(screen.getByRole('button', { name: 'Controlled by replay' })).toBeTruthy();
+      expect(report.mock.lastCall?.[0].modes[mode]).toBe(true);
+      expect(localStorage.getItem(PANEL_FILTER_STORAGE_KEY)).toBe(stored);
+
+      replay(null);
+      expect(filtersButton()).not.toBeNull();
+    });
   });
 });
 

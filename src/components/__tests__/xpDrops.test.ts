@@ -8,7 +8,14 @@ import { TickProgressStore } from '../../core/tickProgressStore';
 import { encounterRegistry } from '../../encounters/registry';
 import { clipReplayData } from '../../replay/replayClip';
 import { OSRS_TICK_MS } from '../../types/simulation';
-import { FADE_START_FRACTION, LIFETIME_MS, STACK_SPACING_PX, UNGROUPED_DELAY_MS, XpDropProjection } from '../xpDrops';
+import {
+  FADE_START_FRACTION,
+  LIFETIME_MS,
+  STACK_SPACING_PX,
+  UNGROUPED_DELAY_MS,
+  XpDropProjection,
+  xpDropScale,
+} from '../xpDrops';
 
 type XpEvent = Extract<CoreGameEvent, { type: 'xp_drop' }>;
 const initialState = new SimulationEngine({ encounter: encounterRegistry.create('yama_p3') }).getState();
@@ -152,6 +159,29 @@ describe('XpDropProjection', () => {
 
     expect(offsets(true)).toEqual([0, 0, STACK_SPACING_PX]);
     expect(offsets(false)).toEqual([0, STACK_SPACING_PX, 2 * STACK_SPACING_PX]);
+  });
+
+  it.each([
+    [8, 13],
+    [16, 26],
+    [72, 117],
+  ])('at font size %s, stacks drops %spx apart on one projection', (fontSize, spacing) => {
+    const history = [frame(0, [event(0, 1), event(0, 2), event(0, 3)])];
+    const projection = new XpDropProjection();
+    projection.sample(snapshot(history, 0), grouped);
+
+    const drops = projection.sample(snapshot(history, 0), { ...grouped, scale: xpDropScale(fontSize) });
+
+    expect(drops.map((drop) => drop.startOffsetPx)).toEqual([0, spacing, 2 * spacing]);
+  });
+
+  it('scales the spacing of drops but not the rise between them', () => {
+    const history = [frame(0, [event(0)]), frame(1, [event(1)])];
+
+    const drops = new XpDropProjection().sample(snapshot(history, 600), { ...grouped, scale: 2 });
+
+    // The first drop has risen 0.6s at 44px/s.
+    expect(drops[1].startOffsetPx).toBeCloseTo(2 * STACK_SPACING_PX - 26.4);
   });
 
   it.each([0, 1, 10, 44])('at speed %s, a fast weapon never walks drops down or draws two over each other', (speed) => {

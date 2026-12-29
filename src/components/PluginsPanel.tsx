@@ -283,6 +283,8 @@ interface PluginsPanelProps {
   xpDropsOffsetX: number;
   xpDropsOffsetY: number;
   onXpDropsOffsetChange: (axis: 'x' | 'y', value: number) => void;
+  xpDropsFontSize: number;
+  onXpDropsFontSizeChange: (v: number) => void;
   xpDropsSpeed: number;
   onXpDropsSpeedChange: (v: number) => void;
   bossHealthBarEnabled: boolean;
@@ -1266,6 +1268,8 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   xpDropsOffsetX,
   xpDropsOffsetY,
   onXpDropsOffsetChange,
+  xpDropsFontSize,
+  onXpDropsFontSizeChange,
   xpDropsSpeed,
   onXpDropsSpeedChange,
   bossHealthBarEnabled,
@@ -3491,6 +3495,27 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                     y={xpDropsOffsetY}
                     disabled={!xpDropsOnTarget}
                     onChange={onXpDropsOffsetChange}
+                  />
+                </div>
+              </SettingRow>
+              <SettingRow
+                isModified={xpDropsFontSize !== XP_DROP_DEFAULTS.fontSize}
+                onReset={() => onXpDropsFontSizeChange(XP_DROP_DEFAULTS.fontSize)}
+                searchId={pluginSearchId('xpDrops', 'Font Size')}
+              >
+                <div className="plugin-setting-row">
+                  <span className="plugin-setting-label">Font Size:</span>
+                  <OsrsNumberInput
+                    min={TICK_FONT_SIZE_MIN}
+                    max={TICK_FONT_SIZE_MAX}
+                    value={xpDropsFontSize}
+                    onMouseDown={blockNonLeftClick}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      if (!Number.isNaN(val) && val >= TICK_FONT_SIZE_MIN && val <= TICK_FONT_SIZE_MAX) {
+                        onXpDropsFontSizeChange(val);
+                      }
+                    }}
                   />
                 </div>
               </SettingRow>

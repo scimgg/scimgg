@@ -7,13 +7,23 @@ import { OSRS_TICK_MS } from '../types/simulation';
 export const LIFETIME_MS = 2000;
 export const FADE_START_FRACTION = 0.8;
 export const UNGROUPED_DELAY_MS = 400;
+/** Between stacked drops at the native font size. */
 export const STACK_SPACING_PX = 26;
+/** RuneScape Bold's own pixel size, at which a drop is drawn 1:1. */
+const NATIVE_FONT_SIZE_PX = 16;
+
+/** How much larger than native a drop's text, icons and spacing are drawn. */
+export function xpDropScale(fontSize: number): number {
+  return fontSize / NATIVE_FONT_SIZE_PX;
+}
 
 export interface XpDropOptions {
   readonly grouped: boolean;
   readonly speed: number;
   /** Drops stand on their targets, so only drops on one target stack. */
   readonly onTarget?: boolean;
+  /** The drops' drawn scale (`xpDropScale`), which their spacing follows. */
+  readonly scale?: number;
 }
 
 export interface XpDropEntry {
@@ -58,6 +68,7 @@ export class XpDropProjection {
       this.options?.grouped !== options.grouped ||
       this.options.speed !== options.speed ||
       this.options.onTarget !== options.onTarget ||
+      this.options.scale !== options.scale ||
       snapshot.history.length < this.indexedFrames ||
       (this.indexedFrames > 0 && snapshot.history[this.indexedFrames - 1] !== this.indexedTail)
     ) {
@@ -131,6 +142,7 @@ export class XpDropProjection {
    * Always under the previous drop, slow drops of a fast weapon would walk down the screen without end.
    */
   private startOffset(entry: XpDropEntry, options: XpDropOptions): number {
+    const spacing = STACK_SPACING_PX * (options.scale ?? 1);
     // Every drop rises at one speed, so a place that is clear now stays clear.
     const showing: number[] = [];
     for (let index = this.spawns.length - 1; index >= 0; index--) {
@@ -143,8 +155,8 @@ export class XpDropProjection {
     let offset = 0;
     for (const place of showing.sort((left, right) => left - right)) {
       // A hair under the spacing, so rounding cannot close a gap that just fits.
-      if (place - offset > STACK_SPACING_PX - 0.001) break;
-      offset = Math.max(offset, place + STACK_SPACING_PX);
+      if (place - offset > spacing - 0.001) break;
+      offset = Math.max(offset, place + spacing);
     }
     return offset;
   }

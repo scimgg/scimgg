@@ -26,6 +26,7 @@ const UNCANONICAL_PROFILE = {
     activeCategories: ['teleport', 'invented', 'combat', 'teleport'],
     filterOptions: { showLackRunes: false, iconResizing: 1, notAFilter: true },
   },
+  filteringEnabled: { prayer: 'yes', spellbook: true, inventory: true },
 };
 
 describe('normalizePanelFilterSettings', () => {
@@ -44,12 +45,32 @@ describe('normalizePanelFilterSettings', () => {
       activeCategories: ALL_SPELL_CATEGORIES,
       filterOptions: SPELL_FILTER_DEFAULTS,
     });
+    expect(settings.filteringEnabled).toEqual({ prayer: false, spellbook: false });
+  });
+
+  it('loads a profile saved before the filtering switches with both off and the rest intact', () => {
+    const { filteringEnabled: _unsaved, ...older } = normalizePanelFilterSettings(UNCANONICAL_PROFILE);
+
+    expect(normalizePanelFilterSettings(older)).toEqual({
+      ...older,
+      filteringEnabled: { prayer: false, spellbook: false },
+    });
+  });
+
+  it('keeps a stored filtering switch, turning a mistyped one off and dropping unknown ones', () => {
+    const { filteringEnabled } = normalizePanelFilterSettings(UNCANONICAL_PROFILE);
+
+    expect(filteringEnabled).toEqual({ prayer: false, spellbook: true });
+    expect(normalizePanelFilterSettings({ filteringEnabled: true }).filteringEnabled).toEqual({
+      prayer: false,
+      spellbook: false,
+    });
   });
 
   it('keeps only the prayer rows the model defines, defaulting missing and mistyped ones', () => {
     const settings = normalizePanelFilterSettings(UNCANONICAL_PROFILE);
 
-    expect(Object.keys(settings)).toEqual(['prayer', 'spellbook']);
+    expect(Object.keys(settings)).toEqual(['prayer', 'spellbook', 'filteringEnabled']);
     expect(Object.keys(settings.prayer)).toEqual(['hidden', 'order', 'filterOptions', 'quickPrayerSelections']);
     expect(settings.prayer.filterOptions).toEqual({
       ...PRAYER_FILTER_DEFAULTS,

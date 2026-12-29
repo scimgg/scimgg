@@ -45,6 +45,27 @@ describe('usePanelFilters', () => {
     expect(result.current.spellbookFilter.order).toEqual({});
     expect(result.current.spellbookFilter.activeCategories).toEqual(ALL_SPELL_CATEGORIES);
     expect(result.current.spellbookFilter.filterOptions).toEqual(SPELL_FILTER_DEFAULTS);
+    expect(result.current.ownFilteringEnabled).toEqual({ prayer: false, spellbook: false });
+  });
+
+  it.each([
+    ['prayer', { prayer: true, spellbook: false }],
+    ['spellbook', { prayer: false, spellbook: true }],
+  ] as const)('saves the %s filtering switch on its own and loads it again', (book, expected) => {
+    const first = renderHook(() => usePanelFilters());
+    act(() => {
+      first.result.current.toggleFiltering(book);
+    });
+    expect(first.result.current.ownFilteringEnabled).toEqual(expected);
+    first.unmount();
+
+    const second = renderHook(() => usePanelFilters());
+    expect(second.result.current.ownFilteringEnabled).toEqual(expected);
+
+    act(() => {
+      second.result.current.toggleFiltering(book);
+    });
+    expect(stored).toMatchObject({ filteringEnabled: { prayer: false, spellbook: false } });
   });
 
   it('toggles a prayer filter option and persists updated settings', () => {
@@ -143,6 +164,7 @@ describe('usePanelFilters', () => {
         activeCategories: ['combat', 'teleport', 'utility'],
         filterOptions: { ...SPELL_FILTER_DEFAULTS, iconResizing: false },
       },
+      filteringEnabled: { prayer: false, spellbook: false },
     });
   });
 
@@ -155,6 +177,7 @@ describe('usePanelFilters', () => {
         activeCategories: ALL_SPELL_CATEGORIES,
         filterOptions: SPELL_FILTER_DEFAULTS,
       },
+      filteringEnabled: { prayer: false, spellbook: false },
     };
 
     renderHook(() => usePanelFilters());
@@ -324,6 +347,7 @@ describe('usePanelFilters while a replay supplies the arrangement', () => {
         activeCategories: ALL_SPELL_CATEGORIES,
         filterOptions: SPELL_FILTER_DEFAULTS,
       },
+      filteringEnabled: { prayer: false, spellbook: true },
     });
   });
 
@@ -344,6 +368,7 @@ describe('usePanelFilters while a replay supplies the arrangement', () => {
       recorder.result.current.toggleSpellHidden('ancient', 'Ice Barrage');
       recorder.result.current.toggleSpellCategory('teleport');
       recorder.result.current.toggleSpellFilterOption('iconResizing');
+      recorder.result.current.toggleFiltering('prayer');
     });
     const reported: ReplayPanelPresentation = {
       filters: recorder.result.current.ownFilters,
@@ -390,6 +415,18 @@ describe('usePanelFilters while a replay supplies the arrangement', () => {
 
     expect(result.current.prayerFilter.order).toEqual([PrayerType.Rigour, PrayerType.Piety]);
     expect(result.current.quickPrayerSelections).toEqual([PrayerType.Piety]);
+    expect(storageMocks.saveSetting).not.toHaveBeenCalled();
+  });
+
+  it("leaves the viewer's saved filtering switches alone", () => {
+    const { result } = renderHook(() => usePanelFilters(), { wrapper });
+
+    act(() => {
+      result.current.toggleFiltering('prayer');
+      result.current.toggleFiltering('spellbook');
+    });
+
+    expect(result.current.ownFilteringEnabled).toEqual({ prayer: false, spellbook: true });
     expect(storageMocks.saveSetting).not.toHaveBeenCalled();
   });
 

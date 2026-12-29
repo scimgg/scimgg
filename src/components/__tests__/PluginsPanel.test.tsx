@@ -131,6 +131,8 @@ const baseProps: React.ComponentProps<typeof PluginsPanel> = {
   xpDropsOffsetX: XP_DROP_DEFAULTS.offsetX,
   xpDropsOffsetY: XP_DROP_DEFAULTS.offsetY,
   onXpDropsOffsetChange: noop,
+  xpDropsFontSize: XP_DROP_DEFAULTS.fontSize,
+  onXpDropsFontSizeChange: noop,
   xpDropsSpeed: XP_DROP_DEFAULTS.speed,
   onXpDropsSpeedChange: noop,
   bossHealthBarEnabled: BOSS_HEALTH_BAR_DEFAULTS.enabled,
@@ -1787,6 +1789,33 @@ describe('PluginsPanel XP Drops offset', () => {
       ['x', 3],
       ['y', -15],
     ]);
+  });
+});
+
+describe('PluginsPanel XP Drops font size', () => {
+  it('changes the size within its bounds and resets it', () => {
+    const onXpDropsFontSizeChange = vi.fn();
+    const panel = (fontSize: number) => (
+      <PluginsPanel {...baseProps} xpDropsFontSize={fontSize} onXpDropsFontSizeChange={onXpDropsFontSizeChange} />
+    );
+    const { container, rerender } = render(panel(XP_DROP_DEFAULTS.fontSize));
+    fireEvent.click(screen.getByRole('button', { name: 'XP Drops' }));
+    const row = container.querySelector<HTMLElement>(`[data-search-id="${pluginSearchId('xpDrops', 'Font Size')}"]`);
+    const input = row?.querySelector<HTMLInputElement>('input[type="number"]');
+    if (!row || !input) throw new Error('XP Drops font size row not found');
+    expect(row.textContent).toContain('Font Size:');
+    expect(input).toHaveValue(16);
+    expect(row.classList.contains('setting-row--modified')).toBe(false);
+
+    for (const value of ['7', '73', '', '24']) fireEvent.change(input, { target: { value } });
+    expect(onXpDropsFontSizeChange.mock.calls).toEqual([[24]]);
+
+    rerender(panel(24));
+    expect(row.classList.contains('setting-row--modified')).toBe(true);
+    const reset = row.querySelector<HTMLButtonElement>('.setting-row__reset');
+    if (!reset) throw new Error('Reset button not found');
+    fireEvent.click(reset);
+    expect(onXpDropsFontSizeChange).toHaveBeenLastCalledWith(16);
   });
 });
 

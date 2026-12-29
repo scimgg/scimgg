@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadSetting, saveSetting } from '../util/storage';
-import { TICK_OFFSET_LIMIT } from '../util/tickColor';
+import { TICK_FONT_SIZE_MAX, TICK_FONT_SIZE_MIN, TICK_OFFSET_LIMIT } from '../util/tickColor';
 import { parseStoredPosition, type UIPosition } from './usePersistedSettings';
 
 const STORAGE_KEY = 'osrs-xp-drops';
@@ -21,6 +21,8 @@ interface XpDropStorage {
   /** Where a drop on its target stands, in pixels right of and above its usual place. */
   offsetX: number;
   offsetY: number;
+  /** Text size in px; the skill icons, gaps and stacking scale with it. */
+  fontSize: number;
   /** Upward drift speed in px/s (plugin default: 44). */
   speed: number;
   /**
@@ -39,12 +41,17 @@ export const XP_DROP_DEFAULTS: XpDropStorage = {
   onTarget: false,
   offsetX: 0,
   offsetY: 0,
+  fontSize: 16,
   speed: 44,
   position: null,
 };
 
 function clampSpeed(speed: number): number {
   return Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed));
+}
+
+function clampFontSize(fontSize: number): number {
+  return Math.max(TICK_FONT_SIZE_MIN, Math.min(TICK_FONT_SIZE_MAX, Math.round(fontSize)));
 }
 
 function clampOffset(offset: number): number {
@@ -64,6 +71,7 @@ function load(): XpDropStorage {
     onTarget: typeof stored.onTarget === 'boolean' ? stored.onTarget : XP_DROP_DEFAULTS.onTarget,
     offsetX: typeof stored.offsetX === 'number' ? clampOffset(stored.offsetX) : XP_DROP_DEFAULTS.offsetX,
     offsetY: typeof stored.offsetY === 'number' ? clampOffset(stored.offsetY) : XP_DROP_DEFAULTS.offsetY,
+    fontSize: typeof stored.fontSize === 'number' ? clampFontSize(stored.fontSize) : XP_DROP_DEFAULTS.fontSize,
     speed: typeof stored.speed === 'number' ? clampSpeed(stored.speed) : XP_DROP_DEFAULTS.speed,
     // The one stored-position reader (usePersistedSettings).
     position: parseStoredPosition(stored.position) ?? XP_DROP_DEFAULTS.position,
@@ -106,6 +114,10 @@ export function useXpDropSettings() {
     setState((prev) => ({ ...prev, [axis === 'x' ? 'offsetX' : 'offsetY']: clampOffset(offset) }));
   }, []);
 
+  const setFontSize = useCallback((fontSize: number) => {
+    setState((prev) => ({ ...prev, fontSize: clampFontSize(fontSize) }));
+  }, []);
+
   const setSpeed = useCallback((speed: number) => {
     setState((prev) => ({ ...prev, speed: clampSpeed(speed) }));
   }, []);
@@ -122,6 +134,7 @@ export function useXpDropSettings() {
     onTarget: state.onTarget,
     offsetX: state.offsetX,
     offsetY: state.offsetY,
+    fontSize: state.fontSize,
     speed: state.speed,
     position: state.position,
     toggleEnabled,
@@ -130,6 +143,7 @@ export function useXpDropSettings() {
     toggleIcons,
     toggleOnTarget,
     setOffset,
+    setFontSize,
     setSpeed,
     setPosition,
   } as const;

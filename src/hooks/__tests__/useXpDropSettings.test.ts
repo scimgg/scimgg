@@ -40,6 +40,7 @@ describe('useXpDropSettings', () => {
     expect(result.current.showPredictedHit).toBe(XP_DROP_DEFAULTS.showPredictedHit);
     expect(result.current.grouped).toBe(XP_DROP_DEFAULTS.grouped);
     expect(result.current.showIcons).toBe(XP_DROP_DEFAULTS.showIcons);
+    expect(result.current.fontSize).toBe(16);
     expect(result.current.speed).toBe(XP_DROP_DEFAULTS.speed);
     expect(result.current.position).toBe(XP_DROP_DEFAULTS.position);
   });
@@ -82,6 +83,41 @@ describe('useXpDropSettings', () => {
 
     const invalidResult = renderXpDropSettings();
     expect(invalidResult.result.current.position).toBe(XP_DROP_DEFAULTS.position);
+  });
+
+  it.each([
+    ['a stored size', 24, 24],
+    ['a fraction', 20.6, 21],
+    ['too small a size', 2, 8],
+    ['too large a size', 500, 72],
+    ['a missing size', undefined, 16],
+    ['a mistyped size', '24', 16],
+    ['a null size', null, 16],
+  ])('loads %s as a usable font size', (_name, stored, expected) => {
+    storageMocks.loadSetting.mockReturnValue({ enabled: false, fontSize: stored });
+
+    const { result } = renderXpDropSettings();
+
+    expect(result.current).toMatchObject({ enabled: false, fontSize: expected });
+  });
+
+  it.each([
+    [30, 30],
+    [1, 8],
+    [999, 72],
+    [12.4, 12],
+  ])('sets the font size to %s as %s and persists it', (next, expected) => {
+    const { result } = renderXpDropSettings();
+
+    act(() => {
+      result.current.setFontSize(next);
+    });
+
+    expect(result.current.fontSize).toBe(expected);
+    expect(storageMocks.saveSetting).toHaveBeenLastCalledWith(
+      'osrs-xp-drops',
+      expect.objectContaining({ fontSize: expected }),
+    );
   });
 
   it('clamps stored speed on load', () => {
