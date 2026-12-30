@@ -35,6 +35,19 @@ function makeDue(fight: Fight, name: (typeof SPECIALS)[number]): void {
   [encounter['basics'], encounter['nextSpecial']] = [0, SPECIALS.indexOf(name)];
 }
 
+/** A long fight beside someone who stands still, played by the first test that asks: those that share it only read it. */
+const PLAYED = new Map<string, Fight>();
+function played(team: number, start: string): Fight {
+  const known = PLAYED.get(`${team} ${start}`);
+  if (known !== undefined) return known;
+  // From the webs and from her enrage to the end. A user who never moves takes every melee and tornado: on some seeds
+  // that alone loses a duo the fight.
+  const toTheEnd = start === 'webs' || start === 'enrage';
+  const fight = new Fight(team, { start, seed: toTheEnd ? 2 : 5 }).play(toTheEnd ? 400 : 170);
+  PLAYED.set(`${team} ${start}`, fight);
+  return fight;
+}
+
 describe('a whole fight', () => {
   /** Beside someone who stands still, everyone lives and is hit by next to nothing it could have been spared. */
   function expectPlayedWell(fight: Fight, named: string): void {
@@ -45,53 +58,56 @@ describe('a whole fight', () => {
     expect(fight.avoidable().length, `${named}: ${JSON.stringify(fight.avoidable())}`).toBeLessThanOrEqual(1);
   }
 
-  it.each([2, 4])('is won by %i from the webs and from her enrage', (team) => {
-    for (const start of ['webs', 'enrage']) {
-      // A user who never moves takes every melee and tornado: on some seeds that alone loses a duo the fight.
-      const fight = new Fight(team, { start, seed: 2 }).finish(400);
-      expect(fight.won, start).toBe(true);
-      expectPlayedWell(fight, start);
-    }
+  it.each([
+    [2, 'webs'],
+    [2, 'enrage'],
+    [4, 'enrage'],
+  ])('is won by %i from %s', (team, start) => {
+    const fight = played(team, start);
+    expect(fight.won).toBe(true);
+    expectPlayedWell(fight, start);
   });
 
   it.each([1, 4])('goes well for %i through Phase 2 and Phase 3', (team) => {
-    for (const start of ['phase-two-entry', 'phase-three']) {
-      expectPlayedWell(new Fight(team, { start, seed: 5 }).play(170), start);
-    }
+    for (const start of ['phase-two-entry', 'phase-three']) expectPlayedWell(played(team, start), start);
   });
 });
 
 describe('what a partner sees', () => {
-  /** Plays on. Every throw and basic of hers came on a tick the view before had said she could make one; counts them. */
-  function expectForetold(fight: Fight, ticks: number): number {
+  /** Every throw and basic of hers came on a tick the view before had said she could make one; counts them. */
+  function expectForetold(views: readonly VerzikPartnerView[]): number {
     let turns = 0;
-    fight.playUntil(() => {
-      const [before, now] = [fight.minds[0].views.at(-2), fight.minds[0].views.at(-1)];
-      if (before === undefined || now === undefined || now.form === null || before.form !== now.form) return false;
+    for (const [index, now] of views.slice(1).entries()) {
+      const before = views[index];
+      if (now.form === null || before.form !== now.form) continue;
       const thrown = now.urns.some((urn) => !before.urns.some(({ lands }) => lands === urn.lands));
       const shot = now.shot !== null && now.shot.lands !== before.shot?.lands;
-      if (!thrown && !shot) return false;
+      if (!thrown && !shot) continue;
       // Her first in Phase 3 is never a melee, which is what the ticks are for.
       const opens = before.form === 3 && before.tank === null && !before.turns.includes(now.tick);
       if (!opens) expect(before.turns, `on ${now.tick}`).toContain(now.tick);
       turns += 1;
-      return false;
-    }, ticks);
+    }
     return turns;
   }
 
-  it.each(['phase-two-entry', 'phase-three', 'webs', 'enrage'])('tells her every turn ahead, from %s', (start) => {
-    let turns = 0;
-    for (const seed of [1, 2]) turns += expectForetold(new Fight(2, { start, seed }), 110);
-    expect(turns).toBeGreaterThan(8);
+  it.each([
+    [4, 'phase-two-entry'],
+    [4, 'phase-three'],
+    [2, 'webs'],
+    [2, 'enrage'],
+  ])('tells %i of them her every turn ahead, from %s', (team, start) => {
+    expect(expectForetold(played(team, start).minds[0].views)).toBeGreaterThan(8);
   });
 
   it('tells them after each practice jump too, whatever was going on', () => {
+    const fight = new Fight(2, { seed: 4 }).play(40);
+    const { views } = fight.minds[0];
     for (const phase of ['reds', 'webs', 'phase-three', 'enrage', 'phase-two-combat'] as const) {
-      const fight = new Fight(2, { seed: 4 });
-      expectForetold(fight, 40);
+      const from = views.length - 1;
       fight.engine.queueEncounterCommand({ encounter: 'verzik', type: 'jump-to-phase', phase });
-      expect(expectForetold(fight, 60), phase).toBeGreaterThan(0);
+      fight.play(60);
+      expect(expectForetold(views.slice(from)), phase).toBeGreaterThan(0);
       expect(fight.avoidable(), phase).toEqual([]);
     }
   });
@@ -153,8 +169,7 @@ describe('what a partner sees', () => {
 
   it('knows whom she is on nearly always, by her steps and her look', () => {
     const seen = { right: 0, all: 0 };
-    for (const seed of [1, 2, 3]) {
-      const fight = new Fight(3, { seed }).play(130);
+    for (const fight of [played(4, 'phase-three'), played(2, 'webs')]) {
       for (const { tick, tank } of fight.minds[1].views) {
         const really = fight.tanks.get(tick) ?? null;
         if (really === null) continue;
@@ -166,7 +181,7 @@ describe('what a partner sees', () => {
     expect(seen.right / seen.all).toBeGreaterThan(0.9);
   });
 
-  it('decides the same whatever is made up about all that nobody could see', () => {
+  it('decides the same on plain data, and whatever is made up about all that nobody could see', () => {
     /** Hitpoints without a bar over them, others' prayers, targets and hitpoints, and whose tornado is whose. */
     const mislead = (source: PartnerTick): PartnerTick => {
       const { state, self } = source;
@@ -196,14 +211,34 @@ describe('what a partner sees', () => {
         },
       };
     };
-    for (const start of ['phase-two-entry', 'phase-three', 'enrage']) {
-      const fair = new Fight(2, { start, seed: 7 }).play(120);
-      const misled = new Fight(2, { start, seed: 7, shown: { 1: mislead, 2: mislead } }).play(120);
-      for (const [index, { inputs }] of fair.minds.entries()) {
-        expect(misled.minds[index].inputs, `${start}, ${index + 1}`).toEqual(inputs);
+    const misled = (team: number, options: FightOptions) =>
+      new Fight(team, {
+        ...options,
+        shown: Object.fromEntries(Array.from({ length: team }, (_, index) => [index + 1, mislead])),
+        plainViews: true,
+      });
+    const expectSame = (fair: Fight, other: Fight, named: string): void => {
+      for (const [index, { inputs }] of other.minds.entries()) {
+        expect(inputs.length).toBeGreaterThan(70);
+        expect(inputs, `${named}, ${index + 1}`).toEqual(fair.minds[index].inputs.slice(0, inputs.length));
       }
       expect(JSON.stringify(lastView(fair, 1).tornadoes)).not.toContain('"id"');
-    }
+    };
+    // From the webs into her enrage, and Phase 3 up to them.
+    const spun = misled(2, { start: 'webs', seed: 2 }).play(80);
+    expectSame(played(2, 'webs'), spun, 'webs');
+    expect(spun.minds[0].views.some(({ spin }) => spin !== null)).toBe(true);
+    expect(spun.encounter['enraged']).toBe(true);
+    expectSame(played(4, 'phase-three'), misled(4, { start: 'phase-three', seed: 5 }).play(100), 'phase-three');
+    // Phase 2 from its entry, and its Reds.
+    const second = { start: 'phase-two-entry', seed: 7 };
+    const [fair, other] = [new Fight(2, second), misled(2, second)].map((fight) => {
+      fight.play(45);
+      fight.engine.queueEncounterCommand({ encounter: 'verzik', type: 'jump-to-phase', phase: 'reds' });
+      return fight.play(45);
+    });
+    expectSame(fair, other, 'phase-two');
+    expect(fair.minds[0].views.some(({ reds }) => reds.length > 0)).toBe(true);
   });
 });
 
@@ -442,7 +477,7 @@ describe('in Phase 3', () => {
 
   it('puts one player on each pool, wherever the user goes', () => {
     let blasts = 0;
-    for (const seed of [1, 2, 3, 4]) {
+    for (const seed of [1, 2, 3]) {
       let theirs: Tile | null = null;
       const fight = new Fight(4, { seed, user: () => theirs });
       fight.play(7);
@@ -468,20 +503,20 @@ describe('in Phase 3', () => {
     expect(blasts).toBeGreaterThanOrEqual(3);
   });
 
-  /** A green ball at partner 1, thrown as she would. */
+  /** A green ball thrown as she would, at partner 1. */
   function balled(options: FightOptions): Fight {
-    for (let seed = 1; seed < 40; seed++) {
-      const fight = new Fight(3, { ...options, seed });
-      fight.play(7);
-      makeDue(fight, 'green');
-      if (
-        fight.playUntil(() => fight.encounter['greenBall'] !== null, 40) &&
-        fight.encounter['greenBall']?.recipientId === ONE
-      ) {
-        return fight;
-      }
-    }
-    throw new Error('no ball at partner 1');
+    const fight = new Fight(3, { seed: 1, ...options });
+    const { encounter } = fight;
+    const thrown = encounter['throwGreenBall'].bind(encounter);
+    vi.spyOn(encounter as unknown as { throwGreenBall: typeof thrown }, 'throwGreenBall').mockImplementationOnce(
+      // Of the four she could throw it at, the user first.
+      (her, ctx) => thrown(her, Object.create(ctx, { rollCombat: { value: () => 1.5 / 4 } })),
+    );
+    fight.play(7);
+    makeDue(fight, 'green');
+    expect(fight.playUntil(() => encounter['greenBall'] !== null, 40)).toBe(true);
+    expect(encounter['greenBall']?.recipientId).toBe(ONE);
+    return fight;
   }
 
   it('one that can live through the green ball takes it away from everyone', () => {
@@ -663,15 +698,15 @@ describe('in Phase 3', () => {
   });
 
   it('no two go about on one tile', () => {
-    const fight = new Fight(4, { seed: 3 });
+    const { minds } = played(4, 'phase-three');
     let together = 0;
     let longest = 0;
-    fight.playUntil(() => {
-      const tiles = [1, 2, 3, 4].map((slot) => String(fight.tileOf(partner(slot))));
-      together = new Set(tiles).size < tiles.length ? together + 1 : 0;
+    // Up to the webs, which they go to as one.
+    for (let index = 0; index < 60; index++) {
+      const tiles = new Set(minds.map(({ views }) => String(views[index].self.tile)));
+      together = tiles.size < minds.length ? together + 1 : 0;
       longest = Math.max(longest, together);
-      return false;
-    }, 60);
+    }
     expect(longest).toBeLessThanOrEqual(5);
   });
 

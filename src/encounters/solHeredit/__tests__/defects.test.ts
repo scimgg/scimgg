@@ -50,8 +50,8 @@ function setup(seed = 7) {
   const sol = world.getNpcs().find((npc) => npc.id === SOL_ACTOR_ID);
   if (!sol || !solDefinition.isActor(sol)) throw new Error('Sol did not spawn');
   const context: EncounterContext = {
-    tick: engine.getState().currentTick,
-    playerPos: engine.getState().playerPosition,
+    tick: engine.currentTick,
+    playerPos: engine.playerPosition,
     world,
     tickEvents: new TickEvents(),
     logEvent: () => {},
@@ -74,7 +74,7 @@ function forceGrapple(
   engine.setMechanicsConfig({ infiniteHealth: true, solHereditAttacks: false });
   player.position = [...IN_REACH];
   engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'trigger-grapple' });
-  while (!sol.state.grapple.pending && engine.getState().currentTick < 30) engine.advanceTick(player.position);
+  while (!sol.state.grapple.pending && engine.currentTick < 30) engine.advanceTick(player.position);
   const pending = sol.state.grapple.pending;
   if (!pending) throw new Error('expected a grapple');
   return pending;
@@ -97,7 +97,7 @@ describe('Sol launch presentation', () => {
     expect(engine.executeEncounterCommand(command)).toBe(true);
     // Queued, not started: nothing shows until his first attack slot.
     expect(sol.state.grapple.pending).toBeNull();
-    while (engine.getState().currentTick < SOL_FIRST_ATTACK_TICK) {
+    while (engine.currentTick < SOL_FIRST_ATTACK_TICK) {
       expect(sol.state.grapple.pending).toBeNull();
       engine.advanceTick(player.position);
     }
@@ -208,7 +208,7 @@ describe('molten sand after Sol dies', () => {
     engine.setMechanicsConfig({ infiniteHealth: true, solHereditAttacks: false });
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'spawn-crystal' });
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'strike-sand' });
-    while (engine.getState().currentTick < 7) engine.advanceTick(engine.getState().playerPosition);
+    while (engine.currentTick < 7) engine.advanceTick(engine.playerPosition);
     const before = engine.getState().encounter;
     if (before.kind !== 'sol_heredit') throw new Error('wrong snapshot');
     expect(before.state.beamTiles.length).toBeGreaterThan(0); // Beam would fire at tick 8.
@@ -250,7 +250,7 @@ describe('molten sand after Sol dies', () => {
     engine.setMechanicsConfig({ infiniteHealth: true, solHereditAttacks: false });
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'spawn-crystal' });
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'spawn-crystal' });
-    while (engine.getState().currentTick < 5) engine.advanceTick(engine.getState().playerPosition);
+    while (engine.currentTick < 5) engine.advanceTick(engine.playerPosition);
     const crystalIds = () =>
       world
         .getNpcs()
@@ -282,14 +282,14 @@ describe('molten sand after Sol dies', () => {
     const { encounter, engine, sol, context } = setup();
     engine.setMechanicsConfig({ infiniteHealth: true, solHereditAttacks: false, solHereditBeams: false });
     // Commands strike on the current tick.
-    const strikeTick = engine.getState().currentTick;
+    const strikeTick = engine.currentTick;
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'strike-sand' });
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'strike-sand' });
     // The engine forms a pool before resolving the killing hit, so the first strike's pool appears on
     // the death tick itself; the death must take it back, and the later strike must never form.
     const deathTick = strikeTick + SAND_POOL_DELAY_TICKS;
-    while (engine.getState().currentTick < deathTick) engine.advanceTick(engine.getState().playerPosition);
+    while (engine.currentTick < deathTick) engine.advanceTick(engine.playerPosition);
     const poolsAt = () => {
       const snapshot = engine.getState().encounter;
       if (snapshot.kind !== 'sol_heredit') throw new Error('wrong snapshot');
@@ -301,7 +301,7 @@ describe('molten sand after Sol dies', () => {
     encounter.onNpcDefeated({ npcId: sol.id, tick: deathTick }, { ...context, tick: deathTick }, 'encounter-owned');
     expect(poolsAt()).toEqual([]);
     for (let tick = 0; tick < 4; tick++) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       expect(poolsAt()).toEqual([]);
     }
   });
@@ -310,7 +310,7 @@ describe('molten sand after Sol dies', () => {
     const { encounter, engine, sol, context } = setup();
     engine.setMechanicsConfig({ infiniteHealth: true });
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'strike-sand' });
-    for (let tick = 0; tick < 8; tick++) engine.advanceTick(engine.getState().playerPosition);
+    for (let tick = 0; tick < 8; tick++) engine.advanceTick(engine.playerPosition);
 
     const snapshot = engine.getState().encounter;
     if (snapshot?.kind !== 'sol_heredit') throw new Error('wrong snapshot');
@@ -321,7 +321,7 @@ describe('molten sand after Sol dies', () => {
     // Pools animate out at D+1/D+2, so nothing may burn through the nine-tick victory delay.
     for (let tick = 0; tick < 12; tick++) {
       const damages = encounter.resolveHazards(
-        { ...context, tick: engine.getState().currentTick + tick, playerPos: engine.getState().playerPosition },
+        { ...context, tick: engine.currentTick + tick, playerPos: engine.playerPosition },
         {},
       );
       expect(damages).toEqual([]);
@@ -432,7 +432,7 @@ describe('beam crystals when the mechanic is toggled off', () => {
     for (let tick = 1; tick <= 32; tick++) {
       configure(beamsOnAt(tick));
       const before = `${crystal.position}`;
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       for (const event of engine.getLastTickEvents()) {
         if (event.type === SOL_BEAM_PREPARED_EVENT) log.push(`warn@${tick}`);
         if (!isEncounterVisualEvent(event)) continue;
@@ -507,11 +507,11 @@ describe('grapple on an empty equipment slot', () => {
 
     const pending = forceGrapple(engine, sol, player);
     const resolveTick = pending.startTick + 4;
-    while (engine.getState().currentTick < pending.startTick + offset - 1) engine.advanceTick(player.position);
+    while (engine.currentTick < pending.startTick + offset - 1) engine.advanceTick(player.position);
     // The click is still swallowed so it can never become an unequip.
     expect(engine.acceptsEncounterInput({ kind: 'equipmentSlotClick', slot: pending.target.slot })).toBe(true);
     engine.applyAction({ type: 'equipmentSlotClick', slot: pending.target.slot });
-    while (engine.getState().currentTick < resolveTick) engine.advanceTick(player.position);
+    while (engine.currentTick < resolveTick) engine.advanceTick(player.position);
     expect(engine.getDamageHistory().filter((damage) => damage.source === 'SolGrapple')).toEqual([
       expect.objectContaining({ tick: resolveTick }),
     ]);
@@ -531,7 +531,7 @@ describe('grapple on an empty equipment slot', () => {
     engine.advanceTick(player.position);
     expect(pending.defendedTick).toBe(pending.startTick + 1);
     expect(sol.state.grapple.pending).toBeNull();
-    while (engine.getState().currentTick < pending.startTick + 4) engine.advanceTick(player.position);
+    while (engine.currentTick < pending.startTick + 4) engine.advanceTick(player.position);
     expect(engine.getDamageHistory().filter((damage) => damage.source === 'SolGrapple')).toEqual([]);
     expect(sol.state.guaranteedMaxHitUntilTick).toBeNull();
   });
@@ -596,7 +596,7 @@ describe('grapple equipment click consumption', () => {
     }
     engine.applyAction({ type: 'equipmentSlotClick', slot: pending.target.slot });
     engine.advanceTick(player.position);
-    expect(engine.getState().currentTick).toBe(pending.startTick + 4);
+    expect(engine.currentTick).toBe(pending.startTick + 4);
     expect(sol.state.grapple.pending).toBeNull();
     expect(engine.getDamageHistory().filter((damage) => damage.source === 'SolGrapple')).toEqual([]);
     expect(sol.state.guaranteedMaxHitUntilTick).not.toBeNull();
@@ -691,7 +691,7 @@ describe('grapple chat messages', () => {
     if (!player) throw new Error('no player');
     player.equipment = { ...FULL_GEAR };
     const pending = forceGrapple(engine, sol, player);
-    while (engine.getState().currentTick < pending.startTick + 4) {
+    while (engine.currentTick < pending.startTick + 4) {
       engine.advanceTick(player.position);
       expect(chat(engine)).toEqual([]);
     }
@@ -732,19 +732,19 @@ describe('named HP presets', () => {
       grapple: null,
       tripleHitTicks: [],
     });
-    for (let tick = 0; tick < sandObservationTicks; tick++) engine.advanceTick(engine.getState().playerPosition);
+    for (let tick = 0; tick < sandObservationTicks; tick++) engine.advanceTick(engine.playerPosition);
     expect(floorState().sandTiles.length).toBeGreaterThan(0);
 
     engine.applyBossHpPreset(150);
     expect(floorState()).toEqual(presetFloor);
-    for (let tick = 0; tick < sandObservationTicks; tick++) engine.advanceTick(engine.getState().playerPosition);
+    for (let tick = 0; tick < sandObservationTicks; tick++) engine.advanceTick(engine.playerPosition);
     expect(floorState().sandTiles.length).toBeGreaterThan(0);
 
     engine.applyBossHpPreset(sol.vitals.maxHp);
     const fullHpFloor = { ...presetFloor, phase: 0, crystalCount: 0 };
     expect(floorState()).toEqual(fullHpFloor);
     for (let tick = 0; tick < sandObservationTicks; tick++) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       expect(floorState()).toEqual(fullHpFloor);
     }
   });
@@ -778,9 +778,9 @@ describe('Sol regeneration', () => {
     });
     sol.vitals.hp = 1400;
     const hpAt = new Map<number, number>();
-    while (engine.getState().currentTick < 201) {
-      engine.advanceTick(engine.getState().playerPosition);
-      hpAt.set(engine.getState().currentTick, sol.vitals.hp);
+    while (engine.currentTick < 201) {
+      engine.advanceTick(engine.playerPosition);
+      hpAt.set(engine.currentTick, sol.vitals.hp);
     }
     expect([100, 101, 200, 201].map((tick) => hpAt.get(tick))).toEqual([1400, 1401, 1401, 1402]);
   });
@@ -795,7 +795,7 @@ describe('enraged sand drip', () => {
     // Arena center with no pools: every drip roll lands on a free in-arena tile, so each fires visibly.
     player.position = [32, 34];
     engine.applyBossHpPreset(150);
-    const start = engine.getState().currentTick;
+    const start = engine.currentTick;
     const strikes: number[] = [];
     for (let tick = 0; tick < 16; tick++) {
       engine.advanceTick([32, 34]);
@@ -803,7 +803,7 @@ describe('enraged sand drip', () => {
         .getLastTickEvents()
         .filter(isEncounterVisualEvent)
         .some((event) => event.graphics.some((cue) => cue.spotAnimId === COLOSSEUM_SPOTANIMS.sunfireLightning));
-      if (struck) strikes.push(engine.getState().currentTick);
+      if (struck) strikes.push(engine.currentTick);
     }
     // Blert's first singles come from +5, as late as +7 before a slot must have been skipped (analysis section 15).
     expect(strikes[0] - start).toBeGreaterThanOrEqual(5);
@@ -876,7 +876,7 @@ describe('phase transitions wait for the attack slot', () => {
     let telegraph = -1;
     while (telegraph < 0) {
       engine.advanceTick(inReach);
-      if (sol.state.scheduler.pendingGround) telegraph = engine.getState().currentTick;
+      if (sol.state.scheduler.pendingGround) telegraph = engine.currentTick;
     }
     const slot = sol.state.scheduler.nextAttackTick;
     const landing = sol.state.scheduler.pendingGround?.resolveTick;
@@ -907,7 +907,7 @@ describe('failed triple hit prayer lockout', () => {
     const { engine, sol } = setup();
     engine.setMechanicsConfig({ solHereditAttacks: false, solHereditBeams: false, solHereditSand: false });
     sol.state.scheduler.pendingTriple = [{ tick: 3, damage: 15, index: 0 }];
-    const position = engine.getState().playerPosition;
+    const position = engine.playerPosition;
     engine.advanceTick(position);
     engine.queueProtectionPrayer(PrayerType.ProtectMelee);
     engine.advanceTick(position);
@@ -935,7 +935,7 @@ describe('failed triple hit prayer lockout', () => {
       solHereditSand: false,
     });
     sol.state.scheduler.pendingTriple = [{ tick: 3, damage: 35, index: 2 }];
-    const position = engine.getState().playerPosition;
+    const position = engine.playerPosition;
     // His entry line and opening taunt fall in this window too; only the prayer lines are under test.
     const chat = () =>
       engine
@@ -974,7 +974,7 @@ describe('failed triple hit prayer lockout', () => {
     sol.state.scheduler.forceSpearNext = false;
     sol.state.scheduler.regularsSinceSpecial = 9;
     launchSolAttack(sol.state.scheduler, { tick: 0, phase, random: () => 0.01, grappleAvailable: false });
-    while (engine.getState().currentTick < ticks.at(-1)!) engine.advanceTick(engine.getState().playerPosition);
+    while (engine.currentTick < ticks.at(-1)!) engine.advanceTick(engine.playerPosition);
     const hits = engine.getDamageHistory().filter((hit) => hit.source === 'SolTripleAttack');
     expect(hits.map((hit) => hit.tick)).toEqual(ticks);
     expect(hits.map((hit) => hit.baseDamage)).toEqual(damage);
@@ -991,7 +991,7 @@ describe('failed triple hit prayer lockout', () => {
     sol.state.scheduler.forceSpearNext = false;
     sol.state.scheduler.regularsSinceSpecial = 9;
     launchSolAttack(sol.state.scheduler, { tick: 10, phase: 2, random: rolls(0.01), grappleAvailable: false });
-    while (engine.getState().currentTick < 9) engine.advanceTick(inReach);
+    while (engine.currentTick < 9) engine.advanceTick(inReach);
     engine.queueProtectionPrayer(PrayerType.ProtectMelee);
     engine.advanceTick(inReach);
     return { engine, player, inReach, hitTick: 10 + TRIPLE_HIT_OFFSETS_SHORT[0] };
@@ -1002,17 +1002,17 @@ describe('failed triple hit prayer lockout', () => {
     const [first, second, third] = TRIPLE_HIT_OFFSETS_SHORT.map((offset) => 10 + offset);
     expect(hitTick).toBe(first);
     expect(engine.activePrayer).toBe(PrayerType.ProtectMelee);
-    while (engine.getState().currentTick < first - 1) engine.advanceTick(inReach);
+    while (engine.currentTick < first - 1) engine.advanceTick(inReach);
     expect(engine.activePrayer).toBeNull();
 
     // Retries on H, H+1 and H+2 are refused; on-time flicks still block the next two hits.
-    while (engine.getState().currentTick < first + 2) {
+    while (engine.currentTick < first + 2) {
       engine.queueProtectionPrayer(PrayerType.ProtectMelee);
       engine.advanceTick(inReach);
       expect(engine.activePrayer).toBeNull();
     }
     for (const hit of [second, third]) {
-      while (engine.getState().currentTick < hit - 1) engine.advanceTick(inReach);
+      while (engine.currentTick < hit - 1) engine.advanceTick(inReach);
       engine.queueProtectionPrayer(PrayerType.ProtectMelee);
       engine.advanceTick(inReach);
       engine.queueProtectionPrayer(null);
@@ -1034,7 +1034,7 @@ describe('failed triple hit prayer lockout', () => {
       solHereditSand: false,
     });
     sol.state.scheduler.pendingTriple = [{ tick: 3, damage: 35, index: 2 }];
-    const position = engine.getState().playerPosition;
+    const position = engine.playerPosition;
     engine.advanceTick(position);
     engine.queueProtectionPrayer(PrayerType.ProtectMelee);
     engine.advanceTick(position);
@@ -1056,15 +1056,15 @@ describe('failed triple hit prayer lockout', () => {
     const inReach: Coordinate = [33, 35];
     expect(engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'trigger-triple' })).toBe(true);
     let launchTick: number | null = null;
-    while (engine.getState().currentTick < 60 && launchTick === null) {
+    while (engine.currentTick < 60 && launchTick === null) {
       engine.advanceTick(inReach);
-      if (sol.state.scheduler.pendingTriple.length === 3) launchTick = engine.getState().currentTick;
+      if (sol.state.scheduler.pendingTriple.length === 3) launchTick = engine.currentTick;
     }
     if (launchTick === null) throw new Error('no triple launched');
     // The opening spear still comes first; the triple takes the slot after it.
     expect(engine.getDamageHistory().some((damage) => damage.source === 'SolSpear')).toBe(true);
     expect(sol.state.scheduler.forcedSpecial).toBeNull();
-    while (engine.getState().currentTick < launchTick + TRIPLE_HIT_OFFSETS_SHORT.at(-1)!) engine.advanceTick(inReach);
+    while (engine.currentTick < launchTick + TRIPLE_HIT_OFFSETS_SHORT.at(-1)!) engine.advanceTick(inReach);
     expect(
       engine
         .getDamageHistory()
@@ -1085,8 +1085,8 @@ describe('failed triple hit prayer lockout', () => {
       { tick: 3, damage: 15, index: 0 },
       { tick: 6, damage: 25, index: 1 },
     ];
-    const position = engine.getState().playerPosition;
-    while (engine.getState().currentTick < 5) engine.advanceTick(position);
+    const position = engine.playerPosition;
+    while (engine.currentTick < 5) engine.advanceTick(position);
     engine.queueProtectionPrayer(PrayerType.ProtectMelee);
     engine.advanceTick(position);
     expect(engine.getDamageHistory().filter((damage) => damage.source === 'SolTripleAttack')).toEqual([
@@ -1101,7 +1101,7 @@ describe('failed triple hit prayer lockout', () => {
     player.powerOfDeathUntilTick = 100;
     const hp = player.vitals.hp;
     engine.queueProtectionPrayer(null);
-    while (engine.getState().currentTick < hitTick - 1) engine.advanceTick(inReach);
+    while (engine.currentTick < hitTick - 1) engine.advanceTick(inReach);
     engine.queueProtectionPrayer(PrayerType.ProtectMelee);
     engine.advanceTick(inReach);
     expect(engine.getDamageHistory().filter((damage) => damage.source === 'SolTripleAttack')).toEqual([
@@ -1142,13 +1142,13 @@ describe('practice controls', () => {
     const { engine, sol } = fight;
     const { advance } = inReach(fight, {});
     while (!sol.state.scheduler.pendingGround) advance();
-    const telegraph = engine.getState().currentTick;
+    const telegraph = engine.currentTick;
     const landing = sol.state.scheduler.pendingGround?.resolveTick;
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'trigger-grapple' });
     const landed: number[] = [];
     while (!sol.state.grapple.pending) {
       advance();
-      if (landedGround(engine)) landed.push(engine.getState().currentTick);
+      if (landedGround(engine)) landed.push(engine.currentTick);
     }
     expect(landed).toEqual([landing]);
     // The opening spear's cooldown, not the command, decides when the grapple starts.
@@ -1162,7 +1162,7 @@ describe('practice controls', () => {
     const { advance } = inReach(fight, { solHereditAttacks: false });
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'trigger-grapple' });
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'trigger-triple' });
-    while (engine.getState().currentTick < SOL_FIRST_ATTACK_TICK) advance();
+    while (engine.currentTick < SOL_FIRST_ATTACK_TICK) advance();
     expect(sol.state.scheduler.pendingTriple).toHaveLength(3);
     expect(sol.state.grapple.pending).toBeNull();
     expect(sol.state.scheduler.forcedSpecial).toBeNull();
@@ -1181,9 +1181,9 @@ describe('practice controls', () => {
     advance();
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'trigger-triple' });
     while (sol.state.scheduler.pendingTriple.length === 0) advance();
-    const launch = engine.getState().currentTick;
+    const launch = engine.currentTick;
     for (const offset of TRIPLE_HIT_OFFSETS_SHORT) {
-      while (engine.getState().currentTick < launch + offset - 1) advance();
+      while (engine.currentTick < launch + offset - 1) advance();
       if (flick) engine.queueProtectionPrayer(PrayerType.ProtectMelee);
       advance();
       if (flick) engine.queueProtectionPrayer(null);
@@ -1203,10 +1203,10 @@ describe('practice controls', () => {
     const { advance } = inReach(fight, {});
     const styles: string[] = [];
     engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), solHereditAttackStyle: pin });
-    while (engine.getState().currentTick < 60) {
+    while (engine.currentTick < 60) {
       advance();
       const pending = sol.state.scheduler.pendingGround;
-      if (pending?.resolveTick === engine.getState().currentTick + 3) styles.push(pending.style);
+      if (pending?.resolveTick === engine.currentTick + 3) styles.push(pending.style);
     }
     // Every regular follows the pin, including the forced opener spear.
     expect(styles.length).toBeGreaterThan(5);
@@ -1220,7 +1220,7 @@ describe('practice controls', () => {
     while (!sol.state.scheduler.pendingGround) advance();
     const landing = sol.state.scheduler.pendingGround?.resolveTick ?? 0;
     engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), solHereditAttacks: false });
-    while (engine.getState().currentTick <= landing + 10) {
+    while (engine.currentTick <= landing + 10) {
       advance();
       expect(landedGround(engine)).toBe(false);
     }
@@ -1234,7 +1234,7 @@ describe('practice controls', () => {
     const { advance } = inReach(fight, {});
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: `trigger-${kind}` });
     while (sol.state.scheduler.pendingTriple.length === 0 && !sol.state.grapple.pending) advance();
-    const launch = engine.getState().currentTick;
+    const launch = engine.currentTick;
     advance();
     engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), solHereditAttacks: false });
     for (let tick = 0; tick < 15; tick++) advance();
@@ -1261,7 +1261,7 @@ describe('practice controls', () => {
       const pools: string[] = [];
       for (let tick = 1; tick <= 20; tick++) {
         configure(tick);
-        engine.advanceTick(engine.getState().playerPosition);
+        engine.advanceTick(engine.playerPosition);
         const struck = engine
           .getLastTickEvents()
           .filter(isEncounterVisualEvent)
@@ -1310,7 +1310,7 @@ describe('practice controls', () => {
             .getLastTickEvents()
             .filter(isEncounterVisualEvent)
             .some((event) => event.graphics.some((cue) => cue.spotAnimId === COLOSSEUM_SPOTANIMS.sunfireLightning));
-          if (struck) strikes.push(engine.getState().currentTick);
+          if (struck) strikes.push(engine.currentTick);
         }
         return strikes;
       };
@@ -1322,7 +1322,7 @@ describe('practice controls', () => {
       const { engine, advance, armedAt } = rawHp();
       advance(2);
       for (let entry = 0; entry < 2; entry++) {
-        const start = engine.getState().currentTick;
+        const start = engine.currentTick;
         engine.setBossHp(150);
         expect(armedAt()).toBeGreaterThanOrEqual(start + 5);
         expect(armedAt()).toBeLessThanOrEqual(start + 7);
@@ -1341,14 +1341,14 @@ describe('practice controls', () => {
         const { engine, encounter } = fight;
         engine.setMechanicsConfig({ infiniteHealth: true, solHereditAttacks: false, solHereditBeams: false });
         if (alreadyEnraged) engine.setBossHp(150);
-        engine.advanceTick(engine.getState().playerPosition);
+        engine.advanceTick(engine.playerPosition);
         const random: () => number = encounter['random'];
         let count = 0;
         encounter['random'] = () => {
           count++;
           return random();
         };
-        const start = engine.getState().currentTick;
+        const start = engine.currentTick;
         engine.applyBossHpPreset(150);
         const armed: number | null = encounter['nextEnrageSandTick'];
         expect(armed).toBeGreaterThanOrEqual(start + 5);

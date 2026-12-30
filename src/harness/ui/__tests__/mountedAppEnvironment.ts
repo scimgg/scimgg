@@ -1,12 +1,12 @@
-import { cleanup, waitFor } from '@testing-library/react';
+import { cleanup, getConfig } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { resetImageCache } from '../../../util/imageCache';
 import { uninstallHarnessEnvironment } from '../harnessEnvironment';
 
 /**
  * The environment every suite that mounts the real App through the UI harness runs in: measured
- * viewport frames, a WebGL context that is refused, a network that is unavailable, and a timeout
- * clock that follows real time but that a boot can step past scene fades (`sceneFadeStepper`).
+ * viewport frames, a WebGL context that is refused, a network that is unavailable, and a clock that
+ * follows real time but that a wait can run ahead (`stepUntil`).
  *
  * The harness's value rests on booting the real app WITHOUT the two expensive subsystems. Both are
  * easy to reintroduce by accident (a new effect that probes the GPU, or a hook that fetches on
@@ -23,9 +23,13 @@ export function registerMountedAppEnvironment(): { readonly glContexts: string[]
   const realCancelFrame = window.cancelAnimationFrame;
 
   beforeEach(() => {
-    // The clock `sceneFadeStepper` steps: timeouts follow real time (the app's polls, frames and
-    // loop run as they would) unless a boot steps it past a scene fade. Dates stay real.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    // The clock `stepUntil` steps: timeouts, frames and the time the live loop reads follow real time
+    // unless a wait runs them ahead, together. Dates stay real.
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 5,
+    });
     // happy-dom runs animation frames on setImmediate, so the App's frame loops (the minimap
     // follows the player every frame) spin as fast as the CPU allows while a test waits in real
     // time. A display's 60 Hz paces them as a browser does. Looked up per call, so fake timers
@@ -78,7 +82,6 @@ export function registerMountedAppEnvironment(): { readonly glContexts: string[]
     // Unmount while the paced frames are installed, so the App cancels its pending ones through
     // them (the setup file's own cleanup runs after this hook, and then finds nothing mounted).
     cleanup();
-    vi.doUnmock('../terminalFixtures');
     vi.restoreAllMocks();
     // Vitest's spy registry keeps every spy for the life of the file, and restoring one keeps its
     // recorded calls, `this` contexts and results. The prototype spies above record every element
@@ -104,55 +107,42 @@ export function registerMountedAppEnvironment(): { readonly glContexts: string[]
 }
 
 /**
- * Entering an encounter fades the scene-transition overlay out, and the overlay unmounts on a 300 ms
- * timer the boot waits for, idle, so screenshots never catch the black wash. A suite here is not
- * about the fade, so the returned step, called while waiting for a boot, moves the environment's
- * clock past each fade as it starts: every timeout due in those 300 ms fires, as the real wait
- * would fire it. The overlay still unmounts on its own timer, and the harness still waits for it.
- * Without the environment's fake clock (a suite that does not register it) it does nothing.
+ * Waits for `done`, running the environment's clock a frame at a time as fast as the app keeps up:
+ * its polls, scene fades and live ticks pass as they would, without waiting for them in real time.
+ * The timeout is real time, so a slow machine is not timed out by the clock run ahead. Without the
+ * environment's fake clock (a suite that does not register it) it only polls.
  */
-export function sceneFadeStepper(): () => void {
-  // The overlay element stays mounted when a new transition starts before the last fade ended.
-  const stepped = new WeakSet<Element>();
-  return () => {
-    if (!vi.isFakeTimers()) return;
-    const overlay = document.querySelector('.transition-overlay');
-    if (!overlay) return;
-    if (overlay.classList.contains('active')) {
-      stepped.delete(overlay);
-      return;
+export async function stepUntil(done: () => boolean, what: string, timeoutMs = 15_000): Promise<void> {
+  // Testing Library's own wrapper around an async wait: React commits by itself, outside `act`.
+  await getConfig().asyncWrapper(async () => {
+    const deadline = Date.now() + timeoutMs;
+    while (!done()) {
+      if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+      if (vi.isFakeTimers()) vi.advanceTimersByTime(16);
+      await new Promise((resolve) => setImmediate(resolve));
     }
-    if (stepped.has(overlay)) return;
-    stepped.add(overlay);
-    vi.advanceTimersByTime(300);
-  };
+  });
 }
+
+/** Waits for a mounted harness to report either outcome of its boot. */
+export const harnessBootSettled = (): Promise<void> =>
+  stepUntil(
+    () => document.body.dataset.harnessReady !== undefined || document.body.dataset.harnessError !== undefined,
+    'the UI harness to boot',
+  );
 
 /**
  * Waits for a mounted harness to finish booting, and fails at once if the boot failed, with its
  * reason: the toolbar's status, or with `chrome=0` the error UiHarnessApp logs, kept as the cause
  * so its stack is printed. Call it straight after `render`; only a bad `?open=` list fails inside
- * `render`, and tests of that wait for the error instead. In the registered environment it steps
- * past the boot's scene fades.
+ * `render`, and tests of that wait for the error instead.
  */
 export async function waitForHarnessBoot(): Promise<void> {
   // Spying again returns a caller's own spy, which restoring would remove.
   const own = !vi.isMockFunction(console.error);
   const logged = vi.spyOn(console, 'error');
-  // waitFor retries on every DOM mutation, which the booting app makes every animation frame:
-  // capturing a fresh stack on each retry costs seconds per suite, so one error serves them all.
-  const booting = new Error('The UI harness is still booting');
-  const stepFade = sceneFadeStepper();
   try {
-    await waitFor(
-      () => {
-        stepFade();
-        if (document.body.dataset.harnessReady !== 'true' && document.body.dataset.harnessError !== 'true') {
-          throw booting;
-        }
-      },
-      { timeout: 15_000 },
-    );
+    await harnessBootSettled();
     if (document.body.dataset.harnessError !== 'true') return;
     const status = document.querySelector('[data-testid="harness-status"]')?.textContent;
     const loggedError = logged.mock.calls.find(([first]) => first === '[ui-harness] boot failed:')?.[1];

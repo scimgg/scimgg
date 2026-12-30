@@ -223,6 +223,8 @@ const controlsMockProps = {
   onTransparentChatboxChange: vi.fn(),
   clickThroughTransparentChatbox: true,
   onClickThroughTransparentChatboxChange: vi.fn(),
+  chatboxScrollbarLeft: false,
+  onChatboxScrollbarLeftChange: vi.fn(),
   transparentSidePanel: PERSISTED_SETTINGS_DEFAULTS.transparentSidePanel,
   onTransparentSidePanelChange: vi.fn(),
   hotkeysCloseSidePanel: PERSISTED_SETTINGS_DEFAULTS.hotkeysCloseSidePanel,
@@ -549,6 +551,25 @@ describe('InterfaceControls', () => {
 
       expect(screen.queryByText('Transparent chatbox')).toBeNull();
     });
+  });
+
+  it.each([
+    'modern',
+    'classic',
+    'fixed',
+  ] as const)('offers the left-side chatbox scrollbar in %s and reports a change', (clientLayoutMode) => {
+    const onChatboxScrollbarLeftChange = vi.fn();
+    render(
+      <InterfaceControls
+        {...mockProps}
+        clientLayoutMode={clientLayoutMode}
+        onChatboxScrollbarLeftChange={onChatboxScrollbarLeftChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByText('Left-side chatbox scrollbar'));
+
+    expect(onChatboxScrollbarLeftChange).toHaveBeenCalledWith(true);
   });
 
   describe('Fixed layout', () => {

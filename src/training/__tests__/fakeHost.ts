@@ -285,11 +285,15 @@ export class FakeHost implements TrainingHost<FakeFrame> {
     for (const open of gates) open();
   }
 
-  /** Runs deferred tasks and lets pending preparations finish. */
+  /**
+   * Runs deferred tasks and lets pending preparations finish. Those are promises only (the host's
+   * timers run on `elapse`), so a turn of the event loop finishes each step: waiting out a timer's
+   * millisecond a round would cost more than the lesson the caller plays.
+   */
   async settle(): Promise<void> {
     for (let round = 0; round < 20; round++) {
       this.flush();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setImmediate(resolve));
     }
   }
 

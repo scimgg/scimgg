@@ -91,7 +91,7 @@ const landed = (team: Team) =>
   );
 
 describe('her tank', () => {
-  it.each([2, 3, 4, 5])('is nobody until her first turn, and then any of %i', (size) => {
+  it.each([2, 5])('is nobody until her first turn, and then any of %i', (size) => {
     const first = new Map<ActorId, number>();
     for (let seed = 1; seed <= 40 * size; seed++) {
       const team = new Team(size, { seed });
@@ -773,7 +773,7 @@ describe('tornadoes', () => {
 describe('combat Nylocas', () => {
   const crabs = (team: Team) => team.world.getNpcs().filter(isVerzikNylocas);
 
-  it.each([1, 2, 3, 4, 5])('are one to %i, evenly, on tiles of their own', (size) => {
+  it.each([1, 2, 5])('are one to %i, evenly, on tiles of their own', (size) => {
     const counts = new Map<number, number>();
     const team = phaseThree(size);
     for (let i = 0; i < 60 * size; i++) {

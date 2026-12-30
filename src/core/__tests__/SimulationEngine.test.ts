@@ -106,7 +106,7 @@ describe('ammunition is infinite', () => {
     const engine = makeRangedEngine(cape);
 
     for (let tick = 0; tick < 20; tick++) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
     }
 
     // Then: the same arrow type is still worn - nothing was ever spent, so no
@@ -160,7 +160,7 @@ function makeYamaEngine(options: { combatRandom?: () => number } = {}): Simulati
 
 function advanceTicks(engine: SimulationEngine, ticks: number): void {
   for (let tick = 0; tick < ticks; tick += 1) {
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
   }
 }
 
@@ -297,7 +297,7 @@ describe('replay-only engine containment', () => {
       );
       return completeNpcBand(context, mechanics);
     });
-    expect(() => engine.advanceTick(engine.getState().playerPosition)).toThrow(ReplaySafetyError);
+    expect(() => engine.advanceTick(engine.playerPosition)).toThrow(ReplaySafetyError);
     expect(engine.getNpcCount()).toBe(1);
     expect(work.getStats()).toMatchObject({ npcTicks: 1, spawns: 1 });
   });
@@ -821,7 +821,7 @@ describe('SimulationEngine equipment effects', () => {
       equippedAmmo: { id: 28991 },
     });
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     expect(engine.getLastTickEvents()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -999,7 +999,7 @@ describe('SimulationEngine NPC poison driver', () => {
     const poisonSplatsOver = (ticks: number) => {
       const splats = [];
       for (let elapsed = 0; elapsed < ticks; elapsed += 1) {
-        engine.advanceTick(engine.getState().playerPosition);
+        engine.advanceTick(engine.playerPosition);
         splats.push(
           ...engine
             .getLastTickEvents()
@@ -1109,7 +1109,7 @@ describe('SimulationEngine environmental damage', () => {
     ]);
     const rollsBefore = combatRandom.mock.calls.length;
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
 
     expect(engine.getDamageHistory()).toEqual([
       expect.objectContaining({ source: 'Fireball', hpBefore: 3, hpAfter: 0 }),
@@ -1191,7 +1191,7 @@ describe('SimulationEngine ground items', () => {
   /** Hold position so movement never interferes with what a test is measuring. */
   function tick(engine: SimulationEngine, count = 1): void {
     for (let i = 0; i < count; i++) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
     }
   }
 
@@ -1199,7 +1199,7 @@ describe('SimulationEngine ground items', () => {
     const inventory = createEmptyInventory();
     inventory[3] = { id: SHARK };
     const engine = createEngine(inventory);
-    const start = engine.getState().playerPosition;
+    const start = engine.playerPosition;
 
     engine.queueDropItem(3);
     tick(engine);
@@ -1331,7 +1331,7 @@ describe('SimulationEngine ground items', () => {
     const inventory = createEmptyInventory();
     inventory[0] = { id: SHARK };
     const engine = createEngine(inventory);
-    const pileTile = engine.getState().playerPosition;
+    const pileTile = engine.playerPosition;
 
     engine.queueDropItem(0);
     tick(engine);
@@ -1339,13 +1339,13 @@ describe('SimulationEngine ground items', () => {
 
     const awayTile: Coordinate = [pileTile[0] + 1, pileTile[1]];
     engine.advanceTick(awayTile);
-    expect(engine.getState().playerPosition).toEqual(awayTile);
+    expect(engine.playerPosition).toEqual(awayTile);
 
     // Tick 1: walks back onto the tile, but standing there is a precondition the
     // step cannot satisfy for itself, so nothing is taken yet.
     engine.queuePickupGroundItem(pileId);
     engine.advanceTick(pileTile);
-    expect(engine.getState().playerPosition).toEqual(pileTile);
+    expect(engine.playerPosition).toEqual(pileTile);
     expect(engine.getState().groundItems).toHaveLength(1);
 
     // Tick 2: already on the tile, so the take resolves.
@@ -1381,7 +1381,7 @@ describe('SimulationEngine ground items', () => {
     const inventory = createEmptyInventory();
     inventory[0] = { id: SHARK };
     const engine = createEngine(inventory);
-    const tile = engine.getState().playerPosition;
+    const tile = engine.playerPosition;
 
     engine.setGroundItems([
       { id: 'gi-7', itemId: COINS, quantity: 5, position: tile, droppedTick: 0 },
@@ -1435,7 +1435,7 @@ describe('SimulationEngine Redemption', () => {
     );
     if (lit) {
       engine.queueProtectionPrayer(PrayerType.Redemption);
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
     }
     const player = engine['worldState'].getPlayer();
     if (!player) throw new TypeError('Missing player actor');
@@ -1450,7 +1450,7 @@ describe('SimulationEngine Redemption', () => {
     damage: number,
     options?: { damageOverTime?: 'poison' | 'venom'; hitsplatType?: 'poison' },
   ): void {
-    engine['applyDamage'](damage, 'typeless', 'Poison', engine.getState().currentTick, undefined, undefined, options);
+    engine['applyDamage'](damage, 'typeless', 'Poison', engine.currentTick, undefined, undefined, options);
   }
 
   it('heals floor(basePrayer * 0.25) and burns every prayer point when a hit drops HP below 10%', () => {
@@ -1656,7 +1656,7 @@ describe('SimulationEngine Redemption', () => {
     function useItem(engine: SimulationEngine, itemId: number): void {
       engine.setInventory([{ id: itemId }]);
       engine.queueItemAction(0, itemId === ROCK_CAKE_ID ? 'guzzle' : 'default');
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
     }
 
     it('procs when a rock cake guzzle drops HP below 10%', () => {
@@ -1677,7 +1677,7 @@ describe('SimulationEngine Redemption', () => {
 
       engine.queueItemAction(0);
       engine.queueProtectionPrayer(PrayerType.Redemption);
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
 
       // 15 - 10 = 5, below the threshold, so the heal lands: 5 + 24.
       expect(player.vitals.hp).toBe(29);
@@ -1690,7 +1690,7 @@ describe('SimulationEngine Redemption', () => {
 
       engine.queueProtectionPrayer(PrayerType.Redemption);
       engine.queueItemAction(0);
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
 
       expect(player.vitals.hp).toBe(29);
       expect(engine.prayerState.points).toBe(0);
@@ -1708,7 +1708,7 @@ describe('SimulationEngine Redemption', () => {
 
       engine.queueItemAction(0);
       engine.queueProtectionPrayer(PrayerType.Redemption);
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
 
       // Orb 15 -> 5, proc heals to 29, then the hazard takes 6.
       expect(player.alive).toBe(true);
@@ -1777,7 +1777,7 @@ describe('SimulationEngine Preserve', () => {
     engine.queueProtectionPrayer(PrayerType.Redemption);
     engine.queueBoostPrayer(offensive);
     engine.queueIndependentPrayer(PrayerType.Preserve);
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
 
     expect(engine.activePrayer).toBe(PrayerType.Redemption);
     expect(engine.boostPrayers).toEqual([offensive]);
@@ -1790,7 +1790,7 @@ describe('SimulationEngine Preserve', () => {
     engine.queueIndependentPrayer(PrayerType.Preserve);
 
     for (let tick = 0; tick < 101; tick += 1) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
     }
 
     // Lit on tick 1 and long past the 25-tick gate by the tick-100 check, so that check is
@@ -1805,7 +1805,7 @@ describe('SimulationEngine Preserve', () => {
     engine.queueIndependentPrayer(PrayerType.Preserve);
 
     for (let tick = 0; tick < 151; tick += 1) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
     }
 
     expect(player.stats.strength.current).toBe(117);
@@ -1817,7 +1817,7 @@ describe('SimulationEngine Preserve', () => {
     const { engine, player } = makePreserveEngine();
 
     for (let tick = 0; tick < 101; tick += 1) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
     }
 
     expect(player.combatTimers.statBoostDecayTick).toBe(200);
@@ -1846,11 +1846,11 @@ describe('SimulationEngine Preserve', () => {
     const { engine } = makePreserveEngine();
     engine.queueProtectionPrayer(PrayerType.ProtectMelee);
     engine.queueIndependentPrayer(PrayerType.Preserve);
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     engine.prayerState.points = 1;
 
     for (let tick = 0; tick < 10; tick += 1) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
     }
 
     expect(engine.prayerState.points).toBe(0);
@@ -1865,7 +1865,7 @@ describe('SimulationEngine prayer unlock toggles', () => {
     engine.setMechanicsConfig(config);
     return engine;
   }
-  const tick = (engine: SimulationEngine): void => engine.advanceTick(engine.getState().playerPosition);
+  const tick = (engine: SimulationEngine): void => engine.advanceTick(engine.playerPosition);
   const prayerEvents = (engine: SimulationEngine) =>
     engine
       .getLastTickEvents()
@@ -1940,7 +1940,7 @@ class BoostBlockedEncounter extends LobbyEncounter {
 }
 
 describe('SimulationEngine boost prayer conflicts', () => {
-  const tick = (engine: SimulationEngine): void => engine.advanceTick(engine.getState().playerPosition);
+  const tick = (engine: SimulationEngine): void => engine.advanceTick(engine.playerPosition);
   const changedThisTick = (engine: SimulationEngine) =>
     engine
       .getLastTickEvents()
@@ -1950,7 +1950,7 @@ describe('SimulationEngine boost prayer conflicts', () => {
       .getEventLog()
       .filter(
         (event): event is Extract<SimulationEvent, { type: EventType.PRAYER_CHANGE }> =>
-          event.type === EventType.PRAYER_CHANGE && event.tick === engine.getState().currentTick,
+          event.type === EventType.PRAYER_CHANGE && event.tick === engine.currentTick,
       )
       .map(({ from, to }) => ({ from, to }));
   const SINGLE_STATS = [PrayerType.ThickSkin, PrayerType.BurstOfStrength, PrayerType.ClarityOfThought];
@@ -1993,7 +1993,7 @@ describe('SimulationEngine boost prayer conflicts', () => {
 
     new EventAudioPlayer(audio as unknown as AudioEngine, coreAudioRules).onEvents(
       [...engine.getLastTickEvents()],
-      engine.getState().playerPosition,
+      engine.playerPosition,
     );
 
     // 3826 is Chivalry's activation sound; the shared deactivation sound never plays.
@@ -2062,7 +2062,7 @@ describe('SimulationEngine boost prayer conflicts', () => {
 });
 
 describe('SimulationEngine tiered prayers and Chivalry', () => {
-  const tick = (engine: SimulationEngine): void => engine.advanceTick(engine.getState().playerPosition);
+  const tick = (engine: SimulationEngine): void => engine.advanceTick(engine.playerPosition);
   const changedThisTick = (engine: SimulationEngine) =>
     engine
       .getLastTickEvents()
@@ -2105,9 +2105,9 @@ describe('SimulationEngine tiered prayers and Chivalry', () => {
 
     const drainTicks: number[] = [];
     let points = startPoints;
-    while (engine.getState().currentTick < 1 + 3 * ticksPerPoint) {
+    while (engine.currentTick < 1 + 3 * ticksPerPoint) {
       tick(engine);
-      if (engine.prayerState.points !== points) drainTicks.push(engine.getState().currentTick);
+      if (engine.prayerState.points !== points) drainTicks.push(engine.currentTick);
       points = engine.prayerState.points;
     }
 
@@ -2128,7 +2128,7 @@ describe('SimulationEngine tiered prayers and Chivalry', () => {
 });
 
 function advanceToTick(engine: SimulationEngine, tick: number): void {
-  while (engine.getState().currentTick < tick) engine.advanceTick(engine.getState().playerPosition);
+  while (engine.currentTick < tick) engine.advanceTick(engine.playerPosition);
 }
 
 const SARADOMIN_BREW = 6685;
@@ -2148,9 +2148,9 @@ describe('SimulationEngine stat levels', () => {
   function drink(engine: SimulationEngine, itemId: number): void {
     engine.setInventory([{ id: itemId }]);
     engine.queueItemAction(0);
-    engine.advanceTick(engine.getState().playerPosition);
-    engine.advanceTick(engine.getState().playerPosition);
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
+    engine.advanceTick(engine.playerPosition);
+    engine.advanceTick(engine.playerPosition);
   }
 
   it('never resurrects a drained boost: 110 Ranged, five brews, a super restore, then natural change', () => {
@@ -2435,7 +2435,7 @@ describe('SimulationEngine natural Hitpoints', () => {
     const { engine } = makeHpEngine(110);
     advanceToTick(engine, 100);
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
 
     expect(engine.getLastTickEvents().filter((event) => event.type === 'hitsplat_spawned')).toEqual([]);
   });
@@ -2569,7 +2569,7 @@ describe('SimulationEngine natural Hitpoints', () => {
       { baseDamage: 5, attackType: 'typeless', source: 'Poison' },
     ]);
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
 
     expect(player.alive).toBe(false);
     expect(player.vitals.hp).toBe(0); // no +1 after the death
@@ -2582,9 +2582,9 @@ describe('SimulationEngine natural Hitpoints', () => {
     // The counter steps on the tick before the regen tick, and its hit lands on it.
     player.poisonState = { poisonVarp: 30, poisonTickCounter: 1, startedTick: null };
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     expect(player.vitals.hp).toBe(3);
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
 
     expect(player.alive).toBe(false);
     expect(player.vitals.hp).toBe(0); // no +1 after the death
@@ -2682,7 +2682,7 @@ describe('SimulationEngine scripted player control', () => {
     encounter.teleports.set(3, { position: LANDING, facing: 1024 });
     engine.advanceTick(TARGET);
     engine.advanceTick(TARGET);
-    const walking = engine.getState().playerPosition;
+    const walking = engine.playerPosition;
     expect(walking).not.toEqual(START);
     expect(walking).not.toEqual(TARGET);
     expect(engine.didLastTickDiscardWalkTarget()).toBe(false);
@@ -2764,7 +2764,7 @@ describe('SimulationEngine scripted player control', () => {
     const { engine, encounter } = makeScriptedEngine();
     encounter.locks.push({ tick: 3, phase: 'npcBand', unlockTick: 5 });
     expect(discardingTicks(engine, 2)).toEqual([]);
-    const walking = engine.getState().playerPosition;
+    const walking = engine.playerPosition;
     expect(walking).not.toEqual(START);
 
     engine.applyAction({ type: 'protectionPrayer', prayer: PrayerType.ProtectMagic });
@@ -2780,10 +2780,10 @@ describe('SimulationEngine scripted player control', () => {
     const { engine, encounter } = makeScriptedEngine();
     encounter.locks.push({ tick: 2, phase: 'postTick', unlockTick: 4 });
     engine.advanceTick(TARGET);
-    const before = engine.getState().playerPosition;
+    const before = engine.playerPosition;
 
     engine.advanceTick(TARGET);
-    const stepped = engine.getState().playerPosition;
+    const stepped = engine.playerPosition;
     expect(stepped).not.toEqual(before);
     expect(engine.getLastTickEvents().some((event) => event.type === 'movement')).toBe(true);
     expect(engine.didLastTickDiscardWalkTarget()).toBe(true);
@@ -2798,7 +2798,7 @@ describe('SimulationEngine scripted player control', () => {
     const { engine, encounter } = makeScriptedEngine();
     encounter.locks.push({ tick: 3, phase: 'damage', unlockTick: 5 });
     expect(discardingTicks(engine, 2)).toEqual([]);
-    const walking = engine.getState().playerPosition;
+    const walking = engine.playerPosition;
     enqueueEnginePendingHit(engine, {
       sourceId: YAMA_TARGET_ID,
       targetId: 'player',
@@ -2827,7 +2827,7 @@ describe('SimulationEngine scripted player control', () => {
       const { engine, encounter } = makeScriptedEngine();
       encounter.binds.push({ tick: 2, phase: 'tickStart', unbindTick: 5 });
       engine.advanceTick(TARGET);
-      const walking = engine.getState().playerPosition;
+      const walking = engine.playerPosition;
       expect(walking).not.toEqual(START);
 
       engine.applyAction({ type: 'protectionPrayer', prayer: PrayerType.ProtectMagic });
@@ -2847,7 +2847,7 @@ describe('SimulationEngine scripted player control', () => {
       // As the live loop does: the walk target persists until a tick reports it discarded.
       let walkTarget: Coordinate | null = null;
       const step = (): void => {
-        engine.advanceTick(walkTarget ?? engine.getState().playerPosition);
+        engine.advanceTick(walkTarget ?? engine.playerPosition);
         if (engine.didLastTickDiscardWalkTarget()) walkTarget = null;
       };
       step();
@@ -2962,7 +2962,7 @@ describe('SimulationEngine target hit resolution', () => {
     const landed: { targetId: string; tick: number }[] = [];
     const launches: number[] = [];
     for (let tick = 0; tick < ticks; tick++) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       for (const event of engine.getLastTickEvents()) {
         if (isCoreEvent(event, 'hit_applied') && event.targetId !== 'player') {
           landed.push({ targetId: event.targetId, tick: engine.currentTick });

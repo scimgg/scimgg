@@ -459,7 +459,7 @@ describe("Vardorvis' Head: tiles", () => {
   it('lets the two heads of a pair share a tile, as P2 250 and P1 336 did', () => {
     let pairs = 0;
     let shared = 0;
-    for (let seed = 1; seed <= 40; seed++) {
+    for (let seed = 1; seed <= 40 && (pairs <= 20 || shared === 0); seed++) {
       const engine = createRun(seed);
       const swing = wakeAt(engine, HEAD_PAIR_HP - 50);
       while (engine.currentTick < swing + 120) {

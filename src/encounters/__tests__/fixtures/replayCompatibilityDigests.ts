@@ -799,6 +799,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=38,leviathan=3': 'bd53e1cf',
     'engine=39,leviathan=3': 'bd53e1cf',
     'engine=40,leviathan=3': 'bd53e1cf',
+    // Version 4: an enraged start or an "Enrage" pick has the rubble of six Smoke Blasts. This run opens at full health: the same run.
+    'engine=40,leviathan=4': 'bd53e1cf',
   },
   'leviathan/enrage-start': {
     // Restarted at 1 for the encounter's first release on main, where no earlier pair was ever published:
@@ -821,6 +823,9 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=38,leviathan=3': 'e7519226',
     'engine=39,leviathan=3': 'e7519226',
     'engine=40,leviathan=3': 'e7519226',
+    // Version 4 (listed under 'leviathan/volley-and-debris'): it opens with that rubble, clear of this
+    // player's path: the same run.
+    'engine=40,leviathan=4': 'e7519226',
   },
   'leviathan/stun-wound-special': {
     // Added before the encounter's first release on main: a stun, a wound attack on the late tick, its Lightning
@@ -843,6 +848,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=38,leviathan=3': '29746ac5',
     'engine=39,leviathan=3': '29746ac5',
     'engine=40,leviathan=3': '29746ac5',
+    // Version 4 (listed under 'leviathan/volley-and-debris'): no enrage in this run.
+    'engine=40,leviathan=4': '29746ac5',
   },
   'bandos/altar-door-lap': {
     'engine=30,bandos=1': 'f2732667',

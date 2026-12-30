@@ -18,8 +18,8 @@ import { itemStatsAvailable, loadItemStats, reliesOnItemStats, saveArena } from 
  * a tile away, several, and far across the arena, arrived or still on the way.
  *
  * Declares the contract's tests for `lessons`. Each lesson has a file of its own under `displaced/`
- * that calls this, so the worker pool runs the lessons side by side: every case of every lesson is
- * played exactly as before, and `displacedLearner.test.ts` fails when a lesson has no file.
+ * that calls this, so the worker pool runs the lessons side by side, and `displacedLearner.test.ts`
+ * fails when a lesson has no file.
  */
 export function displacedContract(lessons: readonly Tech[]): void {
   let itemStats: ObjTypeLoader | null = null;

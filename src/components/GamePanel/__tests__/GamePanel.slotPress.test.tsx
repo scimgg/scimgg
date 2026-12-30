@@ -9,6 +9,7 @@ import { defaultOsmFrame } from '../../../test/helpers/osmFrame';
 import { createEmptyInventory, type Inventory } from '../../../types/inventory';
 import { PRAYER_FILTER_DEFAULTS } from '../../../types/panelFilters';
 import { PrayerType } from '../../../types/simulation';
+import { getByLabel } from '../../__tests__/byLabel';
 import { ContextMenuOverlay, ContextMenuProvider, useContextMenu } from '../../ContextMenu';
 import { TooltipProvider } from '../../Tooltip';
 import { GamePanel } from '../GamePanel';
@@ -64,7 +65,7 @@ const dragMove = () => mouse(window, 'mousemove', { buttons: 1, clientX: 60, cli
 const release = (clientX = 20) => mouse(window, 'mouseup', { button: 0, buttons: 0, clientX, clientY: 20 }, 3000);
 const hotkey = (tab: keyof typeof HOTKEY) => fireEvent.keyDown(window, { key: HOTKEY[tab] });
 
-const slotNamed = (name: string) => screen.getByRole('button', { name });
+const slotNamed = (name: string) => getByLabel('button', name);
 const slotOrder = (attribute: 'data-prayer-icon' | 'data-spell') =>
   [...document.querySelectorAll(`[${attribute}]`)].map((slot) => slot.getAttribute(attribute));
 
@@ -138,7 +139,7 @@ function renderPanel(initialProps: Partial<GamePanelProps> = {}) {
 }
 
 const tabStone = (tab: 'prayer' | 'spellbook') =>
-  screen.getByRole('button', { name: tab === 'prayer' ? /^Prayer \(/ : /^Spellbook \(/ });
+  getByLabel('button', tab === 'prayer' ? /^Prayer \(/ : /^Spellbook \(/);
 
 function openReordering(tab: 'prayer' | 'spellbook'): void {
   hotkey(tab);

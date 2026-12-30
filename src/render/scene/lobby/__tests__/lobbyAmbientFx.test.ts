@@ -29,13 +29,17 @@ it.each([false, true])('gives the shader the height and the glass it needs per v
   const [effect, cellsPerTile, x, y] = uniforms?.u_animParams as number[];
   expect([effect, x, y]).toEqual([LOBBY_EFFECT.starBelt, LOBBY_CENTER.x, LOBBY_CENTER.y]);
   expect(uvs).toHaveLength((positions.length / 3) * 2);
+  // Thousands of vertices: what breaks the rule is collected, and asserted once.
+  const wrong: string[] = [];
   for (let v = 0; v < positions.length / 3; v++) {
     const [, latticeY, glass] = normals.subarray(v * 3, v * 3 + 3);
-    expect(latticeY / cellsPerTile).toBeCloseTo(positions[v * 3 + 2] - baseZ, 3);
-    expect(glass).toBe(baseZ);
-    expect(uvs?.[v * 2]).toBeGreaterThan(0);
-    expect(uvs?.[v * 2]).toBeLessThanOrEqual(1);
+    const height = positions[v * 3 + 2] - baseZ;
+    if (!(Math.abs(latticeY / cellsPerTile - height) < 0.0005)) wrong.push(`${v}: height ${latticeY}, not ${height}`);
+    if (glass !== baseZ) wrong.push(`${v}: glass ${glass}`);
+    const opacity = uvs?.[v * 2] ?? 0;
+    if (!(opacity > 0 && opacity <= 1)) wrong.push(`${v}: opacity ${opacity}`);
   }
+  expect(wrong).toEqual([]);
 });
 
 it('closes the belt on itself, with the same sky at both ends', () => {

@@ -176,6 +176,9 @@ export default defineConfig(({ command }) => {
       // past vitest's 5s default, timing out a different test on each run.
       maxWorkers: Math.min(8, availableParallelism()),
       fileParallelism: true,
+      // A guard against hangs, not a speed limit: CI machines run a test two to three times slower
+      // than a dev machine, and vitest's 5s default failed sound tests there at random.
+      testTimeout: 20_000,
       // The ESM build the app bundles. Node would otherwise load picogl's `main` UMD build, whose
       // wrapper reads the browser global `self` and forces every importing suite into a DOM environment.
       alias: [

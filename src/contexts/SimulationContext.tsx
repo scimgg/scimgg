@@ -10,6 +10,7 @@ export type SimulationGridContextValue = Pick<
   | 'antiDragCtrlToDrag'
   | 'antiDragDelay'
   | 'antiDragEnabled'
+  | 'dragOnShiftOnly'
   | 'cacheManager'
   | 'encounterDebugFlags'
   | 'encounterIsBeta'

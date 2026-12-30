@@ -145,11 +145,13 @@ export function watch(
   maxTicks: number,
   /** Changes each tick before the observer sees it. */
   shown: (tick: PartnerTick) => PartnerTick = (tick) => tick,
+  /** Decides on each view after it went through JSON, which leaves only data: no engine, function or class. */
+  plainViews = false,
 ) {
   const views: OlmPartnerView[] = [];
   const inputs: (readonly PlayerInput[])[] = [];
   const observe = createOlmObserver();
-  const [role, copy] = [create(), create()];
+  const role = create();
   const character: PartnerControllerInstance = {
     observe: (source) => {
       const tick = shown(source);
@@ -157,10 +159,8 @@ export function watch(
     },
     decide: () => {
       const view = views[views.length - 1];
-      const decided = role.decide(view);
+      const decided = role.decide(plainViews ? (JSON.parse(JSON.stringify(view)) as OlmPartnerView) : view);
       inputs.push(decided);
-      // A view that went through JSON holds no engine, function or class: only data.
-      expect(copy.decide(JSON.parse(JSON.stringify(view)) as OlmPartnerView)).toEqual(decided);
       return decided;
     },
   };

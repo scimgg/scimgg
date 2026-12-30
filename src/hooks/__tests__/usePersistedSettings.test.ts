@@ -243,6 +243,7 @@ const MALFORMED_SETTINGS = {
   fixedChatboxVisible: 'false',
   transparentChatbox: 'false',
   clickThroughTransparentChatbox: 'false',
+  chatboxScrollbarLeft: 'true',
   transparentSidePanel: 'false',
   hotkeysCloseSidePanel: 'true',
   hasCompletedTutorial: 'false',

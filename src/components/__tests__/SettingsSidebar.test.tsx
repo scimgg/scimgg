@@ -86,6 +86,8 @@ function makeProps(): SettingsSidebarProps {
       onHotkeysCloseSidePanelChange: vi.fn(),
       clickThroughTransparentChatbox: true,
       onClickThroughTransparentChatboxChange: vi.fn(),
+      chatboxScrollbarLeft: false,
+      onChatboxScrollbarLeftChange: vi.fn(),
     },
     debugSection: {
       activeEncounterKind: 'yama-p3',

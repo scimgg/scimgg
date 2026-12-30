@@ -37,6 +37,7 @@ import {
   PrayerType,
   type SimulationState,
 } from '../../../types/simulation';
+import { getByLabel, queryByLabel } from '../../__tests__/byLabel';
 import { ContextMenuProvider, useContextMenu } from '../../ContextMenu';
 import type { LayerSprite } from '../../PixelSpriteLayer';
 import { PanelSnapRegistryProvider } from '../../snap/PanelSnapRegistry';
@@ -90,8 +91,7 @@ function mouseEvent(type: string, init: MouseEventInit, timeStamp: number): Mous
  * name themselves; combat-style icons are still per-sprite canvases inside their button.
  */
 function buttonForAltText(altText: string): HTMLButtonElement {
-  const button =
-    screen.queryByRole('button', { name: altText }) ?? screen.getByRole('img', { name: altText }).closest('button');
+  const button = queryByLabel('button', altText) ?? screen.getByRole('img', { name: altText }).closest('button');
   expect(button).not.toBeNull();
   if (button === null) {
     throw new Error(`Missing button for ${altText}`);
@@ -924,8 +924,7 @@ describe('GamePanel mobile layout', () => {
   }
 
   /** The rail's own stone, not the hotkey for the same tab. */
-  const railButton = (container: HTMLElement, name: RegExp) =>
-    within(tabBarElement(container)).getByRole('button', { name });
+  const railButton = (container: HTMLElement, name: RegExp) => getByLabel('button', name, tabBarElement(container));
   const hotkey = (name: string) =>
     within(screen.getByRole('toolbar', { name: 'Hotkeys' })).getByRole('button', { name });
 
@@ -1637,8 +1636,7 @@ describe('GamePanel under a replayed panel arrangement', () => {
       }
 
       const sidePanel = (container: HTMLElement) => container.querySelector('[data-tutorial="game-panel"]');
-      const railButton = (container: HTMLElement, name: RegExp) =>
-        within(tabBarElement(container)).getByRole('button', { name });
+      const railButton = (container: HTMLElement, name: RegExp) => getByLabel('button', name, tabBarElement(container));
       const lastOwnMobileModes = (report: Mock<(panel: ReplayPanelPresentation) => void>) =>
         report.mock.lastCall?.[0].modes.mobile;
 
@@ -1904,8 +1902,8 @@ describe('GamePanel under a replayed panel arrangement', () => {
       };
     }
 
-    const openTabMenu = (name: RegExp) => fireEvent.mouseDown(screen.getByRole('button', { name }), { button: 2 });
-    const filtersButton = () => screen.queryByRole('button', { name: 'Filters' });
+    const openTabMenu = (name: RegExp) => fireEvent.mouseDown(getByLabel('button', name), { button: 2 });
+    const filtersButton = () => queryByLabel('button', 'Filters');
 
     it.each(CASES)('keeps %s filtering on after the panel is loaded again', (tab, tabName, target, mode) => {
       const first = renderFilterTab(tab);

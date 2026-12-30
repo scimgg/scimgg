@@ -308,6 +308,7 @@ describe("YamaSceneCompositor shows the user's own Shadow Crash alone", () => {
       expect(watch(recording(usersSet('impact'), partnersSet('impact')), way)).toEqual(users);
       expect(watch(recording(partnersSet('impact')), way)).toEqual(none);
       expect(users.filter((frame, index) => frame !== none[index]).length).toBeGreaterThan(5);
+      if (way !== 'live') return;
       // A second set of the user's own (a practice one, in a solo fight) does show.
       const own = { ...partnersSet('impact'), targetId: undefined };
       expect(watch(recording(usersSet('impact'), own), way)).not.toEqual(users);

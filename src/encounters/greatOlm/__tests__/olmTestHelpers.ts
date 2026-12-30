@@ -4,6 +4,7 @@ import { isGreatOlmSnapshot } from '../../../core/encounters/snapshot';
 import {
   type EncounterGraphicCue,
   type EncounterGraphicTarget,
+  type EncounterVisualEvent,
   isEncounterVisualEvent,
   type NpcProjectileCue,
 } from '../../../core/events/encounterVisual';
@@ -328,13 +329,21 @@ export function isCrystalBombLob(projectile: NpcProjectileCue): boolean {
   return projectile.spotAnimId === OLM_SPOTANIMS.crystalBombProjectile && projectile.startDelayCycles === 32;
 }
 
+const VISUAL_BATCHES = new WeakMap<readonly GameEvent[], EncounterVisualEvent[]>();
+
+/** The visual batches among a tick's events. Telling one checks its whole shape, so each tick's are found once. */
+function visualBatchesOf(events: readonly GameEvent[]): readonly EncounterVisualEvent[] {
+  const batches = VISUAL_BATCHES.get(events) ?? events.filter(isEncounterVisualEvent);
+  VISUAL_BATCHES.set(events, batches);
+  return batches;
+}
+
 /**
  * What the head launched this tick: every projectile but the falling crystals (ambient drops and the
  * Targeted Falling Crystals' `1352` drops), which fall from above and are no head attack.
  */
 export function headLaunchesOf(events: readonly GameEvent[]): NpcProjectileCue[] {
-  return events
-    .filter(isEncounterVisualEvent)
+  return visualBatchesOf(events)
     .flatMap((ev) => ev.projectiles)
     .filter((p) => !isAmbientFallingCrystal(p) && p.spotAnimId !== OLM_SPOTANIMS.targetedCrystal);
 }
@@ -371,15 +380,13 @@ export function chatLinesOf(events: readonly GameEvent[]): ChatLine[] {
 }
 
 export function graphicsOf(events: readonly GameEvent[], spotAnimId: number): EncounterGraphicCue[] {
-  return events
-    .filter(isEncounterVisualEvent)
+  return visualBatchesOf(events)
     .flatMap((ev) => ev.graphics)
     .filter((g) => g.spotAnimId === spotAnimId);
 }
 
 export function projectilesOf(events: readonly GameEvent[], spotAnimId: number): NpcProjectileCue[] {
-  return events
-    .filter(isEncounterVisualEvent)
+  return visualBatchesOf(events)
     .flatMap((ev) => ev.projectiles)
     .filter((p) => p.spotAnimId === spotAnimId);
 }

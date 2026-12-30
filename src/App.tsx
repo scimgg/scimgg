@@ -443,6 +443,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     transparentSidePanel,
     hotkeysCloseSidePanel,
     clickThroughTransparentChatbox,
+    chatboxScrollbarLeft,
     inputLagMs,
     fightStartCountdown: fightStartCountdownEnabled,
     fightStartCountdownTicks,
@@ -3347,6 +3348,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
               onHotkeysCloseSidePanelChange: (next) => updateSetting('hotkeysCloseSidePanel', next),
               clickThroughTransparentChatbox,
               onClickThroughTransparentChatboxChange: (next) => updateSetting('clickThroughTransparentChatbox', next),
+              chatboxScrollbarLeft,
+              onChatboxScrollbarLeftChange: (next) => updateSetting('chatboxScrollbarLeft', next),
               onOpenPopout: handleOpenPopout,
               canPopOut: !IS_POPOUT_WINDOW,
               isPopoutWindow: IS_POPOUT_WINDOW,
@@ -3696,6 +3699,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                             onChatboxVisibleChange={replay.replayMode ? undefined : handleChatboxVisibleChange}
                             chatboxTransparent={transparentChatbox}
                             chatboxClickThrough={clickThroughTransparentChatbox}
+                            chatboxScrollbarLeft={chatboxScrollbarLeft}
                             topChrome={
                               isMobileLayout
                                 ? undefined

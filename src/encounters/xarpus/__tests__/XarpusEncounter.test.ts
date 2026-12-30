@@ -79,7 +79,7 @@ class Run {
 
   tick(walk?: Coordinate, ...actions: EngineAction[]): Frame {
     for (const action of actions) this.engine.applyAction(action);
-    this.engine.advanceTick(walk ?? this.engine.getState().playerPosition);
+    this.engine.advanceTick(walk ?? this.engine.playerPosition);
     const state = this.engine.getState();
     if (state.encounter.kind !== 'xarpus') throw new Error('expected Xarpus');
     const frame = {
@@ -484,7 +484,7 @@ describe('Xarpus stare', () => {
     [1248, false],
   ])('at %i of 3,750 hitpoints as he aims, screeches: %s', (hp, screeches) => {
     const run = new Run();
-    while (run.engine.getState().currentTick < 15) run.tick();
+    while (run.engine.currentTick < 15) run.tick();
     run.engine.setBossHp(hp);
     expect(says(run.tick(), 'Screeeeech!')).toBe(screeches);
   });
@@ -600,7 +600,7 @@ describe('Xarpus stare', () => {
 
 describe('Xarpus practice hitpoints', () => {
   const advance = (run: Run, to: number) => {
-    while (run.engine.getState().currentTick < to) run.tick();
+    while (run.engine.currentTick < to) run.tick();
   };
   const jumpToBase: EngineAction = {
     type: 'encounterCommand',

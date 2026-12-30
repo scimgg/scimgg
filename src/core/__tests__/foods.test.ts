@@ -26,7 +26,7 @@ function setHp(engine: SimulationEngine, hp: number): void {
 }
 
 function advance(engine: SimulationEngine, ticks = 1): void {
-  for (let tick = 0; tick < ticks; tick++) engine.advanceTick(engine.getState().playerPosition);
+  for (let tick = 0; tick < ticks; tick++) engine.advanceTick(engine.playerPosition);
 }
 
 function eat(engine: SimulationEngine, slot = 0): void {

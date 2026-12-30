@@ -195,6 +195,13 @@ describe('EncounterPicker', () => {
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('enters a contract as its own kind', () => {
+    const props = renderPicker();
+    fireEvent.click(within(rail()).getByText('Vardorvis').closest('.picker-boss') as HTMLElement);
+    fireEvent.click(within(contractRow('Awakened')).getByRole('button', { name: 'Enter' }));
+    expect(props.onEnter).toHaveBeenCalledExactlyOnceWith('vardorvis_awakened');
+  });
+
   it('calls onConfigure + onClose when configuring an available contract', () => {
     const props = renderPicker();
     fireEvent.click(screen.getByRole('button', { name: 'Configure' }));

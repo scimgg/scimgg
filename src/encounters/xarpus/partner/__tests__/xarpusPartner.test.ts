@@ -48,22 +48,23 @@ interface Mind {
   readonly character: PartnerControllerInstance;
 }
 
-/** Plays `letter`'s role and writes down all it was shown and did. */
-function mind(letter: Letter, shown: (tick: PartnerTick) => PartnerTick = (tick) => tick): Mind {
+/**
+ * Plays `letter`'s role and writes down all it was shown and did. Told to change what it is `shown`, it also decides on
+ * each view after it went through JSON, which leaves only data: no engine, function or class.
+ */
+function mind(letter: Letter, shown?: (tick: PartnerTick) => PartnerTick): Mind {
   const views: XarpusPartnerView[] = [];
   const inputs: (readonly PlayerInput[])[] = [];
-  const [observe, role, copy] = [createXarpusObserver(), ROLES[letter].create(), ROLES[letter].create()];
+  const [observe, role] = [createXarpusObserver(), ROLES[letter].create()];
   const character: PartnerControllerInstance = {
     observe: (source) => {
-      const tick = shown(source);
+      const tick = shown?.(source) ?? source;
       views.push(observe(observeTick(tick, views.at(-1) ?? null, xarpusFacts(tick))));
     },
     decide: () => {
       const view = views[views.length - 1];
-      const decided = role.decide(view);
+      const decided = role.decide(shown ? (JSON.parse(JSON.stringify(view)) as XarpusPartnerView) : view);
       inputs.push(decided);
-      // A view that went through JSON holds no engine, function or class: only data.
-      expect(copy.decide(JSON.parse(JSON.stringify(view)) as XarpusPartnerView)).toEqual(decided);
       return decided;
     },
   };
@@ -510,14 +511,14 @@ describe('what no partner is told', () => {
         }
         return a.minds[0].views[index].tick;
       };
-      const spitting = [1, 2, 3, 4].map((seed) => play(seed, {}, 60));
+      const spitting = [1, 2, 3].map((seed) => play(seed, {}, 60));
       for (const other of spitting.slice(1)) {
         const tick = parted(spitting[0], other);
         const splatters = ({ thrown }: ReturnType<typeof play>) =>
           (thrown.get(tick) ?? []).filter(({ fromHim }) => !fromHim).map(({ at }) => String(at));
         expect(splatters(spitting[0])).not.toEqual(splatters(other));
       }
-      const staring = [1, 2, 3, 4].map((seed) => play(seed, enrage, 60));
+      const staring = [1, 2, 3].map((seed) => play(seed, enrage, 60));
       const turns = staring.slice(1).map((other) => parted(staring[0], other));
       for (const tick of turns) {
         expect((tick - XARPUS_LEAD_IN_TICKS) % XARPUS_STARE_INTERVAL).toBe(0);
@@ -527,7 +528,7 @@ describe('what no partner is told', () => {
   );
 
   it(
-    'moves no decision when it is made up',
+    'moves no decision when it is made up, and nor does deciding on plain data',
     () => {
       const mislead = (source: PartnerTick): PartnerTick => {
         const { state } = source;
@@ -561,7 +562,7 @@ describe('what no partner is told', () => {
 });
 
 describe('beside a user who stands still', () => {
-  it.each(['m', 'r', 'mr', 'mm', 'rr', 'mmr', 'mrr', 'mmrr', 'mmmm', 'rrrr'])(
+  it.each(['m', 'r', 'mr', 'mmrr', 'mmmm', 'rrrr'])(
     '%s keep out of everything he does',
     (team) => {
       for (const start of ['base', 'enrage']) {

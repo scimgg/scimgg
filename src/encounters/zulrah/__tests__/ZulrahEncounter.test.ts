@@ -2834,7 +2834,7 @@ describe('Zulrah practice entries (simulator policy)', () => {
     expect(stateOf(chipped)).toMatchObject({ rotation: 3, phaseIndex: ENTRY_INDEX.melee[3] });
   });
 
-  it.each([undefined, 'opening', 'tail', 3])('opens the ordinary fight on a stored start phase of %s', (stored) => {
+  it('opens the ordinary fight on a stored start phase it has no entry for', () => {
     const play = (mechanics: Partial<MechanicsConfig>) => {
       const engine = new SimulationEngine({
         encounter: new ZulrahEncounter(11),
@@ -2851,10 +2851,11 @@ describe('Zulrah practice entries (simulator policy)', () => {
         });
       });
     };
-    const ticks = play({ zulrahStartPhase: stored } as Partial<MechanicsConfig>);
-    expect(ticks).toEqual(play({}));
-    for (const { state } of ticks)
+    const ordinary = play({});
+    for (const { state } of ordinary)
       if (state.encounter.kind === 'zulrah') expect(state.encounter.state).not.toHaveProperty('cueCutBeforeTick');
+    for (const stored of [undefined, 'opening', 'tail', 3])
+      expect(play({ zulrahStartPhase: stored } as Partial<MechanicsConfig>), String(stored)).toEqual(ordinary);
   });
 
   it('does nothing once Zulrah is defeated', () => {

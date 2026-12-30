@@ -110,6 +110,8 @@ export interface InterfaceControlsProps extends ViewportPopoutControlProps, Shor
   onHotkeysCloseSidePanelChange: (close: boolean) => void;
   clickThroughTransparentChatbox: boolean;
   onClickThroughTransparentChatboxChange: (clickThrough: boolean) => void;
+  chatboxScrollbarLeft: boolean;
+  onChatboxScrollbarLeftChange: (left: boolean) => void;
 }
 
 /** The groups the sidebar fills in, each placed where it belongs in the section's order. */
@@ -578,6 +580,8 @@ export const InterfaceControls: React.FC<InterfaceControlsProps & InterfaceSlots
   onHotkeysCloseSidePanelChange,
   clickThroughTransparentChatbox,
   onClickThroughTransparentChatboxChange,
+  chatboxScrollbarLeft,
+  onChatboxScrollbarLeftChange,
   onOpenPopout,
   canPopOut,
   isPopoutWindow,
@@ -851,23 +855,25 @@ export const InterfaceControls: React.FC<InterfaceControlsProps & InterfaceSlots
         </div>
       )}
 
-      {/* The client offers transparency in the resizable layouts only; Fixed is always opaque. */}
-      {!isMobile && (clientLayoutMode === 'modern' || clientLayoutMode === 'classic') && (
+      {!isMobile && (
         <div className="control-group">
           <div className="group-title">Chatbox</div>
-          <SettingRow
-            isModified={transparentChatbox !== D.transparentChatbox}
-            onReset={() => onTransparentChatboxChange(D.transparentChatbox)}
-            searchId={settingsSearchId('Interface', 'Transparent chatbox')}
-          >
-            <OsrsCheckbox
-              checked={transparentChatbox}
-              onChange={onTransparentChatboxChange}
-              label="Transparent chatbox"
-            />
-          </SettingRow>
+          {/* The client offers transparency in the resizable layouts only; Fixed is always opaque. */}
+          {(clientLayoutMode === 'modern' || clientLayoutMode === 'classic') && (
+            <SettingRow
+              isModified={transparentChatbox !== D.transparentChatbox}
+              onReset={() => onTransparentChatboxChange(D.transparentChatbox)}
+              searchId={settingsSearchId('Interface', 'Transparent chatbox')}
+            >
+              <OsrsCheckbox
+                checked={transparentChatbox}
+                onChange={onTransparentChatboxChange}
+                label="Transparent chatbox"
+              />
+            </SettingRow>
+          )}
           {/* The client's own dependency: it only means anything while the chatbox is transparent. */}
-          {transparentChatbox && (
+          {(clientLayoutMode === 'modern' || clientLayoutMode === 'classic') && transparentChatbox && (
             <SettingRow
               isModified={clickThroughTransparentChatbox !== D.clickThroughTransparentChatbox}
               onReset={() => onClickThroughTransparentChatboxChange(D.clickThroughTransparentChatbox)}
@@ -880,6 +886,17 @@ export const InterfaceControls: React.FC<InterfaceControlsProps & InterfaceSlots
               />
             </SettingRow>
           )}
+          <SettingRow
+            isModified={chatboxScrollbarLeft !== D.chatboxScrollbarLeft}
+            onReset={() => onChatboxScrollbarLeftChange(D.chatboxScrollbarLeft)}
+            searchId={settingsSearchId('Interface', 'Left-side chatbox scrollbar')}
+          >
+            <OsrsCheckbox
+              checked={chatboxScrollbarLeft}
+              onChange={onChatboxScrollbarLeftChange}
+              label="Left-side chatbox scrollbar"
+            />
+          </SettingRow>
         </div>
       )}
 

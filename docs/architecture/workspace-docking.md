@@ -320,6 +320,10 @@ clicks, so the bar need not keep off the play area. The bar is opaque, as every 
 Draggable panels (side panel, minimap and orbs, free infoboxes, XP drops,
 boss bar) draw over it, so opening and collapsing the chat never moves them.
 
+Settings > Interface > Left-side chatbox scrollbar (`chatboxScrollbarLeft`, off by default) swaps the
+scrollbar to the left of the messages in every desktop layout. It is our own option, not the client's.
+The input row stays put, since the scrollbar ends above it.
+
 Known parity gap: the Mobile layout has no chatbox. The mobile client has one (601:49
 CHAT_CONTAINER) behind its own chat button, which the simulator does
 not draw.

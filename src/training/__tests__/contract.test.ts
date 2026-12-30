@@ -12,10 +12,10 @@ import {
   type TrainingEngine,
   tipPerformer,
 } from '../driver';
-import type { Sample, Take, Tech, Verdict } from '../model';
-import { retainSample } from '../sample';
+import type { Take, Tech, Verdict } from '../model';
 import { attemptTickBound, variationName, variationsOf } from '../tech';
 import { FIXTURE_CONTROL_FILES, FIXTURE_TECHS } from './fixtures';
+import { expectSameTicks, tickBytes } from './runBytes';
 import {
   engineFor,
   itemStatsAvailable,
@@ -58,29 +58,20 @@ afterEach(() => {
 
 interface Run {
   readonly attempt: Attempt;
-  readonly samples: Sample[];
+  readonly ticks: Buffer[];
 }
 
-/** An attempt with every tick's sample retained: only for comparing whole runs, since retaining each tick is costly. */
-function runWithSamples(engine: TrainingEngine, tech: Tech, performer: Performer): Run {
-  const samples: Sample[] = [];
-  const attempt = runAttempt(engine, tech, performer, ({ sample }) => samples.push(retainSample(sample)));
-  return { attempt, samples };
+/** An attempt with every tick kept as bytes: only for comparing whole runs, since keeping each tick is costly. */
+function runWithTicks(engine: TrainingEngine, tech: Tech, performer: Performer): Run {
+  const ticks: Buffer[] = [];
+  const attempt = runAttempt(engine, tech, performer, ({ sample }) => ticks.push(tickBytes(sample)));
+  return { attempt, ticks };
 }
 
 function describeVerdict(verdict: Verdict): string {
   return verdict.passed
     ? `passed on tick ${verdict.tick}`
     : `${verdict.sectionId} cycle ${verdict.cycle}, tick ${verdict.tick}: ${verdict.kind} '${verdict.evidence}': ${verdict.reason}`;
-}
-
-function withoutIds(sample: Sample): unknown {
-  return {
-    state: sample.state,
-    events: sample.events.map((event) =>
-      Object.fromEntries(Object.entries(event).filter(([key]) => key !== 'eventId')),
-    ),
-  };
 }
 
 const DECLARATION = 'situation.baseline.reliesOnItemStats: true';
@@ -190,13 +181,13 @@ function certify(withStats: boolean): void {
 
       it.skipIf(declared)('plays tick for tick the same from a dirty engine, twice, as from a plain one', () => {
         const take = exampleTake(tech);
-        const plain = runWithSamples(plainEngineFor(tech, stats()), tech, scriptedPerformer(take, tech));
+        const plain = runWithTicks(plainEngineFor(tech, stats()), tech, scriptedPerformer(take, tech));
         const engine = engineFor(tech, stats());
-        const dirty = runWithSamples(engine, tech, scriptedPerformer(take, tech));
-        const again = runWithSamples(engine, tech, scriptedPerformer(take, tech));
+        const dirty = runWithTicks(engine, tech, scriptedPerformer(take, tech));
+        const again = runWithTicks(engine, tech, scriptedPerformer(take, tech));
         for (const other of [dirty, again]) {
           expect(other.attempt.verdict).toEqual(plain.attempt.verdict);
-          expect(other.samples.map(withoutIds)).toEqual(plain.samples.map(withoutIds));
+          expectSameTicks(other.ticks, plain.ticks);
         }
       });
     });

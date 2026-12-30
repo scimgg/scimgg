@@ -114,7 +114,7 @@ function castFrom(
   );
   for (let t = 0; t < 1500; t++) {
     const facing = olmState(engine).headDirection === direction;
-    const ready = facing && sameTile(engine.getState().playerPosition, playerTile);
+    const ready = facing && sameTile(engine.playerPosition, playerTile);
     engine.advanceTick(prime && !facing ? prime : playerTile);
     const cues = projectilesOf(engine.getLastTickEvents(), spotAnimId);
     if (ready && cues.length > 0) return { engine, castTick: engine.currentTick, cues };
@@ -211,15 +211,15 @@ describe('Great Olm Flame phase against the scale-1 captures', () => {
       // On the click's tick, from the captured tile, a diagonal one included: no step; facing the Fire, as
       // the captured face target on it that tick.
       expect(lineTick).toBe(clickTick);
-      expect(engine.getState().playerPosition).toEqual(douse.playerTile);
+      expect(engine.playerPosition).toEqual(douse.playerTile);
       expect(engine.getState().playerFacingAngle).toBe(
         exactBearing(douse.fire[0] - douse.playerTile[0], douse.fire[1] - douse.playerTile[1]),
       );
       // Line + 1: the tile is open, the Fire still stands; line + 2: the Fire is gone.
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       expect(isWalkable(douse.fire)).toBe(true);
       expect(fireTilesOf(engine)).toContainEqual(douse.fire);
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       expect(fireTilesOf(engine)).not.toContainEqual(douse.fire);
     });
   });

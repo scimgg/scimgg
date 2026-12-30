@@ -423,7 +423,7 @@ describe('ReplayEffectIndex', () => {
     expect(results).toEqual([1, 0]);
   });
 
-  it('returns a large active encounter graphic stream in emission order', () => {
+  it('returns a large active encounter graphic stream in emission order, never passing it as call arguments', () => {
     const graphics = Array.from({ length: 130_000 }, () => ({
       spotAnimId: 659,
       target: { kind: 'tile', position: [1, 1] },
@@ -433,41 +433,27 @@ describe('ReplayEffectIndex', () => {
     const index = new ReplayEffectIndex([
       frame(0, [{ type: 'encounter_visual', eventId: 1, tick: 0, animations: [], projectiles: [], graphics }]),
     ]);
-
-    const active = index.cues.activeGraphics({ cycle: 0, throughFrameIndex: 0 }, () => 30);
-
-    expect(active).toHaveLength(graphics.length);
-    expect(active[0]?.id).toBe('cue-1-graphic-0');
-    expect(active.at(-1)?.id).toBe('cue-1-graphic-129999');
-  });
-
-  // Vitest's worker threads have 4 MiB stacks, so the test above would pass even if a stream were
-  // spread into one call; on a 1 MiB main-thread stack (Node's default, and a browser page's) such a
-  // spread throws RangeError near 125k arguments. This pins the bounded iteration instead.
-  it('collects a large active encounter graphic stream without passing it as call arguments', () => {
-    const graphics = Array.from({ length: 130_000 }, () => ({
-      spotAnimId: 659,
-      target: { kind: 'tile', position: [1, 1] },
-      delayCycles: 0,
-      height: 0,
-    }));
-    const index = new ReplayEffectIndex([
-      frame(0, [{ type: 'encounter_visual', eventId: 1, tick: 0, animations: [], projectiles: [], graphics }]),
-    ]);
+    // Vitest's worker threads have 4 MiB stacks, so this would pass even if a stream were spread into
+    // one call; on a 1 MiB main-thread stack (Node's default, and a browser page's) such a spread
+    // throws RangeError near 125k arguments. So the widest call is measured too.
     // A plain wrapper rather than a spy: a spy's own argument copies overflow even a worker's stack.
     const push = Array.prototype.push;
     let widest = 0;
+    let active: ReturnType<typeof index.cues.activeGraphics> = [];
     Array.prototype.push = function (this: unknown[], ...items: unknown[]) {
       widest = Math.max(widest, items.length);
       return push.apply(this, items);
     };
     try {
-      index.cues.activeGraphics({ cycle: 0, throughFrameIndex: 0 }, () => 30);
+      active = index.cues.activeGraphics({ cycle: 0, throughFrameIndex: 0 }, () => 30);
     } finally {
       Array.prototype.push = push;
     }
 
     expect(widest).toBeLessThan(graphics.length);
+    expect(active).toHaveLength(graphics.length);
+    expect(active[0]?.id).toBe('cue-1-graphic-0');
+    expect(active.at(-1)?.id).toBe('cue-1-graphic-129999');
   });
 
   it.each(

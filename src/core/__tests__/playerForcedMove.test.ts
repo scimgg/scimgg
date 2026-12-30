@@ -107,7 +107,7 @@ function player(engine: SimulationEngine): PlayerActor {
 function attackTicks(engine: SimulationEngine, toTick: number): number[] {
   const ticks: number[] = [];
   while (engine.currentTick < toTick) {
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     for (const event of engine.getLastTickEvents()) {
       if (isCoreEvent(event, 'attack_started') && event.sourceId === 'player') ticks.push(engine.currentTick);
     }
@@ -124,9 +124,9 @@ describe('forced player move', () => {
     // Still beside the NPC, so only the held turn keeps the attack due now from launching.
     encounter.shoves.set(5, BESIDE);
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     const events = engine.getLastTickEvents();
-    expect(engine.getState().playerPosition).toEqual(BESIDE);
+    expect(engine.playerPosition).toEqual(BESIDE);
     expect(events.some((event) => isCoreEvent(event, 'attack_started'))).toBe(false);
     expect(events.some((event) => event.type === 'movement')).toBe(false);
     expect(events.filter((event) => isCoreEvent(event, 'player_forced_move'))).toEqual([
@@ -141,7 +141,7 @@ describe('forced player move', () => {
 
     // No new click: the attack launches on the next tick, then keeps its own beat from there.
     expect(attackTicks(engine, 6)).toEqual([6]);
-    expect(engine.getState().playerPosition).toEqual(BESIDE);
+    expect(engine.playerPosition).toEqual(BESIDE);
     expect(engine.getState().playerForcedMove).toBeUndefined();
     expect(attackTicks(engine, 10)).toEqual([10]);
   });
@@ -151,9 +151,9 @@ describe('forced player move', () => {
     engine.applyAction({ type: 'attackTarget', targetId: 'target' });
     encounter.shoves.set(5, SHOVED);
     expect(attackTicks(engine, 5)).toEqual([1]);
-    expect(engine.getState().playerPosition).toEqual(SHOVED);
+    expect(engine.playerPosition).toEqual(SHOVED);
     expect(attackTicks(engine, 6)).toEqual([6]);
-    expect(engine.getState().playerPosition).toEqual(START);
+    expect(engine.playerPosition).toEqual(START);
   });
 
   it('leaves an attack due on the next tick on schedule', () => {
@@ -167,11 +167,11 @@ describe('forced player move', () => {
     const { engine, encounter } = makeEngine();
     encounter.shoves.set(2, LANDING);
     engine.advanceTick(FAR);
-    expect(engine.getState().playerPosition).not.toEqual(START);
-    const from = engine.getState().playerPosition;
+    expect(engine.playerPosition).not.toEqual(START);
+    const from = engine.playerPosition;
 
     engine.advanceTick(FAR);
-    expect(engine.getState().playerPosition).toEqual(LANDING);
+    expect(engine.playerPosition).toEqual(LANDING);
     expect(engine.getState().playerForcedMove).toEqual({ from, to: LANDING });
     expect(player(engine).movementPath).toEqual([]);
     expect(player(engine).isRunning).toBe(false);
@@ -179,7 +179,7 @@ describe('forced player move', () => {
 
     // The next tick acts as usual: a fresh click walks.
     engine.advanceTick(FAR);
-    expect(engine.getState().playerPosition).not.toEqual(LANDING);
+    expect(engine.playerPosition).not.toEqual(LANDING);
   });
 
   it('keeps the facing it had', () => {
@@ -195,7 +195,7 @@ describe('forced player move', () => {
     encounter.shoves.set(1, SHOVED);
     encounter.teleports.set(1, LANDING);
     engine.advanceTick(START);
-    expect(engine.getState().playerPosition).toEqual(LANDING);
+    expect(engine.playerPosition).toEqual(LANDING);
     expect(engine.getState().playerForcedMove).toBeUndefined();
   });
 });
@@ -207,17 +207,17 @@ describe('teleport that keeps the interaction', () => {
     // Unarmed (4 ticks): attacks on 1, then due on 5, the tick it is moved.
     encounter.crossings.set(5, BESIDE);
     expect(attackTicks(engine, 9)).toEqual([1, 5, 9]);
-    expect(engine.getState().playerPosition).toEqual(BESIDE);
+    expect(engine.playerPosition).toEqual(BESIDE);
 
     const { engine: walker, encounter: script } = makeEngine();
     script.crossings.set(2, LANDING);
     walker.advanceTick(FAR);
     walker.advanceTick(FAR);
-    expect(walker.getState().playerPosition).toEqual(LANDING);
+    expect(walker.playerPosition).toEqual(LANDING);
     expect(walker.getState().playerIsMoving).toBe(false);
     expect(walker.didLastTickDiscardWalkTarget()).toBe(true);
     walker.advanceTick(FAR);
-    expect(walker.getState().playerPosition).not.toEqual(LANDING);
+    expect(walker.playerPosition).not.toEqual(LANDING);
   });
 });
 
@@ -250,6 +250,6 @@ describe('scripted player walk', () => {
     expect(engine.getState().playerMovementPath).toEqual([]);
     expect(engine.getState().playerPreviousPosition).toEqual(landing);
     engine.advanceTick(FAR);
-    expect(engine.getState().playerPosition).not.toEqual(landing);
+    expect(engine.playerPosition).not.toEqual(landing);
   });
 });

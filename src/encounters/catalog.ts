@@ -168,7 +168,7 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   // so its rebuilt state could never match. A default start is unchanged. Version 2 plays back only.
   // 4: four more tiles by the pillars are safe from red Zulrah's tail. Version 3 plays back only.
   { kind: 'zulrah', variantKinds: [], slug: 'zulrah', registered: true, replayVersion: 4 },
-  { kind: LEVIATHAN_KIND, variantKinds: [], slug: 'awakened-leviathan', registered: true, replayVersion: 3 },
+  { kind: LEVIATHAN_KIND, variantKinds: [], slug: 'awakened-leviathan', registered: true, replayVersion: 4 },
   // 3: a phase chip rebuilds the fight at its health rather than only setting it. Version 2 plays back only.
   { kind: VARDORVIS_KIND, variantKinds: [], slug: 'awakened-vardorvis', registered: true, replayVersion: 3 },
   // 10: Olm's head returns to the middle from up to 5 rows out, not 2, and a claw hit is forgotten only on a

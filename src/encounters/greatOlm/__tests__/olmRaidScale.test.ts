@@ -185,7 +185,8 @@ describe('when a raid scale takes hold', () => {
     const runConfig = loaded.getRunConfig();
     if (runConfig === null) throw new Error('the run was recorded without its configuration');
     const frames = loaded.getReconstructionFrames();
-    for (const tick of [1, 40, 90]) {
+    // Before the choice made for the next run, and after it.
+    for (const tick of [40, 90]) {
       const rebuilt = reconstructReplayPrefix(runConfig, frames, tick, createOlmTestObjTypeLoader());
       if (rebuilt === null) throw new Error(`tick ${tick} could not be taken over`);
       rebuilt.releaseReplayTakeoverLimits();

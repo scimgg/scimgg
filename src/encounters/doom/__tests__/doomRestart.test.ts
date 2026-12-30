@@ -77,7 +77,7 @@ function playUntilDead(engine: SimulationEngine, recorder?: ReplayRecorder, maxT
     if (state.bossSpawnTick !== null && engine.currentTick === state.bossSpawnTick + 30) {
       act({ type: 'protectionPrayer', prayer: null });
     }
-    const input = engine.getState().playerPosition;
+    const input = engine.playerPosition;
     engine.advanceTick(input);
     recorder?.recordFrame(engine.currentTick, input, engine.getState(), engine.getLastTickEvents());
   }
@@ -119,7 +119,7 @@ describe('Restart fight', () => {
 
 describe('Restart fight from a later start (policy 39)', () => {
   const toAppearance = (engine: SimulationEngine) => {
-    while (doom(engine).stage === 'arrival') engine.advanceTick(engine.getState().playerPosition);
+    while (doom(engine).stage === 'arrival') engine.advanceTick(engine.playerPosition);
     return doom(engine);
   };
 
@@ -134,7 +134,7 @@ describe('Restart fight from a later start (policy 39)', () => {
       expect(toAppearance(engine)).toMatchObject({ phase, bossSpawnTick: engine.currentTick });
       const { hp } = DOOM_PHASE_JUMPS.find((entry) => entry.phase === chip)!;
       engine.applyAction({ type: 'applyBossHpPreset', hp, phase: chip });
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       expect(doom(engine).phase).toBe(chip);
       // A chip still waiting for its tick goes with the attempt too.
       engine.applyAction({ type: 'applyBossHpPreset', hp, phase: chip });
@@ -165,7 +165,7 @@ describe('a recorded run', () => {
     engine.setMechanicsConfig({ infiniteHealth: true });
     const recorder = new ReplayRecorder();
     recorder.startRun(engine.getRunConfig());
-    recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), []);
+    recorder.recordFrame(0, engine.playerPosition, engine.getState(), []);
     const picks = new Map<number, DoomJumpPhase>([
       [2, 'shield'],
       [12, 'burrow'],
@@ -183,7 +183,7 @@ describe('a recorded run', () => {
         recorder.recordAction(action);
         engine.applyAction(action);
       }
-      const input = engine.getState().playerPosition;
+      const input = engine.playerPosition;
       engine.advanceTick(input);
       recorder.recordFrame(engine.currentTick, input, engine.getState(), engine.getLastTickEvents());
       phases.add(doom(engine).phase);
@@ -205,9 +205,9 @@ describe('a recorded run', () => {
       engine.setMechanicsConfig({ infiniteHealth: true, [DOOM_START_PHASE_KEY]: start });
       const recorder = new ReplayRecorder();
       recorder.startRun(engine.getRunConfig());
-      recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), []);
+      recorder.recordFrame(0, engine.playerPosition, engine.getState(), []);
       for (let tick = 1; tick <= 80; tick++) {
-        const input = engine.getState().playerPosition;
+        const input = engine.playerPosition;
         engine.advanceTick(input);
         recorder.recordFrame(engine.currentTick, input, engine.getState(), engine.getLastTickEvents());
       }
@@ -226,7 +226,7 @@ describe('a recorded run', () => {
     const engine = newRun(0x5eed, 21);
     const recorder = new ReplayRecorder();
     recorder.startRun(engine.getRunConfig());
-    recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), []);
+    recorder.recordFrame(0, engine.playerPosition, engine.getState(), []);
     playUntilDead(engine, recorder, 400);
     const frames = recorder.getReconstructionFrames();
     const last = recorder.getFrame(frames.length - 1)!;

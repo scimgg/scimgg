@@ -6818,7 +6818,8 @@ describe('useSimulationWiring restored practice on the real clock', () => {
     }
   }
 
-  // No fake timers or RAF: React's own scheduler, the browser RAF and performance.now drive GO.
+  // No fake timers or RAF: React's own scheduler, the browser RAF and performance.now drive GO. Played
+  // at 2x, where the countdown's tick and the first interval are 300 ms each.
   it('holds restored tick 7 at GO and GO+100ms, and runs selected tick 8 no earlier than one interval after GO', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
@@ -6829,6 +6830,7 @@ describe('useSimulationWiring restored practice on the real clock', () => {
       sceneState: { kind: 'encounter', encounterKind: 'yama_p3' },
       activeMechanicsConfig: { ...DEFAULT_MECHANICS_CONFIG, infiniteHealth: true },
       fightStartCountdownTicks: 1,
+      speedMultiplier: 2,
     });
     const view = renderHook(useSimulationWiring, { initialProps: params });
     const { result } = view;
@@ -6866,7 +6868,7 @@ describe('useSimulationWiring restored practice on the real clock', () => {
     expect(atGo).toBe(7);
     expect(atGoPlus100).toBe(7);
     expect(adopted.currentTick).toBe(8);
-    expect(firstTickAt - goAt).toBeGreaterThanOrEqual(600);
+    expect(firstTickAt - goAt).toBeGreaterThanOrEqual(300);
     const branch = result.current.replay.exportReplayData();
     expect(branch.frames.at(-1)?.state.currentTick).toBe(8);
     expect(branch.frames).toHaveLength(9);

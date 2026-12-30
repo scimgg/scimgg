@@ -213,7 +213,7 @@ function listen(seed: number, hp: number, ticks: number, clickSpores: boolean): 
     const boss = world(engine).getNpc(VARDORVIS_ID);
     if (pinned && boss?.alive) engine.setBossHp(hp);
     const before: Coordinate | null = boss ? [...boss.position] : null;
-    const playerBefore: Coordinate = [...engine.getState().playerPosition];
+    const playerBefore: Coordinate = [...engine.playerPosition];
     const open = strangleOf(engine);
     if (clickSpores && open && open.resolvedTick === undefined && engine.currentTick === open.openTick) {
       for (let index = 0; index < open.spores.length; index++) engine.queueInterfaceClick(STRANGLE_INTERFACE_ID, index);
@@ -222,7 +222,7 @@ function listen(seed: number, hp: number, ticks: number, clickSpores: boolean): 
     const tick = engine.currentTick;
     const events = engine.getLastTickEvents();
     play.mockClear();
-    audio.onEvents(events, engine.getState().playerPosition);
+    audio.onEvents(events, engine.playerPosition);
     for (const [id] of play.mock.calls) heard.sounds.push({ tick, id: id as number });
 
     const after = world(engine).getNpc(VARDORVIS_ID);
@@ -391,9 +391,9 @@ describe('Vardorvis sounds: the encounter', () => {
         boss.vitals.hp = 1;
         boss.formulaStats.defensive.slash = -1000;
       }
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       play.mockClear();
-      audio.onEvents(engine.getLastTickEvents(), engine.getState().playerPosition);
+      audio.onEvents(engine.getLastTickEvents(), engine.playerPosition);
       if (play.mock.calls.some(([id]) => id === 7155)) falls.push(engine.currentTick);
       const npc = world(engine).getNpc(VARDORVIS_ID);
       if (kill === null && (!npc || npc.vitals.hp <= 0)) kill = engine.currentTick;

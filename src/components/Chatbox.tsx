@@ -331,6 +331,8 @@ interface ChatboxProps {
    * passes clicks through but not scrolls).
    */
   readonly clickThrough?: boolean;
+  /** Puts the scrollbar left of the messages instead of right. Works in every layout. */
+  readonly scrollbarLeft?: boolean;
   /**
    * The scene's input surface, whose wheel (the camera zoom) a click-through message area takes
    * for the chat. Only a wheel aimed at this element is taken: anything else over the chatbox,
@@ -352,6 +354,7 @@ export const Chatbox = memo(function Chatbox({
   visible,
   transparent = false,
   clickThrough: clickThroughSetting = false,
+  scrollbarLeft = false,
   sceneRef,
   onToggle,
   messages,
@@ -385,6 +388,9 @@ export const Chatbox = memo(function Chatbox({
   const scrollAreaTop = FIXED_CHAT_SCROLLAREA.y - origin.y;
   const scrollbarTop = FIXED_CHAT_SCROLLBAR.y - origin.y;
   const inputTop = FIXED_CHAT_INPUT.y - origin.y;
+  // On the left, the scrollbar takes the display's left edge and the messages move over by its width.
+  const scrollbarX = scrollbarLeft ? FIXED_CHAT_DISPLAY.x : FIXED_CHAT_SCROLLBAR.x;
+  const scrollAreaX = scrollbarLeft ? FIXED_CHAT_DISPLAY.x + FIXED_CHAT_SCROLLBAR.width : FIXED_CHAT_SCROLLAREA.x;
 
   const scroll = chatScrollGeometry(contentHeight, fromBottom);
   const maxScrollRef = useRef(scroll.maxScroll);
@@ -615,7 +621,7 @@ export const Chatbox = memo(function Chatbox({
           ref={scrollAreaRef}
           className="chatbox__scrollarea"
           style={{
-            left: FIXED_CHAT_SCROLLAREA.x * scale,
+            left: scrollAreaX * scale,
             top: scrollAreaTop * scale,
             width: FIXED_CHAT_SCROLLAREA.width * scale,
             height: FIXED_CHAT_SCROLLAREA.height * scale,
@@ -647,7 +653,7 @@ export const Chatbox = memo(function Chatbox({
           ref={scrollbarRef}
           className="chatbox__scrollbar"
           style={{
-            left: FIXED_CHAT_SCROLLBAR.x * scale,
+            left: scrollbarX * scale,
             top: scrollbarTop * scale,
             width: FIXED_CHAT_SCROLLBAR.width * scale,
             height: FIXED_CHAT_SCROLLBAR.height * scale,

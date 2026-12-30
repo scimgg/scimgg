@@ -4,10 +4,11 @@ import { REAL_CACHE_TEST_TIMEOUT_MS } from '../../test/helpers/real-cache';
 import { TECHS as CATALOG } from '../catalog';
 import { exampleTake, runAttempt, scriptedPerformer } from '../driver';
 import type { Sample, Tech } from '../model';
-import { PerformanceCache, performanceKey, performTake, withoutEventId } from '../performance';
+import { PerformanceCache, performanceKey, performTake } from '../performance';
 import { retainSample } from '../sample';
 import { protect, tech, walkTo } from '../tech';
 import { FIXTURE_TECHS } from './fixtures';
+import { expectSameTicks, tickBytes } from './runBytes';
 import { engineFor, itemStatsAvailable, loadItemStats, reliesOnItemStats, saveArena } from './testEngine';
 
 /** The catalog's Techs and the framework's test Techs, pre-rolled alike. */
@@ -22,10 +23,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function learnerRun(engine: ReturnType<typeof engineFor>, tech: Tech): Sample[] {
-  const samples: Sample[] = [];
-  runAttempt(engine, tech, scriptedPerformer(exampleTake(tech)), ({ sample }) => samples.push(retainSample(sample)));
-  return samples;
+/** The example played as a learner's run: each tick as bytes, and the ids of its events. */
+function learnerRun(engine: ReturnType<typeof engineFor>, tech: Tech) {
+  const ticks: Buffer[] = [];
+  const eventIds: number[] = [];
+  runAttempt(engine, tech, scriptedPerformer(exampleTake(tech)), ({ sample }) => {
+    ticks.push(tickBytes(sample));
+    eventIds.push(...sample.events.map((event) => event.eventId));
+  });
+  return { ticks, eventIds };
 }
 
 function byId(id: string): Tech {
@@ -80,14 +86,11 @@ describe('performance pre-roll', () => {
         expect(engine.currentTick).toBe(tech.situation.throughTick);
         const afterPreRoll = learnerRun(engine, tech);
 
-        expect(afterPreRoll.map((sample) => sample.state)).toEqual(plain.map((sample) => sample.state));
-        expect(afterPreRoll.map((sample) => sample.events.map(withoutEventId))).toEqual(
-          plain.map((sample) => sample.events.map(withoutEventId)),
-        );
+        expectSameTicks(afterPreRoll.ticks, plain.ticks);
         // Ids are engine-lifetime: the learner's continue after the pre-roll's, never rewound.
-        const learnerIds = afterPreRoll.flatMap((sample) => sample.events.map((event) => event.eventId));
-        const plainIds = plain.flatMap((sample) => sample.events.map((event) => event.eventId));
-        if (learnerIds.length > 0) expect(Math.min(...learnerIds)).toBeGreaterThan(Math.max(...plainIds));
+        if (afterPreRoll.eventIds.length > 0) {
+          expect(Math.min(...afterPreRoll.eventIds)).toBeGreaterThan(Math.max(...plain.eventIds));
+        }
       },
     );
   });

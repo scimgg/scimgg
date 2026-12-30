@@ -95,7 +95,7 @@ function runFight(ticks = 200): RunResult {
     if (tick > 0 && tick % 4 === 0 && sol.vitals.hp > 1) {
       sol.vitals.hp = Math.max(1, sol.vitals.hp - 40);
     }
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     const events = engine.getLastTickEvents();
     for (const event of events) {
       if (isCoreEvent(event, 'overhead_text')) {
@@ -134,7 +134,7 @@ describe('Sol Heredit overhead speech', () => {
     engine.setMechanicsConfig({ infiniteHealth: true });
     const events: ReturnType<SimulationEngine['getLastTickEvents']> = [];
     for (let tick = 0; tick < 5; tick++) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       events.push(...engine.getLastTickEvents());
     }
     const overhead = events.filter((event) => isCoreEvent(event, 'overhead_text'));
@@ -189,7 +189,7 @@ describe('Sol Heredit chat messages', () => {
     if (!sol) throw new Error('Sol did not spawn');
     const context: EncounterContext = {
       tick: 7,
-      playerPos: engine.getState().playerPosition,
+      playerPos: engine.playerPosition,
       world,
       tickEvents: new TickEvents(),
       logEvent: () => {},
@@ -552,10 +552,10 @@ describe('molten sand pools', () => {
     if (!sol) throw new Error('Sol did not spawn');
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'strike-sand' });
     const deathTick = 7;
-    while (engine.getState().currentTick < deathTick) engine.advanceTick(engine.getState().playerPosition);
+    while (engine.currentTick < deathTick) engine.advanceTick(engine.playerPosition);
     const context: EncounterContext = {
       tick: deathTick,
-      playerPos: engine.getState().playerPosition,
+      playerPos: engine.playerPosition,
       world,
       tickEvents: new TickEvents(),
       logEvent: () => {},

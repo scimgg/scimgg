@@ -214,7 +214,7 @@ function recordSol(): ReplayRecorderData {
   recorder.startRun(engine.getRunConfig());
   recorder.recordPresentationState(1, 0, ReplayPresentationStateSchema.parse(validPresentationSample().state));
   for (let tick = 0; tick <= 16; tick++) {
-    if (tick > 0) engine.advanceTick(engine.getState().playerPosition);
+    if (tick > 0) engine.advanceTick(engine.playerPosition);
     const state = engine.getState();
     recorder.recordFrame(tick, state.playerPosition, state, engine.getLastTickEvents(), { recordedAtMs: tick * 600 });
   }

@@ -76,7 +76,7 @@ function fight(engine: SimulationEngine, world: WorldState, control: number): st
         accuracySucceeded: true,
       });
     }
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     out.push(`${engine.currentTick - control}: ${signature(engine.getLastTickEvents(), world)}`);
     if (deathTick === null && sol && !sol.alive) deathTick = engine.currentTick;
     if (offset > 600) throw new Error(`Sol never died: ${out.slice(-2).join(' // ')}`);

@@ -1532,12 +1532,15 @@ describe('PluginsPanel replay plugin settings', () => {
     }
   });
 
-  // One test per panel: all fifteen in one outran the test timeout on a busy CI runner.
-  it.each(
-    [{}, { fixedLayout: true }, { mobileLayout: true }].flatMap((props) =>
-      ['inferno', 'sol_heredit', 'leviathan', 'vardorvis', 'verzik'].map((encounterKind) => ({ encounterKind, props })),
-    ),
-  )('locks every control of every locked row, leaving only links, exports and list scrolling: $encounterKind $props', ({
+  // The encounter adds its own rows and the layout changes the shared ones, so each is varied alone.
+  it.each([
+    ...['inferno', 'sol_heredit', 'leviathan', 'vardorvis', 'verzik'].map((encounterKind) => ({
+      encounterKind,
+      props: {},
+    })),
+    { encounterKind: 'inferno', props: { fixedLayout: true } },
+    { encounterKind: 'inferno', props: { mobileLayout: true } },
+  ])('locks every control of every locked row, leaving only links, exports and list scrolling: $encounterKind $props', ({
     encounterKind,
     props,
   }) => {
@@ -2282,16 +2285,17 @@ describe('PluginsPanel settings-search anchors', () => {
     return anchors;
   }
 
-  it('has an anchor for every Plugins entry in the search index', () => {
+  it('has an anchor for every Plugins entry in the search index, and indexes every other it renders, except the ones search leaves out on purpose', () => {
     const anchors = renderedAnchors();
     const missing = SETTINGS_SEARCH_ENTRIES.filter((entry) => entry.panel === 'plugins' && !anchors.has(entry.id));
-    expect(missing.map((entry) => entry.id)).toEqual([]);
-  });
+    expect(
+      missing.map((entry) => entry.id),
+      'indexed, with no anchor',
+    ).toEqual([]);
 
-  it('indexes every anchor it renders, except the ones search leaves out on purpose', () => {
     const indexed = new Set(SETTINGS_SEARCH_ENTRIES.map((entry) => entry.id));
-    const unindexed = [...renderedAnchors()].filter((id) => !indexed.has(id)).sort();
-    expect(unindexed).toEqual(
+    const unindexed = [...anchors].filter((id) => !indexed.has(id)).sort();
+    expect(unindexed, 'rendered, not indexed').toEqual(
       [
         // Development tooling (entries.ts leaves Debug Overlays out).
         ...[

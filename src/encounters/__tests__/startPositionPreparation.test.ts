@@ -144,7 +144,7 @@ function walk(engine: SimulationEngine, target: Coordinate, limit = 20): Coordin
   const tiles: Coordinate[] = [];
   for (let step = 0; step < limit; step++) {
     if (!engine.prepareStartPosition(target)) return tiles;
-    tiles.push(engine.getState().playerPosition);
+    tiles.push(engine.playerPosition);
   }
   throw new Error('the walk did not arrive');
 }
@@ -235,7 +235,7 @@ describe.each(RUNNABLE_ENCOUNTERS)('countdown start positioning in $label', (enc
       expect(diffResumableState(control.getState(), prepared.getState()), `tick ${tick}`).toEqual([]);
       expect(prepared.getLastTickEvents(), `tick ${tick}`).toEqual(control.getLastTickEvents());
       // The first tick starts where the countdown left the player; nothing re-walks the route.
-      if (tick === 1) expect(prepared.getState().playerPosition).toEqual(start);
+      if (tick === 1) expect(prepared.playerPosition).toEqual(start);
     }
   });
 
@@ -244,7 +244,7 @@ describe.each(RUNNABLE_ENCOUNTERS)('countdown start positioning in $label', (enc
     prepared.finalizeStartPosition();
     const npcCountAt = new Map<number, number>();
     for (let tick = 1; tick <= 12; tick++) {
-      prepared.advanceTick(prepared.getState().playerPosition);
+      prepared.advanceTick(prepared.playerPosition);
       npcCountAt.set(tick, prepared.getState().npcs.filter((npc) => npc.alive).length);
     }
     if (encounter.label === 'inferno') {
@@ -256,7 +256,7 @@ describe.each(RUNNABLE_ENCOUNTERS)('countdown start positioning in $label', (enc
 
   it('refuses to position or commit once the run has advanced', () => {
     const { prepared } = prepare();
-    prepared.advanceTick(prepared.getState().playerPosition);
+    prepared.advanceTick(prepared.playerPosition);
     expect(() => prepared.prepareStartPosition(encounter.target)).toThrow();
     expect(() => prepared.finalizeStartPosition()).toThrow();
   });
@@ -298,7 +298,7 @@ describe.skipIf(NO_INFERNO_ARENA)('countdown start positioning walks by the ordi
     const tiles: Coordinate[] = [];
     for (let tick = 0; tick < steps; tick++) {
       engine.advanceTick(target);
-      tiles.push(engine.getState().playerPosition);
+      tiles.push(engine.playerPosition);
     }
     return tiles;
   }
@@ -384,7 +384,7 @@ describe.each(RUNNABLE_ENCOUNTERS)('a recording of a countdown-positioned $label
     const recorder = new ReplayRecorder();
     const opening = structuredClone(engine.getRunConfig());
     recorder.startRun(engine.getRunConfig());
-    recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), [], 0);
+    recorder.recordFrame(0, engine.playerPosition, engine.getState(), [], 0);
     const baseline = structuredClone(recorder.getFrame(0)?.state);
     if (engine.getIntroActive()) engine.completeIntro();
     for (const action of COUNTDOWN_ACTIONS) {
@@ -469,7 +469,7 @@ describe.each(RUNNABLE_ENCOUNTERS)('a recording of a countdown-positioned $label
     resumed.setMechanicsConfig({ ...frame0.mechanicsConfig, ...VIEWER_SETUP });
     // Only the viewer's settings themselves change: wave, pillars, shield and NPCs stay recorded.
     expect(diffResumableState(frame0, { ...resumed.getState(), mechanicsConfig: frame0.mechanicsConfig })).toEqual([]);
-    expect(resumed.getState().playerPosition).toEqual(start);
+    expect(resumed.playerPosition).toEqual(start);
     recorder.forkAt(0, 0);
     expect(recorder.finalizeUnadvancedStart({ position: [0, 0], facingAngle: 0 })).toBe(false);
     for (let tick = 1; tick <= 6; tick++) {

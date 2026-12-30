@@ -35,6 +35,12 @@ it('does not move the closed dock upward over Hotkeys in short landscape with sa
   expect(overlaps(dock, hotkeys)).toBe(false);
 });
 
+/**
+ * The frames the sweep below has laid out, over all its cases: most combinations of its settings come
+ * to a frame already seen, and the layout is a function of the frame, the viewport and the DPR alone.
+ */
+const laidOut = new Set<string>();
+
 it.each([1, 1.25, 2, 2.625, 3, 4])('sweeps every Mobile scale and frame mode at DPR %s', (devicePixelRatio) => {
   const failures: string[] = [];
   let checked = 0;
@@ -46,6 +52,10 @@ it.each([1, 1.25, 2, 2.625, 3, 4])('sweeps every Mobile scale and frame mode at 
     Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1e-7;
   const check = (frame: OsmFrame, viewport: Size, label: string, devicePixelRatio: number) => {
     checked++;
+    const { scale, origin, size } = frame;
+    const layout = `${scale} ${origin.x} ${origin.y} ${size.width} ${size.height} ${viewport.width} ${viewport.height} ${devicePixelRatio}`;
+    if (laidOut.has(layout)) return;
+    laidOut.add(layout);
     const chrome = osmChromeLayout(frame.size, false);
     const blocked = [
       ['minimap and orbs', chrome.mapContainer],

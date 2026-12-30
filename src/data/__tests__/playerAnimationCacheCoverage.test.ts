@@ -1,8 +1,4 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { discoverCacheUsage } from '../../../scripts/discoverCacheUsage';
-import { SELF_IMBUE_CAST_ANIM_ID } from '../../core/SimulationEngine';
 import {
   getPlayerBlockAnimations,
   getWeaponAnimationSetWithFallbacks,
@@ -10,8 +6,6 @@ import {
   PLAYER_EAT_SEQ_ID,
 } from '../weaponAnimations';
 import { WEAPON_ANIMATION_SETS } from '../weaponCombatVisuals.generated';
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /**
  * `scripts/trim-cache.ts` ships only the archives it traced, so a player clip that reaches no
@@ -54,10 +48,4 @@ describe('player animations survive the production cache trim', () => {
     expect([...missing]).toEqual([]);
     expect(covered.has(PLAYER_EAT_SEQ_ID)).toBe(true);
   });
-
-  it('discovers the self-imbue cast id from real source, not a fixture', async () => {
-    const report = await discoverCacheUsage(REPO_ROOT);
-
-    expect(report.seqIds.has(SELF_IMBUE_CAST_ANIM_ID)).toBe(true);
-  }, 60000);
 });

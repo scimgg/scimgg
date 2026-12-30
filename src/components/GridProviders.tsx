@@ -452,7 +452,7 @@ export function GridProviders({
     textureLoader,
     underlayLoader,
   } = loaders;
-  const { ctrlToDrag, dragDelay, enabled: antiDragEnabled } = antiDragState;
+  const { ctrlToDrag, dragDelay, enabled: antiDragEnabled, onShiftOnly: dragOnShiftOnly } = antiDragState;
   const { lastColor: inventoryTagLastColor, removeTag, setTag, showTags, tags: inventoryTags } = inventoryTagState;
   const {
     highlights: npcHighlights,
@@ -571,9 +571,11 @@ export function GridProviders({
     () => ({
       animationSystem: animationSystem ?? undefined,
       activeGamePanelTab: effectiveGamePanelTab,
-      antiDragCtrlToDrag: ctrlToDrag,
+      // Part of the plugin, unlike the plain drag threshold, so switched off with it.
+      antiDragCtrlToDrag: antiDragEnabled && ctrlToDrag,
       antiDragDelay: dragDelay,
       antiDragEnabled,
+      dragOnShiftOnly,
       cacheManager,
       debugActions: encounterDebugActions,
       encounterDebugFlags,
@@ -719,6 +721,7 @@ export function GridProviders({
       sceneState,
       effectiveDisplayState,
       dragDelay,
+      dragOnShiftOnly,
       encounterDebugActions,
       encounterDebugFlags,
       encounterDescriptor,

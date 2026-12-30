@@ -53,11 +53,11 @@ function createEngine(itemId: number, stats: PlayerStats = levels()): Simulation
 
 function drinkSlot(engine: SimulationEngine, slot = 0): void {
   engine.queueItemAction(slot);
-  engine.advanceTick(engine.getState().playerPosition);
+  engine.advanceTick(engine.playerPosition);
 }
 
 function advanceTicks(engine: SimulationEngine, count: number): void {
-  for (let tick = 0; tick < count; tick++) engine.advanceTick(engine.getState().playerPosition);
+  for (let tick = 0; tick < count; tick++) engine.advanceTick(engine.playerPosition);
 }
 
 /** One dose's effects on these levels, with prayer points at the current Prayer level. */

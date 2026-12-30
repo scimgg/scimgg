@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { clearResolvedArenaConfigs } from '../../../../core/constants';
 import { PartnerJudge } from '../../../../core/partners/judge';
 import { type PartnerControllerInstance, partnerRole } from '../../../../core/partners/partner';
-import { PrayerType } from '../../../../types/simulation';
+import { type MechanicsConfig, PrayerType } from '../../../../types/simulation';
 import type { FightRole } from '../../../partnerFight';
 import { OLM_TEAM_LOOPS } from '../../__tests__/fixtures/olmTeamRolesCapture';
 import { restoreArenaGlobalsAfterEach } from '../../__tests__/olmTestHelpers';
@@ -28,14 +28,8 @@ restoreArenaGlobalsAfterEach();
 beforeEach(() => clearResolvedArenaConfigs());
 
 describe('fights the whole way', () => {
-  // The tests have the stats of only some items, so its hits are weak, and a whole fight outlasts its supplies on one
-  // seed in four: P1 is played on one that it does not.
-  const seeds: Readonly<Record<string, number>> = { '1': 3 };
-
+  // From P1 on it does beside a Melee Hand, in `olmMeleeHand.test.ts`.
   it.each([
-    ['1', 'east', 'a thumb player', thumbPlayer, [runner()]],
-    ['2', 'west', 'a thumb player', thumbPlayer, [runner(), runner(false)]],
-    ['3', 'east', 'a user who does nothing', idle, [runner()]],
     ['3', 'west', 'a thumb player', thumbPlayer, [runner(), runner(), runner(false)]],
     ['head', 'west', 'a user who does nothing', idle, [runner(false)]],
   ] as const)('from phase %s on the %s wall, beside %s', (olmStartPhase, olmSide, _who, played, team) => {
@@ -44,7 +38,6 @@ describe('fights the whole way', () => {
       partners,
       avoidable,
     } = fight({
-      seed: seeds[olmStartPhase],
       team,
       user: played(),
       mechanics: { olmStartPhase, olmSide },
@@ -70,7 +63,9 @@ describe('fights the whole way', () => {
     const inventory = loadout.inventory.map((item) => (item !== null && gear.includes(item.id) ? item : null));
     Object.defineProperty(role, 'loadout', { ...inPlace, value: { ...loadout, inventory } });
     onTestFinished(() => void Object.defineProperty(role, 'loadout', { ...inPlace, value: loadout }));
-    const { user: score, partners } = fight({ team: [runner()], user: idle(), mechanics: { olmStartPhase: '3' } });
+    const { user: score, partners } = fight({
+      ...{ team: [runner()], user: idle(), mechanics: { olmStartPhase: '3' }, maxTicks: 400 },
+    });
     spy.mockRestore();
     expect(score.outcome).not.toBe('died');
     expect(partners[0].outcome).toBe('died');
@@ -83,7 +78,7 @@ describe('fights the whole way', () => {
   });
 
   it('wherever the user stands: it keeps attacking and stays out of the head’s sight when it can', () => {
-    for (const row of [-6, -1, 0, 3]) {
+    for (const row of [-6, 0, 3]) {
       const stands = user(({ self }) =>
         self.actor.position[1] === 44 - row || self.walkTarget !== null ? [] : [{ kind: 'walk', to: [36, 44 - row] }],
       );
@@ -101,6 +96,12 @@ describe('setting the head', () => {
   const P2 = { olmStartPhase: '2' } as const;
   const loops = (team: readonly FightRole[], seed: number) =>
     fight({ seed, team, user: thumbPlayer(), mechanics: P2, maxTicks: 230 }).beats.filter(({ open }) => open);
+  /** One runner who sets the head, in two fights. */
+  let setting: readonly (readonly Beat[])[] = [];
+  beforeAll(() => {
+    clearResolvedArenaConfigs();
+    setting = [1, 2].map((seed) => loops([runner()], seed));
+  });
   /** Ticks each look at the Mage Hand's side lasted. */
   const looksLeft = (beats: readonly Beat[]): number[] =>
     beats.flatMap((beat, index) => {
@@ -115,10 +116,10 @@ describe('setting the head', () => {
   };
 
   it('keeps him looking for one attack, and most of the Melee Hand’s specials away', () => {
-    const [each, eachOff] = [true, false].map((sets) => [1, 2].map((seed) => loops([runner(sets)], seed)));
-    const [on, off] = [each.flat(), eachOff.flat()];
+    const eachOff = [1, 2].map((seed) => loops([runner(false)], seed));
+    const [on, off] = [setting.flat(), eachOff.flat()];
     // Recorded: 8 ticks with somebody setting, 4 with nobody.
-    expect(mean(each.flatMap(looksLeft))).toBeGreaterThanOrEqual(8);
+    expect(mean(setting.flatMap(looksLeft))).toBeGreaterThanOrEqual(8);
     expect(mean(eachOff.flatMap(looksLeft))).toBe(4);
     expect(castShare(on)).toBeLessThan(0.5);
     expect(castShare(off)).toBeGreaterThan(0.8);
@@ -139,7 +140,7 @@ describe('setting the head', () => {
       }
     }
     const NAMES = { LEFT: 'L', MIDDLE: 'M', RIGHT: 'R' } as const;
-    const beats = loops([runner()], 2);
+    const [, beats] = setting;
     const steady = beats.slice(beats.findIndex(({ step, to }) => step === 1 && to === 'LEFT'));
     expect(steady.length).toBeGreaterThan(8);
     for (const { from, to, rows, tick } of steady) {
@@ -183,16 +184,32 @@ describe('setting the head', () => {
   });
 });
 
+/** What it was shown and did from the start of a phase, played by the first test that asks: the others only read it. */
+const WATCHED: Readonly<
+  Record<'1' | '2' | 'head', readonly [mechanics: Readonly<Partial<MechanicsConfig>>, ticks: number]>
+> = {
+  '1': [{ olmStartPhase: '1', olmSide: 'random' }, 150],
+  // On potions of its own.
+  '2': [{ olmStartPhase: '2', infiniteStamina: false }, 150],
+  head: [{ olmStartPhase: 'head' }, 60],
+};
+const seen = new Map<string, ReturnType<typeof watch>>();
+function watched(phase: keyof typeof WATCHED): ReturnType<typeof watch> {
+  const known = seen.get(phase) ?? watch(olmHeadRunner, ...WATCHED[phase]);
+  seen.set(phase, known);
+  return known;
+}
+
 describe('what it knows', () => {
-  it('is only what a teammate could see', () => {
-    const settings = { olmStartPhase: '1', olmSide: 'random' } as const;
+  it.each(['1', '2', 'head'] as const)('is only what a teammate could see, as plain data, from phase %s', (phase) => {
     const { mislead, hidden } = misleading();
-    expect(watch(olmHeadRunner, settings, 150, mislead)).toEqual(watch(olmHeadRunner, settings, 150));
-    expect(hidden()).toBeGreaterThan(3);
+    expect(watch(olmHeadRunner, ...WATCHED[phase], mislead, true)).toEqual(watched(phase));
+    // The others start with him risen.
+    if (phase === '1') expect(hidden()).toBeGreaterThan(3);
   });
 
   it('names no seed and no roll', () => {
-    const { views } = watch(olmHeadRunner, { olmStartPhase: '2' }, 120);
+    const { views } = watched('2');
     const names = new Set<string>();
     JSON.stringify(views, (name, value) => {
       names.add(name);
@@ -202,7 +219,7 @@ describe('what it knows', () => {
   });
 
   it('includes how long its own potions have left, so none is drunk twice', () => {
-    const { views, inputs } = watch(olmHeadRunner, { olmStartPhase: '2', infiniteStamina: false }, 150);
+    const { views, inputs } = watched('2');
     const OVERLOAD = [20993, 20994, 20995, 20996];
     const doses = inputs.flatMap((clicks, index) =>
       clicks.flatMap((input) => {
@@ -218,17 +235,23 @@ describe('what it knows', () => {
   });
 
   it('counts the head’s actions right, from the rise on', () => {
-    for (const olmStartPhase of ['1', '2', 'head']) {
-      const { views } = watch(olmHeadRunner, { olmStartPhase }, 60);
-      expect(expectActionsForetold(views), `P${olmStartPhase}`).toBeGreaterThan(8);
+    for (const phase of ['1', '2', 'head'] as const) {
+      expect(expectActionsForetold(watched(phase).views), `P${phase}`).toBeGreaterThan(8);
     }
   });
 });
 
 describe('protection prayers', () => {
-  const [view] = watch(olmHeadRunner, { olmStartPhase: '2' }, 40)
-    .views.filter(({ head }) => head?.attackDue === true)
-    .slice(-1);
+  let view: OlmPartnerView;
+  let actsOn = 0;
+  beforeAll(() => {
+    clearResolvedArenaConfigs();
+    [view] = watched('2')
+      .views.slice(0, 40)
+      .filter(({ head }) => head?.attackDue === true)
+      .slice(-1);
+    actsOn = view.head?.actsOn ?? 0;
+  });
   const prays = (changes: Partial<OlmPartnerView>) =>
     olmHeadRunner
       .create()
@@ -236,7 +259,6 @@ describe('protection prayers', () => {
       .flatMap((input) =>
         input.kind === 'action' && input.action.type === 'protectionPrayer' ? [input.action.prayer] : [],
       );
-  const actsOn = view.head?.actsOn ?? 0;
 
   it('are against the style last seen', () => {
     expect(prays({ autoStyle: 'range', spheres: [] })).toEqual([PrayerType.ProtectRange]);

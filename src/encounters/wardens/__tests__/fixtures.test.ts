@@ -47,6 +47,14 @@ const ROWS: Readonly<Record<number, readonly [number, number]>> = {
 };
 const isFloor = (x: number, y: number) => ROWS[y] !== undefined && x >= ROWS[y][0] && x <= ROWS[y][1];
 
+/** One object for a tile, whichever zones it is in: the simulated waves compare tiles by identity. */
+const TILES = new Map<number, [number, number]>();
+function tileAt(x: number, y: number): [number, number] {
+  const tile = TILES.get(100 * y + x) ?? [x, y];
+  TILES.set(100 * y + x, tile);
+  return tile;
+}
+
 /**
  * The 38 zones in the order they are walked, each the floor tiles of a 3x3 square. The six on the floor's
  * sloping edges leave out their outer corner, the tile of the top row with no floor south of it.
@@ -65,7 +73,7 @@ const ZONES = (
     for (let dx = 0; dx < 3; dx++) {
       for (let dy = 0; dy < 3; dy++) {
         const [x, tileY] = [first + 2 * i + dx, y + dy];
-        if (isFloor(x, tileY) && (dy < 2 || isFloor(x, tileY - 1))) tiles.push([x, tileY]);
+        if (isFloor(x, tileY) && (dy < 2 || isFloor(x, tileY - 1))) tiles.push(tileAt(x, tileY));
       }
     }
     return tiles;
@@ -79,7 +87,7 @@ function simulateWave(
   interval: number,
   fallTick: (x: number, y: number) => number,
 ) {
-  const used = new Set<string>();
+  const used = new Set<readonly [number, number]>();
   const cycle = Math.floor((start - 5) / interval);
   return [0, 1, 2].map((beat) => {
     const before = used.size;
@@ -90,7 +98,7 @@ function simulateWave(
       struck = strikes ? struck + 1 : 0;
       passed = strikes ? 0 : passed + 1;
       const standing = zone.filter(([x, y]) => fallTick(x, y) >= start + beat);
-      if (strikes && standing.length) used.add(String(standing[Math.floor(random() * standing.length)]));
+      if (strikes && standing.length) used.add(standing[Math.floor(random() * standing.length)]);
     }
     return used.size - before;
   });
@@ -100,10 +108,10 @@ function simulateWave(
 function waves(start: number, interval: number, kills: number): number[][] {
   const random = mulberry32(start * 31 + interval);
   return Array.from({ length: kills }, () => {
-    const falls = new Map<string, number>();
+    const falls = new Map<number, number>();
     const fallTick = (x: number, y: number) => {
       if (y === 37) return Number.POSITIVE_INFINITY;
-      const key = `${x},${y}`;
+      const key = 100 * y + x;
       const tick = falls.get(key) ?? 6 + (45 - y) * interval + (x === 32 ? 0 : Math.floor(random() * 4));
       falls.set(key, tick);
       return tick;

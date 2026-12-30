@@ -4,9 +4,11 @@ import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContextMenuProvider } from '../components/ContextMenu';
 import { getSlotIndexFromPoint, InventoryContent, inventorySlotOrigin } from '../components/GamePanel/InventoryContent';
-import { TooltipProvider } from '../components/Tooltip';
+import { TooltipOverlay, TooltipProvider } from '../components/Tooltip';
+import { __resetKeyStateForTest } from '../input/keyState';
 import type { CacheInfo } from '../rs/cache/CacheInfo';
 import { ObjType } from '../rs/config/objtype/ObjType';
+import type { ObjTypeLoader } from '../rs/config/objtype/ObjTypeLoader';
 import { createEmptyInventory, type Inventory } from '../types/inventory';
 
 const MOCK_CACHE_INFO: CacheInfo = {
@@ -68,6 +70,7 @@ describe('InventoryContent', () => {
   });
 
   afterEach(() => {
+    __resetKeyStateForTest();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -371,6 +374,34 @@ describe('InventoryContent', () => {
 
     expect(onDropItem).not.toHaveBeenCalled();
     expect(onUseItem).toHaveBeenCalledWith(0);
+  });
+
+  it('offers Drop for held Shift only while the click would drop', () => {
+    const inventory = createEmptyInventory();
+    inventory[0] = { id: 13441 };
+    const objType = new ObjType(13441, MOCK_CACHE_INFO);
+    objType.name = 'Anglerfish';
+    renderWithProviders(
+      <>
+        <InventoryContent
+          inventory={inventory}
+          objTypeLoader={{ load: () => objType } as unknown as ObjTypeLoader}
+          antiDragEnabled
+          antiDragCtrlToDrag
+        />
+        <TooltipOverlay />
+      </>,
+    );
+    const slot = screen.getByRole('button', { name: 'Item 13441' });
+    fireEvent.mouseEnter(slot, { clientX: 42, clientY: 24 });
+    const offersDrop = () => screen.queryByText('Drop') !== null;
+    expect(offersDrop()).toBe(false);
+
+    fireEvent.keyDown(window, { key: 'Shift', code: 'ShiftLeft', shiftKey: true });
+    expect(offersDrop()).toBe(true);
+    // Ctrl drags the item at once instead, so the click is no longer a drop.
+    fireEvent.keyDown(window, { key: 'Control', code: 'ControlLeft', shiftKey: true, ctrlKey: true });
+    expect(offersDrop()).toBe(false);
   });
 });
 
