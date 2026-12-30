@@ -266,6 +266,38 @@ describe('a cheap path that would not survive what comes later', () => {
   });
 });
 
+describe('of paths that each click on the same tile', () => {
+  const LETHAL = { hits: 1, maxDamage: 200 };
+  /** One row of tiles, where all but some have to be left at once, and then everyone must be back on the first. */
+  function chooseAndReturn(first: (x: number) => TileOutcome | null, also: Partial<MovementPlan>) {
+    const walkableTiles = new Set(['8,10', '9,10', '10,10', '11,10', '12,10']);
+    const bounds = { minX: 0, maxX: 63, minY: 0, maxY: 63, width: 64, height: 64 };
+    setArenaConfig({ bounds, walkableTiles, collisionMap: null });
+    const outcome: MovementPlan['outcome'] = (tick, [x]) => {
+      if (tick === 102) return first(x);
+      if (tick === 103) return x === 10 ? null : LETHAL;
+      return tick === 109 ? { hits: 1, maxDamage: 50 } : null;
+    };
+    return choose({ outcome, ...also }, { nextAttackTick: 200 });
+  }
+
+  it('goes on with one that ranks lower but was hurt less', () => {
+    // East takes one hit of 60, west two of 10: only west lives through the 50 at the end.
+    const first = (x: number) =>
+      x === 12 ? { hits: 1, maxDamage: 60 } : x === 8 ? { hits: 2, maxDamage: 20 } : LETHAL;
+    expect(chooseAndReturn(first, {})).toEqual({ kind: 'walk', to: [8, 10] });
+  });
+
+  it('goes on with one that ranks lower but runs across nothing on the way', () => {
+    // East is the better place, but the way back from there burns.
+    const first = (x: number) => (x === 12 || x === 9 ? null : LETHAL);
+    const crossing: MovementPlan['crossing'] = (tick, [x]) => (tick === 102 && x === 11 ? HIT : null);
+    const distaste = ([x]: Tile) => (x === 9 ? 5 : 0);
+    expect(chooseAndReturn(first, { distaste })).toEqual({ kind: 'walk', to: [12, 10] });
+    expect(chooseAndReturn(first, { distaste, crossing })).toEqual({ kind: 'walk', to: [9, 10] });
+  });
+});
+
 describe('a long run to safety', () => {
   it.each([
     2, 3, 4, 5, 6, 7,

@@ -197,10 +197,10 @@ export function yamaGround(view: YamaPartnerView, home: Tile): MovementPlan {
         return { ...set, center: [x, y] };
       }),
   ];
+  /** Mark is read before the tick's timers run. */
+  const isMarked = (tick: number): boolean => markTicksLeft(view) > tick - 1 - view.tick;
   const perfectDodge = (tick: number, held: Tile, heldAfter: (tick: number) => Tile): boolean =>
-    // Mark is read before the tick's timers run.
-    markTicksLeft(view) > tick - 1 - view.tick &&
-    sets(heldAfter, tick).some((set) => fireballSetOutcome(set, tick, held) === 'perfect-dodge');
+    isMarked(tick) && sets(heldAfter, tick).some((set) => fireballSetOutcome(set, tick, held) === 'perfect-dodge');
   const wavesSpared = (tick: number, heldAfter: (tick: number) => Tile): boolean =>
     tick === view.wavesSparedOn ||
     (tick - 2 >= view.tick &&
@@ -223,12 +223,14 @@ export function yamaGround(view: YamaPartnerView, home: Tile): MovementPlan {
       if (view.waves !== null && isWaveTile(held[0], held[1], tick, view.waves) && !wavesSpared(tick, heldAfter)) {
         hit(WORST.wave);
       }
+      let dodged = false;
       for (const set of sets(heldAfter, tick)) {
         const outcome = fireballSetOutcome(set, tick, held);
         if (outcome === 'impact' || outcome === 'explosion') hit(WORST.crash);
+        else if (outcome === 'perfect-dodge') dodged = true;
       }
       if (yama !== null && drawsAxe(view, tick - 1, held, yamaIs.possible)) hit(WORST.melee);
-      return { hits, maxDamage, attackSpeedup: perfectDodge(tick, held, heldAfter) ? 1 : 0 };
+      return { hits, maxDamage, attackSpeedup: dodged && isMarked(tick) ? 1 : 0 };
     },
     npcAt: (npc, tick) => (npc.id === YAMA_ACTOR_ID ? yamaIs.expected(tick) : npc.tile),
     distaste: ([x, y]) => Math.max(Math.abs(x - homeX), Math.abs(y - homeY)),

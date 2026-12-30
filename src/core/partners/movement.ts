@@ -276,17 +276,36 @@ class KnownFootwork {
 
 const knownFootwork = new KnownFootwork();
 
+const SIDE = 4 * LOOK_AHEAD_TICKS + 1;
+const TILES_IN_REACH = SIDE * SIDE;
+
+/** The square of tiles that running from a tile for {@link LOOK_AHEAD_TICKS} ticks can reach, by number. */
+class Square {
+  private readonly corner: number;
+
+  constructor([x, y]: Tile) {
+    this.corner = tileKey([x - 2 * LOOK_AHEAD_TICKS, y - 2 * LOOK_AHEAD_TICKS]);
+  }
+
+  /** From 0 up to {@link TILES_IN_REACH}, by a tile's {@link tileKey}. */
+  indexOf(key: number): number {
+    const from = key - this.corner;
+    return (from >> 11) * SIDE + (from & 2047);
+  }
+}
+
 /** A tick to come, by the plan: what it says of a tile is asked once, however many paths go there. */
 class TickAhead {
   readonly footwork: Footwork;
   /** Something is aimed at the tile held after it. */
   readonly aimed: boolean;
-  private readonly distastes = new Map<number, number>();
+  private readonly distastes = new Float64Array(TILES_IN_REACH).fill(Number.NaN);
   private readonly crossings = new Map<number, Toll>();
 
   constructor(
     readonly tick: number,
     private readonly plan: MovementPlan,
+    readonly square: Square,
   ) {
     this.footwork = knownFootwork.on(tick, plan);
     this.aimed = plan.aimedAfter?.includes(tick) === true;
@@ -294,10 +313,11 @@ class TickAhead {
 
   /** The plan's distaste for being left on `option`'s tile. */
   distasteOf({ tile, key }: Option): number {
-    let distaste = this.distastes.get(key);
-    if (distaste === undefined) {
+    const at = this.square.indexOf(key);
+    let distaste = this.distastes[at];
+    if (Number.isNaN(distaste)) {
       distaste = this.plan.distaste(tile, this.tick);
-      this.distastes.set(key, distaste);
+      this.distastes[at] = distaste;
     }
     return distaste;
   }
@@ -321,7 +341,11 @@ class TickAhead {
 export class MovementChooser {
   choose(view: PartnerView, target: PartnerNpc | null, plan: MovementPlan): Step {
     knownFootwork.forgetOldArena();
-    const ticks = Array.from({ length: LOOK_AHEAD_TICKS + 1 }, (_, ahead) => new TickAhead(view.tick + ahead, plan));
+    const square = new Square(view.self.tile);
+    const ticks = Array.from(
+      { length: LOOK_AHEAD_TICKS + 1 },
+      (_, ahead) => new TickAhead(view.tick + ahead, plan, square),
+    );
     const path = this.search(view, target, plan, ticks, MAX_PATHS);
     if (path.hits === 0 && path.missed === 0) return path.first;
     // To be spared a hit is worth looking everywhere; a tile missed is found by the preferred tile leading to it.
@@ -358,16 +382,23 @@ export class MovementChooser {
     const { self, tick: now } = view;
     // An attack overdue is no different from one ready on the next tick.
     const start = startOn(self.tile, Math.max(now + 1, self.nextAttackTick), self.attackSpeedup);
-    let paths = best([start], 0, view, plan, ticks, maxPaths);
+    chargeNext(start, 0, plan, ticks, new Map(), new Map());
+    let paths = [start];
+    const ways = waysFor(maxPaths);
+    let reach: AttackReach | null = null;
     for (let ahead = 1; ahead <= LOOK_AHEAD_TICKS; ahead++) {
       const { tick, footwork } = ticks[ahead];
       const there = target && npcOn(target, tick, plan);
-      const reached = new Reached(ticks[ahead], now, self, target !== null);
-      for (const path of paths) {
-        reached.extend(path, this.stays(path, tick, view, there, footwork, plan));
-        if (ahead > 1 || self.next.move) reached.extend(path, footwork.walksFrom(path.tile, self.running));
+      if (there !== null && (reach === null || !sameTile(reach.target.tile, there.tile))) {
+        reach = new AttackReach(self, there);
       }
-      paths = best(reached.paths(), ahead, view, plan, ticks, maxPaths);
+      ways.begin(paths, ticks[ahead], now, self, target !== null);
+      for (let from = 0; from < paths.length; from++) {
+        const path = paths[from];
+        ways.extend(from, this.stays(path, tick, view, reach, footwork, plan));
+        if (ahead > 1 || self.next.move) ways.extend(from, footwork.walksFrom(path.tile, self.running));
+      }
+      paths = best(ways, ahead, view, plan, ticks, maxPaths);
     }
     return paths[0];
   }
@@ -443,22 +474,22 @@ export class MovementChooser {
     path: Path,
     tick: number,
     view: PartnerView,
-    target: PartnerNpc | null,
+    reach: AttackReach | null,
     footwork: Footwork,
     plan: MovementPlan,
   ): Option[] {
     const { self } = view;
     const allowed = tick === view.tick + 1 ? self.next : FREE;
     const { tile } = path;
-    if (target === null) return [stay(tile, HOLD)];
+    if (reach === null) return [stay(tile, HOLD)];
     const stopped = stay(tile, { kind: 'walk', to: tile });
     const ready = allowed.attack && tick >= path.attackReady;
-    if (canAttackFrom(tile, self, target)) {
+    if (reach.from(tile)) {
       return ready && plan.mayAttack?.(tick, tile) === false ? [stopped] : [stay(tile, HOLD, ready)];
     }
     if (!allowed.move) return [stay(tile, HOLD)];
-    const { tile: to, through } = footwork.towards(target, tile, self.running);
-    const attacked = ready && canAttackFrom(to, self, target);
+    const { tile: to, through } = footwork.towards(reach.target, tile, self.running);
+    const attacked = ready && reach.from(to);
     if (attacked && plan.mayAttack?.(tick, to) === false) return [stopped];
     const approach = optionTo(to, HOLD, attacked, through);
     return sameTile(to, tile) ? [approach] : [approach, stopped];
@@ -577,6 +608,26 @@ function canAttackFrom(tile: Tile, self: PartnerSelf, target: PartnerNpc): boole
   );
 }
 
+/** {@link canAttackFrom} for one target where it stands, worked out once for each tile. */
+class AttackReach {
+  private readonly known = new Map<number, boolean>();
+
+  constructor(
+    private readonly self: PartnerSelf,
+    readonly target: PartnerNpc,
+  ) {}
+
+  from(tile: Tile): boolean {
+    const key = tileKey(tile);
+    let reaches = this.known.get(key);
+    if (reaches === undefined) {
+      reaches = canAttackFrom(tile, this.self, this.target);
+      this.known.set(key, reaches);
+    }
+    return reaches;
+  }
+}
+
 /** Going on attacking `target` would let an attack go on the next tick that this tile must not make. */
 function attackBarred({ self, tick }: PartnerView, target: PartnerNpc | null, plan: MovementPlan): boolean {
   return (
@@ -594,196 +645,367 @@ function startOn(tile: Tile, attackReady: number, attackSpeedup: number): Path {
   return new Path(null, stay(tile, HOLD), attackReady, attackSpeedup, 0, free);
 }
 
-/** Paths that everything ahead treats alike, apart from what they have cost. */
-interface Alike {
-  /** Those that no other of them {@link replaces}. */
-  readonly paths: Path[];
-  /** The plan's, for the tile they are all on. */
-  readonly distaste: number;
+/**
+ * Numbers whole numbers, of 31 bits at most, in the order they are first asked about, from 0. As a `Map` could, but a
+ * search asks for each way it tries, and this is several times faster.
+ */
+class Numbering {
+  private count = 0;
+  /** Open addressing: each number asked about, plus one, is at its hash or in the next free place after it. 0 is for free. */
+  private readonly asked: Int32Array;
+  private readonly numbers: Int32Array;
+
+  /** For no more than `most` different ones. */
+  constructor(most: number) {
+    const size = 2 ** Math.ceil(Math.log2(most * 1.5));
+    this.asked = new Int32Array(size);
+    this.numbers = new Int32Array(size);
+  }
+
+  clear(): void {
+    this.count = 0;
+    this.asked.fill(0);
+  }
+
+  of(value: number): number {
+    const asked = this.asked;
+    const mask = asked.length - 1;
+    let at = (Math.imul(value, 0x9e3779b1) >>> 12) & mask;
+    for (; asked[at] !== 0; at = (at + 1) & mask) if (asked[at] === value + 1) return this.numbers[at];
+    asked[at] = value + 1;
+    this.numbers[at] = this.count;
+    return this.count++;
+  }
 }
 
-/** Where a tick leads, by the paths worth going on with. */
-class Reached {
-  /** In the order each was first reached. */
-  private readonly all: Alike[] = [];
-  /** By kind ({@link ofKind}), and then by the tile led to, with the one run through where a hazard is aimed at both. */
-  private readonly known = new Map<number, Map<number, Alike>>();
-  private readonly hp: number;
-  /** When the attack after one made on this tick can leave. */
-  private readonly attackAgain: number;
+/** Ways to spend a tick: a click on any tile that a run reaches, and at most two that stay or attack. */
+const MOST_OPTIONS = 26;
 
-  constructor(
-    private readonly ahead: TickAhead,
-    private readonly now: number,
+/**
+ * Where a tick leads, by the ways worth going on with. There are hundreds of them and few are gone on with, so a way is a
+ * row in these columns, which every search uses again, and only those few become a {@link Path}.
+ */
+class Ways {
+  private count = 0;
+  private readonly damage: Float64Array;
+  private readonly hits: Float64Array;
+  private readonly missed: Float64Array;
+  private readonly attackTicksLost: Float64Array;
+  private readonly distaste: Float64Array;
+  private readonly attackReady: Float64Array;
+  private readonly attackSpeedup: Float64Array;
+  /** The place in `paths` of the one it goes on with. */
+  private readonly from: Int32Array;
+  private readonly options: Option[] = [];
+  /** The next way of its group, or -1. */
+  private readonly beside: Int32Array;
+  /** Its turn among equals: by group, in the order each was first reached, and in a group by when it was tried. */
+  private readonly turn: Int32Array;
+
+  /**
+   * The first way of each group. A group is those that everything ahead treats alike, apart from what they have cost,
+   * and holds none that another of them {@link replaces}.
+   */
+  private readonly groups: Int32Array;
+  private groupCount = 0;
+  /** The least damage of the paths that led to each group so far, those left out that ran across something on the way. */
+  private readonly leadsFrom: Float64Array;
+  /** Groups by kind ({@link kindOf}) and the tile led to, with the one run through where a hazard is aimed at both. */
+  private readonly known: Numbering;
+  private readonly kinds = new Map<number, number>();
+
+  /** Those still to be handed out: the one at `n` is ahead of those at `2n + 1` and `2n + 2`. */
+  private readonly heap: Int32Array;
+  private left = 0;
+
+  private paths: readonly Path[] = [];
+  private ahead!: TickAhead;
+  private now = 0;
+  private hp = 0;
+  private attackSpeed = 0;
+  private attacks = false;
+
+  /** For a search that goes on with `maxPaths` at most. */
+  constructor(maxPaths: number) {
+    // One more, for the way being tried.
+    const most = maxPaths * MOST_OPTIONS + 1;
+    this.damage = new Float64Array(most);
+    this.hits = new Float64Array(most);
+    this.missed = new Float64Array(most);
+    this.attackTicksLost = new Float64Array(most);
+    this.distaste = new Float64Array(most);
+    this.attackReady = new Float64Array(most);
+    this.attackSpeedup = new Float64Array(most);
+    this.from = new Int32Array(most);
+    this.beside = new Int32Array(most);
+    this.turn = new Int32Array(most);
+    this.groups = new Int32Array(most);
+    this.leadsFrom = new Float64Array(most);
+    this.heap = new Int32Array(most);
+    this.known = new Numbering(most);
+  }
+
+  /** Begins on where `ahead` leads from `paths`, which are in order, the best first. */
+  begin(
+    paths: readonly Path[],
+    ahead: TickAhead,
+    now: number,
     { hp, attackSpeed }: PartnerSelf,
-    private readonly attacks: boolean,
-  ) {
+    attacks: boolean,
+  ): void {
+    this.paths = paths;
+    this.ahead = ahead;
+    this.now = now;
     this.hp = hp;
-    this.attackAgain = ahead.tick + attackSpeed;
+    this.attackSpeed = attackSpeed;
+    this.attacks = attacks;
+    this.count = 0;
+    this.groupCount = 0;
+    this.known.clear();
+    this.kinds.clear();
   }
 
-  paths(): readonly Path[] {
-    const paths: Path[] = [];
-    for (const alike of this.all) for (const path of alike.paths) paths.push(path);
-    return paths;
-  }
-
-  /** Goes on with `path` by each of `options`. */
-  extend(path: Path, options: readonly Option[]): void {
-    const waiting = this.ofKind(path.aims, path.attackReady, path.attackSpeedup);
+  /** Goes on with the path at `from` by each of `options`. */
+  extend(from: number, options: readonly Option[]): void {
+    const { aims, attackReady, attackSpeedup } = this.paths[from];
+    const waiting = this.kindOf(aims, attackReady, attackSpeedup);
     for (const option of options) {
       if (option.attacked) {
-        this.add(path, option, this.attackAgain, 0, this.ofKind(path.aims, this.attackAgain, 0));
+        const attackAgain = this.ahead.tick + this.attackSpeed;
+        this.add(from, option, attackAgain, 0, this.kindOf(aims, attackAgain, 0));
       } else {
-        this.add(path, option, path.attackReady, path.attackSpeedup, waiting);
+        this.add(from, option, attackReady, attackSpeedup, waiting);
       }
     }
   }
 
-  /** The paths that differ in no more than their last step and what they have cost. */
-  private ofKind(aims: number, attackReady: number, attackSpeedup: number): Map<number, Alike> {
+  /** One small number for all that differ in no more than their last step and what they have cost. */
+  private kindOf(aims: number, attackReady: number, attackSpeedup: number): number {
     // A delay fits 7 bits, a speedup 3.
-    const kind = (aims * 128 + Math.min(127, attackReady - this.now)) * 8 + Math.min(7, attackSpeedup);
-    let known = this.known.get(kind);
-    if (known === undefined) {
-      known = new Map();
-      this.known.set(kind, known);
+    const key = (aims * 128 + Math.min(127, attackReady - this.now)) * 8 + Math.min(7, attackSpeedup);
+    let kind = this.kinds.get(key);
+    if (kind === undefined) {
+      kind = this.kinds.size;
+      this.kinds.set(key, kind);
     }
-    return known;
+    return kind;
   }
 
-  /** Goes on with `path` by `option`, unless one of `known` that leads there too is no worse and no more hurt. */
-  private add(path: Path, option: Option, attackReady: number, attackSpeedup: number, known: Map<number, Alike>): void {
-    const place = this.ahead.aimed ? option.way : option.key;
-    const alike = known.get(place);
-    const distaste = alike === undefined ? this.ahead.distasteOf(option) : alike.distaste;
-    const unused = this.attacks && !option.attacked && this.ahead.tick >= path.attackReady;
-    const cost = {
-      damage: path.damage,
-      hits: path.hits,
-      missed: path.missed,
-      attackTicksLost: path.attackTicksLost + (unused ? 1 : 0),
-      distaste: path.distaste + distaste + clicksOf(option),
-    };
-    // Most fall to one already there, whatever they run across: only the rest are worth asking about it, or a path.
-    if (alike !== undefined && isBeaten(cost, alike.paths, this.hp)) return;
-    const crossed = this.ahead.crossingToll(path.tile, option);
-    if (crossed !== NO_TOLL) {
-      cost.damage += crossed.damage;
-      cost.hits += crossed.hits;
-      cost.missed += crossed.missed;
-      if (alike !== undefined && isBeaten(cost, alike.paths, this.hp)) return;
+  /** Goes on with the path at `from` by `option`, unless one of its `kind` that leads there too is no worse and no more hurt. */
+  private add(from: number, option: Option, attackReady: number, attackSpeedup: number, kind: number): void {
+    const { ahead, damage, hits, missed, beside } = this;
+    const groups = this.groups;
+    const leadsFrom = this.leadsFrom;
+    const path = this.paths[from];
+    // The tile a way runs through is its last 4 bits.
+    const place = (kind * TILES_IN_REACH + ahead.square.indexOf(option.key)) * 16 + (ahead.aimed ? option.way & 15 : 0);
+    const group = this.known.of(place);
+    const isFirst = group === this.groupCount;
+    if (isFirst) {
+      this.groupCount += 1;
+      groups[group] = -1;
+      leadsFrom[group] = Number.POSITIVE_INFINITY;
     }
-    const next = new Path(path, option, attackReady, attackSpeedup, path.aims, cost);
-    if (alike === undefined) {
-      const first: Alike = { paths: [next], distaste };
-      known.set(place, first);
-      this.all.push(first);
+    // Paths come best first, and a click here costs each of a kind the same: most fall to one that led here before.
+    if (option.step !== HOLD && leadsFrom[group] <= path.damage) return;
+    // Written down after the last, where the next one goes over it if it falls.
+    const way = this.count;
+    const unused = this.attacks && !option.attacked && ahead.tick >= path.attackReady;
+    damage[way] = path.damage;
+    hits[way] = path.hits;
+    missed[way] = path.missed;
+    this.attackTicksLost[way] = path.attackTicksLost + (unused ? 1 : 0);
+    this.distaste[way] = path.distaste + ahead.distasteOf(option) + clicksOf(option);
+    // One that is worse whatever it runs across need not be asked about it.
+    if (this.isBeaten(way, groups[group])) return;
+    const crossed = ahead.crossingToll(path.tile, option);
+    if (crossed === NO_TOLL) {
+      leadsFrom[group] = Math.min(leadsFrom[group], path.damage);
     } else {
-      // One with more hits but less damage stays beside a better-ranked one: a hit still to come may kill only the other.
-      const left = alike.paths.filter((other) => !replaces(cost, other, this.hp));
-      alike.paths.splice(0, alike.paths.length, ...left, next);
+      damage[way] += crossed.damage;
+      hits[way] += crossed.hits;
+      missed[way] += crossed.missed;
+      if (this.isBeaten(way, groups[group])) return;
     }
+    this.attackReady[way] = attackReady;
+    this.attackSpeedup[way] = attackSpeedup;
+    this.from[way] = from;
+    this.options[way] = option;
+    beside[way] = -1;
+    this.count += 1;
+    // One with more hits but less damage stays beside a better-ranked one: a hit still to come may kill only the other.
+    let last = -1;
+    for (let other = groups[group]; other !== -1; other = beside[other]) {
+      if (this.replaces(way, other)) continue;
+      if (last === -1) groups[group] = other;
+      else beside[last] = other;
+      last = other;
+    }
+    if (last === -1) groups[group] = way;
+    else beside[last] = way;
+  }
+
+  /** Whether `first`, or one after it in its group, {@link replaces} `way`. */
+  private isBeaten(way: number, first: number): boolean {
+    for (let other = first; other !== -1; other = this.beside[other]) if (this.replaces(other, way)) return true;
+    return false;
+  }
+
+  /** Whether `a` ranks no worse than `b` and has been hurt no more: then nothing ahead can favor `b`. */
+  private replaces(a: number, b: number): boolean {
+    return this.damage[a] <= this.damage[b] && this.compare(a, b) <= 0;
+  }
+
+  /** {@link compareCosts} of two ways. */
+  private compare(a: number, b: number): number {
+    const { damage, hits, missed, attackTicksLost, distaste } = this;
+    const hp = this.hp;
+    return (
+      Number(damage[a] >= hp) - Number(damage[b] >= hp) ||
+      hits[a] - hits[b] ||
+      damage[a] - damage[b] ||
+      missed[a] - missed[b] ||
+      attackTicksLost[a] - attackTicksLost[b] ||
+      distaste[a] - distaste[b]
+    );
+  }
+
+  /** Has {@link next} hand out all there are. Returns the one hurt least, the first of them. */
+  rank(): number {
+    const { groups, beside, damage, heap, turn } = this;
+    let count = 0;
+    let safest = groups[0];
+    for (let group = 0; group < this.groupCount; group++) {
+      for (let way = groups[group]; way !== -1; way = beside[way]) {
+        if (damage[way] < damage[safest]) safest = way;
+        turn[way] = count;
+        heap[count++] = way;
+      }
+    }
+    this.left = count;
+    for (let at = (count >> 1) - 1; at >= 0; at--) this.settle(at, heap[at]);
+    return safest;
+  }
+
+  /**
+   * The best way not handed out yet, and of equal ones the first in {@link turn}, holding first; -1 when none is left. It
+   * puts no more of them in order than are asked for.
+   */
+  next(): number {
+    if (this.left === 0) return -1;
+    const first = this.heap[0];
+    this.left -= 1;
+    if (this.left > 0) this.settle(0, this.heap[this.left]);
+    return first;
+  }
+
+  /** Puts `way` at `at` in the heap, or as far below it as those that are ahead of it reach. */
+  private settle(at: number, way: number): void {
+    const { heap, left } = this;
+    let child = 2 * at + 1;
+    while (child < left) {
+      if (child + 1 < left && this.isAhead(heap[child + 1], heap[child])) child += 1;
+      if (!this.isAhead(heap[child], way)) break;
+      heap[at] = heap[child];
+      at = child;
+      child = 2 * at + 1;
+    }
+    heap[at] = way;
+  }
+
+  private isAhead(a: number, b: number): boolean {
+    return (this.compare(a, b) || this.turn[a] - this.turn[b]) < 0;
+  }
+
+  pathOf(way: number): Path {
+    const before = this.paths[this.from[way]];
+    return new Path(before, this.options[way], this.attackReady[way], this.attackSpeedup[way], before.aims, {
+      damage: this.damage[way],
+      hits: this.hits[way],
+      missed: this.missed[way],
+      attackTicksLost: this.attackTicksLost[way],
+      distaste: this.distaste[way],
+    });
   }
 }
 
+/** By how many paths a search goes on with. Large, so searches take turns with the same one. */
+const knownWays = new Map<number, Ways>();
+
+function waysFor(maxPaths: number): Ways {
+  let ways = knownWays.get(maxPaths);
+  if (ways === undefined) {
+    ways = new Ways(maxPaths);
+    knownWays.set(maxPaths, ways);
+  }
+  return ways;
+}
+
 /**
- * The best `maxPaths` of `paths`, which all end `ahead` ticks from now, with what the next tick does to a player on
+ * The best `maxPaths` of `ways`, which all end `ahead` ticks from now, with what the next tick does to a player on
  * their last tile. A hazard is checked before its tick's movement, so that is settled already, and must count
  * before a path is dropped for one that stands in it.
  */
 function best(
-  paths: readonly Path[],
+  ways: Ways,
   ahead: number,
   { self }: PartnerView,
   plan: MovementPlan,
   ticks: readonly TickAhead[],
   maxPaths: number,
 ): Path[] {
-  const { tick: end, aimed } = ticks[ahead];
-  // The path hurt least always stays: it is the one a later hit is likeliest to leave alive.
-  const leastHurt = (from: readonly Path[]) =>
-    from.reduce((least, path) => (path.damage < least.damage ? path : least));
   const numbers = new Map<number, number>();
   // One answer for every path on a tile, unless they differ in what a hazard is aimed at.
   const outcomes = new Map<number, TileOutcome | null>();
-  const safest = leastHurt(paths);
   const charged: Path[] = [];
   let unhurt = 0;
   let safestCharged = false;
   let speedsUp = false;
-  const charge = (path: Path): void => {
-    if (aimed) path.aims = numbered(numbers, path.aims, path.option);
-    const place = placeKey(path.aims, path.option);
-    let outcome = outcomes.get(place);
-    if (outcome === undefined) {
-      outcome = plan.outcome(end + 1, path.tile, trailOf(path, ahead, ticks));
-      outcomes.set(place, outcome);
-    }
-    if (outcome !== null) path.charge(end + 1, outcome);
+  // The path hurt least always stays: it is the one a later hit is likeliest to leave alive.
+  const safest = ways.rank();
+  const charge = (way: number): void => {
+    const path = ways.pathOf(way);
+    const outcome = chargeNext(path, ahead, plan, ticks, numbers, outcomes);
     charged.push(path);
     if (outcome === null || (outcome.hits === 0 && !outcome.missed)) unhurt += 1;
-    safestCharged ||= path === safest;
+    safestCharged ||= way === safest;
     speedsUp ||= outcome?.attackSpeedup !== undefined;
   };
-  const ranked = new BestFirst(paths, self.hp);
-  for (let path = ranked.next(); path !== undefined; path = ranked.next()) {
+  for (let way = ways.next(); way !== -1; way = ways.next()) {
     // Enough came through unhurt: a path ranked below them could gain a speedup at most. That is looked for only where
     // the safest path is further down still, and unhurt too.
-    if (unhurt >= maxPaths && path !== safest) {
+    if (unhurt >= maxPaths && way !== safest) {
       if (!speedsUp || (safestCharged && unhurt === maxPaths)) break;
       if (unhurt === maxPaths) continue;
     }
-    charge(path);
+    charge(way);
   }
   if (!safestCharged) charge(safest);
   const kept = charged.sort((a, b) => compareCosts(a, b, self.hp)).slice(0, maxPaths);
-  const survivor = leastHurt(charged);
+  const survivor = charged.reduce((least, path) => (path.damage < least.damage ? path : least));
   if (!kept.includes(survivor)) kept[kept.length - 1] = survivor;
   return kept;
 }
 
-/**
- * Hands out paths best first, and equal ones in the order they were tried, holding first. A search goes on from few of
- * the many a tick leads to, so this is a heap: it puts no more of them in order than are asked for.
- */
-class BestFirst {
-  /** Places in `paths`: the one at `n` is ahead of those at `2n + 1` and `2n + 2`. */
-  private readonly heap: number[];
-
-  constructor(
-    private readonly paths: readonly Path[],
-    private readonly hp: number,
-  ) {
-    this.heap = paths.map((_, index) => index);
-    for (let at = (paths.length >> 1) - 1; at >= 0; at--) this.settle(at, this.heap[at]);
+/** Adds to `path`, which ends `ahead` ticks from now, what the next tick does to it. Returns what that is. */
+function chargeNext(
+  path: Path,
+  ahead: number,
+  plan: MovementPlan,
+  ticks: readonly TickAhead[],
+  numbers: Map<number, number>,
+  outcomes: Map<number, TileOutcome | null>,
+): TileOutcome | null {
+  const { tick, aimed } = ticks[ahead];
+  if (aimed) path.aims = numbered(numbers, path.aims, path.option);
+  const place = placeKey(path.aims, path.option);
+  let outcome = outcomes.get(place);
+  if (outcome === undefined) {
+    outcome = plan.outcome(tick + 1, path.tile, trailOf(path, ahead, ticks));
+    outcomes.set(place, outcome);
   }
-
-  next(): Path | undefined {
-    const first = this.heap[0];
-    const last = this.heap.pop();
-    if (last === undefined) return undefined;
-    if (this.heap.length > 0) this.settle(0, last);
-    return this.paths[first];
-  }
-
-  /** Puts `index` at `at`, or as far below it as those that are ahead of it reach. */
-  private settle(at: number, index: number): void {
-    const { heap } = this;
-    let child = 2 * at + 1;
-    while (child < heap.length) {
-      if (child + 1 < heap.length && this.isAhead(heap[child + 1], heap[child])) child += 1;
-      if (!this.isAhead(heap[child], index)) break;
-      heap[at] = heap[child];
-      at = child;
-      child = 2 * at + 1;
-    }
-    heap[at] = index;
-  }
-
-  private isAhead(a: number, b: number): boolean {
-    return (compareCosts(this.paths[a], this.paths[b], this.hp) || a - b) < 0;
-  }
+  if (outcome !== null) path.charge(tick + 1, outcome);
+  return outcome;
 }
 
 /** Where `path`, which ends `last` ticks from now, has been since. */
@@ -823,17 +1045,6 @@ function numbered(numbers: Map<number, number>, aims: number, option: Option): n
     numbers.set(step, number);
   }
   return number;
-}
-
-/** Whether one of `others` ranks no worse than `cost` and has been hurt no more. */
-function isBeaten(cost: Cost, others: readonly Path[], hp: number): boolean {
-  for (const other of others) if (replaces(other, cost, hp)) return true;
-  return false;
-}
-
-/** Whether `a` ranks no worse than `b` and has been hurt no more: then nothing ahead can favor `b`. */
-function replaces(a: Cost, b: Cost, hp: number): boolean {
-  return a.damage <= b.damage && compareCosts(a, b, hp) <= 0;
 }
 
 /** Below 0 when `a` is better: survive, take fewer hits, then lighter ones, do the job, keep attacking, then stand somewhere good. */
